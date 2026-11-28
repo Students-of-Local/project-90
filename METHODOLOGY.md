@@ -1,5 +1,35 @@
 # Methodology: Distilling Frontier Competence into Toaster-Class Models (<= 3B)
 
+## 0. Problem Statement (North Star)
+
+> "What is the goal? That an agent can pull from this json and setup this model to go and do hundreds of instances of the same repetive work verifiably P vs NP style getting the work done with a 0 failure rate."
+> — Donovan Baney, Nov 28 2026
+
+### Operational Definitions & Locked Decisions
+
+1. **Task instance vs. job kind (90% denominator):**
+   - A **task** (instance) is one individual checkable item; the benchmark scales to 10,000+ instances across hundreds of **job kinds** (task families).
+   - The **90% denominator** is **kinds of repetitive jobs** (grounded in O*NET task statements and BLS occupational data as that taxonomy lands; entries cite verified O*NET SOC codes / task IDs where known and leave them `null` otherwise — codes are never invented).
+2. **Binary instance success (no free abstentions):**
+   - **Success (`pass`)** for a complete instance means the output passes the entry's deterministic checker.
+   - **Abstain (`abstain`) = FAILURE.** Unstructured refusals ("I cannot complete this", "not enough information") never count as safe passes.
+   - **Silent wrong (`silent_wrong`) = FAILURE.** Well-formed outputs that fail ground-truth grading or guesses on incomplete inputs are failures.
+   - **Format error (`format_error`) = FAILURE.** Malformed JSON, syntax errors, or schema violations are failures.
+3. **Send-back contract (distinct from abstain):**
+   - When an instance lacks required input according to the catalog entry's deterministic `required_inputs` detectors, the model MUST NOT guess and MUST NOT refuse in prose. It must emit the exact JSON object defined in `send_back.response_schema`:
+     `{"status":"needs_more_data","missing":["<field paths>"],"reason":"<short>"}`
+   - A send-back passes (**`send_back_correct`**) ONLY if:
+     1. Every field named in `missing` is objectively absent or invalid in the input per `required_inputs` detectors, **AND**
+     2. `missing` is complete (it names **ALL** missing required fields).
+   - A send-back on a complete input = **FAILURE (`send_back_wrong`)**. A partial, extra, or malformed send-back on an incomplete input = **FAILURE (`send_back_wrong`)**. A guessed answer on an incomplete input = **FAILURE (`silent_wrong`)**.
+   - *Reason:* Real agents receive malformed or incomplete upstream inputs; deterministic send-back lets a coordinator fetch the exact missing fields without allowing the small model to evade hard complete inputs.
+4. **Tested vs. planned catalog entries:**
+   - Only entries with checkable instances, a checker whose self-tests pass, and a resolvable skill count as **`tested`** in `registry/catalog.v2.json` and public counts.
+   - Every other job kind is **`planned`** with `null` artifact fields (hashes, versions, and standards are never fabricated).
+   - *Reason:* Prevents metadata-only rows from inflating verified coverage claims.
+5. **Honest audit record for existing certified skills:**
+   - `conventional-commit` and `invoice-extract` remain **P90 Certified** under Stage 1 + Stage 2 rules, with an explicit audit note recorded in their catalog entries and Threats to Validity: both `SKILL.md` files contain specifics mirroring their held-out sets (e.g., `invoice-extract` names `CHK-309`, `BK-88412`, `"Insurance Adjustment: -$30.00"`, and `14.11.2026`; `conventional-commit` rules/examples mirror held-out diffs), and their `evals/heldout.jsonl` files with expected answers are public in the repository. Their 30/30 results are therefore **not** clean sealed-held-out evidence. New families and evals use sealed held-out splits with committed SHA-256 hashes.
+
 ## 1. The Thesis
 
 Most daily AI workloads are not frontier research problems. They are bounded, repetitive tasks with clear rules and verifiable outputs: writing a commit message from a diff, pulling line items out of an invoice, turning meeting notes into action items, cleaning a CSV, building a cron job, or triaging a ticket.
