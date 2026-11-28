@@ -228,6 +228,149 @@ def _load_optional_families(root: Path) -> list[dict[str, Any]]:
     return []
 
 
+def _build_execution_spec(skill_id: str, root: Path) -> dict[str, Any]:
+    spec = load_skill(skill_id, root)
+    skill_rel = f"skills/{skill_id}/{spec.manifest.get('skill_file', 'SKILL.md')}"
+    checker_rel = f"skills/{skill_id}/{spec.manifest.get('checker', 'scripts/check.py')}"
+    renderer_rel = spec.manifest.get("renderer")
+    steps: list[dict[str, Any]] = []
+
+    if skill_id == "conventional-commit":
+        steps.append(
+            {
+                "name": "model_commit_card",
+                "kind": "model",
+                "script_path": skill_rel,
+                "script_sha256": sha256_file(root / skill_rel),
+                "description": "LFM3-1.7B classifies semantic diff intent into a 5-key JSON commit card (type, scope, subject, breaking, breaking_note).",
+            }
+        )
+        if renderer_rel:
+            r_path = f"skills/{skill_id}/{renderer_rel}"
+            steps.append(
+                {
+                    "name": "render_commit_message",
+                    "kind": "code",
+                    "script_path": r_path,
+                    "script_sha256": sha256_file(root / r_path),
+                    "description": "Deterministic renderer overrides path-only types (docs, test, ci, build), normalizes scope stems, and formats Conventional Commits 1.0.0 header + BREAKING CHANGE footer.",
+                }
+            )
+        steps.append(
+            {
+                "name": "verify_commit_message",
+                "kind": "code",
+                "script_path": checker_rel,
+                "script_sha256": sha256_file(root / checker_rel),
+                "description": "Layer 1 deterministic Conventional Commits + diff-grounded checker with FIX retry diagnostics; Layer 2 blind semantic grader.",
+            }
+        )
+        rationale = (
+            "Deterministic code handles path-implied commit types, scope cleanup, Conventional Commits formatting "
+            "(render.py), and verification (check.py). The <=3B model handles semantic subject synthesis and "
+            "code-intent classification where general diff heuristics cannot guarantee 0 failures."
+        )
+    else:
+        steps.append(
+            {
+                "name": "model_extract_json",
+                "kind": "model",
+                "script_path": skill_rel,
+                "script_sha256": sha256_file(root / skill_rel),
+                "description": "LFM3-1.7B extracts vendor, invoice_number, ISO date, ISO currency, line items, subtotal, tax, discount, and total from heterogeneous receipt/invoice layouts.",
+            }
+        )
+        steps.append(
+            {
+                "name": "verify_invoice_json",
+                "kind": "code",
+                "script_path": checker_rel,
+                "script_sha256": sha256_file(root / checker_rel),
+                "description": "Layer 1 deterministic JSON schema, RFC 3339 date, ISO 4217 currency, exact cent-level arithmetic reconciliation, and source-total groundedness checker with FIX retry loop.",
+            }
+        )
+        rationale = (
+            "Deterministic code verifies JSON schema, calendar date validity, ISO 4217 currency, and exact "
+            "cent-level math reconciliation (check.py). The <=3B model parses heterogeneous layouts, mixed date "
+            "conventions, and varied discount/line-item formats where pure regex heuristics fall short of 0 failures."
+        )
+
+    return {"steps": steps, "rationale": rationale}
+
+
+def _load_measured_baselines(entry_id: str, skill_id: str, root: Path) -> dict[str, Any]:
+    """Read REAL measured baseline results from results/e2e/<entry_id>/ (never fabricate)."""
+    baselines: dict[str, Any] = {
+        "code_only": None,
+        "bare_model": None,
+        "skill_model": None,
+        "code_plus_model": None,
+    }
+    code_sol = root / "baselines" / "code_only" / f"{skill_id}.py"
+    sol_rel = f"baselines/code_only/{skill_id}.py" if code_sol.is_file() else None
+    sol_sha = sha256_file(code_sol) if code_sol.is_file() else None
+
+    e2e_dir = root / "results" / "e2e" / entry_id
+    if not e2e_dir.is_dir():
+        e2e_dir = root / "results" / "e2e" / skill_id
+
+    latest_by_pipeline: dict[str, tuple[Path, dict[str, Any]]] = {}
+    if e2e_dir.is_dir():
+        for p in sorted(e2e_dir.glob("*.json")):
+            try:
+                data = json.loads(p.read_text(encoding="utf-8"))
+            except Exception:
+                continue
+            if data.get("include_sendback"):
+                continue
+            pipe = data.get("pipeline") or ("bare" if data.get("mode") == "bare" else "code_plus_model")
+            latest_by_pipeline[pipe] = (p, data)
+
+    def _summarize(p: Path, data: dict[str, Any], *, is_code_only: bool = False) -> dict[str, Any]:
+        counts = data.get("counts") or {}
+        n_total = int(data.get("trial_design", {}).get("total_trials") or sum(counts.values()))
+        passed = int(counts.get("pass", 0))
+        failures = n_total - passed
+        pass_rate = round((passed / n_total) * 100.0, 2) if n_total > 0 else 0.0
+        rel_res = str(p.relative_to(root))
+        if is_code_only:
+            return {
+                "feasible": failures == 0 and n_total > 0,
+                "solution_path": sol_rel,
+                "solution_sha256": sol_sha,
+                "set": "certification",
+                "n": n_total,
+                "pass": passed,
+                "failures": failures,
+                "pass_rate": pass_rate,
+                "result_path": rel_res,
+                "notes": (
+                    f"Measured on {n_total} trials ({data.get('trial_design', {}).get('total_unique_instances')} unique) "
+                    f"with same deterministic checker; 0-failure bar {'MET' if failures == 0 else 'NOT MET'}."
+                ),
+            }
+        return {
+            "set": "certification",
+            "n": n_total,
+            "pass": passed,
+            "failures": failures,
+            "pass_rate": pass_rate,
+            "result_path": rel_res,
+            "notes": f"Measured on {n_total} trials via {data.get('provenance', {}).get('endpoint_kind', 'unknown')}.",
+        }
+
+    if "code_only" in latest_by_pipeline:
+        baselines["code_only"] = _summarize(*latest_by_pipeline["code_only"], is_code_only=True)
+    if "bare" in latest_by_pipeline:
+        baselines["bare_model"] = _summarize(*latest_by_pipeline["bare"])
+    if "skill" in latest_by_pipeline:
+        baselines["skill_model"] = _summarize(*latest_by_pipeline["skill"])
+    if "code_plus_model" in latest_by_pipeline:
+        baselines["code_plus_model"] = _summarize(*latest_by_pipeline["code_plus_model"])
+
+    return baselines
+
+
 def _build_tested_skill_entry(
     task: dict[str, Any],
     skill_id: str,
@@ -334,6 +477,8 @@ def _build_tested_skill_entry(
             "max_tokens": int(m.get("max_tokens", 1024)),
             "endpoint_hint": "http://127.0.0.1:11434",
         },
+        "execution": _build_execution_spec(skill_id, root),
+        "baselines": _load_measured_baselines(task["id"], skill_id, root),
         "required_inputs": req_inputs,
         "send_back": {
             "response_schema": SEND_BACK_RESPONSE_SCHEMA,
@@ -403,6 +548,16 @@ def _build_planned_entry(task: dict[str, Any]) -> dict[str, Any]:
         "skill": None,
         "model": None,
         "runtime": None,
+        "execution": {
+            "steps": [],
+            "rationale": "not yet analysed",
+        },
+        "baselines": {
+            "code_only": None,
+            "bare_model": None,
+            "skill_model": None,
+            "code_plus_model": None,
+        },
         "required_inputs": [],
         "send_back": {
             "response_schema": SEND_BACK_RESPONSE_SCHEMA,
@@ -481,6 +636,31 @@ def _build_family_entry(fam: dict[str, Any], root: Path, llama_build: str | None
             "think": False,
             "max_tokens": 1024,
             "endpoint_hint": "http://127.0.0.1:11434",
+        },
+        "execution": {
+            "steps": [
+                {
+                    "name": "model_solve",
+                    "kind": "model",
+                    "script_path": skill_path_rel,
+                    "script_sha256": sha256_file(skill_file),
+                    "description": "Student <=3B model executes distilled skill.",
+                },
+                {
+                    "name": "verify_output",
+                    "kind": "code",
+                    "script_path": checker_path_rel,
+                    "script_sha256": sha256_file(checker_file),
+                    "description": "Deterministic standards verification checker.",
+                },
+            ],
+            "rationale": "Standards family hybrid model + deterministic verification pipeline.",
+        },
+        "baselines": {
+            "code_only": None,
+            "bare_model": None,
+            "skill_model": None,
+            "code_plus_model": None,
         },
         "required_inputs": fam.get(
             "required_inputs",
@@ -669,6 +849,38 @@ def validate_catalog_v2(
             errors.append(f"{eid} [{loc}]: {err.message}")
 
         if isinstance(entry, dict) and entry.get("status") == "tested":
+            # Code-first 0-failure bar (no lower bar for code):
+            # If execution has NO model step, or any code step declares replaces_model=True,
+            # baselines.code_only MUST have failures == 0 and n > 0 on certification or sealed set.
+            exec_cfg = entry.get("execution") or {}
+            steps = exec_cfg.get("steps") or []
+            has_model_step = any(s.get("kind") == "model" for s in steps if isinstance(s, dict))
+            replaces_model = any(
+                s.get("kind") == "code" and bool(s.get("replaces_model"))
+                for s in steps
+                if isinstance(s, dict)
+            )
+            if (steps and not has_model_step) or replaces_model:
+                co = (entry.get("baselines") or {}).get("code_only")
+                if not isinstance(co, dict):
+                    errors.append(
+                        f"{eid}: code-only or code-replacing-model execution requires non-null baselines.code_only "
+                        "with failures == 0 and n > 0 on certification/sealed set (no lower bar for code)."
+                    )
+                else:
+                    if co.get("set") not in {"certification", "sealed"}:
+                        errors.append(
+                            f"{eid}: code-only bar requires baselines.code_only.set in {{'certification','sealed'}}, "
+                            f"got {co.get('set')!r}."
+                        )
+                    if not isinstance(co.get("n"), int) or co["n"] <= 0:
+                        errors.append(f"{eid}: code-only bar requires baselines.code_only.n > 0, got {co.get('n')!r}.")
+                    if co.get("failures") != 0:
+                        errors.append(
+                            f"{eid}: code-only bar requires baselines.code_only.failures == 0 (no lower bar for code), "
+                            f"got {co.get('failures')!r}."
+                        )
+
             # Verify referenced repo files and hashes match disk
             sk = entry.get("skill") or {}
             if sk.get("path"):

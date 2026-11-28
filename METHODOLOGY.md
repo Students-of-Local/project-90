@@ -30,6 +30,23 @@
 5. **Honest audit record for existing certified skills:**
    - `conventional-commit` and `invoice-extract` remain **P90 Certified** under Stage 1 + Stage 2 rules, with an explicit audit note recorded in their catalog entries and Threats to Validity: both `SKILL.md` files contain specifics mirroring their held-out sets (e.g., `invoice-extract` names `CHK-309`, `BK-88412`, `"Insurance Adjustment: -$30.00"`, and `14.11.2026`; `conventional-commit` rules/examples mirror held-out diffs), and their `evals/heldout.jsonl` files with expected answers are public in the repository. Their 30/30 results are therefore **not** clean sealed-held-out evidence. New families and evals use sealed held-out splits with committed SHA-256 hashes.
 
+## 0.5. Code First (0-Failure Bar — No Lower Bar for Code)
+
+> "we need to make sure that if code can handle it then code is used. but only if it can handle it well. to the better degree than a model can. and be P vs NP"
+> — Donovan Baney, Nov 28 2026 (8:06 AM ET)
+
+> "it has to be as well or greater with 0 Failure rates no lower bar for code"
+> — Donovan Baney, Nov 28 2026 (8:07 AM ET)
+
+Deterministic code is cheaper, faster, and more auditable than neural inference, so Project 90 enforces a **code-first** decomposition without relaxing reliability:
+
+1. **Same checker, same instances, 0 failures:** A pure-code step or whole-entry code solution replaces a model step **only** if it is measured on the exact same deterministic checker and evaluation split (including sealed held-out sets and identical seeds where applicable) and achieves **`failures == 0`** (`n > 0`), matching or beating the model path. There is **no lower bar for code**.
+2. **Explicit `execution` and `baselines` contract:** Every Catalog v2 entry declares:
+   - `execution.steps`: ordered pipeline steps tagged `"code"` or `"model"` with pinned file paths and SHA-256 hashes, plus a `rationale`.
+   - `baselines`: measured results across `code_only`, `bare_model`, `skill_model`, and `code_plus_model` (each carrying `set`, `n`, `pass`, `failures`, `pass_rate`, and `notes`; `null` where unmeasured, never fabricated).
+3. **Validation gate:** `p90 catalog validate` rejects any tested entry that omits a `"model"` step or marks a `"code"` step as replacing a model step unless `baselines.code_only.failures == 0` with `n > 0` on the `"certification"` or `"sealed"` set.
+4. **Hybrid P vs NP default:** When pure code cannot hit 0 failures on semantic synthesis or heterogeneous unstructured parsing, the model handles only the bounded semantic step while deterministic code handles parsing, rendering, missing-input detection, and verification — and the combined `code_plus_model` pipeline must hit 0 failures.
+
 ## 1. The Thesis
 
 Most daily AI workloads are not frontier research problems. They are bounded, repetitive tasks with clear rules and verifiable outputs: writing a commit message from a diff, pulling line items out of an invoice, turning meeting notes into action items, cleaning a CSV, building a cron job, or triaging a ticket.

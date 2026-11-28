@@ -93,6 +93,45 @@ class TestCatalogV2(unittest.TestCase):
             errors = validate_catalog_v2(ROOT, path=bad_path, check_urls=False)
             self.assertTrue(errors, "Expected >3B params_b to fail JSON Schema validation")
 
+    @unittest.skipUnless(HAS_JSONSCHEMA, "jsonschema not installed in this Python interpreter")
+    def test_code_first_zero_failure_bar_rejects_nonzero_code_only_failures(self) -> None:
+        entry = show_catalog_entry("conventional-commit", ROOT)
+        code_only_entry = json.loads(json.dumps(entry))
+        # Remove model step -> pure code-only entry MUST have baselines.code_only.failures == 0
+        code_only_entry["execution"]["steps"] = [
+            s for s in code_only_entry["execution"]["steps"] if s["kind"] == "code"
+        ]
+        code_only_entry["baselines"]["code_only"] = {
+            "feasible": False,
+            "solution_path": "baselines/code_only/conventional-commit.py",
+            "solution_sha256": "0" * 64,
+            "set": "certification",
+            "n": 100,
+            "pass": 80,
+            "failures": 20,
+            "pass_rate": 80.0,
+            "notes": "20 failures",
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            bad_path = Path(tmp) / "bad_code_only.json"
+            bad_path.write_text(json.dumps({"entries": [code_only_entry]}), encoding="utf-8")
+            errors = validate_catalog_v2(ROOT, path=bad_path, check_urls=False)
+            self.assertTrue(
+                any("failures == 0" in e for e in errors),
+                f"Expected code-only 0-failure gate error, got: {errors}",
+            )
+
+        # Passing 0 failures on certification set SHOULD satisfy the code-first gate
+        code_only_entry["baselines"]["code_only"]["feasible"] = True
+        code_only_entry["baselines"]["code_only"]["pass"] = 100
+        code_only_entry["baselines"]["code_only"]["failures"] = 0
+        code_only_entry["baselines"]["code_only"]["pass_rate"] = 100.0
+        with tempfile.TemporaryDirectory() as tmp:
+            ok_path = Path(tmp) / "ok_code_only.json"
+            ok_path.write_text(json.dumps({"entries": [code_only_entry]}), encoding="utf-8")
+            errors = validate_catalog_v2(ROOT, path=ok_path, check_urls=False)
+            self.assertEqual(errors, [], f"Expected 0-failure code-only entry to pass, got: {errors}")
+
     def test_show_catalog_entry(self) -> None:
         cc = show_catalog_entry("conventional-commit", ROOT)
         self.assertEqual(cc["id"], "conventional-commit")
