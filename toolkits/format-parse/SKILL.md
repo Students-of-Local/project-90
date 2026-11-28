@@ -1,26 +1,17 @@
 ---
 name: toolkit-format-parse
-description: "Deterministic IPv6, CIDR, URL, UUID, MAC, IDNA, BCP 47, JWT, JSON Schema/Patch/Merge, SemVer, CSV, CSS color, and ISO 6709 operations across 16 families."
+description: "Deterministic IPv6, CIDR, URL, UUID, MAC, IDNA, BCP 47, JWT, JSON Schema/Patch/Merge, SemVer, CSV, CSS color, ISO 6709, Git branch slug, GFM TOC, and JSON/YAML/TOML config migration operations across 19 families."
 ---
 
 # Protocol, Network & Data-Format Calculator Toolkit
 
 ## Role of the Model (Routing Only)
 
-These **16 operations** are 100% deterministically solvable by code (`llm_needed: false`).
-Do **not** compute check digits, offsets, or table lookups in prose. Your ONLY job when invoked on messy input is:
+These **19 operations** are 100% deterministically solvable by code (`llm_needed: false`).
+Do **not** compute these in prose. Either dispatch via the bundled `toolkits/script-runner/` skill or emit:
+`{"op": "<operation_name>", "args": { ... }}` (or v2 send-back if any required input is absent).
 
-1. **Detector-first send-back:** If any required input is absent, return exact v2 send-back JSON:
-   ```json
-   {"status": "needs_more_data", "missing": ["<field_path>"], "reason": "<short>"}
-   ```
-2. **Route & extract arguments:** Otherwise emit a single JSON tool call (no markdown fences):
-   ```json
-   {"op": "<operation_name>", "args": { ... }}
-   ```
-3. The deterministic toolkit executes `toolkits/format-parse/calc.py --call '<json>'` and `toolkits/format-parse/check.py` verifies the result.
-
-## Operations (16)
+## Operations (19)
 
 | Operation (`op`) | Family | Required `args` Fields |
 | --- | --- | --- |
@@ -40,6 +31,9 @@ Do **not** compute check digits, offsets, or table lookups in prose. Your ONLY j
 | `csv_rfc4180_serialize` | `csv-rfc4180-serialize` | `columns`, `records` |
 | `css_color_convert` | `css-color-convert` | `color_text`, `target_space` |
 | `iso6709_coord_convert` | `iso6709-coord-convert` | `coord_text`, `precision_dp` |
+| `git_branch_slug` | `branch-name-gen` | `ticket_id`, `issue_title`, `branch_type` |
+| `markdown_toc_gen` | `markdown-toc-gen` | `markdown`, `max_depth` |
+| `config_migrate` | `config-migrate` | `source_format`, `target_format`, `content` |
 
 ## Setup & CLI
 

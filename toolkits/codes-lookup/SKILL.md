@@ -1,26 +1,17 @@
 ---
 name: toolkit-codes-lookup
-description: "Deterministic official table lookups and regulatory arithmetic for FDA NDC, CMS ICD-10-CM FY2027, USITC HTS 2026 Rev 23, 49 CFR 172.101 HMT, and 21 CFR 101.9 nutrition rounding across 5 families."
+description: "Deterministic official table lookups and exact regulatory/financial arithmetic for FDA NDC, CMS ICD-10-CM FY2027, USITC HTS 2026 Rev 23, 49 CFR 172.101 HMT, 21 CFR 101.9 nutrition rounding, and exact-cent budget variance across 6 families."
 ---
 
-# Official Code-Table & Regulatory Rounding Toolkit
+# Official Code-Table & Deterministic Calculation Toolkit
 
 ## Role of the Model (Routing Only)
 
-These **5 operations** are 100% deterministically solvable by code (`llm_needed: false`).
-Do **not** compute check digits, offsets, or table lookups in prose. Your ONLY job when invoked on messy input is:
+These **6 operations** are 100% deterministically solvable by code (`llm_needed: false`).
+Do **not** compute these in prose. Either dispatch via the bundled `toolkits/script-runner/` skill or emit:
+`{"op": "<operation_name>", "args": { ... }}` (or v2 send-back if any required input is absent).
 
-1. **Detector-first send-back:** If any required input is absent, return exact v2 send-back JSON:
-   ```json
-   {"status": "needs_more_data", "missing": ["<field_path>"], "reason": "<short>"}
-   ```
-2. **Route & extract arguments:** Otherwise emit a single JSON tool call (no markdown fences):
-   ```json
-   {"op": "<operation_name>", "args": { ... }}
-   ```
-3. The deterministic toolkit executes `toolkits/codes-lookup/calc.py --call '<json>'` and `toolkits/codes-lookup/check.py` verifies the result.
-
-## Operations (5)
+## Operations (6)
 
 | Operation (`op`) | Family | Required `args` Fields |
 | --- | --- | --- |
@@ -29,6 +20,7 @@ Do **not** compute check digits, offsets, or table lookups in prose. Your ONLY j
 | `hts_format_lookup` | `hts-code-format-lookup` | `hts_text` |
 | `hazmat_hmt_lookup` | `hazmat-hmt-lookup` | `shipping_paper_text`, `packing_group_basis` |
 | `nutrition_label_round` | `nutrition-label-rounding` | `nutrients_per_serving`, `population`, `dv_basis` |
+| `budget_variance` | `budget-variance` | `month`, `categories` |
 
 ## Setup & CLI
 

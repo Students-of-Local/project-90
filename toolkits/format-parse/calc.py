@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Deterministic calculator toolkit: format-parse (16 operations).
+"""Deterministic calculator toolkit: format-parse (19 operations).
 
 Single module exposing one function per operation + detector-first dispatch().
 No model calls; never reads ground-truth 'expected'.
@@ -97,6 +97,18 @@ def iso6709_coord_convert(args: dict[str, Any]) -> str:
     """Operation 'iso6709_coord_convert' (family: iso6709-coord-convert). Deterministic pure-code solver."""
     return _load_op("iso6709_coord_convert").solve(args)
 
+def git_branch_slug(args: dict[str, Any]) -> str:
+    """Operation 'git_branch_slug' (family: branch-name-gen). Deterministic pure-code solver."""
+    return _load_op("git_branch_slug").solve(args)
+
+def markdown_toc_gen(args: dict[str, Any]) -> str:
+    """Operation 'markdown_toc_gen' (family: markdown-toc-gen). Deterministic pure-code solver."""
+    return _load_op("markdown_toc_gen").solve(args)
+
+def config_migrate(args: dict[str, Any]) -> str:
+    """Operation 'config_migrate' (family: config-migrate). Deterministic pure-code solver."""
+    return _load_op("config_migrate").solve(args)
+
 OPS: dict[str, Callable[[dict[str, Any]], str]] = {
     "ipv6_canonical": ipv6_canonical,
     "cidr_subnet_calc": cidr_subnet_calc,
@@ -114,6 +126,9 @@ OPS: dict[str, Callable[[dict[str, Any]], str]] = {
     "csv_rfc4180_serialize": csv_rfc4180_serialize,
     "css_color_convert": css_color_convert,
     "iso6709_coord_convert": iso6709_coord_convert,
+    "git_branch_slug": git_branch_slug,
+    "markdown_toc_gen": markdown_toc_gen,
+    "config_migrate": config_migrate,
 }
 
 

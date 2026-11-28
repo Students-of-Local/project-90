@@ -120,6 +120,19 @@ FIELD_DESCRIPTIONS: dict[str, str] = {
     "verify_signature": "Boolean indicating JWT decode-only mode (false = decode without verifying signature).",
     "versions": "List of SemVer 2.0.0 version strings to sort by precedence.",
     "vin": "17-character North American VIN string (49 CFR §565.15).",
+    "ticket_id": "Issue or ticket identifier (e.g. 'ENG-4821').",
+    "issue_title": "Issue or ticket title to turn into a kebab-case git branch slug.",
+    "branch_type": "Git branch prefix type ('feat', 'fix', 'chore', 'docs', 'refactor', 'test', 'hotfix').",
+    "markdown": "Markdown document text containing ATX headings (# .. ######).",
+    "max_depth": "Maximum heading depth (1-6) included in the generated Table of Contents.",
+    "month": "Budget reporting month in YYYY-MM format.",
+    "categories": "List of budget category objects with planned_cents and actual_cents.",
+    "source_format": "Source configuration format ('json', 'yaml', or 'toml').",
+    "target_format": "Target configuration format ('json', 'yaml', or 'toml').",
+    "content": "Configuration document content to convert losslessly.",
+    "receipt_note": "Group dinner or trip receipt note listing personal and shared items.",
+    "tax_cents": "Exact receipt tax amount in integer cents.",
+    "tip_cents": "Exact receipt tip amount in integer cents.",
 }
 
 # Domain-specific messy free-text regex detectors (used for prose-embedded fields without key=value labels)
@@ -141,6 +154,7 @@ DOMAIN_MESSY_REGEX: dict[str, str] = {
     "nutrients_per_serving": r"(?:Energy|calories)\s*[:=]\s*\d",
     "population": r"(?:\badults_and_children_4_plus\b|Adults 4\+)",
     "dv_basis": r"\b(?:unrounded_actual|actual-unrounded)\b",
+    "receipt_note": r"(?:ITEM\||SHARED\||Dinner note:|Group tab summary:)",
 }
 
 

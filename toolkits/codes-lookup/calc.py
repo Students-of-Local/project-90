@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Deterministic calculator toolkit: codes-lookup (5 operations).
+"""Deterministic calculator toolkit: codes-lookup (6 operations).
 
 Single module exposing one function per operation + detector-first dispatch().
 No model calls; never reads ground-truth 'expected'.
@@ -53,12 +53,17 @@ def nutrition_label_round(args: dict[str, Any]) -> str:
     """Operation 'nutrition_label_round' (family: nutrition-label-rounding). Deterministic pure-code solver."""
     return _load_op("nutrition_label_round").solve(args)
 
+def budget_variance(args: dict[str, Any]) -> str:
+    """Operation 'budget_variance' (family: budget-variance). Deterministic pure-code solver."""
+    return _load_op("budget_variance").solve(args)
+
 OPS: dict[str, Callable[[dict[str, Any]], str]] = {
     "ndc_10_to_11": ndc_10_to_11,
     "icd10cm_validate": icd10cm_validate,
     "hts_format_lookup": hts_format_lookup,
     "hazmat_hmt_lookup": hazmat_hmt_lookup,
     "nutrition_label_round": nutrition_label_round,
+    "budget_variance": budget_variance,
 }
 
 

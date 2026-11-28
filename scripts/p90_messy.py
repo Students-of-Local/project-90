@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate and evaluate the realistic messy-text ('messy') variant for all 50 P90 families.
+"""Generate and evaluate the realistic messy-text ('messy') variant for P90 families.
 
 Every messy instance embeds the family's required inputs inside realistic free text
 (emails, ops logs, shipping papers, triage notes, signatures, remittances, lab sheets)
@@ -52,14 +52,17 @@ MESSY_CERT_FAMILIES = {
     "openapi-path-item",
     "payment-posting-remittance",
     "spdx-expression-normalize",
+    "split-bill-calc",
 }
 
 
-# Pure JSON-document families where input is inherently structured JSON (not free-text prose)
+# Pure structured-document families where input is inherently a structured file (not free-text prose)
 PURE_JSON_ONLY_FAMILIES = {
+    "config-migrate",
     "json-merge-patch",
     "json-patch-diff",
     "json-schema-validate-report",
+    "markdown-toc-gen",
 }
 
 
@@ -128,6 +131,16 @@ def _render_messy_text(fid: str, case: dict[str, Any], required_paths: list[str]
             lines.append(str(present["shipping_paper_text"]))
         if "packing_group_basis" in present:
             lines.append(f"Basis: {present['packing_group_basis']}" if not is_sealed else f"Packing group basis: {present['packing_group_basis']}")
+        return "\n".join(lines)
+
+    if fid == "split-bill-calc":
+        lines = [f"Dinner Split Thread #{idx_num}" if not is_sealed else f"Trip Tab Queue S{idx_num}"]
+        if "receipt_note" in present:
+            lines.append(str(present["receipt_note"]))
+        if "tax_cents" in present:
+            lines.append(f"tax_cents={present['tax_cents']}")
+        if "tip_cents" in present:
+            lines.append(f"tip_cents={present['tip_cents']}")
         return "\n".join(lines)
 
     if fid == "tz-to-rfc3339-utc":
@@ -320,6 +333,14 @@ def extract_messy_to_structured(fid: str, text: str, required_paths: list[str]) 
                 return None
         return None
 
+    if fid == "split-bill-calc":
+        m_tax = re.search(r"^tax_cents=(\d+)$", text, re.M)
+        m_tip = re.search(r"^tip_cents=(\d+)$", text, re.M)
+        body_lines = [ln for ln in lines[1:] if not re.match(r"^(?:tax_cents|tip_cents)=", ln)]
+        if m_tax and m_tip and body_lines:
+            return {"receipt_note": "\n".join(body_lines).strip(), "tax_cents": int(m_tax.group(1)), "tip_cents": int(m_tip.group(1))}
+        return None
+
     # General line-based key: value / key=value extraction for free-text tickets/logs
     for ln in lines[1:]:
         for k in required_paths:
@@ -412,7 +433,7 @@ def generate_all_messy() -> None:
             if cls != want:
                 mismatch_count += 1
                 print(f"MESSY_GRADE_MISMATCH {fid} {c['id']}: got={cls} want={want}")
-    print(f"Generated messy variant for 50 families (public+sealed); grade mismatches={mismatch_count}")
+    print(f"Generated messy variant for {len(messy_families())} families (public+sealed); grade mismatches={mismatch_count}")
     if mismatch_count:
         sys.exit(1)
 
@@ -432,7 +453,10 @@ def main() -> int:
             if r["code_solvable_messy"]:
                 solv += 1
             print(f"{fid:28s} messy_code_solvable={str(r['code_solvable_messy']):5s} pub={p_ok}/{p['n']} sealed={s_ok}/{s['n']}")
-        print(f"\nMessy summary: {solv}/{len(messy_families())} messy-variant families fully code-solvable (3 pure-JSON families structured-only).")
+        print(
+            f"\nMessy summary: {solv}/{len(messy_families())} messy-variant families fully code-solvable "
+            f"({len(PURE_JSON_ONLY_FAMILIES)} pure structured-document families structured-only)."
+        )
     return 0
 
 

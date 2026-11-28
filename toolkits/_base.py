@@ -52,6 +52,9 @@ TOOLKIT_SPEC: dict[str, dict[str, str]] = {
         "csv_rfc4180_serialize": "csv-rfc4180-serialize",
         "css_color_convert": "css-color-convert",
         "iso6709_coord_convert": "iso6709-coord-convert",
+        "git_branch_slug": "branch-name-gen",
+        "markdown_toc_gen": "markdown-toc-gen",
+        "config_migrate": "config-migrate",
     },
     "codes-lookup": {
         "ndc_10_to_11": "ndc-10-to-11",
@@ -59,6 +62,7 @@ TOOLKIT_SPEC: dict[str, dict[str, str]] = {
         "hts_format_lookup": "hts-code-format-lookup",
         "hazmat_hmt_lookup": "hazmat-hmt-lookup",
         "nutrition_label_round": "nutrition-label-rounding",
+        "budget_variance": "budget-variance",
     },
 }
 
