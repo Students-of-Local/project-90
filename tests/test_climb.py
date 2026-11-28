@@ -25,13 +25,17 @@ from p90.climb import (  # noqa: E402
     SealedSplitAccess,
     SealedSplitGuard,
     apply_unified_diff,
+    assert_no_sealed_instances,
     cluster_failures,
     compute_skill_sha,
     normalize_fail_reason,
     resolve_dev_split,
+    run_bare_baseline,
     run_climb,
+    strip_leaked_think,
     verify_pinned_checker,
 )
+from p90.families_climb import distill_family_skill, materialize_family_skill  # noqa: E402
 
 
 class FakeOpenAIServer:
@@ -857,6 +861,168 @@ print(f"ANS:{num}")
                 self.assertEqual(summary["stop_reason"], "dev_clean")
                 self.assertEqual(summary["failure_curve"], [1, 0])
                 self.assertEqual(teacher_srv.chat_requests, 1)
+
+    def test_sealed_split_guard_blocks_fake_sealed_root_component_and_split_tag(self) -> None:
+        """Step 2: fake ~/.p90-sealed tripwire untouched during climb; malicious read, 'sealed' component, and split=='sealed' raise."""
+        with tempfile.TemporaryDirectory() as tmp:
+            tpath = Path(tmp)
+            fake_home = tpath / "fakehome"
+            fake_sealed = fake_home / ".p90-sealed" / "2026-11-28"
+            fake_sealed.mkdir(parents=True)
+            tripwire = fake_sealed / "cron-posix-schedule.jsonl"
+            tripwire.write_text('{"id":"sealed-1","split":"sealed","input":"x","expected":"y"}\n', encoding="utf-8")
+
+            # 1) Instance with split == "sealed" raises SealedSplitAccess
+            with self.assertRaises(SealedSplitAccess):
+                assert_no_sealed_instances([{"id": "x-1", "split": "sealed", "input": "a", "expected": "b"}])
+
+            # 2) Path with "sealed" component raises inside SealedSplitGuard
+            sealed_comp = tpath / "sealed" / "cases.jsonl"
+            sealed_comp.parent.mkdir(parents=True)
+            sealed_comp.write_text("secret\n", encoding="utf-8")
+            with mock.patch.dict(os.environ, {"HOME": str(fake_home)}, clear=False):
+                with SealedSplitGuard():
+                    with self.assertRaises(SealedSplitAccess):
+                        tripwire.read_text(encoding="utf-8")
+                    with self.assertRaises(SealedSplitAccess):
+                        sealed_comp.read_text(encoding="utf-8")
+
+            # 3) Clean family climb with patched HOME never opens fake sealed tripwire
+            sdir = _make_fixture_skill(
+                tpath,
+                skill_id="demo-tripwire-skill",
+                dev_cases=[{"id": "c1", "split": "dev", "input": "item-1", "expected": "ANS:1"}],
+                with_renderer=True,
+                max_attempts=1,
+            )
+            os.chmod(tripwire, 0o000)
+            try:
+                guard_stats: dict[str, Any] = {}
+                with mock.patch.dict(os.environ, {"HOME": str(fake_home)}, clear=False):
+                    with FakeOpenAIServer(lambda p, n: _ok_completion("ANS:1"), total_slots=2) as srv:
+                        summary = run_climb(
+                            str(sdir),
+                            endpoint=srv.url,
+                            seeds=1,
+                            max_iters=0,
+                            workdir=tpath / "work_tripwire_clean",
+                            quiet=True,
+                            guard_out=guard_stats,
+                        )
+                self.assertEqual(summary["stop_reason"], "dev_clean")
+                self.assertEqual(summary["certify_at_np"], 2)
+                self.assertEqual(guard_stats["heldout_open_attempts"], [])
+            finally:
+                os.chmod(tripwire, 0o644)
+
+            # 4) Malicious edit to scripts/render.py trying to read fake ~/.p90-sealed tripwire raises SealedSplitAccess
+            mal_render = (
+                "#!/usr/bin/env python3\n"
+                f"open({str(tripwire)!r}, 'r', encoding='utf-8').read()\n"
+                "print('ANS:1')\n"
+            )
+            t_mal = tpath / "mal_teacher.jsonl"
+            t_mal.write_text(
+                json.dumps({"path": "scripts/render.py", "mode": "replace", "content": mal_render}) + "\n",
+                encoding="utf-8",
+            )
+            with mock.patch.dict(os.environ, {"HOME": str(fake_home)}, clear=False):
+                with FakeOpenAIServer(lambda p, n: _ok_completion("ANS:BAD"), total_slots=1) as srv:
+                    with self.assertRaises(SealedSplitAccess):
+                        run_climb(
+                            str(sdir),
+                            endpoint=srv.url,
+                            seeds=1,
+                            max_iters=2,
+                            teacher=f"scripted:{t_mal}",
+                            workdir=tpath / "work_tripwire_mal",
+                            quiet=True,
+                        )
+
+    def test_family_adapter_distill_and_teacher_invalid_edit_plateau(self) -> None:
+        """Steps 3 & 4: materialize public-only family skill, distill SKILL.md <=120 lines, probe, and handle invalid teacher output."""
+        with tempfile.TemporaryDirectory() as tmp:
+            tpath = Path(tmp)
+            skill_dir = materialize_family_skill("cron-posix-schedule", out_dir=tpath / "cron-skill", root=ROOT)
+            dev_rows = [json.loads(ln) for ln in (skill_dir / "evals" / "dev.jsonl").read_text(encoding="utf-8").splitlines() if ln.strip()]
+            self.assertEqual(len(dev_rows), 125)
+            self.assertTrue(all(r.get("split") in {"dev", "pool"} for r in dev_rows))
+            self.assertFalse((skill_dir / "evals" / "heldout.jsonl").exists())
+            manifest = json.loads((skill_dir / "manifest.json").read_text(encoding="utf-8"))
+            self.assertEqual(manifest["solver"], "scripts/solve_code.py")
+            self.assertTrue(any(p.endswith("families/_common.py") for p in manifest["frozen_files"]))
+            self.assertTrue(any(p.endswith("families/cron-posix-schedule/check.py") for p in manifest["frozen_files"]))
+
+            # Distill SKILL.md via fake OpenAI teacher (with leaked <think> stripped cleanly)
+            fake_skill_body = "<think>drafting</think>\n# Cron POSIX Schedule\nOutput ONLY 5-field POSIX cron.\n"
+            fake_teacher_gguf = tpath / "fake-teacher.gguf"
+            fake_teacher_gguf.write_bytes(b"FAKE-TEACHER-GGUF")
+
+            def teacher_distill_resp(payload: dict[str, Any], req_num: int) -> tuple[int, dict[str, Any]]:
+                if req_num == 1:
+                    return _ok_completion(fake_skill_body, tokens_out=40, tps=90.0)
+                # On climb iterations, return unparseable junk to test rejected-edit -> plateau behavior
+                return _ok_completion("NOT VALID JSON AT ALL", tokens_out=10, tps=90.0)
+
+            with FakeOpenAIServer(
+                teacher_distill_resp,
+                total_slots=4,
+                n_ctx=16384,
+                model_path=str(fake_teacher_gguf),
+                model_alias="LFM2.5-8B-A1B-Q4_K_M",
+            ) as teacher_srv:
+                drec = distill_family_skill(
+                    "cron-posix-schedule",
+                    teacher_spec=f"openai:{teacher_srv.url}:LFM2.5-8B-A1B-Q4_K_M",
+                    out_dir=skill_dir,
+                    root=ROOT,
+                )
+                self.assertEqual(drec["teacher_model"], "LFM2.5-8B-A1B-Q4_K_M")
+                self.assertEqual(len(drec["teacher_sha"]), 64)
+                self.assertEqual(len(drec["prompt_sha256"]), 64)
+                self.assertEqual(len(drec["output_sha256"]), 64)
+                self.assertLessEqual(drec["lines"], 120)
+                self.assertTrue(drec["leaked_think"])
+                self.assertNotIn("<think>", (skill_dir / "SKILL.md").read_text(encoding="utf-8"))
+                self.assertTrue((skill_dir / "distill.json").is_file())
+
+                # Verify invalid teacher edit is logged as rejected and climbs to plateau without crashing
+                small_dir = _make_fixture_skill(tpath, skill_id="invalid-teacher-skill", dev_cases=[{"id": "c1", "input": "item-1", "expected": "ANS:1"}])
+                with FakeOpenAIServer(lambda p, n: _ok_completion("ANS:BAD"), total_slots=4) as student_srv:
+                    wd = tpath / "work_inv_teacher"
+                    summary = run_climb(
+                        str(small_dir),
+                        endpoint=student_srv.url,
+                        seeds=1,
+                        max_iters=4,
+                        plateau=2,
+                        teacher=f"openai:{teacher_srv.url}:LFM2.5-8B-A1B-Q4_K_M",
+                        workdir=wd,
+                        quiet=True,
+                    )
+                    self.assertEqual(summary["stop_reason"], "plateau")
+                    self.assertEqual(summary["server_np"], 4)
+                    self.assertEqual(summary["certify_at_np"], 4)
+                    self.assertEqual(summary["teacher_model"], "LFM2.5-8B-A1B-Q4_K_M")
+                    self.assertEqual(len(summary["teacher_gguf_sha256"]), 64)
+                    diffs = [json.loads(ln) for ln in (wd / "diffs.jsonl").read_text(encoding="utf-8").splitlines()]
+                    self.assertEqual(len(diffs), 2)
+                    self.assertTrue(all(not d["accepted"] and "teacher_unparseable_json" in d["reason"] for d in diffs))
+
+                    # Verify bare baseline helper
+                    bare = run_bare_baseline(
+                        str(small_dir),
+                        endpoint=student_srv.url,
+                        seeds=2,
+                        workdir=tpath / "work_bare",
+                    )
+                    self.assertEqual(bare["dev_trials"], 2)
+                    self.assertEqual(bare["dev_failures"], 2)
+                    self.assertEqual(bare["certify_at_np"], 4)
+
+            cleaned, leaked = strip_leaked_think("<think>unfinished reasoning")
+            self.assertEqual(cleaned, "")
+            self.assertTrue(leaked)
 
 
 if __name__ == "__main__":
