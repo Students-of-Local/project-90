@@ -52,23 +52,70 @@ class FrozenContractViolation(RuntimeError):
     """Raised if a frozen checker file changes SHA-256 on disk during climb."""
 
 
+class TeacherNoValidEdit(RuntimeError):
+    """Raised by a live teacher when it fails to produce a parseable edit (counted as rejected)."""
+
+
 # ---------------------------------------------------------------------------
 # Sealed split guard (dev-only resolver + in-process & subprocess audit hooks)
 # ---------------------------------------------------------------------------
 
-def is_heldout_path(path_str: str, protected_paths: frozenset[str] = frozenset()) -> bool:
-    """Return True if path_str points to a sealed held-out split or protected heldout file."""
+def get_sealed_roots(extra_roots: list[Path] | None = None) -> tuple[str, ...]:
+    """Return normalized sealed-root prefixes without ever stat'ing ~/.p90-sealed."""
+    roots: list[str] = []
+    home = os.environ.get("HOME") or os.path.expanduser("~")
+    if home:
+        roots.append(os.path.normpath(os.path.join(os.path.abspath(home), ".p90-sealed")))
+    env_sealed = os.environ.get("SEALED_DIR")
+    if env_sealed and env_sealed.strip():
+        roots.append(os.path.normpath(os.path.abspath(os.path.expanduser(env_sealed.strip()))))
+    for p in extra_roots or []:
+        roots.append(os.path.normpath(os.path.abspath(str(p))))
+    # Deduplicate preserving order
+    seen: set[str] = set()
+    uniq: list[str] = []
+    for r in roots:
+        if r not in seen:
+            seen.add(r)
+            uniq.append(r)
+    return tuple(uniq)
+
+
+def _path_is_under(candidate: str, root: str) -> bool:
+    c_norm = os.path.normpath(os.path.abspath(candidate))
+    r_norm = os.path.normpath(os.path.abspath(root))
+    return c_norm == r_norm or c_norm.startswith(r_norm + os.sep)
+
+
+def is_heldout_path(
+    path_str: str,
+    protected_paths: frozenset[str] = frozenset(),
+    sealed_roots: tuple[str, ...] | None = None,
+) -> bool:
+    """Return True if path_str points to a sealed or held-out split, ~/.p90-sealed, or 'sealed' component."""
     norm = path_str.replace("\\", "/")
     low = norm.lower()
     base = os.path.basename(low)
     if "heldout" in base or "held_out" in base or "held-out" in base:
         return True
+    if base in {"sealed", ".p90-sealed"} or base.startswith(("sealed.", "sealed_", "sealed-")) or base.endswith(("_sealed", "-sealed")):
+        return True
     parts = [p for p in low.split("/") if p]
     for idx, part in enumerate(parts):
-        if idx > 0 and parts[idx - 1] == "evals" and ("heldout" in part or "held_out" in part or "held-out" in part):
+        if idx > 0 and parts[idx - 1] == "evals" and ("heldout" in part or "held_out" in part or "held-out" in part or "sealed" in part):
             return True
-        if part in {"heldout", "held_out", "held-out"}:
+        if part in {"heldout", "held_out", "held-out", "sealed", ".p90-sealed"}:
             return True
+    roots = sealed_roots if sealed_roots is not None else get_sealed_roots()
+    for root in roots:
+        if _path_is_under(path_str, root):
+            return True
+        try:
+            real_cand = os.path.realpath(path_str)
+            if _path_is_under(real_cand, root):
+                return True
+        except OSError:
+            pass
     if protected_paths:
         try:
             resolved = os.path.realpath(path_str)
@@ -79,13 +126,23 @@ def is_heldout_path(path_str: str, protected_paths: frozenset[str] = frozenset()
     return False
 
 
+def assert_no_sealed_instances(cases: list[dict[str, Any]], source: str = "dev") -> None:
+    """Refuse any instance list containing split == 'sealed' or a sealed/heldout split tag."""
+    for idx, case in enumerate(cases, start=1):
+        split_val = str(case.get("split", "")).strip().lower()
+        if split_val in {"sealed", "heldout", "held_out", "held-out"}:
+            raise SealedSplitAccess(
+                f"Refusing sealed/heldout instance at {source}:{idx} (id={case.get('id')!r}, split={split_val!r})"
+            )
+
+
 def resolve_dev_split(skill_dir: Path, split: str = "dev") -> Path:
-    """Split resolver that ONLY returns evals/dev.jsonl and refuses heldout splits."""
+    """Split resolver that ONLY returns evals/dev.jsonl and refuses heldout/sealed splits."""
     if split != "dev":
         raise SealedSplitAccess(f"p90 climb only permits split='dev'; refused split={split!r}")
     dev_path = (skill_dir / "evals" / "dev.jsonl").resolve()
     if is_heldout_path(str(dev_path)):
-        raise SealedSplitAccess(f"Refusing to resolve heldout split path: {dev_path}")
+        raise SealedSplitAccess(f"Refusing to resolve heldout/sealed split path: {dev_path}")
     if not dev_path.is_file():
         raise FileNotFoundError(f"Missing dev split: {dev_path}")
     return dev_path
@@ -110,7 +167,7 @@ def _sealed_split_audit_hook(event: str, args: tuple[Any, ...]) -> None:
             guards = list(_GUARD_STACK)
         for guard in guards:
             guard._record_open(path_str)
-            if is_heldout_path(path_str, guard.protected_paths):
+            if is_heldout_path(path_str, guard.protected_paths, guard.sealed_roots):
                 guard._record_blocked(path_str)
                 raise SealedSplitAccess(f"Sealed split access blocked by audit hook (open): {path_str}")
     elif event in {"os.listdir", "os.scandir"}:
@@ -123,7 +180,7 @@ def _sealed_split_audit_hook(event: str, args: tuple[Any, ...]) -> None:
         with _AUDIT_LOCK:
             guards = list(_GUARD_STACK)
         for guard in guards:
-            if is_heldout_path(path_str, guard.protected_paths):
+            if is_heldout_path(path_str, guard.protected_paths, guard.sealed_roots):
                 guard._record_blocked(path_str)
                 raise SealedSplitAccess(f"Sealed split access blocked by audit hook ({event}): {path_str}")
 
@@ -137,13 +194,18 @@ def _ensure_audit_hook_installed() -> None:
 
 
 class SealedSplitGuard:
-    """Context manager enabling the process-wide sealed held-out audit hook during climb."""
+    """Context manager enabling the process-wide sealed/held-out audit hook during climb."""
 
-    def __init__(self, protected_paths: list[Path] | None = None) -> None:
+    def __init__(
+        self,
+        protected_paths: list[Path] | None = None,
+        sealed_roots: list[Path] | None = None,
+    ) -> None:
         resolved: set[str] = set()
         for p in protected_paths or []:
-            resolved.add(os.path.realpath(str(p)))
+            resolved.add(os.path.normpath(os.path.abspath(str(p))))
         self.protected_paths: frozenset[str] = frozenset(resolved)
+        self.sealed_roots: tuple[str, ...] = get_sealed_roots(sealed_roots)
         self.open_count: int = 0
         self.heldout_open_attempts: list[str] = []
         self._lock = threading.Lock()
@@ -172,24 +234,39 @@ _SUBPROCESS_GUARD_BOOTSTRAP = r"""
 import os, runpy, sys
 
 _PROTECTED = set(p for p in os.environ.get("P90_SEALED_HELDOUT_PATHS", "").split(os.pathsep) if p)
+_SEALED_ROOTS = [os.path.normpath(os.path.abspath(p)) for p in os.environ.get("P90_SEALED_ROOTS", "").split(os.pathsep) if p]
 
 class _SealedAccess(PermissionError):
     pass
+
+def _under(cand, root):
+    c = os.path.normpath(os.path.abspath(cand))
+    return c == root or c.startswith(root + os.sep)
 
 def _is_heldout(path_str):
     norm = path_str.replace("\\", "/").lower()
     base = os.path.basename(norm)
     if "heldout" in base or "held_out" in base or "held-out" in base:
         return True
+    if base in {"sealed", ".p90-sealed"} or base.startswith(("sealed.", "sealed_", "sealed-")) or base.endswith(("_sealed", "-sealed")):
+        return True
     parts = [p for p in norm.split("/") if p]
     for i, part in enumerate(parts):
-        if i > 0 and parts[i - 1] == "evals" and ("heldout" in part or "held_out" in part or "held-out" in part):
+        if i > 0 and parts[i - 1] == "evals" and ("heldout" in part or "held_out" in part or "held-out" in part or "sealed" in part):
             return True
-        if part in {"heldout", "held_out", "held-out"}:
+        if part in {"heldout", "held_out", "held-out", "sealed", ".p90-sealed"}:
             return True
+    for root in _SEALED_ROOTS:
+        if _under(path_str, root):
+            return True
+        try:
+            if _under(os.path.realpath(path_str), root):
+                return True
+        except OSError:
+            pass
     if _PROTECTED:
         try:
-            if os.path.realpath(path_str) in _PROTECTED:
+            if os.path.realpath(path_str) in _PROTECTED or os.path.normpath(os.path.abspath(path_str)) in _PROTECTED:
                 return True
         except OSError:
             pass
@@ -219,9 +296,14 @@ def _build_guarded_cmd(script_path: Path, script_args: list[str]) -> list[str]:
     return [*_resolve_script_cmd(script_path), *script_args]
 
 
-def _guarded_subprocess_env(protected_paths: frozenset[str]) -> dict[str, str]:
+def _guarded_subprocess_env(
+    protected_paths: frozenset[str],
+    sealed_roots: tuple[str, ...] | None = None,
+) -> dict[str, str]:
     env = os.environ.copy()
     env["P90_SEALED_HELDOUT_PATHS"] = os.pathsep.join(sorted(protected_paths))
+    roots = sealed_roots if sealed_roots is not None else get_sealed_roots()
+    env["P90_SEALED_ROOTS"] = os.pathsep.join(roots)
     return env
 
 
@@ -230,10 +312,11 @@ def _run_guarded_script(
     script_args: list[str],
     *,
     protected_paths: frozenset[str],
+    sealed_roots: tuple[str, ...] | None = None,
     timeout: int = 30,
 ) -> CheckResult:
     cmd = _build_guarded_cmd(script_path, script_args)
-    env = _guarded_subprocess_env(protected_paths)
+    env = _guarded_subprocess_env(protected_paths, sealed_roots)
     proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, env=env)
     combined = (proc.stdout or "").strip()
     stderr = (proc.stderr or "").strip()
@@ -245,7 +328,7 @@ def _run_guarded_script(
     return CheckResult(passed=proc.returncode == 0, output=combined, exit_code=proc.returncode)
 
 
-def make_guarded_checker(protected_paths: frozenset[str]):
+def make_guarded_checker(protected_paths: frozenset[str], sealed_roots: tuple[str, ...] | None = None):
     def _checker(checker_path: Path, phase: str, payload: dict[str, Any], candidate_output: str, timeout: int = 30) -> CheckResult:
         if phase not in {"runtime", "grade"}:
             raise ValueError(f"Invalid checker phase: {phase}")
@@ -259,13 +342,14 @@ def make_guarded_checker(protected_paths: frozenset[str]):
                 checker_path,
                 [phase, "--case", str(case_file), "--output", str(out_file)],
                 protected_paths=protected_paths,
+                sealed_roots=sealed_roots,
                 timeout=timeout,
             )
 
     return _checker
 
 
-def make_guarded_renderer(protected_paths: frozenset[str]):
+def make_guarded_renderer(protected_paths: frozenset[str], sealed_roots: tuple[str, ...] | None = None):
     def _renderer(
         renderer_path: Path,
         raw_output: str,
@@ -285,6 +369,7 @@ def make_guarded_renderer(protected_paths: frozenset[str]):
                 renderer_path,
                 args,
                 protected_paths=protected_paths,
+                sealed_roots=sealed_roots,
                 timeout=timeout,
             )
 
@@ -909,16 +994,38 @@ def validate_edit_target(target_path: str, manifest: dict[str, Any]) -> tuple[bo
     rel = Path(*parts).as_posix()
     checker_rel = Path(manifest.get("checker", "scripts/check.py")).as_posix()
     skill_rel = Path(manifest.get("skill_file", "SKILL.md")).as_posix()
+    frozen_rels = {Path(str(p)).as_posix() for p in manifest.get("frozen_files", [])}
 
-    if rel == checker_rel or rel == "scripts/check.py":
+    if rel == checker_rel or rel == "scripts/check.py" or rel in frozen_rels:
         return False, rel, f"frozen_path: {rel} is frozen and cannot be modified"
     if parts[0] == "evals" or is_heldout_path(rel):
-        return False, rel, f"frozen_path: {rel} under evals/ or heldout is frozen"
+        return False, rel, f"frozen_path: {rel} under evals/ or sealed/heldout is frozen"
     if rel == skill_rel:
         return True, rel, ""
     if parts[0] in {"tools", "scripts"} and len(parts) >= 2:
         return True, rel, ""
     return False, rel, f"forbidden_path: edits only permitted to {skill_rel}, tools/**, or scripts/** (got {rel!r})"
+
+
+def pin_frozen_files(spec: SkillSpec, staging_checker_path: Path | None = None) -> dict[Path, str]:
+    """Compute SHA-256 hashes for the checker and all manifest-declared frozen files."""
+    pinned: dict[Path, str] = {}
+    pinned[spec.checker_path.resolve()] = sha256_file(spec.checker_path)
+    if staging_checker_path is not None and staging_checker_path.is_file():
+        pinned[staging_checker_path.resolve()] = sha256_file(staging_checker_path)
+    for raw_p in spec.manifest.get("frozen_files", []):
+        p = Path(str(raw_p))
+        if not p.is_absolute():
+            p = (spec.skill_dir / p).resolve()
+        if not p.is_file():
+            raise FrozenContractViolation(f"Declared frozen file missing: {p}")
+        pinned[p] = sha256_file(p)
+    return pinned
+
+
+def verify_pinned_files(pinned: dict[Path, str]) -> None:
+    for path, expected_sha in pinned.items():
+        verify_pinned_checker(path, expected_sha)
 
 
 # ---------------------------------------------------------------------------
@@ -1054,6 +1161,22 @@ def _extract_json_object(text: str) -> dict[str, Any] | None:
         return None
 
 
+def strip_leaked_think(text: str) -> tuple[str, bool]:
+    """Strip closed or unclosed <think>...</think> blocks from teacher output."""
+    cleaned, thought = strip_think_tags(text)
+    leaked = bool(thought) or ("<think" in text.lower()) or ("</think>" in text.lower())
+    low = cleaned.lower()
+    if "<think" in low:
+        idx = low.find("<think")
+        cleaned = cleaned[:idx].strip()
+        leaked = True
+    if "</think>" in cleaned.lower():
+        idx = cleaned.lower().rfind("</think>")
+        cleaned = cleaned[idx + len("</think>") :].strip()
+        leaked = True
+    return cleaned, leaked
+
+
 class OpenAITeacher:
     """Calls any OpenAI-compatible /v1/chat/completions endpoint to propose one skill edit."""
 
@@ -1064,81 +1187,91 @@ class OpenAITeacher:
         *,
         timeout: float = 180.0,
         temperature: float = 0.2,
-        max_tokens: int = 4096,
+        max_tokens: int = 1200,
     ) -> None:
         self.endpoint = endpoint.rstrip("/")
         self.timeout = timeout
         self.temperature = temperature
         self.max_tokens = max_tokens
+        probed = probe_endpoint(self.endpoint, timeout=10.0)
         if not model:
-            probed = probe_endpoint(self.endpoint, timeout=10.0)
             model = probed.get("model_alias") or (probed["models"][0] if probed.get("models") else "default")
         self.model = str(model)
+        self.gguf_sha256: str | None = resolve_gguf_sha256(None, probed.get("model_path"))
         self.name = f"openai:{self.endpoint}:{self.model}"
         self._client = ClimbStudentClient(self.endpoint, timeout=timeout)
 
     def propose_edit(self, ctx: TeacherContext) -> ProposedEdit | None:
         assert_no_heldout_in_teacher_context(ctx)
         system_prompt = (
-            "You are a Project 90 skill distillation teacher improving a skill for a <=3B toaster student model.\n"
-            "Propose EXACTLY ONE targeted edit to reduce DEV failures without breaking any passing DEV cases.\n"
+            "You are a Project 90 skill distillation teacher improving a skill for a <=3B student model.\n"
+            "Propose EXACTLY ONE edit to reduce DEV failures without regressing passing DEV cases.\n"
             "Rules:\n"
-            "1. You may ONLY edit SKILL.md, a file in tools/, or a deterministic script in scripts/ (e.g. scripts/render.py).\n"
-            "2. NEVER edit scripts/check.py or anything under evals/ (they are frozen).\n"
-            "3. Keep SKILL.md concise (<= 150 lines recommended, hard cap 250 lines) and NEVER put triple-backtick code fences inside SKILL.md.\n"
-            "4. Prefer deterministic rules in scripts/ or clear numbered decision rules + 1 worked example in SKILL.md.\n"
-            "5. Output ONLY one raw JSON object with keys: "
-            '{"path": "<relpath>", "mode": "replace"|"diff", "content": "<full file or unified diff>", "rationale": "<short why>"}.'
+            "1. ONLY edit SKILL.md (or a script in tools/ or scripts/, NEVER scripts/check.py or evals/**).\n"
+            "2. Keep SKILL.md concise (<= 120 lines, NEVER include triple-backtick code fences).\n"
+            "3. Fix the root cause of the largest failure cluster with clear rules and 1-2 short examples.\n"
+            "4. Output ONLY one raw JSON object: "
+            '{"path": "SKILL.md", "mode": "replace"|"diff", "content": "<full file or unified diff>", "rationale": "<short why>"}.'
         )
+        # Keep prompt comfortably under ~2200 tokens so prompt + max_tokens (1200) < 3500 tokens on 4096-ctx slots.
         compact_clusters: list[dict[str, Any]] = []
-        for cl in ctx.failure_clusters[:6]:
+        for cl in ctx.failure_clusters[:5]:
             compact_clusters.append(
                 {
-                    "reason": cl["reason"],
+                    "reason": str(cl["reason"])[:180],
                     "count": cl["count"],
-                    "case_ids": cl["case_ids"][:6],
+                    "case_ids": cl["case_ids"][:4],
                     "examples": [
                         {
                             "case_id": ex["case_id"],
-                            "input": str(ex["input"])[:600],
-                            "output": str(ex["output"])[:400],
-                            "checker_reason": ex["checker_reason"],
+                            "input": str(ex["input"])[:260],
+                            "output": str(ex["output"])[:220],
+                            "checker_reason": str(ex["checker_reason"])[:180],
                         }
                         for ex in cl.get("examples", [])[:2]
                     ],
                 }
             )
+        editable_files: dict[str, str] = {}
+        for k, v in ctx.skill_files.items():
+            if k in {"scripts/check.py", "scripts/solve_code.py", "manifest.json"}:
+                continue
+            editable_files[k] = v[:4500]
         user_payload = {
             "iteration": ctx.iteration,
             "skill_id": ctx.skill_id,
-            "current_files": {
-                k: (v[:6000] if k == "scripts/check.py" else v)
-                for k, v in ctx.skill_files.items()
-            },
+            "editable_files": editable_files,
             "dev_failure_clusters": compact_clusters,
-            "previous_attempts": ctx.previous_history[-5:],
+            "previous_attempts": ctx.previous_history[-3:],
         }
-        resp = self._client.chat(
-            model=self.model,
-            messages=[
-                {"role": "system", "content": system_prompt},
-                {"role": "user", "content": json.dumps(user_payload, ensure_ascii=False, indent=2)},
-            ],
-            seed=100 + ctx.iteration,
-            temperature=self.temperature,
-            max_tokens=self.max_tokens,
-            think=False,
-        )
-        obj = _extract_json_object(resp.content)
+        try:
+            resp = self._client.chat(
+                model=self.model,
+                messages=[
+                    {"role": "system", "content": system_prompt},
+                    {"role": "user", "content": json.dumps(user_payload, ensure_ascii=False)},
+                ],
+                seed=100 + ctx.iteration,
+                temperature=self.temperature,
+                max_tokens=self.max_tokens,
+                think=False,
+            )
+        except Exception as exc:
+            raise TeacherNoValidEdit(f"teacher_request_error: {exc}") from exc
+
+        cleaned, _leaked = strip_leaked_think(resp.content)
+        if not cleaned:
+            raise TeacherNoValidEdit(f"teacher_empty_output (tokens_out={resp.tokens_out})")
+        obj = _extract_json_object(cleaned)
         if not obj:
-            return None
+            raise TeacherNoValidEdit(f"teacher_unparseable_json (tokens_out={resp.tokens_out}): {cleaned[:140]!r}")
         target = str(obj.get("path") or obj.get("target_path") or "").strip()
         mode = str(obj.get("mode") or "replace").strip().lower()
         if mode not in {"replace", "diff"}:
             mode = "replace"
         content = str(obj.get("content") or obj.get("diff") or "")
         if not target or not content:
-            return None
+            raise TeacherNoValidEdit(f"teacher_missing_fields (target={target!r}, has_content={bool(content)})")
         return ProposedEdit(
             target_path=target,
             mode=mode,
@@ -1147,7 +1280,7 @@ class OpenAITeacher:
         )
 
 
-def parse_teacher_spec(spec: str | None) -> TeacherBackend:
+def parse_teacher_spec(spec: str | None, *, max_tokens: int = 1200) -> TeacherBackend:
     if not spec or spec.strip().lower() == "none":
         return NoTeacher()
     s = spec.strip()
@@ -1156,7 +1289,7 @@ def parse_teacher_spec(spec: str | None) -> TeacherBackend:
         return ScriptedTeacher(path)
     if s.startswith("openai:"):
         endpoint, model = _parse_openai_teacher_spec(s)
-        return OpenAITeacher(endpoint, model)
+        return OpenAITeacher(endpoint, model, max_tokens=max_tokens)
     raise ValueError(
         f"Unsupported --teacher value {spec!r}. Expected 'none', 'scripted:<path.jsonl>', or 'openai:http://HOST:PORT[:model]'."
     )
@@ -1171,6 +1304,7 @@ def run_code_only_probe(
     dev_cases: list[dict[str, Any]],
     *,
     protected_paths: frozenset[str],
+    sealed_roots: tuple[str, ...] | None = None,
 ) -> dict[str, Any]:
     solver_rel = spec.manifest.get("solver")
     if not solver_rel:
@@ -1178,6 +1312,7 @@ def run_code_only_probe(
             "applicable": False,
             "all_passed": False,
             "passed": 0,
+            "failures": None,
             "total": len(dev_cases),
             "message": "code-only: not applicable",
         }
@@ -1187,11 +1322,12 @@ def run_code_only_probe(
             "applicable": False,
             "all_passed": False,
             "passed": 0,
+            "failures": None,
             "total": len(dev_cases),
             "message": f"code-only: solver missing ({solver_rel})",
         }
-    checker_fn = make_guarded_checker(protected_paths)
-    renderer_fn = make_guarded_renderer(protected_paths)
+    checker_fn = make_guarded_checker(protected_paths, sealed_roots)
+    renderer_fn = make_guarded_renderer(protected_paths, sealed_roots)
     passed = 0
     for case in dev_cases:
         runtime_payload = {"id": case["id"], "input": case["input"]}
@@ -1202,17 +1338,19 @@ def run_code_only_probe(
         if grade.passed:
             passed += 1
     total = len(dev_cases)
+    failures = total - passed
     all_passed = total > 0 and passed == total
     msg = (
         f"code-only: {passed}/{total} pass — no LLM needed"
         if all_passed
-        else f"code-only: {passed}/{total} pass — continuing with LLM climb"
+        else f"code-only: {passed}/{total} pass ({failures} failures) — continuing with LLM climb"
     )
     return {
         "applicable": True,
         "solver": str(solver_rel),
         "all_passed": all_passed,
         "passed": passed,
+        "failures": failures,
         "total": total,
         "message": msg,
     }
@@ -1239,11 +1377,17 @@ async def evaluate_dev_parallel(
     protected_paths: frozenset[str],
     trials_log_path: Path,
     run_meta: dict[str, Any],
+    mode: str = "distilled",
+    sealed_roots: tuple[str, ...] | None = None,
 ) -> tuple[list[ClimbTrialResult], float]:
     """Run dev_cases x seeds concurrently using asyncio.Semaphore(slots) and a bounded Queue."""
-    skill_text = _strip_frontmatter(spec.skill_md_path.read_text(encoding="utf-8"))
-    checker_fn = make_guarded_checker(protected_paths)
-    renderer_fn = make_guarded_renderer(protected_paths)
+    skill_text = (
+        _strip_frontmatter(spec.skill_md_path.read_text(encoding="utf-8"))
+        if mode == "distilled"
+        else None
+    )
+    checker_fn = make_guarded_checker(protected_paths, sealed_roots)
+    renderer_fn = make_guarded_renderer(protected_paths, sealed_roots)
 
     eff_slots = max(1, int(slots))
     queue: asyncio.Queue[tuple[dict[str, Any], int] | None] = asyncio.Queue(maxsize=eff_slots)
@@ -1258,11 +1402,11 @@ async def evaluate_dev_parallel(
             case,
             client,
             model,
-            mode="distilled",
+            mode=mode,
             seed=seed,
             temperature=temperature,
             max_tokens=max_tokens,
-            max_attempts=max_attempts,
+            max_attempts=1 if mode == "bare" else max_attempts,
             think=think,
             checker_fn=checker_fn,
             renderer_fn=renderer_fn,
@@ -1306,6 +1450,7 @@ async def evaluate_dev_parallel(
         log_row = {
             "ts": trial_res.ts,
             "iter": trial_res.iter,
+            "mode": mode,
             "skill_sha": trial_res.skill_sha,
             "case_id": trial_res.case_id,
             "seed": trial_res.seed,
@@ -1321,10 +1466,13 @@ async def evaluate_dev_parallel(
             "gguf_sha256": run_meta["gguf_sha256"],
             "ctx": run_meta["ctx"],
             "slots": run_meta["slots"],
+            "server_np": run_meta["server_np"],
             "hardware": run_meta["hardware"],
             "think": run_meta["think"],
             "temperature": run_meta["temperature"],
             "endpoint": run_meta["endpoint"],
+            "teacher_model": run_meta.get("teacher_model"),
+            "teacher_gguf_sha256": run_meta.get("teacher_gguf_sha256"),
         }
         line = json.dumps(log_row, ensure_ascii=False) + "\n"
         with log_lock:
@@ -1437,6 +1585,7 @@ def run_climb(
     temperature: float | None = None,
     max_tokens: int | None = None,
     max_attempts: int | None = None,
+    teacher_max_tokens: int = 1200,
     timeout: float = 180.0,
     retry_base_delay: float = 0.25,
     retry_max_delay: float = 8.0,
@@ -1444,33 +1593,36 @@ def run_climb(
     root: Path | None = None,
     quiet: bool = False,
     guard_out: dict[str, Any] | None = None,
+    sealed_roots: list[Path] | None = None,
 ) -> dict[str, Any]:
     """Run the closed dev hill-climb loop and return the summary dict."""
     skill_dir = resolve_skill_dir(skill_id_or_dir, root=root)
     heldout_ref = skill_dir / "evals" / "heldout.jsonl"
+    eff_sealed_roots = get_sealed_roots(sealed_roots)
 
     # Refuse-to-start sealed-split checks BEFORE installing guard or opening anything
     if workdir is not None:
         wd = Path(workdir).resolve()
-        if is_heldout_path(str(wd)):
-            raise SealedSplitAccess(f"Refusing to use workdir matching heldout: {wd}")
+        if is_heldout_path(str(wd), sealed_roots=eff_sealed_roots):
+            raise SealedSplitAccess(f"Refusing to use workdir matching heldout/sealed: {wd}")
         evals_dir = (skill_dir / "evals").resolve()
         if wd == evals_dir or evals_dir in wd.parents:
             raise SealedSplitAccess(f"Refusing to place workdir inside evals/: {wd}")
     else:
         wd = None
 
-    if isinstance(teacher, str) and is_heldout_path(teacher):
-        raise SealedSplitAccess(f"Refusing teacher spec referencing heldout: {teacher}")
+    if isinstance(teacher, str) and is_heldout_path(teacher, sealed_roots=eff_sealed_roots):
+        raise SealedSplitAccess(f"Refusing teacher spec referencing heldout/sealed: {teacher}")
 
-    protected_paths = frozenset({os.path.realpath(str(heldout_ref))})
-    guard = SealedSplitGuard(protected_paths=[heldout_ref])
+    protected_paths = frozenset({os.path.normpath(os.path.abspath(str(heldout_ref)))})
+    guard = SealedSplitGuard(protected_paths=[heldout_ref], sealed_roots=sealed_roots)
 
     with guard:
         spec = load_skill_dir_for_climb(skill_dir)
         skill_id = str(spec.manifest.get("id") or skill_dir.name)
         dev_path = resolve_dev_split(skill_dir, split="dev")
         dev_cases = load_jsonl(dev_path)
+        assert_no_sealed_instances(dev_cases, str(dev_path))
         if not dev_cases:
             raise ValueError(f"Dev split has no cases: {dev_path}")
 
@@ -1493,7 +1645,7 @@ def run_climb(
         diffs_log_path = wd / "diffs.jsonl"
         summary_path = wd / "summary.json"
 
-        # Pin checker SHA-256 (immutable throughout climb)
+        # Pin checker SHA-256 + all manifest-declared frozen files (immutable throughout climb)
         pinned_checker_sha = sha256_file(spec.checker_path)
         checker_rel = Path(spec.manifest.get("checker", "scripts/check.py")).as_posix()
 
@@ -1510,11 +1662,13 @@ def run_climb(
             dev_path=dev_path,
             heldout_path=heldout_ref,
         )
-        verify_pinned_checker(staging_spec.checker_path, pinned_checker_sha)
+        pinned_frozen = pin_frozen_files(spec, staging_spec.checker_path)
+        verify_pinned_files(pinned_frozen)
 
         # Probe endpoint & collect run-level metadata ONCE
         probed = probe_endpoint(endpoint, timeout=min(10.0, timeout))
-        eff_slots = int(slots) if slots is not None else int(probed.get("slots") or 1)
+        server_np = int(probed.get("slots") or (slots if slots is not None else 1))
+        eff_slots = int(slots) if slots is not None else server_np
         eff_slots = max(1, eff_slots)
         eff_model = model or probed.get("model_alias") or (probed["models"][0] if probed.get("models") else "local-model")
         eff_gguf_sha = resolve_gguf_sha256(gguf_sha256, probed.get("model_path"))
@@ -1527,7 +1681,13 @@ def run_climb(
         eff_max_attempts = int(max_attempts) if max_attempts is not None else int(spec.manifest.get("max_attempts", 3))
         think_bool, think_label = _normalize_think(think)
 
-        teacher_backend: TeacherBackend = teacher if not isinstance(teacher, (str, type(None))) else parse_teacher_spec(teacher)
+        teacher_backend: TeacherBackend = (
+            teacher
+            if not isinstance(teacher, (str, type(None)))
+            else parse_teacher_spec(teacher, max_tokens=teacher_max_tokens)
+        )
+        teacher_model = getattr(teacher_backend, "model", None) or teacher_backend.name
+        teacher_gguf_sha = getattr(teacher_backend, "gguf_sha256", None)
 
         run_meta = {
             "git_sha": git_sha,
@@ -1536,10 +1696,13 @@ def run_climb(
             "gguf_sha256": eff_gguf_sha,
             "ctx": eff_ctx,
             "slots": eff_slots,
+            "server_np": server_np,
             "hardware": hardware,
             "think": think_label,
             "temperature": eff_temp,
             "endpoint": endpoint.rstrip("/"),
+            "teacher_model": teacher_model,
+            "teacher_gguf_sha256": teacher_gguf_sha,
         }
 
         summary: dict[str, Any] = {
@@ -1551,19 +1714,29 @@ def run_climb(
             "gguf_sha256": eff_gguf_sha,
             "ctx": eff_ctx,
             "slots": eff_slots,
+            "server_np": server_np,
+            "certify_at_np": server_np,
+            "certify_at_np_note": (
+                "Batched 1-slot vs multi-slot outputs are not guaranteed byte-identical; "
+                f"blind held-out certification must run at this same deployed -np ({server_np}) slot config."
+            ),
             "hardware": hardware,
             "think": think_label,
             "temperature": eff_temp,
             "teacher": teacher_backend.name,
+            "teacher_model": teacher_model,
+            "teacher_gguf_sha256": teacher_gguf_sha,
             "git_sha": git_sha,
             "git_dirty": git_dirty,
             "seeds": seeds,
             "dev_cases": len(dev_cases),
             "pinned_checker_sha": pinned_checker_sha,
+            "pinned_frozen_count": len(pinned_frozen),
             "initial_sha": initial_sha,
             "best_sha": initial_sha,
             "applied": False,
             "stop_reason": "",
+            "code_only_failures": None,
             "code_only_probe": {"applicable": False, "all_passed": False, "message": "code-only: skipped"},
             "iterations": [],
             "failure_curve": [],
@@ -1571,9 +1744,15 @@ def run_climb(
 
         # Code-first probe (before iteration 1)
         if code_only_probe:
-            verify_pinned_checker(spec.checker_path, pinned_checker_sha)
-            probe_res = run_code_only_probe(staging_spec, dev_cases, protected_paths=protected_paths)
+            verify_pinned_files(pinned_frozen)
+            probe_res = run_code_only_probe(
+                staging_spec,
+                dev_cases,
+                protected_paths=protected_paths,
+                sealed_roots=eff_sealed_roots,
+            )
             summary["code_only_probe"] = probe_res
+            summary["code_only_failures"] = probe_res.get("failures")
             if not quiet:
                 print(probe_res["message"], flush=True)
             if probe_res.get("all_passed"):
@@ -1623,8 +1802,7 @@ def run_climb(
             return dev_failures, dev_trials
 
         # Baseline evaluation (iteration 0)
-        verify_pinned_checker(spec.checker_path, pinned_checker_sha)
-        verify_pinned_checker(staging_spec.checker_path, pinned_checker_sha)
+        verify_pinned_files(pinned_frozen)
         current_sha = initial_sha
         current_trials, wall_s = asyncio.run(
             evaluate_dev_parallel(
@@ -1643,6 +1821,7 @@ def run_climb(
                 protected_paths=protected_paths,
                 trials_log_path=trials_log_path,
                 run_meta=run_meta,
+                sealed_roots=eff_sealed_roots,
             )
         )
         current_failures, total_trials = _record_iter(0, current_sha, current_trials, wall_s, True)
@@ -1662,8 +1841,7 @@ def run_climb(
                     stop_reason = "budget"
                     break
 
-                verify_pinned_checker(spec.checker_path, pinned_checker_sha)
-                verify_pinned_checker(staging_spec.checker_path, pinned_checker_sha)
+                verify_pinned_files(pinned_frozen)
 
                 clusters = cluster_failures(current_trials)
                 tctx = TeacherContext(
@@ -1675,7 +1853,31 @@ def run_climb(
                 )
                 assert_no_heldout_in_teacher_context(tctx)
 
-                edit = teacher_backend.propose_edit(tctx)
+                try:
+                    edit = teacher_backend.propose_edit(tctx)
+                except TeacherNoValidEdit as exc:
+                    diff_rec = {
+                        "ts": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                        "iter": it,
+                        "parent_sha": current_sha,
+                        "candidate_sha": current_sha,
+                        "target_path": "",
+                        "accepted": False,
+                        "reason": str(exc),
+                        "failures_before": current_failures,
+                        "failures_after": current_failures,
+                        "regressions": [],
+                        "diff": "",
+                        "rationale": "",
+                    }
+                    _append_jsonl(diffs_log_path, diff_rec)
+                    history.append({k: diff_rec[k] for k in ("iter", "target_path", "accepted", "reason", "failures_before", "failures_after")})
+                    consecutive_rejections += 1
+                    if consecutive_rejections >= plateau:
+                        stop_reason = "plateau"
+                        break
+                    continue
+
                 if edit is None:
                     stop_reason = "no_teacher" if teacher_backend.name == "none" else "teacher_exhausted"
                     break
@@ -1763,9 +1965,8 @@ def run_climb(
                 target_file.parent.mkdir(parents=True, exist_ok=True)
                 target_file.write_text(after_text, encoding="utf-8")
 
-                # Verify pinned checker wasn't touched, snapshot candidate version
-                verify_pinned_checker(spec.checker_path, pinned_checker_sha)
-                verify_pinned_checker(staging_spec.checker_path, pinned_checker_sha)
+                # Verify pinned checker + frozen files weren't touched, snapshot candidate version
+                verify_pinned_files(pinned_frozen)
                 candidate_sha, _cand_ver_dir = snapshot_skill_version(staging_dir, versions_dir, spec.manifest)
 
                 try:
@@ -1786,6 +1987,7 @@ def run_climb(
                             protected_paths=protected_paths,
                             trials_log_path=trials_log_path,
                             run_meta=run_meta,
+                            sealed_roots=eff_sealed_roots,
                         )
                     )
                 except SealedSplitAccess:
@@ -1847,14 +2049,14 @@ def run_climb(
 
         # Apply best version back to skill_dir ONLY if --apply is set and an improvement was accepted
         if apply and current_sha != initial_sha:
-            verify_pinned_checker(spec.checker_path, pinned_checker_sha)
+            verify_pinned_files(pinned_frozen)
             sync_version_to_dir(
                 versions_dir / current_sha,
                 skill_dir,
                 spec.manifest,
                 skip_relpaths={checker_rel, "scripts/check.py", "manifest.json"},
             )
-            verify_pinned_checker(spec.checker_path, pinned_checker_sha)
+            verify_pinned_files(pinned_frozen)
             summary["applied"] = True
 
         summary_path.write_text(json.dumps(summary, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
@@ -1876,3 +2078,119 @@ def run_climb(
             guard_out["heldout_open_attempts"] = list(guard.heldout_open_attempts)
 
     return summary
+
+
+def run_bare_baseline(
+    skill_id_or_dir: str,
+    *,
+    endpoint: str,
+    model: str | None = None,
+    slots: int | None = None,
+    seeds: int = 3,
+    workdir: Path | str,
+    think: str = "off",
+    gguf_sha256: str | None = None,
+    temperature: float | None = None,
+    max_tokens: int | None = None,
+    timeout: float = 180.0,
+    root: Path | None = None,
+    sealed_roots: list[Path] | None = None,
+) -> dict[str, Any]:
+    """Run bare-student baseline (no skill, no FIX loop) over the public dev split x seeds."""
+    skill_dir = resolve_skill_dir(skill_id_or_dir, root=root)
+    heldout_ref = skill_dir / "evals" / "heldout.jsonl"
+    eff_sealed_roots = get_sealed_roots(sealed_roots)
+    wd = Path(workdir).resolve()
+    if is_heldout_path(str(wd), sealed_roots=eff_sealed_roots):
+        raise SealedSplitAccess(f"Refusing bare workdir matching heldout/sealed: {wd}")
+
+    protected_paths = frozenset({os.path.normpath(os.path.abspath(str(heldout_ref)))})
+    guard = SealedSplitGuard(protected_paths=[heldout_ref], sealed_roots=sealed_roots)
+    with guard:
+        spec = load_skill_dir_for_climb(skill_dir)
+        dev_path = resolve_dev_split(skill_dir, split="dev")
+        dev_cases = load_jsonl(dev_path)
+        assert_no_sealed_instances(dev_cases, str(dev_path))
+        wd.mkdir(parents=True, exist_ok=True)
+        trials_path = wd / "bare_trials.jsonl"
+        if trials_path.exists():
+            trials_path.unlink()
+        probed = probe_endpoint(endpoint, timeout=min(10.0, timeout))
+        server_np = int(probed.get("slots") or (slots if slots is not None else 1))
+        eff_slots = max(1, int(slots) if slots is not None else server_np)
+        eff_model = model or probed.get("model_alias") or (probed["models"][0] if probed.get("models") else "local-model")
+        eff_gguf_sha = resolve_gguf_sha256(gguf_sha256, probed.get("model_path"))
+        eff_ctx = probed.get("ctx")
+        git_sha, git_dirty = get_git_info(root or skill_dir)
+        hardware = get_hardware_info()
+        eff_temp = float(temperature) if temperature is not None else float(spec.manifest.get("temperature", 0.1))
+        eff_max_tokens = int(max_tokens) if max_tokens is not None else int(spec.manifest.get("max_tokens", 1024))
+        think_bool, think_label = _normalize_think(think)
+        run_meta = {
+            "git_sha": git_sha,
+            "git_dirty": git_dirty,
+            "model": eff_model,
+            "gguf_sha256": eff_gguf_sha,
+            "ctx": eff_ctx,
+            "slots": eff_slots,
+            "server_np": server_np,
+            "hardware": hardware,
+            "think": think_label,
+            "temperature": eff_temp,
+            "endpoint": endpoint.rstrip("/"),
+            "teacher_model": None,
+            "teacher_gguf_sha256": None,
+        }
+        client = ClimbStudentClient(endpoint, timeout=timeout)
+        trials, wall_s = asyncio.run(
+            evaluate_dev_parallel(
+                spec,
+                dev_cases,
+                client,
+                model=eff_model,
+                seeds=seeds,
+                slots=eff_slots,
+                iteration=0,
+                skill_sha="bare",
+                temperature=eff_temp,
+                max_tokens=eff_max_tokens,
+                max_attempts=1,
+                think=think_bool,
+                protected_paths=protected_paths,
+                trials_log_path=trials_path,
+                run_meta=run_meta,
+                mode="bare",
+                sealed_roots=eff_sealed_roots,
+            )
+        )
+        dev_trials = len(trials)
+        dev_failures = sum(1 for t in trials if t.verdict != "pass")
+        tasks_per_min = round((dev_trials / wall_s) * 60.0, 2) if wall_s > 0 else 0.0
+        tps_vals = [t.tok_per_sec for t in trials if t.tok_per_sec > 0]
+        mean_tok_s = round(statistics.mean(tps_vals), 1) if tps_vals else 0.0
+        out = {
+            "skill_id": str(spec.manifest.get("id") or skill_dir.name),
+            "mode": "bare",
+            "endpoint": endpoint.rstrip("/"),
+            "model": eff_model,
+            "gguf_sha256": eff_gguf_sha,
+            "ctx": eff_ctx,
+            "slots": eff_slots,
+            "server_np": server_np,
+            "certify_at_np": server_np,
+            "hardware": hardware,
+            "think": think_label,
+            "temperature": eff_temp,
+            "git_sha": git_sha,
+            "git_dirty": git_dirty,
+            "seeds": seeds,
+            "dev_cases": len(dev_cases),
+            "dev_trials": dev_trials,
+            "dev_failures": dev_failures,
+            "dev_passed": dev_trials - dev_failures,
+            "wall_s": wall_s,
+            "tasks_per_min": tasks_per_min,
+            "mean_tok_s": mean_tok_s,
+        }
+        (wd / "bare_summary.json").write_text(json.dumps(out, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        return out
