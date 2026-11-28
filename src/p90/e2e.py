@@ -8,8 +8,11 @@ Supports four comparable pipelines on identical instances and seeds:
 """
 from __future__ import annotations
 
+import concurrent.futures
+import hashlib
 import importlib.util
 import json
+import os
 import platform
 import shlex
 import socket
@@ -38,10 +41,24 @@ from p90.sendback import (
     classify_trial,
     detect_missing_inputs,
     parse_send_back,
+    run_required_inputs_gate,
 )
 from p90.stats import clopper_pearson_upper
 
 PIPELINES = ("code_only", "bare", "skill", "code_plus_model", "tool_augmented")
+SPLITS = ("public_heldout_leaked", "fresh_dev", "fresh_sealed")
+
+SPLIT_EVIDENCE_STATUS: dict[str, str] = {
+    "public_heldout_leaked": "dev_leaked_not_evidence",
+    "fresh_dev": "dev_only",
+    "fresh_sealed": "evidence",
+}
+
+SPLIT_LABELS: dict[str, str] = {
+    "public_heldout_leaked": "public held-out (leaked), not sealed",
+    "fresh_dev": "fresh unseen dev (public), not sealed",
+    "fresh_sealed": "fresh unseen sealed held-out",
+}
 
 PIPELINE_DEFINITIONS: dict[str, str] = {
     "code_only": "Pure deterministic code baseline (baselines/code_only/<skill>.py); 0 model calls.",
@@ -669,17 +686,98 @@ def _select_trials(cases: list[dict[str, Any]], n: int, base_seed: int) -> list[
     return plan
 
 
+def _read_systemd_unit_readonly(unit_name: str | None) -> str | None:
+    if not unit_name:
+        return None
+    try:
+        p = subprocess.run(
+            ["systemctl", "--user", "cat", unit_name],
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+        if p.returncode == 0 and p.stdout.strip():
+            return p.stdout.replace(str(Path.home()), "~").strip()
+    except Exception:
+        pass
+    return None
+
+
+def _load_split_cases(
+    entry: dict[str, Any],
+    split: str,
+    base: Path,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], dict[str, Any]]:
+    """Return (complete_cases, incomplete_sendback_cases, split_meta) for the chosen split."""
+    eid = entry["id"]
+    skill_folder = Path(entry["skill"]["path"]).parent.name
+    req_inputs = entry.get("required_inputs") or []
+
+    if split == "public_heldout_leaked":
+        manifest_path = base / entry["instances"]["manifest_path"]
+        public_cases = load_jsonl(manifest_path)
+        sb_path = base / "instances_sendback" / f"{eid}.jsonl"
+        sb_cases = (
+            [json.loads(ln) for ln in sb_path.read_text(encoding="utf-8").splitlines() if ln.strip()]
+            if sb_path.is_file()
+            else []
+        )
+        return public_cases, sb_cases, {
+            "manifest_path": entry["instances"]["manifest_path"],
+            "manifest_sha256": sha256_file(manifest_path),
+        }
+
+    if split == "fresh_dev":
+        dev_path = base / "instances_fresh" / f"{skill_folder}.dev.jsonl"
+        if not dev_path.is_file():
+            raise FileNotFoundError(f"Missing fresh_dev split: {dev_path}")
+        all_rows = [json.loads(ln) for ln in dev_path.read_text(encoding="utf-8").splitlines() if ln.strip()]
+        comp = [r for r in all_rows if not r.get("should_send_back")]
+        incomp = [r for r in all_rows if r.get("should_send_back")]
+        return comp, incomp, {
+            "manifest_path": str(dev_path.relative_to(base)),
+            "manifest_sha256": sha256_file(dev_path),
+        }
+
+    if split == "fresh_sealed":
+        commit_path = base / "instances_fresh" / f"sealed-commitment-{skill_folder}.json"
+        if not commit_path.is_file():
+            raise FileNotFoundError(f"Missing fresh_sealed commitment: {commit_path}")
+        commitment = json.loads(commit_path.read_text(encoding="utf-8"))
+        sealed_path = Path(os.path.expanduser(commitment["sealed_path"]))
+        if not sealed_path.is_file():
+            raise FileNotFoundError(f"Sealed split file not found: {commitment['sealed_path']}")
+        actual_sha = sha256_file(sealed_path)
+        if actual_sha != commitment["sha256"]:
+            raise ValueError(f"Sealed split SHA-256 mismatch: expected {commitment['sha256']}, got {actual_sha}")
+        all_rows = [json.loads(ln) for ln in sealed_path.read_text(encoding="utf-8").splitlines() if ln.strip()]
+        comp = [r for r in all_rows if not r.get("should_send_back")]
+        incomp = [r for r in all_rows if r.get("should_send_back")]
+        return comp, incomp, {
+            "manifest_path": commitment["sealed_path"],
+            "manifest_sha256": actual_sha,
+            "commitment_path": str(commit_path.relative_to(base)),
+            "commitment_sha256": sha256_file(commit_path),
+        }
+
+    raise ValueError(f"Unsupported split: {split!r}")
+
+
 def run_e2e(
     entry_id: str,
     *,
-    n: int = 100,
+    n: int | None = 100,
+    seeds: int | None = None,
+    split: str = "public_heldout_leaked",
     endpoint: str | None = None,
     include_sendback: bool = False,
     pipeline: str = "code_plus_model",
     gguf_path: Path | None = None,
     engine_override: str | None = None,
     systemd_unit: str | None = None,
+    args_file: Path | None = None,
     server_argv_actual: list[str] | None = None,
+    concurrency: int = 1,
     allow_dirty: bool = False,
     max_attempts: int = 3,
     verbose: bool = True,
@@ -689,6 +787,10 @@ def run_e2e(
     """Execute a cold-start end-to-end run using ONLY the catalog v2 entry."""
     if pipeline not in PIPELINES:
         raise ValueError(f"Unsupported pipeline: {pipeline!r} (expected one of {PIPELINES})")
+    if split not in SPLITS:
+        raise ValueError(f"Unsupported split: {split!r} (expected one of {SPLITS})")
+    if concurrency < 1 or concurrency > 8:
+        raise ValueError(f"concurrency must be between 1 and 8 (got {concurrency})")
 
     base = root or repo_root()
     git_sha_pre, git_dirty_pre, git_dirty_files = _git_provenance(base)
@@ -749,24 +851,22 @@ def run_e2e(
             entry, eff_endpoint, engine_override=engine_override
         )
 
-    # 3. Load instances solely via catalog entry paths
-    inst_cfg = entry["instances"]
-    manifest_path = base / inst_cfg["manifest_path"]
-    public_cases = load_jsonl(manifest_path)
-
+    # 3. Load split instances
+    raw_complete, raw_incomplete, split_meta = _load_split_cases(entry, split, base)
     req_inputs = entry.get("required_inputs") or []
-    sendback_cases: list[dict[str, Any]] = []
-    if include_sendback:
-        complete_pool = [c for c in public_cases if not detect_missing_inputs(req_inputs, c["input"])]
-        sb_path = base / "instances_sendback" / f"{entry_id}.jsonl"
-        if sb_path.is_file():
-            sendback_cases = [
-                json.loads(ln)
-                for ln in sb_path.read_text(encoding="utf-8").splitlines()
-                if ln.strip()
-            ]
+    sendback_mode = (entry.get("send_back") or {}).get("mode", "code_gate")
+    use_code_gate = (
+        sendback_mode == "code_gate"
+        and pipeline in {"code_plus_model", "tool_augmented"}
+        and bool(req_inputs)
+        and (include_sendback or split in {"fresh_dev", "fresh_sealed"})
+    )
+
+    if split == "public_heldout_leaked" and include_sendback:
+        complete_pool = [c for c in raw_complete if not detect_missing_inputs(req_inputs, c["input"])]
     else:
-        complete_pool = public_cases
+        complete_pool = raw_complete
+    sendback_cases = raw_incomplete if include_sendback else []
 
     sampling = rt["sampling"]
     base_seed = int(sampling.get("seed", 1))
@@ -778,61 +878,67 @@ def run_e2e(
     max_tokens = int(rt.get("max_tokens", 1024))
     think = bool(rt.get("think", False))
 
-    trial_plan: list[tuple[dict[str, Any], int, bool]] = [
-        (c, s, False) for c, s in _select_trials(complete_pool, n, base_seed)
-    ]
-    if include_sendback and sendback_cases:
-        for idx, sc in enumerate(sendback_cases):
-            trial_plan.append((sc, base_seed + idx, True))
+    # Build trial plan: if --seeds is set, run `seeds` x all unique cases; else run `n` cycled trials
+    trial_plan: list[tuple[dict[str, Any], int, bool]] = []
+    if seeds is not None and seeds > 0:
+        for s_off in range(seeds):
+            for c in complete_pool:
+                trial_plan.append((c, base_seed + s_off, False))
+        if include_sendback and sendback_cases:
+            for s_off in range(seeds):
+                for sc in sendback_cases:
+                    trial_plan.append((sc, base_seed + s_off, True))
+    else:
+        eff_n = n if n is not None else len(complete_pool)
+        trial_plan = [(c, s, False) for c, s in _select_trials(complete_pool, eff_n, base_seed)]
+        if include_sendback and sendback_cases:
+            for idx, sc in enumerate(sendback_cases):
+                trial_plan.append((sc, base_seed + idx, True))
 
     skill_text = _strip_frontmatter(skill_path.read_text(encoding="utf-8"))
-    if include_sendback and req_inputs:
+    # Only bare/skill (model-only ablations) receive the send-back prose addendum;
+    # code_plus_model & tool_augmented use the pre-model deterministic code gate!
+    if include_sendback and req_inputs and not use_code_gate:
         skill_text_eff = skill_text + build_sendback_system_addendum(req_inputs)
     else:
         skill_text_eff = skill_text
 
-    # Only claim catalog's server_args_file when the actual endpoint & engine match the catalog default
+    # Provenance for args file / systemd unit
+    home_str = str(Path.home())
     catalog_args_file_rel = rt.get("server_args_file")
-    endpoint_matches_catalog = (
-        pipeline != "code_only"
-        and eff_endpoint.rstrip("/") == str(rt.get("endpoint_hint") or "").rstrip("/")
-        and ((rt.get("engine") == "ollama" and backend_kind == "ollama") or (rt.get("engine") == "llama.cpp" and backend_kind == "openai"))
-    )
-    args_file_rel: str | None = catalog_args_file_rel if endpoint_matches_catalog else None
+    unit_text = _read_systemd_unit_readonly(systemd_unit) if pipeline != "code_only" else None
+    args_file_rel: str | None = None
     args_file_contents: str | None = None
-    if args_file_rel and (base / args_file_rel).is_file():
-        args_file_contents = (base / args_file_rel).read_text(encoding="utf-8")
+    if pipeline != "code_only":
+        if args_file is not None and args_file.is_file():
+            args_file_rel = str(args_file).replace(home_str, "~")
+            args_file_contents = args_file.read_text(encoding="utf-8").replace(home_str, "~")
+        else:
+            endpoint_matches_catalog = (
+                eff_endpoint.rstrip("/") == str(rt.get("endpoint_hint") or "").rstrip("/")
+                and (
+                    (rt.get("engine") == "ollama" and backend_kind == "ollama")
+                    or (rt.get("engine") == "llama.cpp" and backend_kind == "openai")
+                )
+            )
+            if endpoint_matches_catalog and catalog_args_file_rel and (base / catalog_args_file_rel).is_file():
+                args_file_rel = catalog_args_file_rel
+                args_file_contents = (base / catalog_args_file_rel).read_text(encoding="utf-8")
 
-    # Prefer live server /props ctx and n_parallel when reported
     live_ctx = probe_info.get("n_ctx") if isinstance(probe_info.get("n_ctx"), int) else ctx
     live_np = probe_info.get("total_slots") if isinstance(probe_info.get("total_slots"), int) else n_parallel
 
-    # 4. Execute all trials
-    start_dt = datetime.now(timezone.utc)
-    t_wall0 = time.perf_counter()
-
-    counts = {
-        "pass": 0,
-        "silent_wrong": 0,
-        "abstain": 0,
-        "format_error": 0,
-        "send_back_correct": 0,
-        "send_back_wrong": 0,
-        "tool_error": 0,
-    }
     openai_tools: list[dict[str, Any]] = []
     tool_dispatchers: dict[str, Any] = {}
-    tool_calling_error: str | None = None
     if pipeline == "tool_augmented":
         openai_tools, tool_dispatchers = _load_tool_modules(entry, base)
 
-    per_instance: list[dict[str, Any]] = []
-    decode_tps_samples: list[float] = []
-    total_tokens_out = 0
-    seeds_used: set[int] = set()
+    start_dt = datetime.now(timezone.utc)
+    t_wall0 = time.perf_counter()
+    is_sealed = split == "fresh_sealed"
 
-    for t_idx, (case, seed, is_incomplete) in enumerate(trial_plan, start=1):
-        seeds_used.add(seed)
+    def _execute_one(indexed_item: tuple[int, tuple[dict[str, Any], int, bool]]) -> dict[str, Any]:
+        t_idx, (case, seed, is_incomplete) = indexed_item
         input_text = _format_case_input(case["input"])
         runtime_payload = {"id": case["id"], "input": case["input"]}
 
@@ -846,32 +952,41 @@ def run_e2e(
         runtime_log = ""
         attempts_used = 1
         trial_tool_error: str | None = None
-        trial_tool_trace: list[dict[str, Any]] = []
+        gate_fired = False
 
-        if pipeline == "code_only":
-            tc0 = time.perf_counter()
-            raw_reply = str(code_only_mod.solve(input_text, include_sendback=include_sendback))
-            trial_latency_ms = (time.perf_counter() - tc0) * 1000.0
-            final_output = raw_reply
-            if include_sendback:
-                is_sb, _sb_p, sb_e = parse_send_back(raw_reply)
-                if is_sb and not sb_e:
-                    runtime_ok = True
-                    runtime_log = "send_back payload emitted"
+        # Step 1 (code-first gate): for code_plus_model and tool_augmented, run deterministic
+        # required_inputs_gate BEFORE calling the model.
+        if use_code_gate:
+            t_g0 = time.perf_counter()
+            fired, sb_json, _missing = run_required_inputs_gate(req_inputs, case["input"])
+            if fired and sb_json is not None:
+                gate_fired = True
+                raw_reply = sb_json
+                final_output = sb_json
+                runtime_ok = True
+                runtime_log = "required_inputs_gate emitted needs_more_data (0 LLM calls)"
+                trial_latency_ms = (time.perf_counter() - t_g0) * 1000.0
+
+        if not gate_fired:
+            if pipeline == "code_only":
+                tc0 = time.perf_counter()
+                raw_reply = str(code_only_mod.solve(input_text, include_sendback=include_sendback))
+                trial_latency_ms = (time.perf_counter() - tc0) * 1000.0
+                final_output = raw_reply
+                if include_sendback:
+                    is_sb, _sb_p, sb_e = parse_send_back(raw_reply)
+                    if is_sb and not sb_e:
+                        runtime_ok = True
+                        runtime_log = "send_back payload emitted"
+                    else:
+                        runtime_ok, runtime_log = _run_entry_checker(
+                            checker_cfg["command"], checker_path, "runtime", runtime_payload, final_output
+                        )
                 else:
                     runtime_ok, runtime_log = _run_entry_checker(
                         checker_cfg["command"], checker_path, "runtime", runtime_payload, final_output
                     )
-            else:
-                runtime_ok, runtime_log = _run_entry_checker(
-                    checker_cfg["command"], checker_path, "runtime", runtime_payload, final_output
-                )
-        elif pipeline == "tool_augmented":
-            if tool_calling_error is not None:
-                # Server already reported tool calling unsupported on trial 1; record honestly without spamming 99 errors
-                trial_tool_error = tool_calling_error
-                runtime_log = tool_calling_error
-            else:
+            elif pipeline == "tool_augmented":
                 tool_sys = (
                     f"{skill_text_eff}\n\n"
                     "You have deterministic tools available via function calling. You may call them to inspect "
@@ -904,15 +1019,11 @@ def run_e2e(
                 trial_latency_ms = ta_res["latency_ms"]
                 trial_tps = ta_res["tps_list"]
                 attempts_used = ta_res["turns"]
-                trial_tool_trace = ta_res["tool_trace"]
                 raw_reply = ta_res["content"]
                 if ta_res["tool_error"]:
                     trial_tool_error = ta_res["tool_error"]
                     runtime_log = ta_res["tool_error"]
-                    if ta_res.get("server_unsupported"):
-                        tool_calling_error = ta_res["tool_error"]
                 else:
-                    # If renderer exists and model returned raw JSON card, accept rendered output too
                     final_output = raw_reply
                     if renderer_path is not None and raw_reply.strip().startswith("{"):
                         rendered = run_renderer(renderer_path, raw_reply, runtime_payload)
@@ -921,106 +1032,106 @@ def run_e2e(
                     runtime_ok, runtime_log = _run_entry_checker(
                         checker_cfg["command"], checker_path, "runtime", runtime_payload, final_output
                     )
-        else:
-            if pipeline == "bare":
-                bare_sys = "You are a helpful assistant. Follow the user's request carefully."
-                if include_sendback and req_inputs:
-                    bare_sys += build_sendback_system_addendum(req_inputs)
-                messages = [
-                    {"role": "system", "content": bare_sys},
-                    {"role": "user", "content": f"Task: {entry['job_kind']['description_one_line']}\n\n{input_text}"},
-                ]
-                attempts_limit = 1
-                use_renderer = False
-            elif pipeline == "skill":
-                messages = [
-                    {"role": "system", "content": skill_text_eff},
-                    {"role": "user", "content": input_text},
-                ]
-                attempts_limit = 1
-                use_renderer = False
-            else:  # code_plus_model
-                messages = [
-                    {"role": "system", "content": skill_text_eff},
-                    {"role": "user", "content": input_text},
-                ]
-                attempts_limit = max_attempts
-                use_renderer = renderer_path is not None
+            else:
+                if pipeline == "bare":
+                    bare_sys = "You are a helpful assistant. Follow the user's request carefully."
+                    if include_sendback and req_inputs:
+                        bare_sys += build_sendback_system_addendum(req_inputs)
+                    messages = [
+                        {"role": "system", "content": bare_sys},
+                        {"role": "user", "content": f"Task: {entry['job_kind']['description_one_line']}\n\n{input_text}"},
+                    ]
+                    attempts_limit = 1
+                    use_renderer = False
+                elif pipeline == "skill":
+                    messages = [
+                        {"role": "system", "content": skill_text_eff},
+                        {"role": "user", "content": input_text},
+                    ]
+                    attempts_limit = 1
+                    use_renderer = False
+                else:  # code_plus_model
+                    messages = [
+                        {"role": "system", "content": skill_text_eff},
+                        {"role": "user", "content": input_text},
+                    ]
+                    attempts_limit = max_attempts
+                    use_renderer = renderer_path is not None
 
-            for attempt in range(1, attempts_limit + 1):
-                attempts_used = attempt
-                call_seed = seed + (attempt - 1) * 1000
-                if backend_kind == "ollama":
-                    resp = _ollama_chat_with_timings(
-                        eff_endpoint,
-                        api_model,
-                        messages,
-                        seed=call_seed,
-                        temperature=temperature,
-                        max_tokens=max_tokens,
-                        ctx=ctx,
-                        top_p=top_p,
-                        top_k=top_k,
-                        think=think,
-                    )
-                else:
-                    resp = _openai_chat_with_timings(
-                        eff_endpoint,
-                        api_model,
-                        messages,
-                        seed=call_seed,
-                        temperature=temperature,
-                        max_tokens=max_tokens,
-                        top_p=top_p,
-                        top_k=top_k,
-                        think=think,
-                    )
-                raw_reply = resp["content"]
-                trial_tokens_in += resp["tokens_in"]
-                trial_tokens_out += resp["tokens_out"]
-                trial_latency_ms += resp["latency_ms"]
-                if resp["decode_tok_per_sec"] > 0:
-                    trial_tps.append(resp["decode_tok_per_sec"])
-
-                if include_sendback:
-                    is_sb, _sb_payload, sb_errs = parse_send_back(raw_reply)
-                    if is_sb and not sb_errs:
-                        final_output = raw_reply
-                        runtime_ok = True
-                        runtime_log = "send_back payload emitted"
-                        break
-
-                if use_renderer and renderer_path is not None:
-                    rendered = run_renderer(renderer_path, raw_reply, runtime_payload)
-                    if not rendered.passed:
-                        final_output = raw_reply
-                        runtime_ok = False
-                        runtime_log = rendered.output
+                for attempt in range(1, attempts_limit + 1):
+                    attempts_used = attempt
+                    call_seed = seed + (attempt - 1) * 1000
+                    if backend_kind == "ollama":
+                        resp = _ollama_chat_with_timings(
+                            eff_endpoint,
+                            api_model,
+                            messages,
+                            seed=call_seed,
+                            temperature=temperature,
+                            max_tokens=max_tokens,
+                            ctx=ctx,
+                            top_p=top_p,
+                            top_k=top_k,
+                            think=think,
+                        )
                     else:
-                        final_output = rendered.output
+                        resp = _openai_chat_with_timings(
+                            eff_endpoint,
+                            api_model,
+                            messages,
+                            seed=call_seed,
+                            temperature=temperature,
+                            max_tokens=max_tokens,
+                            top_p=top_p,
+                            top_k=top_k,
+                            think=think,
+                        )
+                    raw_reply = resp["content"]
+                    trial_tokens_in += resp["tokens_in"]
+                    trial_tokens_out += resp["tokens_out"]
+                    trial_latency_ms += resp["latency_ms"]
+                    if resp["decode_tok_per_sec"] > 0:
+                        trial_tps.append(resp["decode_tok_per_sec"])
+
+                    if include_sendback:
+                        is_sb, _sb_payload, sb_errs = parse_send_back(raw_reply)
+                        if is_sb and not sb_errs:
+                            final_output = raw_reply
+                            runtime_ok = True
+                            runtime_log = "send_back payload emitted"
+                            break
+
+                    if use_renderer and renderer_path is not None:
+                        rendered = run_renderer(renderer_path, raw_reply, runtime_payload)
+                        if not rendered.passed:
+                            final_output = raw_reply
+                            runtime_ok = False
+                            runtime_log = rendered.output
+                        else:
+                            final_output = rendered.output
+                            runtime_ok, runtime_log = _run_entry_checker(
+                                checker_cfg["command"], checker_path, "runtime", runtime_payload, final_output
+                            )
+                    else:
+                        final_output = raw_reply
                         runtime_ok, runtime_log = _run_entry_checker(
                             checker_cfg["command"], checker_path, "runtime", runtime_payload, final_output
                         )
-                else:
-                    final_output = raw_reply
-                    runtime_ok, runtime_log = _run_entry_checker(
-                        checker_cfg["command"], checker_path, "runtime", runtime_payload, final_output
+
+                    if pipeline != "code_plus_model" or runtime_ok or attempt == attempts_limit:
+                        break
+
+                    messages.append({"role": "assistant", "content": raw_reply})
+                    messages.append(
+                        {
+                            "role": "user",
+                            "content": (
+                                "The deterministic checker rejected your output:\n"
+                                f"{runtime_log}\n\n"
+                                "Fix every FIX line above and output ONLY the corrected final result."
+                            ),
+                        }
                     )
-
-                if pipeline != "code_plus_model" or runtime_ok or attempt == attempts_limit:
-                    break
-
-                messages.append({"role": "assistant", "content": raw_reply})
-                messages.append(
-                    {
-                        "role": "user",
-                        "content": (
-                            "The deterministic checker rejected your output:\n"
-                            f"{runtime_log}\n\n"
-                            "Fix every FIX line above and output ONLY the corrected final result."
-                        ),
-                    }
-                )
 
         grade_ok = False
         grade_log = ""
@@ -1028,12 +1139,11 @@ def run_e2e(
             outcome = "tool_error"
             diag = [trial_tool_error]
         else:
-            if not is_incomplete:
+            if not is_incomplete and not gate_fired:
                 grade_ok, grade_log = _run_entry_checker(
                     checker_cfg["command"], checker_path, "grade", case, final_output
                 )
-
-            if include_sendback:
+            if include_sendback or use_code_gate:
                 outcome, diag = classify_trial(
                     required_inputs=req_inputs,
                     raw_input=case["input"],
@@ -1052,52 +1162,88 @@ def run_e2e(
                     expected_missing=[],
                 )
 
-        counts[outcome] += 1
-        total_tokens_out += trial_tokens_out
         avg_trial_tps = round(statistics.mean(trial_tps), 1) if trial_tps else 0.0
-        if avg_trial_tps > 0:
-            decode_tps_samples.append(avg_trial_tps)
+        out_sha = hashlib.sha256(final_output.encode("utf-8")).hexdigest()
+        rec: dict[str, Any] = {
+            "trial_index": t_idx,
+            "case_id": str(case["id"]),
+            "seed": seed,
+            "is_incomplete": is_incomplete,
+            "expected_missing": case.get("expected_missing", []) if is_incomplete else [],
+            "gate_fired": gate_fired,
+            "attempts": attempts_used,
+            "outcome_class": outcome,
+            "runtime_passed": runtime_ok,
+            "grade_passed": grade_ok,
+            "output_sha256": out_sha,
+            "tokens_in": trial_tokens_in,
+            "tokens_out": trial_tokens_out,
+            "latency_ms": round(trial_latency_ms, 2),
+            "decode_tok_per_sec": avg_trial_tps,
+        }
+        # Never persist raw sealed case outputs/diagnostics containing sealed text into committed JSON!
+        if not is_sealed:
+            rec["raw_reply"] = raw_reply
+            rec["final_output"] = final_output
+            rec["diagnostics"] = diag
+            rec["grade_log"] = grade_log[:800]
+        return rec
 
-        per_instance.append(
-            {
-                "trial_index": t_idx,
-                "case_id": str(case["id"]),
-                "seed": seed,
-                "is_incomplete": is_incomplete,
-                "expected_missing": case.get("expected_missing", []) if is_incomplete else [],
-                "attempts": attempts_used,
-                "raw_reply": raw_reply,
-                "final_output": final_output,
-                "outcome_class": outcome,
-                "runtime_passed": runtime_ok,
-                "grade_passed": grade_ok,
-                "diagnostics": diag,
-                "grade_log": grade_log[:800],
-                "tokens_in": trial_tokens_in,
-                "tokens_out": trial_tokens_out,
-                "latency_ms": round(trial_latency_ms, 2),
-                "decode_tok_per_sec": avg_trial_tps,
-            }
-        )
+    indexed_plan = list(enumerate(trial_plan, start=1))
+    if concurrency > 1 and pipeline != "code_only":
+        with concurrent.futures.ThreadPoolExecutor(max_workers=concurrency) as ex:
+            per_instance = list(ex.map(_execute_one, indexed_plan))
+    else:
+        per_instance = []
+        for item in indexed_plan:
+            r = _execute_one(item)
+            per_instance.append(r)
+            if verbose and (
+                r["trial_index"] <= 3
+                or r["trial_index"] % 30 == 0
+                or r["trial_index"] == len(trial_plan)
+            ):
+                print(
+                    f"  [{pipeline:15s} {r['trial_index']:3d}/{len(trial_plan)}] case={r['case_id']:22s} "
+                    f"seed={r['seed']:2d} class={r['outcome_class']:17s} att={r['attempts']} "
+                    f"{r['latency_ms']:6.1f}ms {r['decode_tok_per_sec']:5.1f} tok/s",
+                    flush=True,
+                )
 
-        if verbose and (
-            t_idx <= 3
-            or t_idx % 20 == 0
-            or t_idx == len(trial_plan)
-            or (pipeline == "code_plus_model" and outcome not in {"pass", "send_back_correct"})
-        ):
-            print(
-                f"  [{pipeline:15s} {t_idx:3d}/{len(trial_plan)}] case={case['id']:26s} seed={seed:2d} "
-                f"class={outcome:17s} att={attempts_used} {trial_latency_ms:6.1f}ms {avg_trial_tps:5.1f} tok/s",
-                flush=True,
-            )
+    counts = {
+        "pass": 0,
+        "silent_wrong": 0,
+        "abstain": 0,
+        "format_error": 0,
+        "send_back_correct": 0,
+        "send_back_wrong": 0,
+        "tool_error": 0,
+    }
+    decode_tps_samples: list[float] = []
+    total_tokens_out = 0
+    seeds_used: set[int] = set()
+    complete_trials_n = 0
+    gate_fired_on_complete = 0
+    gate_fired_on_incomplete = 0
+
+    for r in per_instance:
+        counts[r["outcome_class"]] += 1
+        total_tokens_out += r["tokens_out"]
+        seeds_used.add(r["seed"])
+        if r["decode_tok_per_sec"] > 0:
+            decode_tps_samples.append(r["decode_tok_per_sec"])
+        if r["is_incomplete"]:
+            if r["gate_fired"]:
+                gate_fired_on_incomplete += 1
+        else:
+            complete_trials_n += 1
+            if r["gate_fired"]:
+                gate_fired_on_complete += 1
 
     wall_sec = round(time.perf_counter() - t_wall0, 2)
     end_dt = datetime.now(timezone.utc)
     git_sha, git_dirty, git_dirty_after = _git_provenance(base)
 
-    # Compute BOTH per-trial AND per-unique-instance Clopper-Pearson upper bounds!
-    # An instance counts as failed if ANY trial on that unique case_id failed.
     unique_failed_ids = {
         r["case_id"]
         for r in per_instance
@@ -1108,27 +1254,30 @@ def run_e2e(
     trial_success = counts["pass"] + counts["send_back_correct"]
     trial_failures = len(per_instance) - trial_success
 
-    split_is_sealed = bool((entry.get("instances") or {}).get("sealed_count"))
-    split_label = (
-        "sealed held-out"
-        if split_is_sealed
-        else "public held-out (leaked), not sealed"
-    )
+    evidence_status = SPLIT_EVIDENCE_STATUS[split]
+    split_label = SPLIT_LABELS[split]
+
+    # Sanitize home path in probe/api_model
+    safe_probe = json.loads(json.dumps(probe_info).replace(home_str, "~"))
+    safe_api_model = api_model.replace(home_str, "~")
 
     result: dict[str, Any] = {
-        "schema_version": "2.0",
+        "schema_version": "2.1",
         "kind": "e2e",
         "entry_id": entry_id,
+        "split": split,
+        "evidence_status": evidence_status,
         "pipeline": pipeline,
         "pipeline_definition": PIPELINE_DEFINITIONS[pipeline],
         "mode": "bare" if pipeline == "bare" else ("code_only" if pipeline == "code_only" else "distilled"),
         "include_sendback": include_sendback,
+        "send_back_mode": sendback_mode if use_code_gate else "model_ablation",
         "provenance": {
             "git_sha": git_sha,
             "git_dirty": git_dirty,
             "git_dirty_files": git_dirty_files if git_dirty_pre else git_dirty_after,
-            "certification_grade": not git_dirty and split_is_sealed,
-            "gguf_path": str(resolved_gguf).replace(str(Path.home()), "~") if resolved_gguf else None,
+            "certification_grade": (not git_dirty) and is_sealed,
+            "gguf_path": str(resolved_gguf).replace(home_str, "~") if resolved_gguf else None,
             "gguf_sha256": verified_gguf_sha,
             "code_only_solution_path": str(code_only_path.relative_to(base)) if code_only_path else None,
             "code_only_solution_sha256": code_only_sha,
@@ -1136,23 +1285,23 @@ def run_e2e(
             "model_file": entry["model"]["file"] if pipeline != "code_only" else None,
             "model_quant": entry["model"]["quant"] if pipeline != "code_only" else None,
             "model_params_b": entry["model"]["params_b"] if pipeline != "code_only" else 0.0,
-            "api_model": api_model,
+            "api_model": safe_api_model,
             "endpoint": eff_endpoint,
             "endpoint_kind": backend_kind,
             "systemd_unit": systemd_unit,
-            "probe": probe_info,
-            "tool_calling_error": tool_calling_error,
+            "systemd_unit_contents": unit_text,
+            "probe": safe_probe,
             "tools_allowed": [t["name"] for t in (entry.get("tools_allowed") or [])] if pipeline == "tool_augmented" else [],
             "llama_cpp_build": server_build if backend_kind == "openai" else detect_llama_cpp_build(),
             "server_build": server_build,
-            "argv": list(sys.argv),
+            "argv": [str(a).replace(home_str, "~") for a in sys.argv],
             "server_argv_actual": server_argv_actual,
             "server_args_file": args_file_rel,
             "server_args_file_contents": args_file_contents,
             "catalog_default_server_args_file": catalog_args_file_rel,
-            "server_args": rt.get("server_args") if endpoint_matches_catalog else None,
             "ctx": live_ctx if pipeline != "code_only" else None,
             "n_parallel": live_np if pipeline != "code_only" else 1,
+            "client_concurrency": concurrency,
             "sampling": (
                 {
                     "temperature": temperature,
@@ -1166,6 +1315,7 @@ def run_e2e(
                 else None
             ),
             "seeds": sorted(seeds_used),
+            "split_manifest": split_meta,
             "gpus": _gpu_provenance(),
             "host": {
                 "hostname": socket.gethostname(),
@@ -1179,16 +1329,25 @@ def run_e2e(
             "wall_sec": wall_sec,
         },
         "trial_design": {
+            "split": split,
             "split_label": split_label,
             "requested_complete_n": n,
-            "complete_trials": sum(1 for r in per_instance if not r["is_incomplete"]),
+            "requested_seeds": seeds,
+            "complete_trials": complete_trials_n,
             "complete_unique_instances": len(complete_pool),
-            "incomplete_trials": sum(1 for r in per_instance if r["is_incomplete"]),
+            "incomplete_trials": len(per_instance) - complete_trials_n,
             "incomplete_unique_instances": len(sendback_cases) if include_sendback else 0,
             "total_trials": len(per_instance),
             "total_unique_instances": unique_total,
         },
         "counts": counts,
+        "code_gate_metrics": {
+            "gate_enabled": use_code_gate,
+            "gate_fired_on_complete_false_positives": gate_fired_on_complete,
+            "complete_trials": complete_trials_n,
+            "gate_false_positive_rate": round((gate_fired_on_complete / complete_trials_n) * 100.0, 4) if complete_trials_n else 0.0,
+            "gate_fired_on_incomplete": gate_fired_on_incomplete,
+        },
         "statistics": {
             "success_count": trial_success,
             "failure_count": trial_failures,
@@ -1212,7 +1371,7 @@ def run_e2e(
             ),
             "statistical_note": (
                 "Headline bound is per-unique-instance (K unique cases; any trial failure marks that instance failed). "
-                "Per-trial bound treats repeated seeds over the same K instances as independent and overstates confidence."
+                "Per-trial bound treats repeated seeds over the same K instances as independent and is secondary."
             ),
         },
         "throughput": {
@@ -1228,7 +1387,8 @@ def run_e2e(
     saved_path: Path | None = None
     if save:
         ts = start_dt.strftime("%Y%m%dT%H%M%SZ")
-        suffix = f"-{pipeline}"
+        split_tag = f"-{split}" if split != "public_heldout_leaked" else ""
+        suffix = f"{split_tag}-{pipeline}"
         if include_sendback:
             suffix += "-sendback"
         out_dir = base / "results" / "e2e" / entry_id

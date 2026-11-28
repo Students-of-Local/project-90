@@ -20,25 +20,26 @@
   \item Hybrid decomposition example: \texttt{conventional-commit} delegates path-only type overrides and Conventional Commits 1.0.0 formatting to deterministic \texttt{render.py} while keeping the $\le$3B model for semantic diff summarization.
 \end{itemize}
 
-\subsection{Send-Back Contract}
+\subsection{Send-Back Contract (Code-First Gate)}
 \label{sec:method-sendback}
 
-% TODO(Donovan): Expand send-back contract motivation and formal acceptance rules.
+% TODO(Donovan): Expand code-first send-back contract motivation and formal acceptance rules.
 \begin{itemize}
   \item Distinct from unstructured abstention (\texttt{abstain}, which is always a failure).
-  \item Each entry specifies deterministic \texttt{required\_inputs} detectors (\texttt{jsonpath}, \texttt{regex}, \texttt{nonempty}, or declarative \texttt{python}) and a strict \texttt{send\_back.response\_schema}: \texttt{\{"status":"needs\_more\_data","missing":[...],"reason":"..."\}}.
+  \item Each entry specifies deterministic \texttt{required\_inputs} detectors (\texttt{jsonpath}, \texttt{regex}, \texttt{nonempty}, or declarative \texttt{python}) and a strict \texttt{send\_back} contract (\texttt{send\_back.mode: "code\_gate"}) with response schema \texttt{\{"status":"needs\_more\_data","missing":[...],"reason":"..."\}}.
+  \item \textbf{Code-first pre-model gate (\texttt{execution.steps[0]}):} On the initial send-back suite, deterministic code detected 100\% of incomplete inputs (16/16 on \texttt{conventional-commit}, 18/18 on \texttt{invoice-extract}), whereas the $\le$3B model achieved 0/16 (16 \texttt{silent\_wrong}) and 0/18 (14 \texttt{silent\_wrong}, 4 \texttt{send\_back\_wrong}). In \texttt{code\_plus\_model} and \texttt{tool\_augmented}, \texttt{required\_inputs\_gate} therefore runs \emph{before} the model and returns \texttt{needs\_more\_data} directly when inputs are missing; \texttt{bare} and \texttt{skill} remain model-only ablations. We explicitly report the gate's false-positive rate on complete inputs (\texttt{gate\_false\_positive\_rate}).
   \item Passes (\texttt{send\_back\_correct}) \emph{only} if: (1) every named field in \texttt{missing} is objectively absent/invalid per detectors, and (2) \texttt{missing} is complete (names \emph{all} missing required fields).
   \item Send-back on a complete input $\rightarrow$ \texttt{send\_back\_wrong} (failure); partial/extra \texttt{missing} list $\rightarrow$ \texttt{send\_back\_wrong} (failure); guessed answer on an incomplete input $\rightarrow$ \texttt{silent\_wrong} (failure).
-  \item Deterministic ablation generator (\texttt{src/p90/sendback.py}) produces seeded incomplete-input instances with verified ground-truth \texttt{missing} lists.
+  \item Deterministic ablation generator (\texttt{src/p90/sendback.py}) and fresh generator (\texttt{src/p90/fresh\_gen.py}) produce unseen incomplete-input instances with verified ground-truth \texttt{missing} lists.
 \end{itemize}
 
-\subsection{Catalog Discovery by Small Models}
+\subsection{Catalog Discovery (Deterministic Exact-Key + BM25)}
 \label{sec:method-discovery}
 
-% TODO(Donovan): Describe compact JSONL indexing, tokenizer budgeting, BM25 routing, and sealed evaluation.
+% TODO(Donovan): Describe compact JSONL indexing, tokenizer budgeting, exact-key + BM25 default router, and negative result for small-model routing.
 \begin{itemize}
   \item Compact index (\texttt{registry/catalog-index.jsonl}): one JSON line per entry (id, name, synonyms, truncated example inputs, one-line description, status).
   \item Token budget measured directly with the LFM3-1.7B tokenizer; when the full index exceeds the usable working context window, entries are sharded by domain (\texttt{registry/catalog-index-shards/*.jsonl}).
-  \item Deterministic Okapi BM25~\cite{robertson2009bm25} retriever (\texttt{p90 route}) with alphabetical \texttt{id} tie-breaking and dev-calibrated \texttt{no\_match} threshold, exposed to small models via tool skill \texttt{skills/\_tools/catalog-route/SKILL.md}.
-  \item Three-condition routing evaluation (\texttt{p90 route-eval}): (i) retrieval-only (BM25 + threshold), (ii) LFM3-1.7B + top-$k$ retrieval, and (iii) LFM3-1.7B with full index or domain shard, evaluated on public dev and sealed held-out paraphrases with enforced n-gram overlap bounds and out-of-catalog \texttt{no\_match} queries.
+  \item \textbf{Default deterministic router (\texttt{p90 route}, 0 LLM calls):} Normalized exact-key matching on \texttt{id}, \texttt{job\_kind.name}, and unambiguous \texttt{synonyms}, followed by Okapi BM25~\cite{robertson2009bm25} with alphabetical \texttt{id} tie-breaking and a dev-calibrated \texttt{no\_match} threshold. Exposed to agents via \texttt{skills/\_tools/catalog-route/SKILL.md}.
+  \item \textbf{Negative result for small-model routing:} On the v1 sealed routing split (\texttt{evals/routing/sealed-commitment.json}, now marked \texttt{consumed}), LFM3-1.7B reranking/selection degraded sealed top-1 accuracy relative to BM25 alone (Table~\ref{tab:routing}); we therefore drop any small-model routing claim and evaluate the deterministic exact-key + BM25 router cleanly on a fresh sealed v2 split (\texttt{evals/routing/sealed-commitment-v2.json}).
 \end{itemize}

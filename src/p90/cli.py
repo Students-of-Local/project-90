@@ -446,18 +446,24 @@ def _cmd_route_eval(args: argparse.Namespace) -> int:
 def _cmd_e2e(args: argparse.Namespace) -> int:
     root = repo_root()
     gguf_path = Path(args.gguf_path) if args.gguf_path else None
+    args_file = Path(args.args_file).expanduser() if args.args_file else None
     pipeline = args.pipeline
     if pipeline is None:
         pipeline = "bare" if args.mode == "bare" else "code_plus_model"
     result, saved = run_e2e(
         args.entry_id,
         n=args.n,
+        seeds=args.seeds,
+        split=args.split,
         endpoint=args.endpoint,
         include_sendback=args.include_sendback,
         pipeline=pipeline,
         gguf_path=gguf_path,
         engine_override=args.engine,
+        systemd_unit=args.systemd_unit,
+        args_file=args_file,
         server_argv_actual=args.server_argv.split() if args.server_argv else None,
+        concurrency=args.concurrency,
         allow_dirty=args.allow_dirty,
         max_attempts=args.max_attempts,
         verbose=not args.quiet,
@@ -467,12 +473,17 @@ def _cmd_e2e(args: argparse.Namespace) -> int:
     c = result["counts"]
     td = result["trial_design"]
     tp = result["throughput"]
+    st = result["statistics"]
+    cg = result["code_gate_metrics"]
     print(
-        f"\nE2E SUMMARY [{args.entry_id} | pipeline={pipeline} | sendback={args.include_sendback}]: "
+        f"\nE2E SUMMARY [{args.entry_id} | split={args.split} ({result['evidence_status']}) | "
+        f"pipeline={pipeline} | sendback={args.include_sendback} | conc={args.concurrency}]: "
         f"N={td['total_trials']} trials (K={td['total_unique_instances']} unique) | "
         f"pass={c['pass']} silent_wrong={c['silent_wrong']} abstain={c['abstain']} "
         f"format_error={c['format_error']} send_back_correct={c['send_back_correct']} "
         f"send_back_wrong={c['send_back_wrong']} tool_error={c.get('tool_error', 0)} | "
+        f"CP95(K)={st['unique_instance_clopper_pearson_upper_95']} CP95(N)={st['per_trial_clopper_pearson_upper_95']} | "
+        f"gate_fp={cg['gate_fired_on_complete_false_positives']}/{cg['complete_trials']} | "
         f"decode={tp['median_decode_tok_per_sec']} tok/s agg={tp['aggregate_tok_per_sec']} tok/s "
         f"wall={tp['wall_sec']}s"
     )
@@ -684,9 +695,19 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_e2e = sub.add_parser("e2e", help="Cold-start end-to-end verification driven solely by a catalog v2 entry")
     p_e2e.add_argument("entry_id", help="Tested catalog v2 entry id")
-    p_e2e.add_argument("--n", type=int, default=100, help="Number of complete-instance trials (default: 100)")
+    p_e2e.add_argument("--n", type=int, default=100, help="Number of complete-instance trials when --seeds is not set (default: 100)")
+    p_e2e.add_argument("--seeds", type=int, default=None, help="Run SEEDS x all unique cases in split (overrides --n)")
+    p_e2e.add_argument(
+        "--split",
+        default="public_heldout_leaked",
+        choices=["public_heldout_leaked", "fresh_dev", "fresh_sealed"],
+        help="Evaluation split (default: public_heldout_leaked; only fresh_sealed is marked evidence)",
+    )
     p_e2e.add_argument("--endpoint", default=None, help="Existing llama-server or Ollama endpoint URL")
     p_e2e.add_argument("--engine", default=None, choices=["ollama", "llama.cpp"], help="Override engine detection")
+    p_e2e.add_argument("--systemd-unit", default=None, help="Optional systemd user unit name for read-only provenance")
+    p_e2e.add_argument("--args-file", default=None, help="Optional server args file path for read-only provenance")
+    p_e2e.add_argument("--concurrency", type=int, default=1, help="Concurrent request count (1..8, default: 1)")
     p_e2e.add_argument("--include-sendback", action="store_true", help="Include incomplete-input send-back trials")
     p_e2e.add_argument(
         "--pipeline",

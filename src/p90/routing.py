@@ -260,8 +260,13 @@ def load_catalog_index(root: Path | None = None) -> list[dict[str, Any]]:
     return [json.loads(ln) for ln in idx_path.read_text(encoding="utf-8").splitlines() if ln.strip()]
 
 
+def _normalize_exact_key(text: str) -> str:
+    """Normalize an entry id, job name, or synonym for deterministic exact-key matching."""
+    return re.sub(r"[^a-z0-9]+", " ", text.lower()).strip()
+
+
 class BM25Router:
-    """Deterministic Okapi BM25 retriever (Robertson & Zaragoza 2009) with deterministic tie-breaking by id."""
+    """Deterministic Exact-Key + Okapi BM25 retriever (Robertson & Zaragoza 2009) with id tie-breaking."""
 
     def __init__(
         self,
@@ -278,10 +283,24 @@ class BM25Router:
 
         self.docs_tf: list[Counter[str]] = []
         self.doc_lens: list[int] = []
+        # Exact normalized key -> sorted list of matching entries (deterministic tie-break by id)
+        self.exact_id_map: dict[str, dict[str, Any]] = {}
+        self.exact_name_map: dict[str, list[dict[str, Any]]] = {}
+        self.exact_synonym_map: dict[str, list[dict[str, Any]]] = {}
         df: Counter[str] = Counter()
 
         for entry in self.entries:
-            # Weight id, name, and synonyms more strongly than generic description prose
+            norm_id = _normalize_exact_key(entry["id"])
+            if norm_id:
+                self.exact_id_map[norm_id] = entry
+            norm_name = _normalize_exact_key(entry.get("name", ""))
+            if norm_name:
+                self.exact_name_map.setdefault(norm_name, []).append(entry)
+            for syn in entry.get("synonyms", []):
+                norm_syn = _normalize_exact_key(str(syn))
+                if norm_syn:
+                    self.exact_synonym_map.setdefault(norm_syn, []).append(entry)
+
             id_text = entry["id"].replace("-", " ")
             name_text = entry.get("name", "")
             syn_text = " ".join(entry.get("synonyms", []))
@@ -304,8 +323,19 @@ class BM25Router:
         self.avgdl = (sum(self.doc_lens) / self.n_docs) if self.n_docs else 1.0
         self.idf: dict[str, float] = {}
         for term, freq in df.items():
-            # Standard BM25 IDF with non-negative floor
             self.idf[term] = math.log(1.0 + (self.n_docs - freq + 0.5) / (freq + 0.5))
+
+    def _exact_match(self, query: str) -> tuple[dict[str, Any] | None, str | None]:
+        norm_q = _normalize_exact_key(query)
+        if not norm_q:
+            return None, None
+        if norm_q in self.exact_id_map:
+            return self.exact_id_map[norm_q], "exact_id"
+        if norm_q in self.exact_name_map:
+            return self.exact_name_map[norm_q][0], "exact_name"
+        if norm_q in self.exact_synonym_map and len(self.exact_synonym_map[norm_q]) == 1:
+            return self.exact_synonym_map[norm_q][0], "exact_synonym"
+        return None, None
 
     def score_query(self, query: str) -> list[tuple[float, dict[str, Any]]]:
         q_tokens = tokenize_text(query)
@@ -317,31 +347,64 @@ class BM25Router:
             tf = self.docs_tf[idx]
             dl = self.doc_lens[idx]
             s = 0.0
-            matched_terms = 0
             for term in q_unique:
                 f = tf.get(term, 0)
                 if f == 0:
                     continue
-                matched_terms += 1
                 idf = self.idf.get(term, 0.0)
                 denom = f + self.k1 * (1.0 - self.b + self.b * (dl / self.avgdl))
                 s += idf * ((f * (self.k1 + 1.0)) / denom)
             if s > 0.0:
-                # Require meaningful lexical coverage for multi-word queries
                 scored.append((round(s, 4), entry))
 
-        # Deterministic sort: score descending, then entry id ascending
         scored.sort(key=lambda pair: (-pair[0], pair[1]["id"]))
         return scored
 
     def route(self, query: str, *, k: int = 5, threshold: float | None = None) -> dict[str, Any]:
         eff_thresh = self.threshold if threshold is None else threshold
+        exact_entry, match_kind = self._exact_match(query)
         ranked = self.score_query(query)
+
+        if exact_entry is not None:
+            top_rest = [(sc, e) for sc, e in ranked if e["id"] != exact_entry["id"]][: max(0, k - 1)]
+            candidates = [
+                {
+                    "id": exact_entry["id"],
+                    "score": 999.0,
+                    "match_type": match_kind,
+                    "domain": exact_entry["domain"],
+                    "name": exact_entry["name"],
+                    "status": exact_entry["status"],
+                    "description": exact_entry["description"],
+                }
+            ] + [
+                {
+                    "id": e["id"],
+                    "score": sc,
+                    "match_type": "bm25",
+                    "domain": e["domain"],
+                    "name": e["name"],
+                    "status": e["status"],
+                    "description": e["description"],
+                }
+                for sc, e in top_rest
+            ]
+            return {
+                "query": query,
+                "decision": exact_entry["id"],
+                "match_type": match_kind,
+                "no_match": False,
+                "top_score": 999.0,
+                "threshold": eff_thresh,
+                "candidates": candidates,
+            }
+
         top = ranked[:k]
         candidates = [
             {
                 "id": e["id"],
                 "score": sc,
+                "match_type": "bm25",
                 "domain": e["domain"],
                 "name": e["name"],
                 "status": e["status"],
@@ -353,6 +416,7 @@ class BM25Router:
             return {
                 "query": query,
                 "decision": "no_match",
+                "match_type": "no_match",
                 "no_match": True,
                 "top_score": candidates[0]["score"] if candidates else 0.0,
                 "threshold": eff_thresh,
@@ -361,6 +425,7 @@ class BM25Router:
         return {
             "query": query,
             "decision": candidates[0]["id"],
+            "match_type": "bm25",
             "no_match": False,
             "top_score": candidates[0]["score"],
             "threshold": eff_thresh,
@@ -743,4 +808,80 @@ def run_route_eval(
         saved_path = out_dir / f"{ts}.json"
         saved_path.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
+    return result, saved_path
+
+
+def run_bm25_exact_sealed_v2(
+    *,
+    root: Path | None = None,
+    k: int = 5,
+    save: bool = True,
+) -> tuple[dict[str, Any], Path | None]:
+    """Evaluate ONLY the deterministic Exact-Key + BM25 router on the new v2 sealed routing set (0 LLM calls)."""
+    base = root or repo_root()
+    index_entries = load_catalog_index(base)
+    dev_path = base / "evals" / "routing" / "dev.jsonl"
+    dev_cases = [json.loads(ln) for ln in dev_path.read_text(encoding="utf-8").splitlines() if ln.strip()]
+
+    commit_path = base / "evals" / "routing" / "sealed-commitment-v2.json"
+    commitment = json.loads(commit_path.read_text(encoding="utf-8"))
+    sealed_path = Path(os.path.expanduser(commitment["sealed_path"]))
+    actual_sha = sha256_file(sealed_path)
+    if actual_sha != commitment["sha256"]:
+        raise ValueError(f"Sealed v2 routing split SHA-256 mismatch: {actual_sha} != {commitment['sha256']}")
+    sealed_cases = [json.loads(ln) for ln in sealed_path.read_text(encoding="utf-8").splitlines() if ln.strip()]
+
+    router = BM25Router(index_entries)
+    calibrated_threshold = calibrate_bm25_threshold(router, dev_cases)
+    router.threshold = calibrated_threshold
+
+    def _run_split(cases: list[dict[str, Any]]) -> dict[str, Any]:
+        recs = []
+        by_kind: dict[str, list[dict[str, Any]]] = {}
+        for c in cases:
+            out = router.route(c["query"], k=k, threshold=calibrated_threshold)
+            rec = {
+                "id": c["id"],
+                "expected": c["expected_id"],
+                "predicted": out["decision"],
+                "match_type": out["match_type"],
+                "top_score": out["top_score"],
+            }
+            recs.append(rec)
+            qk = c.get("query_kind", "out_of_catalog" if c["expected_id"] == "no_match" else "paraphrase")
+            by_kind.setdefault(qk, []).append(rec)
+        return {
+            "count": len(cases),
+            "metrics": compute_routing_metrics(recs),
+            "by_query_kind": {qk: compute_routing_metrics(rs) for qk, rs in sorted(by_kind.items())},
+        }
+
+    start_dt = datetime.now(timezone.utc)
+    git_sha, git_dirty, _ = _git_provenance(base)
+    result: dict[str, Any] = {
+        "schema_version": "2.0",
+        "kind": "routing_eval_bm25_exact_v2",
+        "evidence_status": "evidence",
+        "router": "exact_key_plus_bm25",
+        "bm25_k": k,
+        "bm25_calibrated_threshold": calibrated_threshold,
+        "sealed_commitment_v2": commitment,
+        "provenance": {
+            "git_sha": git_sha,
+            "git_dirty": git_dirty,
+            "timestamp_utc": start_dt.strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "llm_calls": 0,
+        },
+        "splits": {
+            "dev": _run_split(dev_cases),
+            "sealed_v2": _run_split(sealed_cases),
+        },
+    }
+    saved_path: Path | None = None
+    if save:
+        ts = start_dt.strftime("%Y%m%dT%H%M%SZ")
+        out_dir = base / "results" / "routing"
+        out_dir.mkdir(parents=True, exist_ok=True)
+        saved_path = out_dir / f"{ts}-bm25-exact-v2.json"
+        saved_path.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     return result, saved_path

@@ -77,8 +77,8 @@ def _eval_python_detector(spec: str | dict[str, Any], raw_input: Any) -> bool:
 
     if name == "invoice_number_present":
         patterns = (
-            r"(?i)\b(?:invoice|inv|receipt|check|chk|order|statement|work\s*order|rechnung)\s*(?:#|no\.?|nr\.?|id)?\s*[:#]?\s*[A-Z]{2,5}[-#]?[0-9][A-Z0-9-]*\b",
-            r"\b(?:INV|CHK|UK|BK|CA|MED|EU|SVC|SUB|ORD|DE)-[0-9A-Z-]+\b",
+            r"(?i)\b(?:invoice|inv|receipt|check|chk|order|statement|work\s*order|rechnung|bill|ref|doc)\s*(?:#|no\.?|nr\.?|id)?\s*[:#]?\s*[A-Z]{2,6}[-#]?[0-9][A-Z0-9-]*\b",
+            r"\b(?:INV|CHK|UK|BK|CA|MED|EU|SVC|SUB|ORD|DE|TX|PO|DOC|REF|BILL|RCP|WO|ST|FAC|QTE)-[0-9A-Z-]+\b",
         )
         return any(re.search(p, text) for p in patterns)
 
@@ -166,6 +166,28 @@ def detect_missing_inputs(required_inputs: list[dict[str, Any]], raw_input: Any)
         if not check_required_input(rule, raw_input):
             missing.append(str(rule["path"]))
     return sorted(missing)
+
+
+def run_required_inputs_gate(
+    required_inputs: list[dict[str, Any]],
+    raw_input: Any,
+) -> tuple[bool, str | None, list[str]]:
+    """Code-first pre-model send-back gate (`send_back.mode == 'code_gate'`).
+
+    Runs deterministic `required_inputs` detectors BEFORE calling the model.
+    If any required field is missing/invalid, returns `(True, send_back_json, missing_fields)`
+    so the caller emits `needs_more_data` directly from code and never invokes the LLM.
+    If all required fields are present, returns `(False, None, [])`.
+    """
+    missing = detect_missing_inputs(required_inputs, raw_input)
+    if not missing:
+        return False, None, []
+    payload = {
+        "status": "needs_more_data",
+        "missing": missing,
+        "reason": f"Missing required input field(s): {', '.join(missing)}.",
+    }
+    return True, json.dumps(payload, ensure_ascii=False), missing
 
 
 def parse_send_back(output_text: str) -> tuple[bool, dict[str, Any] | None, list[str]]:
@@ -343,11 +365,11 @@ def _ablate_invoice_field(text: str, field: str) -> str:
         out_lines = []
         for ln in lines:
             cleaned = re.sub(
-                r"(?i)\b(?:invoice|inv|receipt|check|chk|order|statement|work\s*order|rechnung)\s*(?:#|no\.?|nr\.?|id)?\s*[:#]?\s*[A-Z]{2,5}[-#]?[0-9][A-Z0-9-]*\b\s*\|?\s*",
+                r"(?i)\b(?:invoice|inv|receipt|check|chk|order|statement|work\s*order|rechnung|bill|ref|doc)\s*(?:#|no\.?|nr\.?|id)?\s*[:#]?\s*[A-Z]{2,6}[-#]?[0-9][A-Z0-9-]*\b\s*\|?\s*",
                 "",
                 ln,
             )
-            cleaned = re.sub(r"\b(?:INV|CHK|UK|BK|CA|MED|EU|SVC|SUB|ORD|DE)-[0-9A-Z-]+\b", "", cleaned)
+            cleaned = re.sub(r"\b(?:INV|CHK|UK|BK|CA|MED|EU|SVC|SUB|ORD|DE|TX|PO|DOC|REF|BILL|RCP|WO|ST|FAC|QTE)-[0-9A-Z-]+\b", "", cleaned)
             cleaned = re.sub(r"^\s*\|\s*", "", cleaned).strip()
             if cleaned:
                 out_lines.append(cleaned)

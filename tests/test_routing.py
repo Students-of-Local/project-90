@@ -62,9 +62,23 @@ class TestCatalogDiscovery(unittest.TestCase):
         tie = router.route("widget parser", k=2, threshold=0.1)
         self.assertEqual([c["id"] for c in tie["candidates"]], ["alpha-tie", "beta-tie"])
 
+        # Deterministic exact-key matches (id, job name, unambiguous synonym)
+        ex_id = router.route("conventional-commit", k=3)
+        self.assertEqual(ex_id["decision"], "conventional-commit")
+        self.assertEqual(ex_id["match_type"], "exact_id")
+
+        ex_name = router.route("Invoice text to cent-verified JSON", k=3)
+        self.assertEqual(ex_name["decision"], "invoice-extract")
+        self.assertEqual(ex_name["match_type"], "exact_name")
+
+        ex_syn = router.route("conventional commits", k=3)
+        self.assertEqual(ex_syn["decision"], "conventional-commit")
+        self.assertEqual(ex_syn["match_type"], "exact_synonym")
+
         # Unrelated query yields no_match
         ooc = router.route("compose Shakespearean tragedy about Mars lighthouse", k=3)
         self.assertEqual(ooc["decision"], "no_match")
+        self.assertEqual(ooc["match_type"], "no_match")
         self.assertTrue(ooc["no_match"])
 
     def test_parse_routed_id(self) -> None:

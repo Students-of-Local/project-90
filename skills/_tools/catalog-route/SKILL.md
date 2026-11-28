@@ -1,19 +1,18 @@
 ---
 name: catalog-route
-description: Tool skill for <=3B local models to discover and select the right Project 90 catalog entry id (or no_match) using the deterministic BM25 router.
+description: Deterministic Exact-Key + BM25 catalog router tool instruction (no small-model neural routing claim).
 ---
 
 # Project 90 Catalog Route Tool (Tool Skill — Not a Certified Task Skill)
 
-Use this procedure whenever a user asks for a repetitive task and you need to pick the matching Project 90 catalog entry.
+Project 90 uses a **deterministic Exact-Key + Okapi BM25 router** as the default catalog router (small-model neural routing with LFM3-1.7B degraded sealed top-1 accuracy from 62.5% to 47.5% and is recorded as a negative result).
 
 ## Steps
 
-1. Query the deterministic BM25 retriever with a short description of the task:
+1. Query the deterministic router with the task name, entry id, synonym, or short task description:
    `p90 route "<task description>" -k 5 --json`
-2. Inspect the returned `candidates` list (up to 5 entries, each with `id`, `domain`, `name`, `description`, `status`, and `score`).
-3. Verify whether one candidate's `name` and `description` genuinely matches the core job requested:
-   - If YES, output ONLY one raw JSON object: `{"id": "<exact candidate id>"}`
-   - If NO candidate matches (or `no_match` is true and none of the candidates fit), output ONLY: `{"id": "no_match"}`
-4. Never invent an entry `id` that was not returned in `candidates`.
-5. Once an entry `id` is selected, inspect its full agent-actionable contract with `p90 catalog show <id>` before running it.
+2. Resolution order (fully deterministic, zero LLM calls):
+   - **Exact normalized key match** on entry `id`, `job_kind.name`, or an unambiguous declared synonym/alias returns that entry immediately (`match_type: "exact_id" | "exact_name" | "exact_synonym"`).
+   - Otherwise **Okapi BM25** returns the top-$k$ candidates with a dev-calibrated `no_match` threshold (`match_type: "bm25"` or `"no_match"`).
+3. If `decision` is `"no_match"`, stop and treat the request as out-of-catalog.
+4. Otherwise inspect the selected entry's full contract via `p90 catalog show <decision>` before running it.

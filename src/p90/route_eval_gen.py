@@ -289,6 +289,121 @@ def generate_routing_eval_sets(
     return commitment
 
 
+def generate_routing_sealed_v2(
+    root: Path | None = None,
+    *,
+    in_catalog_count: int = 30,
+    exact_key_count: int = 10,
+    sealed_dir: Path | None = None,
+) -> dict[str, Any]:
+    """Generate a brand-new sealed routing split v2 with a secret 64-bit random seed (never printed)."""
+    import secrets
+
+    base = root or repo_root()
+    doc = load_catalog_v2(base)
+    entries = doc.get("entries", [])
+    secret_seed = secrets.randbits(64)
+    rng = random.Random(secret_seed)
+
+    # Exclude dev entries so v2 sealed stays cleanly disjoint from dev
+    dev_path = base / "evals" / "routing" / "dev.jsonl"
+    dev_ids = set()
+    if dev_path.is_file():
+        for ln in dev_path.read_text(encoding="utf-8").splitlines():
+            if ln.strip():
+                dev_ids.add(json.loads(ln).get("expected_id"))
+
+    tested = [e for e in entries if e["status"] == "tested"]
+    planned = [e for e in entries if e["status"] == "planned" and e["id"] not in dev_ids]
+    rng.shuffle(planned)
+
+    paraphrase_pool = tested + planned[: max(0, in_catalog_count - len(tested))]
+    exact_pool = planned[max(0, in_catalog_count - len(tested)) : max(0, in_catalog_count - len(tested)) + exact_key_count]
+
+    ooc_v2 = (
+        "Compose a three-movement piano sonata in D minor inspired by coastal winter storms.",
+        "Diagnose chronic dizzy spells from my vestibular exam and prescribe medication.",
+        "Forecast which copper mining stocks will outperform gold over the next three years.",
+        "Represent our company in an international commercial arbitration hearing in Geneva.",
+        "Derive a unified quantum gravity Lagrangian resolving the black hole information paradox.",
+        "Write an emotional eulogy honoring a retired high-school music director.",
+        "Coach me on negotiating a sensitive personal salary counter-offer with my brother-in-law.",
+        "Critique the brush technique and chiaroscuro lighting in Caravaggio's late paintings.",
+        "Design a personalized 12-week powerlifting peak cycle for a lifter recovering from a herniated disc.",
+        "Debate whether Thomas Aquinas's Five Ways require an Aristotelian theory of causation.",
+    )
+
+    rows: list[dict[str, Any]] = []
+    max_ov = 0
+    # 1. Paraphrased in-catalog queries (0 3-gram overlap)
+    for idx, entry in enumerate(paraphrase_pool, start=1):
+        q, ov = _build_paraphrase(entry, PARAPHRASE_TEMPLATES_SEALED, rng)
+        max_ov = max(max_ov, ov)
+        rows.append(
+            {
+                "id": f"rseal2-para-{idx:03d}",
+                "query": q,
+                "expected_id": entry["id"],
+                "expected_domain": entry["domain"],
+                "query_kind": "paraphrase",
+                "max_3gram_overlap": ov,
+            }
+        )
+    # 2. Exact-key queries (entry id or job name)
+    for idx, entry in enumerate(exact_pool, start=1):
+        q = entry["id"] if idx % 2 == 1 else entry["job_kind"]["name"]
+        rows.append(
+            {
+                "id": f"rseal2-exact-{idx:03d}",
+                "query": q,
+                "expected_id": entry["id"],
+                "expected_domain": entry["domain"],
+                "query_kind": "exact_key",
+                "max_3gram_overlap": None,
+            }
+        )
+    # 3. Out-of-catalog no_match queries
+    for idx, ooc in enumerate(ooc_v2, start=1):
+        rows.append(
+            {
+                "id": f"rseal2-ooc-{idx:03d}",
+                "query": ooc,
+                "expected_id": "no_match",
+                "expected_domain": None,
+                "query_kind": "out_of_catalog",
+                "max_3gram_overlap": 0,
+            }
+        )
+
+    eff_sealed_dir = sealed_dir or (Path.home() / ".p90-sealed" / "2026-11-28")
+    eff_sealed_dir.mkdir(parents=True, exist_ok=True)
+    os.chmod(eff_sealed_dir, 0o700)
+    sealed_file = eff_sealed_dir / "routing-heldout-v2.jsonl"
+    sealed_text = "\n".join(json.dumps(r, ensure_ascii=False) for r in rows) + "\n"
+    sealed_file.write_text(sealed_text, encoding="utf-8")
+    os.chmod(sealed_file, 0o600)
+
+    sealed_sha = hashlib.sha256(sealed_text.encode("utf-8")).hexdigest()
+    commitment = {
+        "schema_version": "1.0",
+        "status": "active_bm25_exact_only",
+        "generator": "src/p90/route_eval_gen.py",
+        "seed_policy": "secret_random_64bit_not_logged",
+        "sealed_path": "~/.p90-sealed/2026-11-28/routing-heldout-v2.jsonl",
+        "sha256": sealed_sha,
+        "counts": {
+            "total": len(rows),
+            "in_catalog_paraphrase": len(paraphrase_pool),
+            "in_catalog_exact_key": len(exact_pool),
+            "out_of_catalog": len(ooc_v2),
+        },
+        "paraphrase_max_3gram_overlap": max_ov,
+    }
+    commit_path = base / "evals" / "routing" / "sealed-commitment-v2.json"
+    commit_path.write_text(json.dumps(commitment, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return commitment
+
+
 if __name__ == "__main__":
     info = generate_routing_eval_sets()
     print(json.dumps(info, indent=2))

@@ -241,8 +241,17 @@ def _build_execution_spec(skill_id: str, root: Path) -> dict[str, Any]:
     spec = load_skill(skill_id, root)
     skill_rel = f"skills/{skill_id}/{spec.manifest.get('skill_file', 'SKILL.md')}"
     checker_rel = f"skills/{skill_id}/{spec.manifest.get('checker', 'scripts/check.py')}"
+    gate_rel = "src/p90/sendback.py"
     renderer_rel = spec.manifest.get("renderer")
-    steps: list[dict[str, Any]] = []
+    steps: list[dict[str, Any]] = [
+        {
+            "name": "required_inputs_gate",
+            "kind": "code",
+            "script_path": gate_rel,
+            "script_sha256": sha256_file(root / gate_rel),
+            "description": "Code-first pre-model gate running deterministic required_inputs detectors; emits needs_more_data directly from code when inputs are incomplete and never calls the model.",
+        }
+    ]
 
     if skill_id == "conventional-commit":
         steps.append(
@@ -251,7 +260,7 @@ def _build_execution_spec(skill_id: str, root: Path) -> dict[str, Any]:
                 "kind": "model",
                 "script_path": skill_rel,
                 "script_sha256": sha256_file(root / skill_rel),
-                "description": "LFM3-1.7B classifies semantic diff intent into a 5-key JSON commit card (type, scope, subject, breaking, breaking_note).",
+                "description": "LFM3-1.7B classifies semantic diff intent into a 5-key JSON commit card (type, scope, subject, breaking, breaking_note) on complete inputs only.",
             }
         )
         if renderer_rel:
@@ -275,9 +284,9 @@ def _build_execution_spec(skill_id: str, root: Path) -> dict[str, Any]:
             }
         )
         rationale = (
-            "Deterministic code handles path-implied commit types, scope cleanup, Conventional Commits formatting "
-            "(render.py), and verification (check.py). The <=3B model handles semantic subject synthesis and "
-            "code-intent classification where general diff heuristics cannot guarantee 0 failures."
+            "Code-first decomposition: deterministic code runs the pre-model required_inputs_gate (100% send_back_correct vs 0% model), "
+            "handles path-implied commit types, scope cleanup, Conventional Commits formatting (render.py), and verification (check.py). "
+            "The <=3B model handles semantic subject synthesis and code-intent classification where general diff heuristics fail the 0-failure bar."
         )
     else:
         steps.append(
@@ -286,7 +295,7 @@ def _build_execution_spec(skill_id: str, root: Path) -> dict[str, Any]:
                 "kind": "model",
                 "script_path": skill_rel,
                 "script_sha256": sha256_file(root / skill_rel),
-                "description": "LFM3-1.7B extracts vendor, invoice_number, ISO date, ISO currency, line items, subtotal, tax, discount, and total from heterogeneous receipt/invoice layouts.",
+                "description": "LFM3-1.7B extracts vendor, invoice_number, ISO date, ISO currency, line items, subtotal, tax, discount, and total from heterogeneous receipt/invoice layouts on complete inputs only.",
             }
         )
         steps.append(
@@ -299,9 +308,9 @@ def _build_execution_spec(skill_id: str, root: Path) -> dict[str, Any]:
             }
         )
         rationale = (
-            "Deterministic code verifies JSON schema, calendar date validity, ISO 4217 currency, and exact "
-            "cent-level math reconciliation (check.py). The <=3B model parses heterogeneous layouts, mixed date "
-            "conventions, and varied discount/line-item formats where pure regex heuristics fall short of 0 failures."
+            "Code-first decomposition: deterministic code runs the pre-model required_inputs_gate (100% send_back_correct vs 0% model) "
+            "and verifies JSON schema, calendar date validity, ISO 4217 currency, and exact cent-level math reconciliation (check.py). "
+            "The <=3B model parses heterogeneous layouts, mixed date conventions, and varied discount/line-item formats where pure regex heuristics fail the 0-failure bar."
         )
 
     return {"steps": steps, "rationale": rationale}
@@ -446,10 +455,15 @@ def _load_measured_baselines(entry_id: str, skill_id: str, root: Path) -> dict[s
                 data = json.loads(p.read_text(encoding="utf-8"))
             except Exception:
                 continue
-            if data.get("include_sendback"):
+            if data.get("include_sendback") or data.get("superseded_by"):
                 continue
             pipe = data.get("pipeline") or ("bare" if data.get("mode") == "bare" else "code_plus_model")
-            latest_by_pipeline[pipe] = (p, data)
+            ev_status = data.get("evidence_status")
+            prev = latest_by_pipeline.get(pipe)
+            if prev is None:
+                latest_by_pipeline[pipe] = (p, data)
+            elif ev_status == "evidence" or prev[1].get("evidence_status") != "evidence":
+                latest_by_pipeline[pipe] = (p, data)
 
     def _summarize(p: Path, data: dict[str, Any], *, is_code_only: bool = False) -> dict[str, Any]:
         counts = data.get("counts") or {}
@@ -458,28 +472,30 @@ def _load_measured_baselines(entry_id: str, skill_id: str, root: Path) -> dict[s
         failures = n_total - passed
         pass_rate = round((passed / n_total) * 100.0, 2) if n_total > 0 else 0.0
         rel_res = str(p.relative_to(root))
+        ev_status = data.get("evidence_status") or "dev_leaked_not_evidence"
+        split_kind = "sealed" if data.get("split") == "fresh_sealed" else "dev"
         if is_code_only:
             return {
                 "feasible": failures == 0 and n_total > 0,
                 "solution_path": sol_rel,
                 "solution_sha256": sol_sha,
-                "set": "certification",
+                "set": split_kind,
                 "n": n_total,
                 "pass": passed,
                 "failures": failures,
                 "pass_rate": pass_rate,
                 "result_path": rel_res,
                 "notes": (
-                    f"Measured on {n_total} trials ({data.get('trial_design', {}).get('total_unique_instances')} unique) "
+                    f"[{ev_status}] Measured on {n_total} trials ({data.get('trial_design', {}).get('total_unique_instances')} unique) "
                     f"with same deterministic checker; 0-failure bar {'MET' if failures == 0 else 'NOT MET'}."
                 ),
             }
         extra_err = data.get("provenance", {}).get("tool_calling_error")
-        note = f"Measured on {n_total} trials via {data.get('provenance', {}).get('endpoint_kind', 'unknown')}."
+        note = f"[{ev_status}] Measured on {n_total} trials ({data.get('trial_design', {}).get('total_unique_instances')} unique) via {data.get('provenance', {}).get('endpoint_kind', 'unknown')}."
         if extra_err:
             note += f" Tool calling error: {extra_err}"
         return {
-            "set": "certification",
+            "set": split_kind,
             "n": n_total,
             "pass": passed,
             "failures": failures,
@@ -584,6 +600,15 @@ def _build_tested_skill_entry(
         skill_obj["renderer_path"] = renderer_path
         skill_obj["renderer_sha256"] = renderer_sha
 
+    fresh_commit_path = root / "instances_fresh" / f"sealed-commitment-{skill_id}.json"
+    fresh_commit = (
+        json.loads(fresh_commit_path.read_text(encoding="utf-8"))
+        if fresh_commit_path.is_file()
+        else {}
+    )
+    sealed_cnt = int((fresh_commit.get("counts") or {}).get("complete", 0))
+    sealed_sha = fresh_commit.get("sha256")
+
     return {
         "id": task["id"],
         "schema_version": "2",
@@ -622,6 +647,7 @@ def _build_tested_skill_entry(
         "baselines": baselines_obj,
         "required_inputs": req_inputs,
         "send_back": {
+            "mode": "code_gate",
             "response_schema": SEND_BACK_RESPONSE_SCHEMA,
         },
         "checker": {
@@ -640,8 +666,8 @@ def _build_tested_skill_entry(
             "manifest_path": f"skills/{skill_id}/evals/heldout.jsonl",
             "manifest_sha256": sha256_file(spec.heldout_path),
             "public_count": len(heldout_cases) + len(dev_cases),
-            "sealed_count": 0,
-            "sealed_commitment_sha256": None,
+            "sealed_count": sealed_cnt,
+            "sealed_commitment_sha256": sealed_sha,
             "incomplete_input_count": len(sb_instances),
         },
         "run": {
@@ -704,6 +730,7 @@ def _build_planned_entry(task: dict[str, Any]) -> dict[str, Any]:
         },
         "required_inputs": [],
         "send_back": {
+            "mode": "code_gate",
             "response_schema": SEND_BACK_RESPONSE_SCHEMA,
         },
         "checker": None,
@@ -820,7 +847,7 @@ def _build_family_entry(fam: dict[str, Any], root: Path, llama_build: str | None
                 }
             ],
         ),
-        "send_back": {"response_schema": SEND_BACK_RESPONSE_SCHEMA},
+        "send_back": {"mode": "code_gate", "response_schema": SEND_BACK_RESPONSE_SCHEMA},
         "checker": {
             "command": f"python3 {checker_path_rel} grade --case {{case}} --output {{output}}",
             "path": checker_path_rel,
