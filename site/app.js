@@ -1,7 +1,58 @@
 const REPO = "https://github.com/Students-of-Local/project-90";
+const THEME_KEY = "p90-theme";
 let CATALOG = null;
 let statusFilter = "all";
 let domainFilter = "all";
+
+function initTheme() {
+  const root = document.documentElement;
+  const btn = document.getElementById("theme-toggle");
+  const mq = window.matchMedia("(prefers-color-scheme: dark)");
+
+  const effective = () => {
+    const saved = root.getAttribute("data-theme");
+    if (saved === "dark" || saved === "light") return saved;
+    return mq.matches ? "dark" : "light";
+  };
+
+  const syncLabel = () => {
+    if (!btn) return;
+    const isDark = effective() === "dark";
+    btn.textContent = isDark ? "Light" : "Dark";
+    btn.setAttribute("aria-pressed", String(isDark));
+    btn.setAttribute(
+      "aria-label",
+      isDark ? "Switch to light mode" : "Switch to dark mode",
+    );
+  };
+
+  try {
+    const stored = localStorage.getItem(THEME_KEY);
+    if (stored === "dark" || stored === "light") {
+      root.setAttribute("data-theme", stored);
+    }
+  } catch {
+    // Ignore storage errors in private browsing.
+  }
+
+  syncLabel();
+  mq.addEventListener("change", syncLabel);
+
+  if (btn) {
+    btn.addEventListener("click", () => {
+      const next = effective() === "dark" ? "light" : "dark";
+      root.setAttribute("data-theme", next);
+      try {
+        localStorage.setItem(THEME_KEY, next);
+      } catch {
+        // Ignore storage errors in private browsing.
+      }
+      syncLabel();
+    });
+  }
+}
+
+initTheme();
 
 const esc = (s) =>
   String(s ?? "").replace(
