@@ -409,17 +409,67 @@ def collect_latest_results(root: Path, limit: int = LATEST_RESULTS_LIMIT) -> lis
     return (with_ts + without_ts)[:limit]
 
 
+def short_student_name(model: str | None) -> str:
+    """Return a concise student model label such as 'LFM3-1.7B' from a model identifier."""
+    raw = (model or "").strip()
+    if not raw:
+        return "LFM3-1.7B"
+    leaf = raw.rsplit("/", 1)[-1]
+    leaf = re.sub(r"(?i)-gguf(?::.*)?$", "", leaf)
+    leaf = leaf.split(":", 1)[0].strip()
+    return leaf or "LFM3-1.7B"
+
+
 def format_headline(stats: dict[str, Any]) -> str:
-    """Format the build-time and runtime P90 site headline from computed catalog stats."""
-    tested = int(stats["tasks_tested"])
-    certified = int(stats["certified_skills"])
-    planned = int(stats["tasks_planned"])
-    task_word = "task" if tested == 1 else "tasks"
+    """Format the concise single-line P90 status headline from computed catalog stats."""
+    fulfilled = int(stats.get("tasks_fulfilled", stats.get("tasks_tested", 0)))
+    certified = int(stats.get("certified_skills", 0))
+    total = int(stats.get("total_tasks", fulfilled))
+    tested = int(stats.get("tasks_tested", fulfilled))
+    planned = int(stats.get("tasks_planned", max(0, total - tested)))
+    task_word = "task" if fulfilled == 1 else "tasks"
     skill_word = "skill" if certified == 1 else "skills"
-    base = f"{tested:,} tested {task_word}, {certified:,} certified {skill_word}"
+    base = f"P90 Certified: {fulfilled:,} {task_word} ({certified:,} {skill_word})"
     if planned > 0:
-        return f"{base}; {planned:,} more planned"
+        return f"{base} · {planned:,} awaiting tests"
     return base
+
+
+def format_headline_parts(
+    stats: dict[str, Any],
+    reference_student: str | None = None,
+) -> dict[str, str]:
+    """Format structured P90 site headline lines from real catalog/status stats."""
+    fulfilled = int(stats.get("tasks_fulfilled", stats.get("tasks_tested", 0)))
+    certified = int(stats.get("certified_skills", 0))
+    total = int(stats.get("total_tasks", fulfilled))
+    tested = int(stats.get("tasks_tested", fulfilled))
+    planned = int(stats.get("tasks_planned", max(0, total - tested)))
+    trials = int(stats.get("total_blind_trials", 0))
+    failures = int(stats.get("total_blind_failures", 0))
+
+    task_word = "task" if fulfilled == 1 else "tasks"
+    skill_word = "skill" if certified == 1 else "skills"
+    trial_word = "trial" if trials == 1 else "trials"
+    fail_word = "failure" if failures == 1 else "failures"
+    candidate_word = "candidate" if total == 1 else "candidates"
+    student = short_student_name(reference_student)
+
+    primary = f"P90 Certified: {fulfilled:,} {task_word}"
+    secondary = f"{certified:,} {skill_word} · {student} · {failures:,} {fail_word} on sealed held-out"
+    trials_text = f"{trials:,} blind {trial_word} · {failures:,} {fail_word}"
+    if planned > 0:
+        registry = f"Task registry: {total:,} {candidate_word}, {planned:,} awaiting tests"
+    else:
+        registry = f"Task registry: {total:,} {candidate_word}, all tested"
+
+    return {
+        "primary": primary,
+        "secondary": secondary,
+        "trials": trials_text,
+        "registry": registry,
+        "summary": format_headline(stats),
+    }
 
 
 def _has_verified_instances_and_selftest(
@@ -483,15 +533,48 @@ def compute_build_id(
     return hasher.hexdigest()[:12]
 
 
-def _stamp_index_html(index_html: str, *, headline: str, build_id: str) -> str:
-    summary_re = re.compile(r'(<span\b[^>]*\bid="st-summary"[^>]*>)(.*?)(</span>)', re.DOTALL)
-    stamped, summary_count = summary_re.subn(
-        lambda m: f"{m.group(1)}{html.escape(headline)}{m.group(3)}",
-        index_html,
+def _stamp_element_text(document: str, elem_id: str, text: str) -> tuple[str, int]:
+    pattern = re.compile(
+        rf'(<(?P<tag>[a-zA-Z0-9]+)\b[^>]*\bid="{re.escape(elem_id)}"[^>]*>)(.*?)(</(?P=tag)>)',
+        re.DOTALL,
+    )
+    return pattern.subn(
+        lambda m: f"{m.group(1)}{html.escape(text)}{m.group(4)}",
+        document,
         count=1,
     )
-    if summary_count != 1:
-        raise ValueError("site/index.html is missing #st-summary span")
+
+
+def _stamp_index_html(
+    index_html: str,
+    *,
+    headline: str,
+    build_id: str,
+    headline_parts: dict[str, str] | None = None,
+    bar_pct: int | None = None,
+) -> str:
+    parts = headline_parts or {
+        "primary": headline,
+        "secondary": "",
+        "trials": "",
+        "registry": "",
+        "summary": headline,
+    }
+    stamped = index_html
+    stamped, primary_count = _stamp_element_text(stamped, "st-primary", parts["primary"])
+    stamped, summary_count = _stamp_element_text(stamped, "st-summary", parts["summary"])
+    if primary_count == 0 and summary_count == 0:
+        raise ValueError("site/index.html is missing #st-primary or #st-summary element")
+
+    if parts.get("secondary"):
+        stamped, _ = _stamp_element_text(stamped, "st-secondary", parts["secondary"])
+    if parts.get("trials"):
+        stamped, _ = _stamp_element_text(stamped, "st-trials", parts["trials"])
+    if parts.get("registry"):
+        stamped, _ = _stamp_element_text(stamped, "st-registry", parts["registry"])
+    if bar_pct is not None:
+        bar_re = re.compile(r'(<div\b[^>]*\bid="st-bar"[^>]*\bstyle="width:\s*)[^";]+(")')
+        stamped = bar_re.sub(rf"\g<1>{bar_pct}%\2", stamped, count=1)
 
     script_re = re.compile(r'<script\b[^>]*\bsrc="\./app\.js(?:\?[^"]*)?"[^>]*></script>')
     stamped, script_count = script_re.subn(
@@ -577,7 +660,12 @@ def stamp_site_assets(root: Path, site_dir: Path, catalog: dict[str, Any]) -> No
     """Bake the computed headline and build ID into index.html and ensure site assets and _headers exist."""
     src_site = root / "site"
     build_id = catalog["build_id"]
-    headline = format_headline(catalog["stats"])
+    stats = catalog["stats"]
+    headline = format_headline(stats)
+    headline_parts = format_headline_parts(stats, catalog.get("reference_student"))
+    fulfilled = int(stats.get("tasks_fulfilled", stats.get("tasks_tested", 0)))
+    total = max(1, int(stats.get("total_tasks", fulfilled)))
+    bar_pct = max(2, round((fulfilled / total) * 100))
 
     src_index = (site_dir / "index.html") if (site_dir / "index.html").is_file() else (src_site / "index.html")
     if src_index.is_file():
@@ -585,6 +673,8 @@ def stamp_site_assets(root: Path, site_dir: Path, catalog: dict[str, Any]) -> No
             src_index.read_text(encoding="utf-8"),
             headline=headline,
             build_id=build_id,
+            headline_parts=headline_parts,
+            bar_pct=bar_pct,
         )
         (site_dir / "index.html").write_text(stamped, encoding="utf-8")
 

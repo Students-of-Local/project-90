@@ -1,6 +1,6 @@
 const REPO = "https://github.com/Students-of-Local/project-90";
 const THEME_KEY = "p90-theme";
-const PAGE_SIZE = 100;
+const PAGE_SIZE = 25;
 const STATUS_POLL_MS = 60000;
 let CATALOG = null;
 let lastCatalogSignature = "";
@@ -106,8 +106,8 @@ function renderRow(item) {
     ? `${item.evidence.bare_passed}/${item.evidence.bare_total} → ${item.evidence.distilled_passed}/${item.evidence.distilled_total} · 0 fail`
     : item.status === "external"
       ? "Sibling repo"
-      : "Open";
-  const statusCls = item.p90_certified ? "ok" : "open";
+      : "Awaiting test";
+  const statusCls = item.p90_certified ? "ok" : "planned";
 
   const metrics = item.evidence
     ? `<div class="row-metrics">Skill: ${esc(item.fulfilled_by_skill)} &middot; ${esc(item.evidence.short_model)} (${item.evidence.disk_size_gb} GB) &middot; ${Math.round(item.evidence.avg_latency_ms)} ms &middot; Security + ClamAV scanned</div>`
@@ -212,14 +212,15 @@ function render() {
 
   let html = "";
   if (certified.length) {
-    html += `<h2 class="group-head">P90 Certified (${certified.length.toLocaleString()})</h2><div class="list">${certified.map(renderRow).join("")}</div>`;
+    html += `<section class="certified-section"><h2 class="group-head group-head-certified">P90 Certified Tasks (${certified.length.toLocaleString("en-US")})</h2><div class="list list-certified">${certified.map(renderRow).join("")}</div></section>`;
   }
   if (rest.length) {
-    html += `<h2 class="group-head">Open &amp; Planned (${rest.length.toLocaleString()})</h2><div class="list">${shownRest.map(renderRow).join("")}</div>`;
+    html += `<section class="registry-section"><h2 class="group-head group-head-registry">Task Registry &mdash; Awaiting Tests (${rest.length.toLocaleString("en-US")})</h2><div class="list list-registry">${shownRest.map(renderRow).join("")}</div>`;
     if (remaining > 0) {
       const nextStep = Math.min(PAGE_SIZE, remaining);
-      html += `<div class="row-actions" style="margin-top:16px"><button type="button" class="btn-copy" id="btn-load-more">Show ${nextStep} more (${remaining.toLocaleString()} remaining)</button></div>`;
+      html += `<div class="row-actions" style="margin-top:16px"><button type="button" class="btn-copy" id="btn-load-more">Show ${nextStep} more (${remaining.toLocaleString("en-US")} remaining)</button></div>`;
     }
+    html += `</section>`;
   }
   root.innerHTML = html;
 
@@ -244,17 +245,57 @@ function render() {
   });
 }
 
+function shortStudentName(model) {
+  const raw = String(model || "").trim();
+  if (!raw) return "LFM3-1.7B";
+  const leaf = raw.split("/").pop() || raw;
+  const cleaned = leaf
+    .replace(/-gguf(?::.*)?$/i, "")
+    .split(":")[0]
+    .trim();
+  return cleaned || "LFM3-1.7B";
+}
+
 function formatHeadline(s) {
-  const tested = Number(s.tasks_tested ?? s.tasks_fulfilled ?? 0);
+  const fulfilled = Number(s.tasks_fulfilled ?? s.tasks_tested ?? 0);
   const certified = Number(s.certified_skills ?? 0);
-  const total = Number(s.total_tasks ?? tested);
+  const total = Number(s.total_tasks ?? fulfilled);
+  const tested = Number(s.tasks_tested ?? fulfilled);
   const planned = Number(s.tasks_planned ?? Math.max(0, total - tested));
-  const taskWord = tested === 1 ? "task" : "tasks";
+  const taskWord = fulfilled === 1 ? "task" : "tasks";
   const skillWord = certified === 1 ? "skill" : "skills";
-  const base = `${tested.toLocaleString("en-US")} tested ${taskWord}, ${certified.toLocaleString("en-US")} certified ${skillWord}`;
+  const base = `P90 Certified: ${fulfilled.toLocaleString("en-US")} ${taskWord} (${certified.toLocaleString("en-US")} ${skillWord})`;
   return planned > 0
-    ? `${base}; ${planned.toLocaleString("en-US")} more planned`
+    ? `${base} · ${planned.toLocaleString("en-US")} awaiting tests`
     : base;
+}
+
+function formatHeadlineParts(s, referenceStudent) {
+  const fulfilled = Number(s.tasks_fulfilled ?? s.tasks_tested ?? 0);
+  const certified = Number(s.certified_skills ?? 0);
+  const total = Number(s.total_tasks ?? fulfilled);
+  const tested = Number(s.tasks_tested ?? fulfilled);
+  const planned = Number(s.tasks_planned ?? Math.max(0, total - tested));
+  const trials = Number(s.total_blind_trials ?? 0);
+  const failures = Number(s.total_blind_failures ?? 0);
+
+  const taskWord = fulfilled === 1 ? "task" : "tasks";
+  const skillWord = certified === 1 ? "skill" : "skills";
+  const trialWord = trials === 1 ? "trial" : "trials";
+  const failWord = failures === 1 ? "failure" : "failures";
+  const candidateWord = total === 1 ? "candidate" : "candidates";
+  const student = shortStudentName(referenceStudent);
+
+  return {
+    primary: `P90 Certified: ${fulfilled.toLocaleString("en-US")} ${taskWord}`,
+    secondary: `${certified.toLocaleString("en-US")} ${skillWord} · ${student} · ${failures.toLocaleString("en-US")} ${failWord} on sealed held-out`,
+    trials: `${trials.toLocaleString("en-US")} blind ${trialWord} · ${failures.toLocaleString("en-US")} ${failWord}`,
+    registry:
+      planned > 0
+        ? `Task registry: ${total.toLocaleString("en-US")} ${candidateWord}, ${planned.toLocaleString("en-US")} awaiting tests`
+        : `Task registry: ${total.toLocaleString("en-US")} ${candidateWord}, all tested`,
+    summary: formatHeadline(s),
+  };
 }
 
 function getBuildId() {
@@ -301,7 +342,7 @@ function setTextIfPresent(id, text) {
   if (el) el.textContent = text;
 }
 
-function applyStats(s, generatedUtc) {
+function applyStats(s, generatedUtc, referenceStudent) {
   if (!s) return;
   const tested = Number(s.tasks_tested ?? s.tasks_fulfilled ?? 0);
   const total = Number(s.total_tasks ?? tested);
@@ -309,13 +350,17 @@ function applyStats(s, generatedUtc) {
   const certified = Number(s.certified_skills ?? 0);
   const trials = Number(s.total_blind_trials ?? 0);
   const failures = Number(s.total_blind_failures ?? 0);
-  const pct = Math.max(2, Math.round((tested / Math.max(1, total)) * 100));
-
-  setTextIfPresent("st-summary", formatHeadline(s));
-  setTextIfPresent(
-    "st-trials",
-    `${trials.toLocaleString("en-US")} blind trials · ${failures} failures`,
+  const pct = Math.max(2, Math.round((fulfilled / Math.max(1, total)) * 100));
+  const parts = formatHeadlineParts(
+    s,
+    referenceStudent || CATALOG?.reference_student || lastStatus?.latest_results?.[0]?.model,
   );
+
+  setTextIfPresent("st-primary", parts.primary);
+  setTextIfPresent("st-secondary", parts.secondary);
+  setTextIfPresent("st-trials", parts.trials);
+  setTextIfPresent("st-registry", parts.registry);
+  setTextIfPresent("st-summary", parts.summary);
   const bar = document.getElementById("st-bar");
   if (bar) bar.style.width = `${pct}%`;
 
@@ -377,7 +422,9 @@ function renderUpdatedLine(statusData) {
 function applyStatus(statusData) {
   if (!statusData) return;
   lastStatus = statusData;
-  applyStats(statusData.stats, statusData.generated_utc);
+  const student =
+    statusData.latest_results?.[0]?.model || CATALOG?.reference_student;
+  applyStats(statusData.stats, statusData.generated_utc, student);
   renderUpdatedLine(statusData);
 }
 
@@ -387,7 +434,7 @@ function applyCatalog(data) {
   if (sig === lastCatalogSignature) return;
   lastCatalogSignature = sig;
   CATALOG = data;
-  applyStats(s, CATALOG.generated_utc);
+  applyStats(s, CATALOG.generated_utc, CATALOG.reference_student);
 
   const sel = document.getElementById("domain-select");
   if (sel && CATALOG.domains) {

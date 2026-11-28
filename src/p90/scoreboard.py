@@ -95,6 +95,7 @@ def render_scoreboard(root: Path | None = None) -> str:
         stats = {
             "total_tasks": total_tasks,
             "tasks_tested": tested,
+            "tasks_fulfilled": verified_count,
             "tasks_planned": max(0, total_tasks - tested),
             "certified_skills": verified_count,
             "domains_count": domains_count,
