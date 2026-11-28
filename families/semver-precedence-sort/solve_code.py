@@ -1,42 +1,28 @@
-#!/usr/bin/env python3
-"""Deterministic pure-code baseline solver for semver-precedence-sort."""
+"""Delegating pure-code solver for semver-precedence-sort -> toolkits/format-parse/calc.py (semver_sort)."""
 from __future__ import annotations
 
-import argparse
-import json
+import importlib.util
 import sys
 from pathlib import Path
 from typing import Any
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
+REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from families._common import make_sendback_expected, missing_required_inputs  # noqa: E402
-import importlib.util
 
-REQUIRED_INPUTS = ["versions", "order"]
-_spec = importlib.util.spec_from_file_location("_s33c", Path(__file__).with_name("check.py"))
-assert _spec and _spec.loader
-_m = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(_m)
+def _load_calc() -> Any:
+    mod_name = "p90_toolkit_calc_format_parse"
+    if mod_name in sys.modules:
+        return sys.modules[mod_name]
+    path = REPO_ROOT / "toolkits" / "format-parse" / "calc.py"
+    spec = importlib.util.spec_from_file_location(mod_name, path)
+    assert spec is not None and spec.loader is not None
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[mod_name] = mod
+    spec.loader.exec_module(mod)
+    return mod
 
 
 def solve(case_input: dict[str, Any]) -> str:
-    miss = missing_required_inputs(case_input, REQUIRED_INPUTS)
-    if miss:
-        return json.dumps(make_sendback_expected(miss), sort_keys=True)
-    return json.dumps(_m.sort_semver_list(case_input["versions"]), sort_keys=True)
-
-
-def main() -> int:
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--case", required=True)
-    args = ap.parse_args()
-    case = json.loads(Path(args.case).read_text(encoding="utf-8"))
-    print(solve(case["input"]))
-    return 0
-
-
-if __name__ == "__main__":
-    sys.exit(main())
+    return _load_calc().dispatch("semver_sort", case_input)
