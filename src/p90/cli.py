@@ -18,6 +18,15 @@ from p90.catalog import (
     search_catalog,
     sync_readme_counts,
 )
+from p90.publish_gate import (
+    TRUSTED_LOGIN,
+    approval_status,
+    auto_merge_action,
+    classify,
+    load_json_file,
+    merge_eligibility,
+    write_github_output,
+)
 from p90.runner import evaluate_skill, save_result
 from p90.schema import MAX_TOASTER_PARAMS_B, discover_skills, load_skill, repo_root, validate_repo
 from p90.scoreboard import render_scoreboard
@@ -329,6 +338,136 @@ def _cmd_distill_init(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_publish_gate(args: argparse.Namespace) -> int:
+    try:
+        event = load_json_file(Path(args.event))
+    except Exception as exc:
+        if getattr(args, "github_output", None):
+            write_github_output(
+                Path(args.github_output),
+                {
+                    "trust": "gated",
+                    "auto_merge_action": "none",
+                    "passed": "false",
+                    "reason": f"failed to read event JSON: {exc}",
+                },
+            )
+        if args.json:
+            print(json.dumps({"error": f"failed to read event JSON: {exc}", "trust": "gated"}, ensure_ascii=False))
+        else:
+            print(f"PUBLISH-GATE ERROR: failed to read event JSON: {exc}", file=sys.stderr)
+        return 2
+
+    action = args.gate_action
+    if action == "classify":
+        cls = classify(event, repository=args.repo, trusted_login=args.trusted_login)
+        am = auto_merge_action(event, repository=args.repo, trusted_login=args.trusted_login)
+        payload = {"classification": cls.to_dict(), "auto_merge": am.to_dict()}
+        if args.github_output:
+            write_github_output(
+                Path(args.github_output),
+                {
+                    "trust": cls.trust,
+                    "auto_merge_action": am.action,
+                    "reason": cls.reason,
+                    "untrusted_sender_push": "true" if cls.untrusted_sender_push else "false",
+                },
+            )
+        if args.json:
+            print(json.dumps(payload, ensure_ascii=False, indent=2))
+        else:
+            print(f"trust={cls.trust} auto_merge_action={am.action} ({cls.reason})")
+        return 0
+
+    if action == "approval":
+        reviews = None
+        if args.reviews:
+            try:
+                reviews = load_json_file(Path(args.reviews))
+            except Exception as exc:
+                if args.github_output:
+                    write_github_output(
+                        Path(args.github_output),
+                        {"passed": "false", "trust": "gated", "reason": f"failed to read reviews JSON: {exc}"},
+                    )
+                if args.json:
+                    print(
+                        json.dumps(
+                            {"error": f"failed to read reviews JSON: {exc}", "passed": False, "trust": "gated"},
+                            ensure_ascii=False,
+                        )
+                    )
+                else:
+                    print(f"PUBLISH-GATE ERROR: failed to read reviews JSON: {exc}", file=sys.stderr)
+                return 2
+        res = approval_status(event, reviews, repository=args.repo, trusted_login=args.trusted_login)
+        if args.github_output:
+            write_github_output(
+                Path(args.github_output),
+                {
+                    "passed": "true" if res.passed else "false",
+                    "trust": res.trust,
+                    "reason": res.reason,
+                },
+            )
+        if args.json:
+            print(json.dumps(res.to_dict(), ensure_ascii=False, indent=2))
+        else:
+            status = "PASS" if res.passed else "FAIL"
+            print(f"[{status}] trust={res.trust}: {res.reason}")
+        return 0 if res.passed else 1
+
+    if action == "auto-merge":
+        checks = None
+        if args.checks:
+            try:
+                checks = load_json_file(Path(args.checks))
+            except Exception as exc:
+                print(f"PUBLISH-GATE ERROR: failed to read checks JSON: {exc}", file=sys.stderr)
+                return 2
+        am = auto_merge_action(event, checks, repository=args.repo, trusted_login=args.trusted_login)
+        if args.github_output:
+            write_github_output(
+                Path(args.github_output),
+                {
+                    "auto_merge_action": am.action,
+                    "trust": am.trust,
+                    "reason": am.reason,
+                },
+            )
+        if args.json:
+            print(json.dumps(am.to_dict(), ensure_ascii=False, indent=2))
+        else:
+            print(f"auto_merge_action={am.action} trust={am.trust}: {am.reason}")
+        return 0
+
+    if action == "eligibility":
+        try:
+            checks = load_json_file(Path(args.checks))
+            reviews = load_json_file(Path(args.reviews)) if args.reviews else None
+        except Exception as exc:
+            print(f"PUBLISH-GATE ERROR: failed to read input JSON: {exc}", file=sys.stderr)
+            return 2
+        elig = merge_eligibility(
+            event,
+            checks,
+            reviews,
+            repository=args.repo,
+            trusted_login=args.trusted_login,
+        )
+        if args.json:
+            print(json.dumps(elig.to_dict(), ensure_ascii=False, indent=2))
+        else:
+            status = "AUTO-MERGE-ELIGIBLE" if elig.eligible else "BLOCKED"
+            print(f"[{status}] trust={elig.trust} manual_ready={elig.manual_merge_ready}")
+            for reason in elig.blocking_reasons:
+                print(f"  - {reason}")
+        return 0 if elig.eligible else 1
+
+    print(f"PUBLISH-GATE ERROR: unknown sub-action {action!r}", file=sys.stderr)
+    return 2
+
+
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(prog="p90", description="Project 90 toaster-class (<=3B) skill eval, security scan, search & certification CLI")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -399,6 +538,30 @@ def build_parser() -> argparse.ArgumentParser:
     p_di.add_argument("skill")
     p_di.add_argument("--model", default=DEFAULT_MODEL)
     p_di.set_defaults(func=_cmd_distill_init)
+
+    p_pg = sub.add_parser("publish-gate", help="Evaluate PR trust, Donovan approval gate, and auto-merge policy")
+    pg_sub = p_pg.add_subparsers(dest="gate_action", required=True)
+
+    for sub_name, sub_help in (
+        ("classify", "Classify a PR event as trusted or gated and compute auto-merge action"),
+        ("approval", "Evaluate needs-donovan-approval status from event + reviews JSON"),
+        ("auto-merge", "Compute auto-merge action (enable, disable, none) for a PR event"),
+        ("eligibility", "Evaluate final auto-merge eligibility from event + checks + reviews JSON"),
+    ):
+        sp = pg_sub.add_parser(sub_name, help=sub_help)
+        sp.add_argument("--event", required=True, help="Path to GitHub event payload JSON file")
+        sp.add_argument("--repo", default=None, help="Expected repository full_name (OWNER/REPO)")
+        sp.add_argument("--trusted-login", default=TRUSTED_LOGIN, help="Trusted GitHub login (default: baney75)")
+        sp.add_argument("--json", action="store_true", help="Output machine-readable JSON")
+        if sub_name in {"classify", "approval", "auto-merge"}:
+            sp.add_argument("--github-output", default=None, help="Append outputs to a GITHUB_OUTPUT file")
+        if sub_name in {"approval", "eligibility"}:
+            sp.add_argument("--reviews", default=None, help="Path to PR reviews JSON array file")
+        if sub_name == "auto-merge":
+            sp.add_argument("--checks", default=None, help="Optional path to required checks JSON object file")
+        if sub_name == "eligibility":
+            sp.add_argument("--checks", required=True, help="Path to required checks JSON object file")
+        sp.set_defaults(func=_cmd_publish_gate)
 
     return ap
 
