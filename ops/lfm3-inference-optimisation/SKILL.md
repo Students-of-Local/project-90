@@ -1,118 +1,101 @@
 ---
 name: lfm3-inference-optimisation
 description: >
-  Project 90's LFM3-specialized clone of sybil-solutions/inference-optimisation-skill
-  (MIT, commit fda968e). Hill-climbs local serving speed for Liquid AI's LFM3 family
-  (LFM3-1.7B text, LFM3-VL-2B vision, LFM3-Omni-2B audio/vision, d1-2B and d1-Omni-2B
-  decision heads) on toaster-class laptops, Apple Silicon, CPU-only boxes, and 8/12 GB
-  consumer GPUs (RTX 2060 SUPER, RTX 4070) via llama.cpp / llama-server (including
-  Gabu multi-head router mode) or Ollama. Computes exact LFM3 hybrid ShortConv/SWA/KV
-  ceilings first, runs interleaved A/B controls, enforces memory caps, and gates on
-  long-context needle stability and output quality.
+  Project 90's LFM3 inference optimisation skill (v2). Tunes local serving speed
+  for <=3B Liquid students (LFM3-1.7B first) for both max single-stream tok/s and
+  max aggregate throughput on llama.cpp / llama-server across consumer and datacenter
+  GPUs (including dual-GPU RTX 4080 Laptop sm_89 + Tesla V100S sm_70 setups).
 ---
 
-# LFM3 Inference Optimisation (Project 90 Edition)
+# LFM3 Inference Optimisation (Project 90 v2)
 
-Adapted from [`sybil-solutions/inference-optimisation-skill`](https://github.com/sybil-solutions/inference-optimisation-skill) (MIT, commit `fda968e`, preserved in `UPSTREAM-LICENSE`) specifically for **Liquid AI's LFM3 <= 2B model family** and the **Gabu six-head serving architecture** ([`professorpalmer/gabu-lfm3`](https://github.com/professorpalmer/gabu-lfm3)).
-
-You improve how fast LFM3 serves on one machine, with measured evidence:
-
-1. Measure the baseline (`scripts/bench.py`).
-2. Calculate the exact LFM3 physics ceiling (`scripts/ceiling.py` + `references/lfm3-architecture.md`).
-3. Change one lever at a time.
-4. Measure against interleaved controls (`scripts/queue.sh base cand base`, >= 6 samples, medians).
-5. Gate on output quality (zero loops, zero empty thinking timeouts) + long-context stability.
-6. Log every win AND failure in `PLAN.md` + `ledger.jsonl`, then pin and publish.
-
-Detailed references (read only when needed):
-
-- `references/lfm3-architecture.md`: **START HERE for LFM3.** Exact measured GGUF tensor/layer/KV math (`1,728.8M` params, 13 ShortConv + 5 SWA-256 + 6 global KV layers = `12,288 B/tok` FP16 KV), all 6 Gabu heads with SHA-256s, and measured Gabu verdicts.
-- `references/ceilings.md`: general ceiling math and worked examples.
-- `references/methodology.md`: measurement traps (stream chunks vs real usage tokens, drift, unified-memory accounting).
-- `references/levers.md`: optimization levers ordered by payoff.
-- `references/gotchas.md`: llama.cpp / Ollama / Apple / NVIDIA / Intel / AMD traps.
-- `references/publishing.md`: pinning, clean builds, and acceptance gates.
-- `examples/`: ready-to-run LFM3 ceiling files (`ceiling-lfm3-1.7b-*.json`) and server configs (`config-lfm3-ollama.json`, `config-lfm3-gabu-router.json`).
+Adapted from [`sybil-solutions/inference-optimisation-skill`](https://github.com/sybil-solutions/inference-optimisation-skill) (MIT, `fda968e`, see `UPSTREAM-LICENSE`) for **<=3B Liquid students (`LFM3-1.7B` first)**. Every claim below is explicitly tagged **`[MEASURED]`** (observed on target hardware with provenance), **`[SOURCED]`** (documented upstream), or **`[ASSUMED]`** (hypothesis to verify by measurement).
 
 ---
 
-## 0. LFM3-Specific Inventory & Ceilings First
+## 1. Core Serving Architecture (`llama-server`)
 
-Before touching a single flag, inspect the real LFM3 model and compute its hardware ceiling:
+### a) Parallel Slots (`-np`), Continuous Batching, and Unified KV
+- **`[SOURCED]`** `-np, --parallel N` sets server slot count (default `-1` = auto). Continuous batching (`-cb`) is ON by default. `-kvu/--kv-unified` shares one KV pool across slots (enabled by default when slots are auto); `--kv-unified-per-slot N` caps each slot's context and sizes the shared pool to `n_parallel * N` when `-c` is omitted. Source: [llama.cpp server README](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md).
+- **`[SOURCED]`** Without `--kv-unified-per-slot`, per-slot context is `n_ctx_slot = -c / -np`. To guarantee `C` tokens per concurrent request, set `-c (C * np)`. Source: [llama.cpp#5732](https://github.com/ggml-org/llama.cpp/issues/5732).
+- **`[SOURCED]`** A shared unified KV pool can be exhausted by concurrent long prompts, causing HTTP 500 across in-flight requests; `--no-kv-unified` isolates fixed per-slot buffers. Source: [Pei Digital note](https://ceo.peidigital.com.br/en/llama-server-http-500-context-size-exceeded/).
+- **`[SOURCED]`** The server builds one batch of up to `-b` tokens across all active slots per step and splits it into `-ub` micro-batches; `server_context` is single-threaded, so heavy host post-processing caps multi-slot throughput. Sources: [llama.cpp#8567](https://github.com/ggml-org/llama.cpp/discussions/8567), [server README-dev](https://github.com/ggml-org/llama.cpp/blob/7cadbfce/tools/server/README-dev.md).
+- **`[MEASURED]`** Sizing `-c` for P90 skills: inspect `skills/*/evals/*.jsonl` + `SKILL.md` + `max_tokens`. Current monorepo skills (`conventional-commit`, `invoice-extract`) have `SKILL.md` ~836–891 est. tokens, case p95 <= 485 chars (~130 tokens), and `max_tokens` 512–1024 (up to 3 retry turns). **`[ASSUMED]`** `4096` tokens/slot (`-c (4096 * np)`) comfortably covers p95 prompt + completion + retries; verify against `prompt_tokens + completion_tokens` in sweep logs.
 
-```sh
-# Apple Silicon / 100 GB/s toaster laptop baseline
-python3 scripts/ceiling.py examples/ceiling-lfm3-1.7b-laptop-100gbs.json
+### b) Quantization Choice for `LFM3-1.7B`
+- **`[SOURCED]`** `LFM3-1.7B` is a 1.73B dense hybrid model (24 layers: 13 gated ShortConv + 5 sliding-window attention + 6 global attention; 256K ctx; 128K vocab; GGUF defaults: `temp=0.1, top_k=50, repeat_penalty=1.1`). Requires `llama.cpp >= b11960` (Liquid tested `b12359`). Sources: [Liquid LFM3-1.7B docs](https://docs.liquid.ai/lfm/models/lfm3-1.7b), [LiquidAI/LFM3-1.7B-GGUF](https://huggingface.co/LiquidAI/LFM3-1.7B-GGUF), [llama.cpp#31252](https://github.com/ggml-org/llama.cpp/pull/31252).
+- **`[SOURCED]`** Candidate quants:
+  - `Q4_0` (`LFM3-1.7B-QAD-Q4_0.gguf`): Quantization-Aware-Distillation checkpoint trained to recover Q4_0 accuracy.
+  - `Q4_K_M` (`LFM3-1.7B-Q4_K_M.gguf`): Liquid recommended & current Project 90 certified quant.
+  - `Q8_0` and `F16`: higher precision baselines; F16 also tests max DSpark draft speedup.
+  - `NVFP4`: Blackwell-only acceleration (not accelerated on Ada `sm_89` or Volta `sm_70`).
+- **Quality gate (non-negotiable):** Any quant other than the certified quant (`Q4_K_M`) is **speed-only** until re-validated at 0 failures on P90 heldout splits across 3 seeds.
 
-# RTX 4070 12 GB (504 GB/s) or RTX 2060 SUPER 8 GB (448 GB/s) — Gabu targets
-python3 scripts/ceiling.py examples/ceiling-lfm3-1.7b-rtx4070.json
-python3 scripts/ceiling.py examples/ceiling-lfm3-1.7b-rtx2060s.json
-```
+### c) Batching (`-b`/`-ub`), Flash Attention (`-fa`), and KV Quant (`-ctk`/`-ctv`)
+- **`[SOURCED]`** Defaults: `-b 2048`, `-ub 512`, `-fa auto`, `-ctk f16 -ctv f16`. Allowed KV types: `f32, f16, bf16, f8_e4m3, q8_0, q4_0, q4_1, iq4_nl, q5_0, q5_1`. Source: [server README](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md).
+- **`[SOURCED]`** **Matched-pair FA caveat:** `GGML_CUDA_FA_QUANTS` defaults to compiling matched pairs only (`q4_0-q4_0`, `q8_0-q8_0`, `f16-f16`, `bf16-bf16`). Mixed pairs (e.g., `-ctk q8_0 -ctv q4_0`) fall back to the `f16-f16` kernel with a warning and can silently regress speed. Quantized V cache requires Flash Attention (`-fa on`). Source: [llama.cpp docs/build.md](https://github.com/ggml-org/llama.cpp/blob/master/docs/build.md).
+- **`[ASSUMED]`** Because only 6/24 LFM3 layers keep global KV (and 5 keep SWA-256 KV), KV memory per slot is small (~50–100 MB at 4K–8K ctx), so F16 KV may avoid dequant overhead without constraining `-np` — **measure F16 vs Q8_0 KV on each GPU**.
 
-Key physics facts of **LFM3 (`lfm3` architecture, 1,728.8M params, 24 blocks)** that shape every tuning decision:
+### d) Dual-GPU Placement: RTX 4080 Laptop 12 GB (`sm_89`) + Tesla V100S 32 GB (`sm_70`)
+- **`[SOURCED]`** Volta (`sm_70`, V100S) specifics:
+  - No native BF16 or int8 tensor cores; MMQ is not default on Volta and cuBLAS defaults to FP32 compute. Build must include both `sm_70` and `sm_89` (`-DCMAKE_CUDA_ARCHITECTURES="70;89"`). Source: [docs/build.md](https://github.com/ggml-org/llama.cpp/blob/master/docs/build.md).
+  - PTX-MMA FlashAttention kernels are Turing+; Volta uses the older WMMA path ([PR #11583](https://github.com/ggml-org/llama.cpp/pull/11583), fix [PR #11615](https://github.com/ggml-org/llama.cpp/pull/11615)).
+  - SM70 lacks `cp.async`/`ldmatrix`, so `flash_attn_tile` cannot run; long-KV single-query decode with quantized KV falls back to `flash_attn_ext_vec` (re-dequantizing per query head) ([discussion #32513](https://github.com/ggml-org/llama.cpp/discussions/32513)). Architectural FA gap vs Ampere is ~2x on Xavier SM72 data ([issue #28037](https://github.com/ggml-org/llama.cpp/issues/28037)).
+  - Volta tensor cores in `mul_mat_f` (MMF) accelerated small-batch prefill 1.3–2.3x at ubatch 2–128 on V100-PCIE-32GB ([PR #16843](https://github.com/ggml-org/llama.cpp/pull/16843)).
+- **`[SOURCED]`** Multi-GPU flags: `-sm none|layer(default)|row(deprecated)|tensor(experimental)`, `-ts` proportions, `-mg` main GPU for `-sm none`, `-dev` device selection. Source: [docs/multi-gpu.md](https://github.com/ggml-org/llama.cpp/blob/master/docs/multi-gpu.md).
+- **`[ASSUMED]`** Never split a ~1 GB student across a PCIe/Thunderbolt-linked heterogeneous pair (transfer latency hurts). Pin one instance per GPU via `CUDA_VISIBLE_DEVICES=<n>` or `-dev CUDA<n> -sm none`.
+- **`[ASSUMED]`** **Hypothesis to MEASURE:** Tesla V100S HBM2 bandwidth (~1,134 GB/s spec, ~900 GB/s eff even at 150 W cap) vs RTX 4080 Laptop GDDR6 (~432 GB/s spec, ~380 GB/s eff). Single-stream decode of a ~1 GB model is bandwidth/launch-bound, so V100S may beat the 4080 Laptop on c1 decode, while the 4080 (`sm_89`) may win on prefill or high-`-np` compute. Measure both GPUs independently.
 
-- **Tiny weight footprint:** `Q4_K_M` is `1.0996 GB` (`1,099,627,808 B`); `QAD-Q4_0` (Liquid's quantization-aware 4-bit) is `1.05 GB`. At c1, decode is strictly memory-bandwidth bound (`bandwidth_GBs / 1.10 GB`).
-- **Tiny KV footprint (hybrid ShortConv + SWA-256):** Out of 24 blocks, **13 are ShortConv (`l_cache=7`, O(1) constant state)**, **5 are Sliding Window Attention (`window=256`)**, and **ONLY 6 are global KV attention layers (`4 kv_heads x 128 head_dim`)**.
-  - Exact global KV = **`12,288 bytes/token` (FP16)** or **`6,144 bytes/token` (Q8_0)**.
-  - At P90 working context (`8K` tokens): **only ~100 MB FP16 (~50 MB Q8_0) per slot!**
-  - At full `256K` context: **3.22 GB FP16 (1.61 GB Q8_0)**.
-- **Thinking-mode trap (CRITICAL for P90 throughput):**
-  - On bounded structured tasks (commit cards, JSON extraction, triage), `thinking: on` can burn 800–2,048+ reasoning tokens (~10–30s) and even emit empty `content` if `num_predict <= 1024`.
-  - For P90 bounded tasks, benchmark and serve with **`think: false` / `enable_thinking: false`** (~0.4–2.5s/item); reserve `thinking: on` with `max_tokens >= 4096` for code synthesis (`HumanEval 153/164` in Gabu) or hard VL reasoning.
+### e) Multi-Instance vs Single High-`-np` Server
+- **`[ASSUMED]`** Within ONE GPU, one server with high `-np` shares weight reads across active slots via continuous batching, typically beating N independent `-np 1` servers competing for SMs/bandwidth. Always MEASURE `1x(-np 16)` vs `2x(-np 8)` on the same GPU. Split instances across *different* GPUs (e.g., Student A on GPU 0 + Student B on GPU 1) to scale total aggregate throughput.
 
----
+### f) Speculative Decoding for <=3B Students
+- **`[SOURCED]`** Current llama.cpp flags: `--spec-type` (`none`, `ngram-mod`, `ngram-simple`, `draft-dspark`, `draft-simple`, `draft-mtp`, etc.), `--spec-draft-n-max` (default 3), `--spec-draft-n-min`, `-md`/`-hfd`, `-ngld`, `-devd`, `-ctkd`/`-ctvd`. Legacy `--draft-max` is REMOVED. Source: [llama.cpp docs/speculative.md](https://github.com/ggml-org/llama.cpp/blob/master/docs/speculative.md).
+- **`[SOURCED]`** **Draftless `ngram-mod`:** ~16 MB shared hash pool (`--spec-type ngram-mod --spec-ngram-mod-n-match 24 --spec-ngram-mod-n-min 48 --spec-ngram-mod-n-max 64`, lowerable for dense models). Strong fit when output copies spans from input (extraction, reformatting).
+- **`[SOURCED]`** **DSpark drafter:** Liquid publishes no official LFM3-1.7B DSpark drafter (`docs.liquid.ai/lfm/key-concepts/speculative-decoding`: "largest speedup with 16-bit targets; with Q4 the speedup is much smaller... measure on your hardware"). Community drafter [`rasyosef/LFM3-1.7B-DSpark-GGUF`](https://huggingface.co/rasyosef/LFM3-1.7B-DSpark-GGUF) (~0.3B, block 8, F16 641 MB; use **F16, not BF16** on V100) claims c1 speedup on BF16 A100; note upstream `docs/speculative.md` lists Qwen3-backbone support only, so verify spec init in server logs and `draft_n`/`draft_n_accepted` in response timings.
+- **`[ASSUMED]`** Speculation may speed up c1 latency while **hurting aggregate throughput at high `-np`** (competes with batching for compute). Measure both c1 and target `-np`, and spot-check greedy (temp=0) output identity on 5 prompts against non-spec.
 
-## 1. Ground Rules (Non-Negotiable)
-
-1. **One change per experiment.** Derive each `configs/<exp>.json` from the current best.
-2. **Control for noise (±5–10%).** Run >= 6 decode samples (median), interleaved `control -> candidate -> control` via `scripts/queue.sh`. Accept only if the candidate beats BOTH neighboring controls and regresses nothing by > 3%.
-3. **Fixed host state.** AC power, idle GPU, fixed clock/power profile, one GPU job at a time.
-4. **Enforce memory cap (`scripts/mem.sh`).** On unified memory (Apple Silicon / iGPU), count real driver residency (`ioreg`/`vm_stat`/`drm-resident`), not just RSS.
-5. **Never compare apples to oranges.** Never compare thinking-on vs thinking-off tok/s or stream chunks vs server `usage` token counts.
-6. **Verify outputs, not just tok/s.** Run `p90 eval` on a P90 Certified skill after any lossy lever (quant swap, KV quant, flash-attn change, sampling tweak) to prove **0 failures still holds**!
-7. **Log negative results in `PLAN.md`.** Recording what failed prevents future loops from wasting hours.
-
----
-
-## 2. LFM3 Lever Order (Cheapest & Highest Payoff First)
-
-1. **Quantization choice (`QAD-Q4_0` vs `Q4_K_M` vs `Q8_0`):**
-   - Test Liquid's `QAD-Q4_0` (`1.05 GB`) against `Q4_K_M` (`1.10 GB`): smaller bytes/token AND quantization-aware trained. Always verify 0-failure parity with `p90 eval`.
-2. **Thinking control & token caps:**
-   - Disable thinking (`enable_thinking: false` / `"think": false`) for bounded P90 JSON/classification skills (10–25× wall-time speedup).
-3. **Batch concurrency (`-np 4` / `-np 8` / `-np 16`) for high-volume P90 queues:**
-   - Because LFM3 decode is bandwidth-bound at ~1.1 GB/step and each 8K slot costs only ~50–100 MB KV, batching 4–8 parallel requests (email triage, file organization, invoice batching) multiplies aggregate tok/s nearly linearly with minimal per-request latency hit!
-4. **KV cache quantization & Flash Attention (`-fa on`, `-ctk q8_0 -ctv q8_0`):**
-   - Halves global KV from `12,288` -> `6,144 B/tok`, unlocking all 6 Gabu heads or 16+ concurrent slots on an 8 GB card. Must pass long-context needle + `p90 eval` 0-failure gate.
-5. **Prefix caching (huge win for P90 skills!):**
-   - Every P90 skill sends the **exact same `SKILL.md` system prompt** on every item. Confirm `cached_tokens > 0` in server logs / `llama-server --cache-reuse 256` so prompt prefill drops near zero on item 2..N!
-6. **Multi-head Gabu routing (`llama-server --models-dir --models-max`) & CPU head offload:**
-   - Keep `LFM3-1.7B` (text), `LFM3-VL-2B` (charts/OCR/screenshots), `LFM3-Omni-2B` (audio — note `LFM3-Audio-2B` is redundant per Gabu), and `d1-2B` (`/v1/systemone` single-pass calibrated decisions) behind one OpenAI-compatible router.
-   - Measure head-flip latency (upstream router ~0.85–1.54 s vs pinned-RAM copy 46–78 ms).
-   - For audio ears alongside a busy GPU: test `LFM3-Omni-2B` on **CPU with `--no-op-offload`** (measured `0.74 s/utterance` in Gabu!).
-7. **Batch/ubatch & thread tuning (`-b`, `-ub`, `-t`, CUDA/Metal graphs):**
-   - Sweep `-b 512/1024/2048` and `-ub 256/512` for prefill vs decode stall balance; on CPU-only toasters sweep `-t` to physical performance cores only (never hyperthreads).
-8. **Speculative decoding / n-gram / prompt-lookup:**
-   - For LFM3-1.7B, a separate draft model rarely beats the 1.1 GB target's own bandwidth cost — test **n-gram / prompt-lookup speculative decoding** (`--lookup-cache-dynamic`) first for structured JSON extraction/diff tasks where output tokens repeat input tokens!
+### g) Thinking Control & Batched Determinism
+- **`[MEASURED]`** LFM3 can burn its token budget inside `<think>` / `reasoning_content` unless thinking is disabled. Always pass `"chat_template_kwargs": {"enable_thinking": false}` (and/or `--reasoning off` / `--reasoning-budget 0` where supported) for bounded P90 tasks, verify zero `<think>` leakage in raw replies, and report **visible answer tok/s** separately from **total tok/s**.
+- **`[ASSUMED]`** Continuous batching (`-np > 1`) can alter floating-point reduction order vs `-np 1`. Always run the **determinism check**: compare 20 prompts at `seed=42, temperature=0` under `-np 1` vs `-np 16` and report `% byte-identical` replies as `[MEASURED]`.
 
 ---
 
-## 3. Quick Start on Local LFM3
+## 2. Measured Sweep Method & Provenance
+
+Every optimization sweep must follow this 5-stage protocol (implemented in `scripts/sweep_runner.py` and `scripts/load_test.py`):
+1. **Kernel grid (`llama-bench`, [README](https://github.com/ggml-org/llama.cpp/blob/master/tools/llama-bench/README.md)):** per GPU (`CUDA_VISIBLE_DEVICES=0` / `1`), quants `{Q4_0, Q4_K_M, Q8_0, F16}` × `-fa {1,0}` × `pp512` and `tg128`, `-r 3`, `-o jsonl`. Note `[SOURCED]` `llama-bench` excludes tokenization and sampling time.
+2. **Micro-batch & KV quant (`llama-bench`):** top 2 quants/GPU × `-ub {256,512,1024}` × `-ctk/-ctv {f16/f16, q8_0/q8_0}` with `-fa 1`.
+3. **Batched scaling (`llama-batched-bench`, [README](https://github.com/ggml-org/llama.cpp/blob/master/tools/batched-bench/README.md)):** `-npl 1,2,4,8,16,32,64 -npp 512 -ntg 128` (and optional `-pps` shared prompt) for best config/GPU; reports `S_PP`, `S_TG` (`B*TG/T_TG` aggregate), and `T_PP` (~TTFT).
+4. **End-to-end HTTP load test (`scripts/load_test.py`):** real P90 prompts from `skills/*/evals/*.jsonl` against `llama-server /v1/chat/completions` at concurrency `1, 4, 8, 16, 32, 64` with matching `-np` and `-c = per_slot_ctx * np` (plus optional `1x(-np 16)` vs `2x(-np 8)` same-GPU comparison). Record aggregate visible & total tok/s, single-stream tok/s, per-request p50/p95 latency & TTFT, server `timings`, peak VRAM per GPU (`nvidia-smi` polling), and full raw JSON replies.
+5. **Speculative decoding & determinism:** compare `none` vs `ngram-mod` vs `draft-dspark` at c1 and chosen `-np` (report `draft_n`/`draft_n_accepted` + 5-prompt greedy equivalence); compare `-np 1` vs `-np 16` on 20 prompts at `temp=0, seed=42` (`% byte-identical`).
+
+### Required Provenance Block (every bench & harness run)
+Every saved log/JSONL record must carry:
+- `project90_git_sha` + `project90_dirty`
+- `gguf_path` + `gguf_sha256`
+- `llama_cpp_version` (`llama-server --version`: build number + commit)
+- `cuda_version`, `nvidia_driver`, `gpu_name`, `gpu_index`
+- `argv` (exact full command line), `seed`, `-c`, `-np`, `-b`, `-ub`, `-fa`, `-ctk`, `-ctv`, `spec_settings`, `thinking_off`
+- Per-request **raw response JSON**
+
+---
+
+## 3. Quick Start
 
 ```sh
 S=ops/lfm3-inference-optimisation
 
-# 1. Compute your hardware ceiling first
-python3 $S/scripts/ceiling.py $S/examples/ceiling-lfm3-1.7b-laptop-100gbs.json
+# 1. Exact hybrid-KV VRAM & theoretical bandwidth ceiling (reads real GGUF metadata when --gguf is passed)
+python3 $S/scripts/ceiling.py $S/examples/ceiling-lfm3-1.7b-parish1-4080.json
+python3 $S/scripts/ceiling.py $S/examples/ceiling-lfm3-1.7b-parish1-v100s.json --gguf ~/models/liquid/LFM3-1.7B-Q4_K_M.gguf
 
-# 2. Benchmark local Ollama LFM3-1.7B baseline
-python3 $S/scripts/bench.py run $S/examples/config-lfm3-ollama.json --long 8192
-python3 $S/scripts/bench.py show
+# 2. End-to-end concurrent P90 HTTP load test against a running llama-server
+python3 $S/scripts/load_test.py --base-url http://127.0.0.1:8090 --model lfm3-1.7b --concurrency 1,4,8,16 --out run.jsonl
 
-# 3. Interleaved A/B between baseline and candidate config
-bash $S/scripts/queue.sh configs/base.json configs/cand.json configs/base.json
-
-# 4. Re-verify P90 0-failure bar after any engine/quant change
-PYTHONPATH=src python3 -m p90 eval conventional-commit --mode distilled --split heldout --seeds 3
-PYTHONPATH=src python3 -m p90 eval invoice-extract --mode distilled --split heldout --seeds 3
+# 3. Full bounded parish1 sweep
+python3 $S/scripts/sweep_runner.py --llama-dir ~/.local/opt/llama.cpp-b12823 --models-dir ~/models/liquid --out-dir $S/runs/2026-11-28-parish1
 ```
+
+## 4. Measured Results (Parish1, 2026-11-28)
+*(Updated after Phase 3 sweep completes; see `runs/2026-11-28-parish1/SWEEP.md`.)*
