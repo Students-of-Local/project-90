@@ -47,4 +47,6 @@ PYTHONPATH=src python3 -m p90 build-site
 
 See [`CERTIFICATION.md`](CERTIFICATION.md) for the full **P90 Certified** specification and the boundary between official first-party repo skills (authored and safety-vetted by us) vs. third-party skills bearing a P90 Certified badge (zero-failure `<= 3B` reliability only; not safety-vetted by Students of Local).
 
+See [`docs/CONTRIBUTING-PUBLISH.md`](docs/CONTRIBUTING-PUBLISH.md) for the PR trust split, `needs-donovan-approval` gate, auto-merge behavior, and GitHub Pages publishing rules.
+
 Follow the Students of Local org rules: least maintenance wins, one skill per PR, claim only what you ran, swallow no errors, leave out private paths and secrets.
