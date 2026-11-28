@@ -29,8 +29,8 @@ function initTheme() {
     btn.setAttribute("title", label);
     const sunIcon = btn.querySelector(".theme-icon-sun");
     const moonIcon = btn.querySelector(".theme-icon-moon");
-    if (sunIcon) sunIcon.hidden = !isDark;
-    if (moonIcon) moonIcon.hidden = isDark;
+    if (sunIcon) sunIcon.toggleAttribute("hidden", !isDark);
+    if (moonIcon) moonIcon.toggleAttribute("hidden", isDark);
   };
 
   try {

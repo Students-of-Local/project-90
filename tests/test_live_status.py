@@ -228,6 +228,8 @@ class TestLiveStatusAndLogo(unittest.TestCase):
         self.assertIn('btn.setAttribute("title", label)', init_theme_src)
         self.assertIn('btn.setAttribute("aria-label", label)', init_theme_src)
         self.assertIn('btn.setAttribute("aria-pressed", String(isDark))', init_theme_src)
+        self.assertIn('sunIcon.toggleAttribute("hidden", !isDark)', init_theme_src)
+        self.assertIn('moonIcon.toggleAttribute("hidden", isDark)', init_theme_src)
         self.assertIn('"Switch to light mode"', init_theme_src)
         self.assertIn('"Switch to dark mode"', init_theme_src)
 
