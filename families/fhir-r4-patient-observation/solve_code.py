@@ -79,7 +79,7 @@ def solve(case_input: dict[str, Any]) -> str:
     m_csv = re.match(r"^(?:CSV:\s*|ROW\|)([^,|]+)[,|]([^,|]+)[,|]([MF])[,|](\d{4}-\d{2}-\d{2})[,|]([^,|]+)[,|](\d+(?:\.\d+)?)[,|](.+)$", note)
     # 2. Structured triage line with ISO DOB
     m_tri = re.match(
-        r"^(?:Pt:|Chart entry\s*—)\s*([A-Za-z]+)\s+([A-Za-z]+)\s*[\(\[]([MF])[\)\]],?\s*DOB[:=]\s*(\d{4}-\d{2}-\d{2})[;|]\s*([A-Za-z0-9 ]+?)[:\s]+(\d+(?:\.\d+)?)\s*(.+?)\.?$",
+        r"^(?:Pt:|Chart entry\s*—)\s*([A-Za-z]+)\s+([A-Za-z]+)\s*[\(\[]([MF])[\)\]],?\s*DOB[:=]\s*(\d{4}-\d{2}-\d{2})\s*[;|]\s*([A-Za-z0-9 ]+?)[:\s]+(\d+(?:\.\d+)?)\s*(.+?)\.?$",
         note,
     )
     if m_csv:

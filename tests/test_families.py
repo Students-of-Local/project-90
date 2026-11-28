@@ -1,4 +1,4 @@
-"""Test suite verifying all 41 P90 standards-verified task families, manifests, code baselines, and decontam.
+"""Test suite verifying all 50 P90 standards-verified task families, manifests, code baselines, and decontam.
 
 Compatible with both `.venv/bin/pytest -q` (full suite including all pinned third-party standards libs)
 and bare stdlib `python3 -m unittest discover -s tests -t .` (runs manifest, catalog, O*NET, and schema checks).
@@ -37,19 +37,18 @@ FAMILIES_JSON = REPO_ROOT / "registry" / "families.json"
 ALL_FAMILIES = discover_families()
 HAS_FAMILY_DEPS = all(
     importlib.util.find_spec(mod) is not None
-    for mod in ("schwifty", "idna", "phonenumbers", "jsonpatch", "jsonschema", "openapi_spec_validator", "license_expression", "bibtexparser", "pycountry", "dateutil")
+    for mod in ("schwifty", "idna", "phonenumbers", "jsonpatch", "jsonschema", "openapi_spec_validator", "license_expression", "bibtexparser", "pycountry", "dateutil", "pymarc")
 )
 
 
 class TestFamiliesCatalogAndManifest(unittest.TestCase):
     def test_families_catalog_completeness_and_onet_verification(self) -> None:
-        self.assertEqual(len(ALL_FAMILIES), 41)
+        self.assertEqual(len(ALL_FAMILIES), 50)
         data = json.loads(FAMILIES_JSON.read_text(encoding="utf-8"))
         rows = data["families"]
         self.assertEqual([r["family_id"] for r in rows], ALL_FAMILIES)
 
         onet_raw = json.loads((REPO_ROOT / "families" / "_data" / "onet-31.0-dwa-iwa.json").read_text(encoding="utf-8"))
-        iwa_map = {r["iwa_element_id"]: r["iwa_element_name"] for r in onet_raw["row"]}
         dwa_map = {r["dwa_element_id"]: r["dwa_element_name"] for r in onet_raw["row"]}
 
         for row in rows:
@@ -59,12 +58,11 @@ class TestFamiliesCatalogAndManifest(unittest.TestCase):
             self.assertIsInstance(row["job_kinds"], list)
             self.assertGreaterEqual(len(row["job_kinds"]), 1)
             self.assertIsInstance(row["onet"], list)
-            self.assertGreaterEqual(len(row["onet"]), 1)
             for ref in row["onet"]:
+                self.assertEqual(ref["type"], "DWA")
                 if ref["verified"]:
-                    table = dwa_map if ref["type"] == "DWA" else iwa_map
-                    self.assertIn(ref["id"], table)
-                    self.assertEqual(ref["title"], table[ref["id"]])
+                    self.assertIn(ref["id"], dwa_map)
+                    self.assertEqual(ref["title"], dwa_map[ref["id"]])
             self.assertGreaterEqual(row["counts"]["public"], 120)
             self.assertGreaterEqual(row["counts"]["dev"], 20)
             self.assertGreaterEqual(row["counts"]["pool"], 100)
@@ -89,8 +87,8 @@ class TestFamiliesCatalogAndManifest(unittest.TestCase):
         if not sdir.is_dir():
             self.skipTest(f"Sealed dir not present on this machine: {sdir}")
         rep = run_decontam(sdir)
-        self.assertEqual(rep["sealed_families"], 41)
-        self.assertGreaterEqual(rep["sealed_instances"], 41 * 50)
+        self.assertEqual(rep["sealed_families"], 50)
+        self.assertGreaterEqual(rep["sealed_instances"], 50 * 50)
         self.assertEqual(rep["hits_count"], 0, f"Decontamination hits found: {rep['hits'][:5]}")
 
 

@@ -67,7 +67,7 @@ def _nonfiling(title: str, lang: str) -> str:
     return "0"
 
 
-def build_marcxml(
+def build_mrk(
     isbn13: str,
     first: str,
     last: str,
@@ -80,43 +80,17 @@ def build_marcxml(
     pages: int,
     height_cm: int,
 ) -> str:
-    rec = pymarc.Record()
-    rec.add_field(pymarc.Field(tag="020", indicators=[" ", " "], subfields=[pymarc.Subfield("a", isbn13)]))
-    rec.add_field(pymarc.Field(tag="100", indicators=["1", " "], subfields=[pymarc.Subfield("a", f"{last}, {first}.")]))
-    rec.add_field(
-        pymarc.Field(
-            tag="245",
-            indicators=["1", _nonfiling(title, lang)],
-            subfields=[
-                pymarc.Subfield("a", f"{title} /"),
-                pymarc.Subfield("c", f"{first} {last}."),
-            ],
-        )
-    )
+    ind2 = _nonfiling(title, lang)
+    lines = [
+        f"=020  \\\\$a{isbn13}",
+        f"=100  1\\$a{last}, {first}.",
+        f"=245  1{ind2}$a{title} /$c{first} {last}.",
+    ]
     if edition:
-        rec.add_field(pymarc.Field(tag="250", indicators=[" ", " "], subfields=[pymarc.Subfield("a", edition)]))
-    rec.add_field(
-        pymarc.Field(
-            tag="264",
-            indicators=[" ", "1"],
-            subfields=[
-                pymarc.Subfield("a", f"{place} :"),
-                pymarc.Subfield("b", f"{publisher},"),
-                pymarc.Subfield("c", f"{year}."),
-            ],
-        )
-    )
-    rec.add_field(
-        pymarc.Field(
-            tag="300",
-            indicators=[" ", " "],
-            subfields=[
-                pymarc.Subfield("a", f"{pages} pages ;"),
-                pymarc.Subfield("c", f"{height_cm} cm"),
-            ],
-        )
-    )
-    return pymarc.record_to_xml(rec, namespace=True).decode("utf-8")
+        lines.append(f"=250  \\\\$a{edition}")
+    lines.append(f"=264  \\1$a{place} :$b{publisher},$c{year}.")
+    lines.append(f"=300  \\\\$a{pages} pages ;$c{height_cm} cm")
+    return "\n".join(lines)
 
 
 def generate_split(
@@ -187,7 +161,7 @@ def generate_split(
             diff = "hard"
         else:
             inp = {"title_page_text": tp, "language_code": lang}
-            expected = build_marcxml(isbn13, first, last, title, lang, edition, place, pub, year, pages, cm)
+            expected = build_mrk(isbn13, first, last, title, lang, edition, place, pub, year, pages, cm)
 
         nk = normalize_input_key(inp)
         if nk in used:

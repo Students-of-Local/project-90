@@ -1,8 +1,9 @@
-"""Deterministic checker for marc21-bib-record (MARC 21 Format for Bibliographic Data, LoC)."""
+"""Deterministic checker for marc21-bib-record (MARC 21 Format for Bibliographic Data, LoC).
+
+Accepts standard MARC 21 mnemonic (.mrk) format and parses into pymarc.Record for validation.
+"""
 from __future__ import annotations
 
-import io
-import json
 import re
 import sys
 from pathlib import Path
@@ -34,6 +35,8 @@ NONFILING_ARTICLES: dict[str, list[str]] = {
     "spa": ["Las ", "Los ", "Una ", "El ", "La ", "Un "],
 }
 
+_MRK_LINE_RE = re.compile(r"^=(\d{3})  (.)(.)(.+)$")
+
 
 def expected_nonfiling_ind2(title: str, lang: str) -> str:
     t = title.strip()
@@ -43,21 +46,44 @@ def expected_nonfiling_ind2(title: str, lang: str) -> str:
     return "0"
 
 
-def _parse_marcxml(output: str) -> tuple[pymarc.Record | None, list[str]]:
+def parse_mrk_to_pymarc(output: str) -> tuple[pymarc.Record | None, list[str]]:
+    """Parse MARC 21 mnemonic (.mrk) lines into a pymarc.Record and verify round-trip binary MARC encoding."""
     if not isinstance(output, str) or not output.strip():
         return None, ["FIX: Output is empty."]
     if has_code_fence(output):
-        return None, ["FIX: Do not wrap MARCXML output in markdown code fences."]
-    raw = output.strip()
-    if not raw.startswith("<"):
-        return None, ["FIX: Output must be valid MARCXML starting with '<record' or '<collection'."]
+        return None, ["FIX: Do not wrap MARC 21 mnemonic (.mrk) output in markdown code fences."]
+
+    lines = [ln.rstrip("\r") for ln in output.strip().splitlines() if ln.strip()]
+    if not lines:
+        return None, ["FIX: Output contains no MARC 21 lines."]
+
+    rec = pymarc.Record(force_utf8=True)
+    for idx, line in enumerate(lines, start=1):
+        if line.startswith("=LDR  "):
+            continue
+        m = _MRK_LINE_RE.match(line)
+        if not m:
+            return None, [f"FIX: Line {idx} is not valid MARC 21 mnemonic (.mrk) syntax '=TAG  I1I2$a...': {line!r}."]
+        tag, raw_i1, raw_i2, rest = m.groups()
+        i1 = " " if raw_i1 == "\\" else raw_i1
+        i2 = " " if raw_i2 == "\\" else raw_i2
+        if not rest.startswith("$"):
+            return None, [f"FIX: Line {idx} (tag {tag}) subfields must begin with '$<code>'."]
+        parts = rest.split("$")[1:]
+        subfields: list[pymarc.Subfield] = []
+        for p in parts:
+            if len(p) < 2:
+                return None, [f"FIX: Line {idx} (tag {tag}) has empty or malformed subfield '${p}'."]
+            subfields.append(pymarc.Subfield(p[0], p[1:]))
+        rec.add_field(pymarc.Field(tag=tag, indicators=[i1, i2], subfields=subfields))
+
+    # Prove valid MARC 21 ISO 2709 binary round-trip via pymarc
     try:
-        recs = pymarc.parse_xml_to_array(io.StringIO(raw))
+        raw_marc = rec.as_marc()
+        parsed_back = pymarc.Record(data=raw_marc, force_utf8=True)
     except Exception as exc:
-        return None, [f"FIX: Invalid MARCXML (pymarc parse error: {exc})."]
-    if len(recs) != 1 or recs[0] is None:
-        return None, [f"FIX: MARCXML must contain exactly 1 bibliographic record (got {len(recs)})."]
-    return recs[0], []
+        return None, [f"FIX: pymarc ISO 2709 serialization/parse failed: {exc}."]
+    return parsed_back, []
 
 
 def _isbn13_ok(isbn: str) -> bool:
@@ -74,11 +100,7 @@ def _extract_fields(rec: pymarc.Record) -> dict[str, Any]:
         if f:
             fld = f[0]
             subs = {sf.code: sf.value.strip() for sf in fld.subfields}
-            out[tag] = {
-                "ind1": fld.indicator1,
-                "ind2": fld.indicator2,
-                "subfields": subs,
-            }
+            out[tag] = {"ind1": fld.indicator1, "ind2": fld.indicator2, "subfields": subs}
     return out
 
 
@@ -89,7 +111,7 @@ def check_runtime(case_input: Any, output: str) -> list[str]:
     if parse_abstain(output) is not None or parse_sendback(output) is not None:
         return []
 
-    rec, errs = _parse_marcxml(output)
+    rec, errs = parse_mrk_to_pymarc(output)
     if errs or rec is None:
         return errs
 
@@ -102,18 +124,15 @@ def check_runtime(case_input: Any, output: str) -> list[str]:
     if fixes:
         return fixes
 
-    # 020: ISBN-13
     isbn = fields["020"]["subfields"].get("a", "")
     if not _isbn13_ok(isbn):
         fixes.append(f"FIX: Field 020$a must be a valid 13-digit ISBN without hyphens (got {isbn!r}).")
 
-    # 100: Personal name ind1='1' (surname first), ind2=' '
     if fields["100"]["ind1"] != "1" or fields["100"]["ind2"] != " ":
-        fixes.append("FIX: Field 100 must have ind1='1' (surname) and ind2=' '.")
+        fixes.append("FIX: Field 100 must have ind1='1' (surname) and ind2='\\' (blank).")
     if not fields["100"]["subfields"].get("a"):
         fixes.append("FIX: Field 100$a (personal name) is required.")
 
-    # 245: Title statement ind1='1' (added entry when 100 present), ind2 = nonfiling count
     if fields["245"]["ind1"] != "1":
         fixes.append("FIX: Field 245 ind1 must be '1' (added entry) when field 100 is present.")
     title_a = fields["245"]["subfields"].get("a", "")
@@ -127,14 +146,12 @@ def check_runtime(case_input: Any, output: str) -> list[str]:
                 f"FIX: Field 245 ind2 (nonfiling characters) must be {want_ind2!r} for language {lang!r} title {title_a!r}."
             )
 
-    # 264: Publication ind1=' ', ind2='1'
     if fields["264"]["ind1"] != " " or fields["264"]["ind2"] != "1":
-        fixes.append("FIX: Field 264 must have ind1=' ' and ind2='1' (Publication).")
+        fixes.append("FIX: Field 264 must have ind1='\\' (blank) and ind2='1' (Publication).")
     for sc in ("a", "b", "c"):
         if not fields["264"]["subfields"].get(sc):
             fixes.append(f"FIX: Field 264${sc} is required.")
 
-    # 300: Physical description
     if not fields["300"]["subfields"].get("a") or not fields["300"]["subfields"].get("c"):
         fixes.append("FIX: Field 300$a (extent) and 300$c (dimensions) are required.")
     return fixes
@@ -149,10 +166,10 @@ def check_grade(case: dict[str, Any], output: str) -> list[str]:
     if done:
         return errs
 
-    got_rec, _ = _parse_marcxml(output)
-    exp_rec, exp_errs = _parse_marcxml(case["expected"])
+    got_rec, _ = parse_mrk_to_pymarc(output)
+    exp_rec, exp_errs = parse_mrk_to_pymarc(case["expected"])
     if got_rec is None or exp_rec is None or exp_errs:
-        return ["FAIL: Unable to parse MARCXML record."]
+        return ["FAIL: Unable to parse MARC 21 mnemonic (.mrk) record."]
 
     gf = _extract_fields(got_rec)
     ef = _extract_fields(exp_rec)

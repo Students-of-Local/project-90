@@ -1,11 +1,11 @@
-# Project 90 Standards-Verified Task Families (Tranche 1)
+# Project 90 Standards-Verified Task Families (Tranches 1 & 2)
 
-This directory contains **41 standards-verified, deterministically checkable repetitive task families** (5,125 public instances + 2,255 sealed held-out instances = **7,380 total checkable instances**), built for Project 90's toaster-class (`<= 3B` parameters) evaluation and code-first distillation pipeline.
+This directory contains **50 standards-verified, deterministically checkable repetitive task families** (41 Tranche 1 + 9 Tranche 2; 6,250 public instances + 2,750 sealed held-out instances = **9,000 total checkable instances**), built for Project 90's toaster-class (`<= 3B` parameters) evaluation and code-first distillation pipeline.
 
 Every family satisfies three criteria:
-1. **Repetitive real-world work** (mapped to plain-language `job_kinds` and verified O\*NET 31.0 IWAs/DWAs in [`registry/families.json`](../registry/families.json)).
+1. **Repetitive real-world work** (mapped to O\*NET 31.0 Detailed Work Activities (`type: "DWA"`) verified against `families/_data/onet-31.0-dwa-iwa.json` and plain-language `job_kinds` in [`registry/families.json`](../registry/families.json)).
 2. **P vs NP deterministic verification** — checking an answer against the standard and ground truth is strictly cheaper than producing it (`families/<f>/check.py`).
-3. **Code-first baseline** — every family ships an independent pure-code solver (`families/<f>/solve_code.py`) graded by the exact same `check.py` over both public and sealed splits. A family is marked `code_solvable: true` only with **0 failures** across all public and sealed instances.
+3. **Code-first baseline** — every family ships an independent pure-code solver (`families/<f>/solve_code.py`) graded by the exact same `check.py` over both public and sealed splits. A family is marked `code_solvable: true` (`llm_needed: false`) only with **0 failures** across all public and sealed instances.
 
 ---
 
@@ -13,7 +13,7 @@ Every family satisfies three criteria:
 
 - `registry/families.json` — Master family catalog (standards provenance, `required_inputs`, `job_kinds`, verified O\*NET 31.0 mappings, `baselines.code_only`, `code_solvable`, `execution.steps`, `model_value`, counts, and self-test summary).
 - `families/_common.py` — Shared strict JSON / single-line parsing, send-back contract, 6-class classifier, and CLI helpers.
-- `families/_data/` — Pinned public reference data with SHA-256 provenance (`provenance.json`): IANA Language Subtag Registry (`2026-11-18`), SPDX License List (`v3.29.0`), derived ISO 4217 minor-unit exponents (citing SIX List One `2026-09-17`), O\*NET 31.0 DWA/IWA JSON, and the **public-only** slices of GLEIF active LEIs (CC0-1.0), openFDA NDC Directory (CC0 / Public Domain), and Crossref bibliographic metadata. Disjoint sealed slices live exclusively outside git under `~/.p90-sealed/2026-11-28/_pools/`.
+- `families/_data/` — Pinned public reference data with SHA-256 provenance (`provenance.json`): IANA Language Subtag Registry (`2026-11-18`), SPDX License List (`v3.29.0`), derived ISO 4217 minor-unit exponents (citing SIX List One `2026-09-17`), O\*NET 31.0 DWA/IWA JSON, official HL7 FHIR R4 (4.0.1) `fhir.schema.json.gz`, CMS/CDC ICD-10-CM FY2027 order file (`98,403` codes, effective `2026-10-01`), eCFR 49 CFR 172.101 Hazardous Materials Table (`2026-11-25`, `3,393` active rows), USITC HTS `2026HTSRev23` (`19,949` 10-digit statistical numbers, effective `2026-11-10`), and the **public-only** slices of GLEIF active LEIs (CC0-1.0), openFDA NDC Directory (CC0 / Public Domain), and Crossref bibliographic metadata. Disjoint sealed slices live exclusively outside git under `~/.p90-sealed/2026-11-28/_pools/`.
 - `families/<family_id>/`
   - `generate.py` — Deterministic seeded generator producing structured inputs + exact ground truth.
   - `check.py` — Two-layer checker (`runtime`, `grade`, `classify`) implementing the 6-class contract.
@@ -102,6 +102,15 @@ Every `check.py` exposes `check_runtime(case_input, output)`, `check_grade(case,
 - **`iso6709-coord-convert`**: Grades decimal degrees rounded to 6 decimal places (not the full ISO 6709 string representation).
 - **`currency-minor-units`**: Uses derived factual ISO 4217 minor-unit exponents citing SIX List One (`Pblshd=2026-09-17`, raw XML not redistributed).
 - **`country-code-normalize`**: Uses `pycountry==26.2.16` (Debian `iso-codes`, LGPL-2.1). Documented variant conventions include `"UK" -> GB` (ISO reserves `UK`), `"Holland" -> NL`, `"Ivory Coast" -> CI`, `"South Korea" -> KR`, `"Burma" -> MM`, `"Swaziland" -> SZ`, `"DR Congo" -> CD`, `"Turkey" -> TR`, etc.
+- **`fhir-r4-patient-observation`**: Validates directly against official HL7 FHIR R4 (4.0.1) `fhir.schema.json` (`jsonschema` Draft 6) plus FHIR R4 Vital Signs profile LOINC/UCUM rules (no R4B 4.3.0 mixing; Java `validator_cli.jar` not run because Java is absent on host — weaker than full FHIRPath/terminology validation). Synthetic non-PHI data only.
+- **`icd10cm-code-validate`**: Grades code validity and billable (leaf vs header) status against CMS/CDC ICD-10-CM FY2027 order file (`effective 2026-10-01`). Clinical diagnosis assignment from prose is skipped (non-deterministic).
+- **`icao9303-mrz-check`**: ICAO Doc 9303 Part 3 (§4.9, Appendix A Examples 3 & 4), Part 4 (TD3), Part 5 (TD1), 8th ed. (2021). Synthetic Utopia (`"UTO"`) specimen identities only; OCR `O/0` and `I/1` normalization applied in strictly typed positions.
+- **`hazmat-hmt-lookup`**: Parsed from eCFR 49 CFR 172.101 XML (`up_to_date_as_of 2026-11-25`) + enforces 49 CFR 172.202(a)(1)–(4) basic-description order. Multi-entry UNs require `packing_group_basis` or trigger `needs_more_data` send-back.
+- **`hts-code-format-lookup`**: Normalized 10-digit `XXXX.XX.XX.XX` lookup against USITC `2026HTSRev23` (`effective 2026-11-10`). Product-to-HS classification from prose is skipped (reference-checkable / non-deterministic).
+- **`incoterms-code-extract`**: Uses only the 11 public ICC Incoterms 2020 three-letter codes (no copyrighted rule text; risk allocation is not graded). Missing `place_clause` triggers `needs_more_data` send-back.
+- **`nutrition-label-rounding`**: Exact `Decimal` (`ROUND_HALF_UP`) implementation of 21 CFR 101.9(c)(1)–(7), (c)(9) adult DRVs, and (d)(7)(ii) unrounded-actual `%DV` (`eCFR 2026-11-25`).
+- **`marc21-bib-record`**: MARC 21 mnemonic (`.mrk`) output parsed and round-tripped through ISO 2709 binary via `pymarc==5.4.1`, verifying fields `020`/`100`/`245`/`250`/`264`/`300` and language-specific `245 ind2` nonfiling character counts (LoC Appendix E). RDA cataloguer judgment choices are out of scope.
+- **`payment-posting-remittance`**: ISO 20022 `camt.054` structured remittance concepts + exact integer-cent reconciliation + short-pay missing `short_pay_reason` send-back. Silent-remittance allocation uses the declared company rule `oldest_first` (`due_date ASC`, `invoice ASC`), documented as reference-checkable rather than standard-checkable.
 
 ---
 
