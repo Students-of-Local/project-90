@@ -193,15 +193,19 @@ async function main() {
     assert.equal(iconHrefs.png32, `./favicon-32.png?v=${v1Status.build_id}`);
     assert.equal(iconHrefs.apple, `./apple-touch-icon.png?v=${v1Status.build_id}`);
 
-    // Assert initial headline, live indicator, and Updated SHA link.
+    // Assert initial headline, hypothesis, live indicator, and Updated SHA link.
     const v1Dom = await page.evaluate(() => {
       const liveBadge = document.getElementById("live-indicator");
       const liveDot = document.querySelector("#live-indicator .live-dot");
       const updated = document.getElementById("live-updated");
       const shaLink = updated?.querySelector("a");
       return {
-        headline: document.getElementById("st-summary")?.textContent?.trim(),
+        hypothesisLabel: document.querySelector(".hypothesis-label")?.textContent?.trim(),
+        hypothesis: document.querySelector(".hypothesis")?.textContent?.trim(),
+        primary: document.getElementById("st-primary")?.textContent?.trim(),
+        secondary: document.getElementById("st-secondary")?.textContent?.trim(),
         trials: document.getElementById("st-trials")?.textContent?.trim(),
+        registry: document.getElementById("st-registry")?.textContent?.trim(),
         liveVisible: Boolean(liveBadge && liveBadge.getBoundingClientRect().width > 0),
         dotVisible: Boolean(liveDot && liveDot.getBoundingClientRect().width >= 6),
         updatedText: updated?.textContent?.trim(),
@@ -209,11 +213,21 @@ async function main() {
         shaText: shaLink?.textContent?.trim(),
       };
     });
+    assert.equal(v1Dom.hypothesisLabel, "Hypothesis");
     assert.equal(
-      v1Dom.headline,
-      "3 tested tasks, 2 certified skills; 1,007 more planned",
+      v1Dom.hypothesis,
+      "It is hypothesized that 90% of repetitive tasks can be done by small models like LFM3 1.7B.",
+    );
+    assert.equal(v1Dom.primary, "P90 Certified: 3 tasks");
+    assert.equal(
+      v1Dom.secondary,
+      "2 skills · LFM3-1.7B · 0 failures on sealed held-out",
     );
     assert.equal(v1Dom.trials, "60 blind trials · 0 failures");
+    assert.equal(
+      v1Dom.registry,
+      "Task registry: 1,010 candidates, 1,007 awaiting tests",
+    );
     assert.equal(v1Dom.liveVisible, true);
     assert.equal(v1Dom.dotVisible, true);
     assert.match(v1Dom.updatedText, /^Updated .+ · [0-9a-f]{7}$/);
@@ -269,9 +283,11 @@ async function main() {
         return { x: r.x, y: r.y, width: r.width, height: r.height };
       };
       return {
-        summary: rect("#st-summary"),
+        primary: rect("#st-primary"),
+        secondary: rect("#st-secondary"),
         track: rect(".meter-track"),
         liveRow: rect(".meter-live-row"),
+        registry: rect("#st-registry"),
         gate: rect(".gate-note"),
       };
     });
@@ -310,8 +326,10 @@ async function main() {
     const v2Dom = await page.evaluate(() => {
       const shaLink = document.querySelector("#live-updated a");
       return {
-        headline: document.getElementById("st-summary")?.textContent?.trim(),
+        primary: document.getElementById("st-primary")?.textContent?.trim(),
+        secondary: document.getElementById("st-secondary")?.textContent?.trim(),
         trials: document.getElementById("st-trials")?.textContent?.trim(),
+        registry: document.getElementById("st-registry")?.textContent?.trim(),
         shaHref: shaLink?.getAttribute("href"),
         shaText: shaLink?.textContent?.trim(),
         kpiFulfilled: document.getElementById("kpi-fulfilled")?.textContent?.trim(),
@@ -320,11 +338,16 @@ async function main() {
         kpiFailures: document.getElementById("kpi-failures")?.textContent?.trim(),
       };
     });
+    assert.equal(v2Dom.primary, "P90 Certified: 2 tasks");
     assert.equal(
-      v2Dom.headline,
-      "2 tested tasks, 1 certified skill; 1,008 more planned",
+      v2Dom.secondary,
+      "1 skill · LFM3-1.7B · 0 failures on sealed held-out",
     );
     assert.equal(v2Dom.trials, "30 blind trials · 0 failures");
+    assert.equal(
+      v2Dom.registry,
+      "Task registry: 1,010 candidates, 1,008 awaiting tests",
+    );
     assert.equal(
       v2Dom.shaHref,
       `https://github.com/Students-of-Local/project-90/commit/${v2Sha}`,
@@ -342,16 +365,20 @@ async function main() {
         return { x: r.x, y: r.y, width: r.width, height: r.height };
       };
       return {
-        summary: rect("#st-summary"),
+        primary: rect("#st-primary"),
+        secondary: rect("#st-secondary"),
         track: rect(".meter-track"),
         liveRow: rect(".meter-live-row"),
+        registry: rect("#st-registry"),
         gate: rect(".gate-note"),
       };
     });
-    assert.ok(Math.abs(boxesAfter.summary.y - boxesBefore.summary.y) <= 1, "Headline Y jumped");
-    assert.ok(Math.abs(boxesAfter.summary.x - boxesBefore.summary.x) <= 1, "Headline X jumped");
+    assert.ok(Math.abs(boxesAfter.primary.y - boxesBefore.primary.y) <= 1, "Primary Y jumped");
+    assert.ok(Math.abs(boxesAfter.primary.x - boxesBefore.primary.x) <= 1, "Primary X jumped");
+    assert.ok(Math.abs(boxesAfter.secondary.y - boxesBefore.secondary.y) <= 1, "Secondary Y jumped");
     assert.ok(Math.abs(boxesAfter.track.y - boxesBefore.track.y) <= 1, "Meter track Y jumped");
     assert.ok(Math.abs(boxesAfter.liveRow.y - boxesBefore.liveRow.y) <= 1, "Live row Y jumped");
+    assert.ok(Math.abs(boxesAfter.registry.y - boxesBefore.registry.y) <= 1, "Registry Y jumped");
     assert.ok(Math.abs(boxesAfter.gate.y - boxesBefore.gate.y) <= 1, "Gate note Y jumped");
 
     // Trigger an idle poll (unchanged build_id): status.json polled, catalog.json NOT refetched.

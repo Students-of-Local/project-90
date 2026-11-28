@@ -157,6 +157,7 @@ class TestP90Core(unittest.TestCase):
         from p90.catalog import (
             build_site,
             format_headline,
+            format_headline_parts,
             format_readme_badge_line,
             format_readme_summary_line,
             sync_readme_counts,
@@ -207,7 +208,12 @@ class TestP90Core(unittest.TestCase):
             )
             (troot / "site").mkdir()
             (troot / "site" / "index.html").write_text(
-                '<html><body><span class="meter-primary" id="st-summary">Loading catalog...</span>'
+                '<html><body>'
+                '<span class="meter-primary" id="st-primary">Loading...</span>'
+                '<p class="meter-secondary" id="st-secondary"></p>'
+                '<span class="meter-meta" id="st-trials"></span>'
+                '<div class="meter-fill" id="st-bar" style="width: 2%"></div>'
+                '<span class="meter-registry" id="st-registry"></span>'
                 '<script src="./app.js" defer></script></body></html>\n',
                 encoding="utf-8",
             )
@@ -223,13 +229,22 @@ class TestP90Core(unittest.TestCase):
             self.assertEqual(s1["total_tasks"], 5)
             self.assertEqual(s1["tasks_tested"], 2)
             self.assertEqual(s1["tasks_planned"], 3)
+            self.assertEqual(s1["tasks_fulfilled"], 1)
             self.assertEqual(s1["certified_skills"], 1)
             self.assertEqual(s1["domains_count"], 4)
-            expected_headline_1 = "2 tested tasks, 1 certified skill; 3 more planned"
+            expected_headline_1 = "P90 Certified: 1 task (1 skill) · 3 awaiting tests"
             self.assertEqual(format_headline(s1), expected_headline_1)
+            parts1 = format_headline_parts(s1, cat1.get("reference_student"))
+            self.assertEqual(parts1["primary"], "P90 Certified: 1 task")
+            self.assertEqual(parts1["secondary"], "1 skill · LFM3-1.7B · 0 failures on sealed held-out")
+            self.assertEqual(parts1["trials"], "30 blind trials · 0 failures")
+            self.assertEqual(parts1["registry"], "Task registry: 5 candidates, 3 awaiting tests")
 
             idx1 = (troot / "site" / "index.html").read_text(encoding="utf-8")
-            self.assertIn(f'id="st-summary">{expected_headline_1}</span>', idx1)
+            self.assertIn(f'id="st-primary">{parts1["primary"]}</span>', idx1)
+            self.assertIn(f'id="st-secondary">{parts1["secondary"]}</p>', idx1)
+            self.assertIn(f'id="st-trials">{parts1["trials"]}</span>', idx1)
+            self.assertIn(f'id="st-registry">{parts1["registry"]}</span>', idx1)
             self.assertIn(f'./app.js?v={cat1["build_id"]}', idx1)
             self.assertIn(f'data-build-id="{cat1["build_id"]}"', idx1)
 
@@ -270,9 +285,12 @@ class TestP90Core(unittest.TestCase):
             self.assertEqual(s2["domains_count"], 5)
             self.assertNotEqual(cat1["build_id"], cat2["build_id"])
 
-            expected_headline_2 = "2 tested tasks, 1 certified skill; 5 more planned"
+            expected_headline_2 = "P90 Certified: 1 task (1 skill) · 5 awaiting tests"
+            parts2 = format_headline_parts(s2, cat2.get("reference_student"))
+            self.assertEqual(parts2["registry"], "Task registry: 7 candidates, 5 awaiting tests")
             idx2 = (troot / "site" / "index.html").read_text(encoding="utf-8")
-            self.assertIn(f'id="st-summary">{expected_headline_2}</span>', idx2)
+            self.assertIn(f'id="st-primary">{parts2["primary"]}</span>', idx2)
+            self.assertIn(f'id="st-registry">{parts2["registry"]}</span>', idx2)
             self.assertIn(f'./app.js?v={cat2["build_id"]}', idx2)
 
             sb2 = render_scoreboard(troot)
@@ -280,16 +298,30 @@ class TestP90Core(unittest.TestCase):
             self.assertIn(expected_headline_2, sb2)
 
     def test_repo_outputs_match_computed_stats_and_headline(self) -> None:
-        from p90.catalog import format_headline, format_readme_badge_line, format_readme_summary_line
+        from p90.catalog import (
+            format_headline,
+            format_headline_parts,
+            format_readme_badge_line,
+            format_readme_summary_line,
+        )
 
         cat = build_catalog(ROOT)
         s = cat["stats"]
         self.assertEqual(s["tasks_tested"] + s["tasks_planned"], s["total_tasks"])
         self.assertGreater(s["domains_count"], 8)
         headline = format_headline(s)
+        parts = format_headline_parts(s, cat.get("reference_student"))
 
         index_html = (ROOT / "site" / "index.html").read_text(encoding="utf-8")
-        self.assertIn(f'id="st-summary">{headline}</span>', index_html)
+        self.assertIn(
+            '<p class="hypothesis">It is hypothesized that 90% of repetitive tasks can be done by small models like LFM3 1.7B.</p>',
+            index_html,
+        )
+        self.assertNotIn("This hypothesis is currently being tested.", index_html)
+        self.assertIn(f'id="st-primary">{parts["primary"]}</span>', index_html)
+        self.assertIn(f'id="st-secondary">{parts["secondary"]}</p>', index_html)
+        self.assertIn(f'id="st-trials">{parts["trials"]}</span>', index_html)
+        self.assertIn(f'id="st-registry">{parts["registry"]}</span>', index_html)
         self.assertIn(f'./app.js?v={cat["build_id"]}', index_html)
 
         sb_source = (ROOT / "src" / "p90" / "scoreboard.py").read_text(encoding="utf-8")
