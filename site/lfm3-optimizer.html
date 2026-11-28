@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>LFM3 Inference Optimisation (Project 90 Edition) · Project 90</title>
+  <meta name="description" content="Project 90&#x27;s LFM3-specialized clone of sybil-solutions/inference-optimisation-skill (MIT, commit fda968e). Hill-climbs local serving speed for Liquid AI&#x27;s LFM3 family (LFM3-1.7B text, LFM3-VL-2B vision, LFM3-Omni-2B audio/vision, d1-2B and d1-Omni-2B decision heads) on toaster-class laptops, Apple Silicon, CPU-only boxes, and 8/12 GB consumer GPUs (RTX 2060 SUPER, RTX 4070) via llama.cpp / llama-server (including Gabu multi-head router mode) or Ollama. Computes exact LFM3 hybrid ShortConv/SWA/KV ceilings first, runs interleaved A/B controls, enforces memory caps, and gates on long-context needle stability and output quality.">
+  <link rel="canonical" href="https://dbaney.com/p90/lfm3-optimizer.html">
+  <link rel="icon" type="image/svg+xml" href="./favicon.svg">
+  <link rel="icon" type="image/png" sizes="32x32" href="./favicon-32.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="Project 90">
+  <meta property="og:title" content="LFM3 Inference Optimisation (Project 90 Edition) · Project 90">
+  <meta property="og:description" content="Project 90&#x27;s LFM3-specialized clone of sybil-solutions/inference-optimisation-skill (MIT, commit fda968e). Hill-climbs local serving speed for Liquid AI&#x27;s LFM3 family (LFM3-1.7B text, LFM3-VL-2B vision, LFM3-Omni-2B audio/vision, d1-2B and d1-Omni-2B decision heads) on toaster-class laptops, Apple Silicon, CPU-only boxes, and 8/12 GB consumer GPUs (RTX 2060 SUPER, RTX 4070) via llama.cpp / llama-server (including Gabu multi-head router mode) or Ollama. Computes exact LFM3 hybrid ShortConv/SWA/KV ceilings first, runs interleaved A/B controls, enforces memory caps, and gates on long-context needle stability and output quality.">
+  <meta property="og:url" content="https://dbaney.com/p90/lfm3-optimizer.html">
+  <meta property="og:image" content="https://dbaney.com/p90/social-card.png">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <div class="wrap">
+    <header class="site-header">
+      <a class="brand" href="./">
+        <svg viewBox="0 0 64 64" width="32" height="32" fill="none" aria-hidden="true"><rect x="1" y="1" width="62" height="62" rx="14" fill="var(--mark-bg)" stroke="var(--mark-stroke)" stroke-width="1.5"/><path d="M 32 10 A 22 22 0 0 1 44.93 14.20" stroke="var(--mark-gap)" stroke-width="2.4" stroke-dasharray="2 2.2"/><path d="M 44.93 14.20 A 22 22 0 1 1 32 10" stroke="var(--mark-arc)" stroke-width="5" stroke-linecap="butt"/><circle cx="44.93" cy="14.20" r="2.4" fill="var(--mark-dot)"/><g transform="translate(16.95 26.36) scale(0.106)" fill="var(--mark-fg)"><path fill-rule="evenodd" d="M 0 0 H 46 C 67 0 80 12 80 33 C 80 54 67 66 46 66 H 21 V 110 H 0 Z M 21 18 V 48 H 43 C 54 48 59 42 59 33 C 59 24 54 18 43 18 Z"/><path fill-rule="evenodd" d="M 136 0 C 164 0 180 18 180 51 C 180 91 161 112 130 112 C 111 112 97 103 93 88 L 112 81 C 115 90 121 94 130 94 C 147 94 157 82 159 61 C 152 68 142 72 131 72 C 107 72 91 57 91 35 C 91 13 109 0 136 0 Z M 135 17 C 121 17 112 24 112 36 C 112 48 121 55 135 55 C 149 55 158 48 158 36 C 158 24 149 17 135 17 Z"/><path fill-rule="evenodd" d="M 239 0 C 268 0 284 20 284 56 C 284 92 268 112 239 112 C 210 112 194 92 194 56 C 194 20 210 0 239 0 Z M 239 18 C 222 18 215 31 215 56 C 215 81 222 94 239 94 C 256 94 263 81 263 56 C 263 31 256 18 239 18 Z"/></g></svg>
+        <span>
+          <span class="brand-name">Project 90</span>
+          <span class="brand-sub">Students of Local · Research Directory</span>
+        </span>
+      </a>
+      <nav aria-label="Primary">
+        <a href="./p90-skill.html">P90 Skill</a>
+        <a href="./lfm3-optimizer.html" aria-current="page">LFM3 Optimizer</a>
+        <a href="./security.html">Security</a>
+        <a href="https://github.com/Students-of-Local/project-90">GitHub</a>
+      </nav>
+    </header>
+
+    <main id="main" class="doc-article">
+      <div class="doc-header">
+        <div class="doc-meta-row">
+          <span class="kicker">Inference Engineering · ops/lfm3-inference-optimisation/SKILL.md</span>
+          <a class="source-link" href="https://github.com/Students-of-Local/project-90/blob/main/ops/lfm3-inference-optimisation/SKILL.md">View source Markdown on GitHub</a>
+        </div>
+        <h1>LFM3 Inference Optimisation (Project 90 Edition)</h1>
+        <p class="doc-summary">Project 90&#x27;s LFM3-specialized clone of sybil-solutions/inference-optimisation-skill (MIT, commit fda968e). Hill-climbs local serving speed for Liquid AI&#x27;s LFM3 family (LFM3-1.7B text, LFM3-VL-2B vision, LFM3-Omni-2B audio/vision, d1-2B and d1-Omni-2B decision heads) on toaster-class laptops, Apple Silicon, CPU-only boxes, and 8/12 GB consumer GPUs (RTX 2060 SUPER, RTX 4070) via llama.cpp / llama-server (including Gabu multi-head router mode) or Ollama. Computes exact LFM3 hybrid ShortConv/SWA/KV ceilings first, runs interleaved A/B controls, enforces memory caps, and gates on long-context needle stability and output quality.</p>
+      </div>
+
+      <nav class="doc-toc" aria-label="On this page"><span class="doc-toc-title">Contents</span><ol><li><a href="#0-lfm3-specific-inventory-ceilings-first">0. LFM3-Specific Inventory &amp; Ceilings First</a></li><li><a href="#1-ground-rules-non-negotiable">1. Ground Rules (Non-Negotiable)</a></li><li><a href="#2-lfm3-lever-order-cheapest-highest-payoff-first">2. LFM3 Lever Order (Cheapest &amp; Highest Payoff First)</a></li><li><a href="#3-quick-start-on-local-lfm3">3. Quick Start on Local LFM3</a></li></ol></nav>
+
+      <div class="doc-prose">
+        <p>Adapted from <a href="https://github.com/sybil-solutions/inference-optimisation-skill"><code>sybil-solutions/inference-optimisation-skill</code></a> (MIT, commit <code>fda968e</code>, preserved in <code>UPSTREAM-LICENSE</code>) specifically for <strong>Liquid AI's LFM3 &lt;= 2B model family</strong> and the <strong>Gabu six-head serving architecture</strong> (<a href="https://github.com/professorpalmer/gabu-lfm3"><code>professorpalmer/gabu-lfm3</code></a>).</p>
+<p>You improve how fast LFM3 serves on one machine, with measured evidence:</p>
+<ol>
+<li>Measure the baseline (<code>scripts/bench.py</code>).</li>
+<li>Calculate the exact LFM3 physics ceiling (<code>scripts/ceiling.py</code> + <code>references/lfm3-architecture.md</code>).</li>
+<li>Change one lever at a time.</li>
+<li>Measure against interleaved controls (<code>scripts/queue.sh base cand base</code>, &gt;= 6 samples, medians).</li>
+<li>Gate on output quality (zero loops, zero empty thinking timeouts) + long-context stability.</li>
+<li>Log every win AND failure in <code>PLAN.md</code> + <code>ledger.jsonl</code>, then pin and publish.</li>
+</ol>
+<p>Detailed references (read only when needed):</p>
+<ul>
+<li><code>references/lfm3-architecture.md</code>: <strong>START HERE for LFM3.</strong> Exact measured GGUF tensor/layer/KV math (<code>1,728.8M</code> params, 13 ShortConv + 5 SWA-256 + 6 global KV layers = <code>12,288 B/tok</code> FP16 KV), all 6 Gabu heads with SHA-256s, and measured Gabu verdicts.</li>
+<li><code>references/ceilings.md</code>: general ceiling math and worked examples.</li>
+<li><code>references/methodology.md</code>: measurement traps (stream chunks vs real usage tokens, drift, unified-memory accounting).</li>
+<li><code>references/levers.md</code>: optimization levers ordered by payoff.</li>
+<li><code>references/gotchas.md</code>: llama.cpp / Ollama / Apple / NVIDIA / Intel / AMD traps.</li>
+<li><code>references/publishing.md</code>: pinning, clean builds, and acceptance gates.</li>
+<li><code>examples/</code>: ready-to-run LFM3 ceiling files (<code>ceiling-lfm3-1.7b-*.json</code>) and server configs (<code>config-lfm3-ollama.json</code>, <code>config-lfm3-gabu-router.json</code>).</li>
+</ul>
+<hr>
+<h2 id="0-lfm3-specific-inventory-ceilings-first">0. LFM3-Specific Inventory &amp; Ceilings First</h2>
+<p>Before touching a single flag, inspect the real LFM3 model and compute its hardware ceiling:</p>
+<pre><code class="lang-sh"># Apple Silicon / 100 GB/s toaster laptop baseline
+python3 scripts/ceiling.py examples/ceiling-lfm3-1.7b-laptop-100gbs.json
+
+# RTX 4070 12 GB (504 GB/s) or RTX 2060 SUPER 8 GB (448 GB/s) — Gabu targets
+python3 scripts/ceiling.py examples/ceiling-lfm3-1.7b-rtx4070.json
+python3 scripts/ceiling.py examples/ceiling-lfm3-1.7b-rtx2060s.json</code></pre>
+<p>Key physics facts of <strong>LFM3 (<code>lfm3</code> architecture, 1,728.8M params, 24 blocks)</strong> that shape every tuning decision:</p>
+<ul>
+<li><strong>Tiny weight footprint:</strong> <code>Q4_K_M</code> is <code>1.0996 GB</code> (<code>1,099,627,808 B</code>); <code>QAD-Q4_0</code> (Liquid's quantization-aware 4-bit) is <code>1.05 GB</code>. At c1, decode is strictly memory-bandwidth bound (<code>bandwidth_GBs / 1.10 GB</code>).</li>
+<li><strong>Tiny KV footprint (hybrid ShortConv + SWA-256):</strong> Out of 24 blocks, <strong>13 are ShortConv (<code>l_cache=7</code>, O(1) constant state)</strong>, <strong>5 are Sliding Window Attention (<code>window=256</code>)</strong>, and <strong>ONLY 6 are global KV attention layers (<code>4 kv_heads x 128 head_dim</code>)</strong>.<ul>
+<li>Exact global KV = <strong><code>12,288 bytes/token</code> (FP16)</strong> or <strong><code>6,144 bytes/token</code> (Q8_0)</strong>.</li>
+<li>At P90 working context (<code>8K</code> tokens): <strong>only ~100 MB FP16 (~50 MB Q8_0) per slot!</strong></li>
+<li>At full <code>256K</code> context: <strong>3.22 GB FP16 (1.61 GB Q8_0)</strong>.</li>
+</ul></li>
+<li><strong>Thinking-mode trap (CRITICAL for P90 throughput):</strong><ul>
+<li>On bounded structured tasks (commit cards, JSON extraction, triage), <code>thinking: on</code> can burn 800–2,048+ reasoning tokens (~10–30s) and even emit empty <code>content</code> if <code>num_predict &lt;= 1024</code>.</li>
+<li>For P90 bounded tasks, benchmark and serve with <strong><code>think: false</code> / <code>enable_thinking: false</code></strong> (~0.4–2.5s/item); reserve <code>thinking: on</code> with <code>max_tokens &gt;= 4096</code> for code synthesis (<code>HumanEval 153/164</code> in Gabu) or hard VL reasoning.</li>
+</ul></li>
+</ul>
+<hr>
+<h2 id="1-ground-rules-non-negotiable">1. Ground Rules (Non-Negotiable)</h2>
+<ol>
+<li><strong>One change per experiment.</strong> Derive each <code>configs/&lt;exp&gt;.json</code> from the current best.</li>
+<li><strong>Control for noise (±5–10%).</strong> Run &gt;= 6 decode samples (median), interleaved <code>control -&gt; candidate -&gt; control</code> via <code>scripts/queue.sh</code>. Accept only if the candidate beats BOTH neighboring controls and regresses nothing by &gt; 3%.</li>
+<li><strong>Fixed host state.</strong> AC power, idle GPU, fixed clock/power profile, one GPU job at a time.</li>
+<li><strong>Enforce memory cap (<code>scripts/mem.sh</code>).</strong> On unified memory (Apple Silicon / iGPU), count real driver residency (<code>ioreg</code>/<code>vm_stat</code>/<code>drm-resident</code>), not just RSS.</li>
+<li><strong>Never compare apples to oranges.</strong> Never compare thinking-on vs thinking-off tok/s or stream chunks vs server <code>usage</code> token counts.</li>
+<li><strong>Verify outputs, not just tok/s.</strong> Run <code>p90 eval</code> on a P90 Certified skill after any lossy lever (quant swap, KV quant, flash-attn change, sampling tweak) to prove <strong>0 failures still holds</strong>!</li>
+<li><strong>Log negative results in <code>PLAN.md</code>.</strong> Recording what failed prevents future loops from wasting hours.</li>
+</ol>
+<hr>
+<h2 id="2-lfm3-lever-order-cheapest-highest-payoff-first">2. LFM3 Lever Order (Cheapest &amp; Highest Payoff First)</h2>
+<ol>
+<li><strong>Quantization choice (<code>QAD-Q4_0</code> vs <code>Q4_K_M</code> vs <code>Q8_0</code>):</strong><ul>
+<li>Test Liquid's <code>QAD-Q4_0</code> (<code>1.05 GB</code>) against <code>Q4_K_M</code> (<code>1.10 GB</code>): smaller bytes/token AND quantization-aware trained. Always verify 0-failure parity with <code>p90 eval</code>.</li>
+</ul></li>
+<li><strong>Thinking control &amp; token caps:</strong><ul>
+<li>Disable thinking (<code>enable_thinking: false</code> / <code>&quot;think&quot;: false</code>) for bounded P90 JSON/classification skills (10–25× wall-time speedup).</li>
+</ul></li>
+<li><strong>Batch concurrency (<code>-np 4</code> / <code>-np 8</code> / <code>-np 16</code>) for high-volume P90 queues:</strong><ul>
+<li>Because LFM3 decode is bandwidth-bound at ~1.1 GB/step and each 8K slot costs only ~50–100 MB KV, batching 4–8 parallel requests (email triage, file organization, invoice batching) multiplies aggregate tok/s nearly linearly with minimal per-request latency hit!</li>
+</ul></li>
+<li><strong>KV cache quantization &amp; Flash Attention (<code>-fa on</code>, <code>-ctk q8_0 -ctv q8_0</code>):</strong><ul>
+<li>Halves global KV from <code>12,288</code> -&gt; <code>6,144 B/tok</code>, unlocking all 6 Gabu heads or 16+ concurrent slots on an 8 GB card. Must pass long-context needle + <code>p90 eval</code> 0-failure gate.</li>
+</ul></li>
+<li><strong>Prefix caching (huge win for P90 skills!):</strong><ul>
+<li>Every P90 skill sends the <strong>exact same <code>SKILL.md</code> system prompt</strong> on every item. Confirm <code>cached_tokens &gt; 0</code> in server logs / <code>llama-server --cache-reuse 256</code> so prompt prefill drops near zero on item 2..N!</li>
+</ul></li>
+<li><strong>Multi-head Gabu routing (<code>llama-server --models-dir --models-max</code>) &amp; CPU head offload:</strong><ul>
+<li>Keep <code>LFM3-1.7B</code> (text), <code>LFM3-VL-2B</code> (charts/OCR/screenshots), <code>LFM3-Omni-2B</code> (audio — note <code>LFM3-Audio-2B</code> is redundant per Gabu), and <code>d1-2B</code> (<code>/v1/systemone</code> single-pass calibrated decisions) behind one OpenAI-compatible router.</li>
+<li>Measure head-flip latency (upstream router ~0.85–1.54 s vs pinned-RAM copy 46–78 ms).</li>
+<li>For audio ears alongside a busy GPU: test <code>LFM3-Omni-2B</code> on <strong>CPU with <code>--no-op-offload</code></strong> (measured <code>0.74 s/utterance</code> in Gabu!).</li>
+</ul></li>
+<li><strong>Batch/ubatch &amp; thread tuning (<code>-b</code>, <code>-ub</code>, <code>-t</code>, CUDA/Metal graphs):</strong><ul>
+<li>Sweep <code>-b 512/1024/2048</code> and <code>-ub 256/512</code> for prefill vs decode stall balance; on CPU-only toasters sweep <code>-t</code> to physical performance cores only (never hyperthreads).</li>
+</ul></li>
+<li><strong>Speculative decoding / n-gram / prompt-lookup:</strong><ul>
+<li>For LFM3-1.7B, a separate draft model rarely beats the 1.1 GB target's own bandwidth cost — test <strong>n-gram / prompt-lookup speculative decoding</strong> (<code>--lookup-cache-dynamic</code>) first for structured JSON extraction/diff tasks where output tokens repeat input tokens!</li>
+</ul></li>
+</ol>
+<hr>
+<h2 id="3-quick-start-on-local-lfm3">3. Quick Start on Local LFM3</h2>
+<pre><code class="lang-sh">S=ops/lfm3-inference-optimisation
+
+# 1. Compute your hardware ceiling first
+python3 $S/scripts/ceiling.py $S/examples/ceiling-lfm3-1.7b-laptop-100gbs.json
+
+# 2. Benchmark local Ollama LFM3-1.7B baseline
+python3 $S/scripts/bench.py run $S/examples/config-lfm3-ollama.json --long 8192
+python3 $S/scripts/bench.py show
+
+# 3. Interleaved A/B between baseline and candidate config
+bash $S/scripts/queue.sh configs/base.json configs/cand.json configs/base.json
+
+# 4. Re-verify P90 0-failure bar after any engine/quant change
+PYTHONPATH=src python3 -m p90 eval conventional-commit --mode distilled --split heldout --seeds 3
+PYTHONPATH=src python3 -m p90 eval invoice-extract --mode distilled --split heldout --seeds 3</code></pre>
+      </div>
+
+      <nav class="doc-footer-nav" aria-label="Documentation">
+        <a href="./">&larr; Back to P90 Directory &amp; Proof Table</a>
+        <div class="doc-cross-links">
+          <a href="./p90-skill.html">P90 Skill</a>
+          <a href="./lfm3-optimizer.html" aria-current="page">LFM3 Optimizer</a>
+          <a href="./security.html">Security</a>
+          <a href="./certification.html">Certification</a>
+          <a href="./methodology.html">Methodology</a>
+        </div>
+      </nav>
+    </main>
+
+    <footer class="site-footer">
+      <div class="foot-links">
+        <a href="./">Directory</a>
+        <a href="./certification.html">Certification</a>
+        <a href="./methodology.html">Methodology</a>
+        <a href="https://github.com/Students-of-Local/project-90">Students of Local</a>
+        <a href="https://dbaney.com/">Donovan Baney</a>
+        <a href="./catalog.json">catalog.json</a>
+      </div>
+      <div class="foot-note">Generated directly from <code>ops/lfm3-inference-optimisation/SKILL.md</code> via <code>p90 build-site</code>.</div>
+    </footer>
+  </div>
+</body>
+</html>

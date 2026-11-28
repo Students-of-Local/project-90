@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Project 90 Security &amp; Trust Architecture · Project 90</title>
+  <meta name="description" content="Project 90 zero-execution AST/Unicode/entropy security scanning, ClamAV malware checks, and official vs. third-party certification boundaries.">
+  <link rel="canonical" href="https://dbaney.com/p90/security.html">
+  <link rel="icon" type="image/svg+xml" href="./favicon.svg">
+  <link rel="icon" type="image/png" sizes="32x32" href="./favicon-32.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="Project 90">
+  <meta property="og:title" content="Project 90 Security &amp; Trust Architecture · Project 90">
+  <meta property="og:description" content="Project 90 zero-execution AST/Unicode/entropy security scanning, ClamAV malware checks, and official vs. third-party certification boundaries.">
+  <meta property="og:url" content="https://dbaney.com/p90/security.html">
+  <meta property="og:image" content="https://dbaney.com/p90/social-card.png">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <div class="wrap">
+    <header class="site-header">
+      <a class="brand" href="./">
+        <svg viewBox="0 0 64 64" width="32" height="32" fill="none" aria-hidden="true"><rect x="1" y="1" width="62" height="62" rx="14" fill="var(--mark-bg)" stroke="var(--mark-stroke)" stroke-width="1.5"/><path d="M 32 10 A 22 22 0 0 1 44.93 14.20" stroke="var(--mark-gap)" stroke-width="2.4" stroke-dasharray="2 2.2"/><path d="M 44.93 14.20 A 22 22 0 1 1 32 10" stroke="var(--mark-arc)" stroke-width="5" stroke-linecap="butt"/><circle cx="44.93" cy="14.20" r="2.4" fill="var(--mark-dot)"/><g transform="translate(16.95 26.36) scale(0.106)" fill="var(--mark-fg)"><path fill-rule="evenodd" d="M 0 0 H 46 C 67 0 80 12 80 33 C 80 54 67 66 46 66 H 21 V 110 H 0 Z M 21 18 V 48 H 43 C 54 48 59 42 59 33 C 59 24 54 18 43 18 Z"/><path fill-rule="evenodd" d="M 136 0 C 164 0 180 18 180 51 C 180 91 161 112 130 112 C 111 112 97 103 93 88 L 112 81 C 115 90 121 94 130 94 C 147 94 157 82 159 61 C 152 68 142 72 131 72 C 107 72 91 57 91 35 C 91 13 109 0 136 0 Z M 135 17 C 121 17 112 24 112 36 C 112 48 121 55 135 55 C 149 55 158 48 158 36 C 158 24 149 17 135 17 Z"/><path fill-rule="evenodd" d="M 239 0 C 268 0 284 20 284 56 C 284 92 268 112 239 112 C 210 112 194 92 194 56 C 194 20 210 0 239 0 Z M 239 18 C 222 18 215 31 215 56 C 215 81 222 94 239 94 C 256 94 263 81 263 56 C 263 31 256 18 239 18 Z"/></g></svg>
+        <span>
+          <span class="brand-name">Project 90</span>
+          <span class="brand-sub">Students of Local · Research Directory</span>
+        </span>
+      </a>
+      <nav aria-label="Primary">
+        <a href="./p90-skill.html">P90 Skill</a>
+        <a href="./lfm3-optimizer.html">LFM3 Optimizer</a>
+        <a href="./security.html" aria-current="page">Security</a>
+        <a href="https://github.com/Students-of-Local/project-90">GitHub</a>
+      </nav>
+    </header>
+
+    <main id="main" class="doc-article">
+      <div class="doc-header">
+        <div class="doc-meta-row">
+          <span class="kicker">Stage 1 Gate · SECURITY.md</span>
+          <a class="source-link" href="https://github.com/Students-of-Local/project-90/blob/main/SECURITY.md">View source Markdown on GitHub</a>
+        </div>
+        <h1>Project 90 Security &amp; Trust Architecture</h1>
+        
+      </div>
+
+      <nav class="doc-toc" aria-label="On this page"><span class="doc-toc-title">Contents</span><ol><li><a href="#two-stage-gate-order-strictly-enforced">Two-Stage Gate Order (Strictly Enforced)</a></li><li><a href="#certification-vs-safety-boundary-official-monorepo-vs-external-badge">Certification vs. Safety Boundary (Official Monorepo vs. External Badge)</a></li><li><a href="#running-the-security-scanner-locally">Running the Security Scanner Locally</a></li></ol></nav>
+
+      <div class="doc-prose">
+        <p>Project 90 is an <strong>open monorepo</strong> where every skill (<code>skills/&lt;skill-id&gt;/</code>) lives inside <code>Students-of-Local/project-90</code> and gets improved over time through pull requests. Because a single malicious skill or obfuscated <code>check.py</code> script could harm users or maintainers, <strong>deep security and virus scanning ALWAYS runs FIRST — before any skill script is ever executed for P vs NP evaluation.</strong></p>
+<hr>
+<h2 id="two-stage-gate-order-strictly-enforced">Two-Stage Gate Order (Strictly Enforced)</h2>
+<h3 id="stage-1-zero-execution-security-virus-scan-runs-first-before-any-code-executes">Stage 1: Zero-Execution Security &amp; Virus Scan (Runs FIRST, Before Any Code Executes)</h3>
+<p>Every PR touching <code>skills/</code> or <code>skill/</code> must pass <strong>Stage 1</strong> in CI before any test or evaluation script is allowed to run:</p>
+<ol>
+<li><strong>Hardened Static &amp; AST Security Scanner (<code>p90 scan --strict</code>):</strong> Built specifically so hostile inputs <strong>cannot hurt the scanner</strong> and hidden payloads <strong>cannot evade it</strong>:<ul>
+<li><strong>Zero execution:</strong> Never imports, <code>eval</code>s, <code>exec</code>s, or spawns scanned code.</li>
+<li><strong>Zero symlink traversal:</strong> Any symlink inside a skill folder is an immediate <code>CRITICAL</code> failure.</li>
+<li><strong>Hard resource caps:</strong> Caps per-file size (<code>512 KB</code>), total skill directory size (<code>2 MB</code>), file count (<code>64</code>), and iterative AST depth (<code>120</code>) to defeat zip bombs and parser stack-overflow bombs.</li>
+<li><strong>ReDoS-proof:</strong> Linear-time patterns only (zero catastrophic backtracking).</li>
+<li><strong>Pure-text skill contract:</strong> Rejects compiled binaries (ELF, Mach-O, PE/MZ, WASM), archives (ZIP, GZIP, XZ, BZIP2), PDFs, <code>.pyc</code>, NUL bytes, non-UTF-8 files, and disallowed executable extensions (<code>.sh</code>, <code>.exe</code>, <code>.so</code>, <code>.dylib</code>, <code>.dll</code>, <code>.bat</code>, <code>.ps1</code>).</li>
+<li><strong>Invisible Unicode &amp; Trojan Source defense:</strong> Catches zero-width smuggling (<code>U+200B..U+200F</code>, <code>U+2060</code>), bidirectional override attacks (<code>U+202A..U+202E</code>, <code>U+2066..U+2069</code>), Unicode Tag-block smuggling (<code>U+E0000..U+E007F</code>), variation-selector payloads, and non-ASCII homoglyph Python identifiers.</li>
+<li><strong>Deep Python AST analysis (<code>ast.parse</code> only):</strong><ul>
+<li>Enforces a strict <strong>pure-stdlib allowlist</strong> for skill scripts (<code>check.py</code> / <code>render.py</code>).</li>
+<li>Blocks ALL network libraries (<code>urllib</code>, <code>http</code>, <code>socket</code>, <code>requests</code>, <code>httpx</code>, <code>aiohttp</code>, <code>paramiko</code>, <code>websocket</code>), shell/process execution (<code>os</code>, <code>subprocess</code>, <code>pty</code>, <code>ctypes</code>, <code>cffi</code>, <code>importlib</code>, <code>runpy</code>, <code>pickle</code>, <code>marshal</code>), dynamic calls (<code>eval</code>, <code>exec</code>, <code>compile</code>, <code>__import__</code>, <code>getattr</code>/<code>setattr</code>/<code>globals</code>/<code>locals</code>), dunder escape chains (<code>__builtins__</code>, <code>__subclasses__</code>, <code>__globals__</code>, <code>__mro__</code>), filesystem writes/deletes (<code>write_text</code>, <code>unlink</code>, <code>open(..., &#x27;w&#x27;)</code>), obfuscation decoders (<code>base64</code>, <code>zlib</code>, <code>codecs</code>, <code>fromhex</code>, <code>chr()</code>-join chains), and high-entropy encoded blobs.</li>
+</ul></li>
+<li><strong>Prompt injection &amp; exfiltration scan:</strong> Flags instruction overrides, hidden HTML comment directives, <code>curl | sh</code>, credential paths (<code>~/.ssh</code>, <code>~/.aws</code>, <code>.env.pass</code>, Keychain), persistence targets (<code>LaunchAgents</code>, <code>~/.zshrc</code>, <code>.git/hooks</code>), and exfil webhooks/tunnels across <code>SKILL.md</code>, <code>manifest.json</code>, and <code>evals/*.jsonl</code>.</li>
+</ul></li>
+<li><strong>Independent Virus &amp; Malware Scan (ClamAV in CI):</strong> GitHub Actions runs <code>clamscan --recursive --infected</code> over <code>skills/</code> and <code>skill/</code> before Stage 2 starts.</li>
+<li><strong>Human Maintainer Code Review:</strong> Every PR entering the monorepo is reviewed by maintainers (no blind auto-merge).</li>
+</ol>
+<h3 id="stage-2-independent-p-vs-np-verification-runs-only-after-stage-1-passes">Stage 2: Independent P vs NP Verification (Runs ONLY After Stage 1 Passes)</h3>
+<p>Once a skill clears Stage 1 completely:</p>
+<ol>
+<li>Maintainers and trusted verifiers independently run the blind held-out A/B evaluation (<code>p90 eval &lt;skill&gt; --mode both --split heldout --seeds 3</code>) on <code>&lt;= 3B</code> hardware (reference: <code>LFM3-1.7B</code> Q4_K_M, <code>1.1 GB</code>).</li>
+<li><code>p90 certify &lt;skill&gt;</code> verifies <strong>all</strong> gates together: Stage 1 security scan pass + <code>&lt;= 3B</code> model + <strong>0 failures across <code>&gt;= 30</code> blind held-out trials</strong> + matching bare baseline + disjoint dev/heldout sets + <code>SKILL.md &lt;= 250</code> lines.</li>
+<li>Once merged into the monorepo, the skill automatically links to every canonical task it fulfills in <code>registry/tasks.json</code> and publishes to <strong><code>dbaney.com/p90</code></strong>.</li>
+</ol>
+<hr>
+<h2 id="certification-vs-safety-boundary-official-monorepo-vs-external-badge">Certification vs. Safety Boundary (Official Monorepo vs. External Badge)</h2>
+<ul>
+<li><strong>Monorepo skills in <code>Students-of-Local/project-90</code> (listed on <code>dbaney.com/p90</code>):</strong> Passed <strong>Stage 1 (deep security + ClamAV virus scan + human review)</strong> AND <strong>Stage 2 (0-failure <code>&lt;= 3B</code> P vs NP verification)</strong>.</li>
+<li><strong>Third-party skills hosted outside this repo displaying a <code>P90 Certified</code> badge:</strong> Self-verified for the <code>&lt;= 3B</code> zero-failure capability bar ONLY — <strong>not</strong> scanned, vetted, or endorsed for security/safety by Students of Local, and <strong>not</strong> linked in <code>registry/tasks.json</code> until submitted to the monorepo and cleared through Stage 1 + Stage 2.</li>
+</ul>
+<h2 id="running-the-security-scanner-locally">Running the Security Scanner Locally</h2>
+<pre><code class="lang-sh"># Strict scan on every skill in the monorepo (exit 0 only on zero CRITICAL/HIGH/MEDIUM findings)
+PYTHONPATH=src python3 -m p90 scan --strict skills/
+PYTHONPATH=src python3 -m p90 scan --strict skill/
+
+# Scan a single candidate skill before running any code
+PYTHONPATH=src python3 -m p90 scan --strict skills/&lt;candidate-id&gt;</code></pre>
+      </div>
+
+      <nav class="doc-footer-nav" aria-label="Documentation">
+        <a href="./">&larr; Back to P90 Directory &amp; Proof Table</a>
+        <div class="doc-cross-links">
+          <a href="./p90-skill.html">P90 Skill</a>
+          <a href="./lfm3-optimizer.html">LFM3 Optimizer</a>
+          <a href="./security.html" aria-current="page">Security</a>
+          <a href="./certification.html">Certification</a>
+          <a href="./methodology.html">Methodology</a>
+        </div>
+      </nav>
+    </main>
+
+    <footer class="site-footer">
+      <div class="foot-links">
+        <a href="./">Directory</a>
+        <a href="./certification.html">Certification</a>
+        <a href="./methodology.html">Methodology</a>
+        <a href="https://github.com/Students-of-Local/project-90">Students of Local</a>
+        <a href="https://dbaney.com/">Donovan Baney</a>
+        <a href="./catalog.json">catalog.json</a>
+      </div>
+      <div class="foot-note">Generated directly from <code>SECURITY.md</code> via <code>p90 build-site</code>.</div>
+    </footer>
+  </div>
+</body>
+</html>

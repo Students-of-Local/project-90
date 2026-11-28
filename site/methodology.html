@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Methodology: Distilling Frontier Competence into Toaster-Class Models (&lt;= 3B) · Project 90</title>
+  <meta name="description" content="How Project 90 combines teacher-to-student skill distillation and deterministic P vs NP checkers to reach 0 failures on ≤3B models.">
+  <link rel="canonical" href="https://dbaney.com/p90/methodology.html">
+  <link rel="icon" type="image/svg+xml" href="./favicon.svg">
+  <link rel="icon" type="image/png" sizes="32x32" href="./favicon-32.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="Project 90">
+  <meta property="og:title" content="Methodology: Distilling Frontier Competence into Toaster-Class Models (&lt;= 3B) · Project 90">
+  <meta property="og:description" content="How Project 90 combines teacher-to-student skill distillation and deterministic P vs NP checkers to reach 0 failures on ≤3B models.">
+  <meta property="og:url" content="https://dbaney.com/p90/methodology.html">
+  <meta property="og:image" content="https://dbaney.com/p90/social-card.png">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <div class="wrap">
+    <header class="site-header">
+      <a class="brand" href="./">
+        <svg viewBox="0 0 64 64" width="32" height="32" fill="none" aria-hidden="true"><rect x="1" y="1" width="62" height="62" rx="14" fill="var(--mark-bg)" stroke="var(--mark-stroke)" stroke-width="1.5"/><path d="M 32 10 A 22 22 0 0 1 44.93 14.20" stroke="var(--mark-gap)" stroke-width="2.4" stroke-dasharray="2 2.2"/><path d="M 44.93 14.20 A 22 22 0 1 1 32 10" stroke="var(--mark-arc)" stroke-width="5" stroke-linecap="butt"/><circle cx="44.93" cy="14.20" r="2.4" fill="var(--mark-dot)"/><g transform="translate(16.95 26.36) scale(0.106)" fill="var(--mark-fg)"><path fill-rule="evenodd" d="M 0 0 H 46 C 67 0 80 12 80 33 C 80 54 67 66 46 66 H 21 V 110 H 0 Z M 21 18 V 48 H 43 C 54 48 59 42 59 33 C 59 24 54 18 43 18 Z"/><path fill-rule="evenodd" d="M 136 0 C 164 0 180 18 180 51 C 180 91 161 112 130 112 C 111 112 97 103 93 88 L 112 81 C 115 90 121 94 130 94 C 147 94 157 82 159 61 C 152 68 142 72 131 72 C 107 72 91 57 91 35 C 91 13 109 0 136 0 Z M 135 17 C 121 17 112 24 112 36 C 112 48 121 55 135 55 C 149 55 158 48 158 36 C 158 24 149 17 135 17 Z"/><path fill-rule="evenodd" d="M 239 0 C 268 0 284 20 284 56 C 284 92 268 112 239 112 C 210 112 194 92 194 56 C 194 20 210 0 239 0 Z M 239 18 C 222 18 215 31 215 56 C 215 81 222 94 239 94 C 256 94 263 81 263 56 C 263 31 256 18 239 18 Z"/></g></svg>
+        <span>
+          <span class="brand-name">Project 90</span>
+          <span class="brand-sub">Students of Local · Research Directory</span>
+        </span>
+      </a>
+      <nav aria-label="Primary">
+        <a href="./p90-skill.html">P90 Skill</a>
+        <a href="./lfm3-optimizer.html">LFM3 Optimizer</a>
+        <a href="./security.html">Security</a>
+        <a href="https://github.com/Students-of-Local/project-90">GitHub</a>
+      </nav>
+    </header>
+
+    <main id="main" class="doc-article">
+      <div class="doc-header">
+        <div class="doc-meta-row">
+          <span class="kicker">Research Protocol · METHODOLOGY.md</span>
+          <a class="source-link" href="https://github.com/Students-of-Local/project-90/blob/main/METHODOLOGY.md">View source Markdown on GitHub</a>
+        </div>
+        <h1>Methodology: Distilling Frontier Competence into Toaster-Class Models (&lt;= 3B)</h1>
+        
+      </div>
+
+      <nav class="doc-toc" aria-label="On this page"><span class="doc-toc-title">Contents</span><ol><li><a href="#1-the-thesis">1. The Thesis</a></li><li><a href="#2-the-toaster-budget">2. The Toaster Budget</a></li><li><a href="#3-the-6-step-distillation-loop">3. The 6-Step Distillation Loop</a></li><li><a href="#4-what-counts-as-cheating-strictly-disallowed">4. What Counts as Cheating (Strictly Disallowed)</a></li><li><a href="#5-pairing-with-sybil-solutionsskill-distill">5. Pairing with sybil-solutions/skill-distill</a></li></ol></nav>
+
+      <div class="doc-prose">
+        <h2 id="1-the-thesis">1. The Thesis</h2>
+<p>Most daily AI workloads are not frontier research problems. They are bounded, repetitive tasks with clear rules and verifiable outputs: writing a commit message from a diff, pulling line items out of an invoice, turning meeting notes into action items, cleaning a CSV, building a cron job, or triaging a ticket.</p>
+<p>Sending those tasks to a frontier cloud model wastes latency, money, privacy, and energy. Running them raw on a 1.7B local model usually fails — not because 1.7B models lack language competence, but because small models are sensitive to ambiguity, forget long instructions, fumble exact arithmetic/formatting, and stop without checking their work.</p>
+<p><strong>Project 90's lever is the combination of two proven ideas:</strong></p>
+<ol>
+<li><strong>Teacher-to-Student Skill Distillation (<a href="https://github.com/sybil-solutions/skill-distill"><code>sybil-solutions/skill-distill</code></a>):</strong> A smarter frontier model ("teacher") solves the task cleanly, identifies every trap and decision rule, and iteratively distills that knowledge into a short, literal <code>SKILL.md</code> by running the small model ("student") in a closed loop, diagnosing the <strong>first divergence</strong> on failures, and refining the skill until the student matches.</li>
+<li><strong>P vs NP Verification Loops (from <a href="https://github.com/Students-of-Local/smoothstone"><code>smoothstone</code></a> and <a href="https://github.com/Students-of-Local/theon"><code>theon</code></a>):</strong> Checking an output is dramatically cheaper than generating it. A deterministic script (<code>scripts/check.py</code>) handles the brittle, mechanical verification — schema, math reconciliation, diff facts, length bounds, syntax — and returns crisp <code>FIX:</code> diagnostics. Even a 1.7B model running on a CPU can hit <strong>0 failures</strong> when paired with a tight distilled skill and an un-foolable checker.</li>
+</ol>
+<h2 id="2-the-toaster-budget">2. The Toaster Budget</h2>
+<p>"Runs on a toaster" is a concrete engineering constraint, not a vibe:</p>
+<div class="table-wrap" tabindex="0"><table class="doc-table"><thead><tr><th>Constraint</th><th>Requirement</th><th>Reference Target</th></tr></thead><tbody><tr><td>Parameter count</td><td><strong>&lt;= 3B parameters</strong></td><td><code>LFM3-1.7B</code> (1.7B)</td></tr><tr><td>Quantized footprint</td><td><strong>&lt;= 2.5 GB RAM/VRAM</strong></td><td><code>LFM3-1.7B</code> Q4_K_M (~1.1 GB)</td></tr><tr><td>Hardware floor</td><td>Runs locally on CPU or integrated laptop GPU</td><td>Any 8 GB RAM laptop / mini PC</td></tr><tr><td>Skill prompt budget</td><td><strong>&lt;= 250 lines</strong> (<code>&lt;= 120</code> lines target)</td><td>Leaves room for task input in 4k–8k context</td></tr><tr><td>Runtime dependencies</td><td>Python 3.11+ stdlib for core runner &amp; checks</td><td>Zero heavy frameworks</td></tr></tbody></table></div>
+<p>Other valid toaster-class students include <code>Qwen2.5-1.5B</code>, <code>Qwen3-1.7B</code>, <code>SmolLM2-1.7B</code>, <code>Gemma-3-1B</code>, and <code>Llama-3.2-1B/3B</code>.</p>
+<h2 id="3-the-6-step-distillation-loop">3. The 6-Step Distillation Loop</h2>
+<p>For every candidate task in <code>registry/tasks.json</code>:</p>
+<ol>
+<li><strong>Define the acceptance contract first.</strong> Write <code>evals/dev.jsonl</code> (for distillation) and <code>evals/heldout.jsonl</code> (blind promotion set, &gt;= 10 cases covering normal cases, edge cases, and traps). Write <code>scripts/check.py</code> so every acceptance criterion is checked deterministically — and write negative unit tests proving the checker fails on bad outputs.</li>
+<li><strong>Measure the bare student baseline.</strong> Run <code>p90 eval &lt;task&gt; --mode bare --split heldout --seeds 3</code>. Record how and why the raw &lt;= 3B model fails. If the bare model already gets 100% on a hard held-out set, note that — the task is already in the 90% with a minimal contract.</li>
+<li><strong>Teacher reference &amp; first draft (<code>skill-distill</code>).</strong> Have a frontier teacher model inspect the task and dev cases (or a real reference session via <code>sybil-solutions/skill-distill</code>), distill the exact decision order, format template, edge-case traps, and 2–3 tight worked examples into <code>skills/&lt;task&gt;/SKILL.md</code>.</li>
+<li><strong>Student trial loop on <code>dev.jsonl</code>.</strong> Run <code>p90 eval &lt;task&gt; --mode distilled --split dev --seeds 3</code>. Inspect every single failure's trace and find the <strong>first divergence</strong>:<ul>
+<li><em>Format violation / markdown wrapping?</em> Put the exact output skeleton at the top of <code>SKILL.md</code> and enforce in <code>check.py</code>.</li>
+<li><em>Misread rule / skipped step?</em> Shorten <code>SKILL.md</code>, number the steps, add one concrete input -&gt; output example.</li>
+<li><em>Arithmetic / exact count / syntax error?</em> Move the check into <code>scripts/check.py</code> and return an exact <code>FIX:</code> line showing the discrepancy (without leaking any held-out answer).</li>
+<li><em>Model over-thinking or rambling?</em> Add an explicit rule ("Keep reasoning brief. Output ONLY ...") and tune the skill's structure.</li>
+</ul></li>
+<li><strong>Blind promotion test on <code>heldout.jsonl</code>.</strong> Run <code>p90 eval &lt;task&gt; --mode both --split heldout --seeds 3 --save</code>.<ul>
+<li><strong>Promotion requires <code>0</code> failures</strong> across every held-out case and every seed.</li>
+<li>If even 1 held-out trial fails, diagnose whether it exposes a general rule gap (fix the general rule, add a new dev case covering that class of edge case, never hardcode the held-out fixture) and re-verify.</li>
+</ul></li>
+<li><strong>Publish evidence.</strong> Commit the skill, checker, evals, tests, and <code>results/&lt;task&gt;/*.json</code>, regenerate <code>docs/SCOREBOARD.md</code>, and mark the task <code>verified</code> in <code>registry/tasks.json</code>.</li>
+</ol>
+<h2 id="4-what-counts-as-cheating-strictly-disallowed">4. What Counts as Cheating (Strictly Disallowed)</h2>
+<ul>
+<li><strong>Hardcoding held-out answers</strong> in <code>SKILL.md</code> or <code>scripts/check.py</code>.</li>
+<li><strong>Checker leaks:</strong> <code>check.py</code> may check the student's output against the <em>input</em> (e.g., verifying that <code>sum(items) + tax - discount == total</code>, verifying referenced files exist in the diff, verifying valid JSON/cron/regex syntax) — the exact checks available in production when no ground-truth label exists! Ground-truth assertions (<code>expected</code> fields in <code>evals/*.jsonl</code>) are <strong>only</strong> evaluated by the grading harness <em>after</em> the student finishes, <strong>never</strong> shown to the student in <code>FIX:</code> feedback!</li>
+<li><strong>Cherry-picking seeds:</strong> Every reported score uses fixed consecutive seeds (<code>1..k</code>) and reports all trials, including failures.</li>
+<li><strong>Model creep:</strong> Silently upgrading past 3B parameters.</li>
+</ul>
+<h3 id="the-two-layer-checker-split-production-vs-grading">The Two-Layer Checker Split (Production vs. Grading)</h3>
+<p>This distinction is essential so the checker loop stays 100% honest and works in the real world:</p>
+<ul>
+<li><strong>Layer 1 — Runtime Checker (<code>check_runtime(input_text, output_text)</code>):</strong> Runs <em>during</em> the student's retry loop AND in real production use. Uses <strong>only</strong> the task input and the student's candidate output (never <code>expected</code> ground truth!). Checks format, schema, syntax, arithmetic consistency, groundedness against input facts, and prints <code>FIX:</code> lines.</li>
+<li><strong>Layer 2 — Blind Grader (<code>check_grade(case, output_text)</code>):</strong> Runs <strong>only once after the student stops</strong>. Checks Layer 1 <em>plus</em> exact semantic agreement against the hidden <code>expected</code> ground truth in <code>heldout.jsonl</code>. The student never sees Layer 2 feedback.</li>
+</ul>
+<p>If a skill hits <strong>0 failures</strong> on Layer 2 across all blind held-out cases and seeds using only Layer 1 at runtime, it genuinely works in the real world.</p>
+<h2 id="5-pairing-with-sybil-solutionsskill-distill">5. Pairing with <code>sybil-solutions/skill-distill</code></h2>
+<p>For multi-step agentic repo tasks (editing codebases, running CLIs, multi-turn workflows), use <a href="https://github.com/sybil-solutions/skill-distill"><code>sybil-solutions/skill-distill</code></a> with <code>adapters/ollama-skill-distill.sh</code> or <code>p90 distill-init &lt;task&gt;</code> to drive a local &lt;= 3B student in tmux from a frontier teacher session, then import the verified skill and its held-out suite into <code>skills/&lt;task&gt;/</code>.</p>
+      </div>
+
+      <nav class="doc-footer-nav" aria-label="Documentation">
+        <a href="./">&larr; Back to P90 Directory &amp; Proof Table</a>
+        <div class="doc-cross-links">
+          <a href="./p90-skill.html">P90 Skill</a>
+          <a href="./lfm3-optimizer.html">LFM3 Optimizer</a>
+          <a href="./security.html">Security</a>
+          <a href="./certification.html">Certification</a>
+          <a href="./methodology.html" aria-current="page">Methodology</a>
+        </div>
+      </nav>
+    </main>
+
+    <footer class="site-footer">
+      <div class="foot-links">
+        <a href="./">Directory</a>
+        <a href="./certification.html">Certification</a>
+        <a href="./methodology.html">Methodology</a>
+        <a href="https://github.com/Students-of-Local/project-90">Students of Local</a>
+        <a href="https://dbaney.com/">Donovan Baney</a>
+        <a href="./catalog.json">catalog.json</a>
+      </div>
+      <div class="foot-note">Generated directly from <code>METHODOLOGY.md</code> via <code>p90 build-site</code>.</div>
+    </footer>
+  </div>
+</body>
+</html>
