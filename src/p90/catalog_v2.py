@@ -28,7 +28,16 @@ DEFAULT_LFM3_MODEL: dict[str, Any] = {
     "gguf_sha256": "3793e1e6e2266919d6e015287221b41100175a98eddaba92e111aed3b05c93c4",
     "quant": "Q4_K_M",
     "params_b": 1.729,
-    "license": "LFM Open License v1.0",
+    "license": {
+        "name": "LFM Open License",
+        "version": "1.0",
+        "url": "https://huggingface.co/LiquidAI/LFM3-1.7B-GGUF/blob/main/LICENSE",
+        "commercial_terms": (
+            "\"Threshold\" shall mean annual revenue of 10 million United States dollars ($10,000,000) or more. "
+            "Section 5(a): The rights granted under this License for Commercial Use are conditioned upon You "
+            "or Your Legal Entity not exceeding the Threshold."
+        ),
+    },
 }
 
 HELD_OUT_LEAK_NOTES: dict[str, str] = {
@@ -298,17 +307,133 @@ def _build_execution_spec(skill_id: str, root: Path) -> dict[str, Any]:
     return {"steps": steps, "rationale": rationale}
 
 
+def _build_tools_allowed(skill_id: str, root: Path) -> list[dict[str, Any]]:
+    """Return pinned deterministic tool definitions for the `tool_augmented` arm."""
+    if skill_id == "conventional-commit":
+        tpath = root / "tools" / "commit_tools.py"
+        if not tpath.is_file():
+            return []
+        tsha = sha256_file(tpath)
+        return [
+            {
+                "name": "inspect_diff",
+                "description": "Deterministically parse git diff file paths, path-implied commit type, removed public APIs/CLI flags, and @lru_cache presence.",
+                "script_path": "tools/commit_tools.py",
+                "sha256": tsha,
+                "json_schema": {
+                    "type": "object",
+                    "properties": {},
+                    "additionalProperties": False,
+                },
+            },
+            {
+                "name": "validate_commit_card",
+                "description": "Render a 5-key commit card JSON and verify it with the Layer 1 deterministic runtime checker.",
+                "script_path": "tools/commit_tools.py",
+                "sha256": tsha,
+                "json_schema": {
+                    "type": "object",
+                    "required": ["type", "scope", "subject", "breaking", "breaking_note"],
+                    "properties": {
+                        "type": {"type": "string"},
+                        "scope": {"type": "string"},
+                        "subject": {"type": "string"},
+                        "breaking": {"type": "boolean"},
+                        "breaking_note": {"type": "string"},
+                    },
+                    "additionalProperties": False,
+                },
+            },
+        ]
+
+    if skill_id == "invoice-extract":
+        tpath = root / "tools" / "invoice_tools.py"
+        if not tpath.is_file():
+            return []
+        tsha = sha256_file(tpath)
+        return [
+            {
+                "name": "calculate_invoice_math",
+                "description": "Compute exact cent-rounded line totals, subtotal, and grand total using Decimal arithmetic.",
+                "script_path": "tools/invoice_tools.py",
+                "sha256": tsha,
+                "json_schema": {
+                    "type": "object",
+                    "required": ["items"],
+                    "properties": {
+                        "items": {
+                            "type": "array",
+                            "items": {
+                                "type": "object",
+                                "required": ["qty", "unit_price"],
+                                "properties": {
+                                    "qty": {"type": "number"},
+                                    "unit_price": {"type": "number"},
+                                },
+                            },
+                        },
+                        "tax": {"type": "number"},
+                        "discount": {"type": "number"},
+                    },
+                    "additionalProperties": False,
+                },
+            },
+            {
+                "name": "validate_invoice_json",
+                "description": "Validate a candidate 9-key invoice JSON object with the Layer 1 deterministic runtime checker.",
+                "script_path": "tools/invoice_tools.py",
+                "sha256": tsha,
+                "json_schema": {
+                    "type": "object",
+                    "required": ["invoice"],
+                    "properties": {
+                        "invoice": {"type": "object"},
+                    },
+                    "additionalProperties": False,
+                },
+            },
+        ]
+
+    return []
+
+
+def _default_unattempted_code_only() -> dict[str, Any]:
+    return {
+        "feasible": None,
+        "solution_path": None,
+        "solution_sha256": None,
+        "set": None,
+        "n": None,
+        "pass": None,
+        "failures": None,
+        "pass_rate": None,
+        "notes": "not yet attempted",
+    }
+
+
 def _load_measured_baselines(entry_id: str, skill_id: str, root: Path) -> dict[str, Any]:
     """Read REAL measured baseline results from results/e2e/<entry_id>/ (never fabricate)."""
-    baselines: dict[str, Any] = {
-        "code_only": None,
-        "bare_model": None,
-        "skill_model": None,
-        "code_plus_model": None,
-    }
     code_sol = root / "baselines" / "code_only" / f"{skill_id}.py"
     sol_rel = f"baselines/code_only/{skill_id}.py" if code_sol.is_file() else None
     sol_sha = sha256_file(code_sol) if code_sol.is_file() else None
+
+    baselines: dict[str, Any] = {
+        "code_only": {
+            "feasible": None,
+            "solution_path": sol_rel,
+            "solution_sha256": sol_sha,
+            "set": None,
+            "n": None,
+            "pass": None,
+            "failures": None,
+            "pass_rate": None,
+            "notes": "not yet attempted",
+        },
+        "bare_model": None,
+        "skill_model": None,
+        "code_plus_model": None,
+        "tool_augmented": None,
+    }
 
     e2e_dir = root / "results" / "e2e" / entry_id
     if not e2e_dir.is_dir():
@@ -349,6 +474,10 @@ def _load_measured_baselines(entry_id: str, skill_id: str, root: Path) -> dict[s
                     f"with same deterministic checker; 0-failure bar {'MET' if failures == 0 else 'NOT MET'}."
                 ),
             }
+        extra_err = data.get("provenance", {}).get("tool_calling_error")
+        note = f"Measured on {n_total} trials via {data.get('provenance', {}).get('endpoint_kind', 'unknown')}."
+        if extra_err:
+            note += f" Tool calling error: {extra_err}"
         return {
             "set": "certification",
             "n": n_total,
@@ -356,7 +485,7 @@ def _load_measured_baselines(entry_id: str, skill_id: str, root: Path) -> dict[s
             "failures": failures,
             "pass_rate": pass_rate,
             "result_path": rel_res,
-            "notes": f"Measured on {n_total} trials via {data.get('provenance', {}).get('endpoint_kind', 'unknown')}.",
+            "notes": note,
         }
 
     if "code_only" in latest_by_pipeline:
@@ -367,6 +496,8 @@ def _load_measured_baselines(entry_id: str, skill_id: str, root: Path) -> dict[s
         baselines["skill_model"] = _summarize(*latest_by_pipeline["skill"])
     if "code_plus_model" in latest_by_pipeline:
         baselines["code_plus_model"] = _summarize(*latest_by_pipeline["code_plus_model"])
+    if "tool_augmented" in latest_by_pipeline:
+        baselines["tool_augmented"] = _summarize(*latest_by_pipeline["tool_augmented"])
 
     return baselines
 
@@ -426,7 +557,15 @@ def _build_tested_skill_entry(
             "format_error": 0,
             "send_back_correct": 0,
             "send_back_wrong": 0,
+            "tool_error": 0,
         }
+
+    baselines_obj = _load_measured_baselines(task["id"], skill_id, root)
+    co = baselines_obj["code_only"]
+    if co.get("set") in {"certification", "sealed"} and isinstance(co.get("n"), int) and co["n"] > 0:
+        llm_needed: bool | None = co.get("failures") != 0
+    else:
+        llm_needed = None
 
     checker_meta = CHECKER_META_BY_SKILL[skill_id]
     synonyms = sorted(
@@ -449,6 +588,7 @@ def _build_tested_skill_entry(
         "id": task["id"],
         "schema_version": "2",
         "status": "tested",
+        "llm_needed": llm_needed,
         "job_kind": {
             "name": task["title"],
             "synonyms": synonyms,
@@ -478,7 +618,8 @@ def _build_tested_skill_entry(
             "endpoint_hint": "http://127.0.0.1:11434",
         },
         "execution": _build_execution_spec(skill_id, root),
-        "baselines": _load_measured_baselines(task["id"], skill_id, root),
+        "tools_allowed": _build_tools_allowed(skill_id, root),
+        "baselines": baselines_obj,
         "required_inputs": req_inputs,
         "send_back": {
             "response_schema": SEND_BACK_RESPONSE_SCHEMA,
@@ -536,6 +677,7 @@ def _build_planned_entry(task: dict[str, Any]) -> dict[str, Any]:
         "id": task["id"],
         "schema_version": "2",
         "status": "planned",
+        "llm_needed": None,
         "job_kind": {
             "name": task["title"],
             "synonyms": synonyms,
@@ -552,11 +694,13 @@ def _build_planned_entry(task: dict[str, Any]) -> dict[str, Any]:
             "steps": [],
             "rationale": "not yet analysed",
         },
+        "tools_allowed": [],
         "baselines": {
-            "code_only": None,
+            "code_only": _default_unattempted_code_only(),
             "bare_model": None,
             "skill_model": None,
             "code_plus_model": None,
+            "tool_augmented": None,
         },
         "required_inputs": [],
         "send_back": {
@@ -609,6 +753,7 @@ def _build_family_entry(fam: dict[str, Any], root: Path, llama_build: str | None
         "id": fid,
         "schema_version": "2",
         "status": "tested",
+        "llm_needed": None,
         "job_kind": {
             "name": fam.get("title") or fam.get("name") or fid,
             "synonyms": sorted({str(t).replace("-", " ") for t in fam.get("tags", []) if str(t).strip()}),
@@ -656,11 +801,13 @@ def _build_family_entry(fam: dict[str, Any], root: Path, llama_build: str | None
             ],
             "rationale": "Standards family hybrid model + deterministic verification pipeline.",
         },
+        "tools_allowed": [],
         "baselines": {
-            "code_only": None,
+            "code_only": _default_unattempted_code_only(),
             "bare_model": None,
             "skill_model": None,
             "code_plus_model": None,
+            "tool_augmented": None,
         },
         "required_inputs": fam.get(
             "required_inputs",
@@ -753,6 +900,8 @@ def migrate_catalog(root: Path | None = None, *, write: bool = True, out_path: P
     )
     tested_count = sum(1 for e in entries if e["status"] == "tested")
     planned_count = sum(1 for e in entries if e["status"] == "planned")
+    scriptable_excluded = sum(1 for e in entries if e.get("llm_needed") is False)
+    tested_non_scriptable = sum(1 for e in entries if e["status"] == "tested" and e.get("llm_needed") is not False)
     domains_count = len({e["domain"] for e in entries})
 
     catalog_doc: dict[str, Any] = {
@@ -766,6 +915,9 @@ def migrate_catalog(root: Path | None = None, *, write: bool = True, out_path: P
             "total_job_kinds": len(entries),
             "tested": tested_count,
             "planned": planned_count,
+            "scriptable_llm_not_needed": scriptable_excluded,
+            "p90_eligible_denominator": len(entries) - scriptable_excluded,
+            "tested_non_scriptable": tested_non_scriptable,
             "domains": domains_count,
         },
         "entries": entries,
@@ -847,6 +999,31 @@ def validate_catalog_v2(
         for err in sorted(validator.iter_errors(entry), key=lambda e: list(e.path)):
             loc = ".".join(str(p) for p in err.path) or "<root>"
             errors.append(f"{eid} [{loc}]: {err.message}")
+
+        if isinstance(entry, dict):
+            # Enforce: baselines.code_only.failures == 0 with n > 0 on certification/sealed => llm_needed MUST be false
+            co_any = (entry.get("baselines") or {}).get("code_only")
+            if (
+                isinstance(co_any, dict)
+                and co_any.get("set") in {"certification", "sealed"}
+                and isinstance(co_any.get("n"), int)
+                and co_any["n"] > 0
+                and co_any.get("failures") == 0
+                and entry.get("llm_needed") is not False
+            ):
+                errors.append(
+                    f"{eid}: baselines.code_only has failures == 0 (n={co_any['n']}) on {co_any['set']!r} set, "
+                    "so `llm_needed` MUST be false (excluded from P90 claim)."
+                )
+
+            # Verify tools_allowed hashes on disk
+            for tool in entry.get("tools_allowed") or []:
+                if isinstance(tool, dict) and tool.get("script_path"):
+                    tp = base / tool["script_path"]
+                    if not tp.is_file():
+                        errors.append(f"{eid}: tools_allowed script not found: {tool['script_path']}")
+                    elif sha256_file(tp) != tool.get("sha256"):
+                        errors.append(f"{eid}: tools_allowed sha256 mismatch for {tool['script_path']}")
 
         if isinstance(entry, dict) and entry.get("status") == "tested":
             # Code-first 0-failure bar (no lower bar for code):

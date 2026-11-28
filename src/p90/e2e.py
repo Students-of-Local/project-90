@@ -39,14 +39,16 @@ from p90.sendback import (
     detect_missing_inputs,
     parse_send_back,
 )
+from p90.stats import clopper_pearson_upper
 
-PIPELINES = ("code_only", "bare", "skill", "code_plus_model")
+PIPELINES = ("code_only", "bare", "skill", "code_plus_model", "tool_augmented")
 
 PIPELINE_DEFINITIONS: dict[str, str] = {
     "code_only": "Pure deterministic code baseline (baselines/code_only/<skill>.py); 0 model calls.",
     "bare": "Raw <=3B model with bare task prompt only; 1 attempt, no SKILL.md, no renderer, no checker retry loop.",
     "skill": "<=3B model with SKILL.md single-shot; 1 attempt, no deterministic code renderer and no checker retry loop.",
     "code_plus_model": "Full Project 90 P vs NP hybrid: <=3B model + SKILL.md + deterministic renderer (if declared) + Layer 1 checker FIX retry loop.",
+    "tool_augmented": "<=3B model + allowed deterministic tools (entry.tools_allowed) via OpenAI-style function calling; any tool-call error or unsupported tool calling counts as tool_error.",
 }
 
 
@@ -361,6 +363,286 @@ def _ollama_chat_with_timings(
     }
 
 
+def _load_tool_modules(entry: dict[str, Any], root: Path) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """Verify sha256 of every tools_allowed script and load its dispatch function."""
+    tools_cfg = entry.get("tools_allowed") or []
+    openai_tools: list[dict[str, Any]] = []
+    dispatchers: dict[str, Any] = {}
+    loaded_by_path: dict[str, Any] = {}
+
+    for t in tools_cfg:
+        t_path = root / t["script_path"]
+        if not t_path.is_file():
+            raise FileNotFoundError(f"Tool script not found: {t['script_path']}")
+        if sha256_file(t_path) != t["sha256"]:
+            raise ValueError(f"Tool script SHA-256 mismatch for {t['script_path']}; refusing to run.")
+        if t["script_path"] not in loaded_by_path:
+            spec = importlib.util.spec_from_file_location(f"p90_tool_{t_path.stem}", t_path)
+            if spec and spec.loader:
+                mod = importlib.util.module_from_spec(spec)
+                spec.loader.exec_module(mod)
+                loaded_by_path[t["script_path"]] = mod
+        dispatchers[t["name"]] = loaded_by_path[t["script_path"]].dispatch
+        openai_tools.append(
+            {
+                "type": "function",
+                "function": {
+                    "name": t["name"],
+                    "description": t.get("description", t["name"]),
+                    "parameters": t["json_schema"],
+                },
+            }
+        )
+    return openai_tools, dispatchers
+
+
+def _run_tool_augmented_trial(
+    *,
+    backend_kind: str,
+    endpoint: str,
+    api_model: str,
+    messages: list[dict[str, Any]],
+    openai_tools: list[dict[str, Any]],
+    dispatchers: dict[str, Any],
+    case: dict[str, Any],
+    seed: int,
+    temperature: float,
+    max_tokens: int,
+    ctx: int,
+    top_p: float | None,
+    top_k: int | None,
+    think: bool,
+    max_tool_turns: int = 4,
+    timeout: int = 180,
+) -> dict[str, Any]:
+    """Run OpenAI-style function-calling loop; any tool error returns `tool_error`."""
+    conv = list(messages)
+    total_in = 0
+    total_out = 0
+    total_lat = 0.0
+    tps_list: list[float] = []
+    tool_trace: list[dict[str, Any]] = []
+
+    for turn in range(1, max_tool_turns + 1):
+        call_seed = seed + (turn - 1) * 1000
+        t0 = time.perf_counter()
+        try:
+            if backend_kind == "ollama":
+                options: dict[str, Any] = {
+                    "seed": call_seed,
+                    "temperature": temperature,
+                    "num_predict": max_tokens,
+                    "num_ctx": ctx,
+                }
+                if top_p is not None:
+                    options["top_p"] = top_p
+                if top_k is not None:
+                    options["top_k"] = top_k
+                payload: dict[str, Any] = {
+                    "model": api_model,
+                    "messages": conv,
+                    "tools": openai_tools,
+                    "stream": False,
+                    "think": bool(think),
+                    "options": options,
+                }
+                req = urllib.request.Request(
+                    f"{endpoint.rstrip('/')}/api/chat",
+                    data=json.dumps(payload).encode("utf-8"),
+                    headers={"Content-Type": "application/json"},
+                    method="POST",
+                )
+                with urllib.request.urlopen(req, timeout=timeout) as resp:
+                    raw = json.loads(resp.read().decode("utf-8"))
+                wall_ms = (time.perf_counter() - t0) * 1000.0
+                msg = raw.get("message") or {}
+                content_raw = str(msg.get("content") or "")
+                tool_calls = msg.get("tool_calls") or []
+                tin = int(raw.get("prompt_eval_count") or 0)
+                tout = int(raw.get("eval_count") or 0)
+                eval_ns = float(raw.get("eval_duration") or 0.0)
+                dtps = round(tout / (eval_ns / 1e9), 1) if eval_ns > 0 and tout > 0 else 0.0
+            else:
+                payload = {
+                    "model": api_model,
+                    "messages": conv,
+                    "tools": openai_tools,
+                    "tool_choice": "auto",
+                    "temperature": temperature,
+                    "seed": call_seed,
+                    "max_tokens": max_tokens,
+                    "chat_template_kwargs": {"enable_thinking": bool(think)},
+                }
+                if top_p is not None:
+                    payload["top_p"] = top_p
+                if top_k is not None:
+                    payload["top_k"] = top_k
+                req = urllib.request.Request(
+                    f"{endpoint.rstrip('/')}/v1/chat/completions",
+                    data=json.dumps(payload).encode("utf-8"),
+                    headers={"Content-Type": "application/json"},
+                    method="POST",
+                )
+                with urllib.request.urlopen(req, timeout=timeout) as resp:
+                    raw = json.loads(resp.read().decode("utf-8"))
+                wall_ms = (time.perf_counter() - t0) * 1000.0
+                msg = (raw.get("choices") or [{}])[0].get("message") or {}
+                content_raw = str(msg.get("content") or "")
+                tool_calls = msg.get("tool_calls") or []
+                usage = raw.get("usage") or {}
+                timings = raw.get("timings") or {}
+                tout = int(usage.get("completion_tokens") or timings.get("predicted_n") or 0)
+                tin = int(usage.get("prompt_tokens") or timings.get("prompt_n") or 0)
+                if timings.get("predicted_per_second"):
+                    dtps = round(float(timings["predicted_per_second"]), 1)
+                else:
+                    dtps = round(tout / (wall_ms / 1000.0), 1) if wall_ms > 0 and tout > 0 else 0.0
+        except urllib.error.HTTPError as exc:
+            body = exc.read().decode("utf-8", errors="replace")[:400]
+            return {
+                "content": "",
+                "tool_error": f"Server HTTP {exc.code}: {body}",
+                "server_unsupported": True,
+                "tokens_in": total_in,
+                "tokens_out": total_out,
+                "latency_ms": round(total_lat + (time.perf_counter() - t0) * 1000.0, 2),
+                "tps_list": tps_list,
+                "turns": turn,
+                "tool_trace": tool_trace,
+            }
+        except Exception as exc:
+            return {
+                "content": "",
+                "tool_error": f"Tool-call request error: {exc}",
+                "server_unsupported": False,
+                "tokens_in": total_in,
+                "tokens_out": total_out,
+                "latency_ms": round(total_lat + (time.perf_counter() - t0) * 1000.0, 2),
+                "tps_list": tps_list,
+                "turns": turn,
+                "tool_trace": tool_trace,
+            }
+
+        total_in += tin
+        total_out += tout
+        total_lat += wall_ms
+        if dtps > 0:
+            tps_list.append(dtps)
+
+        cleaned_content, _ = strip_think_tags(content_raw)
+        if not tool_calls:
+            return {
+                "content": cleaned_content,
+                "tool_error": None,
+                "server_unsupported": False,
+                "tokens_in": total_in,
+                "tokens_out": total_out,
+                "latency_ms": round(total_lat, 2),
+                "tps_list": tps_list,
+                "turns": turn,
+                "tool_trace": tool_trace,
+            }
+
+        # Execute each tool call strictly; any malformed call, unknown tool, bad args, or exception -> tool_error
+        conv.append({"role": "assistant", "content": cleaned_content or "", "tool_calls": tool_calls})
+        for tc_idx, tc in enumerate(tool_calls):
+            if not isinstance(tc, dict) or not isinstance(tc.get("function"), dict):
+                return {
+                    "content": cleaned_content,
+                    "tool_error": f"Malformed tool_call object at turn {turn}: {tc!r}",
+                    "server_unsupported": False,
+                    "tokens_in": total_in,
+                    "tokens_out": total_out,
+                    "latency_ms": round(total_lat, 2),
+                    "tps_list": tps_list,
+                    "turns": turn,
+                    "tool_trace": tool_trace,
+                }
+            fn = tc["function"]
+            tname = str(fn.get("name") or "")
+            raw_args = fn.get("arguments")
+            if tname not in dispatchers:
+                return {
+                    "content": cleaned_content,
+                    "tool_error": f"Unknown tool requested: {tname!r}",
+                    "server_unsupported": False,
+                    "tokens_in": total_in,
+                    "tokens_out": total_out,
+                    "latency_ms": round(total_lat, 2),
+                    "tps_list": tps_list,
+                    "turns": turn,
+                    "tool_trace": tool_trace,
+                }
+            if isinstance(raw_args, str):
+                try:
+                    parsed_args = json.loads(raw_args) if raw_args.strip() else {}
+                except json.JSONDecodeError as exc:
+                    return {
+                        "content": cleaned_content,
+                        "tool_error": f"Malformed JSON args for tool {tname!r}: {exc}",
+                        "server_unsupported": False,
+                        "tokens_in": total_in,
+                        "tokens_out": total_out,
+                        "latency_ms": round(total_lat, 2),
+                        "tps_list": tps_list,
+                        "turns": turn,
+                        "tool_trace": tool_trace,
+                    }
+            elif isinstance(raw_args, dict):
+                parsed_args = raw_args
+            else:
+                return {
+                    "content": cleaned_content,
+                    "tool_error": f"Invalid argument type for tool {tname!r}: {type(raw_args).__name__}",
+                    "server_unsupported": False,
+                    "tokens_in": total_in,
+                    "tokens_out": total_out,
+                    "latency_ms": round(total_lat, 2),
+                    "tps_list": tps_list,
+                    "turns": turn,
+                    "tool_trace": tool_trace,
+                }
+
+            try:
+                tool_res = dispatchers[tname](tname, parsed_args, {"id": case["id"], "input": case["input"]})
+            except Exception as exc:
+                return {
+                    "content": cleaned_content,
+                    "tool_error": f"Tool {tname!r} execution error: {exc}",
+                    "server_unsupported": False,
+                    "tokens_in": total_in,
+                    "tokens_out": total_out,
+                    "latency_ms": round(total_lat, 2),
+                    "tps_list": tps_list,
+                    "turns": turn,
+                    "tool_trace": tool_trace,
+                }
+
+            tool_trace.append({"turn": turn, "tool": tname, "args": parsed_args, "result": tool_res})
+            tool_msg: dict[str, Any] = {
+                "role": "tool",
+                "name": tname,
+                "content": json.dumps(tool_res, ensure_ascii=False),
+            }
+            if tc.get("id"):
+                tool_msg["tool_call_id"] = tc["id"]
+            else:
+                tool_msg["tool_call_id"] = f"call_{turn}_{tc_idx}"
+            conv.append(tool_msg)
+
+    return {
+        "content": "",
+        "tool_error": f"Tool-calling loop limit exceeded ({max_tool_turns} turns without final response).",
+        "server_unsupported": False,
+        "tokens_in": total_in,
+        "tokens_out": total_out,
+        "latency_ms": round(total_lat, 2),
+        "tps_list": tps_list,
+        "turns": max_tool_turns,
+        "tool_trace": tool_trace,
+    }
+
+
 def _select_trials(cases: list[dict[str, Any]], n: int, base_seed: int) -> list[tuple[dict[str, Any], int]]:
     """Produce exactly `n` (case, seed) pairs cycling over unique cases with distinct seeds."""
     if not cases:
@@ -495,7 +777,14 @@ def run_e2e(
         "format_error": 0,
         "send_back_correct": 0,
         "send_back_wrong": 0,
+        "tool_error": 0,
     }
+    openai_tools: list[dict[str, Any]] = []
+    tool_dispatchers: dict[str, Any] = {}
+    tool_calling_error: str | None = None
+    if pipeline == "tool_augmented":
+        openai_tools, tool_dispatchers = _load_tool_modules(entry, base)
+
     per_instance: list[dict[str, Any]] = []
     decode_tps_samples: list[float] = []
     total_tokens_out = 0
@@ -515,6 +804,8 @@ def run_e2e(
         runtime_ok = False
         runtime_log = ""
         attempts_used = 1
+        trial_tool_error: str | None = None
+        trial_tool_trace: list[dict[str, Any]] = []
 
         if pipeline == "code_only":
             tc0 = time.perf_counter()
@@ -534,6 +825,61 @@ def run_e2e(
                 runtime_ok, runtime_log = _run_entry_checker(
                     checker_cfg["command"], checker_path, "runtime", runtime_payload, final_output
                 )
+        elif pipeline == "tool_augmented":
+            if tool_calling_error is not None:
+                # Server already reported tool calling unsupported on trial 1; record honestly without spamming 99 errors
+                trial_tool_error = tool_calling_error
+                runtime_log = tool_calling_error
+            else:
+                tool_sys = (
+                    f"{skill_text_eff}\n\n"
+                    "You have deterministic tools available via function calling. You may call them to inspect "
+                    "inputs, calculate exact math, or validate your draft. When ready, return ONLY the final "
+                    "output required by the task (for conventional-commit: the final Conventional Commit message "
+                    "text; for invoice-extract: the final raw JSON object)."
+                )
+                ta_msgs = [
+                    {"role": "system", "content": tool_sys},
+                    {"role": "user", "content": input_text},
+                ]
+                ta_res = _run_tool_augmented_trial(
+                    backend_kind=backend_kind,
+                    endpoint=eff_endpoint,
+                    api_model=api_model,
+                    messages=ta_msgs,
+                    openai_tools=openai_tools,
+                    dispatchers=tool_dispatchers,
+                    case=case,
+                    seed=seed,
+                    temperature=temperature,
+                    max_tokens=max_tokens,
+                    ctx=ctx,
+                    top_p=top_p,
+                    top_k=top_k,
+                    think=think,
+                )
+                trial_tokens_in = ta_res["tokens_in"]
+                trial_tokens_out = ta_res["tokens_out"]
+                trial_latency_ms = ta_res["latency_ms"]
+                trial_tps = ta_res["tps_list"]
+                attempts_used = ta_res["turns"]
+                trial_tool_trace = ta_res["tool_trace"]
+                raw_reply = ta_res["content"]
+                if ta_res["tool_error"]:
+                    trial_tool_error = ta_res["tool_error"]
+                    runtime_log = ta_res["tool_error"]
+                    if ta_res.get("server_unsupported"):
+                        tool_calling_error = ta_res["tool_error"]
+                else:
+                    # If renderer exists and model returned raw JSON card, accept rendered output too
+                    final_output = raw_reply
+                    if renderer_path is not None and raw_reply.strip().startswith("{"):
+                        rendered = run_renderer(renderer_path, raw_reply, runtime_payload)
+                        if rendered.passed:
+                            final_output = rendered.output
+                    runtime_ok, runtime_log = _run_entry_checker(
+                        checker_cfg["command"], checker_path, "runtime", runtime_payload, final_output
+                    )
         else:
             if pipeline == "bare":
                 bare_sys = "You are a helpful assistant. Follow the user's request carefully."
@@ -637,29 +983,33 @@ def run_e2e(
 
         grade_ok = False
         grade_log = ""
-        if not is_incomplete:
-            grade_ok, grade_log = _run_entry_checker(
-                checker_cfg["command"], checker_path, "grade", case, final_output
-            )
-
-        if include_sendback:
-            outcome, diag = classify_trial(
-                required_inputs=req_inputs,
-                raw_input=case["input"],
-                output_text=final_output,
-                runtime_passed=runtime_ok,
-                grade_passed=grade_ok,
-                expected_missing=case.get("expected_missing") if is_incomplete else [],
-            )
+        if trial_tool_error is not None:
+            outcome = "tool_error"
+            diag = [trial_tool_error]
         else:
-            outcome, diag = classify_trial(
-                required_inputs=[],
-                raw_input=case["input"],
-                output_text=final_output,
-                runtime_passed=runtime_ok,
-                grade_passed=grade_ok,
-                expected_missing=[],
-            )
+            if not is_incomplete:
+                grade_ok, grade_log = _run_entry_checker(
+                    checker_cfg["command"], checker_path, "grade", case, final_output
+                )
+
+            if include_sendback:
+                outcome, diag = classify_trial(
+                    required_inputs=req_inputs,
+                    raw_input=case["input"],
+                    output_text=final_output,
+                    runtime_passed=runtime_ok,
+                    grade_passed=grade_ok,
+                    expected_missing=case.get("expected_missing") if is_incomplete else [],
+                )
+            else:
+                outcome, diag = classify_trial(
+                    required_inputs=[],
+                    raw_input=case["input"],
+                    output_text=final_output,
+                    runtime_passed=runtime_ok,
+                    grade_passed=grade_ok,
+                    expected_missing=[],
+                )
 
         counts[outcome] += 1
         total_tokens_out += trial_tokens_out
@@ -729,6 +1079,8 @@ def run_e2e(
             "endpoint_kind": backend_kind,
             "systemd_unit": systemd_unit,
             "probe": probe_info,
+            "tool_calling_error": tool_calling_error,
+            "tools_allowed": [t["name"] for t in (entry.get("tools_allowed") or [])] if pipeline == "tool_augmented" else [],
             "llama_cpp_build": server_build if backend_kind == "openai" else detect_llama_cpp_build(),
             "server_build": server_build,
             "argv": list(sys.argv),
@@ -772,6 +1124,23 @@ def run_e2e(
             "total_unique_instances": len(complete_pool) + (len(sendback_cases) if include_sendback else 0),
         },
         "counts": counts,
+        "statistics": {
+            "success_count": counts["pass"] + counts["send_back_correct"],
+            "failure_count": len(per_instance) - (counts["pass"] + counts["send_back_correct"]),
+            "total_trials": len(per_instance),
+            "clopper_pearson_upper_95": (
+                round(
+                    clopper_pearson_upper(
+                        len(per_instance) - (counts["pass"] + counts["send_back_correct"]),
+                        len(per_instance),
+                        alpha=0.05,
+                    ),
+                    6,
+                )
+                if per_instance
+                else None
+            ),
+        },
         "throughput": {
             "median_decode_tok_per_sec": round(statistics.median(decode_tps_samples), 1) if decode_tps_samples else 0.0,
             "mean_decode_tok_per_sec": round(statistics.mean(decode_tps_samples), 1) if decode_tps_samples else 0.0,

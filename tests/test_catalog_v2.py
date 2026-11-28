@@ -121,7 +121,8 @@ class TestCatalogV2(unittest.TestCase):
                 f"Expected code-only 0-failure gate error, got: {errors}",
             )
 
-        # Passing 0 failures on certification set SHOULD satisfy the code-first gate
+        # Passing 0 failures on certification set SHOULD satisfy the code-first gate (with llm_needed=False)
+        code_only_entry["llm_needed"] = False
         code_only_entry["baselines"]["code_only"]["feasible"] = True
         code_only_entry["baselines"]["code_only"]["pass"] = 100
         code_only_entry["baselines"]["code_only"]["failures"] = 0

@@ -2,13 +2,14 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/Students-of-Local/project-90/schemas/catalog-entry.v2.json",
   "title": "Project 90 Catalog Entry v2",
-  "description": "Self-contained agent-actionable catalog entry contract for Project 90. One entry supplies everything an agent needs to cold-start a <=3B local model, verify its weights, run checkable instances, handle incomplete inputs via the send-back contract, declare code-vs-model execution steps, and verify outputs deterministically. Send-back contract: when an instance lacks required input per `required_inputs` detectors, the model MUST return the `send_back` JSON object instead of guessing. The send-back checker passes ONLY if (1) every field named in `missing` is objectively absent or invalid in the input per `required_inputs` detectors, AND (2) `missing` is complete (names ALL missing required fields). A send-back on a complete input is a FAILURE (`send_back_wrong`). A guessed answer on an incomplete input is a FAILURE (`silent_wrong`). Unstructured refusal/abstention is a FAILURE (`abstain`) and is distinct from `send_back`. Code-first contract (no lower bar for code): deterministic code is used for any step or whole entry ONLY when measured on the same deterministic checker and instances with 0 failures (`baselines.code_only.failures == 0`, `n > 0`), matching or beating the model path.",
+  "description": "Self-contained agent-actionable catalog entry contract for Project 90. One entry supplies everything an agent needs to cold-start a <=3B local model, verify its weights, run checkable instances, handle incomplete inputs via the send-back contract, declare code-vs-model execution steps and allowed tools, and verify outputs deterministically. Send-back contract: when an instance lacks required input per `required_inputs` detectors, the model MUST return the `send_back` JSON object instead of guessing. The send-back checker passes ONLY if (1) every field named in `missing` is objectively absent or invalid in the input per `required_inputs` detectors, AND (2) `missing` is complete (names ALL missing required fields). A send-back on a complete input is a FAILURE (`send_back_wrong`). A guessed answer on an incomplete input is a FAILURE (`silent_wrong`). Unstructured refusal/abstention is a FAILURE (`abstain`) and is distinct from `send_back`. Code-first contract (no lower bar for code): the `baselines.code_only` arm is MANDATORY for every entry. If plain deterministic code passes the checker at 0 failures on the certification/sealed set (`n > 0`), `llm_needed` MUST be `false` and the entry is excluded from the P90 claim (which is scoped to verifiable-but-not-scriptable work). Tool-augmented contract: any tool-call error (malformed call, unknown tool, bad args, tool exception, loop limit) is a FAILURE (`tool_error`).",
   "type": "object",
   "additionalProperties": false,
   "required": [
     "id",
     "schema_version",
     "status",
+    "llm_needed",
     "job_kind",
     "domain",
     "standard",
@@ -16,6 +17,7 @@
     "model",
     "runtime",
     "execution",
+    "tools_allowed",
     "baselines",
     "required_inputs",
     "send_back",
@@ -35,6 +37,10 @@
     "status": {
       "type": "string",
       "enum": ["tested", "planned"]
+    },
+    "llm_needed": {
+      "type": ["boolean", "null"],
+      "description": "Whether a neural model is justified: false if baselines.code_only passes with 0 failures on the certification/sealed set (excluded from P90 claim); true if code_only fails; null if not yet measured."
     },
     "job_kind": {
       "type": "object",
@@ -102,7 +108,17 @@
         "gguf_sha256": { "type": ["string", "null"], "pattern": "^[a-f0-9]{64}$" },
         "quant": { "type": ["string", "null"] },
         "params_b": { "type": ["number", "null"], "exclusiveMinimum": 0 },
-        "license": { "type": ["string", "null"] }
+        "license": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["name", "version", "url", "commercial_terms"],
+          "properties": {
+            "name": { "type": "string", "minLength": 1 },
+            "version": { "type": ["string", "null"] },
+            "url": { "type": "string", "format": "uri", "pattern": "^https?://" },
+            "commercial_terms": { "type": ["string", "null"] }
+          }
+        }
       }
     },
     "runtime": {
@@ -168,17 +184,33 @@
         "rationale": { "type": "string", "minLength": 1 }
       }
     },
+    "tools_allowed": {
+      "type": "array",
+      "description": "Deterministic tools exposed to the student model in the tool_augmented evaluation arm.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "script_path", "sha256", "json_schema"],
+        "properties": {
+          "name": { "type": "string", "minLength": 1 },
+          "description": { "type": "string" },
+          "script_path": { "type": "string", "minLength": 1 },
+          "sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+          "json_schema": { "type": "object" }
+        }
+      }
+    },
     "baselines": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["code_only", "bare_model", "skill_model", "code_plus_model"],
+      "required": ["code_only", "bare_model", "skill_model", "code_plus_model", "tool_augmented"],
       "properties": {
         "code_only": {
-          "type": ["object", "null"],
+          "type": "object",
           "additionalProperties": false,
           "required": ["feasible", "solution_path", "solution_sha256", "set", "n", "pass", "failures", "pass_rate", "notes"],
           "properties": {
-            "feasible": { "type": "boolean" },
+            "feasible": { "type": ["boolean", "null"] },
             "solution_path": { "type": ["string", "null"] },
             "solution_sha256": { "type": ["string", "null"], "pattern": "^[a-f0-9]{64}$" },
             "set": { "type": ["string", "null"], "enum": ["certification", "dev", "sealed", null] },
@@ -219,6 +251,20 @@
           }
         },
         "code_plus_model": {
+          "type": ["object", "null"],
+          "additionalProperties": false,
+          "required": ["set", "n", "pass", "failures", "pass_rate", "notes"],
+          "properties": {
+            "set": { "type": ["string", "null"], "enum": ["certification", "dev", "sealed", null] },
+            "n": { "type": ["integer", "null"], "minimum": 0 },
+            "pass": { "type": ["integer", "null"], "minimum": 0 },
+            "failures": { "type": ["integer", "null"], "minimum": 0 },
+            "pass_rate": { "type": ["number", "null"], "minimum": 0, "maximum": 100 },
+            "result_path": { "type": ["string", "null"] },
+            "notes": { "type": ["string", "null"] }
+          }
+        },
+        "tool_augmented": {
           "type": ["object", "null"],
           "additionalProperties": false,
           "required": ["set", "n", "pass", "failures", "pass_rate", "notes"],
@@ -360,7 +406,8 @@
             "abstain",
             "format_error",
             "send_back_correct",
-            "send_back_wrong"
+            "send_back_wrong",
+            "tool_error"
           ],
           "properties": {
             "pass": { "type": "integer", "minimum": 0 },
@@ -368,7 +415,8 @@
             "abstain": { "type": "integer", "minimum": 0 },
             "format_error": { "type": "integer", "minimum": 0 },
             "send_back_correct": { "type": "integer", "minimum": 0 },
-            "send_back_wrong": { "type": "integer", "minimum": 0 }
+            "send_back_wrong": { "type": "integer", "minimum": 0 },
+            "tool_error": { "type": "integer", "minimum": 0 }
           }
         },
         "notes": { "type": ["string", "null"] }
