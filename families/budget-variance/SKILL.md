@@ -19,8 +19,7 @@ Run `families/_detector.py` first. If any required input below is absent, return
 ```
 
 Required inputs:
-- `period`
-- `currency`
+- `month`
 - `categories`
 
 ## Deterministic Calculator Toolkit

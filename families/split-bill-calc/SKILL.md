@@ -19,7 +19,6 @@ Run `families/_detector.py` first. If any required input below is absent, return
 ```
 
 Required inputs:
-- `participants`
 - `receipt_note`
 - `tax_cents`
 - `tip_cents`

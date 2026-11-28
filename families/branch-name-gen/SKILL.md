@@ -19,10 +19,9 @@ Run `families/_detector.py` first. If any required input below is absent, return
 ```
 
 Required inputs:
-- `prefix`
 - `ticket_id`
-- `title`
-- `max_length`
+- `issue_title`
+- `branch_type`
 
 ## Deterministic Calculator Toolkit
 
