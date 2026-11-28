@@ -193,6 +193,81 @@ async function main() {
     assert.equal(iconHrefs.png32, `./favicon-32.png?v=${v1Status.build_id}`);
     assert.equal(iconHrefs.apple, `./apple-touch-icon.png?v=${v1Status.build_id}`);
 
+    // Assert theme toggle uses switch-to sun/moon SVG icons with accessible labels and no text.
+    const readThemeToggle = () =>
+      page.evaluate(() => {
+        const btn = document.getElementById("theme-toggle");
+        const sun = btn?.querySelector(".theme-icon-sun");
+        const moon = btn?.querySelector(".theme-icon-moon");
+        const btnRect = btn ? btn.getBoundingClientRect() : null;
+        const sunRect = sun ? sun.getBoundingClientRect() : null;
+        const moonRect = moon ? moon.getBoundingClientRect() : null;
+        const sunDisplay = sun ? getComputedStyle(sun).display : null;
+        const moonDisplay = moon ? getComputedStyle(moon).display : null;
+        return {
+          text: btn?.textContent?.trim() ?? null,
+          ariaLabel: btn?.getAttribute("aria-label") ?? null,
+          title: btn?.getAttribute("title") ?? null,
+          ariaPressed: btn?.getAttribute("aria-pressed") ?? null,
+          dataTheme: document.documentElement.getAttribute("data-theme"),
+          storedTheme: localStorage.getItem("p90-theme"),
+          width: btnRect ? btnRect.width : 0,
+          height: btnRect ? btnRect.height : 0,
+          sunHiddenAttr: sun ? sun.hasAttribute("hidden") : null,
+          moonHiddenAttr: moon ? moon.hasAttribute("hidden") : null,
+          sunVisible: Boolean(
+            sun && !sun.hasAttribute("hidden") && sunDisplay !== "none" && sunRect && sunRect.width > 0 && sunRect.height > 0,
+          ),
+          moonVisible: Boolean(
+            moon && !moon.hasAttribute("hidden") && moonDisplay !== "none" && moonRect && moonRect.width > 0 && moonRect.height > 0,
+          ),
+        };
+      });
+
+    const toggleLight = await readThemeToggle();
+    assert.equal(toggleLight.text, "", "Theme toggle must not render visible text");
+    assert.ok(toggleLight.width >= 44, "Theme toggle width must stay at least 44px");
+    assert.ok(toggleLight.height >= 44, "Theme toggle height must stay at least 44px");
+    assert.equal(toggleLight.ariaPressed, "false");
+    assert.equal(toggleLight.ariaLabel, "Switch to dark mode");
+    assert.equal(toggleLight.title, "Switch to dark mode");
+    assert.equal(toggleLight.moonHiddenAttr, false);
+    assert.equal(toggleLight.sunHiddenAttr, true);
+    assert.equal(toggleLight.moonVisible, true, "Light mode must show moon icon (switch-to dark)");
+    assert.equal(toggleLight.sunVisible, false, "Light mode must hide sun icon");
+
+    await page.click("#theme-toggle");
+    const toggleDark = await readThemeToggle();
+    assert.equal(toggleDark.text, "");
+    assert.equal(toggleDark.dataTheme, "dark");
+    assert.equal(toggleDark.storedTheme, "dark");
+    assert.equal(toggleDark.ariaPressed, "true");
+    assert.equal(toggleDark.ariaLabel, "Switch to light mode");
+    assert.equal(toggleDark.title, "Switch to light mode");
+    assert.equal(toggleDark.sunHiddenAttr, false);
+    assert.equal(toggleDark.moonHiddenAttr, true);
+    assert.equal(toggleDark.sunVisible, true, "Dark mode must show sun icon (switch-to light)");
+    assert.equal(toggleDark.moonVisible, false, "Dark mode must hide moon icon");
+
+    await page.focus("#theme-toggle");
+    await page.keyboard.press("Enter");
+    const toggleBackLight = await readThemeToggle();
+    assert.equal(toggleBackLight.dataTheme, "light");
+    assert.equal(toggleBackLight.storedTheme, "light");
+    assert.equal(toggleBackLight.ariaPressed, "false");
+    assert.equal(toggleBackLight.ariaLabel, "Switch to dark mode");
+    assert.equal(toggleBackLight.title, "Switch to dark mode");
+    assert.equal(toggleBackLight.moonHiddenAttr, false);
+    assert.equal(toggleBackLight.sunHiddenAttr, true);
+    assert.equal(toggleBackLight.moonVisible, true);
+    assert.equal(toggleBackLight.sunVisible, false);
+
+    await page.evaluate(() => {
+      localStorage.removeItem("p90-theme");
+      document.documentElement.removeAttribute("data-theme");
+      document.getElementById("theme-toggle")?.blur();
+    });
+
     // Assert initial headline, hypothesis, live indicator, and Updated SHA link.
     const v1Dom = await page.evaluate(() => {
       const liveBadge = document.getElementById("live-indicator");

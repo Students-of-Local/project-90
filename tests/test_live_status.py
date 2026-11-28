@@ -108,9 +108,9 @@ class TestLiveStatusAndLogo(unittest.TestCase):
                 index_html,
             )
             self.assertIn(f'<script src="./app.js?v={bid}" data-build-id="{bid}" defer></script>', index_html)
-            header_match = re.search(r"<header>(.*?)</header>", index_html, re.DOTALL)
-            self.assertIsNotNone(header_match)
-            self.assertNotIn("<svg", header_match.group(1))
+            brand_match = re.search(r'<a class="brand"[^>]*>(.*?)</a>', index_html, re.DOTALL)
+            self.assertIsNotNone(brand_match)
+            self.assertNotIn("<svg", brand_match.group(1))
 
             for asset in STAMPED_BRAND_ASSETS:
                 built_asset = out_dir / asset
@@ -194,6 +194,44 @@ class TestLiveStatusAndLogo(unittest.TestCase):
         self.assertIn("branches: [main]", pages_yml)
         self.assertNotIn("paths:", pages_yml)
         self.assertIn("python3 -m p90 build-site", pages_yml)
+
+    def test_theme_toggle_uses_inline_sun_moon_svgs_without_text_labels(self) -> None:
+        index_html = (ROOT / "site" / "index.html").read_text(encoding="utf-8")
+        btn_match = re.search(
+            r'<button\b[^>]*\bid="theme-toggle"[^>]*>(.*?)</button>',
+            index_html,
+            re.DOTALL,
+        )
+        self.assertIsNotNone(btn_match, "site/index.html must contain #theme-toggle button")
+        btn_html = btn_match.group(0)
+        btn_body = btn_match.group(1)
+        self.assertIn('type="button"', btn_html)
+        self.assertNotIn("onclick=", btn_html.lower())
+        self.assertIn('class="theme-icon theme-icon-sun"', btn_body)
+        self.assertIn('class="theme-icon theme-icon-moon"', btn_body)
+        self.assertEqual(btn_body.count("<svg"), 2)
+        self.assertEqual(btn_body.count('aria-hidden="true"'), 2)
+        self.assertEqual(btn_body.count('stroke="currentColor"'), 2)
+        visible_text = re.sub(r"<[^>]+>", "", btn_body).strip()
+        self.assertEqual(visible_text, "")
+
+        app_js = (ROOT / "site" / "app.js").read_text(encoding="utf-8")
+        init_theme_match = re.search(
+            r"function initTheme\(\)\s*\{(.*?)\n\}\n\ninitTheme\(\);",
+            app_js,
+            re.DOTALL,
+        )
+        self.assertIsNotNone(init_theme_match, "site/app.js must define initTheme()")
+        init_theme_src = init_theme_match.group(1)
+        self.assertNotIn("textContent", init_theme_src)
+        self.assertIn('const THEME_KEY = "p90-theme";', app_js)
+        self.assertIn('btn.setAttribute("title", label)', init_theme_src)
+        self.assertIn('btn.setAttribute("aria-label", label)', init_theme_src)
+        self.assertIn('btn.setAttribute("aria-pressed", String(isDark))', init_theme_src)
+        self.assertIn('sunIcon.toggleAttribute("hidden", !isDark)', init_theme_src)
+        self.assertIn('moonIcon.toggleAttribute("hidden", isDark)', init_theme_src)
+        self.assertIn('"Switch to light mode"', init_theme_src)
+        self.assertIn('"Switch to dark mode"', init_theme_src)
 
 
 if __name__ == "__main__":

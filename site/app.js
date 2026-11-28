@@ -23,12 +23,14 @@ function initTheme() {
   const syncLabel = () => {
     if (!btn) return;
     const isDark = effective() === "dark";
-    btn.textContent = isDark ? "Light" : "Dark";
+    const label = isDark ? "Switch to light mode" : "Switch to dark mode";
     btn.setAttribute("aria-pressed", String(isDark));
-    btn.setAttribute(
-      "aria-label",
-      isDark ? "Switch to light mode" : "Switch to dark mode",
-    );
+    btn.setAttribute("aria-label", label);
+    btn.setAttribute("title", label);
+    const sunIcon = btn.querySelector(".theme-icon-sun");
+    const moonIcon = btn.querySelector(".theme-icon-moon");
+    if (sunIcon) sunIcon.toggleAttribute("hidden", !isDark);
+    if (moonIcon) moonIcon.toggleAttribute("hidden", isDark);
   };
 
   try {
