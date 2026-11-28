@@ -143,4 +143,20 @@ project-90/
 
 ## License
 
-MIT.
+Repository code is licensed under the [MIT License](LICENSE).
+
+### Model licenses
+
+Model weights used in Project 90 evaluations are **not** MIT-licensed.
+
+Models: Liquid AI LFM models are used under the [LFM Open License v1.0](https://www.liquid.ai/lfm-license) (not Apache 2.0): free for research and non-profit use, and for commercial use only below US$10M annual revenue. See the [license](https://www.liquid.ai/lfm-license). Repository code: MIT.
+
+Verified on 2026-11-28 against Hugging Face model cards (`LICENSE` SHA-256 `4d28ca14dedc0b3d0fcc2b3339f0e79931faa33874f3d24f522183a8fc70068c` identical across all four repositories):
+
+| Model | Role | Params | License | Hub LICENSE |
+| --- | --- | --- | --- | --- |
+| `LiquidAI/LFM3-1.7B` (+ `-GGUF`) | Reference student (`<= 3.0B`) | 1.73B | LFM Open License v1.0 | [LICENSE](https://huggingface.co/LiquidAI/LFM3-1.7B/blob/main/LICENSE) |
+| `LiquidAI/LFM2.5-8B-A1B` | Comparison (`> 3.0B`) | 8.47B | LFM Open License v1.0 | [LICENSE](https://huggingface.co/LiquidAI/LFM2.5-8B-A1B/blob/main/LICENSE) |
+| `LiquidAI/LFM2.5-24B-A2B` | Comparison (`> 3.0B`) | 23.97B | LFM Open License v1.0 | [LICENSE](https://huggingface.co/LiquidAI/LFM2.5-24B-A2B/blob/main/LICENSE) |
+
+Not legal advice; read the license text directly before commercial deployment. See [`docs/OBJECTIONS.md`](docs/OBJECTIONS.md) (Question 7) for verbatim clauses and open interpretation questions.
