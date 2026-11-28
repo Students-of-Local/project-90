@@ -47,7 +47,7 @@ def check_runtime(case_input: Any, output: str) -> list[str]:
         fixes.append("FIX: 'place' must be a non-empty named place/port string.")
     else:
         # Verify named place is grounded in the input text
-        haystack = f"{case_input.get('po_text') or ''} {case_input.get('place_clause') or ''}".lower()
+        haystack = f"{case_input.get('text') or ''} {case_input.get('po_text') or ''} {case_input.get('place_clause') or ''}".lower()
         if place.strip().lower() not in haystack:
             fixes.append(f"FIX: Named place {place!r} is not grounded in the input text.")
     if version != "Incoterms 2020":

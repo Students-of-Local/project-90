@@ -79,8 +79,16 @@ def check_grade(case: dict[str, Any], output: str) -> list[str]:
     if done:
         return errs
     patch, _ = parse_strict_json(output)
-    before = case["input"]["before"]
-    after = case["input"]["after"]
+    inp = case["input"]
+    if inp.get("variant") == "messy" and isinstance(inp.get("text"), str):
+        import re as _re
+        mb = _re.search(r"^before\s*[:=]\s*(.+)$", inp["text"], _re.M)
+        ma = _re.search(r"^after\s*[:=]\s*(.+)$", inp["text"], _re.M)
+        before = json.loads(mb.group(1).strip()) if mb else None
+        after = json.loads(ma.group(1).strip()) if ma else None
+    else:
+        before = inp["before"]
+        after = inp["after"]
     got = apply_merge_patch(before, patch)
     if json.dumps(got, sort_keys=True) != json.dumps(after, sort_keys=True):
         return ["FAIL: RFC 7396 merge patch applied to 'before' did not equal 'after'."]

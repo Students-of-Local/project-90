@@ -67,8 +67,17 @@ def check_grade(case: dict[str, Any], output: str) -> list[str]:
     if done:
         return errs
     val, _ = parse_strict_json(output)
-    before = copy.deepcopy(case["input"]["before"])
-    after = case["input"]["after"]
+    inp = case["input"]
+    if inp.get("variant") == "messy" and isinstance(inp.get("text"), str):
+        import json as _json
+        import re as _re
+        mb = _re.search(r"^before\s*[:=]\s*(.+)$", inp["text"], _re.M)
+        ma = _re.search(r"^after\s*[:=]\s*(.+)$", inp["text"], _re.M)
+        before = copy.deepcopy(_json.loads(mb.group(1).strip())) if mb else None
+        after = _json.loads(ma.group(1).strip()) if ma else None
+    else:
+        before = copy.deepcopy(inp["before"])
+        after = inp["after"]
     try:
         patch = jsonpatch.JsonPatch(val)
         result = patch.apply(before, in_place=False)

@@ -44,10 +44,23 @@ def check_runtime(case_input: Any, output: str) -> list[str]:
     if fixes:
         return fixes
 
-    # Verify exact cent reconciliation and invoice existence/bounds against case_input
+    # Verify exact cent reconciliation and invoice existence/bounds against case_input (structured or messy text)
+    raw_invs = case_input.get("open_invoices")
+    pay_cents = case_input.get("payment_cents")
+    if raw_invs is None and isinstance(case_input.get("text"), str):
+        import re as _re
+        m_inv = _re.search(r"open_invoices\s*[:=]\s*(\[[^\n]+\])", case_input["text"])
+        if m_inv:
+            try:
+                raw_invs = json.loads(m_inv.group(1))
+            except Exception:
+                raw_invs = []
+        m_pay = _re.search(r"payment_cents\s*[:=]\s*(\d+)", case_input["text"])
+        if m_pay:
+            pay_cents = int(m_pay.group(1))
     inv_map = {
         row["invoice"]: int(row["open_balance_cents"])
-        for row in (case_input.get("open_invoices") or [])
+        for row in (raw_invs or [])
         if isinstance(row, dict) and "invoice" in row and "open_balance_cents" in row
     }
     seen: set[str] = set()
@@ -75,7 +88,6 @@ def check_runtime(case_input: Any, output: str) -> list[str]:
             continue
         applied_sum += amt
 
-    pay_cents = case_input.get("payment_cents")
     if isinstance(pay_cents, int) and not isinstance(pay_cents, bool):
         if applied_sum + unapplied != pay_cents:
             fixes.append(

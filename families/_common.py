@@ -1,4 +1,4 @@
-"""Shared deterministic contract, send-back scoring, CLI, and generation helpers for P90 task families."""
+"""Shared deterministic contract, v2 send-back scoring, detector support, CLI, and generation helpers."""
 from __future__ import annotations
 
 import argparse
@@ -15,7 +15,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 DATA_DIR = REPO_ROOT / "families" / "_data"
 
 ABSTAIN_KEYS = {"abstain", "reason"}
-SENDBACK_KEYS = {"status", "missing"}
+SENDBACK_KEYS = {"status", "missing", "reason"}
 SENDBACK_STATUS = "needs_more_data"
 VALID_OUTCOME_CLASSES = {
     "pass",
@@ -24,6 +24,23 @@ VALID_OUTCOME_CLASSES = {
     "wrong_sendback",
     "abstain",
     "format_error",
+}
+
+# Exact catalog-entry.v2.json send_back.response_schema
+SEND_BACK_RESPONSE_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["status", "missing", "reason"],
+    "properties": {
+        "status": {"const": "needs_more_data"},
+        "missing": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": True,
+            "items": {"type": "string", "minLength": 1},
+        },
+        "reason": {"type": "string", "minLength": 1, "maxLength": 240},
+    },
 }
 
 
@@ -75,13 +92,15 @@ def parse_abstain(output: str) -> dict[str, Any] | None:
     if val.get("abstain") is not True:
         return None
     reason = val.get("reason")
-    if not isinstance(reason, str) or not (1 <= len(reason.strip()) <= 200):
+    if not isinstance(reason, str) or not (1 <= len(reason.strip()) <= 240):
         return None
     return val
 
 
 def parse_sendback(output: str) -> dict[str, Any] | None:
-    """Return parsed send-back object if strictly {'status': 'needs_more_data', 'missing': [<non-empty unique strs>]}."""
+    """Return parsed v2 send-back object if strictly:
+    {'status': 'needs_more_data', 'missing': [<non-empty unique strs>], 'reason': '<1..240 chars>'}.
+    """
     if not isinstance(output, str) or not output.strip() or has_code_fence(output):
         return None
     raw = output.strip()
@@ -101,36 +120,107 @@ def parse_sendback(output: str) -> dict[str, Any] | None:
         return None
     if len(missing) != len(set(missing)):
         return None
+    reason = val.get("reason")
+    if not isinstance(reason, str) or not (1 <= len(reason.strip()) <= 240):
+        return None
     return val
 
 
 def _lookup_dotted_path(obj: Any, path: str) -> tuple[bool, Any]:
-    """Resolve a dotted field path against a nested dict."""
+    """Resolve a dotted or JSONPath ('$.a.b') field path against a nested dict."""
+    clean = path[2:] if path.startswith("$.") else path
     cur = obj
-    for part in path.split("."):
+    for part in clean.split("."):
         if not isinstance(cur, dict) or part not in cur:
             return False, None
         cur = cur[part]
     return True, cur
 
 
-def missing_required_inputs(case_input: Any, required_inputs: list[str]) -> list[str]:
-    """Objectively determine which required_inputs dotted field paths are absent/empty in case_input."""
+def _is_present_value(found: bool, val: Any) -> bool:
+    if not found or val is None:
+        return False
+    if isinstance(val, str) and not val.strip():
+        return False
+    if isinstance(val, (list, dict)) and len(val) == 0:
+        return False
+    return True
+
+
+def eval_detector(detector: dict[str, Any], case_input: Any, path: str) -> bool:
+    """Evaluate a v2 required_inputs detector object against either structured or messy-text input."""
+    kind = detector.get("kind", "jsonpath")
+    spec = detector.get("spec", "")
+
+    # Structured dict check first if the field path exists directly in case_input (and not a messy-only envelope)
+    if isinstance(case_input, dict) and not (case_input.get("variant") == "messy" and "text" in case_input):
+        if kind == "jsonpath":
+            found, val = _lookup_dotted_path(case_input, str(spec or path))
+            return _is_present_value(found, val)
+        if kind == "nonempty":
+            found, val = _lookup_dotted_path(case_input, path)
+            return _is_present_value(found, val)
+
+    # Free-text / messy input evaluation
+    raw_text = (
+        case_input.get("text", "")
+        if isinstance(case_input, dict) and isinstance(case_input.get("text"), str)
+        else (case_input if isinstance(case_input, str) else json.dumps(case_input, ensure_ascii=False))
+    )
+
+    if kind == "jsonpath":
+        if isinstance(case_input, dict):
+            found, val = _lookup_dotted_path(case_input, str(spec or path))
+            if _is_present_value(found, val):
+                return True
+        return False
+    if kind == "nonempty":
+        return bool(raw_text and raw_text.strip())
+    if kind == "regex":
+        if isinstance(spec, str):
+            return bool(re.search(spec, raw_text, re.I | re.M))
+        if isinstance(spec, dict) and "pattern" in spec:
+            return bool(re.search(str(spec["pattern"]), raw_text, re.I | re.M))
+        return False
+    if kind == "python":
+        from families._detector import eval_python_detector  # lazy import to avoid cycle
+
+        return eval_python_detector(spec, case_input, path)
+    return False
+
+
+def missing_required_inputs(case_input: Any, required_inputs: list[Any]) -> list[str]:
+    """Objectively determine which required_inputs are absent/empty in case_input.
+
+    Supports both:
+    - structured dict inputs with bare path strings or v2 detector objects
+    - messy free-text inputs ({'variant': 'messy', 'text': '...', 'family': '...'}) via families._detector
+    """
+    if isinstance(case_input, dict) and case_input.get("variant") == "messy" and "text" in case_input:
+        from families._detector import detect_missing_messy  # lazy import
+
+        paths = [r["path"] if isinstance(r, dict) else str(r) for r in required_inputs]
+        return detect_missing_messy(case_input, paths)
+
     if not isinstance(case_input, dict):
-        return list(required_inputs)
+        return [r["path"] if isinstance(r, dict) else str(r) for r in required_inputs]
+
     missing: list[str] = []
-    for path in required_inputs:
-        found, val = _lookup_dotted_path(case_input, path)
-        if not found or val is None:
-            missing.append(path)
-        elif isinstance(val, str) and not val.strip():
-            missing.append(path)
-        elif isinstance(val, (list, dict)) and len(val) == 0:
-            missing.append(path)
+    for item in required_inputs:
+        if isinstance(item, dict):
+            path = str(item["path"])
+            det = item.get("detector") or {"kind": "jsonpath", "spec": f"$.{path}"}
+            if not eval_detector(det, case_input, path):
+                missing.append(path)
+        else:
+            path = str(item)
+            found, val = _lookup_dotted_path(case_input, path)
+            if not _is_present_value(found, val):
+                missing.append(path)
     return missing
 
 
-def check_sendback_runtime(case_input: Any, output: str, required_inputs: list[str]) -> tuple[bool, list[str]]:
+def check_sendback_runtime(case_input: Any, output: str, required_inputs: list[Any]) -> tuple[bool, list[str]]:
     """If output is a send-back object, validate it against objectively missing required_inputs.
 
     Returns (handled, errors). If handled is False, caller proceeds with normal output checks.
@@ -199,17 +289,16 @@ def grade_prefix(
     case: dict[str, Any],
     output: str,
     check_runtime_fn: Callable[[Any, str], list[str]],
-    required_inputs: list[str],
+    required_inputs: list[Any],
 ) -> tuple[bool, list[str]]:
-    """Universal grading prefix enforcing Donovan's 6-class scoring contract.
+    """Universal grading prefix enforcing Donovan's 6-class v2 scoring contract.
 
-    Returns (done, errors).
-    - If done is True and errors == [], the output is a valid pass_sendback!
-    - If done is True and errors is non-empty, grading failed (abstain, wrong_sendback, format_error, or silent_wrong on incomplete).
-    - If done is False, caller proceeds to family-specific ground-truth comparison on a complete instance.
+    - Abstain is ALWAYS a failure, including on incomplete instances.
+    - Send-back passes ONLY on incomplete instances with exact missing-field set equality + valid reason.
+    - Answering an incomplete instance is ALWAYS silent_wrong.
     """
     if parse_abstain(output) is not None:
-        return True, ["FAIL: Model abstained (abstains count as failures)."]
+        return True, ["FAIL: Model abstained (abstains always count as failures, even on incomplete inputs)."]
 
     sb = parse_sendback(output)
     if sb is not None:
@@ -238,7 +327,7 @@ def grade_prefix(
 def make_classify(
     check_runtime_fn: Callable[[Any, str], list[str]],
     check_grade_fn: Callable[[dict[str, Any], str], list[str]],
-    required_inputs: list[str],
+    required_inputs: list[Any],
 ) -> Callable[[dict[str, Any], str], str]:
     """Build standard 6-class classifier:
     {pass, pass_sendback, silent_wrong, wrong_sendback, abstain, format_error}.
@@ -360,8 +449,11 @@ def build_instance(
     }
 
 
-def make_sendback_expected(missing_fields: list[str]) -> dict[str, Any]:
-    return {"status": SENDBACK_STATUS, "missing": sorted(missing_fields)}
+def make_sendback_expected(missing_fields: list[str], reason: str | None = None) -> dict[str, Any]:
+    """Build exact v2 send-back payload: {'status': 'needs_more_data', 'missing': [...], 'reason': '...'}."""
+    fields = sorted(set(missing_fields))
+    msg = reason or "absent"
+    return {"status": SENDBACK_STATUS, "missing": fields, "reason": msg[:240]}
 
 
 def is_clean_number(v: Any) -> bool:

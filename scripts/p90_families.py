@@ -220,6 +220,7 @@ def run_selftest_for_family(fid: str, *, check_sealed: bool = True) -> dict[str,
     sb_pass_n = 0
     sb_wrong_n = 0
     inc_answered_n = 0
+    ab_inc_n = 0
     failures: list[str] = []
 
     for idx, row in enumerate(st_cases, start=1):
@@ -239,6 +240,8 @@ def run_selftest_for_family(fid: str, *, check_sealed: bool = True) -> dict[str,
                 sb_wrong_n += 1
             if want_cls == "silent_wrong" and case.get("incomplete"):
                 inc_answered_n += 1
+            if want_cls == "abstain" and case.get("incomplete"):
+                ab_inc_n += 1
         got_cls = chk.classify(case, output)
         if got_cls != want_cls:
             failures.append(f"{fid}: selftest #{idx} ({row.get('label', '?')}): expected {want_cls}, got {got_cls}")
@@ -253,13 +256,19 @@ def run_selftest_for_family(fid: str, *, check_sealed: bool = True) -> dict[str,
         failures.append(f"{fid}: need >=2 wrong_sendback selftest cases (wrong missing list + complete instance)")
     if inc_answered_n < 1:
         failures.append(f"{fid}: missing answered-incomplete selftest case (silent_wrong)")
+    if ab_inc_n < 1:
+        failures.append(f"{fid}: missing abstain-on-incomplete selftest case (abstain)")
 
-    # Check every generated public instance
+    # Check every generated public instance + audit no incomplete instance expects abstain
     pub_checked = 0
     pub_path = INSTANCES_DIR / f"{fid}.jsonl"
     if pub_path.is_file():
         for case in load_jsonl(pub_path):
             pub_checked += 1
+            if case.get("incomplete"):
+                exp = case.get("expected")
+                if not isinstance(exp, dict) or exp.get("status") != "needs_more_data" or not exp.get("reason") or exp.get("abstain"):
+                    failures.append(f"{fid}: public incomplete instance {case['id']} must expect v2 needs_more_data send-back, never abstain")
             out_str = serialize_expected(case["expected"])
             errs = chk.check_grade(case, out_str)
             cls = chk.classify(case, out_str)
@@ -273,6 +282,10 @@ def run_selftest_for_family(fid: str, *, check_sealed: bool = True) -> dict[str,
     if check_sealed and sealed_path.is_file():
         for case in load_jsonl(sealed_path):
             sealed_checked += 1
+            if case.get("incomplete"):
+                exp = case.get("expected")
+                if not isinstance(exp, dict) or exp.get("status") != "needs_more_data" or not exp.get("reason") or exp.get("abstain"):
+                    failures.append(f"{fid}: sealed incomplete instance {case['id']} must expect v2 needs_more_data send-back, never abstain")
             out_str = serialize_expected(case["expected"])
             errs = chk.check_grade(case, out_str)
             cls = chk.classify(case, out_str)
@@ -331,7 +344,7 @@ def run_decontam(sealed_dir: Path | None = None) -> dict[str, Any]:
         raise FileNotFoundError(f"Sealed directory not found: {sdir}")
 
     # Collect all repo files under target directories
-    scan_roots = ["skills", "families", "instances", "registry", "docs", "research"]
+    scan_roots = ["skills", "families", "toolkits", "instances", "registry", "docs", "research"]
     repo_ngrams: dict[tuple[str, ...], str] = {}
     repo_lines: dict[str, str] = {}
     public_inputs: dict[str, str] = {}
@@ -363,6 +376,9 @@ def run_decontam(sealed_dir: Path | None = None) -> dict[str, Any]:
     hits: list[dict[str, Any]] = []
     known_fams = set(discover_families())
     sealed_files = sorted(p for p in sdir.glob("*.jsonl") if p.is_file() and p.stem in known_fams)
+    messy_sdir = sdir / "messy"
+    if messy_sdir.is_dir():
+        sealed_files += sorted(p for p in messy_sdir.glob("*.jsonl") if p.is_file() and p.stem in known_fams)
     total_sealed = 0
 
     for sf in sealed_files:

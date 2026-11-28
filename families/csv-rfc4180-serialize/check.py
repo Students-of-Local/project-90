@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import csv
+import json
 import io
 import sys
 from pathlib import Path
@@ -144,8 +145,16 @@ def check_grade(case: dict[str, Any], output: str) -> list[str]:
     rows, err = _parse_strict_rfc4180(output)
     if err or rows is None:
         return [f"FAIL: {err}"]
-    cols = case["input"]["columns"]
-    recs = case["input"]["records"]
+    inp = case["input"]
+    if inp.get("variant") == "messy" and isinstance(inp.get("text"), str):
+        import re as _re
+        mc = _re.search(r"^columns\s*[:=]\s*(\[.+\])$", inp["text"], _re.M)
+        mr = _re.search(r"^records\s*[:=]\s*(\[.+\])$", inp["text"], _re.M)
+        cols = json.loads(mc.group(1)) if mc else []
+        recs = json.loads(mr.group(1)) if mr else []
+    else:
+        cols = inp["columns"]
+        recs = inp["records"]
     if rows[0] != cols:
         return [f"FAIL: Header mismatch: expected {cols!r}, got {rows[0]!r}."]
     got_recs = [{cols[j]: r[j] for j in range(len(cols))} for r in rows[1:]]

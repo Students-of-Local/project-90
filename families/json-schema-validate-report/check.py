@@ -66,7 +66,15 @@ def check_grade(case: dict[str, Any], output: str) -> list[str]:
     if done:
         return errs
     val, _ = parse_strict_json(output)
-    exp = failing_pointers_2020_12(case["input"]["schema"], case["input"]["instance"])
+    inp = case["input"]
+    if inp.get("variant") == "messy" and isinstance(inp.get("text"), str):
+        import json as _json
+        import re as _re
+        ms = _re.search(r"^schema\s*[:=]\s*(.+)$", inp["text"], _re.M)
+        mi = _re.search(r"^instance\s*[:=]\s*(.+)$", inp["text"], _re.M)
+        exp = failing_pointers_2020_12(_json.loads(ms.group(1).strip()), _json.loads(mi.group(1).strip()))
+    else:
+        exp = failing_pointers_2020_12(inp["schema"], inp["instance"])
     if val != exp:
         return [f"FAIL: Expected failing pointers {exp!r}, got {val!r}."]
     return []

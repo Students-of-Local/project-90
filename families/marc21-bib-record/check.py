@@ -139,6 +139,10 @@ def check_runtime(case_input: Any, output: str) -> list[str]:
     if not title_a:
         fixes.append("FIX: Field 245$a (title) is required.")
     lang = str(case_input.get("language_code") or "").strip().lower()
+    if not lang and isinstance(case_input.get("text"), str):
+        m_lang = re.search(r"(?:language_code|lang)\s*[:=]\s*(eng|fre|ger|spa)\b", case_input["text"], re.I)
+        if m_lang:
+            lang = m_lang.group(1).lower()
     if lang:
         want_ind2 = expected_nonfiling_ind2(title_a, lang)
         if fields["245"]["ind2"] != want_ind2:
