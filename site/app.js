@@ -1,8 +1,10 @@
 const REPO = "https://github.com/Students-of-Local/project-90";
 const THEME_KEY = "p90-theme";
 const PAGE_SIZE = 100;
+const STATUS_POLL_MS = 60000;
 let CATALOG = null;
-let lastSignature = "";
+let lastCatalogSignature = "";
+let lastStatus = null;
 let statusFilter = "all";
 let domainFilter = "all";
 let visibleLimit = PAGE_SIZE;
@@ -242,48 +244,204 @@ function render() {
   });
 }
 
-function applyCatalog(data) {
-  const sig = `${data.generated_utc}|${data.stats.total_tasks}|${data.stats.tasks_fulfilled}|${data.stats.certified_skills}|${data.stats.total_blind_trials}`;
-  if (sig === lastSignature) return;
-  lastSignature = sig;
-  CATALOG = data;
-  const s = CATALOG.stats;
-  const pct = Math.max(
-    2,
-    Math.round((s.tasks_fulfilled / Math.max(1, s.total_tasks)) * 100),
+function formatHeadline(s) {
+  const tested = Number(s.tasks_tested ?? s.tasks_fulfilled ?? 0);
+  const certified = Number(s.certified_skills ?? 0);
+  const total = Number(s.total_tasks ?? tested);
+  const planned = Number(s.tasks_planned ?? Math.max(0, total - tested));
+  const taskWord = tested === 1 ? "task" : "tasks";
+  const skillWord = certified === 1 ? "skill" : "skills";
+  const base = `${tested.toLocaleString("en-US")} tested ${taskWord}, ${certified.toLocaleString("en-US")} certified ${skillWord}`;
+  return planned > 0
+    ? `${base}; ${planned.toLocaleString("en-US")} more planned`
+    : base;
+}
+
+function getBuildId() {
+  const script =
+    document.currentScript || document.querySelector('script[src*="app.js"]');
+  if (script) {
+    const fromAttr = script.getAttribute("data-build-id");
+    if (fromAttr) return fromAttr;
+    try {
+      const v = new URL(
+        script.getAttribute("src") || script.src,
+        window.location.href,
+      ).searchParams.get("v");
+      if (v) return v;
+    } catch {
+      // Ignore URL parse error and fall back to timestamp bucket.
+    }
+  }
+  return String(Math.floor(Date.now() / 30000));
+}
+
+const BUILD_ID = getBuildId();
+let currentBuildId = BUILD_ID;
+
+function statusMinuteBucket(nowMs = Date.now()) {
+  return Math.floor(nowMs / STATUS_POLL_MS);
+}
+
+function formatRelativeTime(isoUtc, nowMs = Date.now()) {
+  if (!isoUtc) return "recently";
+  const parsed = Date.parse(isoUtc);
+  if (Number.isNaN(parsed)) {
+    return `${String(isoUtc).replace("T", " ").slice(0, 16)} UTC`;
+  }
+  const diffSec = Math.floor((nowMs - parsed) / 1000);
+  if (diffSec < 45) return "just now";
+  if (diffSec < 3600) return `${Math.floor(diffSec / 60)}m ago`;
+  if (diffSec < 86400) return `${Math.floor(diffSec / 3600)}h ago`;
+  return `${Math.floor(diffSec / 86400)}d ago`;
+}
+
+function setTextIfPresent(id, text) {
+  const el = document.getElementById(id);
+  if (el) el.textContent = text;
+}
+
+function applyStats(s, generatedUtc) {
+  if (!s) return;
+  const tested = Number(s.tasks_tested ?? s.tasks_fulfilled ?? 0);
+  const total = Number(s.total_tasks ?? tested);
+  const fulfilled = Number(s.tasks_fulfilled ?? tested);
+  const certified = Number(s.certified_skills ?? 0);
+  const trials = Number(s.total_blind_trials ?? 0);
+  const failures = Number(s.total_blind_failures ?? 0);
+  const pct = Math.max(2, Math.round((tested / Math.max(1, total)) * 100));
+
+  setTextIfPresent("st-summary", formatHeadline(s));
+  setTextIfPresent(
+    "st-trials",
+    `${trials.toLocaleString("en-US")} blind trials · ${failures} failures`,
   );
-  document.getElementById("st-summary").textContent =
-    `${s.tasks_fulfilled.toLocaleString()} of ${s.total_tasks.toLocaleString()} tasks certified (${s.certified_skills} skills)`;
-  document.getElementById("st-trials").textContent =
-    `${s.total_blind_trials.toLocaleString()} blind trials · ${s.total_blind_failures} failures`;
   const bar = document.getElementById("st-bar");
   if (bar) bar.style.width = `${pct}%`;
-  document.getElementById("generated-at").textContent =
-    `Auto-updated ${CATALOG.generated_utc.replace("T", " ").slice(0, 16)} UTC`;
+
+  if (generatedUtc) {
+    setTextIfPresent(
+      "generated-at",
+      `Auto-updated ${String(generatedUtc).replace("T", " ").slice(0, 16)} UTC`,
+    );
+  }
+
+  // Guarded updates for PR #1 KPI cells so a rebased layout composes cleanly.
+  setTextIfPresent(
+    "kpi-fulfilled",
+    `${fulfilled.toLocaleString("en-US")} / ${total.toLocaleString("en-US")}`,
+  );
+  if (s.coverage_pct != null) {
+    setTextIfPresent(
+      "kpi-fulfilled-sub",
+      `Canonical tasks certified (${s.coverage_pct}%)`,
+    );
+  }
+  setTextIfPresent(
+    "kpi-skills",
+    `${certified.toLocaleString("en-US")} ${certified === 1 ? "skill" : "skills"}`,
+  );
+  setTextIfPresent(
+    "kpi-trials",
+    `${trials.toLocaleString("en-US")} / ${trials.toLocaleString("en-US")}`,
+  );
+  setTextIfPresent("kpi-failures", String(failures));
+  if (s.domains_count != null) {
+    setTextIfPresent(
+      "registry-scope-tag",
+      `${total.toLocaleString("en-US")} tasks · ${Number(s.domains_count).toLocaleString("en-US")} domains (sharded registry)`,
+    );
+  }
+}
+
+function renderUpdatedLine(statusData) {
+  const el = document.getElementById("live-updated");
+  if (!el || !statusData) return;
+  const rel = formatRelativeTime(statusData.generated_utc);
+  const rawSha =
+    typeof statusData.git_sha === "string" ? statusData.git_sha.trim() : "";
+  const validSha = /^[0-9a-fA-F]{7,40}$/.test(rawSha) ? rawSha : "";
+
+  el.dataset.buildId = statusData.build_id || "";
+  el.dataset.gitSha = validSha;
+  if (validSha) {
+    const shortSha = validSha.slice(0, 7);
+    el.innerHTML =
+      `Updated ${esc(rel)} &middot; ` +
+      `<a href="${REPO}/commit/${encodeURIComponent(validSha)}" title="${esc(validSha)}">${esc(shortSha)}</a>`;
+  } else {
+    el.textContent = `Updated ${rel}`;
+  }
+}
+
+function applyStatus(statusData) {
+  if (!statusData) return;
+  lastStatus = statusData;
+  applyStats(statusData.stats, statusData.generated_utc);
+  renderUpdatedLine(statusData);
+}
+
+function applyCatalog(data) {
+  const s = data.stats;
+  const sig = `${data.build_id || ""}|${data.generated_utc}|${s.total_tasks}|${s.tasks_tested}|${s.tasks_planned}|${s.tasks_fulfilled}|${s.certified_skills}|${s.total_blind_trials}`;
+  if (sig === lastCatalogSignature) return;
+  lastCatalogSignature = sig;
+  CATALOG = data;
+  applyStats(s, CATALOG.generated_utc);
 
   const sel = document.getElementById("domain-select");
-  const domains = Object.keys(CATALOG.domains).sort();
-  if (domainFilter !== "all" && !CATALOG.domains[domainFilter]) {
-    domainFilter = "all";
+  if (sel && CATALOG.domains) {
+    const domains = Object.keys(CATALOG.domains).sort();
+    if (domainFilter !== "all" && !CATALOG.domains[domainFilter]) {
+      domainFilter = "all";
+    }
+    sel.innerHTML =
+      `<option value="all">All ${domains.length} domains</option>` +
+      domains
+        .map(
+          (d) =>
+            `<option value="${esc(d)}">${esc(d)} (${CATALOG.domains[d].fulfilled}/${CATALOG.domains[d].total})</option>`,
+        )
+        .join("");
+    sel.value = domainFilter;
   }
-  sel.innerHTML =
-    `<option value="all">All ${domains.length} domains</option>` +
-    domains
-      .map(
-        (d) =>
-          `<option value="${esc(d)}">${esc(d)} (${CATALOG.domains[d].fulfilled}/${CATALOG.domains[d].total})</option>`,
-      )
-      .join("");
-  sel.value = domainFilter;
   render();
 }
 
-async function fetchCatalogLive() {
-  const bucket = Math.floor(Date.now() / 30000);
-  const res = await fetch(`./catalog.json?v=${bucket}`, { cache: "no-store" });
+async function fetchStatusLive() {
+  const res = await fetch(`./status.json?t=${statusMinuteBucket()}`, {
+    cache: "no-store",
+  });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return res.json();
 }
+
+async function fetchCatalogLive(buildId = currentBuildId) {
+  const query = `v=${encodeURIComponent(buildId || BUILD_ID)}`;
+  const res = await fetch(`./catalog.json?${query}`, { cache: "no-store" });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json();
+}
+
+async function refreshStatus({ ignoreVisibility = false } = {}) {
+  if (!ignoreVisibility && document.visibilityState === "hidden") {
+    return { updated: false, buildId: currentBuildId };
+  }
+  const status = await fetchStatusLive();
+  const nextBuildId = status.build_id || "";
+  const buildChanged = Boolean(nextBuildId && nextBuildId !== currentBuildId);
+
+  applyStatus(status);
+  if (buildChanged) {
+    currentBuildId = nextBuildId;
+    const catalog = await fetchCatalogLive(nextBuildId);
+    applyCatalog(catalog);
+    applyStatus(status);
+  }
+  return { updated: buildChanged, buildId: currentBuildId, status };
+}
+
+window.__p90RefreshStatus = () => refreshStatus({ ignoreVisibility: true });
 
 async function init() {
   const sel = document.getElementById("domain-select");
@@ -312,15 +470,29 @@ async function init() {
   const params = new URLSearchParams(window.location.search);
   if (params.get("q")) searchEl.value = params.get("q");
 
-  applyCatalog(await fetchCatalogLive());
+  let initialStatus = null;
+  try {
+    initialStatus = await fetchStatusLive();
+    if (initialStatus.build_id) {
+      currentBuildId = initialStatus.build_id;
+    }
+    applyStatus(initialStatus);
+  } catch {
+    // Fall back to direct catalog load if status.json is unavailable.
+  }
 
-  // Keep the certified/total counter and catalog live when new tasks or skills publish
-  const refreshQuietly = () => {
+  applyCatalog(await fetchCatalogLive(currentBuildId));
+  if (initialStatus) {
+    applyStatus(initialStatus);
+  }
+
+  // Poll compact status.json every 60s while visible; refetch catalog.json only when build_id changes.
+  const pollQuietly = () => {
     if (document.visibilityState === "hidden") return;
-    fetchCatalogLive().then(applyCatalog).catch(() => {});
+    refreshStatus().catch(() => {});
   };
-  window.setInterval(refreshQuietly, 60000);
-  document.addEventListener("visibilitychange", refreshQuietly);
+  window.setInterval(pollQuietly, STATUS_POLL_MS);
+  document.addEventListener("visibilitychange", pollQuietly);
 }
 
 init().catch((err) => {

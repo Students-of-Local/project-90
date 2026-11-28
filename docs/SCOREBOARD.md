@@ -4,7 +4,8 @@
 
 ## Progress Toward the 90%
 
-- **Cataloged repetitive tasks:** 101 across 8 domains ([`registry/tasks.json`](../registry/tasks.json))
+- **Status:** 3 tested tasks, 2 certified skills; 1,007 more planned
+- **Cataloged repetitive tasks:** 1,010 across 52 domains ([`registry/tasks.json`](../registry/tasks.json) + [`registry/domains/`](../registry/domains))
 - **Verified 0-failure skills (held-out):** 2
 - **Total blind distilled trials run:** 60 (0 failures)
 - **Promotion bar:** `<= 3B` parameters, blind `heldout.jsonl`, **0 failures** across all seeds.

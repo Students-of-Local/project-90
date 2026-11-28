@@ -6,7 +6,9 @@
   <a href="https://dbaney.com/p90/"><img src="https://img.shields.io/badge/Live%20Directory-dbaney.com%2Fp90-E07A2F?style=flat-square" alt="Live Directory dbaney.com/p90"></a>
   <a href="CERTIFICATION.md"><img src="https://img.shields.io/badge/Bar-0%20Failures%20%E2%89%A43B-2DD4BF?style=flat-square" alt="0 Failures <=3B"></a>
   <a href="SECURITY.md"><img src="https://img.shields.io/badge/Security-AST%20%2B%20ClamAV%20First-A9431F?style=flat-square" alt="Security First"></a>
-  <a href="registry/tasks.json"><img src="https://img.shields.io/badge/Canonical%20Scope-1%2C010%20Tasks%20(52%20Domains)-243142?style=flat-square" alt="1,010 Canonical Tasks"></a>
+  <!-- p90:scope-badge:start -->
+  <a href="registry/tasks.json"><img src="https://img.shields.io/badge/P90%20Scope-3%20tested%20tasks%2C%202%20certified%20skills%3B%201%2C007%20more%20planned-243142?style=flat-square" alt="3 tested tasks, 2 certified skills; 1,007 more planned"></a>
+  <!-- p90:scope-badge:end -->
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-F4C76E?style=flat-square" alt="MIT License"></a>
 </p>
 
@@ -30,7 +32,17 @@ Full auto-generated scoreboard: [`docs/SCOREBOARD.md`](docs/SCOREBOARD.md) · Se
 | [`conventional-commit`](skills/conventional-commit) | `conventional-commit` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/30 (0.0%) | **30/30 (100.0%)** | **+100.0 pp** | **0** | 844 ms | **P90 CERTIFIED** |
 | [`invoice-extract`](skills/invoice-extract) | `invoice-extract`, `receipt-extract` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 12/30 (40.0%) | **30/30 (100.0%)** | **+60.0 pp** | **0** | 3,671 ms | **P90 CERTIFIED** |
 
-**60/60 blind held-out trials passed (0 failures)** across 3 fulfilled canonical tasks on a 1.1 GB model at ~85–93 tok/s.
+<!-- p90:status-summary:start -->
+**60/60 blind held-out trials passed (0 failures)** — 3 tested tasks, 2 certified skills; 1,007 more planned across 52 domains on a 1.1 GB model at ~85–93 tok/s.
+<!-- p90:status-summary:end -->
+
+### Live Site Updates (`dbaney.com/p90`)
+
+`p90 build-site` emits both `site/catalog.json` and a compact `site/status.json` (containing `build_id`, full `git_sha`, `generated_utc`, headline/KPI `stats`, and the latest 10 logged eval/certify results from `results/`). While a visitor's tab is visible, `site/app.js` polls `./status.json?t=<minute-bucket>` every 60 seconds with `cache: "no-store"`, updates the headline, KPIs, progress bar, and `Updated <relative time> · <short SHA>` commit link in place, and refetches `./catalog.json?v=<new-build-id>` only when `build_id` changes.
+
+- **Expected latency:** ~1–2 minutes after the GitHub Pages deploy finishes (60s poll interval + minute-bucket query-string cache MISS at the edge).
+- **Auto-deploy trigger:** [`.github/workflows/pages.yml`](.github/workflows/pages.yml) runs `p90 verify` and `p90 build-site` on every push to `main` (no path filters), including commits that change `results/` or `registry/`.
+- **First-load caching caveat:** The `dbaney.com` Cloudflare Worker caches HTML at the edge (600s) and sets browser `Cache-Control: max-age=14400` (4h). When this live poller first ships, returning browsers may need a hard refresh (or to wait for the 4h TTL) to pick up the updated `index.html` and `app.js`; after that, subsequent deploys are picked up automatically via the query-string cache-busted `status.json?t=<minute-bucket>` poll without any Worker changes. See [`docs/LIVE-SITE.md`](docs/LIVE-SITE.md) for details.
 
 ---
 
@@ -131,7 +143,7 @@ project-90/
 │   └── LFM3-GAUNTLET.md           # Gabu 6-head LFM3 + fast-language (Rust/Go/Zig) P-vs-NP blueprint
 ├── registry/
 │   ├── tasks.json                 # Canonical list of P90 tasks (scales 100 -> 100,000+)
-│   └── domains/*.json             # Sharded P-vs-NP task packs across 52 domains (1,010 total tasks)
+│   └── domains/*.json             # Sharded P-vs-NP task packs (auto-merged by p90)
 ├── site/                          # Searchable P90 web app (synced to dbaney.com/p90 & GitHub Pages)
 ├── docs/SCOREBOARD.md             # Auto-generated blind held-out A/B scoreboard
 ├── src/p90/                       # Zero-dependency CLI: scan, search, eval, certify, verify, build-site

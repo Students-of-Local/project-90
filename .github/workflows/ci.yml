@@ -46,5 +46,14 @@ jobs:
         run: |
           PYTHONPATH=src python3 -m p90 scoreboard > /tmp/scoreboard.md
           diff -u docs/SCOREBOARD.md /tmp/scoreboard.md
-      - name: Check site/catalog.json builds cleanly
+      - name: Check site/catalog.json and site/status.json build cleanly
         run: PYTHONPATH=src python3 -m p90 build-site --out-dir /tmp/p90-site
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install Playwright Chromium for live site browser test
+        run: |
+          npm install --no-save --prefix /tmp/p90-pw playwright
+          /tmp/p90-pw/node_modules/.bin/playwright install --with-deps chromium
+      - name: Run Playwright live-status & header logo E2E test
+        run: NODE_PATH=/tmp/p90-pw/node_modules node tests/test_site_live_browser.mjs
