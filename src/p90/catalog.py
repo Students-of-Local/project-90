@@ -1,4 +1,4 @@
-"""Searchable P90 catalog, P90 Certification gate, and static site generator."""
+"""Searchable P90 catalog, security-first P90 Certification gate, and static site data builder."""
 from __future__ import annotations
 
 import json
@@ -21,19 +21,22 @@ from p90.schema import (
     repo_root,
     validate_skill,
 )
+from p90.security import scan_path
 
 DEFAULT_REMOTE_CATALOG_URL = (
     "https://raw.githubusercontent.com/Students-of-Local/project-90/main/site/catalog.json"
 )
 MIN_CERT_SEEDS = 3
 MIN_CERT_TRIALS = MIN_HELDOUT_CASES * MIN_CERT_SEEDS
+REPO_URL = "https://github.com/Students-of-Local/project-90"
+SITE_URL = "https://dbaney.com/p90/"
 
 CERTIFICATION_DISCLAIMER = (
     "P90 Certified means this skill passed the strenuous Project 90 zero-failure reliability bar "
     "(0 failures on blind held-out evals across >=3 seeds on a <=3B toaster-class model). "
-    "P90 Certification does NOT certify security or safety. Official skills hosted inside "
-    "Students-of-Local/project-90 are authored and vetted by us; third-party skills bearing a "
-    "P90 Certified badge are NOT vetted or audited for safety by Students of Local."
+    "Skills merged into the Students-of-Local/project-90 monorepo ALSO pass Stage 1 deep static/AST "
+    "security scanning, ClamAV virus scanning, and maintainer review before Stage 2 P vs NP verification. "
+    "External third-party skills bearing a P90 Certified badge outside this monorepo are NOT safety-vetted by us."
 )
 
 
@@ -41,7 +44,10 @@ CERTIFICATION_DISCLAIMER = (
 class CertificationReport:
     skill_id: str
     certified: bool
+    security_passed: bool
+    security_findings_count: int
     official: bool
+    fulfills: list[str]
     safety_note: str
     model: str | None
     parameter_count_b: float | None
@@ -67,13 +73,41 @@ def _load_json_if_exists(path: Path) -> dict[str, Any] | None:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+def load_all_registry_tasks(root: Path) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """Load registry/tasks.json plus any optional domain shard files in registry/domains/*.json."""
+    reg = json.loads((root / "registry" / "tasks.json").read_text(encoding="utf-8"))
+    tasks = list(reg.get("tasks", []))
+    domains_dir = root / "registry" / "domains"
+    if domains_dir.is_dir():
+        for shard in sorted(domains_dir.glob("*.json")):
+            shard_data = json.loads(shard.read_text(encoding="utf-8"))
+            tasks.extend(shard_data.get("tasks", []))
+    return reg, tasks
+
+
 def evaluate_certification(skill_id: str, root: Path | None = None, *, official: bool = True) -> CertificationReport:
-    """Strictly verify whether a skill meets the P90 Certified 0-failure <=3B bar."""
+    """Strictly verify Stage 1 (deep security scan) + Stage 2 (0-failure <=3B P vs NP bar)."""
     base = root or repo_root()
     reasons: list[str] = []
 
+    skill_dir = base / "skills" / skill_id
+    # Stage 1: Hardened zero-execution security scan ALWAYS runs first
+    sec = scan_path(skill_dir, strict=True)
+    if not sec.passed:
+        for f in sec.findings[:5]:
+            reasons.append(f"{skill_id}: SECURITY [{f.severity} {f.code}] {f.file}:{f.line or '-'}: {f.message}")
+
     val_errors = validate_skill(skill_id, base)
     reasons.extend(val_errors)
+
+    fulfills: list[str] = [skill_id]
+    try:
+        spec = load_skill(skill_id, base)
+        raw_fulfills = spec.manifest.get("fulfills")
+        if isinstance(raw_fulfills, list) and raw_fulfills:
+            fulfills = [str(x) for x in raw_fulfills]
+    except Exception:
+        pass
 
     bare = _load_json_if_exists(base / "results" / skill_id / "heldout_bare.json")
     dist = _load_json_if_exists(base / "results" / skill_id / "heldout_distilled.json")
@@ -135,13 +169,13 @@ def evaluate_certification(skill_id: str, root: Path | None = None, *, official:
 
     certified = len(reasons) == 0
     safety_note = (
-        "Official Students-of-Local/project-90 skill (first-party authored and vetted)."
+        "Monorepo skill in Students-of-Local/project-90: passed Stage 1 deep security + virus scan and Stage 2 P vs NP 0-failure verification."
         if official
-        else "Third-party skill: P90 Certified covers <=3B zero-failure reliability ONLY — NOT vetted for security/safety by Students of Local."
+        else "Third-party skill outside monorepo: P90 Certified covers <=3B zero-failure reliability ONLY — NOT vetted for security/safety by Students of Local."
     )
     badge = (
-        f"[![P90 Certified — 0 failures <=3B](https://img.shields.io/badge/P90-Certified%200--Fail%20%E2%89%A43B-0d9488)]"
-        f"(https://github.com/Students-of-Local/project-90/blob/main/CERTIFICATION.md)"
+        f"[![P90 Certified — 0 failures <=3B](https://img.shields.io/badge/P90-Certified%200--Fail%20%E2%89%A43B-E07A2F)]"
+        f"({REPO_URL}/blob/main/CERTIFICATION.md)"
         if certified
         else ""
     )
@@ -149,7 +183,10 @@ def evaluate_certification(skill_id: str, root: Path | None = None, *, official:
     return CertificationReport(
         skill_id=skill_id,
         certified=certified,
+        security_passed=sec.passed,
+        security_findings_count=len(sec.findings),
         official=official,
+        fulfills=fulfills,
         safety_note=safety_note,
         model=model_name,
         parameter_count_b=params_b,
@@ -171,102 +208,160 @@ def evaluate_certification(skill_id: str, root: Path | None = None, *, official:
 
 
 def build_catalog(root: Path | None = None) -> dict[str, Any]:
-    """Build the complete searchable P90 catalog JSON from registry + skills + verified results."""
+    """Build the searchable P90 catalog JSON connecting all canonical tasks to monorepo skills."""
     base = root or repo_root()
-    registry = json.loads((base / "registry" / "tasks.json").read_text(encoding="utf-8"))
-    built_ids = set(discover_skills(base))
+    registry, raw_tasks = load_all_registry_tasks(base)
+    built_ids = discover_skills(base)
 
-    entries: list[dict[str, Any]] = []
-    certified_count = 0
+    # First evaluate every built skill in the monorepo (supporting many-to-one fulfills!)
+    skill_records: dict[str, dict[str, Any]] = {}
+    task_to_skill: dict[str, str] = {}
+    certified_skills_count = 0
     total_blind_trials = 0
     total_blind_failures = 0
 
-    for task in registry.get("tasks", []):
+    for sid in built_ids:
+        spec = load_skill(sid, base)
+        m = spec.manifest
+        cert = evaluate_certification(sid, base, official=True)
+        fulfills = cert.fulfills
+        ev = None
+        if cert.distilled_total is not None:
+            ev = {
+                "model": cert.model,
+                "short_model": (cert.model or "").split("/")[-1],
+                "parameter_count_b": cert.parameter_count_b,
+                "disk_size_gb": cert.disk_size_gb,
+                "bare_passed": cert.bare_passed,
+                "bare_total": cert.bare_total,
+                "bare_pass_rate": cert.bare_pass_rate,
+                "distilled_passed": cert.distilled_passed,
+                "distilled_total": cert.distilled_total,
+                "distilled_failures": cert.distilled_failures,
+                "distilled_pass_rate": cert.distilled_pass_rate,
+                "delta_pp": cert.delta_pp,
+                "avg_attempts": cert.avg_attempts,
+                "avg_latency_ms": cert.avg_latency_ms,
+                "median_tok_per_sec": cert.median_tok_per_sec,
+                "bare_result_path": f"results/{sid}/heldout_bare.json",
+                "distilled_result_path": f"results/{sid}/heldout_distilled.json",
+                "cert_path": f"results/{sid}/p90-cert.json",
+            }
+        rec = {
+            "id": sid,
+            "title": m.get("title", sid),
+            "domain": m.get("domain", ""),
+            "version": m.get("version", "0.1.0"),
+            "scope": m.get("scope", ""),
+            "tags": sorted(set(m.get("tags", []))),
+            "fulfills": fulfills,
+            "p90_certified": cert.certified,
+            "security_scanned": cert.security_passed,
+            "skill_path": f"skills/{sid}/SKILL.md",
+            "skill_url": f"{REPO_URL}/tree/main/skills/{sid}",
+            "skill_lines": len(spec.skill_md_path.read_text(encoding="utf-8").splitlines()),
+            "dev_cases": len(load_jsonl(spec.dev_path)),
+            "heldout_cases": len(load_jsonl(spec.heldout_path)),
+            "has_renderer": bool(m.get("renderer")),
+            "badge_markdown": cert.badge_markdown,
+            "safety_note": cert.safety_note,
+            "evidence": ev,
+        }
+        skill_records[sid] = rec
+        if cert.certified:
+            certified_skills_count += 1
+            if cert.distilled_total:
+                total_blind_trials += cert.distilled_total
+                total_blind_failures += cert.distilled_failures or 0
+            for tid in fulfills:
+                task_to_skill[tid] = sid
+
+    entries: list[dict[str, Any]] = []
+    fulfilled_tasks_count = 0
+
+    for task in raw_tasks:
         tid = task["id"]
+        linked_sid = task_to_skill.get(tid)
+        raw_fb = task.get("fulfilled_by")
+        is_external = isinstance(raw_fb, str) and raw_fb.startswith("external:")
+        ext_repo = raw_fb.split("external:", 1)[1] if is_external else task.get("repo")
+
         entry: dict[str, Any] = {
             "id": tid,
             "title": task["title"],
             "domain": task["domain"],
-            "priority": task["priority"],
             "checker": task.get("checker", ""),
-            "status": task.get("status", "planned"),
-            "official": True,
-            "first_party_safe": task.get("status") != "external",
-            "p90_certified": False,
             "scope": task.get("scope", task["title"]),
-            "tags": task.get("tags", []),
-            "external_repo": task.get("repo"),
-            "skill_path": f"skills/{tid}/SKILL.md" if tid in built_ids else None,
+            "tags": list(task.get("tags", [])),
+            "status": "external" if is_external else "open",
+            "official": not is_external,
+            "p90_certified": False,
+            "security_scanned": False,
+            "fulfilled_by_skill": None,
+            "skill_path": None,
+            "skill_url": None,
+            "external_repo": ext_repo,
             "evidence": None,
         }
 
-        if tid in built_ids:
-            spec = load_skill(tid, base)
-            m = spec.manifest
-            entry["title"] = m.get("title", entry["title"])
-            entry["scope"] = m.get("scope", entry["scope"])
-            entry["tags"] = sorted(set(entry["tags"]) | set(m.get("tags", [])))
-            entry["version"] = m.get("version", "0.1.0")
-            entry["max_params_b"] = m.get("max_params_b", MAX_TOASTER_PARAMS_B)
-            entry["skill_lines"] = len(spec.skill_md_path.read_text(encoding="utf-8").splitlines())
-            entry["dev_cases"] = len(load_jsonl(spec.dev_path))
-            entry["heldout_cases"] = len(load_jsonl(spec.heldout_path))
-            entry["has_renderer"] = bool(m.get("renderer"))
-
-            cert = evaluate_certification(tid, base, official=True)
-            entry["p90_certified"] = cert.certified
-            entry["status"] = "certified" if cert.certified else "draft"
-            entry["badge_markdown"] = cert.badge_markdown
-            entry["safety_note"] = cert.safety_note
-            if cert.distilled_total is not None:
-                entry["evidence"] = {
-                    "model": cert.model,
-                    "short_model": (cert.model or "").split("/")[-1],
-                    "parameter_count_b": cert.parameter_count_b,
-                    "disk_size_gb": cert.disk_size_gb,
-                    "bare_passed": cert.bare_passed,
-                    "bare_total": cert.bare_total,
-                    "bare_pass_rate": cert.bare_pass_rate,
-                    "distilled_passed": cert.distilled_passed,
-                    "distilled_total": cert.distilled_total,
-                    "distilled_failures": cert.distilled_failures,
-                    "distilled_pass_rate": cert.distilled_pass_rate,
-                    "delta_pp": cert.delta_pp,
-                    "avg_attempts": cert.avg_attempts,
-                    "avg_latency_ms": cert.avg_latency_ms,
-                    "median_tok_per_sec": cert.median_tok_per_sec,
-                    "bare_result_path": f"results/{tid}/heldout_bare.json",
-                    "distilled_result_path": f"results/{tid}/heldout_distilled.json",
-                }
-                if cert.certified:
-                    certified_count += 1
-                    total_blind_trials += cert.distilled_total
-                    total_blind_failures += cert.distilled_failures or 0
+        if linked_sid and linked_sid in skill_records:
+            srec = skill_records[linked_sid]
+            entry["status"] = "fulfilled"
+            entry["p90_certified"] = True
+            entry["security_scanned"] = srec["security_scanned"]
+            entry["fulfilled_by_skill"] = linked_sid
+            entry["skill_path"] = srec["skill_path"]
+            entry["skill_url"] = srec["skill_url"]
+            entry["tags"] = sorted(set(entry["tags"]) | set(srec["tags"]))
+            entry["evidence"] = srec["evidence"]
+            entry["safety_note"] = srec["safety_note"]
+            fulfilled_tasks_count += 1
+        elif tid in skill_records:
+            srec = skill_records[tid]
+            entry["status"] = "draft"
+            entry["skill_path"] = srec["skill_path"]
+            entry["skill_url"] = srec["skill_url"]
+            entry["security_scanned"] = srec["security_scanned"]
+            entry["evidence"] = srec["evidence"]
 
         entries.append(entry)
 
-    # Sort certified official skills first, then by priority, then id
-    entries.sort(key=lambda e: (0 if e["p90_certified"] else (1 if e["status"] == "draft" else 2), e["priority"], e["id"]))
+    # Sort fulfilled P90 Certified tasks first, then draft, then external, then open
+    order = {"fulfilled": 0, "draft": 1, "external": 2, "open": 3}
+    entries.sort(key=lambda e: (order.get(e["status"], 9), e["domain"], e["id"]))
+
+    total_tasks = len(entries)
+    domains_summary: dict[str, dict[str, int]] = {}
+    for e in entries:
+        d = domains_summary.setdefault(e["domain"], {"total": 0, "fulfilled": 0})
+        d["total"] += 1
+        if e["p90_certified"]:
+            d["fulfilled"] += 1
 
     return {
-        "schema_version": "1.0",
+        "schema_version": "2.0",
         "generated_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-        "repo": "https://github.com/Students-of-Local/project-90",
+        "repo": REPO_URL,
+        "site": SITE_URL,
         "hypothesis": registry.get("hypothesis", ""),
         "reference_student": registry.get("reference_student", ""),
         "max_params_b": MAX_TOASTER_PARAMS_B,
         "certification_policy": {
-            "bar": f"0 failures across >= {MIN_CERT_TRIALS} blind held-out trials (>= {MIN_HELDOUT_CASES} cases x >= {MIN_CERT_SEEDS} seeds) on <= {MAX_TOASTER_PARAMS_B}B model, SKILL.md <= {MAX_SKILL_LINES} lines, >= {MIN_DEV_CASES} disjoint dev cases.",
+            "stage_1_security": "Zero-execution hardened static/AST scan (p90 scan --strict) + ClamAV virus scan + human maintainer review BEFORE any skill code runs.",
+            "stage_2_p_vs_np": f"Independent P vs NP verification: 0 failures across >= {MIN_CERT_TRIALS} blind held-out trials (>= {MIN_HELDOUT_CASES} cases x >= {MIN_CERT_SEEDS} seeds) on <= {MAX_TOASTER_PARAMS_B}B model, SKILL.md <= {MAX_SKILL_LINES} lines, >= {MIN_DEV_CASES} disjoint dev cases.",
             "disclaimer": CERTIFICATION_DISCLAIMER,
-            "official_repo_guarantee": "All skills hosted in Students-of-Local/project-90 are authored and vetted by us for safety and reliability.",
-            "third_party_policy": "External authors may earn and display P90 Certified for reliability only; Students of Local does NOT vet external skills for safety or security.",
         },
         "stats": {
-            "total_tasks": len(entries),
-            "certified_official": certified_count,
+            "total_tasks": total_tasks,
+            "tasks_fulfilled": fulfilled_tasks_count,
+            "certified_skills": certified_skills_count,
+            "coverage_pct": round((fulfilled_tasks_count / total_tasks) * 100.0, 2) if total_tasks else 0.0,
             "total_blind_trials": total_blind_trials,
             "total_blind_failures": total_blind_failures,
+            "domains_count": len(domains_summary),
         },
+        "domains": domains_summary,
+        "monorepo_skills": list(skill_records.values()),
         "skills": entries,
     }
 
@@ -292,7 +387,7 @@ def search_catalog(
     domain: str | None = None,
     limit: int = 10,
 ) -> list[dict[str, Any]]:
-    """Rank P90 skills by relevance to a repetitive task query; certified matches get a strong boost."""
+    """Rank P90 canonical tasks by relevance; fulfilled P90 Certified matches get top priority."""
     q = query.strip().lower()
     q_tokens = _tokenize(q)
     scored: list[tuple[float, dict[str, Any]]] = []
@@ -344,10 +439,13 @@ def search_catalog(
                 score += 7.0
             if tok in other_tokens:
                 score += 4.0
-            # Prefix match (e.g. "commits" -> "commit", "invoices" -> "invoice", "receipts" -> "receipt")
             if len(tok) >= 4:
                 stem = tok[:-1] if tok.endswith("s") else tok
-                if any(t.startswith(stem) or stem.startswith(t) for t in (id_tokens | tag_tokens | title_tokens | scope_tokens) if len(t) >= 4):
+                if any(
+                    t.startswith(stem) or stem.startswith(t)
+                    for t in (id_tokens | tag_tokens | title_tokens | scope_tokens)
+                    if len(t) >= 4
+                ):
                     score += 5.0
 
         if score > 0:

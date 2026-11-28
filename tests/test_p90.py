@@ -59,9 +59,10 @@ class TestP90Core(unittest.TestCase):
         for sid in ("conventional-commit", "invoice-extract"):
             rep = evaluate_certification(sid, ROOT, official=True)
             self.assertTrue(rep.certified, f"{sid} failed certification: {rep.reasons}")
+            self.assertTrue(rep.security_passed)
             self.assertEqual(rep.distilled_failures, 0)
             self.assertLessEqual(rep.parameter_count_b or 99.0, 3.0)
-            self.assertIn("Official Students-of-Local/project-90", rep.safety_note)
+            self.assertIn("Monorepo skill in Students-of-Local/project-90", rep.safety_note)
 
     def test_third_party_cert_disclaimer_never_claims_safety(self) -> None:
         rep = evaluate_certification("conventional-commit", ROOT, official=False)
@@ -94,7 +95,9 @@ class TestP90Core(unittest.TestCase):
 
     def test_search_catalog_finds_certified_skills_first(self) -> None:
         cat = build_catalog(ROOT)
-        self.assertEqual(cat["stats"]["certified_official"], 2)
+        self.assertEqual(cat["stats"]["certified_skills"], 2)
+        self.assertEqual(cat["stats"]["tasks_fulfilled"], 3)
+        self.assertGreaterEqual(cat["stats"]["total_tasks"], 100)
         self.assertEqual(cat["stats"]["total_blind_failures"], 0)
 
         hits = search_catalog(cat, "git commit message")
@@ -104,7 +107,8 @@ class TestP90Core(unittest.TestCase):
 
         inv_hits = search_catalog(cat, "extract receipts to json", certified_only=True)
         self.assertTrue(inv_hits)
-        self.assertEqual(inv_hits[0]["id"], "invoice-extract")
+        self.assertIn(inv_hits[0]["id"], {"receipt-extract", "invoice-extract"})
+        self.assertEqual(inv_hits[0]["fulfilled_by_skill"], "invoice-extract")
 
         none_hits = search_catalog(cat, "quantum gravity tensor", certified_only=True)
         self.assertEqual(none_hits, [])

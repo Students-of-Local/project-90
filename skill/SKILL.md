@@ -16,22 +16,32 @@ The **P90** skill turns repetitive tasks into self-contained skills that run wit
 
 ---
 
-## Step 0 (MANDATORY): Search P90 Certified Skills First
+## Step 0 (MANDATORY): Search Canonical P90 Tasks First
 
-Before designing or distilling anything, **always check whether a P90 Certified skill already covers the user's scope**:
+Before designing or distilling anything, **always check whether a P90 Certified monorepo skill already fulfills the user's scope**:
 
 ```sh
-# Inside the project-90 repo (or pass --remote from anywhere)
+# Inside the project-90 monorepo (or pass --remote from anywhere)
 PYTHONPATH=src python3 -m p90 search "<user's repetitive task>"
 PYTHONPATH=src python3 -m p90 search --remote "<user's repetitive task>"
 ```
 
-You can also search the published directory on the **P90 site** (`site/catalog.json` / `https://students-of-local.github.io/project-90/`).
+You can also browse or search the live canonical directory at **`https://dbaney.com/p90/`**.
 
-- **If an official P90 Certified skill matches the user's scope:**
+- **If a P90 Certified monorepo skill already fulfills the scope:**
   1. Stop — do **not** duplicate an already-certified skill.
-  2. Point the user to the official P90 Certified skill in `Students-of-Local/project-90/skills/<id>/`, summarize its verified bare vs. distilled proof, and help them install or run it.
-- **If the task is `planned`, `draft`, or not in the catalog:** proceed to Step 1.
+  2. Point the user to the monorepo skill (`skills/<id>/`), summarize its verified bare vs. distilled proof, or improve that existing skill via PR if it needs a broader scope (one skill can fulfill multiple canonical tasks via `manifest.json` `"fulfills"`).
+- **If the task is `open`, `draft`, or not yet in `registry/tasks.json`:** proceed to Step 1.
+
+## Step 1.5 (MANDATORY BEFORE RUNNING ANY CODE): Stage 1 Deep Security Scan
+
+Before executing ANY candidate skill's checker or renderer script, always run:
+
+```sh
+PYTHONPATH=src python3 -m p90 scan --strict skills/<task-id>
+```
+
+Never bypass Stage 1. `p90 eval` and `p90 certify` automatically enforce Stage 1 before execution.
 
 ---
 
