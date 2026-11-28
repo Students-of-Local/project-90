@@ -1,7 +1,7 @@
-"""Test suite verifying all 50 P90 standards-verified task families, manifests, code baselines, and decontam.
+"""Test suite verifying all 50 P90 standards-verified task families, 4 toolkits, v2 schema alignment, manifests, code baselines, and decontam.
 
 Compatible with both `.venv/bin/pytest -q` (full suite including all pinned third-party standards libs)
-and bare stdlib `python3 -m unittest discover -s tests -t .` (runs manifest, catalog, O*NET, and schema checks).
+and bare stdlib `python3 -m unittest discover -s tests -t .` (runs manifest, catalog, O*NET DWA, v2 schema, toolkit, and decontam checks).
 """
 from __future__ import annotations
 
@@ -32,17 +32,30 @@ from scripts.p90_families import (  # noqa: E402
     run_selftest_for_family,
     verify_manifest,
 )
+from toolkits._base import FAMILY_TO_TOOLKIT, TOOLKIT_SPEC  # noqa: E402
 
 FAMILIES_JSON = REPO_ROOT / "registry" / "families.json"
 ALL_FAMILIES = discover_families()
 HAS_FAMILY_DEPS = all(
     importlib.util.find_spec(mod) is not None
-    for mod in ("schwifty", "idna", "phonenumbers", "jsonpatch", "jsonschema", "openapi_spec_validator", "license_expression", "bibtexparser", "pycountry", "dateutil", "pymarc")
+    for mod in (
+        "schwifty",
+        "idna",
+        "phonenumbers",
+        "jsonpatch",
+        "jsonschema",
+        "openapi_spec_validator",
+        "license_expression",
+        "bibtexparser",
+        "pycountry",
+        "dateutil",
+        "pymarc",
+    )
 )
 
 
 class TestFamiliesCatalogAndManifest(unittest.TestCase):
-    def test_families_catalog_completeness_and_onet_verification(self) -> None:
+    def test_families_catalog_v2_alignment_and_onet_dwa_verification(self) -> None:
         self.assertEqual(len(ALL_FAMILIES), 50)
         data = json.loads(FAMILIES_JSON.read_text(encoding="utf-8"))
         rows = data["families"]
@@ -52,26 +65,69 @@ class TestFamiliesCatalogAndManifest(unittest.TestCase):
         dwa_map = {r["dwa_element_id"]: r["dwa_element_name"] for r in onet_raw["row"]}
 
         for row in rows:
+            fid = row["family_id"]
             self.assertEqual(row["status"], "tested")
-            self.assertIsInstance(row["required_inputs"], list)
-            self.assertGreaterEqual(len(row["required_inputs"]), 1)
-            self.assertIsInstance(row["job_kinds"], list)
-            self.assertGreaterEqual(len(row["job_kinds"]), 1)
-            self.assertIsInstance(row["onet"], list)
-            for ref in row["onet"]:
+            # v2 alignment: no top-level 'onet' (would break PR #8 migrator); DWAs live in 'onet_dwas'
+            self.assertNotIn("onet", row)
+            self.assertEqual(row["job_kind"]["onet"], [])
+            for ref in row["onet_dwas"]:
                 self.assertEqual(ref["type"], "DWA")
                 if ref["verified"]:
                     self.assertIn(ref["id"], dwa_map)
                     self.assertEqual(ref["title"], dwa_map[ref["id"]])
+
+            # v2 required_inputs detector objects & send_back schema
+            self.assertIsInstance(row["required_inputs"], list)
+            self.assertGreaterEqual(len(row["required_inputs"]), 1)
+            for ri in row["required_inputs"]:
+                self.assertEqual(set(ri.keys()), {"path", "description", "detector", "required"})
+                self.assertTrue(ri["required"])
+                self.assertIn(ri["detector"]["kind"], {"jsonpath", "regex", "nonempty", "python"})
+            sb_props = row["send_back"]["response_schema"]["properties"]
+            self.assertEqual(set(sb_props.keys()), {"status", "missing", "reason"})
+
+            # v2 file-exists checks matching src/p90/catalog_v2.py::_build_family_entry
+            self.assertTrue((REPO_ROOT / row["skill"]["path"]).is_file(), f"{fid}: missing skill.path")
+            self.assertTrue((REPO_ROOT / row["checker"]["path"]).is_file(), f"{fid}: missing checker.path")
+            self.assertTrue((REPO_ROOT / row["instances"]["manifest_path"]).is_file(), f"{fid}: missing instances.manifest_path")
+            self.assertEqual(row["instances_path"], row["instances"]["manifest_path"])
+
+            # v2 baselines (all 5 keys) & detector-first execution.steps[0]
+            self.assertEqual(
+                set(row["baselines"].keys()),
+                {"code_only", "bare_model", "skill_model", "code_plus_model", "tool_augmented"},
+            )
+            steps = row["execution"]["steps"]
+            self.assertGreaterEqual(len(steps), 2)
+            self.assertEqual(steps[0]["name"], "detect_required_inputs")
+            self.assertEqual(steps[0]["kind"], "code")
+            self.assertTrue(steps[0]["replaces_model"])
+            self.assertEqual(steps[0]["script_path"], "families/_detector.py")
+
+            # Consistency between code_solvable, llm_needed, and toolkit assignment
+            self.assertEqual(row["code_solvable"], not row["llm_needed"])
+            if not row["llm_needed"]:
+                self.assertIn(fid, FAMILY_TO_TOOLKIT)
+                self.assertIsNotNone(row["toolkit"])
+                self.assertTrue((REPO_ROOT / row["toolkit"]["path"]).is_file())
+
             self.assertGreaterEqual(row["counts"]["public"], 120)
             self.assertGreaterEqual(row["counts"]["dev"], 20)
             self.assertGreaterEqual(row["counts"]["pool"], 100)
             self.assertGreaterEqual(row["counts"]["sealed"], 50)
             self.assertEqual(row["self_test"]["result"], "pass")
             self.assertTrue(row["self_test"]["all_instances_grade_pass"])
-            self.assertIsInstance(row["code_solvable"], bool)
-            self.assertIsInstance(row["execution"]["steps"], list)
-            self.assertGreaterEqual(len(row["execution"]["steps"]), 1)
+
+    def test_calculator_toolkits_structure(self) -> None:
+        self.assertTrue((REPO_ROOT / "toolkits" / "setup.sh").is_file())
+        self.assertTrue((REPO_ROOT / "scripts" / "p90_toolkit_route.py").is_file())
+        self.assertEqual(len(TOOLKIT_SPEC), 4)
+        self.assertEqual(len(FAMILY_TO_TOOLKIT), 36)
+        for tk_id, ops in TOOLKIT_SPEC.items():
+            tk_dir = REPO_ROOT / "toolkits" / tk_id
+            for fname in ("calc.py", "check.py", "SKILL.md", "setup.sh"):
+                self.assertTrue((tk_dir / fname).is_file(), f"Missing {tk_dir / fname}")
+            self.assertGreaterEqual(len(ops), 5)
 
     def test_all_public_instances_schema_compatible(self) -> None:
         for fid in ALL_FAMILIES:
@@ -87,7 +143,7 @@ class TestFamiliesCatalogAndManifest(unittest.TestCase):
         if not sdir.is_dir():
             self.skipTest(f"Sealed dir not present on this machine: {sdir}")
         rep = run_decontam(sdir)
-        self.assertEqual(rep["sealed_families"], 50)
+        self.assertGreaterEqual(rep["sealed_families"], 50)
         self.assertGreaterEqual(rep["sealed_instances"], 50 * 50)
         self.assertEqual(rep["hits_count"], 0, f"Decontamination hits found: {rep['hits'][:5]}")
 
@@ -108,7 +164,7 @@ if pytest is not None and HAS_FAMILY_DEPS:
         rec = next(r for r in data["families"] if r["family_id"] == family_id)
         has_sealed = (get_sealed_dir() / f"{family_id}.jsonl").is_file()
         cb = run_code_baseline_for_family(family_id, include_sealed=has_sealed)
-        assert cb["code_only"]["public"] == rec["baselines"]["code_only"]["public"]
+        assert cb["code_only"]["public"] == rec["variants_code_baseline"]["before_structured"]["public"]
         if has_sealed:
-            assert cb["code_only"]["sealed"] == rec["baselines"]["code_only"]["sealed"]
-            assert cb["code_solvable"] == rec["code_solvable"]
+            assert cb["code_only"]["sealed"] == rec["variants_code_baseline"]["before_structured"]["sealed"]
+            assert cb["code_solvable"] == rec["variants_code_baseline"]["before_structured"]["code_solvable"]

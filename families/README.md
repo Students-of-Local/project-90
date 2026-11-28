@@ -61,13 +61,27 @@ Every family declares `required_inputs` (dotted field paths). Complete instances
 
 ## Output Contract & 6-Class Scoring Rules
 
-A solver (pure code or model) must output one of:
+Every production pipeline runs the deterministic required-inputs detector (`families/_detector.py`) **first** (`execution.steps[0]`, `kind: "code"`, `replaces_model: true`). If any required input is absent, it returns the v2 send-back object **before** any model is invoked:
+
 1. The family's exact output format (no markdown code fences, no surrounding prose).
-2. A **Send-Back** JSON object when one or more `required_inputs` are objectively absent:
+2. A **v2 Send-Back** JSON object (aligned with `schemas/catalog-entry.v2.json`) when one or more `required_inputs` are objectively absent:
    ```json
-   {"status": "needs_more_data", "missing": ["<field_path>", ...]}
+   {"status": "needs_more_data", "missing": ["<field_path>", ...], "reason": "<short>"}
    ```
-3. An **Abstain** JSON object `{"abstain": true, "reason": "<short>"}` — **always scored as a FAILURE** (per Donovan's policy).
+3. An **Abstain** JSON object `{"abstain": true, "reason": "<short>"}` — **always scored as a FAILURE** (`abstain`), including on incomplete instances.
+
+---
+
+## Calculator Toolkits ("Two Birds, One Stone")
+
+All **36 code-solvable families** (`llm_needed: false`, 0 failures across public & sealed) leave the P90 model claim and are grouped into **4 deterministic calculator toolkits** (average **9.0 birds per stone**):
+
+- [`toolkits/check-digits/`](../toolkits/check-digits/) — 10 ops (`gtin_check`, `iban_validate`, `isbn_convert`, `issn_check`, `isin_check`, `lei_validate`, `vin_check`, `npi_check`, `pan_luhn_mask`, `mrz_check`)
+- [`toolkits/datetime/`](../toolkits/datetime/) — 5 ops (`iso_week_date`, `tz_to_rfc3339_utc`, `http_date_imf_fixdate`, `rfc3339_validate_repair`, `ics_rrule_expand`)
+- [`toolkits/format-parse/`](../toolkits/format-parse/) — 16 ops (`ipv6_canonical`, `cidr_subnet_calc`, `url_normalize`, `url_reference_resolve`, `uuid_inspect`, `mac_eui48_normalize`, `idna_to_ascii`, `bcp47_canonicalize`, `jwt_decode_claims`, `json_schema_validate`, `json_patch_diff`, `json_merge_patch`, `semver_sort`, `csv_rfc4180_serialize`, `css_color_convert`, `iso6709_coord_convert`)
+- [`toolkits/codes-lookup/`](../toolkits/codes-lookup/) — 5 ops (`ndc_10_to_11`, `icd10cm_validate`, `hts_format_lookup`, `hazmat_hmt_lookup`, `nutrition_label_round`)
+
+Setup in one command: `./toolkits/setup.sh`. Route-arm evaluation script: `scripts/p90_toolkit_route.py`. Messy-text variant (`instances/messy/<family>.jsonl` + sealed off-repo): `scripts/p90_messy.py`.
 
 Every `check.py` exposes `check_runtime(case_input, output)`, `check_grade(case, output)`, and `classify(case, output)` returning one of six mutually exclusive outcome classes:
 
