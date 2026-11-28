@@ -16,6 +16,7 @@ from p90.catalog import (
     report_to_dict,
     search_catalog,
 )
+from p90.critiques import build_critiques_docs, check_critiques_docs
 from p90.runner import evaluate_skill, save_result
 from p90.schema import MAX_TOASTER_PARAMS_B, discover_skills, load_skill, repo_root, validate_repo
 from p90.scoreboard import render_scoreboard
@@ -292,6 +293,28 @@ def _cmd_scoreboard(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_critiques(args: argparse.Namespace) -> int:
+    root = repo_root()
+    if args.critiques_action == "build":
+        try:
+            obj_path, cri_path = build_critiques_docs(root)
+        except ValueError as exc:
+            print(str(exc), file=sys.stderr)
+            return 1
+        print(f"Wrote {obj_path} and {cri_path}")
+        return 0
+    if args.critiques_action == "check":
+        errors = check_critiques_docs(root)
+        if errors:
+            print("CRITIQUES CHECK FAILED:", file=sys.stderr)
+            for err in errors:
+                print(f"  - {err}", file=sys.stderr)
+            return 1
+        print("CRITIQUES CHECK OK: quotes, citations, verdicts, statuses, coverage, and generated docs verified.")
+        return 0
+    raise ValueError(f"Unknown critiques action: {args.critiques_action}")
+
+
 def _cmd_distill_init(args: argparse.Namespace) -> int:
     root = repo_root()
     spec = load_skill(args.skill, root)
@@ -396,6 +419,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_sb = sub.add_parser("scoreboard", help="Render docs/SCOREBOARD.md from checked-in results/")
     p_sb.add_argument("--write", action="store_true")
     p_sb.set_defaults(func=_cmd_scoreboard)
+
+    p_cr = sub.add_parser("critiques", help="Build or validate docs/OBJECTIONS.md and docs/CRITIQUES.md from docs/critiques.json")
+    p_cr.add_argument("critiques_action", choices=["build", "check"])
+    p_cr.set_defaults(func=_cmd_critiques)
 
     p_di = sub.add_parser("distill-init", help="Initialize a private gitignored runs/<skill>/ distillation workspace")
     p_di.add_argument("skill")
