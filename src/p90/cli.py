@@ -284,7 +284,7 @@ def _cmd_scoreboard(args: argparse.Namespace) -> int:
         out.write_text(md, encoding="utf-8")
         print(f"Wrote {out}")
     else:
-        print(md)
+        print(md, end="")
     return 0
 
 
