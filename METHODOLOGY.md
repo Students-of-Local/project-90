@@ -40,12 +40,47 @@
 
 Deterministic code is cheaper, faster, and more auditable than neural inference, so Project 90 enforces a **code-first** decomposition without relaxing reliability:
 
-1. **Same checker, same instances, 0 failures:** A pure-code step or whole-entry code solution replaces a model step **only** if it is measured on the exact same deterministic checker and evaluation split (including sealed held-out sets and identical seeds where applicable) and achieves **`failures == 0`** (`n > 0`), matching or beating the model path. There is **no lower bar for code**.
-2. **Explicit `execution` and `baselines` contract:** Every Catalog v2 entry declares:
+1. **Mandatory `code_only` baseline & P90 claim scope:** Every Catalog v2 entry MUST declare `baselines.code_only` (for `planned` entries, `feasible: null` with `notes: "not yet attempted"`) and `llm_needed` (`true` | `false` | `null`). If a plain script, regex, or classic tool passes the deterministic checker at **0 failures** (`failures == 0`, `n > 0`) on the certification or sealed set, then `llm_needed` **MUST be `false`** and the entry is **excluded from the P90 claim**, which is scoped strictly to **verifiable-but-not-scriptable** work. To keep selection effects transparent, catalog coverage and the 90% denominator are always reported **both with and without** scriptable (`llm_needed: false`) job kinds.
+2. **Same checker, same instances, 0 failures (no lower bar for code):** A pure-code step or whole-entry code solution replaces a model step **only** if it is measured on the exact same deterministic checker and evaluation split (including sealed held-out sets and identical seeds where applicable) and achieves **`failures == 0`** (`n > 0`), matching or beating the model path. There is **no lower bar for code**.
+3. **Explicit `execution`, `tools_allowed`, and 5-arm `baselines` contract:** Every Catalog v2 entry declares:
    - `execution.steps`: ordered pipeline steps tagged `"code"` or `"model"` with pinned file paths and SHA-256 hashes, plus a `rationale`.
-   - `baselines`: measured results across `code_only`, `bare_model`, `skill_model`, and `code_plus_model` (each carrying `set`, `n`, `pass`, `failures`, `pass_rate`, and `notes`; `null` where unmeasured, never fabricated).
-3. **Validation gate:** `p90 catalog validate` rejects any tested entry that omits a `"model"` step or marks a `"code"` step as replacing a model step unless `baselines.code_only.failures == 0` with `n > 0` on the `"certification"` or `"sealed"` set.
-4. **Hybrid P vs NP default:** When pure code cannot hit 0 failures on semantic synthesis or heterogeneous unstructured parsing, the model handles only the bounded semantic step while deterministic code handles parsing, rendering, missing-input detection, and verification — and the combined `code_plus_model` pipeline must hit 0 failures.
+   - `tools_allowed`: deterministic helper tools (`name`, `script_path`, `sha256`, `json_schema`) exposed via OpenAI-style function calling in the separate **`tool_augmented`** arm. Any tool-call failure (malformed call, unknown tool, bad arguments, tool exception, loop limit, or unsupported tool calling on the target runtime) counts as a FAILURE under outcome class **`tool_error`**.
+   - `baselines`: measured results across all five arms — **`code_only`**, **`bare_model`**, **`skill_model`**, **`code_plus_model`**, and **`tool_augmented`** (each carrying `set`, `n`, `pass`, `failures`, `pass_rate`, and `notes`; `null` where unmeasured, never fabricated).
+4. **Validation gates:** `p90 catalog validate` enforces both:
+   - `baselines.code_only.failures == 0` with `n > 0` on `"certification"` or `"sealed"` $\Rightarrow$ `llm_needed` MUST be `false`.
+   - Any tested entry that omits a `"model"` step or marks a `"code"` step as replacing a model step MUST have `baselines.code_only.failures == 0` with `n > 0` on `"certification"` or `"sealed"`.
+5. **Hybrid P vs NP default:** When pure code cannot hit 0 failures on semantic synthesis or heterogeneous unstructured parsing, the model handles only the bounded semantic step while deterministic code handles parsing, rendering, missing-input detection, and verification — and the combined `code_plus_model` pipeline must hit 0 failures.
+
+## 0.6. Falsification & Replication
+
+> "If we are wrong we will state it and go back to the beginning of the method, and if we have good results we will send it off for repeatability, but P vs NP typically means it's super repeatable."
+> — Donovan Baney, Nov 28 2026
+
+1. **Pre-registered falsification criterion (`prereg/criterion-2026-11-28.json`):**
+   - The Project 90 hypothesis is **FALSIFIED** if, over the pre-registered frame of verifiable-but-not-scriptable job kinds (`baselines.code_only.failures > 0`, i.e., `llm_needed: true`), **fewer than 90%** of kinds reach **0 failures** (where checker-verified `send_back_correct` counts as success, and `abstain`, `silent_wrong`, `format_error`, `send_back_wrong`, and `tool_error` all count as failures) on a **SEALED** held-out set of at least **30 trials across >= 3 seeds** per kind, using a model with **<= 3.0B parameters** with its skill.
+   - **Freeze rule:** The job-kind frame and falsification criterion in `prereg/criterion-2026-11-28.json` are frozen by a dated git commit whose SHA is recorded **before** sealed certification runs begin (the commit on branch `p90/catalog-v2-2026-11-28` is the proposal; Donovan Baney freezes it upon merge).
+   - **Exact uncertainty reporting:** Every per-kind evaluation reports the exact one-sided **95% Clopper-Pearson upper bound** on failure rate (`src/p90/stats.py`; for `0/n` failures this equals $1 - 0.05^{1/n}$, so `0/30 -> 0.0950` and `0/100 -> 0.0295`).
+2. **Commitment to publish negative results:**
+   - If the pre-registered criterion falsifies the hypothesis, we commit to publishing the negative results openly in the repository, on the public site, and in the paper, and returning to the beginning of the method (hypothesis formulation).
+3. **External replication packages (`p90 replicate` & `REPLICATION.md`):**
+   - Every certified result exports a self-contained `replication/<cert-id>/package.json` pinning git SHA, GGUF SHA-256, `llama.cpp` build, full args, seeds, sampling parameters, skill/checker/instance manifest hashes, sealed-set commitment hash with reveal procedure (`REPLICATION.md`), hardware metadata, and a one-command replay (`p90 replicate replication/<cert-id>/package.json --replay`) that re-runs and diffs outputs and checker verdicts.
+4. **Precise P vs NP repeatability framing:**
+   - **Verification** is cheap and deterministic: checking a given output is exactly repeatable across machines.
+   - **Generation** is reproducible only with pinned weights, fixed seeds, identical sampling parameters, and identical builds; in `llama.cpp`, generated tokens can still vary with batch composition (`-np` / continuous batching) and GPU kernels. Project 90 therefore measures and reports **both** byte-identical output rate and checker-verdict agreement across `-np 1` vs `-np > 1` (or repeated sequential vs concurrent requests).
+
+## 0.7. Experimental Design & Universe Denominators
+
+Full pre-registered experimental protocol: `prereg/prereg-2026-11-28.md` and `prereg/criterion-2026-11-28.json` (frozen by dated commit on merge before sealed certification runs; summarized in `paper/sections/appendix-experimental-design.tex`).
+
+- **O*NET 31.0 DWA denominators (from private job-taxonomy draft; full taxonomy lands in a later PR):**
+  - Unit of "kind of job" = one **O*NET 31.0 Detailed Work Activity (DWA)**.
+  - All O*NET 31.0 DWAs = **2,087**; repetitive frame $R$ (repeat score $\ge 3.5$) = **686**; text-feasible candidate kinds = **206**; deterministic checker against a published standard plausible = **109**; reference/gold-checkable = **92**.
+  - On the full 686 repetitive frame $R$, the ceiling for deterministic standard-checkable kinds is **109 / 686 = 15.9%**, so the 90% claim must be explicitly scoped to a narrower stated universe (and coverage is reported both with and without scriptable `llm_needed: false` kinds).
+- **Five arms:** `code_only`, `bare`, `skill`, `code_plus_model`, and `tool_augmented`, all measured on identical instances and seeds across all 7 outcome classes (`pass`, `silent_wrong`, `abstain`, `format_error`, `send_back_correct`, `send_back_wrong`, `tool_error`).
+- **Dev / sealed splits & stopping rules:** Dev split (`evals/dev.jsonl`, max 10 distillation iterations) is strictly disjoint from sealed held-out JSONL stored outside the repo with committed SHA-256 (`REPLICATION.md` reveal procedure). Evaluation stops at the **first failure on sealed** (= not certified), with **zero re-runs on sealed** after observing outcomes.
+- **Seeds & trials (Rule of Three / Clopper-Pearson):** By the rule of three ($0/n \implies \approx 3/n$ 95% upper bound; exact one-sided Clopper-Pearson in `src/p90/stats.py`), $n \ge 30$ across 3 seeds yields $\le 0.0950$, while achieving $\le 0.03$ requires $n \ge 100$ ($0/100 \rightarrow 0.0295$).
+- **Environment manifest & independent replication:** Every result JSON auto-captures git SHA, GGUF SHA-256, `llama.cpp` build, full args, sampling/seeds, GPU/driver, and host; `p90 replicate` replays packages and diffs both byte-identical outputs and checker verdicts. See `paper/sections/threats-to-validity.tex` for Threats to Validity.
+- **End-user accessibility:** Every certified entry exports generated configs under `dist-configs/<entry-id>/` (Ollama `Modelfile`, LM Studio preset JSON, and `llama.cpp` `cpu-only` + `consumer-gpu-8gb` profiles) and runs in one command via `p90 run <entry-id> --input FILE` (see `docs/QUICKSTART.md` and `scripts/cold_machine_e2e.sh`).
 
 ## 1. The Thesis
 

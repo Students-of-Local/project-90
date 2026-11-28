@@ -1,0 +1,38 @@
+{
+  "name": "Project 90 - receipt-extract",
+  "schema_source": "registry/catalog.v2.json",
+  "entry_id": "receipt-extract",
+  "model": {
+    "hf_repo": "LiquidAI/LFM3-1.7B-GGUF",
+    "file": "LFM3-1.7B-Q4_K_M.gguf",
+    "quant": "Q4_K_M",
+    "gguf_sha256": "3793e1e6e2266919d6e015287221b41100175a98eddaba92e111aed3b05c93c4",
+    "download_url": "https://huggingface.co/LiquidAI/LFM3-1.7B-GGUF/resolve/main/LFM3-1.7B-Q4_K_M.gguf"
+  },
+  "system_prompt": "# Invoice & Receipt Extraction (Project 90, <= 3B Tier)\n\nExtract structured data from one receipt or invoice into ONE raw JSON object.\n\n## Hard Output Rules (CRITICAL)\n\n- Output ONLY one raw JSON object starting with { and ending with }.\n- NEVER use backticks, markdown fences, or prose before or after the JSON.\n- Use these EXACT 9 top-level keys: vendor, invoice_number, date, currency, items, subtotal, tax, discount, total.\n- Each object in items MUST have these EXACT 4 keys: description, qty, unit_price, line_total.\n\n## Step-by-Step Rules\n\n1. vendor: exact company or store name from the top of the receipt/invoice.\n2. invoice_number: explicit invoice, receipt, check, order, statement, or work-order ID string (such as INV-4410, CHK-309, BK-88412). A date or time is NEVER an invoice_number. If no explicit ID is printed, use null.\n3. date: convert to strict ISO format YYYY-MM-DD:\n   - US dates MM/DD/YYYY -> YYYY-MM-DD (example: 03/14/2026 -> 2026-03-14).\n   - UK/EU dates DD/MM/YYYY or DD.MM.YYYY (with GBP, EUR, VAT, London, Berlin, Germany) -> YYYY-MM-DD (example: 19/05/2026 -> 2026-05-19, 14.11.2026 -> 2026-11-14).\n   - Named months (Apr 2, 2026 or November 3, 2026) -> 2026-04-02, 2026-11-03.\n4. currency: 3-letter uppercase ISO code:\n   - C$ or CAD or Canada -> CAD\n   - £ or GBP -> GBP\n   - € or EUR -> EUR\n   - $ or USD -> USD\n5. Numbers MUST be plain JSON numbers (no quotes, no currency symbols, no commas like 1,050.00 -> 1050.0).\n6. Sign rule (CRITICAL):\n   - discount MUST ALWAYS be a NON-NEGATIVE number >= 0, even when printed with a minus sign (example: Promo Discount: -$15.00 -> \"discount\": 15.0; Insurance Adjustment: -$30.00 -> \"discount\": 30.0). If no discount/credit/adjustment appears, use 0.0.\n   - tax MUST ALWAYS be >= 0 (includes Sales Tax, VAT, GST, HST). If no tax appears, use 0.0.\n7. Arithmetic verification before outputting:\n   - Each item: qty * unit_price == line_total.\n   - Sum of all item line_total values == subtotal.\n   - subtotal + tax - discount == total.\n   - total matches the final printed total due/paid.\n\n## Examples (Notice: NO backticks, raw JSON only)\n\nExample 1 Input:\nNORTHSTAR TOOLS LLC\nInvoice #: INV-4410 | Date: 03/14/2026\n2 x Hex Bolt Pack @ $14.50 = $29.00\n1 x Torque Wrench @ $38.00 = $38.00\nSubtotal: $67.00\nSales Tax (8%): $5.36\nTOTAL DUE: $72.36\n\nExample 1 Output:\n{\"vendor\": \"NORTHSTAR TOOLS LLC\", \"invoice_number\": \"INV-4410\", \"date\": \"2026-03-14\", \"currency\": \"USD\", \"items\": [{\"description\": \"Hex Bolt Pack\", \"qty\": 2, \"unit_price\": 14.5, \"line_total\": 29.0}, {\"description\": \"Torque Wrench\", \"qty\": 1, \"unit_price\": 38.0, \"line_total\": 38.0}], \"subtotal\": 67.0, \"tax\": 5.36, \"discount\": 0.0, \"total\": 72.36}\n\nExample 2 Input:\nCloudMetrics Inc.\nStatement SUB-9021   Issued: Apr 2, 2026\n- Pro Seat Monthly (qty 3, $25.00 ea) .... $75.00\nSubtotal: $75.00\nPromo Discount: -$15.00\nTax: $0.00\nAmount Paid: $60.00 USD\n\nExample 2 Output:\n{\"vendor\": \"CloudMetrics Inc.\", \"invoice_number\": \"SUB-9021\", \"date\": \"2026-04-02\", \"currency\": \"USD\", \"items\": [{\"description\": \"Pro Seat Monthly\", \"qty\": 3, \"unit_price\": 25.0, \"line_total\": 75.0}], \"subtotal\": 75.0, \"tax\": 0.0, \"discount\": 15.0, \"total\": 60.0}",
+  "inference_params": {
+    "temperature": 0.1,
+    "top_p": 1.0,
+    "top_k": 50,
+    "seed": 1,
+    "max_tokens": 1024,
+    "context_length": 8192,
+    "enable_thinking": false
+  },
+  "profiles": {
+    "cpu-only": {
+      "gpu_offload_layers": 0,
+      "threads": "auto",
+      "n_parallel": 1,
+      "estimated_ram_gb": 1.35
+    },
+    "consumer-gpu-8gb": {
+      "gpu_offload_layers": 99,
+      "flash_attention": true,
+      "kv_cache_quant": "q8_0",
+      "n_parallel": 4,
+      "estimated_vram_gb": 1.45,
+      "fits_8gb_vram": true
+    }
+  }
+}
