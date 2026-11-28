@@ -118,7 +118,7 @@ OUT_DIR="$REPO_DIR/results/cold-machine"
 mkdir -p "$OUT_DIR"
 E2E_LOG="$TMPDIR_WORK/e2e.log"
 set +e
-(cd "$REPO_DIR" && "$P90_BIN" e2e "$ENTRY_ID" --n "$N_TRIALS" --pipeline code_plus_model --endpoint "http://127.0.0.1:$PORT" --gguf-path "$GGUF_PATH" --no-save >"$E2E_LOG" 2>&1)
+(cd "$REPO_DIR" && "$P90_BIN" e2e "$ENTRY_ID" --n "$N_TRIALS" --pipeline code_plus_model --endpoint "http://127.0.0.1:$PORT" --gguf-path "$GGUF_PATH" --allow-dirty --no-save >"$E2E_LOG" 2>&1)
 E2E_RC=$?
 set -e
 cat "$E2E_LOG"

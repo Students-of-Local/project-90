@@ -455,6 +455,8 @@ def _cmd_e2e(args: argparse.Namespace) -> int:
         pipeline=pipeline,
         gguf_path=gguf_path,
         engine_override=args.engine,
+        server_argv_actual=args.server_argv.split() if args.server_argv else None,
+        allow_dirty=args.allow_dirty,
         max_attempts=args.max_attempts,
         verbose=not args.quiet,
         root=root,
@@ -692,6 +694,8 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_e2e.add_argument("--mode", default="distilled", choices=["distilled", "bare"])
     p_e2e.add_argument("--gguf-path", default=None, help="Explicit local GGUF path to hash-verify")
+    p_e2e.add_argument("--server-argv", default=None, help="Actual server command line string for provenance")
+    p_e2e.add_argument("--allow-dirty", action="store_true", help="Allow exploratory run on a dirty git worktree (default: refuse)")
     p_e2e.add_argument("--max-attempts", type=int, default=3)
     p_e2e.add_argument("--no-save", action="store_true")
     p_e2e.add_argument("--quiet", action="store_true")

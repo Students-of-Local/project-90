@@ -21,6 +21,9 @@ HAS_JSONSCHEMA = importlib.util.find_spec("jsonschema") is not None
 
 class TestStatsAndReplication(unittest.TestCase):
     def test_clopper_pearson_upper_exact_values(self) -> None:
+        # Exact closed form for 0/10 at alpha=0.05: 1 - 0.05^(1/10) = 0.258866...
+        ub_10 = clopper_pearson_upper(0, 10, alpha=0.05)
+        self.assertAlmostEqual(ub_10, 0.2589, places=4)
         # Exact closed form for 0/30 at alpha=0.05: 1 - 0.05^(1/30) = 0.095034...
         ub_30 = clopper_pearson_upper(0, 30, alpha=0.05)
         self.assertAlmostEqual(ub_30, 0.095034, places=4)

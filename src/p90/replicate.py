@@ -67,6 +67,10 @@ def build_replication_package(
     failures = n_tot - ok_cnt
 
     per_inst = data.get("per_instance") or []
+    uniq_all = {r["case_id"] for r in per_inst}
+    uniq_failed = {r["case_id"] for r in per_inst if r.get("outcome_class") not in {"pass", "send_back_correct"}}
+    k_uniq = len(uniq_all) or int(td.get("total_unique_instances") or 0)
+    k_fail = len(uniq_failed)
     expected_records = [
         {
             "trial_index": r["trial_index"],
@@ -83,9 +87,13 @@ def build_replication_package(
     except ValueError:
         rel_res = str(res_path)
 
+    home_str = str(Path.home())
+    clean_argv = [str(a).replace(home_str, "~") for a in (prov.get("argv") or [])]
+
     pkg: dict[str, Any] = {
         "schema_version": "1.0",
         "cert_id": cert_id,
+        "split_label": td.get("split_label", "public held-out (leaked), not sealed"),
         "generated_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "source_result_path": rel_res,
         "source_result_sha256": sha256_file(res_path),
@@ -103,10 +111,14 @@ def build_replication_package(
             "endpoint_kind": prov.get("endpoint_kind"),
             "llama_cpp_build": prov.get("llama_cpp_build"),
             "server_build": prov.get("server_build"),
+            "server_argv_actual": prov.get("server_argv_actual"),
+            "server_argv_backfill_note": prov.get("server_argv_backfill_note"),
+            "server_launch_script": prov.get("server_launch_script"),
+            "server_launch_script_sha256": prov.get("server_launch_script_sha256"),
             "server_args_file": prov.get("server_args_file"),
             "server_args_file_contents": prov.get("server_args_file_contents"),
             "server_args": prov.get("server_args"),
-            "argv": prov.get("argv"),
+            "argv": clean_argv,
             "ctx": prov.get("ctx"),
             "n_parallel": prov.get("n_parallel"),
             "sampling": prov.get("sampling"),
@@ -127,7 +139,15 @@ def build_replication_package(
         "pipeline": data.get("pipeline", "code_plus_model"),
         "trial_design": td,
         "expected_counts": counts,
-        "expected_clopper_pearson_upper_95": round(clopper_pearson_upper(failures, n_tot, 0.05), 6) if n_tot > 0 else None,
+        "expected_unique_instance_clopper_pearson_upper_95": (
+            round(clopper_pearson_upper(k_fail, k_uniq, 0.05), 6) if k_uniq > 0 else None
+        ),
+        "expected_per_trial_clopper_pearson_upper_95": (
+            round(clopper_pearson_upper(failures, n_tot, 0.05), 6) if n_tot > 0 else None
+        ),
+        "expected_clopper_pearson_upper_95": (
+            round(clopper_pearson_upper(k_fail, k_uniq, 0.05), 6) if k_uniq > 0 else None
+        ),
         "expected_per_instance": expected_records,
         "replay_command": f"PYTHONPATH=src python3 -m p90 replicate replication/{cert_id}/package.json --replay",
     }

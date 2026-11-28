@@ -61,19 +61,21 @@ def _http_get_json(url: str, timeout: int = 10) -> dict[str, Any] | None:
         return None
 
 
-def _git_provenance(root: Path) -> tuple[str | None, bool]:
+def _git_provenance(root: Path) -> tuple[str | None, bool, list[str]]:
     sha: str | None = None
     dirty = False
+    dirty_files: list[str] = []
     try:
         p = subprocess.run(["git", "rev-parse", "HEAD"], cwd=root, capture_output=True, text=True, timeout=5)
         if p.returncode == 0:
             sha = p.stdout.strip()
         p2 = subprocess.run(["git", "status", "--porcelain"], cwd=root, capture_output=True, text=True, timeout=5)
-        if p2.returncode == 0:
-            dirty = bool(p2.stdout.strip())
+        if p2.returncode == 0 and p2.stdout.strip():
+            dirty = True
+            dirty_files = [ln.strip() for ln in p2.stdout.splitlines() if ln.strip()]
     except Exception:
         pass
-    return sha, dirty
+    return sha, dirty, dirty_files
 
 
 def _gpu_provenance() -> list[dict[str, str]]:
@@ -190,11 +192,22 @@ def _detect_endpoint_and_model(
         if not matched_id:
             raise RuntimeError(f"Endpoint {base} does not serve expected LFM3-1.7B model (found: {all_candidates}).")
         build_info = str((props or {}).get("build_info") or detect_llama_cpp_build() or "unknown")
+        props_summary: dict[str, Any] = {
+            "v1_models": served_ids,
+            "props_model_path": model_path_prop,
+            "build_info": build_info,
+        }
+        if isinstance(props, dict):
+            if "total_slots" in props:
+                props_summary["total_slots"] = props["total_slots"]
+            dgs = props.get("default_generation_settings") or {}
+            if "n_ctx" in dgs:
+                props_summary["n_ctx"] = dgs["n_ctx"]
         return (
             "openai",
             matched_id,
             build_info,
-            {"v1_models": served_ids, "props_model_path": model_path_prop, "build_info": build_info},
+            props_summary,
         )
 
     raise RuntimeError(f"Could not reach or identify inference server at {base}.")
@@ -666,6 +679,8 @@ def run_e2e(
     gguf_path: Path | None = None,
     engine_override: str | None = None,
     systemd_unit: str | None = None,
+    server_argv_actual: list[str] | None = None,
+    allow_dirty: bool = False,
     max_attempts: int = 3,
     verbose: bool = True,
     root: Path | None = None,
@@ -676,6 +691,21 @@ def run_e2e(
         raise ValueError(f"Unsupported pipeline: {pipeline!r} (expected one of {PIPELINES})")
 
     base = root or repo_root()
+    git_sha_pre, git_dirty_pre, git_dirty_files = _git_provenance(base)
+    if git_dirty_pre and not allow_dirty:
+        preview = ", ".join(git_dirty_files[:8])
+        more = f" (+{len(git_dirty_files) - 8} more)" if len(git_dirty_files) > 8 else ""
+        raise RuntimeError(
+            f"Refusing to run certification-grade e2e on a dirty git worktree ({len(git_dirty_files)} path(s): "
+            f"{preview}{more}). Commit or stash changes first, or pass --allow-dirty for exploratory runs."
+        )
+    if git_dirty_pre and verbose:
+        print(
+            f"WARNING: Running e2e with --allow-dirty on a dirty git worktree ({len(git_dirty_files)} path(s)); "
+            "result will be marked certification_grade=false.",
+            file=sys.stderr,
+        )
+
     entry = show_catalog_entry(entry_id, base)
     if entry.get("status") != "tested":
         raise ValueError(f"Entry {entry_id!r} has status={entry.get('status')!r}; only 'tested' entries can run e2e.")
@@ -761,10 +791,21 @@ def run_e2e(
     else:
         skill_text_eff = skill_text
 
-    args_file_rel = rt.get("server_args_file")
+    # Only claim catalog's server_args_file when the actual endpoint & engine match the catalog default
+    catalog_args_file_rel = rt.get("server_args_file")
+    endpoint_matches_catalog = (
+        pipeline != "code_only"
+        and eff_endpoint.rstrip("/") == str(rt.get("endpoint_hint") or "").rstrip("/")
+        and ((rt.get("engine") == "ollama" and backend_kind == "ollama") or (rt.get("engine") == "llama.cpp" and backend_kind == "openai"))
+    )
+    args_file_rel: str | None = catalog_args_file_rel if endpoint_matches_catalog else None
     args_file_contents: str | None = None
     if args_file_rel and (base / args_file_rel).is_file():
         args_file_contents = (base / args_file_rel).read_text(encoding="utf-8")
+
+    # Prefer live server /props ctx and n_parallel when reported
+    live_ctx = probe_info.get("n_ctx") if isinstance(probe_info.get("n_ctx"), int) else ctx
+    live_np = probe_info.get("total_slots") if isinstance(probe_info.get("total_slots"), int) else n_parallel
 
     # 4. Execute all trials
     start_dt = datetime.now(timezone.utc)
@@ -1053,7 +1094,26 @@ def run_e2e(
 
     wall_sec = round(time.perf_counter() - t_wall0, 2)
     end_dt = datetime.now(timezone.utc)
-    git_sha, git_dirty = _git_provenance(base)
+    git_sha, git_dirty, git_dirty_after = _git_provenance(base)
+
+    # Compute BOTH per-trial AND per-unique-instance Clopper-Pearson upper bounds!
+    # An instance counts as failed if ANY trial on that unique case_id failed.
+    unique_failed_ids = {
+        r["case_id"]
+        for r in per_instance
+        if r["outcome_class"] not in {"pass", "send_back_correct"}
+    }
+    unique_total = len({r["case_id"] for r in per_instance})
+    unique_failures = len(unique_failed_ids)
+    trial_success = counts["pass"] + counts["send_back_correct"]
+    trial_failures = len(per_instance) - trial_success
+
+    split_is_sealed = bool((entry.get("instances") or {}).get("sealed_count"))
+    split_label = (
+        "sealed held-out"
+        if split_is_sealed
+        else "public held-out (leaked), not sealed"
+    )
 
     result: dict[str, Any] = {
         "schema_version": "2.0",
@@ -1066,7 +1126,9 @@ def run_e2e(
         "provenance": {
             "git_sha": git_sha,
             "git_dirty": git_dirty,
-            "gguf_path": str(resolved_gguf) if resolved_gguf else None,
+            "git_dirty_files": git_dirty_files if git_dirty_pre else git_dirty_after,
+            "certification_grade": not git_dirty and split_is_sealed,
+            "gguf_path": str(resolved_gguf).replace(str(Path.home()), "~") if resolved_gguf else None,
             "gguf_sha256": verified_gguf_sha,
             "code_only_solution_path": str(code_only_path.relative_to(base)) if code_only_path else None,
             "code_only_solution_sha256": code_only_sha,
@@ -1084,11 +1146,13 @@ def run_e2e(
             "llama_cpp_build": server_build if backend_kind == "openai" else detect_llama_cpp_build(),
             "server_build": server_build,
             "argv": list(sys.argv),
+            "server_argv_actual": server_argv_actual,
             "server_args_file": args_file_rel,
             "server_args_file_contents": args_file_contents,
-            "server_args": rt.get("server_args"),
-            "ctx": ctx if pipeline != "code_only" else None,
-            "n_parallel": n_parallel if pipeline != "code_only" else 1,
+            "catalog_default_server_args_file": catalog_args_file_rel,
+            "server_args": rt.get("server_args") if endpoint_matches_catalog else None,
+            "ctx": live_ctx if pipeline != "code_only" else None,
+            "n_parallel": live_np if pipeline != "code_only" else 1,
             "sampling": (
                 {
                     "temperature": temperature,
@@ -1115,30 +1179,40 @@ def run_e2e(
             "wall_sec": wall_sec,
         },
         "trial_design": {
+            "split_label": split_label,
             "requested_complete_n": n,
             "complete_trials": sum(1 for r in per_instance if not r["is_incomplete"]),
             "complete_unique_instances": len(complete_pool),
             "incomplete_trials": sum(1 for r in per_instance if r["is_incomplete"]),
             "incomplete_unique_instances": len(sendback_cases) if include_sendback else 0,
             "total_trials": len(per_instance),
-            "total_unique_instances": len(complete_pool) + (len(sendback_cases) if include_sendback else 0),
+            "total_unique_instances": unique_total,
         },
         "counts": counts,
         "statistics": {
-            "success_count": counts["pass"] + counts["send_back_correct"],
-            "failure_count": len(per_instance) - (counts["pass"] + counts["send_back_correct"]),
+            "success_count": trial_success,
+            "failure_count": trial_failures,
             "total_trials": len(per_instance),
-            "clopper_pearson_upper_95": (
-                round(
-                    clopper_pearson_upper(
-                        len(per_instance) - (counts["pass"] + counts["send_back_correct"]),
-                        len(per_instance),
-                        alpha=0.05,
-                    ),
-                    6,
-                )
+            "unique_instances": unique_total,
+            "unique_instance_failures": unique_failures,
+            "unique_instance_clopper_pearson_upper_95": (
+                round(clopper_pearson_upper(unique_failures, unique_total, alpha=0.05), 6)
+                if unique_total > 0
+                else None
+            ),
+            "per_trial_clopper_pearson_upper_95": (
+                round(clopper_pearson_upper(trial_failures, len(per_instance), alpha=0.05), 6)
                 if per_instance
                 else None
+            ),
+            "clopper_pearson_upper_95": (
+                round(clopper_pearson_upper(unique_failures, unique_total, alpha=0.05), 6)
+                if unique_total > 0
+                else None
+            ),
+            "statistical_note": (
+                "Headline bound is per-unique-instance (K unique cases; any trial failure marks that instance failed). "
+                "Per-trial bound treats repeated seeds over the same K instances as independent and overstates confidence."
             ),
         },
         "throughput": {

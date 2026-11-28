@@ -676,7 +676,7 @@ def run_route_eval(
 
     wall_sec = round(time.perf_counter() - t_wall0, 2)
     end_dt = datetime.now(timezone.utc)
-    git_sha, git_dirty = _git_provenance(base)
+    git_sha, git_dirty, git_dirty_files = _git_provenance(base)
 
     result: dict[str, Any] = {
         "schema_version": "2.0",

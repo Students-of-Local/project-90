@@ -50,6 +50,7 @@ class TestE2ERunner(unittest.TestCase):
             n=10,
             pipeline="code_only",
             include_sendback=True,
+            allow_dirty=True,
             verbose=False,
             root=ROOT,
             save=False,
@@ -58,6 +59,27 @@ class TestE2ERunner(unittest.TestCase):
         self.assertEqual(res["pipeline"], "code_only")
         self.assertEqual(res["counts"]["send_back_correct"], res["trial_design"]["incomplete_trials"])
         self.assertEqual(res["counts"]["send_back_wrong"], 0)
+        self.assertEqual(res["trial_design"]["split_label"], "public held-out (leaked), not sealed")
+        self.assertIsNotNone(res["statistics"]["unique_instance_clopper_pearson_upper_95"])
+        self.assertIsNotNone(res["statistics"]["per_trial_clopper_pearson_upper_95"])
+        # code_only does not falsely claim Ollama's server_args_file
+        self.assertIsNone(res["provenance"]["server_args_file"])
+
+    def test_dirty_worktree_refused_unless_allow_dirty(self) -> None:
+        from unittest import mock
+
+        with mock.patch("p90.e2e._git_provenance", return_value=("deadbeef", True, ["M foo.py"])):
+            with self.assertRaises(RuntimeError) as ctx:
+                run_e2e(
+                    "conventional-commit",
+                    n=1,
+                    pipeline="code_only",
+                    allow_dirty=False,
+                    verbose=False,
+                    root=ROOT,
+                    save=False,
+                )
+            self.assertIn("dirty git worktree", str(ctx.exception))
 
 
 if __name__ == "__main__":
