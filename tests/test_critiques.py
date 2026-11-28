@@ -250,7 +250,10 @@ class TestClairvoyanceExhibitClassification(unittest.TestCase):
             self.assertIn(b["script_revised_after_failure"], {True, False, "unknown"}, bid)
             self.assertGreaterEqual(b["dev_n"], 30, bid)
             self.assertGreaterEqual(b["val_n"], 30, bid)
+            self.assertEqual(b["val_distinct_n"], 35, bid)
             self.assertTrue(b["val_seed_source"], bid)
+            if bid != "wcag_html_audit":
+                self.assertEqual(b["dev_val_overlap"], 0, bid)
 
         by_pair = {(r["card_num"], r["outcome_idx"]): r for r in outcomes}
         for row in outcomes:
@@ -331,6 +334,8 @@ class TestClairvoyanceExhibitClassification(unittest.TestCase):
             self.assertIn("200/600", doc_text, f"Missing prior 200/600 disclosure in {doc_name}")
             self.assertIn(f"{stats['direct_baseline_count']}/600", doc_text, f"Missing direct count in {doc_name}")
             self.assertIn(f"{stats['pattern_proxy_count']}/600", doc_text, f"Missing proxy count in {doc_name}")
+            self.assertIn("second seed from the same generator, not independent data", doc_text, doc_name)
+        self.assertNotIn("refuted on the tested", objections_text)
 
 
 if __name__ == "__main__":

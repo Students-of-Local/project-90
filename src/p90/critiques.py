@@ -196,7 +196,7 @@ def _expand_dynamic_tokens(text: str, note_map: dict[str, int], clairvoyance_sta
         f"`requires_private_data`: {clairvoyance_stats['not_checkable_reasons'].get('requires_private_data', 0)}). "
         f"Of the {clairvoyance_stats['checkable_count']} checkable candidates, **{cc['no_llm_needed']} ({cc['no_llm_needed'] / n_out * 100:.1f}%)** "
         f"are backed by **direct-match** executed frozen stdlib `code_only` baselines ({clairvoyance_stats['distinct_baseline_scripts']} scripts, "
-        f"dev {clairvoyance_stats['dev_total_failures']}/{clairvoyance_stats['dev_total_instances']} & fresh validation "
+        f"dev {clairvoyance_stats['dev_total_failures']}/{clairvoyance_stats['dev_total_instances']} & second-seed "
         f"{clairvoyance_stats['val_total_failures']}/{clairvoyance_stats['val_total_instances']} failures) and are excluded from the LLM claim as `no_llm_needed` "
         f"(replacing the earlier overstated {clairvoyance_stats['prior_no_llm_needed_count']}/{n_out} figure, which had credited {clairvoyance_stats['pattern_proxy_count']} pattern proxies). "
         f"The remaining checkable candidates comprise **{cc['small_model_skill_or_tool']} ({cc['small_model_skill_or_tool'] / n_out * 100:.1f}%)** "
@@ -211,7 +211,7 @@ def _expand_dynamic_tokens(text: str, note_map: dict[str, int], clairvoyance_sta
     reply_summary = (
         f"On this 600-outcome sample, {clairvoyance_stats['checkable_count']}/600 ({clairvoyance_stats['checkable_count'] / n_out * 100:.1f}%) "
         f"yielded checkable candidates: {cc['no_llm_needed']} direct-match measured `no_llm_needed` "
-        f"(dev {clairvoyance_stats['dev_total_failures']}/{clairvoyance_stats['dev_total_instances']} & fresh validation "
+        f"(dev {clairvoyance_stats['dev_total_failures']}/{clairvoyance_stats['dev_total_instances']} & second-seed "
         f"{clairvoyance_stats['val_total_failures']}/{clairvoyance_stats['val_total_instances']} failures across {clairvoyance_stats['distinct_baseline_scripts']} frozen scripts; "
         f"down from an earlier overstated {clairvoyance_stats['prior_no_llm_needed_count']}/600 after separating {clairvoyance_stats['pattern_proxy_count']} pattern proxies), "
         f"{cc['small_model_skill_or_tool']} hypothesized `small_model_skill_or_tool` ({clairvoyance_stats['small_model_non_scriptable_count']} non-scriptable + "

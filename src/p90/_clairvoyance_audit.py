@@ -13,91 +13,102 @@ PRIOR_AUDIT_COMMIT = "5b968f6"
 PRIOR_NO_LLM_COUNT = 200
 VAL_SEED_PREFIX = "p90-clairvoyance-val-v1"
 
+# Deterministic seed counter overrides (first counter in 0..2000 giving 35/35 distinct and 0 overlap with dev).
+# Scripts not listed use counter 0 (p90-clairvoyance-val-v1:<baseline_id>).
+# Note: wcag_html_audit cannot reach 0 overlap within 2000 counters because its frozen generator picks (fg, bg)
+# from 3 fixed pairs per index i ((2/3)^35 ~ 7e-7); it stays at counter 0 with 11/35 overlap disclosed plainly.
+VAL_SEED_COUNTERS: dict[str, int] = {
+    "eligibility_dti_rules": 2,
+    "rate_fee_calculator": 11,
+    "tax_kpi_segment": 1182,
+    "training_attendance_audit": 1,
+}
+
 # Exact provenance for all 18 frozen baseline scripts (docs/critiques/clairvoyance/baselines/*.py)
 BASELINE_REVISION_PROVENANCE: dict[str, dict[str, object]] = {
     "calendar_slot_matcher": {
         "script_revised_after_failure": False,
-        "revision_note": "Passed 35/35 on initial dev run and 35/35 on fresh validation seed with no edits.",
+        "revision_note": "Passed 35/35 on initial dev run and 35/35 on second-seed validation with no edits.",
     },
     "cpm_eta_pricing": {
         "script_revised_after_failure": False,
-        "revision_note": "Passed 35/35 on initial dev run and 35/35 on fresh validation seed with no edits.",
+        "revision_note": "Passed 35/35 on initial dev run and 35/35 on second-seed validation with no edits.",
     },
     "deadline_obligation_tracker": {
         "script_revised_after_failure": False,
-        "revision_note": "Passed 35/35 on initial dev run and 35/35 on fresh validation seed with no edits.",
+        "revision_note": "Passed 35/35 on initial dev run and 35/35 on second-seed validation with no edits.",
     },
     "eligibility_dti_rules": {
         "script_revised_after_failure": False,
         "revision_note": (
-            "Passed 35/35 on initial dev run and 35/35 on fresh validation seed with no edits "
-            "(34/35 distinct inputs on validation seed)."
+            "Passed 35/35 on initial dev run and 35/35 distinct non-overlapping second-seed instances "
+            "(deterministic counter 2) with no script edits."
         ),
     },
     "healthcare_claim_edits": {
         "script_revised_after_failure": False,
-        "revision_note": "Passed 35/35 on initial dev run and 35/35 on fresh validation seed with no edits.",
+        "revision_note": "Passed 35/35 on initial dev run and 35/35 on second-seed validation with no edits.",
     },
     "ledger_three_way_match": {
         "script_revised_after_failure": False,
-        "revision_note": "Passed 35/35 on initial dev run and 35/35 on fresh validation seed with no edits.",
+        "revision_note": "Passed 35/35 on initial dev run and 35/35 on second-seed validation with no edits.",
     },
     "metadata_webvtt_ops": {
         "script_revised_after_failure": False,
-        "revision_note": "Passed 35/35 on initial dev run and 35/35 on fresh validation seed with no edits.",
+        "revision_note": "Passed 35/35 on initial dev run and 35/35 on second-seed validation with no edits.",
     },
     "numeric_anomaly_detect": {
         "script_revised_after_failure": True,
         "revision_note": (
             "Failed 2/35 on initial dev run (z_threshold=2.5) and 1/35 after bumping z_threshold=3.5; "
             "synthetic inlier generator was then calibrated to evenly spaced inliers in [base_mean-2, base_mean+2] "
-            "before passing 35/35 on dev seed and 35/35 on fresh validation seed."
+            "before passing 35/35 on dev seed and 35/35 on second-seed validation."
         ),
     },
     "payroll_overtime_calc": {
         "script_revised_after_failure": False,
-        "revision_note": "Passed 35/35 on initial dev run and 35/35 on fresh validation seed with no edits.",
+        "revision_note": "Passed 35/35 on initial dev run and 35/35 on second-seed validation with no edits.",
     },
     "rate_fee_calculator": {
         "script_revised_after_failure": False,
         "revision_note": (
             "Generator edited once before any solver failure to fix a 34/35 duplicate dev input; "
-            "0 solver failures on dev and fresh validation seeds."
+            "0 solver failures on dev and second-seed validations."
         ),
     },
     "rbac_network_audit": {
         "script_revised_after_failure": False,
-        "revision_note": "Passed 35/35 on initial dev run and 35/35 on fresh validation seed with no edits.",
+        "revision_note": "Passed 35/35 on initial dev run and 35/35 on second-seed validation with no edits.",
     },
     "record_clean_dedup": {
         "script_revised_after_failure": False,
-        "revision_note": "Passed 35/35 on initial dev run and 35/35 on fresh validation seed with no edits.",
+        "revision_note": "Passed 35/35 on initial dev run and 35/35 on second-seed validation with no edits.",
     },
     "schedule_reminder_plan": {
         "script_revised_after_failure": False,
-        "revision_note": "Passed 35/35 on initial dev run and 35/35 on fresh validation seed with no edits.",
+        "revision_note": "Passed 35/35 on initial dev run and 35/35 on second-seed validation with no edits.",
     },
     "tabular_schema_validate": {
         "script_revised_after_failure": False,
-        "revision_note": "Passed 35/35 on initial dev run and 35/35 on fresh validation seed with no edits.",
+        "revision_note": "Passed 35/35 on initial dev run and 35/35 on second-seed validation with no edits.",
     },
     "tax_kpi_segment": {
         "script_revised_after_failure": False,
-        "revision_note": "Passed 35/35 on initial dev run and 35/35 on fresh validation seed with no edits.",
+        "revision_note": "Passed 35/35 on initial dev run and 35/35 on second-seed validation with no edits.",
     },
     "training_attendance_audit": {
         "script_revised_after_failure": False,
-        "revision_note": "Passed 35/35 on initial dev run and 35/35 on fresh validation seed with no edits.",
+        "revision_note": "Passed 35/35 on initial dev run and 35/35 on second-seed validation with no edits.",
     },
     "version_retention_index": {
         "script_revised_after_failure": False,
-        "revision_note": "Passed 35/35 on initial dev run and 35/35 on fresh validation seed with no edits.",
+        "revision_note": "Passed 35/35 on initial dev run and 35/35 on second-seed validation with no edits.",
     },
     "wcag_html_audit": {
         "script_revised_after_failure": False,
         "revision_note": (
             "Generator edited once before any solver failure to make HTML headings/images distinct per instance "
-            "(16/35 -> 35/35); 0 solver failures on dev and fresh validation seeds."
+            "(16/35 -> 35/35); 0 solver failures on dev and second-seed validations."
         ),
     },
 }

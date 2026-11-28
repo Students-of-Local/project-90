@@ -23,6 +23,7 @@ from p90._clairvoyance_audit import (
     PRIOR_NO_LLM_COUNT,
     RETRIAGED_FROM_NEEDS_LARGER_MODEL,
     RETRIAGED_SMALL_TO_UNMEASURED_SCRIPTABLE,
+    VAL_SEED_COUNTERS,
     VAL_SEED_PREFIX,
 )
 from p90._clairvoyance_data_a import OUTCOME_SPECS_A
@@ -104,8 +105,8 @@ RUBRIC_HEADER: dict[str, str] = {
     "no_llm_needed": (
         "Assigned ONLY when baseline_match == 'direct' (the frozen stdlib script's generator and checker implement "
         "the same input-to-output transformation on the same kind of domain object as candidate_task) AND the script "
-        "passed with n >= 30 and 0 failures on BOTH the development seed and a fresh validation seed never used in "
-        "development (class_basis = 'measured_baseline'). Pattern-proxy baselines and unmeasured scriptable candidates "
+        "passed with n >= 30 and 0 failures on BOTH the development seed and a second seed from the same synthetic "
+        "generator (class_basis = 'measured_baseline'). Pattern-proxy baselines and unmeasured scriptable candidates "
         "are NEVER assigned no_llm_needed. Covers only the structured-input candidate_task, not unstructured parsing."
     ),
     "small_model_skill_or_tool": (
@@ -145,8 +146,9 @@ def clairvoyance_dir(root: Path) -> Path:
 
 
 def validation_seed_for(baseline_id: str) -> tuple[str, int]:
-    """Derive a deterministic validation seed from a fixed string never used in development."""
-    source = f"{VAL_SEED_PREFIX}:{baseline_id}"
+    """Derive a deterministic second-seed string (with recorded counter when needed) and integer seed."""
+    counter = VAL_SEED_COUNTERS.get(baseline_id, 0)
+    source = f"{VAL_SEED_PREFIX}:{baseline_id}" if counter == 0 else f"{VAL_SEED_PREFIX}:{baseline_id}:{counter}"
     seed = int(hashlib.sha256(source.encode("utf-8")).hexdigest()[:8], 16)
     return source, seed
 
@@ -662,7 +664,8 @@ def build_outcomes_classified(root: Path, onet_zip_path: Path = Path("/tmp/onet-
             "val_seed_prefix": VAL_SEED_PREFIX,
             "summary": (
                 "Post-5b968f6 audit correction: separated direct baseline matches from pattern proxies, "
-                "froze all 18 scripts and evaluated each on a fresh validation seed (n=35), recorded "
+                "froze all 18 scripts and evaluated each on a second seed from the same synthetic generator (n=35, "
+                "using deterministic seed counters to remove dev overlap wherever possible), recorded "
                 "script_revised_after_failure provenance, and re-triaged all needs_larger_model and "
                 "small_model_skill_or_tool rows against the classic-solver/scriptability rule."
             ),
@@ -670,8 +673,9 @@ def build_outcomes_classified(root: Path, onet_zip_path: Path = Path("/tmp/onet-
         "disclaimer": (
             "Task candidates and rubric-triaged classes (small_model_skill_or_tool, needs_larger_model, not_checkable) "
             "are model-drafted and unreviewed hypotheses. Only direct-match no_llm_needed rows are backed by executed "
-            "frozen stdlib baseline scripts passing n=35 development and n=35 fresh validation instances with 0 failures "
-            "(assuming structured inputs; unstructured parsing is not covered). No LLM was run for this classification. "
+            "frozen stdlib baseline scripts passing n=35 development and n=35 second-seed synthetic instances with 0 failures "
+            "(assuming structured inputs; unstructured parsing is not covered; the second seed comes from the same synthetic "
+            "generator and is not independent data). No LLM was run for this classification. "
             "The exhibit's 'fit' field (automate/assist/both) is the exhibit author's label and is NOT ground truth."
         ),
         "citation": "Clairvoyance Artisan Cards exhibit by hatcher, clairvoyanceai.com, from a critic's examples",
@@ -800,6 +804,16 @@ def compute_clairvoyance_stats(data: dict[str, Any], cards: list[dict[str, Any]]
     val_total_instances = sum(int(b["val_n"]) for b in distinct_scripts)
     val_total_failures = sum(int(b["val_failures"]) for b in distinct_scripts)
     revised_scripts = [b["baseline_id"] for b in distinct_scripts if b.get("script_revised_after_failure") is True]
+    overlapping_scripts = [
+        {"baseline_id": b["baseline_id"], "overlap": int(b.get("dev_val_overlap", 0)), "val_n": int(b["val_n"])}
+        for b in distinct_scripts
+        if int(b.get("dev_val_overlap", 0)) > 0
+    ]
+    non_distinct_val_scripts = [
+        {"baseline_id": b["baseline_id"], "val_distinct_n": int(b.get("val_distinct_n", b["val_n"])), "val_n": int(b["val_n"])}
+        for b in distinct_scripts
+        if int(b.get("val_distinct_n", b["val_n"])) < int(b["val_n"])
+    ]
 
     reclass_kinds = Counter(
         r["reclassification"]["change_kind"]
@@ -862,6 +876,8 @@ def compute_clairvoyance_stats(data: dict[str, Any], cards: list[dict[str, Any]]
         "val_total_instances": val_total_instances,
         "val_total_failures": val_total_failures,
         "revised_scripts": revised_scripts,
+        "overlapping_scripts": overlapping_scripts,
+        "non_distinct_val_scripts": non_distinct_val_scripts,
         "prior_no_llm_needed_count": int(audit_rev.get("prior_no_llm_needed_count", PRIOR_NO_LLM_COUNT)),
         "prior_audit_commit": str(audit_rev.get("prior_commit", PRIOR_AUDIT_COMMIT)),
         "reclassification_counts": {
@@ -894,13 +910,25 @@ def render_limitations_paragraph_md(stats: dict[str, Any]) -> str:
     prior_n = stats["prior_no_llm_needed_count"]
     prior_commit = stats["prior_audit_commit"]
     rc = stats["reclassification_counts"]
+    ov_list = stats.get("overlapping_scripts") or []
+    if ov_list:
+        ov_detail = ", ".join(
+            f"`{item['baseline_id']}` ({item['overlap']} of {item['val_n']} duplicate dev instances)"
+            for item in ov_list
+        )
+        val_overlap_note = (
+            f"17 of 18 scripts achieved 35/35 distinct second-seed instances with 0 dev overlap using deterministic seed counters, "
+            f"whereas {ov_detail} because its frozen generator draws from 3 fixed color pairs per index"
+        )
+    else:
+        val_overlap_note = "all 18 scripts achieved 35/35 distinct second-seed instances with 0 dev overlap"
     return (
         "**Methodological limitations and audit correction (read alongside all counts):** "
         "(a) Every `candidate_task` is formulated over structured input (JSON/tables in, JSON out), so the often-LLM-needing "
         "step of turning messy real-world workplace inputs into structured records is **not** covered by any `no_llm_needed` label; "
-        "(b) all baseline instances are synthetic and were written by the same job that authored the 18 scripts (which are now frozen "
-        "and evaluated on both development and fresh validation seeds, with `numeric_anomaly_detect.py` transparently flagged "
-        "`script_revised_after_failure = true` after initial dev-seed failures); "
+        "(b) all baseline instances are synthetic and were written by the same job that authored the 18 frozen scripts—the validation "
+        f"run is a **second seed from the same generator, not independent data** ({val_overlap_note}; and `numeric_anomaly_detect.py` "
+        "is transparently flagged `script_revised_after_failure = true` after initial dev-seed failures); "
         "(c) pattern-proxy evidence (`proxy_baseline`) demonstrates that a computational pattern is scriptable on another task and is "
         "**not** a direct measurement of the outcome it is attached to; and "
         f"(d) the earlier `{prior_n}/{n_out}` (`{prior_n / n_out * 100:.1f}%`) `no_llm_needed` figure at commit `{prior_commit}` "
@@ -1027,17 +1055,17 @@ def render_summary_md(data: dict[str, Any], cards: list[dict[str, Any]]) -> str:
     lines.extend(
         [
             "",
-            "### Frozen Code-Only Baselines: Direct Matches vs. Pattern Proxies (Dev & Fresh Validation Seeds)",
+            "### Frozen Code-Only Baselines: Direct Matches vs. Pattern Proxies (Dev & Second-Seed Synthetic Splits)",
             "",
             f"- **Prior overstatement (`{stats['prior_audit_commit']}`):** `{stats['prior_no_llm_needed_count']}/{stats['total_outcomes']}` outcomes were previously credited as `no_llm_needed` without separating direct matches from pattern proxies.",
-            f"- **Corrected direct-match `no_llm_needed` outcomes:** **{stats['direct_baseline_count']} / {stats['total_outcomes']}** ({stats['direct_baseline_count'] / stats['total_outcomes'] * 100:.1f}%) — backed by direct-match frozen scripts passing both dev and validation seeds with 0 failures.",
+            f"- **Corrected direct-match `no_llm_needed` outcomes:** **{stats['direct_baseline_count']} / {stats['total_outcomes']}** ({stats['direct_baseline_count'] / stats['total_outcomes'] * 100:.1f}%) — backed by direct-match frozen scripts passing both dev and second-seed synthetic splits with 0 failures.",
             f"- **Pattern-proxy outcomes (reclassified to `small_model_skill_or_tool`):** **{stats['pattern_proxy_count']} / {stats['total_outcomes']}** ({stats['pattern_proxy_count'] / stats['total_outcomes'] * 100:.1f}%) — preserved in `proxy_baseline` with `scriptable_candidate_unmeasured = true`.",
             f"- **Total unmeasured scriptable candidates in `small_model_skill_or_tool`:** **{stats['unmeasured_scriptable_count']}** ({stats['pattern_proxy_count']} pattern-proxy + {rc['classic_solver_retriage']} re-triaged from `needs_larger_model` + {stats['unmeasured_scriptable_count'] - stats['pattern_proxy_count'] - rc['classic_solver_retriage']} originally in `small_model_skill_or_tool`).",
-            f"- **Distinct frozen stdlib scripts run:** {stats['distinct_baseline_scripts']} scripts × 35 dev instances ({stats['dev_total_failures']}/{stats['dev_total_instances']} failures) + 35 fresh validation instances from `{VAL_SEED_PREFIX}:<baseline_id>` ({stats['val_total_failures']}/{stats['val_total_instances']} failures).",
+            f"- **Distinct frozen stdlib scripts run:** {stats['distinct_baseline_scripts']} scripts × 35 dev instances ({stats['dev_total_failures']}/{stats['dev_total_instances']} failures) + 35 second-seed synthetic instances from `{VAL_SEED_PREFIX}:<baseline_id>[:<counter>]` ({stats['val_total_failures']}/{stats['val_total_instances']} failures; second seed from the same generator, not independent data; 17/18 scripts have 35 distinct / 0 dev overlap, `wcag_html_audit` has 35 distinct / 11 dev overlap).",
             f"- **Scripts revised after initial dev failure (`script_revised_after_failure = true`):** {len(stats['revised_scripts'])} (`{', '.join(stats['revised_scripts']) if stats['revised_scripts'] else 'none'}`).",
             "",
-            "| Baseline Script | Direct | Proxy | Dev (fail/n) | Val (fail/n, dist, ovlp) | Val Seed | Revised After Failure | SHA-256 (prefix) |",
-            "| --- | ---: | ---: | ---: | ---: | ---: | :---: | --- |",
+            "| Baseline Script | Direct | Proxy | Dev (fail/n) | Val 2nd-Seed (fail/n, dist, ovlp) | Val Seed Source (`seed`) | Revised After Failure | SHA-256 (prefix) |",
+            "| --- | ---: | ---: | ---: | ---: | --- | :---: | --- |",
         ]
     )
     for b in data["baselines_measured"]:
@@ -1046,7 +1074,7 @@ def render_summary_md(data: dict[str, Any], cards: list[dict[str, Any]]) -> str:
         lines.append(
             f"| `{b['script_path']}` | {direct_by_bid[bid]} | {proxy_by_bid[bid]} | "
             f"{b['dev_failures']}/{b['dev_n']} | {b['val_failures']}/{b['val_n']} ({b['val_distinct_n']} dist, {b['dev_val_overlap']} ovlp) | "
-            f"`{b['val_seed']}` | `{rev_flag}` | `{b['sha256'][:12]}` |"
+            f"`{b['val_seed_source']}` (`{b['val_seed']}`) | `{rev_flag}` | `{b['sha256'][:12]}` |"
         )
 
     lines.extend(
