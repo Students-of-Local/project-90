@@ -71,3 +71,22 @@ If a skill hits **0 failures** on Layer 2 across all blind held-out cases and se
 ## 5. Pairing with `sybil-solutions/skill-distill`
 
 For multi-step agentic repo tasks (editing codebases, running CLIs, multi-turn workflows), use [`sybil-solutions/skill-distill`](https://github.com/sybil-solutions/skill-distill) with `adapters/ollama-skill-distill.sh` or `p90 distill-init <task>` to drive a local <= 3B student in tmux from a frontier teacher session, then import the verified skill and its held-out suite into `skills/<task>/`.
+
+## 6. Climb (dev hill-climb)
+
+`p90 climb` automates step 4 of the distillation loop as a closed, monotonic hill-climb over the **dev split only** (`evals/dev.jsonl`). Before iteration 1, an optional code-first probe checks whether a manifest-declared deterministic `solver` passes every dev case without invoking a language model. In each subsequent iteration, the student executes all `dev.jsonl` cases across consecutive seeds in parallel (bounded by an `asyncio.Semaphore` matched to the server's slot count and a bounded queue for backpressure, retrying transport errors only). Failures are normalized and clustered by the first `FIX:`/`FAIL:` checker line, and a pluggable `TeacherBackend` (`OpenAITeacher`, `ScriptedTeacher`, or `NoTeacher`) proposes a single edit to `SKILL.md`, `tools/**`, or a deterministic script under `scripts/` (such as `scripts/render.py`).
+
+### Frozen Contract and Monotonic Accept Rule
+
+The deterministic checker (`scripts/check.py`, pinned by SHA-256 and verified before every evaluation) and `evals/**` are strictly immutable during climb; any teacher edit touching them is rejected. Candidate skill versions are content-addressed by SHA-256 over the sorted `(relpath, bytes)` of `SKILL.md`, `manifest.json`, `tools/**`, and `scripts/**`, stored under `workdir/versions/<sha>/`, and logged in `diffs.jsonl` and `trials.jsonl`. A candidate edit is **accepted** if and only if:
+
+1. Total dev failures strictly decrease (`failures_after < failures_before`), **and**
+2. Zero previously passing `(case_id, seed)` trials regress.
+
+Any edit that fails either condition is rejected and the prior version is preserved byte-for-byte. By default the winning candidate remains in `workdir/versions/<sha>/` and is written back into the skill directory only when `--apply` is passed.
+
+### Sealed-Split Guard and Certification Boundary
+
+To prevent held-out leakage by construction, `p90 climb` enforces a **sealed-split guard** comprising a dev-only split resolver, refuse-to-start checks on `--workdir` and teacher payloads, an in-process `sys.addaudithook` on `"open"`, and a matching subprocess audit-hook bootstrap for Python skill scripts; any attempt to open or inspect a `*heldout*` path raises `SealedSplitAccess`.
+
+Reaching `dev clean` (0 failures across all dev cases and seeds) terminates the climb loop and prints the follow-up evaluation commands, but **dev-clean is NOT P90 Certification**. Certification remains the independent blind held-out gate (`>= 30` trials across `>= 3` consecutive seeds with `0` failures, Stage 1 security clean, and `<= 3B` student cap) enforced by `p90 eval --split heldout` and `p90 certify`.
