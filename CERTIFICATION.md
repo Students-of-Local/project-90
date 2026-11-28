@@ -1,0 +1,46 @@
+# P90 Certification Standard
+
+**P90 Certified** is a strict, evidence-backed **reliability and small-model capability standard** for repetitive task skills.
+
+---
+
+## What P90 Certified Means
+
+A skill earns **P90 Certified** status (verified by `p90 certify <skill>`) only when it passes every single gate below:
+
+| Gate | Requirement |
+| --- | --- |
+| **1. Toaster Model Ceiling** | Student model is **<= 3.0B parameters** (reference: `LFM3-1.7B` Q4_K_M, `1.1 GB`, CPU-viable). |
+| **2. Zero Failures on Blind Held-Out** | **0 failures (100.0% pass rate)** across **>= 30 blind trials** (`>= 10` unseen `heldout.jsonl` cases x `>= 3` consecutive seeds). Even 1 failure fails certification. |
+| **3. Honest A/B Comparison** | Both `bare` (no skill, no checker loop) and `distilled` runs are recorded on the **exact same model, sampling settings, and blind held-out split**. |
+| **4. Zero Ground-Truth Leakage** | `dev.jsonl` (`>= 5` cases) and `heldout.jsonl` (`>= 10` cases) are strictly disjoint (verified by ID and SHA-256 input hash). Layer 1 (`runtime`) checker inspects **only** `input` and candidate output — never `expected`. |
+| **5. Un-foolable Checker** | Deterministic `scripts/check.py` has unit tests proving both valid outputs pass and realistic small-model failure modes fail. |
+| **6. Context Discipline** | `SKILL.md` is **<= 250 lines** (`<= 120` lines recommended for `1B–2B` context efficiency). |
+
+---
+
+## What P90 Certified Does NOT Mean (Safety & Trust Boundary)
+
+> **IMPORTANT:** **P90 Certified is a zero-failure `<= 3B` capability bar — it is NOT a security or safety audit.**
+
+- **Official First-Party Skills (`Students-of-Local/project-90/skills/`):**
+  Every skill published inside this repository and marked **Official** on the P90 site is written, reviewed, and maintained by Students of Local. Our official repo skills are safe, zero-dependency, and P90 Certified.
+- **Third-Party / Community Skills (External Repos):**
+  Anyone may run the P90 skill process and `p90 certify --third-party` to verify that their own skill meets the strenuous **0-failure under 3B** bar and display the **P90 Certified** badge. However, **Students of Local does NOT review, audit, or vouch for the safety or security of third-party skills.** Always inspect external skills and scripts before running them on your machine.
+
+---
+
+## Earning & Checking Certification
+
+```sh
+# 1. Verify your skill meets all structural, split, and toaster-cap gates
+PYTHONPATH=src python3 -m p90 verify
+
+# 2. Run the blind held-out A/B (3 seeds x >= 10 unseen cases = >= 30 blind trials)
+PYTHONPATH=src python3 -m p90 eval <skill-id> --mode both --split heldout --seeds 3 --save
+
+# 3. Run the certification gate (add --third-party if hosted outside Students-of-Local/project-90)
+PYTHONPATH=src python3 -m p90 certify <skill-id> --write-cert
+```
+
+When all gates pass, `p90 certify` prints the **P90 Certified** badge markdown and writes a reproducible `p90-cert.json` attestation referencing the checked-in `heldout_bare.json` and `heldout_distilled.json` evidence.

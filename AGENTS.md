@@ -10,18 +10,23 @@ We identify the 90% of high-frequency repetitive tasks, use smarter teacher mode
 
 ## Non-negotiable rules
 
-1. **Toaster cap is hard.** Target student models must be **<= 3B parameters** (reference model: `LFM3-1.7B` Q4_K_M, ~1.1 GB). Never "solve" a task by quietly bumping to a 7B, 14B, or cloud model.
-2. **Zero failures to ship.** A skill is `draft` until it passes **100% of held-out cases across all seeds (0 failures)** under `p90 eval --mode distilled --split heldout`. Even 1 failure blocks promotion to `verified`.
-3. **Measure bare vs. distilled.** Every verified skill must ship both the bare student baseline (no skill, no checker loop) and the distilled result on the exact same held-out split, model, and sampling settings.
-4. **Never leak held-out cases into the skill.** `evals/dev.jsonl` is for iteration during `skill-distill`. `evals/heldout.jsonl` is blind grading data. Never hardcode held-out answers, lookup tables, or task-specific regexes that only match held-out fixtures.
-5. **Scripts beat prose (P vs NP).** Checking an answer is cheaper than finding one. Put mechanical parsing, math reconciliation, schema validation, and formatting rules into `scripts/check.py` with crisp `FIX:` / `NEXT:` diagnostics. Keep `SKILL.md` short (<= 150 lines recommended, hard cap 250 lines).
-6. **A check must be able to fail.** Every `scripts/check.py` must have unit tests proving both valid outputs pass and realistic failure modes fail.
-7. **Claim only what you ran.** Never edit `docs/SCOREBOARD.md` by hand; regenerate it from `results/<task>/*.json` using `p90 scoreboard`.
-8. **Keep `runs/` private.** Raw teacher sessions and local machine paths stay gitignored in `runs/`.
+1. **Search P90 first.** Always run `p90 search "<task>"` before distilling a new skill so we never duplicate an already **P90 Certified** skill under scope.
+2. **Toaster cap is hard.** Target student models must be **<= 3B parameters** (reference model: `LFM3-1.7B` Q4_K_M, ~1.1 GB). Never "solve" a task by quietly bumping to a 7B, 14B, or cloud model.
+3. **Zero failures to certify.** A skill is `draft` until it passes **100% of held-out cases across all seeds (0 failures, >= 30 blind trials)** and passes `p90 certify <skill>`. Even 1 failure blocks **P90 Certified** status.
+4. **Certification != safety for third-party skills.** Official skills in `Students-of-Local/project-90` are authored and vetted by us (safe + P90 Certified). Never imply that P90 Certification audits third-party/external skills for security or safety.
+5. **Measure bare vs. distilled.** Every certified skill must ship both the bare student baseline (no skill, no checker loop) and the distilled result on the exact same held-out split, model, and sampling settings.
+6. **Never leak held-out cases into the skill.** `evals/dev.jsonl` is for iteration during `skill-distill`. `evals/heldout.jsonl` is blind grading data. Never hardcode held-out answers, lookup tables, or task-specific regexes that only match held-out fixtures.
+7. **Scripts beat prose (P vs NP).** Checking an answer is cheaper than finding one. Put mechanical parsing, math reconciliation, schema validation, and formatting rules into `scripts/check.py` (and optional `scripts/render.py`) with crisp `FIX:` diagnostics. Keep `SKILL.md` short (<= 150 lines recommended, hard cap 250 lines).
+8. **A check must be able to fail.** Every `scripts/check.py` must have unit tests proving both valid outputs pass and realistic failure modes fail.
+9. **Claim only what you ran.** Never edit `docs/SCOREBOARD.md` or `site/catalog.json` by hand; regenerate them via `p90 scoreboard --write` and `p90 build-site`.
+10. **Keep `runs/` private.** Raw teacher sessions and local machine paths stay gitignored in `runs/`.
 
 ## Commands
 
 ```sh
+# Search existing P90 Certified skills before building
+PYTHONPATH=src python3 -m p90 search "<repetitive task>"
+
 # Validate repo structure, manifests, and all skill checkers (no LLM needed)
 python3 -m unittest discover -s tests -t .
 PYTHONPATH=src python3 -m p90 verify
@@ -29,9 +34,11 @@ PYTHONPATH=src python3 -m p90 verify
 # Check local model server
 PYTHONPATH=src python3 -m p90 check-model --model hf.co/LiquidAI/LFM3-1.7B-GGUF:Q4_K_M
 
-# Run bare vs distilled A/B eval on a skill
-PYTHONPATH=src python3 -m p90 eval conventional-commit --mode both --split heldout --seeds 3
+# Run bare vs distilled A/B eval on a skill and run P90 Certification gate
+PYTHONPATH=src python3 -m p90 eval conventional-commit --mode both --split heldout --seeds 3 --save
+PYTHONPATH=src python3 -m p90 certify conventional-commit --write-cert
 
-# Regenerate docs/SCOREBOARD.md from checked-in results/
+# Regenerate docs/SCOREBOARD.md and site/catalog.json
 PYTHONPATH=src python3 -m p90 scoreboard --write
+PYTHONPATH=src python3 -m p90 build-site
 ```

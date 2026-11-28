@@ -13,8 +13,8 @@
 
 | Skill | Domain | Student Model | Size | Bare (Held-out) | Distilled (Held-out) | Delta | Distilled Failures | Avg Attempts | Speed | Gate |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `conventional-commit` | `dev-git` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/30 (0.0%) | 30/30 (100.0%) | +100.0 pp | 0 | 1.07 | 93.1 tok/s | **VERIFIED (0 failures)** |
-| `invoice-extract` | `data-extract` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 12/30 (40.0%) | 30/30 (100.0%) | +60.0 pp | 0 | 1.20 | 85.0 tok/s | **VERIFIED (0 failures)** |
+| `conventional-commit` | `dev-git` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/30 (0.0%) | 30/30 (100.0%) | +100.0 pp | 0 | 1.07 | 93.1 tok/s | **P90 CERTIFIED (0 failures)** |
+| `invoice-extract` | `data-extract` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 12/30 (40.0%) | 30/30 (100.0%) | +60.0 pp | 0 | 1.20 | 85.0 tok/s | **P90 CERTIFIED (0 failures)** |
 
 ## Reproduce Any Row
 

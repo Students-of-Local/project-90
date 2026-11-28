@@ -23,21 +23,28 @@ A PR that adds or updates a skill is ready to merge when all of the following pa
    - Distilled run has **0 failures** (`failures == 0`).
    - `docs/SCOREBOARD.md` is regenerated via `p90 scoreboard --write`.
 
-## How to add a new skill
+## How to add a new P90 Certified skill
 
 ```sh
+# 0. Check P90 Certified skills first so we never duplicate an existing skill under scope
+PYTHONPATH=src python3 -m p90 search "<your repetitive task>"
+
 # 1. Copy the template
 cp -r skills/_template skills/<task-id>
 
-# 2. Fill in manifest.json, evals/dev.jsonl, evals/heldout.jsonl, and scripts/check.py
-# 3. Distill from a frontier teacher session using skill-distill (see METHODOLOGY.md)
+# 2. Fill in manifest.json (including scope & tags), evals/dev.jsonl, evals/heldout.jsonl, and scripts/check.py
+# 3. Distill from a frontier teacher session using the P90 skill + skill-distill (see METHODOLOGY.md)
 # 4. Iterate on dev.jsonl until 0 failures, then run the blind heldout A/B:
 PYTHONPATH=src python3 -m p90 eval <task-id> --mode both --split heldout --seeds 3 --save
 
-# 5. Verify all gates and rebuild the scoreboard
+# 5. Run the P90 Certification gate, unit tests, scoreboard, and searchable site build
+PYTHONPATH=src python3 -m p90 certify <task-id> --write-cert
 python3 -m unittest discover -s tests -t .
 PYTHONPATH=src python3 -m p90 verify
 PYTHONPATH=src python3 -m p90 scoreboard --write
+PYTHONPATH=src python3 -m p90 build-site
 ```
+
+See [`CERTIFICATION.md`](CERTIFICATION.md) for the full **P90 Certified** specification and the boundary between official first-party repo skills (authored and safety-vetted by us) vs. third-party skills bearing a P90 Certified badge (zero-failure `<= 3B` reliability only; not safety-vetted by Students of Local).
 
 Follow the Students of Local org rules: least maintenance wins, one skill per PR, claim only what you ran, swallow no errors, leave out private paths and secrets.

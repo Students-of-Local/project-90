@@ -7,6 +7,15 @@ import sys
 from pathlib import Path
 
 from p90.backends import LocalBackend
+from p90.catalog import (
+    CERTIFICATION_DISCLAIMER,
+    DEFAULT_REMOTE_CATALOG_URL,
+    build_catalog,
+    evaluate_certification,
+    fetch_remote_catalog,
+    report_to_dict,
+    search_catalog,
+)
 from p90.runner import evaluate_skill, save_result
 from p90.schema import MAX_TOASTER_PARAMS_B, discover_skills, load_skill, repo_root, validate_repo
 from p90.scoreboard import render_scoreboard
@@ -16,13 +25,120 @@ DEFAULT_MODEL = "hf.co/LiquidAI/LFM3-1.7B-GGUF:Q4_K_M"
 
 def _cmd_list(_args: argparse.Namespace) -> int:
     root = repo_root()
-    reg = json.loads((root / "registry" / "tasks.json").read_text(encoding="utf-8"))
-    built = set(discover_skills(root))
-    print(f"{'ID':24s} {'DOMAIN':14s} {'PRI':3s} {'STATUS':10s} {'SKILL'}")
-    print("-" * 74)
-    for task in reg.get("tasks", []):
-        has_skill = "yes" if task["id"] in built else "-"
-        print(f"{task['id']:24s} {task['domain']:14s} P{task['priority']:<2d} {task['status']:10s} {has_skill}")
+    catalog = build_catalog(root)
+    print(f"{'ID':24s} {'DOMAIN':14s} {'PRI':3s} {'STATUS':11s} {'CERTIFIED'}")
+    print("-" * 76)
+    for item in catalog["skills"]:
+        cert_col = "P90 CERTIFIED" if item["p90_certified"] else "-"
+        print(f"{item['id']:24s} {item['domain']:14s} P{item['priority']:<2d} {item['status']:11s} {cert_col}")
+    return 0
+
+
+def _cmd_search(args: argparse.Namespace) -> int:
+    if args.remote:
+        catalog = fetch_remote_catalog(args.catalog_url)
+    else:
+        try:
+            catalog = build_catalog(repo_root())
+        except FileNotFoundError:
+            catalog = fetch_remote_catalog(args.catalog_url)
+
+    query = " ".join(args.query).strip()
+    matches = search_catalog(
+        catalog,
+        query,
+        certified_only=args.certified_only,
+        domain=args.domain,
+        limit=args.limit,
+    )
+
+    if args.json:
+        print(json.dumps({"query": query, "count": len(matches), "matches": matches}, ensure_ascii=False, indent=2))
+        return 0
+
+    if not matches:
+        print(f"No P90 skills matched {query!r}.")
+        print("NEXT: This task is not yet P90 Certified under scope. Follow the P90 skill to distill and certify it.")
+        return 0
+
+    print(f"P90 Search results for {query!r} ({len(matches)} match(es)):\n")
+    for m in matches:
+        badge = "P90 CERTIFIED [OFFICIAL SAFE]" if m["p90_certified"] else f"{m['status'].upper()}"
+        print(f"  * {m['id']}  [{badge}]  ({m['domain']})")
+        print(f"    Title: {m['title']}")
+        print(f"    Scope: {m['scope']}")
+        ev = m.get("evidence")
+        if ev:
+            print(
+                f"    Proof: {ev['bare_passed']}/{ev['bare_total']} bare -> "
+                f"{ev['distilled_passed']}/{ev['distilled_total']} distilled "
+                f"({ev['distilled_failures']} failures, {ev['short_model']}, {ev['avg_latency_ms']:.0f}ms)"
+            )
+        if m.get("skill_path"):
+            print(f"    Skill: {m['skill_path']}")
+        elif m.get("external_repo"):
+            print(f"    Repo:  {m['external_repo']}")
+        print()
+
+    certified_hits = [m for m in matches if m["p90_certified"]]
+    if certified_hits:
+        top = certified_hits[0]
+        print(f"SCOPE CHECK: Existing P90 Certified skill found (`{top['id']}`). Reuse it instead of rebuilding.")
+    else:
+        print("SCOPE CHECK: No P90 Certified skill covers this yet. Safe to distill a new P90 skill.")
+    return 0
+
+
+def _cmd_certify(args: argparse.Namespace) -> int:
+    root = repo_root()
+    report = evaluate_certification(args.skill, root, official=not args.third_party)
+
+    if args.json:
+        print(json.dumps(report_to_dict(report), ensure_ascii=False, indent=2))
+        return 0 if report.certified else 2
+
+    status = "P90 CERTIFIED (0 FAILURES <= 3B)" if report.certified else "NOT CERTIFIED"
+    print(f"Skill:   {report.skill_id}")
+    print(f"Result:  {status}")
+    print(f"Origin:  {report.safety_note}")
+    if report.model:
+        print(
+            f"Student: {report.model} ({report.parameter_count_b}B, {report.disk_size_gb} GB)"
+        )
+    if report.bare_total is not None and report.distilled_total is not None:
+        print(
+            f"A/B:     bare {report.bare_passed}/{report.bare_total} ({report.bare_pass_rate:.1f}%) -> "
+            f"distilled {report.distilled_passed}/{report.distilled_total} ({report.distilled_pass_rate:.1f}%), "
+            f"failures={report.distilled_failures}, delta={report.delta_pp:+.1f} pp"
+        )
+    if report.certified:
+        print("\nBadge Markdown:")
+        print(f"  {report.badge_markdown}")
+        print(f"\nNote: {CERTIFICATION_DISCLAIMER}")
+        if args.write_cert:
+            out = root / "results" / report.skill_id / "p90-cert.json"
+            out.parent.mkdir(parents=True, exist_ok=True)
+            out.write_text(json.dumps(report_to_dict(report), ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+            print(f"\nWrote certification record: {out}")
+        return 0
+
+    print("\nFailed P90 Certification Gates:")
+    for reason in report.reasons:
+        print(f"  - {reason}")
+    return 2
+
+
+def _cmd_build_site(args: argparse.Namespace) -> int:
+    root = repo_root()
+    catalog = build_catalog(root)
+    site_dir = Path(args.out_dir) if args.out_dir else (root / "site")
+    site_dir.mkdir(parents=True, exist_ok=True)
+    out_json = site_dir / "catalog.json"
+    out_json.write_text(json.dumps(catalog, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    print(
+        f"Wrote {out_json} ({catalog['stats']['certified_official']} P90 Certified official skills, "
+        f"{catalog['stats']['total_tasks']} total tasks)."
+    )
     return 0
 
 
@@ -35,7 +151,11 @@ def _cmd_verify(_args: argparse.Namespace) -> int:
             print(f"  - {err}")
         return 1
     skills = discover_skills(root)
-    print(f"VERIFY OK: {len(skills)} skill(s) validated ({', '.join(skills)}), toaster ceiling <= {MAX_TOASTER_PARAMS_B}B.")
+    certified = [s for s in skills if evaluate_certification(s, root, official=True).certified]
+    print(
+        f"VERIFY OK: {len(skills)} skill(s) validated ({', '.join(skills)}), "
+        f"{len(certified)} P90 Certified, toaster ceiling <= {MAX_TOASTER_PARAMS_B}B."
+    )
     return 0
 
 
@@ -129,20 +249,24 @@ def _cmd_distill_init(args: argparse.Namespace) -> int:
     )
     handoff = run_dir / "DISTILL_PLAN.md"
     handoff.write_text(
-        f"# skill-distill handoff: {args.skill}\n\n"
+        f"# P90 skill-distill handoff: {args.skill}\n\n"
         f"- Student model: `{args.model}` (<= {MAX_TOASTER_PARAMS_B}B toaster cap)\n"
         f"- Skill folder: `skills/{args.skill}/`\n"
         f"- Dev cases: `skills/{args.skill}/evals/dev.jsonl`\n"
         f"- Blind held-out cases: `skills/{args.skill}/evals/heldout.jsonl`\n\n"
         "## Next commands\n\n"
         "```sh\n"
+        f"# 0. Confirm no existing P90 Certified skill already covers this scope\n"
+        f"PYTHONPATH=src python3 -m p90 search {args.skill}\n\n"
         f"# 1. Measure bare baseline on dev\n"
         f"PYTHONPATH=src python3 -m p90 eval {args.skill} --mode bare --split dev --seeds 3 --model {args.model}\n\n"
         f"# 2. Iterate on skills/{args.skill}/SKILL.md & scripts/check.py against dev until 0 failures\n"
         f"PYTHONPATH=src python3 -m p90 eval {args.skill} --mode distilled --split dev --seeds 3 --model {args.model}\n\n"
-        f"# 3. Run blind held-out A/B promotion gate (must achieve 0 failures)\n"
+        f"# 3. Run blind held-out A/B certification gate (must achieve 0 failures)\n"
         f"PYTHONPATH=src python3 -m p90 eval {args.skill} --mode both --split heldout --seeds 3 --model {args.model} --save\n"
+        f"PYTHONPATH=src python3 -m p90 certify {args.skill} --write-cert\n"
         "PYTHONPATH=src python3 -m p90 scoreboard --write\n"
+        "PYTHONPATH=src python3 -m p90 build-site\n"
         "```\n",
         encoding="utf-8",
     )
@@ -152,11 +276,32 @@ def _cmd_distill_init(args: argparse.Namespace) -> int:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    ap = argparse.ArgumentParser(prog="p90", description="Project 90 toaster-class (<=3B) skill eval & distill CLI")
+    ap = argparse.ArgumentParser(prog="p90", description="Project 90 toaster-class (<=3B) skill eval, search & certification CLI")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
-    sub.add_parser("list", help="List cataloged 90%% tasks and available skills").set_defaults(func=_cmd_list)
+    sub.add_parser("list", help="List cataloged 90%% tasks and P90 Certified skills").set_defaults(func=_cmd_list)
     sub.add_parser("verify", help="Validate manifests, SKILL.md budgets, and dev/heldout splits").set_defaults(func=_cmd_verify)
+
+    p_search = sub.add_parser("search", help="Search P90 Certified skills before building a new one")
+    p_search.add_argument("query", nargs="*", help="Task description or keywords (e.g. 'git commit message' or 'invoice pdf json')")
+    p_search.add_argument("--certified-only", action="store_true", help="Only return P90 Certified skills")
+    p_search.add_argument("--domain", default=None, help="Filter by domain")
+    p_search.add_argument("--limit", type=int, default=10)
+    p_search.add_argument("--remote", action="store_true", help="Query the published remote P90 catalog.json")
+    p_search.add_argument("--catalog-url", default=DEFAULT_REMOTE_CATALOG_URL)
+    p_search.add_argument("--json", action="store_true", help="Output machine-readable JSON")
+    p_search.set_defaults(func=_cmd_search)
+
+    p_cert = sub.add_parser("certify", help="Check whether a skill passes the P90 Certified 0-failure <=3B bar")
+    p_cert.add_argument("skill", help="Skill folder name under skills/")
+    p_cert.add_argument("--third-party", action="store_true", help="Mark certification receipt as external/third-party (not safety-vetted by Students of Local)")
+    p_cert.add_argument("--write-cert", action="store_true", help="Write results/<skill>/p90-cert.json on pass")
+    p_cert.add_argument("--json", action="store_true")
+    p_cert.set_defaults(func=_cmd_certify)
+
+    p_site = sub.add_parser("build-site", help="Regenerate site/catalog.json for the searchable P90 site")
+    p_site.add_argument("--out-dir", default=None)
+    p_site.set_defaults(func=_cmd_build_site)
 
     p_chk = sub.add_parser("check-model", help="Verify local <=3B student model responds and fits toaster ceiling")
     p_chk.add_argument("--model", default=DEFAULT_MODEL)

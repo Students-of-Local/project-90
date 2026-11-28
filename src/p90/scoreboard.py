@@ -60,7 +60,7 @@ def render_scoreboard(root: Path | None = None) -> str:
             ds = dist["summary"]
             total_distilled_trials += ds["total"]
             total_distilled_failures += ds["failures"]
-            gate = "VERIFIED (0 failures)" if ds["zero_failures"] else f"FAIL ({ds['failures']} fail)"
+            gate = "P90 CERTIFIED (0 failures)" if ds["zero_failures"] else f"FAIL ({ds['failures']} fail)"
             if ds["zero_failures"]:
                 verified_count += 1
             attempts_str = f"{ds['avg_attempts']:.2f}"

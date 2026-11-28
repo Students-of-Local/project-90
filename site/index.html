@@ -1,0 +1,517 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>P90 — Searchable Zero-Failure Skills for <= 3B Local Models</title>
+  <meta name="description" content="Search P90 Certified skills verified to run with 0 failures on <= 3B toaster-class local models like LFM3-1.7B.">
+  <style>
+    :root {
+      --bg: #0b0f14;
+      --surface: #121821;
+      --surface-2: #17202c;
+      --border: #253142;
+      --text: #e6edf5;
+      --muted: #93a4b8;
+      --accent: #2dd4bf;
+      --accent-soft: rgba(45, 212, 191, 0.14);
+      --amber: #f59e0b;
+      --amber-soft: rgba(245, 158, 11, 0.14);
+      --blue: #60a5fa;
+      --blue-soft: rgba(96, 165, 250, 0.14);
+      --radius: 12px;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: var(--sans);
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.55;
+      -webkit-font-smoothing: antialiased;
+    }
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    .wrap { max-width: 1080px; margin: 0 auto; padding: 32px 20px 64px; }
+
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 16px;
+      padding-bottom: 24px;
+      border-bottom: 1px solid var(--border);
+    }
+    .brand { display: flex; align-items: center; gap: 12px; }
+    .logo {
+      width: 40px; height: 40px; border-radius: 10px;
+      background: linear-gradient(135deg, #0d9488, #14b8a6);
+      display: grid; place-items: center;
+      font-weight: 800; font-size: 16px; color: #041313;
+      letter-spacing: -0.03em;
+    }
+    .brand h1 { margin: 0; font-size: 20px; letter-spacing: -0.02em; }
+    .brand span { display: block; font-size: 13px; color: var(--muted); }
+    nav { display: flex; gap: 18px; font-size: 14px; flex-wrap: wrap; }
+    nav a { color: var(--muted); }
+    nav a:hover { color: var(--text); }
+
+    .hero { padding: 36px 0 24px; }
+    .hero blockquote {
+      margin: 0 0 18px;
+      padding: 14px 18px;
+      border-left: 3px solid var(--accent);
+      background: var(--surface);
+      border-radius: 0 var(--radius) var(--radius) 0;
+      color: var(--text);
+      font-size: 16px;
+    }
+    .stats {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 12px;
+      margin: 20px 0 24px;
+    }
+    .stat {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 14px 16px;
+    }
+    .stat .val { font-size: 26px; font-weight: 700; letter-spacing: -0.03em; }
+    .stat .val.ok { color: var(--accent); }
+    .stat .lbl { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; }
+
+    .notice {
+      background: var(--surface);
+      border: 1px solid rgba(245, 158, 11, 0.45);
+      border-left: 4px solid var(--amber);
+      border-radius: var(--radius);
+      padding: 14px 18px;
+      font-size: 14px;
+      margin-bottom: 28px;
+    }
+    .notice strong { color: #fbbf24; }
+    .notice p { margin: 4px 0 0; color: var(--muted); }
+
+    .controls {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      margin-bottom: 22px;
+    }
+    .search-row {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    #search {
+      flex: 1;
+      min-width: 240px;
+      padding: 13px 16px;
+      font-size: 15px;
+      color: var(--text);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      outline: none;
+    }
+    #search:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+
+    .pills { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    .pill {
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--muted);
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-size: 13px;
+      cursor: pointer;
+      transition: border-color 0.15s, color 0.15s, background 0.15s;
+    }
+    .pill:hover { border-color: var(--accent); color: var(--text); }
+    .pill.active {
+      background: var(--accent-soft);
+      border-color: var(--accent);
+      color: var(--accent);
+      font-weight: 600;
+    }
+
+    .meta-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 14px;
+      font-size: 13px;
+      color: var(--muted);
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+      gap: 16px;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .card.certified { border-color: rgba(45, 212, 191, 0.5); }
+    .card-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 10px;
+    }
+    .card-id {
+      font-family: var(--mono);
+      font-size: 15px;
+      font-weight: 700;
+      color: var(--text);
+    }
+    .badges { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+    .badge {
+      font-size: 11px;
+      font-weight: 700;
+      padding: 3px 8px;
+      border-radius: 999px;
+      letter-spacing: 0.03em;
+      white-space: nowrap;
+    }
+    .badge.cert { background: var(--accent-soft); color: var(--accent); border: 1px solid rgba(45,212,191,0.35); }
+    .badge.safe { background: var(--blue-soft); color: var(--blue); border: 1px solid rgba(96,165,250,0.35); }
+    .badge.plan { background: var(--surface-2); color: var(--muted); border: 1px solid var(--border); }
+    .badge.ext { background: var(--amber-soft); color: #fbbf24; border: 1px solid rgba(245,158,11,0.35); }
+
+    .card-title { margin: 0; font-size: 15px; font-weight: 600; }
+    .card-scope { margin: 0; font-size: 13px; color: var(--muted); }
+
+    .proof {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 12px;
+      font-family: var(--mono);
+      font-size: 12px;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px 12px;
+    }
+    .proof span { color: var(--muted); display: block; font-size: 11px; }
+    .proof strong { color: var(--text); }
+    .proof strong.ok { color: var(--accent); }
+
+    .tags { display: flex; gap: 6px; flex-wrap: wrap; }
+    .tag {
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--muted);
+      background: var(--bg);
+      border: 1px solid var(--border);
+      padding: 2px 7px;
+      border-radius: 6px;
+    }
+    .card-foot {
+      margin-top: auto;
+      padding-top: 10px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+      flex-wrap: wrap;
+    }
+    .btn-copy {
+      background: var(--surface-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 4px 9px;
+      font-family: var(--mono);
+      font-size: 11px;
+      cursor: pointer;
+    }
+    .btn-copy:hover { border-color: var(--accent); color: var(--accent); }
+
+    .empty {
+      background: var(--surface);
+      border: 1px dashed var(--border);
+      border-radius: var(--radius);
+      padding: 28px;
+      text-align: center;
+      color: var(--muted);
+    }
+    .empty code {
+      display: inline-block;
+      margin-top: 10px;
+      padding: 8px 12px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      font-family: var(--mono);
+      color: var(--accent);
+    }
+    footer {
+      margin-top: 48px;
+      padding-top: 20px;
+      border-top: 1px solid var(--border);
+      font-size: 13px;
+      color: var(--muted);
+      display: flex;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div class="brand">
+        <div class="logo">P90</div>
+        <div>
+          <h1>Project 90 Skill Directory</h1>
+          <span>Zero-failure skills for &le; 3B toaster-class local models</span>
+        </div>
+      </div>
+      <nav>
+        <a href="https://github.com/Students-of-Local/project-90">GitHub Repo</a>
+        <a href="https://github.com/Students-of-Local/project-90/blob/main/skill/SKILL.md">P90 Meta-Skill</a>
+        <a href="https://github.com/Students-of-Local/project-90/blob/main/CERTIFICATION.md">Certification Spec</a>
+        <a href="https://github.com/Students-of-Local/project-90/blob/main/docs/SCOREBOARD.md">Scoreboard</a>
+        <a href="./catalog.json">catalog.json</a>
+      </nav>
+    </header>
+
+    <section class="hero">
+      <blockquote>
+        &ldquo;My hypothesis is that 90% of repetitive tasks can be done by small models like LFM3 1.7B. And I am currently testing that hypothesis. More about this soon.&rdquo;
+      </blockquote>
+
+      <div class="stats" id="stats">
+        <div class="stat"><div class="val ok" id="st-cert">—</div><div class="lbl">P90 Certified (Official)</div></div>
+        <div class="stat"><div class="val" id="st-trials">—</div><div class="lbl">Blind Held-Out Trials</div></div>
+        <div class="stat"><div class="val ok" id="st-fails">—</div><div class="lbl">Distilled Failures</div></div>
+        <div class="stat"><div class="val" id="st-total">—</div><div class="lbl">90% Catalog Tasks</div></div>
+      </div>
+
+      <div class="notice" role="note">
+        <strong>P90 Certified &ne; Security Audit</strong>
+        <p>
+          <strong>P90 Certified</strong> proves a skill met the strenuous P90 bar: <strong>0 failures across blind held-out evals on a &le; 3B model</strong>.
+          Every official skill hosted in <strong>Students-of-Local/project-90</strong> is authored and vetted by us for safety.
+          Third-party skills that earn and display P90 Certification are verified for small-model reliability only &mdash; we do <strong>not</strong> vet or audit outside skills for safety.
+        </p>
+      </div>
+    </section>
+
+    <section class="controls">
+      <div class="search-row">
+        <input id="search" type="search" placeholder="Search a repetitive task before building (e.g. git commit, invoice json, cron, meeting notes)..." autocomplete="off">
+      </div>
+      <div class="pills" id="status-pills">
+        <button class="pill active" data-filter="certified">P90 Certified Only</button>
+        <button class="pill" data-filter="all">All 90% Tasks</button>
+        <button class="pill" data-filter="planned">Planned Roadmap</button>
+      </div>
+      <div class="pills" id="domain-pills"></div>
+    </section>
+
+    <div class="meta-bar">
+      <div id="result-count">Loading P90 catalog...</div>
+      <div>CLI check: <code>p90 search --remote "&lt;task&gt;"</code></div>
+    </div>
+
+    <main class="grid" id="grid"></main>
+
+    <footer>
+      <div>Built by <a href="https://github.com/Students-of-Local">Students of Local</a> &middot; MIT License</div>
+      <div id="generated-at"></div>
+    </footer>
+  </div>
+
+  <script>
+    const REPO = "https://github.com/Students-of-Local/project-90";
+    let CATALOG = null;
+    let statusFilter = "certified";
+    let domainFilter = "all";
+
+    const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" }[c]));
+
+    function scoreSkill(item, query) {
+      const q = query.trim().toLowerCase();
+      if (!q) return item.p90_certified ? 10 : 1;
+      const hay = [item.id, item.title, item.scope, item.domain, item.checker, ...(item.tags || [])].join(" ").toLowerCase();
+      const tokens = q.split(/[^a-z0-9]+/).filter((t) => t.length >= 2);
+      let s = 0;
+      if (item.id.toLowerCase() === q) s += 100;
+      else if (item.id.toLowerCase().includes(q)) s += 40;
+      if (hay.includes(q)) s += 25;
+      for (const t of tokens) {
+        const stem = t.length >= 4 && t.endsWith("s") ? t.slice(0, -1) : t;
+        if (hay.includes(t)) s += 12;
+        else if (stem.length >= 3 && hay.includes(stem)) s += 7;
+      }
+      return s > 0 ? s + (item.p90_certified ? 8 : 0) : 0;
+    }
+
+    function renderCard(item) {
+      const badges = [];
+      if (item.p90_certified) {
+        badges.push('<span class="badge cert">P90 CERTIFIED</span>');
+        badges.push('<span class="badge safe">OFFICIAL SAFE</span>');
+      } else if (item.status === "external") {
+        badges.push('<span class="badge ext">SIBLING REPO</span>');
+      } else {
+        badges.push(`<span class="badge plan">${esc(item.status.toUpperCase())}</span>`);
+      }
+
+      let proofHtml = "";
+      if (item.evidence) {
+        const e = item.evidence;
+        proofHtml = `
+          <div class="proof">
+            <div><span>Bare (${esc(e.short_model)})</span><strong>${e.bare_passed}/${e.bare_total} (${e.bare_pass_rate}%)</strong></div>
+            <div><span>Distilled (Blind)</span><strong class="ok">${e.distilled_passed}/${e.distilled_total} (${e.distilled_failures} fail)</strong></div>
+            <div><span>Delta / Footprint</span><strong class="ok">+${e.delta_pp} pp &middot; ${e.disk_size_gb} GB</strong></div>
+            <div><span>Avg Latency / Speed</span><strong>${Math.round(e.avg_latency_ms)} ms &middot; ${e.median_tok_per_sec} tok/s</strong></div>
+          </div>`;
+      }
+
+      const tags = (item.tags || []).slice(0, 6).map((t) => `<span class="tag">${esc(t)}</span>`).join("");
+      const links = [];
+      if (item.skill_path) {
+        links.push(`<a href="${REPO}/blob/main/${esc(item.skill_path)}">SKILL.md</a>`);
+        if (item.evidence) {
+          links.push(`<a href="${REPO}/blob/main/${esc(item.evidence.distilled_result_path)}">Evidence JSON</a>`);
+        }
+      } else if (item.external_repo) {
+        links.push(`<a href="${esc(item.external_repo)}">Open Repo</a>`);
+      } else {
+        links.push(`<a href="${REPO}/blob/main/CONTRIBUTING.md">Distill This Task</a>`);
+      }
+
+      const cmd = item.p90_certified
+        ? `PYTHONPATH=src python3 -m p90 eval ${item.id} --mode both --split heldout --seeds 3`
+        : `PYTHONPATH=src python3 -m p90 search "${item.id}"`;
+
+      return `
+        <article class="card ${item.p90_certified ? "certified" : ""}">
+          <div class="card-head">
+            <div class="card-id">${esc(item.id)}</div>
+            <div class="badges">${badges.join("")}</div>
+          </div>
+          <h3 class="card-title">${esc(item.title)}</h3>
+          <p class="card-scope">${esc(item.scope)}</p>
+          ${proofHtml}
+          <div class="tags"><span class="tag">${esc(item.domain)}</span>${tags}</div>
+          <div class="card-foot">
+            <div>${links.join(" &middot; ")}</div>
+            <button class="btn-copy" data-cmd="${esc(cmd)}">Copy CLI</button>
+          </div>
+        </article>`;
+    }
+
+    function render() {
+      if (!CATALOG) return;
+      const q = document.getElementById("search").value;
+      const items = CATALOG.skills
+        .filter((it) => {
+          if (statusFilter === "certified" && !it.p90_certified) return false;
+          if (statusFilter === "planned" && (it.p90_certified || it.status === "external")) return false;
+          if (domainFilter !== "all" && it.domain !== domainFilter) return false;
+          return true;
+        })
+        .map((it) => ({ item: it, score: scoreSkill(it, q) }))
+        .filter((x) => !q.trim() || x.score > 0)
+        .sort((a, b) => b.score - a.score);
+
+      const grid = document.getElementById("grid");
+      document.getElementById("result-count").textContent =
+        `Showing ${items.length} skill(s)` + (q.trim() ? ` matching "${q.trim()}"` : "");
+
+      if (!items.length) {
+        grid.innerHTML = `
+          <div class="empty" style="grid-column: 1 / -1;">
+            <strong>No P90 Certified skill covers "${esc(q.trim())}" yet.</strong>
+            <p>That means it's open to distill using the P90 skill! Check "All 90% Tasks" or start a new skill:</p>
+            <code>cp -r skills/_template skills/&lt;task-id&gt;</code>
+          </div>`;
+        return;
+      }
+
+      grid.innerHTML = items.map((x) => renderCard(x.item)).join("");
+      grid.querySelectorAll(".btn-copy").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          await navigator.clipboard.writeText(btn.dataset.cmd);
+          const orig = btn.textContent;
+          btn.textContent = "Copied!";
+          setTimeout(() => { btn.textContent = orig; }, 1200);
+        });
+      });
+    }
+
+    async function init() {
+      const res = await fetch("./catalog.json");
+      CATALOG = await res.json();
+
+      document.getElementById("st-cert").textContent = CATALOG.stats.certified_official;
+      document.getElementById("st-trials").textContent = CATALOG.stats.total_blind_trials;
+      document.getElementById("st-fails").textContent = CATALOG.stats.total_blind_failures;
+      document.getElementById("st-total").textContent = CATALOG.stats.total_tasks;
+      document.getElementById("generated-at").textContent = `Catalog updated ${CATALOG.generated_utc}`;
+
+      const domains = ["all", ...new Set(CATALOG.skills.map((s) => s.domain))];
+      const dp = document.getElementById("domain-pills");
+      dp.innerHTML = domains.map((d) =>
+        `<button class="pill ${d === "all" ? "active" : ""}" data-domain="${esc(d)}">${d === "all" ? "All Domains" : esc(d)}</button>`
+      ).join("");
+
+      dp.querySelectorAll(".pill").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          domainFilter = btn.dataset.domain;
+          dp.querySelectorAll(".pill").forEach((b) => b.classList.toggle("active", b === btn));
+          render();
+        });
+      });
+
+      document.querySelectorAll("#status-pills .pill").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          statusFilter = btn.dataset.filter;
+          document.querySelectorAll("#status-pills .pill").forEach((b) => b.classList.toggle("active", b === btn));
+          render();
+        });
+      });
+
+      const searchEl = document.getElementById("search");
+      searchEl.addEventListener("input", () => {
+        if (searchEl.value.trim() && statusFilter === "certified") {
+          // Keep certified filter unless user explicitly switches, or let empty state prompt
+        }
+        render();
+      });
+
+      // Support ?q=... deep links from agents or docs
+      const params = new URLSearchParams(window.location.search);
+      if (params.get("q")) {
+        searchEl.value = params.get("q");
+        statusFilter = "all";
+        document.querySelectorAll("#status-pills .pill").forEach((b) => b.classList.toggle("active", b.dataset.filter === "all"));
+      }
+      render();
+    }
+
+    init().catch((err) => {
+      document.getElementById("grid").innerHTML = `<div class="empty">Failed to load catalog.json: ${esc(err.message)}</div>`;
+    });
+  </script>
+</body>
+</html>

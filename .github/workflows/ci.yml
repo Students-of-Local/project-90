@@ -13,11 +13,17 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Run unit tests (positive & negative checker tests)
+      - name: Run unit tests (positive & negative checker + search + certification tests)
         run: python3 -m unittest discover -s tests -t . -v
       - name: Validate Project 90 manifests, toaster budgets, and splits
         run: PYTHONPATH=src python3 -m p90 verify
+      - name: Verify all certified official skills still pass p90 certify
+        run: |
+          PYTHONPATH=src python3 -m p90 certify conventional-commit
+          PYTHONPATH=src python3 -m p90 certify invoice-extract
       - name: Check scoreboard is up to date
         run: |
           PYTHONPATH=src python3 -m p90 scoreboard > /tmp/scoreboard.md
           diff -u docs/SCOREBOARD.md /tmp/scoreboard.md
+      - name: Check site/catalog.json builds cleanly
+        run: PYTHONPATH=src python3 -m p90 build-site --out-dir /tmp/p90-site
