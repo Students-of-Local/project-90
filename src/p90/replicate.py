@@ -77,7 +77,11 @@ def build_replication_package(
             "case_id": r["case_id"],
             "seed": r["seed"],
             "outcome_class": r["outcome_class"],
-            "final_output_sha256": hashlib.sha256(str(r["final_output"]).encode("utf-8")).hexdigest(),
+            "final_output_sha256": (
+                str(r["output_sha256"])
+                if r.get("output_sha256")
+                else hashlib.sha256(str(r.get("final_output", "")).encode("utf-8")).hexdigest()
+            ),
         }
         for r in per_inst
     ]

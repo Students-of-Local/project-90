@@ -83,7 +83,7 @@ if [ "$PROFILE" = "consumer-gpu-8gb" ]; then
     -ngl 99 -fa on -ctk q8_0 -ctv q8_0 -c 8192 -np 1 --jinja \
     >"$TMPDIR_WORK/server.log" 2>&1 &
 else
-  "$LLAMA_SRV" \
+  CUDA_VISIBLE_DEVICES="" "$LLAMA_SRV" \
     -m "$GGUF_PATH" --host 127.0.0.1 --port "$PORT" \
     -ngl 0 -c 8192 -np 1 --jinja \
     >"$TMPDIR_WORK/server.log" 2>&1 &
@@ -102,7 +102,9 @@ echo "=== 4. Smoke test one-command \`p90 run\` ==="
 SAMPLE_INPUT="$TMPDIR_WORK/sample_input.txt"
 "$TMPDIR_WORK/venv/bin/python" -c "
 import json, pathlib
-row = json.loads(pathlib.Path('$REPO_DIR/skills/$ENTRY_ID/evals/heldout.jsonl').read_text().splitlines()[0])
+fdev = pathlib.Path('$REPO_DIR/instances_fresh/$ENTRY_ID.dev.jsonl')
+src = fdev if fdev.is_file() else pathlib.Path('$REPO_DIR/skills/$ENTRY_ID/evals/heldout.jsonl')
+row = json.loads(src.read_text().splitlines()[0])
 pathlib.Path('$SAMPLE_INPUT').write_text(row['input'], encoding='utf-8')
 "
 RUN_OUT="$TMPDIR_WORK/p90_run.out"
@@ -117,23 +119,30 @@ TS="$(date -u +%Y%m%dT%H%M%SZ)"
 OUT_DIR="$REPO_DIR/results/cold-machine"
 mkdir -p "$OUT_DIR"
 E2E_LOG="$TMPDIR_WORK/e2e.log"
+SPLIT_ARG="fresh_dev"
+if [ ! -f "$REPO_DIR/instances_fresh/$ENTRY_ID.dev.jsonl" ]; then
+  SPLIT_ARG="public_heldout_leaked"
+fi
 set +e
-(cd "$REPO_DIR" && "$P90_BIN" e2e "$ENTRY_ID" --n "$N_TRIALS" --pipeline code_plus_model --endpoint "http://127.0.0.1:$PORT" --gguf-path "$GGUF_PATH" --allow-dirty --no-save >"$E2E_LOG" 2>&1)
+(cd "$REPO_DIR" && "$P90_BIN" e2e "$ENTRY_ID" --split "$SPLIT_ARG" --n "$N_TRIALS" --pipeline code_plus_model --endpoint "http://127.0.0.1:$PORT" --gguf-path "$GGUF_PATH" --allow-dirty --no-save >"$E2E_LOG" 2>&1)
 E2E_RC=$?
 set -e
 cat "$E2E_LOG"
 
 "$TMPDIR_WORK/venv/bin/python" -c "
-import json, pathlib, platform, socket, subprocess, sys
+import json, os, pathlib, platform, socket
+srv_rel = '$LLAMA_SRV'.replace(os.path.expanduser('~'), '~')
 out = {
   'schema_version': '1.0',
   'timestamp_utc': '$TS',
   'profile': '$PROFILE',
   'entry_id': '$ENTRY_ID',
+  'split': '$SPLIT_ARG',
+  'evidence_status': 'dev_only' if '$SPLIT_ARG' == 'fresh_dev' else 'dev_leaked_not_evidence',
   'n_trials': int('$N_TRIALS'),
   'gguf_sha256_verified': '$EXPECTED_SHA',
   'local_cache_reused': '$CACHE_REUSED' == 'true',
-  'llama_server_path': '$LLAMA_SRV',
+  'llama_server_path': srv_rel,
   'p90_run_exit_code': int('$RUN_RC'),
   'p90_run_output': pathlib.Path('$RUN_OUT').read_text(encoding='utf-8').strip(),
   'p90_e2e_exit_code': int('$E2E_RC'),
