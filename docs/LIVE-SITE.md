@@ -15,7 +15,7 @@ Project 90 publishes a static site to GitHub Pages, proxied at [`https://dbaney.
 
 In the browser (`site/app.js`):
 - Polls `./status.json?t=<minute-bucket>` every **60 seconds** with `cache: "no-store"`, **only while `document.visibilityState !== "hidden"`** (and immediately on `visibilitychange` when returning to the tab).
-- Updates the headline (`#st-summary`), blind-trial summary (`#st-trials`), meter bar (`#st-bar`), footer timestamp (`#generated-at`), guarded KPI cells (`#kpi-fulfilled`, `#kpi-skills`, `#kpi-trials`, `#kpi-failures` when present), and the `Updated <relative time> · <short SHA>` commit link (`#live-updated`) in place without layout shift.
+- Updates the primary certified count (`#st-primary`), secondary skills/student/failure line (`#st-secondary`), blind-trial summary (`#st-trials`), quiet candidate registry line (`#st-registry`), meter bar (`#st-bar`), footer timestamp (`#generated-at`), guarded KPI cells (`#kpi-fulfilled`, `#kpi-skills`, `#kpi-trials`, `#kpi-failures` when present), and the `Updated <relative time> · <short SHA>` commit link (`#live-updated`) in place without layout shift.
 - Refetches `./catalog.json?v=<new-build-id>` (with `cache: "no-store"`) **only when `build_id` changes**, avoiding repeated downloads of the full catalog on idle polls.
 
 ## Expected latency

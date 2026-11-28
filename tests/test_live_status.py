@@ -19,6 +19,7 @@ from p90.catalog import (  # noqa: E402
     build_catalog,
     build_site,
     format_headline,
+    format_headline_parts,
 )
 from p90.cli import main as p90_main  # noqa: E402
 
@@ -156,6 +157,10 @@ class TestLiveStatusAndLogo(unittest.TestCase):
             self.assertEqual(st2["stats"]["tasks_planned"], st1["stats"]["tasks_planned"] + 1)
             self.assertEqual(st2["stats"]["total_blind_trials"], st1["stats"]["total_blind_trials"] - 30)
             self.assertNotEqual(format_headline(cat1["stats"]), format_headline(cat2["stats"]))
+            p2 = format_headline_parts(cat2["stats"], cat2.get("reference_student"))
+            self.assertEqual(p2["primary"], "P90 Certified: 2 tasks")
+            self.assertEqual(p2["secondary"], "1 skill · LFM3-1.7B · 0 failures on sealed held-out")
+            self.assertEqual(p2["registry"], "Task registry: 1,010 candidates, 1,008 awaiting tests")
 
             top_result = st2["latest_results"][0]
             self.assertEqual(top_result["result_path"], "results/conventional-commit/heldout_distilled.json")
@@ -165,6 +170,9 @@ class TestLiveStatusAndLogo(unittest.TestCase):
             self.assertEqual(top_result["sha"], sha2)
 
             idx2 = (out2 / "index.html").read_text(encoding="utf-8")
+            self.assertIn(f'id="st-primary">{p2["primary"]}</span>', idx2)
+            self.assertIn(f'id="st-secondary">{p2["secondary"]}</p>', idx2)
+            self.assertIn(f'id="st-registry">{p2["registry"]}</span>', idx2)
             self.assertIn(f'./logo.svg?v={st2["build_id"]}', idx2)
             self.assertIn(f'./favicon.svg?v={st2["build_id"]}', idx2)
             self.assertIn(f'./app.js?v={st2["build_id"]}', idx2)
