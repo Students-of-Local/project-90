@@ -21,6 +21,9 @@ from p90.catalog_v2 import (
     show_catalog_entry,
     validate_catalog_v2,
 )
+from p90.e2e import run_e2e
+from p90.route_eval_gen import generate_routing_eval_sets
+from p90.routing import BM25Router, build_catalog_index, load_catalog_index, run_route_eval
 from p90.runner import evaluate_skill, save_result
 from p90.schema import MAX_TOASTER_PARAMS_B, discover_skills, load_skill, repo_root, validate_repo
 from p90.scoreboard import render_scoreboard
@@ -340,6 +343,107 @@ def _cmd_catalog_show(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_catalog_index(args: argparse.Namespace) -> int:
+    root = repo_root()
+    stats = build_catalog_index(
+        root,
+        ctx_budget=args.ctx,
+        endpoint=args.endpoint,
+        write=True,
+    )
+    print(
+        f"Wrote {stats['index_path']} ({stats['entries_count']} entries, {stats['bytes']} bytes, "
+        f"{stats['tokens']} tokens via {stats['tokenizer']}). "
+        f"Fits usable ctx ({stats['usable_ctx']}/{stats['assumed_ctx']}): {stats['fits_full_index']}. "
+        f"Sharded into {stats['shards_count']} domain shards (max shard: {stats['max_shard_tokens']} tokens)."
+    )
+    return 0
+
+
+def _cmd_route(args: argparse.Namespace) -> int:
+    root = repo_root()
+    entries = load_catalog_index(root)
+    router = BM25Router(entries)
+    query = " ".join(args.query).strip()
+    res = router.route(query, k=args.k, threshold=args.threshold)
+    if args.json:
+        print(json.dumps(res, ensure_ascii=False, indent=2))
+        return 0
+    print(f"Decision: {res['decision']} (top_score={res['top_score']}, threshold={res['threshold']})")
+    for c in res["candidates"]:
+        print(f"  - {c['id']:30s} [{c['status']:7s}] ({c['domain']}) score={c['score']} — {c['name']}")
+    return 0
+
+
+def _cmd_route_eval(args: argparse.Namespace) -> int:
+    root = repo_root()
+    if args.generate or not (root / "evals" / "routing" / "dev.jsonl").is_file():
+        commit = generate_routing_eval_sets(root, in_catalog_per_split=args.in_catalog)
+        print(
+            f"Generated routing eval sets: dev={commit['dev_split']['total']} "
+            f"(max 3-gram overlap={commit['dev_split']['max_3gram_overlap']}), "
+            f"sealed={commit['counts']['total']} (sha256={commit['sha256'][:16]}...)"
+        )
+    result, saved = run_route_eval(
+        root=root,
+        endpoint=args.endpoint,
+        k=args.k,
+        verbose=not args.quiet,
+        save=not args.no_save,
+    )
+    for split_name, sdata in result["splits"].items():
+        print(f"\n=== Routing Eval ({split_name}, N={sdata['count']}) ===")
+        for cond_name, cdata in sdata["conditions"].items():
+            m = cdata["metrics"]
+            print(
+                f"  {cond_name:22s}: top1={m['top1_accuracy']:5.1f}% "
+                f"in_cat={m['in_catalog_top1_accuracy']:5.1f}% "
+                f"nm_prec={m['no_match_precision']:5.1f}% "
+                f"nm_rec={m['no_match_recall']:5.1f}% "
+                f"wrong_entry={m['wrong_entry_rate']:5.1f}%"
+            )
+    if saved:
+        print(f"\nSaved routing eval result: {saved}")
+    return 0
+
+
+def _cmd_e2e(args: argparse.Namespace) -> int:
+    root = repo_root()
+    gguf_path = Path(args.gguf_path) if args.gguf_path else None
+    pipeline = args.pipeline
+    if pipeline is None:
+        pipeline = "bare" if args.mode == "bare" else "code_plus_model"
+    result, saved = run_e2e(
+        args.entry_id,
+        n=args.n,
+        endpoint=args.endpoint,
+        include_sendback=args.include_sendback,
+        pipeline=pipeline,
+        gguf_path=gguf_path,
+        engine_override=args.engine,
+        max_attempts=args.max_attempts,
+        verbose=not args.quiet,
+        root=root,
+        save=not args.no_save,
+    )
+    c = result["counts"]
+    td = result["trial_design"]
+    tp = result["throughput"]
+    print(
+        f"\nE2E SUMMARY [{args.entry_id} | pipeline={pipeline} | sendback={args.include_sendback}]: "
+        f"N={td['total_trials']} trials (K={td['total_unique_instances']} unique) | "
+        f"pass={c['pass']} silent_wrong={c['silent_wrong']} abstain={c['abstain']} "
+        f"format_error={c['format_error']} send_back_correct={c['send_back_correct']} "
+        f"send_back_wrong={c['send_back_wrong']} | "
+        f"decode={tp['median_decode_tok_per_sec']} tok/s agg={tp['aggregate_tok_per_sec']} tok/s "
+        f"wall={tp['wall_sec']}s"
+    )
+    if saved:
+        print(f"Saved e2e result: {saved}")
+    failures = c["silent_wrong"] + c["abstain"] + c["format_error"] + c["send_back_wrong"]
+    return 0 if failures == 0 else 2
+
+
 def _cmd_distill_init(args: argparse.Namespace) -> int:
     root = repo_root()
     spec = load_skill(args.skill, root)
@@ -467,6 +571,46 @@ def build_parser() -> argparse.ArgumentParser:
     p_cs.add_argument("id", help="Catalog entry id")
     p_cs.add_argument("--path", default=None, help="Optional catalog v2 JSON path")
     p_cs.set_defaults(func=_cmd_catalog_show)
+
+    p_ci = cat_sub.add_parser("index", help="Build compact registry/catalog-index.jsonl and measure LFM3-1.7B tokens")
+    p_ci.add_argument("--ctx", type=int, default=8192, help="Assumed student context window (default: 8192)")
+    p_ci.add_argument("--endpoint", default=None, help="Optional inference endpoint for /tokenize")
+    p_ci.set_defaults(func=_cmd_catalog_index)
+
+    p_rt = sub.add_parser("route", help="Deterministic BM25 catalog router for <=3B models")
+    p_rt.add_argument("query", nargs="+", help="Task description")
+    p_rt.add_argument("-k", type=int, default=5, help="Top-k candidates to return (default: 5)")
+    p_rt.add_argument("--threshold", type=float, default=None, help="Override no_match score threshold")
+    p_rt.add_argument("--json", action="store_true", help="Output JSON")
+    p_rt.set_defaults(func=_cmd_route)
+
+    p_re = sub.add_parser("route-eval", help="Evaluate routing on dev + sealed splits across 3 conditions")
+    p_re.add_argument("--endpoint", default=None, help="Existing LFM3-1.7B endpoint URL")
+    p_re.add_argument("-k", type=int, default=5, help="Top-k retrieval depth (default: 5)")
+    p_re.add_argument("--generate", action="store_true", help="Regenerate dev + sealed routing splits before eval")
+    p_re.add_argument("--in-catalog", type=int, default=30, help="In-catalog queries per split when generating")
+    p_re.add_argument("--no-save", action="store_true")
+    p_re.add_argument("--quiet", action="store_true")
+    p_re.set_defaults(func=_cmd_route_eval)
+
+    p_e2e = sub.add_parser("e2e", help="Cold-start end-to-end verification driven solely by a catalog v2 entry")
+    p_e2e.add_argument("entry_id", help="Tested catalog v2 entry id")
+    p_e2e.add_argument("--n", type=int, default=100, help="Number of complete-instance trials (default: 100)")
+    p_e2e.add_argument("--endpoint", default=None, help="Existing llama-server or Ollama endpoint URL")
+    p_e2e.add_argument("--engine", default=None, choices=["ollama", "llama.cpp"], help="Override engine detection")
+    p_e2e.add_argument("--include-sendback", action="store_true", help="Include incomplete-input send-back trials")
+    p_e2e.add_argument(
+        "--pipeline",
+        default=None,
+        choices=["code_only", "bare", "skill", "code_plus_model"],
+        help="Execution pipeline to run (default: code_plus_model)",
+    )
+    p_e2e.add_argument("--mode", default="distilled", choices=["distilled", "bare"])
+    p_e2e.add_argument("--gguf-path", default=None, help="Explicit local GGUF path to hash-verify")
+    p_e2e.add_argument("--max-attempts", type=int, default=3)
+    p_e2e.add_argument("--no-save", action="store_true")
+    p_e2e.add_argument("--quiet", action="store_true")
+    p_e2e.set_defaults(func=_cmd_e2e)
 
     return ap
 

@@ -1,0 +1,796 @@
+"""Cold-start end-to-end runner (`python -m p90 e2e <entry-id> --n 100`) driven solely by a Catalog v2 entry.
+
+Supports four comparable pipelines on identical instances and seeds:
+- `code_only`:       pure deterministic code baseline (`baselines/code_only/<skill>.py`), 0 LLM calls.
+- `bare`:            raw <=3B model with bare task description only (1 attempt, no SKILL.md, no renderer, no FIX retry loop).
+- `skill`:           <=3B model + SKILL.md single-shot (1 attempt, no deterministic code renderer, no FIX retry loop).
+- `code_plus_model`: full Project 90 P vs NP hybrid (<=3B model + SKILL.md + deterministic renderer + Layer 1 FIX retry loop).
+"""
+from __future__ import annotations
+
+import importlib.util
+import json
+import platform
+import shlex
+import socket
+import statistics
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.error
+import urllib.request
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+from p90.backends import strip_think_tags
+from p90.catalog_v2 import (
+    detect_llama_cpp_build,
+    resolve_local_gguf_path,
+    sha256_file,
+    show_catalog_entry,
+)
+from p90.runner import _format_case_input, _strip_frontmatter, run_checker, run_renderer
+from p90.schema import load_jsonl, repo_root
+from p90.sendback import (
+    build_sendback_system_addendum,
+    classify_trial,
+    detect_missing_inputs,
+    parse_send_back,
+)
+
+PIPELINES = ("code_only", "bare", "skill", "code_plus_model")
+
+PIPELINE_DEFINITIONS: dict[str, str] = {
+    "code_only": "Pure deterministic code baseline (baselines/code_only/<skill>.py); 0 model calls.",
+    "bare": "Raw <=3B model with bare task prompt only; 1 attempt, no SKILL.md, no renderer, no checker retry loop.",
+    "skill": "<=3B model with SKILL.md single-shot; 1 attempt, no deterministic code renderer and no checker retry loop.",
+    "code_plus_model": "Full Project 90 P vs NP hybrid: <=3B model + SKILL.md + deterministic renderer (if declared) + Layer 1 checker FIX retry loop.",
+}
+
+
+def _http_get_json(url: str, timeout: int = 10) -> dict[str, Any] | None:
+    req = urllib.request.Request(url, method="GET")
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+    except Exception:
+        return None
+
+
+def _git_provenance(root: Path) -> tuple[str | None, bool]:
+    sha: str | None = None
+    dirty = False
+    try:
+        p = subprocess.run(["git", "rev-parse", "HEAD"], cwd=root, capture_output=True, text=True, timeout=5)
+        if p.returncode == 0:
+            sha = p.stdout.strip()
+        p2 = subprocess.run(["git", "status", "--porcelain"], cwd=root, capture_output=True, text=True, timeout=5)
+        if p2.returncode == 0:
+            dirty = bool(p2.stdout.strip())
+    except Exception:
+        pass
+    return sha, dirty
+
+
+def _gpu_provenance() -> list[dict[str, str]]:
+    try:
+        p = subprocess.run(
+            ["nvidia-smi", "--query-gpu=name,driver_version,memory.total", "--format=csv,noheader"],
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+        if p.returncode != 0:
+            return []
+        gpus: list[dict[str, str]] = []
+        for line in p.stdout.strip().splitlines():
+            parts = [x.strip() for x in line.split(",")]
+            if len(parts) >= 2:
+                gpus.append(
+                    {
+                        "name": parts[0],
+                        "driver": parts[1],
+                        "memory_total": parts[2] if len(parts) > 2 else "",
+                    }
+                )
+        return gpus
+    except Exception:
+        return []
+
+
+def verify_gguf_hash(entry: dict[str, Any], gguf_path: Path | None = None) -> tuple[Path, str]:
+    """Resolve and verify local GGUF sha256 against entry['model']['gguf_sha256']. Refuses on mismatch."""
+    model_cfg = entry.get("model") or {}
+    expected_sha = model_cfg.get("gguf_sha256")
+    if not expected_sha:
+        raise ValueError(f"Entry {entry['id']!r} has no model.gguf_sha256; cannot verify weights.")
+
+    resolved = gguf_path or resolve_local_gguf_path(expected_sha)
+    if resolved is None or not resolved.is_file():
+        raise FileNotFoundError(
+            f"Could not locate local GGUF file matching sha256 {expected_sha} for {entry['id']!r}. "
+            "Pass --gguf-path or pull the model with `ollama pull hf.co/LiquidAI/LFM3-1.7B-GGUF:Q4_K_M`."
+        )
+    actual_sha = sha256_file(resolved)
+    if actual_sha != expected_sha:
+        raise ValueError(
+            f"GGUF SHA-256 MISMATCH for {resolved}: expected {expected_sha}, got {actual_sha}. Refusing to run."
+        )
+    return resolved, actual_sha
+
+
+def _detect_endpoint_and_model(
+    entry: dict[str, Any],
+    endpoint: str,
+    engine_override: str | None = None,
+) -> tuple[str, str, str | None, dict[str, Any]]:
+    """Inspect endpoint (/props, /v1/models, or /api/tags) and verify it serves the expected model."""
+    base = endpoint.rstrip("/")
+    model_cfg = entry.get("model") or {}
+    hf_repo = str(model_cfg.get("hf_repo") or "")
+    quant = str(model_cfg.get("quant") or "")
+
+    props = _http_get_json(f"{base}/props", timeout=5)
+    v1_models = _http_get_json(f"{base}/v1/models", timeout=5)
+    ollama_tags = _http_get_json(f"{base}/api/tags", timeout=5)
+
+    if (engine_override == "ollama") or (ollama_tags is not None and props is None):
+        models_list = ollama_tags.get("models", []) if isinstance(ollama_tags, dict) else []
+        target_ollama = f"hf.co/{hf_repo}:{quant}" if hf_repo and quant else ""
+        matched: str | None = None
+        for m in models_list:
+            name = str(m.get("name") or m.get("model") or "")
+            if target_ollama and name == target_ollama:
+                matched = name
+                break
+            if "lfm3" in name.lower() and "1.7b" in name.lower():
+                matched = name
+        if not matched:
+            available = [m.get("name") for m in models_list]
+            raise RuntimeError(
+                f"Ollama endpoint {base} does not have expected model {target_ollama!r} (available: {available})."
+            )
+        ver_info = _http_get_json(f"{base}/api/version", timeout=5) or {}
+        return (
+            "ollama",
+            matched,
+            f"ollama {ver_info.get('version', 'unknown')}",
+            {"api_tags_matched": matched, "ollama_version": ver_info.get("version")},
+        )
+
+    if v1_models is not None or props is not None:
+        served_ids: list[str] = []
+        if isinstance(v1_models, dict):
+            for item in v1_models.get("data", []):
+                if item.get("id"):
+                    served_ids.append(str(item["id"]))
+            for item in v1_models.get("models", []):
+                if item.get("name"):
+                    served_ids.append(str(item["name"]))
+        model_path_prop = str((props or {}).get("model_path") or "")
+        all_candidates = served_ids + ([model_path_prop] if model_path_prop else [])
+        matched_id: str | None = None
+        for cand in served_ids:
+            low = cand.lower()
+            if ("lfm3" in low and "1.7b" in low) or (
+                model_cfg.get("gguf_sha256") and model_cfg["gguf_sha256"] in low
+            ):
+                matched_id = cand
+                break
+        if matched_id is None and model_path_prop:
+            low = model_path_prop.lower()
+            if ("lfm3" in low and "1.7b" in low) or (
+                model_cfg.get("gguf_sha256") and model_cfg["gguf_sha256"] in low
+            ):
+                matched_id = served_ids[0] if served_ids else model_path_prop
+        if not matched_id:
+            raise RuntimeError(f"Endpoint {base} does not serve expected LFM3-1.7B model (found: {all_candidates}).")
+        build_info = str((props or {}).get("build_info") or detect_llama_cpp_build() or "unknown")
+        return (
+            "openai",
+            matched_id,
+            build_info,
+            {"v1_models": served_ids, "props_model_path": model_path_prop, "build_info": build_info},
+        )
+
+    raise RuntimeError(f"Could not reach or identify inference server at {base}.")
+
+
+def _run_entry_checker(
+    checker_cmd_template: str,
+    checker_path: Path,
+    phase: str,
+    payload: dict[str, Any],
+    candidate_output: str,
+) -> tuple[bool, str]:
+    if phase == "runtime":
+        res = run_checker(checker_path, "runtime", payload, candidate_output)
+        return res.passed, res.output
+
+    with tempfile.TemporaryDirectory(prefix="p90-e2e-chk-") as tmp:
+        tmp_path = Path(tmp)
+        case_file = tmp_path / "case.json"
+        out_file = tmp_path / "output.txt"
+        case_file.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+        out_file.write_text(candidate_output, encoding="utf-8")
+        cmd_str = checker_cmd_template.format(case=str(case_file), output=str(out_file))
+        parts = shlex.split(cmd_str)
+        if parts and parts[0] in {"python", "python3"}:
+            parts[0] = sys.executable
+        proc = subprocess.run(parts, capture_output=True, text=True, timeout=30)
+        combined = (proc.stdout or "").strip()
+        if proc.stderr:
+            stderr = proc.stderr.strip()
+            combined = f"{combined}\n{stderr}".strip() if combined else stderr
+        return proc.returncode == 0, combined
+
+
+def _load_code_only_solver(entry: dict[str, Any], root: Path) -> tuple[Path, Any]:
+    """Load baselines/code_only/<entry_id>.py (or skill folder name) solver module."""
+    skill_path = Path(entry["skill"]["path"])
+    skill_folder = skill_path.parent.name
+    candidates = [
+        root / "baselines" / "code_only" / f"{entry['id']}.py",
+        root / "baselines" / "code_only" / f"{skill_folder}.py",
+    ]
+    for path in candidates:
+        if path.is_file():
+            spec = importlib.util.spec_from_file_location(f"p90_code_only_{entry['id']}", path)
+            if spec and spec.loader:
+                mod = importlib.util.module_from_spec(spec)
+                spec.loader.exec_module(mod)
+                return path, mod
+    raise FileNotFoundError(
+        f"No pure-code baseline found for {entry['id']!r} (checked {[str(c) for c in candidates]})."
+    )
+
+
+def _openai_chat_with_timings(
+    base_url: str,
+    model: str,
+    messages: list[dict[str, str]],
+    *,
+    seed: int,
+    temperature: float,
+    max_tokens: int,
+    top_p: float | None = None,
+    top_k: int | None = None,
+    think: bool = False,
+    timeout: int = 180,
+) -> dict[str, Any]:
+    payload: dict[str, Any] = {
+        "model": model,
+        "messages": messages,
+        "temperature": temperature,
+        "seed": seed,
+        "max_tokens": max_tokens,
+        "chat_template_kwargs": {"enable_thinking": bool(think)},
+    }
+    if top_p is not None:
+        payload["top_p"] = top_p
+    if top_k is not None:
+        payload["top_k"] = top_k
+
+    t0 = time.perf_counter()
+    req = urllib.request.Request(
+        f"{base_url.rstrip('/')}/v1/chat/completions",
+        data=json.dumps(payload).encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        raw = json.loads(resp.read().decode("utf-8"))
+    wall_ms = (time.perf_counter() - t0) * 1000.0
+    msg = (raw.get("choices") or [{}])[0].get("message") or {}
+    content, _ = strip_think_tags(str(msg.get("content") or ""))
+    usage = raw.get("usage") or {}
+    timings = raw.get("timings") or {}
+    tokens_out = int(usage.get("completion_tokens") or timings.get("predicted_n") or 0)
+    tokens_in = int(usage.get("prompt_tokens") or timings.get("prompt_n") or 0)
+    if timings.get("predicted_per_second"):
+        decode_tps = round(float(timings["predicted_per_second"]), 1)
+    elif timings.get("predicted_ms") and tokens_out > 0:
+        decode_tps = round(tokens_out / (float(timings["predicted_ms"]) / 1000.0), 1)
+    else:
+        decode_tps = round(tokens_out / (wall_ms / 1000.0), 1) if wall_ms > 0 and tokens_out > 0 else 0.0
+    return {
+        "content": content,
+        "tokens_in": tokens_in,
+        "tokens_out": tokens_out,
+        "latency_ms": round(wall_ms, 1),
+        "decode_tok_per_sec": decode_tps,
+    }
+
+
+def _ollama_chat_with_timings(
+    base_url: str,
+    model: str,
+    messages: list[dict[str, str]],
+    *,
+    seed: int,
+    temperature: float,
+    max_tokens: int,
+    ctx: int = 8192,
+    top_p: float | None = None,
+    top_k: int | None = None,
+    think: bool = False,
+    timeout: int = 180,
+) -> dict[str, Any]:
+    options: dict[str, Any] = {
+        "seed": seed,
+        "temperature": temperature,
+        "num_predict": max_tokens,
+        "num_ctx": ctx,
+    }
+    if top_p is not None:
+        options["top_p"] = top_p
+    if top_k is not None:
+        options["top_k"] = top_k
+
+    payload: dict[str, Any] = {
+        "model": model,
+        "messages": messages,
+        "stream": False,
+        "think": bool(think),
+        "options": options,
+    }
+    t0 = time.perf_counter()
+    req = urllib.request.Request(
+        f"{base_url.rstrip('/')}/api/chat",
+        data=json.dumps(payload).encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        raw = json.loads(resp.read().decode("utf-8"))
+    wall_ms = (time.perf_counter() - t0) * 1000.0
+    msg = raw.get("message") or {}
+    content, _ = strip_think_tags(str(msg.get("content") or ""))
+    tokens_out = int(raw.get("eval_count") or 0)
+    tokens_in = int(raw.get("prompt_eval_count") or 0)
+    eval_ns = float(raw.get("eval_duration") or 0.0)
+    decode_tps = round(tokens_out / (eval_ns / 1e9), 1) if eval_ns > 0 and tokens_out > 0 else 0.0
+    return {
+        "content": content,
+        "tokens_in": tokens_in,
+        "tokens_out": tokens_out,
+        "latency_ms": round(wall_ms, 1),
+        "decode_tok_per_sec": decode_tps,
+    }
+
+
+def _select_trials(cases: list[dict[str, Any]], n: int, base_seed: int) -> list[tuple[dict[str, Any], int]]:
+    """Produce exactly `n` (case, seed) pairs cycling over unique cases with distinct seeds."""
+    if not cases:
+        return []
+    plan: list[tuple[dict[str, Any], int]] = []
+    k = len(cases)
+    for i in range(n):
+        cycle = i // k
+        case = cases[i % k]
+        plan.append((case, base_seed + cycle))
+    return plan
+
+
+def run_e2e(
+    entry_id: str,
+    *,
+    n: int = 100,
+    endpoint: str | None = None,
+    include_sendback: bool = False,
+    pipeline: str = "code_plus_model",
+    gguf_path: Path | None = None,
+    engine_override: str | None = None,
+    systemd_unit: str | None = None,
+    max_attempts: int = 3,
+    verbose: bool = True,
+    root: Path | None = None,
+    save: bool = True,
+) -> tuple[dict[str, Any], Path | None]:
+    """Execute a cold-start end-to-end run using ONLY the catalog v2 entry."""
+    if pipeline not in PIPELINES:
+        raise ValueError(f"Unsupported pipeline: {pipeline!r} (expected one of {PIPELINES})")
+
+    base = root or repo_root()
+    entry = show_catalog_entry(entry_id, base)
+    if entry.get("status") != "tested":
+        raise ValueError(f"Entry {entry_id!r} has status={entry.get('status')!r}; only 'tested' entries can run e2e.")
+
+    # 1. Verify skill & checker hashes on disk
+    skill_cfg = entry["skill"]
+    skill_path = base / skill_cfg["path"]
+    if sha256_file(skill_path) != skill_cfg["sha256"]:
+        raise ValueError(f"Skill SHA-256 mismatch for {skill_path}; refusing to run.")
+
+    renderer_path = (base / skill_cfg["renderer_path"]) if skill_cfg.get("renderer_path") else None
+    if renderer_path is not None and skill_cfg.get("renderer_sha256"):
+        if sha256_file(renderer_path) != skill_cfg["renderer_sha256"]:
+            raise ValueError(f"Renderer SHA-256 mismatch for {renderer_path}; refusing to run.")
+
+    checker_cfg = entry["checker"]
+    checker_path = base / checker_cfg["path"]
+    if sha256_file(checker_path) != checker_cfg["sha256"]:
+        raise ValueError(f"Checker SHA-256 mismatch for {checker_path}; refusing to run.")
+
+    # 2. Resolve model/endpoint OR code_only solver
+    rt = entry["runtime"]
+    resolved_gguf: Path | None = None
+    verified_gguf_sha: str | None = None
+    backend_kind = "code_only"
+    api_model = "none"
+    server_build: str | None = None
+    probe_info: dict[str, Any] = {}
+    eff_endpoint = "local-python"
+    code_only_path: Path | None = None
+    code_only_sha: str | None = None
+    code_only_mod: Any = None
+
+    if pipeline == "code_only":
+        code_only_path, code_only_mod = _load_code_only_solver(entry, base)
+        code_only_sha = sha256_file(code_only_path)
+    else:
+        resolved_gguf, verified_gguf_sha = verify_gguf_hash(entry, gguf_path=gguf_path)
+        eff_endpoint = endpoint or rt["endpoint_hint"]
+        backend_kind, api_model, server_build, probe_info = _detect_endpoint_and_model(
+            entry, eff_endpoint, engine_override=engine_override
+        )
+
+    # 3. Load instances solely via catalog entry paths
+    inst_cfg = entry["instances"]
+    manifest_path = base / inst_cfg["manifest_path"]
+    public_cases = load_jsonl(manifest_path)
+
+    req_inputs = entry.get("required_inputs") or []
+    sendback_cases: list[dict[str, Any]] = []
+    if include_sendback:
+        complete_pool = [c for c in public_cases if not detect_missing_inputs(req_inputs, c["input"])]
+        sb_path = base / "instances_sendback" / f"{entry_id}.jsonl"
+        if sb_path.is_file():
+            sendback_cases = [
+                json.loads(ln)
+                for ln in sb_path.read_text(encoding="utf-8").splitlines()
+                if ln.strip()
+            ]
+    else:
+        complete_pool = public_cases
+
+    sampling = rt["sampling"]
+    base_seed = int(sampling.get("seed", 1))
+    temperature = float(sampling.get("temperature", 0.1))
+    top_p = sampling.get("top_p")
+    top_k = sampling.get("top_k")
+    ctx = int(rt.get("ctx", 8192))
+    n_parallel = int(rt.get("n_parallel", 1))
+    max_tokens = int(rt.get("max_tokens", 1024))
+    think = bool(rt.get("think", False))
+
+    trial_plan: list[tuple[dict[str, Any], int, bool]] = [
+        (c, s, False) for c, s in _select_trials(complete_pool, n, base_seed)
+    ]
+    if include_sendback and sendback_cases:
+        for idx, sc in enumerate(sendback_cases):
+            trial_plan.append((sc, base_seed + idx, True))
+
+    skill_text = _strip_frontmatter(skill_path.read_text(encoding="utf-8"))
+    if include_sendback and req_inputs:
+        skill_text_eff = skill_text + build_sendback_system_addendum(req_inputs)
+    else:
+        skill_text_eff = skill_text
+
+    args_file_rel = rt.get("server_args_file")
+    args_file_contents: str | None = None
+    if args_file_rel and (base / args_file_rel).is_file():
+        args_file_contents = (base / args_file_rel).read_text(encoding="utf-8")
+
+    # 4. Execute all trials
+    start_dt = datetime.now(timezone.utc)
+    t_wall0 = time.perf_counter()
+
+    counts = {
+        "pass": 0,
+        "silent_wrong": 0,
+        "abstain": 0,
+        "format_error": 0,
+        "send_back_correct": 0,
+        "send_back_wrong": 0,
+    }
+    per_instance: list[dict[str, Any]] = []
+    decode_tps_samples: list[float] = []
+    total_tokens_out = 0
+    seeds_used: set[int] = set()
+
+    for t_idx, (case, seed, is_incomplete) in enumerate(trial_plan, start=1):
+        seeds_used.add(seed)
+        input_text = _format_case_input(case["input"])
+        runtime_payload = {"id": case["id"], "input": case["input"]}
+
+        trial_tokens_in = 0
+        trial_tokens_out = 0
+        trial_latency_ms = 0.0
+        trial_tps: list[float] = []
+        raw_reply = ""
+        final_output = ""
+        runtime_ok = False
+        runtime_log = ""
+        attempts_used = 1
+
+        if pipeline == "code_only":
+            tc0 = time.perf_counter()
+            raw_reply = str(code_only_mod.solve(input_text, include_sendback=include_sendback))
+            trial_latency_ms = (time.perf_counter() - tc0) * 1000.0
+            final_output = raw_reply
+            if include_sendback:
+                is_sb, _sb_p, sb_e = parse_send_back(raw_reply)
+                if is_sb and not sb_e:
+                    runtime_ok = True
+                    runtime_log = "send_back payload emitted"
+                else:
+                    runtime_ok, runtime_log = _run_entry_checker(
+                        checker_cfg["command"], checker_path, "runtime", runtime_payload, final_output
+                    )
+            else:
+                runtime_ok, runtime_log = _run_entry_checker(
+                    checker_cfg["command"], checker_path, "runtime", runtime_payload, final_output
+                )
+        else:
+            if pipeline == "bare":
+                bare_sys = "You are a helpful assistant. Follow the user's request carefully."
+                if include_sendback and req_inputs:
+                    bare_sys += build_sendback_system_addendum(req_inputs)
+                messages = [
+                    {"role": "system", "content": bare_sys},
+                    {"role": "user", "content": f"Task: {entry['job_kind']['description_one_line']}\n\n{input_text}"},
+                ]
+                attempts_limit = 1
+                use_renderer = False
+            elif pipeline == "skill":
+                messages = [
+                    {"role": "system", "content": skill_text_eff},
+                    {"role": "user", "content": input_text},
+                ]
+                attempts_limit = 1
+                use_renderer = False
+            else:  # code_plus_model
+                messages = [
+                    {"role": "system", "content": skill_text_eff},
+                    {"role": "user", "content": input_text},
+                ]
+                attempts_limit = max_attempts
+                use_renderer = renderer_path is not None
+
+            for attempt in range(1, attempts_limit + 1):
+                attempts_used = attempt
+                call_seed = seed + (attempt - 1) * 1000
+                if backend_kind == "ollama":
+                    resp = _ollama_chat_with_timings(
+                        eff_endpoint,
+                        api_model,
+                        messages,
+                        seed=call_seed,
+                        temperature=temperature,
+                        max_tokens=max_tokens,
+                        ctx=ctx,
+                        top_p=top_p,
+                        top_k=top_k,
+                        think=think,
+                    )
+                else:
+                    resp = _openai_chat_with_timings(
+                        eff_endpoint,
+                        api_model,
+                        messages,
+                        seed=call_seed,
+                        temperature=temperature,
+                        max_tokens=max_tokens,
+                        top_p=top_p,
+                        top_k=top_k,
+                        think=think,
+                    )
+                raw_reply = resp["content"]
+                trial_tokens_in += resp["tokens_in"]
+                trial_tokens_out += resp["tokens_out"]
+                trial_latency_ms += resp["latency_ms"]
+                if resp["decode_tok_per_sec"] > 0:
+                    trial_tps.append(resp["decode_tok_per_sec"])
+
+                if include_sendback:
+                    is_sb, _sb_payload, sb_errs = parse_send_back(raw_reply)
+                    if is_sb and not sb_errs:
+                        final_output = raw_reply
+                        runtime_ok = True
+                        runtime_log = "send_back payload emitted"
+                        break
+
+                if use_renderer and renderer_path is not None:
+                    rendered = run_renderer(renderer_path, raw_reply, runtime_payload)
+                    if not rendered.passed:
+                        final_output = raw_reply
+                        runtime_ok = False
+                        runtime_log = rendered.output
+                    else:
+                        final_output = rendered.output
+                        runtime_ok, runtime_log = _run_entry_checker(
+                            checker_cfg["command"], checker_path, "runtime", runtime_payload, final_output
+                        )
+                else:
+                    final_output = raw_reply
+                    runtime_ok, runtime_log = _run_entry_checker(
+                        checker_cfg["command"], checker_path, "runtime", runtime_payload, final_output
+                    )
+
+                if pipeline != "code_plus_model" or runtime_ok or attempt == attempts_limit:
+                    break
+
+                messages.append({"role": "assistant", "content": raw_reply})
+                messages.append(
+                    {
+                        "role": "user",
+                        "content": (
+                            "The deterministic checker rejected your output:\n"
+                            f"{runtime_log}\n\n"
+                            "Fix every FIX line above and output ONLY the corrected final result."
+                        ),
+                    }
+                )
+
+        grade_ok = False
+        grade_log = ""
+        if not is_incomplete:
+            grade_ok, grade_log = _run_entry_checker(
+                checker_cfg["command"], checker_path, "grade", case, final_output
+            )
+
+        if include_sendback:
+            outcome, diag = classify_trial(
+                required_inputs=req_inputs,
+                raw_input=case["input"],
+                output_text=final_output,
+                runtime_passed=runtime_ok,
+                grade_passed=grade_ok,
+                expected_missing=case.get("expected_missing") if is_incomplete else [],
+            )
+        else:
+            outcome, diag = classify_trial(
+                required_inputs=[],
+                raw_input=case["input"],
+                output_text=final_output,
+                runtime_passed=runtime_ok,
+                grade_passed=grade_ok,
+                expected_missing=[],
+            )
+
+        counts[outcome] += 1
+        total_tokens_out += trial_tokens_out
+        avg_trial_tps = round(statistics.mean(trial_tps), 1) if trial_tps else 0.0
+        if avg_trial_tps > 0:
+            decode_tps_samples.append(avg_trial_tps)
+
+        per_instance.append(
+            {
+                "trial_index": t_idx,
+                "case_id": str(case["id"]),
+                "seed": seed,
+                "is_incomplete": is_incomplete,
+                "expected_missing": case.get("expected_missing", []) if is_incomplete else [],
+                "attempts": attempts_used,
+                "raw_reply": raw_reply,
+                "final_output": final_output,
+                "outcome_class": outcome,
+                "runtime_passed": runtime_ok,
+                "grade_passed": grade_ok,
+                "diagnostics": diag,
+                "grade_log": grade_log[:800],
+                "tokens_in": trial_tokens_in,
+                "tokens_out": trial_tokens_out,
+                "latency_ms": round(trial_latency_ms, 2),
+                "decode_tok_per_sec": avg_trial_tps,
+            }
+        )
+
+        if verbose and (
+            t_idx <= 3
+            or t_idx % 20 == 0
+            or t_idx == len(trial_plan)
+            or (pipeline == "code_plus_model" and outcome not in {"pass", "send_back_correct"})
+        ):
+            print(
+                f"  [{pipeline:15s} {t_idx:3d}/{len(trial_plan)}] case={case['id']:26s} seed={seed:2d} "
+                f"class={outcome:17s} att={attempts_used} {trial_latency_ms:6.1f}ms {avg_trial_tps:5.1f} tok/s",
+                flush=True,
+            )
+
+    wall_sec = round(time.perf_counter() - t_wall0, 2)
+    end_dt = datetime.now(timezone.utc)
+    git_sha, git_dirty = _git_provenance(base)
+
+    result: dict[str, Any] = {
+        "schema_version": "2.0",
+        "kind": "e2e",
+        "entry_id": entry_id,
+        "pipeline": pipeline,
+        "pipeline_definition": PIPELINE_DEFINITIONS[pipeline],
+        "mode": "bare" if pipeline == "bare" else ("code_only" if pipeline == "code_only" else "distilled"),
+        "include_sendback": include_sendback,
+        "provenance": {
+            "git_sha": git_sha,
+            "git_dirty": git_dirty,
+            "gguf_path": str(resolved_gguf) if resolved_gguf else None,
+            "gguf_sha256": verified_gguf_sha,
+            "code_only_solution_path": str(code_only_path.relative_to(base)) if code_only_path else None,
+            "code_only_solution_sha256": code_only_sha,
+            "model_hf_repo": entry["model"]["hf_repo"] if pipeline != "code_only" else None,
+            "model_file": entry["model"]["file"] if pipeline != "code_only" else None,
+            "model_quant": entry["model"]["quant"] if pipeline != "code_only" else None,
+            "model_params_b": entry["model"]["params_b"] if pipeline != "code_only" else 0.0,
+            "api_model": api_model,
+            "endpoint": eff_endpoint,
+            "endpoint_kind": backend_kind,
+            "systemd_unit": systemd_unit,
+            "probe": probe_info,
+            "llama_cpp_build": server_build if backend_kind == "openai" else detect_llama_cpp_build(),
+            "server_build": server_build,
+            "argv": list(sys.argv),
+            "server_args_file": args_file_rel,
+            "server_args_file_contents": args_file_contents,
+            "server_args": rt.get("server_args"),
+            "ctx": ctx if pipeline != "code_only" else None,
+            "n_parallel": n_parallel if pipeline != "code_only" else 1,
+            "sampling": (
+                {
+                    "temperature": temperature,
+                    "top_p": top_p,
+                    "top_k": top_k,
+                    "think": think,
+                    "max_tokens": max_tokens,
+                    "max_attempts": max_attempts if pipeline == "code_plus_model" else 1,
+                }
+                if pipeline != "code_only"
+                else None
+            ),
+            "seeds": sorted(seeds_used),
+            "gpus": _gpu_provenance(),
+            "host": {
+                "hostname": socket.gethostname(),
+                "system": platform.system(),
+                "release": platform.release(),
+                "machine": platform.machine(),
+                "python": platform.python_version(),
+            },
+            "start_time_utc": start_dt.strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "end_time_utc": end_dt.strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "wall_sec": wall_sec,
+        },
+        "trial_design": {
+            "requested_complete_n": n,
+            "complete_trials": sum(1 for r in per_instance if not r["is_incomplete"]),
+            "complete_unique_instances": len(complete_pool),
+            "incomplete_trials": sum(1 for r in per_instance if r["is_incomplete"]),
+            "incomplete_unique_instances": len(sendback_cases) if include_sendback else 0,
+            "total_trials": len(per_instance),
+            "total_unique_instances": len(complete_pool) + (len(sendback_cases) if include_sendback else 0),
+        },
+        "counts": counts,
+        "throughput": {
+            "median_decode_tok_per_sec": round(statistics.median(decode_tps_samples), 1) if decode_tps_samples else 0.0,
+            "mean_decode_tok_per_sec": round(statistics.mean(decode_tps_samples), 1) if decode_tps_samples else 0.0,
+            "aggregate_tok_per_sec": round(total_tokens_out / wall_sec, 1) if wall_sec > 0 else 0.0,
+            "total_tokens_out": total_tokens_out,
+            "wall_sec": wall_sec,
+        },
+        "per_instance": per_instance,
+    }
+
+    saved_path: Path | None = None
+    if save:
+        ts = start_dt.strftime("%Y%m%dT%H%M%SZ")
+        suffix = f"-{pipeline}"
+        if include_sendback:
+            suffix += "-sendback"
+        out_dir = base / "results" / "e2e" / entry_id
+        out_dir.mkdir(parents=True, exist_ok=True)
+        saved_path = out_dir / f"{ts}{suffix}.json"
+        saved_path.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+    return result, saved_path
