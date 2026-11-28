@@ -26,9 +26,11 @@ from p90.climb import (  # noqa: E402
     SealedSplitGuard,
     apply_unified_diff,
     assert_no_sealed_instances,
+    build_prerendered_dev_pool,
     cluster_failures,
     compute_skill_sha,
     normalize_fail_reason,
+    order_trials_fail_fast,
     resolve_dev_split,
     run_bare_baseline,
     run_climb,
@@ -318,6 +320,7 @@ class TestP90Climb(unittest.TestCase):
                     seeds=2,
                     max_iters=0,
                     workdir=wd,
+                    prefix_warmup=False,
                     quiet=True,
                 )
                 self.assertEqual(summary["slots"], 3)
@@ -356,6 +359,7 @@ class TestP90Climb(unittest.TestCase):
                     seeds=1,
                     max_iters=0,
                     workdir=tpath / "work",
+                    prefix_warmup=False,
                     retry_base_delay=0.005,
                     retry_max_delay=0.02,
                     quiet=True,
@@ -1023,6 +1027,143 @@ print(f"ANS:{num}")
             cleaned, leaked = strip_leaked_think("<think>unfinished reasoning")
             self.assertEqual(cleaned, "")
             self.assertTrue(leaked)
+
+    def test_fast_loop_prefix_warmup_fail_fast_early_stop_and_timings(self) -> None:
+        """Step C: prefix warmup uses byte-identical SKILL.md, fail-fast ordering + early stop skips trials, timings logged."""
+        with tempfile.TemporaryDirectory() as tmp:
+            tpath = Path(tmp)
+            cases = [{"id": f"c{i}", "input": f"item-{i}", "expected": f"ANS:{i}"} for i in range(1, 9)]
+            sdir = _make_fixture_skill(tpath, dev_cases=cases, skill_md="# Fast\nTAG=v0\n", max_attempts=1)
+
+            # Verify fail-fast ordering helper directly
+            pool = build_prerendered_dev_pool(cases, skill_sha="abc", skill_text="# Fast\nTAG=v0")
+            ordered = order_trials_fail_fast(
+                pool,
+                1,
+                prev_failed_keys={("c3", 1), ("c5", 1)},
+                prev_passed_keys={("c1", 1), ("c2", 1)},
+                prev_attempts={("c2", 1): 2, ("c1", 1): 1},
+            )
+            ordered_ids = [item.case_id for item, _s in ordered]
+            self.assertEqual(ordered_ids[:2], ["c3", "c5"])  # Tier 1: prior failures
+            self.assertEqual(ordered_ids[2:4], ["c2", "c1"])  # Tier 2: fragile pass then other pass
+
+            # v0 passes c1..c6 (2 failures: c7, c8)
+            # v_bad fails everything -> early-stops after hitting 2 failures (cannot_beat_baseline) skipping remaining trials!
+            teacher_file = tpath / "t_early.jsonl"
+            teacher_file.write_text(
+                json.dumps({"path": "SKILL.md", "mode": "replace", "content": "# Fast\nTAG=v_bad\n"}) + "\n",
+                encoding="utf-8",
+            )
+
+            def responder(payload: dict[str, Any], _n: int) -> tuple[int, dict[str, Any]]:
+                sys_msg = payload["messages"][0]["content"]
+                user_msg = payload["messages"][-1]["content"]
+                if user_msg == "OK":
+                    return _ok_completion("OK", tokens_out=1)
+                num = int(user_msg.split("-")[-1])
+                if "TAG=v0" in sys_msg:
+                    return _ok_completion(f"ANS:{num}" if num <= 6 else "ANS:BAD")
+                return _ok_completion("ANS:BAD")
+
+            with FakeOpenAIServer(responder, total_slots=1) as srv:
+                wd = tpath / "work_fast"
+                summary = run_climb(
+                    str(sdir),
+                    endpoint=srv.url,
+                    slots=1,
+                    seeds=1,
+                    max_iters=1,
+                    teacher=f"scripted:{teacher_file}",
+                    workdir=wd,
+                    early_stop=True,
+                    prefix_warmup=True,
+                    quiet=True,
+                )
+                self.assertTrue(summary["fast_loop"])
+                self.assertEqual(summary["teacher_role"], "offline_editor")
+                self.assertTrue(summary["runtime_student_only"])
+                self.assertEqual(summary["prefix_warmup_ran_count"], 2)  # iter 0 + iter 1
+                self.assertEqual(summary["early_stops_count"], 1)
+                self.assertGreater(summary["total_trials_skipped"], 0)
+                # Verify byte-identical prefix between warmup request and trials for v0
+                v0_reqs = [p for p in srv.received_payloads if "TAG=v0" in p["messages"][0]["content"]]
+                self.assertEqual(v0_reqs[0]["messages"][-1]["content"], "OK")
+                self.assertEqual(len({p["messages"][0]["content"] for p in v0_reqs}), 1)
+                # Verify per-iteration timing fields exist and sum cleanly
+                for it in summary["iterations"]:
+                    for key in ("wall_s", "teacher_s", "student_s", "checker_s", "overhead_s", "tasks_per_min"):
+                        self.assertIn(key, it)
+                        self.assertGreaterEqual(it[key], 0.0)
+                it1 = summary["iterations"][1]
+                self.assertTrue(it1["early_stopped"])
+                self.assertEqual(it1["early_stop_reason"], "cannot_beat_baseline")
+                self.assertLess(it1["trials_completed"], 8)
+
+    def test_fast_loop_parallel_candidates_unique_best_and_tie_reject(self) -> None:
+        """Step C: K=2 parallel candidates respect slot headroom, accept unique strictly-best, reject ties."""
+        with tempfile.TemporaryDirectory() as tmp:
+            tpath = Path(tmp)
+            cases = [{"id": f"c{i}", "input": f"item-{i}", "expected": f"ANS:{i}"} for i in range(1, 5)]
+            sdir = _make_fixture_skill(tpath, dev_cases=cases, skill_md="# Par\nTAG=v0\n", max_attempts=1)
+            sha0 = compute_skill_sha(sdir)
+
+            # Iter 1: two candidates TIE at 2 failures (both improve from 4 -> 2 with 0 regressions) -> REJECT BOTH!
+            # Iter 2: cand A gets 2 failures, cand B gets 0 failures -> ACCEPT UNIQUE BEST (cand B)!
+            t_par = tpath / "t_par.jsonl"
+            t_par.write_text(
+                "\n".join(
+                    [
+                        json.dumps({"path": "SKILL.md", "mode": "replace", "content": "# Par\nTAG=tie_a\n"}),
+                        json.dumps({"path": "SKILL.md", "mode": "replace", "content": "# Par\nTAG=tie_b\n"}),
+                        json.dumps({"path": "SKILL.md", "mode": "replace", "content": "# Par\nTAG=good_2\n"}),
+                        json.dumps({"path": "SKILL.md", "mode": "replace", "content": "# Par\nTAG=best_0\n"}),
+                    ]
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+
+            def responder(payload: dict[str, Any], _n: int) -> tuple[int, dict[str, Any]]:
+                sys_msg = payload["messages"][0]["content"]
+                user_msg = payload["messages"][-1]["content"]
+                if user_msg == "OK":
+                    return _ok_completion("OK", tokens_out=1)
+                num = int(user_msg.split("-")[-1])
+                if "TAG=v0" in sys_msg:
+                    return _ok_completion("ANS:BAD")
+                if "TAG=tie_a" in sys_msg or "TAG=tie_b" in sys_msg or "TAG=good_2" in sys_msg:
+                    return _ok_completion(f"ANS:{num}" if num <= 2 else "ANS:BAD")
+                if "TAG=best_0" in sys_msg:
+                    return _ok_completion(f"ANS:{num}")
+                return _ok_completion("ANS:BAD")
+
+            with FakeOpenAIServer(responder, total_slots=4, delay_s=0.02) as srv:
+                wd = tpath / "work_par"
+                summary = run_climb(
+                    str(sdir),
+                    endpoint=srv.url,
+                    slots=4,
+                    seeds=1,
+                    max_iters=3,
+                    plateau=3,
+                    candidates=2,
+                    teacher=f"scripted:{t_par}",
+                    workdir=wd,
+                    quiet=True,
+                )
+                # Must never exceed server slots (-np=4)
+                self.assertLessEqual(srv.max_in_flight, 4)
+                self.assertEqual(summary["stop_reason"], "dev_clean")
+                self.assertEqual(summary["iterations"][1]["accepted"], False)  # Iter 1 tie rejected!
+                self.assertEqual(summary["iterations"][2]["accepted"], True)   # Iter 2 unique best accepted!
+                diffs = [json.loads(ln) for ln in (wd / "diffs.jsonl").read_text(encoding="utf-8").splitlines()]
+                iter1_diffs = [d for d in diffs if d["iter"] == 1]
+                self.assertEqual(len(iter1_diffs), 2)
+                self.assertTrue(all(not d["accepted"] and "tie_rejected" in d["reason"] for d in iter1_diffs))
+                iter2_diffs = [d for d in diffs if d["iter"] == 2]
+                self.assertEqual(sum(1 for d in iter2_diffs if d["accepted"]), 1)
+                self.assertNotEqual(summary["best_sha"], sha0)
 
 
 if __name__ == "__main__":
