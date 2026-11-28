@@ -92,8 +92,14 @@ def generate_split(
     complete_target = count - inc_target
     rows: list[dict[str, Any]] = []
 
-    all_countries = list(pycountry.countries)
-    variant_items = list(VARIANT_TO_ALPHA2.items())
+    all_countries_full = sorted(list(pycountry.countries), key=lambda c: c.alpha_2)
+    variant_items_full = sorted(VARIANT_TO_ALPHA2.items())
+    if split == "sealed":
+        all_countries = [c for idx, c in enumerate(all_countries_full) if idx % 3 == 0]
+        variant_items = [v for idx, v in enumerate(variant_items_full) if idx % 3 == 0]
+    else:
+        all_countries = [c for idx, c in enumerate(all_countries_full) if idx % 3 != 0]
+        variant_items = [v for idx, v in enumerate(variant_items_full) if idx % 3 != 0]
 
     attempts = 0
     while len(rows) < complete_target and attempts < count * 50:
@@ -109,8 +115,8 @@ def generate_split(
             diff = "easy"
         if c is None:
             continue
-        ref = f"{rng.choice(FORMS)} #{rng.randint(1000, 99999)}"
-        phrase = rng.choice([f"Destination: {shown}", f"Origin country {shown}", f"Registered in {shown}"])
+        ref = f"{rng.choice(['Parcel', 'Docket', 'Filing', 'Manifest', 'Import', 'Export'] if split == 'sealed' else FORMS)} #{rng.randint(1000, 99999)}"
+        phrase = rng.choice([f"Ship {shown}", f"Territory: {shown}", f"Filed: {shown}"] if split == "sealed" else [f"Destination: {shown}", f"Origin country {shown}", f"Registered in {shown}"])
         inp = {"context": f"{ref} — {phrase}", "country_text": shown, "standard": "iso3166_1"}
         k = normalize_input_key(inp)
         if k in seen:

@@ -78,25 +78,30 @@ def generate_split(
     rows: list[dict[str, Any]] = []
 
     attempts = 0
+    is_sealed = split == "sealed"
+    res_pool = ["bookings", "ledgers", "accounts", "webhooks", "clusters", "policies", "metrics", "tokens", "pipelines", "tenants"] if is_sealed else RESOURCES
+    qp_pool = [("pageSize", "integer"), ("pageToken", "string"), ("filter", "string"), ("zone", "string"), ("after", "string")] if is_sealed else QPARAMS
+    bf_pool = [("label", "string"), ("budget", "number"), ("contact", "string"), ("tier", "string"), ("quota", "integer"), ("maintainer", "string")] if is_sealed else BODY_FIELDS
+    ver_pool = ["v3", "v4"] if is_sealed else ["v1", "v2"]
     while len(rows) < complete_target and attempts < count * 50:
         attempts += 1
-        res = rng.choice(RESOURCES)
-        ver = rng.choice(["v1", "v2"])
+        res = rng.choice(res_pool)
+        ver = rng.choice(ver_pool)
         method = rng.choice(["get", "post", "put", "patch", "delete"])
         has_id = method in ("put", "patch", "delete") or rng.random() < 0.55
-        id_name = f"{res[:-1]}Id" if res.endswith("s") else "itemId"
+        id_name = f"{res[:-1]}Key" if (is_sealed and res.endswith("s")) else (f"{res[:-1]}Id" if res.endswith("s") else "itemId")
         path = f"/{ver}/{res}/{{{id_name}}}" if has_id else f"/{ver}/{res}"
 
         params: list[tuple[str, str, bool, str]] = []
         if has_id:
             params.append((id_name, "path", True, "string"))
         if method == "get":
-            for qn, qt in rng.sample(QPARAMS, rng.choice([1, 2])):
+            for qn, qt in rng.sample(qp_pool, rng.choice([1, 2])):
                 params.append((qn, "query", rng.choice([True, False]), qt))
 
         body_req: list[tuple[str, str]] = []
         if method in ("post", "put", "patch"):
-            body_req = sorted(rng.sample(BODY_FIELDS, rng.choice([2, 3])))
+            body_req = sorted(rng.sample(bf_pool, rng.choice([2, 3])))
 
         if method == "post":
             responses = sorted(["201", "400"] + (["409"] if rng.random() < 0.5 else []))
@@ -106,21 +111,26 @@ def generate_split(
             responses = sorted(["200", "404"] if has_id else ["200", "400"])
 
         # Realistic prose route specification
-        parts = [f"Endpoint {method.upper()} {path}."]
+        parts = [f"Route {method.upper()} {path}." if is_sealed else f"Endpoint {method.upper()} {path}."]
         if params:
             p_desc = ", ".join(
                 f"{n} ({loc}, {'required' if req else 'optional'} {typ})"
                 for n, loc, req, typ in params
             )
-            parts.append(f"Params: {p_desc}.")
+            parts.append(f"Args: {p_desc}." if is_sealed else f"Params: {p_desc}.")
         if body_req:
             b_desc = ", ".join(f"{n}:{t}" for n, t in body_req)
-            parts.append(f"JSON body requires: {b_desc}.")
-        parts.append(f"Responses: {', '.join(responses)}.")
+            parts.append(f"Payload fields: {b_desc}." if is_sealed else f"JSON body requires: {b_desc}.")
+        parts.append(f"Status codes: {', '.join(responses)}." if is_sealed else f"Responses: {', '.join(responses)}.")
         route_spec = " ".join(parts)
 
         doc = _build_openapi_doc(method, path, params, body_req, responses)
-        inp = {"context": f"API RFC #{rng.randint(100, 99999)}", "route_spec": route_spec, "openapi_version": "3.1.1"}
+        if is_sealed:
+            doc["info"] = {"title": f"Service {res.title()} Spec", "version": f"2.{rng.randint(1,9)}.0"}
+            op_obj = doc["paths"][path][method]
+            for rc in list(op_obj["responses"].keys()):
+                op_obj["responses"][rc] = {"description": f"Status {rc} for {res}"}
+        inp = {"context": f"Spec #{rng.randint(100, 99999)}" if is_sealed else f"API RFC #{rng.randint(100, 99999)}", "route_spec": route_spec, "openapi_version": "3.1.1"}
         k = normalize_input_key(inp)
         if k in seen:
             continue

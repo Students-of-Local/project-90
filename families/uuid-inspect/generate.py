@@ -26,6 +26,8 @@ STANDARD_REF = "RFC 9562 §4–§5"
 LICENSE_STR = "MIT (synthetic generator)"
 
 UUID_EPOCH = dt.datetime(1582, 10, 15, tzinfo=dt.timezone.utc)
+# Exact integer milliseconds between 1582-10-15T00:00:00Z and 1970-01-01T00:00:00Z
+UUID_EPOCH_OFFSET_MS = 12_219_292_800_000
 LOGS = ["trace", "event", "span", "req", "corr", "job"]
 
 
@@ -37,9 +39,8 @@ def _make_v7(rng: random.Random, ts_ms: int) -> str:
 
 
 def _make_v6(rng: random.Random, ts_ms: int) -> str:
-    # 100ns ticks since UUID epoch (exact millisecond granularity)
-    t = dt.datetime.fromtimestamp(ts_ms / 1000.0, tz=dt.timezone.utc)
-    ticks = int((t - UUID_EPOCH).total_seconds() * 10_000_000)
+    # Exact integer 100ns ticks since UUID epoch (avoids float64 precision loss above 2^53)
+    ticks = (ts_ms + UUID_EPOCH_OFFSET_MS) * 10_000
     th = (ticks >> 28) & 0xFFFFFFFF
     tm = (ticks >> 12) & 0xFFFF
     tl = ticks & 0x0FFF
@@ -50,8 +51,7 @@ def _make_v6(rng: random.Random, ts_ms: int) -> str:
 
 
 def _make_v1(rng: random.Random, ts_ms: int) -> str:
-    t = dt.datetime.fromtimestamp(ts_ms / 1000.0, tz=dt.timezone.utc)
-    ticks = int((t - UUID_EPOCH).total_seconds() * 10_000_000)
+    ticks = (ts_ms + UUID_EPOCH_OFFSET_MS) * 10_000
     time_low = ticks & 0xFFFFFFFF
     time_mid = (ticks >> 32) & 0xFFFF
     time_hi = (ticks >> 48) & 0x0FFF

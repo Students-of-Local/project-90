@@ -78,40 +78,40 @@ def generate_split(
         kind = rng.choices(["single", "dual_or", "conj_and", "triple"], weights=[35, 35, 20, 10])[0]
         if kind == "single":
             p1, s1 = rng.choice(SINGLE_PHRASES)
-            text = rng.choice([f"Licensed under {p1}.", f"License: {p1}", f"Released under the {p1}."])
+            text = (f"Terms: {p1}." if split == "sealed" else rng.choice([f"Licensed under {p1}.", f"License: {p1}", f"Released under the {p1}."]))
             exp = s1
             diff = "easy"
         elif kind == "dual_or":
             (p1, s1), (p2, s2) = rng.sample(SINGLE_PHRASES, 2)
             if s1 == s2:
                 continue
-            text = rng.choice([
+            text = (f"Choose {p1} or {p2}." if split == "sealed" else rng.choice([
                 f"Dual-licensed under {p1} or {p2}.",
                 f"{p1} / {p2} (your choice)",
                 f"Available under either {p1} or {p2}.",
-            ])
+            ]))
             exp = f"{s1} OR {s2}"
             diff = "medium"
         elif kind == "conj_and":
             (p1, s1), (p2, s2) = rng.sample(SINGLE_PHRASES, 2)
             if s1 == s2:
                 continue
-            text = rng.choice([
+            text = (f"Requires {p1} together with {p2}." if split == "sealed" else rng.choice([
                 f"Combines code under {p1} and {p2}.",
                 f"Both {p1} and {p2} apply.",
-            ])
+            ]))
             exp = f"{s1} AND {s2}"
             diff = "medium"
         else:
             (p1, s1), (p2, s2), (p3, s3) = rng.sample(SINGLE_PHRASES, 3)
             if len({s1, s2, s3}) < 3:
                 continue
-            text = f"Main code: {p1} or {p2}; bundled asset under {p3}."
+            text = (f"Core: {p1} or {p2}; extra file: {p3}." if split == "sealed" else f"Main code: {p1} or {p2}; bundled asset under {p3}.")
             exp = f"({s1} OR {s2}) AND {s3}"
             diff = "hard"
 
-        tag = f"{rng.choice(REPOS)}-{rng.randint(10, 9999)}"
-        inp = {"context": f"SBOM {tag}", "license_text": text, "spdx_version": "3.29.0"}
+        tag = f"{rng.choice(['dep', 'art', 'mod', 'bin'] if split == 'sealed' else REPOS)}-{rng.randint(10, 9999)}"
+        inp = {"context": f"Audit {tag}" if split == "sealed" else f"SBOM {tag}", "license_text": text, "spdx_version": "3.29.0"}
         k = normalize_input_key(inp)
         if k in seen:
             continue

@@ -46,38 +46,48 @@ def generate_split(
     rows: list[dict[str, Any]] = []
 
     attempts = 0
+    is_sealed = split == "sealed"
+    st_list = ["enabled", "draining", "queued", "retired"] if is_sealed else STATUSES
+    rg_list = ["ca-central", "eu-west", "ap-north", "sa-east"] if is_sealed else REGIONS
+    k_st = "phase" if is_sealed else "status"
+    k_lim = "quota" if is_sealed else "limit"
+    k_tags = "labels" if is_sealed else "tags"
+    k_meta = "cfg" if is_sealed else "meta"
+    k_reg = "zone" if is_sealed else "region"
+    k_ret = "attempts" if is_sealed else "retries"
+    k_own = "group" if is_sealed else "owner"
+    tag_pool = ["gamma", "delta", "stage", "r1", "r2", "edge"] if is_sealed else ["alpha", "beta", "prod", "v1", "v2", "core"]
     while len(rows) < complete_target and attempts < count * 50:
         attempts += 1
         before: dict[str, Any] = {
-            "id": rng.randint(100, 99999),
-            "status": rng.choice(STATUSES),
-            "limit": rng.randint(10, 500),
-            "tags": rng.sample(["alpha", "beta", "prod", "v1", "v2", "core"], rng.choice([2, 3])),
-            "meta": {"region": rng.choice(REGIONS), "retries": rng.randint(1, 5)},
+            "seq" if is_sealed else "id": rng.randint(100, 99999),
+            k_st: rng.choice(st_list),
+            k_lim: rng.randint(10, 500),
+            k_tags: rng.sample(tag_pool, rng.choice([2, 3])),
+            k_meta: {k_reg: rng.choice(rg_list), k_ret: rng.randint(1, 5)},
         }
         has_special = rng.random() < 0.35
         if has_special:
-            sk = rng.choice(KEYS_SPECIAL)
+            sk = rng.choice(["p/q", "u~v", "k~0/m"] if is_sealed else KEYS_SPECIAL)
             before[sk] = rng.randint(1, 20)
 
         after = copy.deepcopy(before)
-        # Apply 2-4 deterministic mutations
-        after["status"] = rng.choice([s for s in STATUSES if s != before["status"]])
+        after[k_st] = rng.choice([s for s in st_list if s != before[k_st]])
         if rng.random() < 0.7:
-            after["limit"] = before["limit"] + rng.randint(5, 100)
+            after[k_lim] = before[k_lim] + rng.randint(5, 100)
         if rng.random() < 0.6:
-            after["meta"]["retries"] = before["meta"]["retries"] + 1
-            after["meta"]["owner"] = f"team-{rng.randint(1, 9)}"
+            after[k_meta][k_ret] = before[k_meta][k_ret] + 1
+            after[k_meta][k_own] = f"squad-{rng.randint(1, 9)}" if is_sealed else f"team-{rng.randint(1, 9)}"
         if rng.random() < 0.6:
-            after["tags"].append(f"r{rng.randint(1, 99)}")
-        if rng.random() < 0.5 and len(after["tags"]) > 1:
-            after["tags"].pop(0)
+            after[k_tags].append(f"z{rng.randint(1, 99)}" if is_sealed else f"r{rng.randint(1, 99)}")
+        if rng.random() < 0.5 and len(after[k_tags]) > 1:
+            after[k_tags].pop(0)
         if has_special:
-            for sk in KEYS_SPECIAL:
+            for sk in (["p/q", "u~v", "k~0/m"] if is_sealed else KEYS_SPECIAL):
                 if sk in after:
                     after[sk] = after[sk] + 10
         if rng.random() < 0.4:
-            after.pop("limit", None)
+            after.pop(k_lim, None)
 
         patch = list(jsonpatch.make_patch(before, after))
         if not patch:

@@ -78,6 +78,10 @@ def load_generator(family_id: str) -> Any:
     return _load_module(FAMILIES_DIR / family_id / "generate.py", f"p90_fam_gen_{family_id.replace('-', '_')}")
 
 
+def load_solver(family_id: str) -> Any:
+    return _load_module(FAMILIES_DIR / family_id / "solve_code.py", f"p90_fam_solve_{family_id.replace('-', '_')}")
+
+
 def load_jsonl(path: Path) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
     for idx, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
@@ -357,7 +361,8 @@ def run_decontam(sealed_dir: Path | None = None) -> dict[str, Any]:
                         repo_lines.setdefault(nl, rel)
 
     hits: list[dict[str, Any]] = []
-    sealed_files = sorted(p for p in sdir.glob("*.jsonl") if p.is_file())
+    known_fams = set(discover_families())
+    sealed_files = sorted(p for p in sdir.glob("*.jsonl") if p.is_file() and p.stem in known_fams)
     total_sealed = 0
 
     for sf in sealed_files:
@@ -518,6 +523,85 @@ def verify_manifest() -> list[str]:
     return errors
 
 
+def run_code_baseline_for_family(fid: str, *, include_sealed: bool = True) -> dict[str, Any]:
+    """Run families/<f>/solve_code.py through check.py on ALL public and sealed instances."""
+    chk = load_checker(fid)
+    solver = load_solver(fid)
+    solver_path = FAMILIES_DIR / fid / "solve_code.py"
+
+    def _eval_split(rows: list[dict[str, Any]]) -> dict[str, int]:
+        counts = {
+            "n": len(rows),
+            "pass": 0,
+            "pass_sendback": 0,
+            "silent_wrong": 0,
+            "wrong_sendback": 0,
+            "abstain": 0,
+            "format_error": 0,
+        }
+        for case in rows:
+            try:
+                out = solver.solve(case["input"])
+            except Exception:
+                out = ""
+            cls = chk.classify(case, out)
+            counts[cls] = counts.get(cls, 0) + 1
+        return counts
+
+    pub_rows = load_jsonl(INSTANCES_DIR / f"{fid}.jsonl")
+    pub_counts = _eval_split(pub_rows)
+
+    sealed_counts = {
+        "n": 0,
+        "pass": 0,
+        "pass_sendback": 0,
+        "silent_wrong": 0,
+        "wrong_sendback": 0,
+        "abstain": 0,
+        "format_error": 0,
+    }
+    sealed_path = get_sealed_dir() / f"{fid}.jsonl"
+    if include_sealed and sealed_path.is_file():
+        sealed_rows = load_jsonl(sealed_path)
+        sealed_counts = _eval_split(sealed_rows)
+
+    pub_fail = pub_counts["silent_wrong"] + pub_counts["wrong_sendback"] + pub_counts["abstain"] + pub_counts["format_error"]
+    seal_fail = sealed_counts["silent_wrong"] + sealed_counts["wrong_sendback"] + sealed_counts["abstain"] + sealed_counts["format_error"]
+    code_solvable = (pub_counts["n"] > 0 and pub_fail == 0) and (sealed_counts["n"] > 0 and seal_fail == 0)
+
+    return {
+        "family": fid,
+        "code_solvable": code_solvable,
+        "code_only": {
+            "solver": f"families/{fid}/solve_code.py",
+            "solver_sha256": file_sha256(solver_path),
+            "public": pub_counts,
+            "sealed": sealed_counts,
+            "run_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        },
+    }
+
+
+def cmd_code_baseline(args: argparse.Namespace) -> int:
+    families = [args.family] if args.family else discover_families()
+    solvable_n = 0
+    for fid in families:
+        res = run_code_baseline_for_family(fid, include_sealed=not args.no_sealed)
+        co = res["code_only"]
+        p, s = co["public"], co["sealed"]
+        p_ok = p["pass"] + p["pass_sendback"]
+        s_ok = s["pass"] + s["pass_sendback"]
+        if res["code_solvable"]:
+            solvable_n += 1
+        print(
+            f"{fid:28s} code_solvable={str(res['code_solvable']):5s} "
+            f"pub={p_ok}/{p['n']} sealed={s_ok}/{s['n']} "
+            f"(pub_err: sw={p['silent_wrong']} ws={p['wrong_sendback']} ab={p['abstain']} fe={p['format_error']})"
+        )
+    print(f"\nSummary: {solvable_n} of {len(families)} families fully code-solvable; model needed for {len(families) - solvable_n}.")
+    return 0
+
+
 def cmd_verify(_args: argparse.Namespace) -> int:
     errs = verify_manifest()
     if errs:
@@ -555,6 +639,11 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("decontam").set_defaults(func=cmd_decontam)
     sub.add_parser("manifest").set_defaults(func=cmd_manifest)
     sub.add_parser("verify").set_defaults(func=cmd_verify)
+
+    p_cb = sub.add_parser("code-baseline")
+    p_cb.add_argument("--family", default=None)
+    p_cb.add_argument("--no-sealed", action="store_true")
+    p_cb.set_defaults(func=cmd_code_baseline)
 
     args = ap.parse_args(argv)
     return int(args.func(args))

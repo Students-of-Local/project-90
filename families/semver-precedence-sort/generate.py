@@ -51,11 +51,12 @@ def generate_split(
     rows: list[dict[str, Any]] = []
 
     attempts = 0
+    is_sealed = split == "sealed"
     while len(rows) < complete_target and attempts < count * 50:
         attempts += 1
-        maj = rng.randint(0, 3)
-        min_v = rng.randint(0, 12)
-        pat = rng.randint(0, 15)
+        maj = rng.randint(5, 12) if is_sealed else rng.randint(0, 3)
+        min_v = rng.randint(13, 29) if is_sealed else rng.randint(0, 12)
+        pat = rng.randint(16, 40) if is_sealed else rng.randint(0, 15)
         core = f"{maj}.{min_v}.{pat}"
         valid_pool: list[str] = [core]
         for pre in rng.sample(PRERELEASES, rng.choice([3, 4, 5])):

@@ -48,8 +48,12 @@ def generate_split(
     complete_target = count - inc_target
     rows: list[dict[str, Any]] = []
 
-    start_ord = dt.date(2025, 1, 1).toordinal()
-    end_ord = dt.date(2027, 6, 30).toordinal()
+    if split == "sealed":
+        start_ord = dt.date(2028, 1, 1).toordinal()
+        end_ord = dt.date(2031, 6, 30).toordinal()
+    else:
+        start_ord = dt.date(2025, 1, 1).toordinal()
+        end_ord = dt.date(2027, 6, 30).toordinal()
 
     attempts = 0
     while len(rows) < complete_target and attempts < count * 50:

@@ -112,8 +112,10 @@ def generate_split(
             diff = "hard"
 
         exp = _canonical_duration(y, mo, w, d, h, mi, s)
-        ref = f"{rng.choice(PREFIXES)} #{rng.randint(100, 99999)}"
-        inp = {"context": f"{ref}: {raw}", "duration_text": raw, "unit_policy": "canonical_largest"}
+        pfx = rng.choice(["Job", "Cap", "Span", "Run", "Wait", "Lag"] if split == "sealed" else PREFIXES)
+        ref = f"{pfx}-{rng.randint(100, 99999)}" if split == "sealed" else f"{pfx} #{rng.randint(100, 99999)}"
+        ctx = f"{ref} window" if split == "sealed" else f"{ref}: {raw}"
+        inp = {"context": ctx, "duration_text": raw, "unit_policy": "canonical_largest"}
         k = normalize_input_key(inp)
         if k in seen:
             continue
