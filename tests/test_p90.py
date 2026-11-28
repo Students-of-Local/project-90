@@ -152,6 +152,158 @@ class TestP90Core(unittest.TestCase):
             self.assertIn("P90 CERTIFIED (0 failures)", md)
             self.assertIn("+60.0 pp", md)
 
+    def test_counts_are_computed_from_shards_not_hardcoded(self) -> None:
+        import shutil
+        from p90.catalog import (
+            build_site,
+            format_headline,
+            format_readme_badge_line,
+            format_readme_summary_line,
+            sync_readme_counts,
+        )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            troot = Path(tmp)
+            (troot / "registry" / "domains").mkdir(parents=True)
+            shutil.copytree(ROOT / "skills" / "conventional-commit", troot / "skills" / "conventional-commit")
+            shutil.copytree(ROOT / "results" / "conventional-commit", troot / "results" / "conventional-commit")
+
+            # Base registry: 2 tasks across 2 domains (1 certified, 1 open)
+            (troot / "registry" / "tasks.json").write_text(
+                json.dumps(
+                    {
+                        "tasks": [
+                            {"id": "conventional-commit", "domain": "alpha", "title": "Commit", "fulfilled_by": "skills/conventional-commit"},
+                            {"id": "open-base", "domain": "beta", "title": "Open base", "fulfilled_by": None},
+                        ]
+                    }
+                ),
+                encoding="utf-8",
+            )
+            # Domain shard: 3 tasks across 2 additional domains (1 tested via instances+selftest, 1 failed selftest, 1 open)
+            (troot / "registry" / "domains" / "shard-one.json").write_text(
+                json.dumps(
+                    {
+                        "tasks": [
+                            {
+                                "id": "tested-draft",
+                                "domain": "gamma",
+                                "title": "Tested draft",
+                                "instances_count": 12,
+                                "checker_self_test_passed": True,
+                            },
+                            {
+                                "id": "untested-failed-selftest",
+                                "domain": "gamma",
+                                "title": "Failed selftest",
+                                "instances_count": 12,
+                                "checker_self_test_passed": False,
+                            },
+                            {"id": "open-shard", "domain": "delta", "title": "Open shard", "fulfilled_by": None},
+                        ]
+                    }
+                ),
+                encoding="utf-8",
+            )
+            (troot / "site").mkdir()
+            (troot / "site" / "index.html").write_text(
+                '<html><body><span class="meter-primary" id="st-summary">Loading catalog...</span>'
+                '<script src="./app.js" defer></script></body></html>\n',
+                encoding="utf-8",
+            )
+            (troot / "site" / "app.js").write_text("console.log('v1');\n", encoding="utf-8")
+            (troot / "README.md").write_text(
+                "  <!-- p90:scope-badge:start -->\n  stale\n  <!-- p90:scope-badge:end -->\n"
+                "<!-- p90:status-summary:start -->\nstale\n<!-- p90:status-summary:end -->\n",
+                encoding="utf-8",
+            )
+
+            cat1 = build_site(troot, out_dir=troot / "site")
+            s1 = cat1["stats"]
+            self.assertEqual(s1["total_tasks"], 5)
+            self.assertEqual(s1["tasks_tested"], 2)
+            self.assertEqual(s1["tasks_planned"], 3)
+            self.assertEqual(s1["certified_skills"], 1)
+            self.assertEqual(s1["domains_count"], 4)
+            expected_headline_1 = "2 tested tasks, 1 certified skill; 3 more planned"
+            self.assertEqual(format_headline(s1), expected_headline_1)
+
+            idx1 = (troot / "site" / "index.html").read_text(encoding="utf-8")
+            self.assertIn(f'id="st-summary">{expected_headline_1}</span>', idx1)
+            self.assertIn(f'./app.js?v={cat1["build_id"]}', idx1)
+            self.assertIn(f'data-build-id="{cat1["build_id"]}"', idx1)
+
+            headers = (troot / "site" / "_headers").read_text(encoding="utf-8")
+            self.assertIn("Cache-Control: public, max-age=60, must-revalidate", headers)
+            self.assertIn("/catalog.json", headers)
+            self.assertIn("/app.js", headers)
+
+            sb1 = render_scoreboard(troot)
+            self.assertIn(expected_headline_1, sb1)
+            self.assertIn("5 across 4 domains", sb1)
+            self.assertNotIn("across 8 domains", sb1)
+            self.assertNotIn("121", sb1)
+            self.assertNotIn("1010", sb1)
+
+            sync_readme_counts(troot, cat1)
+            readme1 = (troot / "README.md").read_text(encoding="utf-8")
+            self.assertIn(format_readme_badge_line(s1), readme1)
+            self.assertIn(format_readme_summary_line(s1), readme1)
+
+            # Adding a second shard dynamically updates counts, headline, scoreboard, and build_id
+            (troot / "registry" / "domains" / "shard-two.json").write_text(
+                json.dumps(
+                    {
+                        "tasks": [
+                            {"id": "extra-1", "domain": "epsilon", "title": "Extra 1"},
+                            {"id": "extra-2", "domain": "epsilon", "title": "Extra 2"},
+                        ]
+                    }
+                ),
+                encoding="utf-8",
+            )
+            cat2 = build_site(troot, out_dir=troot / "site")
+            s2 = cat2["stats"]
+            self.assertEqual(s2["total_tasks"], 7)
+            self.assertEqual(s2["tasks_tested"], 2)
+            self.assertEqual(s2["tasks_planned"], 5)
+            self.assertEqual(s2["domains_count"], 5)
+            self.assertNotEqual(cat1["build_id"], cat2["build_id"])
+
+            expected_headline_2 = "2 tested tasks, 1 certified skill; 5 more planned"
+            idx2 = (troot / "site" / "index.html").read_text(encoding="utf-8")
+            self.assertIn(f'id="st-summary">{expected_headline_2}</span>', idx2)
+            self.assertIn(f'./app.js?v={cat2["build_id"]}', idx2)
+
+            sb2 = render_scoreboard(troot)
+            self.assertIn("7 across 5 domains", sb2)
+            self.assertIn(expected_headline_2, sb2)
+
+    def test_repo_outputs_match_computed_stats_and_headline(self) -> None:
+        from p90.catalog import format_headline, format_readme_badge_line, format_readme_summary_line
+
+        cat = build_catalog(ROOT)
+        s = cat["stats"]
+        self.assertEqual(s["tasks_tested"] + s["tasks_planned"], s["total_tasks"])
+        self.assertGreater(s["domains_count"], 8)
+        headline = format_headline(s)
+
+        index_html = (ROOT / "site" / "index.html").read_text(encoding="utf-8")
+        self.assertIn(f'id="st-summary">{headline}</span>', index_html)
+        self.assertIn(f'./app.js?v={cat["build_id"]}', index_html)
+
+        sb_source = (ROOT / "src" / "p90" / "scoreboard.py").read_text(encoding="utf-8")
+        self.assertNotIn("across 8 domains", sb_source)
+
+        sb_md = render_scoreboard(ROOT)
+        self.assertIn(headline, sb_md)
+        self.assertIn(f"{s['total_tasks']:,} across {s['domains_count']} domains", sb_md)
+        self.assertNotIn("across 8 domains", sb_md)
+
+        readme = (ROOT / "README.md").read_text(encoding="utf-8")
+        self.assertIn(format_readme_badge_line(s), readme)
+        self.assertIn(format_readme_summary_line(s), readme)
+
 
 if __name__ == "__main__":
     unittest.main()

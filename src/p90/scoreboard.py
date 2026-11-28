@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 from typing import Any
 
+from p90.catalog import build_catalog, format_headline, load_all_registry_tasks, sync_readme_counts
 from p90.schema import repo_root
 
 
@@ -29,8 +30,16 @@ def _fmt_score(run: dict[str, Any] | None) -> str:
 
 def render_scoreboard(root: Path | None = None) -> str:
     base = root or repo_root()
-    registry = json.loads((base / "registry" / "tasks.json").read_text(encoding="utf-8"))
-    tasks = registry.get("tasks", [])
+    _registry, tasks = load_all_registry_tasks(base)
+    domains_count = len({t["domain"] for t in tasks if t.get("domain")})
+    domain_word = "domain" if domains_count == 1 else "domains"
+    domains_dir = base / "registry" / "domains"
+    has_shards = domains_dir.is_dir() and any(domains_dir.glob("*.json"))
+    registry_ref = (
+        "[`registry/tasks.json`](../registry/tasks.json) + [`registry/domains/`](../registry/domains)"
+        if has_shards
+        else "[`registry/tasks.json`](../registry/tasks.json)"
+    )
     grouped = _load_results(base)
 
     verified_count = 0
@@ -78,6 +87,19 @@ def render_scoreboard(root: Path | None = None) -> str:
             f"{attempts_str} | {tps_str} | **{gate}** |"
         )
 
+    if (base / "skills").is_dir():
+        stats = build_catalog(base)["stats"]
+    else:
+        total_tasks = len(tasks)
+        tested = verified_count
+        stats = {
+            "total_tasks": total_tasks,
+            "tasks_tested": tested,
+            "tasks_planned": max(0, total_tasks - tested),
+            "certified_skills": verified_count,
+            "domains_count": domains_count,
+        }
+
     lines = [
         "# Project 90 Scoreboard",
         "",
@@ -85,7 +107,8 @@ def render_scoreboard(root: Path | None = None) -> str:
         "",
         "## Progress Toward the 90%",
         "",
-        f"- **Cataloged repetitive tasks:** {len(tasks)} across 8 domains ([`registry/tasks.json`](../registry/tasks.json))",
+        f"- **Status:** {format_headline(stats)}",
+        f"- **Cataloged repetitive tasks:** {len(tasks):,} across {domains_count} {domain_word} ({registry_ref})",
         f"- **Verified 0-failure skills (held-out):** {verified_count}",
         f"- **Total blind distilled trials run:** {total_distilled_trials} ({total_distilled_failures} failures)",
         "- **Promotion bar:** `<= 3B` parameters, blind `heldout.jsonl`, **0 failures** across all seeds.",

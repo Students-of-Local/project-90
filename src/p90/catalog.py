@@ -1,9 +1,13 @@
 """Searchable P90 catalog, security-first P90 Certification gate, and static site data builder."""
 from __future__ import annotations
 
+import hashlib
+import html
 import json
 import re
+import shutil
 import urllib.error
+import urllib.parse
 import urllib.request
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
@@ -207,11 +211,221 @@ def evaluate_certification(skill_id: str, root: Path | None = None, *, official:
     )
 
 
+DEFAULT_SITE_HEADERS = """/
+  Cache-Control: public, max-age=60, must-revalidate
+
+/index.html
+  Cache-Control: public, max-age=60, must-revalidate
+
+/*.html
+  Cache-Control: public, max-age=60, must-revalidate
+
+/catalog.json
+  Cache-Control: public, max-age=60, must-revalidate
+
+/*.json
+  Cache-Control: public, max-age=60, must-revalidate
+
+/app.js
+  Cache-Control: public, max-age=60, must-revalidate
+
+/*.js
+  Cache-Control: public, max-age=60, must-revalidate
+"""
+
+
+def format_headline(stats: dict[str, Any]) -> str:
+    """Format the build-time and runtime P90 site headline from computed catalog stats."""
+    tested = int(stats["tasks_tested"])
+    certified = int(stats["certified_skills"])
+    planned = int(stats["tasks_planned"])
+    task_word = "task" if tested == 1 else "tasks"
+    skill_word = "skill" if certified == 1 else "skills"
+    base = f"{tested:,} tested {task_word}, {certified:,} certified {skill_word}"
+    if planned > 0:
+        return f"{base}; {planned:,} more planned"
+    return base
+
+
+def _has_verified_instances_and_selftest(
+    task: dict[str, Any],
+    skill_record: dict[str, Any] | None,
+    base: Path,
+) -> bool:
+    """Return True when a non-certified task has concrete instances AND passing checker self-tests."""
+    tid = task["id"]
+    has_instances = False
+    if skill_record is not None:
+        has_instances = (skill_record.get("dev_cases", 0) > 0) and (
+            skill_record.get("heldout_cases", 0) > 0
+        )
+    if not has_instances:
+        raw_instances = task.get("instances")
+        if isinstance(raw_instances, list) and len(raw_instances) > 0:
+            has_instances = True
+        elif isinstance(task.get("instances_count"), int) and task["instances_count"] > 0:
+            has_instances = True
+        else:
+            inst_path = base / "tasks" / tid / "instances.jsonl"
+            if inst_path.is_file() and inst_path.read_text(encoding="utf-8").strip():
+                has_instances = True
+
+    if not has_instances:
+        return False
+
+    if task.get("checker_self_test_passed") is True:
+        return True
+    selftest = _load_json_if_exists(base / "results" / tid / "checker_selftest.json")
+    if selftest is not None and selftest.get("passed") is True:
+        return True
+    return False
+
+
+def compute_build_id(catalog: dict[str, Any], app_js_path: Path | None = None) -> str:
+    """Compute a deterministic short build ID from catalog contents and site/app.js."""
+    hasher = hashlib.sha256()
+    canonical = {k: v for k, v in catalog.items() if k not in {"generated_utc", "build_id"}}
+    hasher.update(json.dumps(canonical, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
+    if app_js_path is not None and app_js_path.is_file():
+        hasher.update(b"\n--app.js--\n")
+        hasher.update(app_js_path.read_bytes())
+    return hasher.hexdigest()[:12]
+
+
+def _stamp_index_html(index_html: str, *, headline: str, build_id: str) -> str:
+    summary_re = re.compile(r'(<span\b[^>]*\bid="st-summary"[^>]*>)(.*?)(</span>)', re.DOTALL)
+    stamped, summary_count = summary_re.subn(
+        lambda m: f"{m.group(1)}{html.escape(headline)}{m.group(3)}",
+        index_html,
+        count=1,
+    )
+    if summary_count != 1:
+        raise ValueError("site/index.html is missing #st-summary span")
+
+    script_re = re.compile(r'<script\b[^>]*\bsrc="\./app\.js(?:\?[^"]*)?"[^>]*></script>')
+    stamped, script_count = script_re.subn(
+        f'<script src="./app.js?v={build_id}" data-build-id="{build_id}" defer></script>',
+        stamped,
+        count=1,
+    )
+    if script_count != 1:
+        raise ValueError("site/index.html is missing ./app.js script tag")
+
+    return stamped
+
+
+def format_readme_badge_line(stats: dict[str, Any]) -> str:
+    """Format the README scope badge using the shared computed headline helper."""
+    headline = format_headline(stats)
+    escaped_msg = headline.replace("-", "--").replace("_", "__")
+    encoded_msg = urllib.parse.quote(escaped_msg, safe="")
+    alt = html.escape(headline, quote=True)
+    return (
+        f'  <a href="registry/tasks.json">'
+        f'<img src="https://img.shields.io/badge/P90%20Scope-{encoded_msg}-243142?style=flat-square" '
+        f'alt="{alt}"></a>'
+    )
+
+
+def format_readme_summary_line(stats: dict[str, Any]) -> str:
+    """Format the README proof summary line from computed catalog stats."""
+    trials = int(stats["total_blind_trials"])
+    failures = int(stats["total_blind_failures"])
+    passed = trials - failures
+    headline = format_headline(stats)
+    domains = int(stats["domains_count"])
+    domain_word = "domain" if domains == 1 else "domains"
+    return (
+        f"**{passed:,}/{trials:,} blind held-out trials passed ({failures} failures)** — "
+        f"{headline} across {domains:,} {domain_word} on a 1.1 GB model at ~85–93 tok/s."
+    )
+
+
+def sync_readme_counts(root: Path | None = None, catalog: dict[str, Any] | None = None) -> bool:
+    """Update auto-managed count/badge lines in README.md from computed catalog stats."""
+    base = root or repo_root()
+    readme_path = base / "README.md"
+    if not readme_path.is_file():
+        return False
+    cat = catalog if catalog is not None else build_catalog(base)
+    stats = cat["stats"]
+    text = readme_path.read_text(encoding="utf-8")
+    updated = text
+
+    badge_re = re.compile(
+        r"(<!-- p90:scope-badge:start -->\n)(.*?)(\n  <!-- p90:scope-badge:end -->)",
+        re.DOTALL,
+    )
+    updated, badge_hits = badge_re.subn(
+        lambda m: f"{m.group(1)}{format_readme_badge_line(stats)}{m.group(3)}",
+        updated,
+        count=1,
+    )
+
+    summary_re = re.compile(
+        r"(<!-- p90:status-summary:start -->\n)(.*?)(\n<!-- p90:status-summary:end -->)",
+        re.DOTALL,
+    )
+    updated, summary_hits = summary_re.subn(
+        lambda m: f"{m.group(1)}{format_readme_summary_line(stats)}{m.group(3)}",
+        updated,
+        count=1,
+    )
+
+    if (badge_hits or summary_hits) and updated != text:
+        readme_path.write_text(updated, encoding="utf-8")
+        return True
+    return False
+
+
+def stamp_site_assets(root: Path, site_dir: Path, catalog: dict[str, Any]) -> None:
+    """Bake the computed headline and build ID into index.html and ensure site assets and _headers exist."""
+    src_site = root / "site"
+    build_id = catalog["build_id"]
+    headline = format_headline(catalog["stats"])
+
+    src_index = (site_dir / "index.html") if (site_dir / "index.html").is_file() else (src_site / "index.html")
+    if src_index.is_file():
+        stamped = _stamp_index_html(
+            src_index.read_text(encoding="utf-8"),
+            headline=headline,
+            build_id=build_id,
+        )
+        (site_dir / "index.html").write_text(stamped, encoding="utf-8")
+
+    if site_dir.resolve() != src_site.resolve() and src_site.is_dir():
+        for asset in ("app.js", "logo.svg", "social-card.png"):
+            src_asset = src_site / asset
+            if src_asset.is_file():
+                shutil.copy2(src_asset, site_dir / asset)
+
+    headers_path = site_dir / "_headers"
+    if not headers_path.is_file():
+        src_headers = src_site / "_headers"
+        if src_headers.is_file() and src_headers.resolve() != headers_path.resolve():
+            shutil.copy2(src_headers, headers_path)
+        else:
+            headers_path.write_text(DEFAULT_SITE_HEADERS, encoding="utf-8")
+
+
+def build_site(root: Path | None = None, out_dir: Path | None = None) -> dict[str, Any]:
+    """Generate catalog.json, bake the computed headline and build ID into index.html, and emit _headers."""
+    base = root or repo_root()
+    site_dir = out_dir if out_dir is not None else (base / "site")
+    site_dir.mkdir(parents=True, exist_ok=True)
+
+    catalog = build_catalog(base)
+    out_json = site_dir / "catalog.json"
+    out_json.write_text(json.dumps(catalog, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    stamp_site_assets(base, site_dir, catalog)
+    return catalog
+
+
 def build_catalog(root: Path | None = None) -> dict[str, Any]:
     """Build the searchable P90 catalog JSON connecting all canonical tasks to monorepo skills."""
     base = root or repo_root()
     registry, raw_tasks = load_all_registry_tasks(base)
-    built_ids = discover_skills(base)
+    built_ids = discover_skills(base) if (base / "skills").is_dir() else []
 
     # First evaluate every built skill in the monorepo (supporting many-to-one fulfills!)
     skill_records: dict[str, dict[str, Any]] = {}
@@ -285,19 +499,21 @@ def build_catalog(root: Path | None = None) -> dict[str, Any]:
         raw_fb = task.get("fulfilled_by")
         is_external = isinstance(raw_fb, str) and raw_fb.startswith("external:")
         ext_repo = raw_fb.split("external:", 1)[1] if is_external else task.get("repo")
+        title = task.get("title", tid)
 
         entry: dict[str, Any] = {
             "id": tid,
-            "title": task["title"],
+            "title": title,
             "domain": task["domain"],
             "checker": task.get("checker", ""),
             "lfm3_head": task.get("lfm3_head", "LFM3-1.7B"),
             "preferred_script_lang": task.get("preferred_script_lang", "rust"),
-            "scope": task.get("scope", task["title"]),
+            "scope": task.get("scope", title),
             "tags": list(task.get("tags", [])),
             "status": "external" if is_external else "open",
             "official": not is_external,
             "p90_certified": False,
+            "tested": False,
             "security_scanned": False,
             "fulfilled_by_skill": None,
             "skill_path": None,
@@ -306,10 +522,12 @@ def build_catalog(root: Path | None = None) -> dict[str, Any]:
             "evidence": None,
         }
 
+        srec: dict[str, Any] | None = None
         if linked_sid and linked_sid in skill_records:
             srec = skill_records[linked_sid]
             entry["status"] = "fulfilled"
             entry["p90_certified"] = True
+            entry["tested"] = True
             entry["security_scanned"] = srec["security_scanned"]
             entry["fulfilled_by_skill"] = linked_sid
             entry["skill_path"] = srec["skill_path"]
@@ -326,6 +544,9 @@ def build_catalog(root: Path | None = None) -> dict[str, Any]:
             entry["security_scanned"] = srec["security_scanned"]
             entry["evidence"] = srec["evidence"]
 
+        if not entry["tested"] and _has_verified_instances_and_selftest(task, srec, base):
+            entry["tested"] = True
+
         entries.append(entry)
 
     # Sort fulfilled P90 Certified tasks first, then draft, then external, then open
@@ -333,6 +554,8 @@ def build_catalog(root: Path | None = None) -> dict[str, Any]:
     entries.sort(key=lambda e: (order.get(e["status"], 9), e["domain"], e["id"]))
 
     total_tasks = len(entries)
+    tasks_tested = sum(1 for e in entries if e["tested"])
+    tasks_planned = total_tasks - tasks_tested
     domains_summary: dict[str, dict[str, int]] = {}
     for e in entries:
         d = domains_summary.setdefault(e["domain"], {"total": 0, "fulfilled": 0})
@@ -340,7 +563,7 @@ def build_catalog(root: Path | None = None) -> dict[str, Any]:
         if e["p90_certified"]:
             d["fulfilled"] += 1
 
-    return {
+    catalog: dict[str, Any] = {
         "schema_version": "2.0",
         "generated_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "repo": REPO_URL,
@@ -355,6 +578,8 @@ def build_catalog(root: Path | None = None) -> dict[str, Any]:
         },
         "stats": {
             "total_tasks": total_tasks,
+            "tasks_tested": tasks_tested,
+            "tasks_planned": tasks_planned,
             "tasks_fulfilled": fulfilled_tasks_count,
             "certified_skills": certified_skills_count,
             "coverage_pct": round((fulfilled_tasks_count / total_tasks) * 100.0, 2) if total_tasks else 0.0,
@@ -366,6 +591,8 @@ def build_catalog(root: Path | None = None) -> dict[str, Any]:
         "monorepo_skills": list(skill_records.values()),
         "skills": entries,
     }
+    catalog["build_id"] = compute_build_id(catalog, base / "site" / "app.js")
+    return catalog
 
 
 def fetch_remote_catalog(url: str = DEFAULT_REMOTE_CATALOG_URL, timeout: int = 15) -> dict[str, Any]:
