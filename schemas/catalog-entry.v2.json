@@ -14,13 +14,20 @@
     "domain",
     "standard",
     "skill",
+    "skill_group",
     "model",
+    "inference_budget",
     "runtime",
     "execution",
+    "model_jobs",
     "tools_allowed",
     "baselines",
+    "scriptable_ledger",
+    "ledger_ref",
     "required_inputs",
     "send_back",
+    "readability",
+    "too_messy",
     "checker",
     "instances",
     "run",
@@ -98,6 +105,11 @@
         "renderer_sha256": { "type": ["string", "null"], "pattern": "^[a-f0-9]{64}$" }
       }
     },
+    "skill_group": {
+      "type": ["string", "null"],
+      "minLength": 1,
+      "description": "ID of a shared skill that covers several families and dispatches to bundled scripts; null unless a published grouping exists in-tree."
+    },
     "model": {
       "type": ["object", "null"],
       "additionalProperties": false,
@@ -119,6 +131,30 @@
             "commercial_terms": { "type": ["string", "null"] }
           }
         }
+      }
+    },
+    "inference_budget": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "description": "Every inference component (student, OCR, vision helper, router) must be <=3.0B parameters. Peak RAM is measured CPU-only, 1 slot, ctx 8192 (null where unmeasured).",
+      "required": ["max_params_b", "components", "peak_ram_cpu_1slot_8k"],
+      "properties": {
+        "max_params_b": { "type": "number", "exclusiveMinimum": 0, "maximum": 3.0 },
+        "components": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name", "role", "params_b", "notes"],
+            "properties": {
+              "name": { "type": "string", "minLength": 1 },
+              "role": { "type": "string", "minLength": 1 },
+              "params_b": { "type": "number", "exclusiveMinimum": 0 },
+              "notes": { "type": ["string", "null"] }
+            }
+          }
+        },
+        "peak_ram_cpu_1slot_8k": { "type": ["number", "null"], "exclusiveMinimum": 0 }
       }
     },
     "runtime": {
@@ -182,6 +218,21 @@
           }
         },
         "rationale": { "type": "string", "minLength": 1 }
+      }
+    },
+    "model_jobs": {
+      "type": "array",
+      "description": "Separately scored model responsibilities (each held to a 0-failure bar); required_inputs code gate still runs first.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "kind", "bar", "metrics"],
+        "properties": {
+          "id": { "type": "string", "minLength": 1 },
+          "kind": { "type": "string", "enum": ["route", "extract_args", "normalize", "send_back", "too_messy"] },
+          "bar": { "const": "zero_failures" },
+          "metrics": { "type": ["object", "null"] }
+        }
       }
     },
     "tools_allowed": {
@@ -280,6 +331,25 @@
         }
       }
     },
+    "scriptable_ledger": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "description": "Per-entry verdict tracking whether deterministic code solves the task (counted in catalog, excluded from the 90% model claim).",
+      "required": ["verdict", "evidence_commit", "n", "failures"],
+      "properties": {
+        "verdict": {
+          "type": ["string", "null"],
+          "enum": ["scriptable", "needs_model", "untested", "not_checkable_or_physical", null]
+        },
+        "evidence_commit": { "type": ["string", "null"] },
+        "n": { "type": ["integer", "null"], "minimum": 0 },
+        "failures": { "type": ["integer", "null"], "minimum": 0 }
+      }
+    },
+    "ledger_ref": {
+      "type": ["string", "null"],
+      "description": "Optional pointer to an external scriptable ledger file (e.g. registry/scriptable.json) if published; null otherwise."
+    },
     "required_inputs": {
       "type": "array",
       "items": {
@@ -325,6 +395,47 @@
             "properties": {
               "type": "object",
               "required": ["status", "missing", "reason"]
+            }
+          }
+        }
+      }
+    },
+    "readability": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "description": "Three-way readability scoring contract (readable, unreadable, gray). Gray instances are reported separately and excluded from the 90% claim.",
+      "required": ["labels", "labelling_method", "code_gate"],
+      "properties": {
+        "labels": {
+          "type": "array",
+          "items": { "type": "string", "enum": ["readable", "unreadable", "gray"] },
+          "minItems": 3,
+          "maxItems": 3,
+          "uniqueItems": true
+        },
+        "labelling_method": { "type": ["string", "null"] },
+        "code_gate": { "type": ["object", "string", "null"] }
+      }
+    },
+    "too_messy": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Structured unreadable-input rejection response schema (distinct from abstain and send_back). Rejecting a readable input is always a failure (too_messy_wrong).",
+      "required": ["response_schema"],
+      "properties": {
+        "response_schema": {
+          "type": "object",
+          "required": ["type", "required", "properties"],
+          "properties": {
+            "type": { "const": "object" },
+            "additionalProperties": { "const": false },
+            "required": {
+              "type": "array",
+              "contains": { "const": "status" }
+            },
+            "properties": {
+              "type": "object",
+              "required": ["status", "reason"]
             }
           }
         }
@@ -412,7 +523,9 @@
             "format_error",
             "send_back_correct",
             "send_back_wrong",
-            "tool_error"
+            "tool_error",
+            "too_messy_correct",
+            "too_messy_wrong"
           ],
           "properties": {
             "pass": { "type": "integer", "minimum": 0 },
@@ -421,7 +534,9 @@
             "format_error": { "type": "integer", "minimum": 0 },
             "send_back_correct": { "type": "integer", "minimum": 0 },
             "send_back_wrong": { "type": "integer", "minimum": 0 },
-            "tool_error": { "type": "integer", "minimum": 0 }
+            "tool_error": { "type": "integer", "minimum": 0 },
+            "too_messy_correct": { "type": "integer", "minimum": 0 },
+            "too_messy_wrong": { "type": "integer", "minimum": 0 }
           }
         },
         "notes": { "type": ["string", "null"] }
@@ -443,6 +558,23 @@
               "params_b": { "type": "number", "maximum": 3.0 }
             },
             "required": ["params_b"]
+          },
+          "inference_budget": {
+            "type": "object",
+            "properties": {
+              "max_params_b": { "type": "number", "maximum": 3.0 },
+              "components": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "params_b": { "type": "number", "maximum": 3.0 }
+                  },
+                  "required": ["params_b"]
+                }
+              }
+            },
+            "required": ["max_params_b", "components"]
           },
           "runtime": { "type": "object" },
           "required_inputs": { "type": "array", "minItems": 1 },
@@ -470,6 +602,23 @@
               "params_b": { "type": "number", "maximum": 3.0 }
             },
             "required": ["params_b"]
+          },
+          "inference_budget": {
+            "type": "object",
+            "properties": {
+              "max_params_b": { "type": "number", "maximum": 3.0 },
+              "components": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "params_b": { "type": "number", "maximum": 3.0 }
+                  },
+                  "required": ["params_b"]
+                }
+              }
+            },
+            "required": ["max_params_b", "components"]
           }
         }
       }

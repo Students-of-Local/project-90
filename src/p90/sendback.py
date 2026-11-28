@@ -36,6 +36,79 @@ SEND_BACK_RESPONSE_SCHEMA: dict[str, Any] = {
     },
 }
 
+TOO_MESSY_RESPONSE_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["status", "reason"],
+    "properties": {
+        "status": {"const": "too_messy"},
+        "reason": {"type": "string", "minLength": 1, "maxLength": 240},
+    },
+}
+
+
+def parse_too_messy(output_text: str) -> tuple[bool, dict[str, Any] | None, list[str]]:
+    """Parse structured `{"status": "too_messy", "reason": "..."}` rejection payloads."""
+    raw = output_text.strip()
+    if not raw.startswith("{") or not raw.endswith("}"):
+        return False, None, []
+    try:
+        obj = json.loads(raw)
+    except json.JSONDecodeError:
+        return False, None, []
+    if not isinstance(obj, dict) or obj.get("status") != "too_messy":
+        return False, None, []
+    errors: list[str] = []
+    extra = sorted(set(obj.keys()) - {"status", "reason"})
+    if extra:
+        errors.append(f"FIX: unexpected keys in too_messy payload: {extra}")
+    reason = obj.get("reason")
+    if not isinstance(reason, str) or not reason.strip() or len(reason) > 240:
+        errors.append("FIX: too_messy `reason` must be a non-empty string (<= 240 chars).")
+    if errors:
+        return True, None, errors
+    return True, obj, []
+
+
+def classify_readability_outcome(
+    *,
+    readability_label: str,
+    output_text: str,
+    grade_passed: bool,
+    reject_source: str | None = None,
+) -> tuple[str, list[str]]:
+    """Three-way readability scoring (0-failure bar; distinct from abstain and send_back).
+
+    - readable:   only correct answer passes (`pass`); any too_messy reject is `too_messy_wrong`.
+    - unreadable: only structured `too_messy` passes (`too_messy_correct`); any guess/wrong is failure.
+    - gray:       correct answer (`pass`) OR valid `too_messy` (`too_messy_correct`) passes; wrong fails.
+                  Gray instances are reported separately and excluded from the 90% claim.
+    """
+    is_tm, payload, tm_errors = parse_too_messy(output_text)
+    if readability_label == "readable":
+        if is_tm:
+            return "too_messy_wrong", ["FAIL: rejected a readable input with too_messy."]
+        if grade_passed:
+            return "pass", ["PASS"]
+        return "silent_wrong", ["FAIL: readable input did not pass grader."]
+    if readability_label == "unreadable":
+        if is_tm and payload is not None and not tm_errors:
+            src = reject_source or "model"
+            return "too_messy_correct", [f"PASS: unreadable input rejected via too_messy ({src})."]
+        if is_tm:
+            return "too_messy_wrong", tm_errors
+        return "silent_wrong", ["FAIL: unreadable input was not rejected with structured too_messy."]
+    if readability_label == "gray":
+        if grade_passed:
+            return "pass", ["PASS (gray instance; reported separately, excluded from 90%)."]
+        if is_tm and payload is not None and not tm_errors:
+            src = reject_source or "model"
+            return "too_messy_correct", [f"PASS: gray input rejected via too_messy ({src}); reported separately."]
+        if is_tm:
+            return "too_messy_wrong", tm_errors
+        return "silent_wrong", ["FAIL: gray input produced wrong answer."]
+    raise ValueError(f"Unknown readability_label: {readability_label!r}")
+
 ABSTAIN_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"\bi\s+(?:cannot|can't|am unable to|do not have enough|don't have enough)\b", re.I),
     re.compile(r"\b(?:unable to complete|insufficient (?:information|data|context)|cannot determine|missing required)\b", re.I),

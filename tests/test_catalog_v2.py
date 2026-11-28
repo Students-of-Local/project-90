@@ -22,6 +22,7 @@ from p90.schema import load_jsonl  # noqa: E402
 from p90.sendback import (  # noqa: E402
     check_required_input,
     check_send_back,
+    classify_readability_outcome,
     classify_trial,
     detect_missing_inputs,
     generate_sendback_instances,
@@ -92,6 +93,54 @@ class TestCatalogV2(unittest.TestCase):
             bad_path.write_text(json.dumps({"entries": [broken]}), encoding="utf-8")
             errors = validate_catalog_v2(ROOT, path=bad_path, check_urls=False)
             self.assertTrue(errors, "Expected >3B params_b to fail JSON Schema validation")
+
+    @unittest.skipUnless(HAS_JSONSCHEMA, "jsonschema not installed in this Python interpreter")
+    def test_inference_budget_rejects_any_component_over_3b(self) -> None:
+        entry = show_catalog_entry("conventional-commit", ROOT)
+        broken = json.loads(json.dumps(entry))
+        broken["inference_budget"]["components"].append(
+            {"name": "oversized-ocr-7b", "role": "ocr", "params_b": 7.0, "notes": "exceeds cap"}
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            bad_path = Path(tmp) / "bad_ib.json"
+            bad_path.write_text(json.dumps({"entries": [broken]}), encoding="utf-8")
+            errors = validate_catalog_v2(ROOT, path=bad_path, check_urls=False)
+            self.assertTrue(errors, "Expected >3B inference_budget component to fail validation")
+
+    @unittest.skipUnless(HAS_JSONSCHEMA, "jsonschema not installed in this Python interpreter")
+    def test_scriptable_ledger_consistency_and_null_skill_group(self) -> None:
+        doc = load_catalog_v2(ROOT)
+        for e in doc["entries"]:
+            self.assertIsNone(e["skill_group"], f"skill_group must remain null on existing entry {e['id']}")
+        entry = show_catalog_entry("conventional-commit", ROOT)
+        broken = json.loads(json.dumps(entry))
+        broken["llm_needed"] = True
+        broken["scriptable_ledger"]["verdict"] = "scriptable"
+        with tempfile.TemporaryDirectory() as tmp:
+            bad_path = Path(tmp) / "bad_sl.json"
+            bad_path.write_text(json.dumps({"entries": [broken]}), encoding="utf-8")
+            errors = validate_catalog_v2(ROOT, path=bad_path, check_urls=False)
+            self.assertTrue(any("scriptable_ledger.verdict" in e for e in errors))
+
+    def test_three_way_readability_scoring_contract(self) -> None:
+        tm_ok = json.dumps({"status": "too_messy", "reason": "Severely blurred OCR scan"})
+        # readable: reject ALWAYS fails
+        cls, _ = classify_readability_outcome(readability_label="readable", output_text=tm_ok, grade_passed=False)
+        self.assertEqual(cls, "too_messy_wrong")
+        cls2, _ = classify_readability_outcome(readability_label="readable", output_text="ok", grade_passed=True)
+        self.assertEqual(cls2, "pass")
+        # unreadable: only structured too_messy passes
+        cls3, _ = classify_readability_outcome(readability_label="unreadable", output_text=tm_ok, grade_passed=False, reject_source="code")
+        self.assertEqual(cls3, "too_messy_correct")
+        cls4, _ = classify_readability_outcome(readability_label="unreadable", output_text="guessed", grade_passed=False)
+        self.assertEqual(cls4, "silent_wrong")
+        # gray: correct OR too_messy passes; wrong fails
+        cls5, _ = classify_readability_outcome(readability_label="gray", output_text=tm_ok, grade_passed=False)
+        self.assertEqual(cls5, "too_messy_correct")
+        cls6, _ = classify_readability_outcome(readability_label="gray", output_text="ok", grade_passed=True)
+        self.assertEqual(cls6, "pass")
+        cls7, _ = classify_readability_outcome(readability_label="gray", output_text="wrong", grade_passed=False)
+        self.assertEqual(cls7, "silent_wrong")
 
     @unittest.skipUnless(HAS_JSONSCHEMA, "jsonschema not installed in this Python interpreter")
     def test_code_first_zero_failure_bar_rejects_nonzero_code_only_failures(self) -> None:

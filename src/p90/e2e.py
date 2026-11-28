@@ -1218,6 +1218,8 @@ def run_e2e(
         "send_back_correct": 0,
         "send_back_wrong": 0,
         "tool_error": 0,
+        "too_messy_correct": 0,
+        "too_messy_wrong": 0,
     }
     decode_tps_samples: list[float] = []
     total_tokens_out = 0
@@ -1247,11 +1249,11 @@ def run_e2e(
     unique_failed_ids = {
         r["case_id"]
         for r in per_instance
-        if r["outcome_class"] not in {"pass", "send_back_correct"}
+        if r["outcome_class"] not in {"pass", "send_back_correct", "too_messy_correct"}
     }
     unique_total = len({r["case_id"] for r in per_instance})
     unique_failures = len(unique_failed_ids)
-    trial_success = counts["pass"] + counts["send_back_correct"]
+    trial_success = counts["pass"] + counts["send_back_correct"] + counts["too_messy_correct"]
     trial_failures = len(per_instance) - trial_success
 
     evidence_status = SPLIT_EVIDENCE_STATUS[split]

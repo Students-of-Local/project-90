@@ -15,7 +15,12 @@ from typing import Any
 from p90.catalog import evaluate_certification, load_all_registry_tasks
 from p90.runner import run_checker
 from p90.schema import discover_skills, load_jsonl, load_skill, repo_root
-from p90.sendback import SEND_BACK_RESPONSE_SCHEMA, generate_sendback_instances, write_sendback_jsonl
+from p90.sendback import (
+    SEND_BACK_RESPONSE_SCHEMA,
+    TOO_MESSY_RESPONSE_SCHEMA,
+    generate_sendback_instances,
+    write_sendback_jsonl,
+)
 
 SCHEMA_PATH_REL = "schemas/catalog-entry.v2.json"
 CATALOG_V2_REL = "registry/catalog.v2.json"
@@ -574,6 +579,8 @@ def _build_tested_skill_entry(
             "send_back_correct": 0,
             "send_back_wrong": 0,
             "tool_error": 0,
+            "too_messy_correct": 0,
+            "too_messy_wrong": 0,
         }
 
     baselines_obj = _load_measured_baselines(task["id"], skill_id, root)
@@ -582,6 +589,57 @@ def _build_tested_skill_entry(
         llm_needed: bool | None = co.get("failures") != 0
     else:
         llm_needed = None
+
+    # Populate scriptable_ledger from measured code_only evidence (never fabricated)
+    co_evidence_commit: str | None = None
+    if co.get("result_path") and (root / co["result_path"]).is_file():
+        try:
+            co_doc = json.loads((root / co["result_path"]).read_text(encoding="utf-8"))
+            co_evidence_commit = (co_doc.get("provenance") or {}).get("git_sha")
+        except Exception:
+            co_evidence_commit = None
+    if llm_needed is False:
+        ledger_verdict = "scriptable"
+    elif llm_needed is True:
+        ledger_verdict = "needs_model"
+    else:
+        ledger_verdict = "untested"
+    scriptable_ledger_obj: dict[str, Any] = {
+        "verdict": ledger_verdict,
+        "evidence_commit": co_evidence_commit,
+        "n": co.get("n"),
+        "failures": co.get("failures"),
+    }
+    ledger_ref_val: str | None = (
+        "registry/scriptable.json" if (root / "registry" / "scriptable.json").is_file() else None
+    )
+
+    inference_budget_obj: dict[str, Any] = {
+        "max_params_b": 3.0,
+        "components": [
+            {
+                "name": f"{model_obj['hf_repo']}:{model_obj['quant']}",
+                "role": "student",
+                "params_b": model_obj["params_b"],
+                "notes": "Single inference component; deterministic code handles required_inputs_gate, rendering, and verification.",
+            }
+        ],
+        "peak_ram_cpu_1slot_8k": None,
+    }
+    model_jobs_list: list[dict[str, Any]] = (
+        [
+            {"id": "normalize-commit-card", "kind": "normalize", "bar": "zero_failures", "metrics": None},
+            {"id": "send-back-missing", "kind": "send_back", "bar": "zero_failures", "metrics": None},
+            {"id": "reject-unreadable", "kind": "too_messy", "bar": "zero_failures", "metrics": None},
+        ]
+        if skill_id == "conventional-commit"
+        else [
+            {"id": "extract-invoice-fields", "kind": "extract_args", "bar": "zero_failures", "metrics": None},
+            {"id": "normalize-invoice-values", "kind": "normalize", "bar": "zero_failures", "metrics": None},
+            {"id": "send-back-missing", "kind": "send_back", "bar": "zero_failures", "metrics": None},
+            {"id": "reject-unreadable", "kind": "too_messy", "bar": "zero_failures", "metrics": None},
+        ]
+    )
 
     checker_meta = CHECKER_META_BY_SKILL[skill_id]
     synonyms = sorted(
@@ -624,7 +682,9 @@ def _build_tested_skill_entry(
         "domain": task["domain"],
         "standard": STANDARDS_BY_SKILL[skill_id],
         "skill": skill_obj,
+        "skill_group": None,
         "model": model_obj,
+        "inference_budget": inference_budget_obj,
         "runtime": {
             "engine": "ollama",
             "llama_cpp_build": llama_build,
@@ -643,12 +703,23 @@ def _build_tested_skill_entry(
             "endpoint_hint": "http://127.0.0.1:11434",
         },
         "execution": _build_execution_spec(skill_id, root),
+        "model_jobs": model_jobs_list,
         "tools_allowed": _build_tools_allowed(skill_id, root),
         "baselines": baselines_obj,
+        "scriptable_ledger": scriptable_ledger_obj,
+        "ledger_ref": ledger_ref_val,
         "required_inputs": req_inputs,
         "send_back": {
             "mode": "code_gate",
             "response_schema": SEND_BACK_RESPONSE_SCHEMA,
+        },
+        "readability": {
+            "labels": ["readable", "unreadable", "gray"],
+            "labelling_method": None,
+            "code_gate": None,
+        },
+        "too_messy": {
+            "response_schema": TOO_MESSY_RESPONSE_SCHEMA,
         },
         "checker": {
             "command": f"python3 skills/{skill_id}/scripts/check.py grade --case {{case}} --output {{output}}",
@@ -714,12 +785,15 @@ def _build_planned_entry(task: dict[str, Any]) -> dict[str, Any]:
         "domain": task["domain"],
         "standard": None,
         "skill": None,
+        "skill_group": None,
         "model": None,
+        "inference_budget": None,
         "runtime": None,
         "execution": {
             "steps": [],
             "rationale": "not yet analysed",
         },
+        "model_jobs": [],
         "tools_allowed": [],
         "baselines": {
             "code_only": _default_unattempted_code_only(),
@@ -728,10 +802,16 @@ def _build_planned_entry(task: dict[str, Any]) -> dict[str, Any]:
             "code_plus_model": None,
             "tool_augmented": None,
         },
+        "scriptable_ledger": None,
+        "ledger_ref": None,
         "required_inputs": [],
         "send_back": {
             "mode": "code_gate",
             "response_schema": SEND_BACK_RESPONSE_SCHEMA,
+        },
+        "readability": None,
+        "too_messy": {
+            "response_schema": TOO_MESSY_RESPONSE_SCHEMA,
         },
         "checker": None,
         "instances": None,
@@ -796,7 +876,20 @@ def _build_family_entry(fam: dict[str, Any], root: Path, llama_build: str | None
             "section": std.get("section"),
         },
         "skill": {"path": skill_path_rel, "sha256": sha256_file(skill_file)},
+        "skill_group": fam.get("skill_group"),
         "model": model_obj,
+        "inference_budget": {
+            "max_params_b": 3.0,
+            "components": [
+                {
+                    "name": f"{model_obj['hf_repo']}:{model_obj['quant']}",
+                    "role": "student",
+                    "params_b": model_obj["params_b"],
+                    "notes": "Student inference component.",
+                }
+            ],
+            "peak_ram_cpu_1slot_8k": None,
+        },
         "runtime": {
             "engine": "ollama",
             "llama_cpp_build": llama_build,
@@ -828,6 +921,7 @@ def _build_family_entry(fam: dict[str, Any], root: Path, llama_build: str | None
             ],
             "rationale": "Standards family hybrid model + deterministic verification pipeline.",
         },
+        "model_jobs": [],
         "tools_allowed": [],
         "baselines": {
             "code_only": _default_unattempted_code_only(),
@@ -836,6 +930,8 @@ def _build_family_entry(fam: dict[str, Any], root: Path, llama_build: str | None
             "code_plus_model": None,
             "tool_augmented": None,
         },
+        "scriptable_ledger": None,
+        "ledger_ref": "registry/scriptable.json" if (root / "registry" / "scriptable.json").is_file() else None,
         "required_inputs": fam.get(
             "required_inputs",
             [
@@ -848,6 +944,12 @@ def _build_family_entry(fam: dict[str, Any], root: Path, llama_build: str | None
             ],
         ),
         "send_back": {"mode": "code_gate", "response_schema": SEND_BACK_RESPONSE_SCHEMA},
+        "readability": {
+            "labels": ["readable", "unreadable", "gray"],
+            "labelling_method": None,
+            "code_gate": None,
+        },
+        "too_messy": {"response_schema": TOO_MESSY_RESPONSE_SCHEMA},
         "checker": {
             "command": f"python3 {checker_path_rel} grade --case {{case}} --output {{output}}",
             "path": checker_path_rel,
@@ -1042,6 +1144,36 @@ def validate_catalog_v2(
                     f"{eid}: baselines.code_only has failures == 0 (n={co_any['n']}) on {co_any['set']!r} set, "
                     "so `llm_needed` MUST be false (excluded from P90 claim)."
                 )
+
+            # Enforce: scriptable_ledger.verdict == "scriptable" => llm_needed MUST be false
+            sl = entry.get("scriptable_ledger")
+            if isinstance(sl, dict) and sl.get("verdict") == "scriptable" and entry.get("llm_needed") is not False:
+                errors.append(
+                    f"{eid}: scriptable_ledger.verdict is 'scriptable', so `llm_needed` MUST be false "
+                    "(counted in catalog, excluded from 90% model claim)."
+                )
+
+            # Enforce: every inference_budget component <= 3.0B for tested/certified entries
+            is_tested_or_cert = entry.get("status") == "tested" or (
+                isinstance(entry.get("certification"), dict)
+                and entry["certification"].get("status") == "certified"
+            )
+            if is_tested_or_cert:
+                ib = entry.get("inference_budget")
+                if not isinstance(ib, dict):
+                    errors.append(f"{eid}: tested/certified entry requires non-null `inference_budget`.")
+                else:
+                    if isinstance(ib.get("max_params_b"), (int, float)) and ib["max_params_b"] > 3.0:
+                        errors.append(
+                            f"{eid}: inference_budget.max_params_b={ib['max_params_b']} exceeds 3.0B hard cap."
+                        )
+                    for comp in ib.get("components") or []:
+                        if isinstance(comp, dict) and isinstance(comp.get("params_b"), (int, float)):
+                            if comp["params_b"] > 3.0:
+                                errors.append(
+                                    f"{eid}: inference_budget component {comp.get('name')!r} "
+                                    f"(role={comp.get('role')!r}) has params_b={comp['params_b']} > 3.0B hard cap."
+                                )
 
             # Verify tools_allowed hashes on disk
             for tool in entry.get("tools_allowed") or []:
