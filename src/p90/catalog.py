@@ -4,8 +4,10 @@ from __future__ import annotations
 import hashlib
 import html
 import json
+import os
 import re
 import shutil
+import subprocess
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -223,6 +225,9 @@ DEFAULT_SITE_HEADERS = """/
 /catalog.json
   Cache-Control: public, max-age=60, must-revalidate
 
+/status.json
+  Cache-Control: public, max-age=60, must-revalidate
+
 /*.json
   Cache-Control: public, max-age=60, must-revalidate
 
@@ -232,6 +237,176 @@ DEFAULT_SITE_HEADERS = """/
 /*.js
   Cache-Control: public, max-age=60, must-revalidate
 """
+
+LATEST_RESULTS_LIMIT = 10
+STAMPED_BRAND_ASSETS = ("logo.svg", "favicon.svg", "favicon-32.png", "apple-touch-icon.png")
+SITE_STATIC_ASSETS = (
+    "app.js",
+    "logo.svg",
+    "favicon.svg",
+    "favicon-32.png",
+    "apple-touch-icon.png",
+    "social-card.png",
+)
+
+
+def _resolve_git_sha(base: Path) -> str | None:
+    """Return the full 40-char git HEAD SHA for `base` when it is a git checkout, else None."""
+    if (base / ".git").exists():
+        try:
+            proc = subprocess.run(
+                ["git", "-C", str(base), "rev-parse", "HEAD"],
+                capture_output=True,
+                text=True,
+                timeout=5,
+                check=False,
+            )
+            sha = (proc.stdout or "").strip()
+            if proc.returncode == 0 and re.fullmatch(r"[0-9a-fA-F]{40}", sha):
+                return sha.lower()
+        except OSError:
+            pass
+    try:
+        if base.resolve() == repo_root().resolve():
+            env_sha = (os.environ.get("GITHUB_SHA") or "").strip()
+            if re.fullmatch(r"[0-9a-fA-F]{40}", env_sha):
+                return env_sha.lower()
+    except OSError:
+        pass
+    return None
+
+
+def collect_latest_results(root: Path, limit: int = LATEST_RESULTS_LIMIT) -> list[dict[str, Any]]:
+    """Collect the latest N real logged eval/certify records under `results/` without fabricating missing fields."""
+    results_dir = root / "results"
+    if not results_dir.is_dir():
+        return []
+
+    fulfills_map: dict[str, list[str]] = {}
+    skills_dir = root / "skills"
+    if skills_dir.is_dir():
+        for sid in discover_skills(root):
+            try:
+                spec = load_skill(sid, root)
+                raw_fulfills = spec.manifest.get("fulfills")
+                if isinstance(raw_fulfills, list) and raw_fulfills:
+                    fulfills_map[sid] = [str(x) for x in raw_fulfills]
+            except Exception:
+                continue
+
+    records: list[dict[str, Any]] = []
+    for skill_dir in sorted(p for p in results_dir.iterdir() if p.is_dir()):
+        for jf in sorted(skill_dir.glob("*.json")):
+            try:
+                data = json.loads(jf.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                continue
+            if not isinstance(data, dict):
+                continue
+
+            rel_path = f"results/{skill_dir.name}/{jf.name}"
+            if isinstance(data.get("summary"), dict):
+                summary = data["summary"]
+                skill = str(data.get("skill_id") or skill_dir.name)
+                fulfills = fulfills_map.get(skill)
+                task = data.get("task") or data.get("task_id") or (fulfills[0] if fulfills else skill)
+                model_obj = data.get("model")
+                model_name = (
+                    model_obj.get("model")
+                    if isinstance(model_obj, dict)
+                    else (model_obj if isinstance(model_obj, str) else None)
+                )
+                trials = data.get("trials") if isinstance(data.get("trials"), list) else []
+                logged_seeds = sorted(
+                    {
+                        t["seed"]
+                        for t in trials
+                        if isinstance(t, dict)
+                        and isinstance(t.get("seed"), int)
+                        and not isinstance(t.get("seed"), bool)
+                    }
+                )
+                if "seed" in data:
+                    seed_val: Any = data.get("seed")
+                elif len(logged_seeds) == 1:
+                    seed_val = logged_seeds[0]
+                elif logged_seeds:
+                    seed_val = logged_seeds
+                else:
+                    seed_val = None
+                raw_seeds = data.get("seeds")
+                seeds_count = (
+                    raw_seeds
+                    if isinstance(raw_seeds, int) and not isinstance(raw_seeds, bool)
+                    else (len(logged_seeds) if logged_seeds else None)
+                )
+                sha_val = data.get("git_sha") or data.get("sha") or None
+                ts_val = data.get("timestamp_utc") if isinstance(data.get("timestamp_utc"), str) else None
+                records.append(
+                    {
+                        "kind": "eval",
+                        "task": task,
+                        "skill": skill,
+                        "mode": data.get("mode"),
+                        "split": data.get("split"),
+                        "model": model_name,
+                        "passed": summary.get("passed"),
+                        "failed": summary.get("failures"),
+                        "total": summary.get("total"),
+                        "seed": seed_val,
+                        "seeds": seeds_count,
+                        "sha": sha_val,
+                        "timestamp_utc": ts_val,
+                        "result_path": rel_path,
+                    }
+                )
+            elif jf.name == "p90-cert.json" or "certified" in data:
+                skill = str(data.get("skill_id") or skill_dir.name)
+                raw_fulfills = data.get("fulfills")
+                fulfills = (
+                    [str(x) for x in raw_fulfills]
+                    if isinstance(raw_fulfills, list) and raw_fulfills
+                    else fulfills_map.get(skill)
+                )
+                task = data.get("task") or data.get("task_id") or (fulfills[0] if fulfills else skill)
+                model_obj = data.get("model")
+                model_name = (
+                    model_obj.get("model")
+                    if isinstance(model_obj, dict)
+                    else (model_obj if isinstance(model_obj, str) else None)
+                )
+                sha_val = data.get("git_sha") or data.get("sha") or None
+                ts_val = data.get("timestamp_utc") if isinstance(data.get("timestamp_utc"), str) else None
+                records.append(
+                    {
+                        "kind": "certify",
+                        "task": task,
+                        "skill": skill,
+                        "mode": "certify",
+                        "split": data.get("split"),
+                        "certified": data.get("certified"),
+                        "model": model_name,
+                        "passed": data.get("distilled_passed"),
+                        "failed": data.get("distilled_failures"),
+                        "total": data.get("distilled_total"),
+                        "seed": data.get("seed"),
+                        "seeds": data.get("seeds"),
+                        "sha": sha_val,
+                        "timestamp_utc": ts_val,
+                        "result_path": rel_path,
+                    }
+                )
+
+    with_ts = sorted(
+        [r for r in records if r["timestamp_utc"]],
+        key=lambda r: (r["timestamp_utc"], r["result_path"]),
+        reverse=True,
+    )
+    without_ts = sorted(
+        [r for r in records if not r["timestamp_utc"]],
+        key=lambda r: r["result_path"],
+    )
+    return (with_ts + without_ts)[:limit]
 
 
 def format_headline(stats: dict[str, Any]) -> str:
@@ -281,14 +456,30 @@ def _has_verified_instances_and_selftest(
     return False
 
 
-def compute_build_id(catalog: dict[str, Any], app_js_path: Path | None = None) -> str:
-    """Compute a deterministic short build ID from catalog contents and site/app.js."""
+def compute_build_id(
+    catalog: dict[str, Any],
+    app_js_path: Path | None = None,
+    *,
+    latest_results: list[dict[str, Any]] | None = None,
+    asset_paths: list[Path] | None = None,
+) -> str:
+    """Compute a deterministic short build ID from catalog contents, results logs, app.js, and brand assets."""
     hasher = hashlib.sha256()
     canonical = {k: v for k, v in catalog.items() if k not in {"generated_utc", "build_id"}}
     hasher.update(json.dumps(canonical, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
     if app_js_path is not None and app_js_path.is_file():
         hasher.update(b"\n--app.js--\n")
         hasher.update(app_js_path.read_bytes())
+    if latest_results:
+        hasher.update(b"\n--latest-results--\n")
+        hasher.update(
+            json.dumps(latest_results, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        )
+    if asset_paths:
+        for asset_path in sorted(asset_paths, key=lambda p: p.name):
+            if asset_path.is_file():
+                hasher.update(f"\n--asset:{asset_path.name}--\n".encode("utf-8"))
+                hasher.update(asset_path.read_bytes())
     return hasher.hexdigest()[:12]
 
 
@@ -310,6 +501,10 @@ def _stamp_index_html(index_html: str, *, headline: str, build_id: str) -> str:
     )
     if script_count != 1:
         raise ValueError("site/index.html is missing ./app.js script tag")
+
+    for asset in STAMPED_BRAND_ASSETS:
+        asset_re = re.compile(rf'((?:href|src)="\./{re.escape(asset)})(?:\?[^"]*)?(")')
+        stamped = asset_re.sub(rf"\1?v={build_id}\2", stamped)
 
     return stamped
 
@@ -394,7 +589,7 @@ def stamp_site_assets(root: Path, site_dir: Path, catalog: dict[str, Any]) -> No
         (site_dir / "index.html").write_text(stamped, encoding="utf-8")
 
     if site_dir.resolve() != src_site.resolve() and src_site.is_dir():
-        for asset in ("app.js", "logo.svg", "social-card.png"):
+        for asset in SITE_STATIC_ASSETS:
             src_asset = src_site / asset
             if src_asset.is_file():
                 shutil.copy2(src_asset, site_dir / asset)
@@ -408,15 +603,46 @@ def stamp_site_assets(root: Path, site_dir: Path, catalog: dict[str, Any]) -> No
             headers_path.write_text(DEFAULT_SITE_HEADERS, encoding="utf-8")
 
 
-def build_site(root: Path | None = None, out_dir: Path | None = None) -> dict[str, Any]:
-    """Generate catalog.json, bake the computed headline and build ID into index.html, and emit _headers."""
+def build_status(
+    root: Path | None = None,
+    *,
+    catalog: dict[str, Any] | None = None,
+    git_sha: str | None = None,
+    latest_limit: int = LATEST_RESULTS_LIMIT,
+) -> dict[str, Any]:
+    """Build the compact live status payload (site/status.json) from catalog stats and logged results."""
+    base = root or repo_root()
+    cat = catalog if catalog is not None else build_catalog(base)
+    resolved_sha = git_sha if git_sha is not None else _resolve_git_sha(base)
+    latest_results = collect_latest_results(base, limit=latest_limit)
+    return {
+        "schema_version": "1.0",
+        "build_id": cat["build_id"],
+        "git_sha": resolved_sha,
+        "generated_utc": cat["generated_utc"],
+        "stats": dict(cat["stats"]),
+        "latest_results_limit": latest_limit,
+        "latest_results": latest_results,
+    }
+
+
+def build_site(
+    root: Path | None = None,
+    out_dir: Path | None = None,
+    *,
+    git_sha: str | None = None,
+) -> dict[str, Any]:
+    """Generate catalog.json and status.json, stamp index.html with build_id, and emit site assets/_headers."""
     base = root or repo_root()
     site_dir = out_dir if out_dir is not None else (base / "site")
     site_dir.mkdir(parents=True, exist_ok=True)
 
     catalog = build_catalog(base)
+    status = build_status(base, catalog=catalog, git_sha=git_sha)
     out_json = site_dir / "catalog.json"
     out_json.write_text(json.dumps(catalog, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    out_status = site_dir / "status.json"
+    out_status.write_text(json.dumps(status, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     stamp_site_assets(base, site_dir, catalog)
     return catalog
 
@@ -591,7 +817,12 @@ def build_catalog(root: Path | None = None) -> dict[str, Any]:
         "monorepo_skills": list(skill_records.values()),
         "skills": entries,
     }
-    catalog["build_id"] = compute_build_id(catalog, base / "site" / "app.js")
+    catalog["build_id"] = compute_build_id(
+        catalog,
+        base / "site" / "app.js",
+        latest_results=collect_latest_results(base),
+        asset_paths=[base / "site" / name for name in STAMPED_BRAND_ASSETS],
+    )
     return catalog
 
 
