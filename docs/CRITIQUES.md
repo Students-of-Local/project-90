@@ -10,8 +10,8 @@ This log records every external X post retrieved in the read-only snapshot along
 
 | Dimension | Breakdown |
 | --- | --- |
-| Verdicts (19 objections) | `valid`: 8, `partly_valid`: 10, `not_valid`: 0, `untested`: 1 |
-| Statuses (19 objections) | `implemented_in_this_pr`: 1, `decided_pending`: 11, `rebutted_with_evidence`: 0, `untested`: 6, `open`: 1 |
+| Verdicts (20 objections) | `valid`: 9, `partly_valid`: 10, `not_valid`: 0, `untested`: 1 |
+| Statuses (20 objections) | `implemented_in_this_pr`: 2, `decided_pending`: 11, `rebutted_with_evidence`: 0, `untested`: 6, `open`: 1 |
 | Appendix A (non-critical posts) | 26 posts |
 | Appendix B (open questions) | 10 items |
 
@@ -79,11 +79,59 @@ This log records every external X post retrieved in the read-only snapshot along
 | 18 | `2126576071797784840` | `@AlbertLath14811` | "Related hypothesis, as ternary these models can run at 100+ tokens per second on a standard CPU." | Alternative deployment hypotheses—running ternary-quantized models at 100+ tokens/second on a standard CPU, or deploying on FPGAs—are proposed alongside the main hypothesis. | `untested` | Untested external proposal; neither ternary CPU throughput nor FPGA deployment is claimed or verified by Project 90. | `untested` |
 | 18 | `2126644017647714711` | `@ppkatariya` | "+ FPGA" | Alternative deployment hypotheses—running ternary-quantized models at 100+ tokens/second on a standard CPU, or deploying on FPGAs—are proposed alongside the main hypothesis. | `untested` | Untested external proposal; neither ternary CPU throughput nor FPGA deployment is claimed or verified by Project 90. | `untested` |
 
-## Question 9: Falsification and Replication
+## Question 9: Public role-card exhibit (200 roles / 600 outcomes) vs. P90 scope
 
 | Obj. | Post ID | Handle | Exact Quote / Source | Claim (Plain Words) | Verdict | Response | Status |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| 19 | `2126652168308703324` | `@faizkrisnadi` | "any results yet?" | No results had been published to support the hypothesis at the time it was announced. | `valid` | Valid; root post stated a hypothesis without results. Pre-registered falsification criterion and replication commitment live on branch p90/catalog-v2-2026-11-28; no new results claimed. | `decided_pending` |
+| 19 | `2126673559972114936` | `@technomantics` | "Depends on your use cases. Tap the cards to see more." | What Project 90 should test depends on concrete use cases; a public exhibit of 200 occupational role cards (600 short outcome phrases; Clairvoyance Artisan Cards exhibit by hatcher, clairvoyanceai.com, from a critic's examples) is offered as an illustrative sample. | `valid` | Valid. Classified all 600 outcomes across the 200 role cards with 18 executed stdlib baselines (n=35 each, 0 failures) and O*NET 31.0 lexical mapping in this PR; model runs for non-scriptable candidates remain untested. | `implemented_in_this_pr` |
+
+## Question 10: Falsification and Replication
+
+| Obj. | Post ID | Handle | Exact Quote / Source | Claim (Plain Words) | Verdict | Response | Status |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 20 | `2126652168308703324` | `@faizkrisnadi` | "any results yet?" | No results had been published to support the hypothesis at the time it was announced. | `valid` | Valid; root post stated a hypothesis without results. Pre-registered falsification criterion and replication commitment live on branch p90/catalog-v2-2026-11-28; no new results claimed. | `decided_pending` |
+
+## Task-card exhibit: classification
+
+Summary recomputed directly from [`docs/critiques/clairvoyance/outcomes-classified.json`](critiques/clairvoyance/outcomes-classified.json) and [`docs/critiques/clairvoyance/cards.json`](critiques/clairvoyance/cards.json) (Clairvoyance Artisan Cards exhibit by hatcher, `clairvoyanceai.com`, from a critic's examples; full narrative and baseline table in [`docs/critiques/clairvoyance/SUMMARY.md`](critiques/clairvoyance/SUMMARY.md)). Primary unit of analysis: 600 outcomes across 200 role cards; candidates are model-drafted and unreviewed; only `no_llm_needed` outcomes are empirically measured.
+
+### Outcome Classification (Primary Unit: 600 Outcomes)
+
+| Class | Outcomes | Share | Basis |
+| --- | ---: | ---: | --- |
+| `no_llm_needed` | 200 | 33.3% | `measured_baseline` (18 stdlib scripts, n=35 each, 0 failures) |
+| `small_model_skill_or_tool` | 140 | 23.3% | `rubric_triage` (hypothesis; includes 8 unmeasured scriptable candidates) |
+| `needs_larger_model` | 36 | 6.0% | `rubric_triage` (hypothesis; no larger model run) |
+| `not_checkable` | 224 | 37.3% | `rubric_triage` (no objective acceptance test) |
+| **Total** | **600** | **100.0%** | **Checkable candidates: 376/600 (62.7%)** |
+
+### Outcomes by Domain × Class
+
+| Domain | `no_llm_needed` | `small_model_skill_or_tool` | `needs_larger_model` | `not_checkable` | Total |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Administration & HR | 25 | 22 | 1 | 9 | 57 |
+| Customer & Marketing | 10 | 21 | 0 | 29 | 60 |
+| Education & Media | 16 | 16 | 0 | 28 | 60 |
+| Engineering & Industry | 17 | 7 | 6 | 30 | 60 |
+| Finance & Legal | 29 | 18 | 5 | 11 | 63 |
+| Government & Social | 25 | 18 | 1 | 16 | 60 |
+| Healthcare | 19 | 13 | 6 | 22 | 60 |
+| Logistics & Agriculture | 17 | 4 | 3 | 36 | 60 |
+| Retail & Hospitality | 26 | 7 | 2 | 25 | 60 |
+| Software & IT | 16 | 14 | 12 | 18 | 60 |
+| **Total** | **200** | **140** | **36** | **224** | **600** |
+
+### Exhibit Author's `fit` Label × Project 90 Outcome Class
+
+*The exhibit's `fit` label (`automate`, `both`, `assist`) is the exhibit author's label and is not ground truth for Project 90.*
+
+| Exhibit `fit` (Cards) | `no_llm_needed` | `small_model_skill_or_tool` | `needs_larger_model` | `not_checkable` | Outcomes |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `automate` (12) | 27 | 6 | 0 | 3 | 36 |
+| `both` (75) | 94 | 49 | 6 | 76 | 225 |
+| `assist` (113) | 79 | 85 | 30 | 145 | 339 |
+
+- **O*NET 31.0 lexical mapping:** 178/200 cards matched, 22/200 unmatched (lexical mapping only, not a validated crosswalk); 162 matched cards intersect `taxonomy-kinds.tsv` and 98 link to P90 standards families.
 
 ## Appendix A — Replies Reviewed and Judged Not Critical
 

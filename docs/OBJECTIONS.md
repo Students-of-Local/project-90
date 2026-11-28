@@ -351,13 +351,71 @@ Partly valid; untested across consumer hardware classes. Existing committed evid
 
 Untested proposal, not a claim made or relied on by Project 90. Neither ternary CPU throughput (100+ tokens/second) nor FPGA execution has been measured or verified by this project.
 
-## Question 9. Falsification and Replication — Whether the hypothesis is falsifiable, supported by published results, and repeatable?
+## Question 9. Whether the tedious tasks illustrated by a public set of role cards fall within the verifiable-but-not-scriptable scope?
 
 ### Objection 19.
 
+What Project 90 should test depends on concrete use cases; a public exhibit of 200 occupational role cards (600 short outcome phrases; Clairvoyance Artisan Cards exhibit by hatcher, clairvoyanceai.com, from a critic's examples) is offered as an illustrative sample.
+
+> "Depends on your use cases. Tap the cards to see more." [^24]
+
+### I answer that,
+
+To test the critique directly rather than dismiss it, every one of the 600 short outcome phrases across all 200 cards in the Clairvoyance Artisan Cards exhibit by hatcher (`clairvoyanceai.com`, factual fields only in `docs/critiques/clairvoyance/cards.json`, provenance and copyright notice in `docs/critiques/clairvoyance/PROVENANCE.md`) was converted into a concrete one-sentence candidate task (`docs/critiques/clairvoyance/outcomes-classified.json`), triaged under an explicit four-class rubric, tested with executed stdlib `code_only` baselines where scriptable, and lexically mapped against O*NET 31.0.
+
+Across the 600 outcomes (200 role cards): **376/600 (62.7%)** formulated as checkable candidates (`checkable = true`), while **224 (37.3%)** were classified `not_checkable` (`judgment_or_relationship`: 62, `physical_action`: 62, `subjective_quality`: 44, `no_ground_truth`: 28, `requires_private_data`: 28). Of the 376 checkable candidates, **200 (33.3%)** are backed by executed stdlib `code_only` baselines (18 scripts × 35 distinct synthetic instances = 630 trials, 0 failures) and are therefore excluded from the LLM claim as `no_llm_needed`. The remaining checkable candidates—the verifiable-but-not-scriptable slice—comprise **140 (23.3%)** triaged as `small_model_skill_or_tool` (including 8 unmeasured scriptable candidates flagged `scriptable_candidate_unmeasured = true`, never labeled `no_llm_needed`) and **36 (6.0%)** triaged as `needs_larger_model`. In the O*NET 31.0 lexical mapping, **178/200** cards matched an O*NET occupation title (22/200 left unmatched), with 162 cards intersecting Project 90's 686-kind DWA taxonomy and 98 linking via IWA prefix to existing P90 standards families.
+
+### Outcome Classification (Primary Unit: 600 Outcomes)
+
+| Class | Outcomes | Share | Basis |
+| --- | ---: | ---: | --- |
+| `no_llm_needed` | 200 | 33.3% | `measured_baseline` (18 stdlib scripts, n=35 each, 0 failures) |
+| `small_model_skill_or_tool` | 140 | 23.3% | `rubric_triage` (hypothesis; includes 8 unmeasured scriptable candidates) |
+| `needs_larger_model` | 36 | 6.0% | `rubric_triage` (hypothesis; no larger model run) |
+| `not_checkable` | 224 | 37.3% | `rubric_triage` (no objective acceptance test) |
+| **Total** | **600** | **100.0%** | **Checkable candidates: 376/600 (62.7%)** |
+
+### Outcomes by Domain × Class
+
+| Domain | `no_llm_needed` | `small_model_skill_or_tool` | `needs_larger_model` | `not_checkable` | Total |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Administration & HR | 25 | 22 | 1 | 9 | 57 |
+| Customer & Marketing | 10 | 21 | 0 | 29 | 60 |
+| Education & Media | 16 | 16 | 0 | 28 | 60 |
+| Engineering & Industry | 17 | 7 | 6 | 30 | 60 |
+| Finance & Legal | 29 | 18 | 5 | 11 | 63 |
+| Government & Social | 25 | 18 | 1 | 16 | 60 |
+| Healthcare | 19 | 13 | 6 | 22 | 60 |
+| Logistics & Agriculture | 17 | 4 | 3 | 36 | 60 |
+| Retail & Hospitality | 26 | 7 | 2 | 25 | 60 |
+| Software & IT | 16 | 14 | 12 | 18 | 60 |
+| **Total** | **200** | **140** | **36** | **224** | **600** |
+
+### Exhibit Author's `fit` Label × Project 90 Outcome Class
+
+*The exhibit's `fit` label (`automate`, `both`, `assist`) is the exhibit author's label and is not ground truth for Project 90.*
+
+| Exhibit `fit` (Cards) | `no_llm_needed` | `small_model_skill_or_tool` | `needs_larger_model` | `not_checkable` | Outcomes |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `automate` (12) | 27 | 6 | 0 | 3 | 36 |
+| `both` (75) | 94 | 49 | 6 | 76 | 225 |
+| `assist` (113) | 79 | 85 | 30 | 145 | 339 |
+
+Stated limitations (all must be read alongside these counts): (1) **roles are not tasks**—each card names a job role and three short descriptive outcome phrases, so the primary unit of analysis is the 600 outcomes rather than the 200 cards; (2) **candidates are model-drafted and unreviewed**; (3) the exhibit's own `automate`/`assist`/`both` labels are the exhibit author's assessment and are **not** used as ground truth; (4) **no LLM was run**—every class other than `no_llm_needed` (`small_model_skill_or_tool`, `needs_larger_model`, `not_checkable`) is an untested rubric-triage hypothesis, and only `no_llm_needed` rows are empirically measured (via synthetic `code_only` baselines); and (5) the O*NET 31.0 linkage is a **lexical mapping**, not a human-validated crosswalk. Full per-outcome records, baseline scripts, per-card CSV roll-up (`cards-classified.csv`), and summary (`SUMMARY.md`) live under `docs/critiques/clairvoyance/`.
+
+### Reply to Objection 19.
+
+*Verdict: Valid (`valid`) · Status: Implemented in this PR (`implemented_in_this_pr`)*
+
+Valid. On this 600-outcome sample, 376/600 (62.7%) yielded checkable candidates: 200 measured `no_llm_needed` (0 failures across 630 synthetic baseline trials), 140 hypothesized `small_model_skill_or_tool` (including 8 unmeasured scriptable candidates), 36 hypothesized `needs_larger_model`, and 224 `not_checkable`. O*NET 31.0 lexical mapping matched 178/200 cards (22 unmatched). Implementing the candidate conversion, `code_only` baseline measurement, O*NET 31.0 lexical mapping, and summary tables is completed in this PR; evaluating the hypothesized `small_model_skill_or_tool` and `needs_larger_model` candidates on actual models remains untested future work.
+
+## Question 10. Falsification and Replication — Whether the hypothesis is falsifiable, supported by published results, and repeatable?
+
+### Objection 20.
+
 No results had been published to support the hypothesis at the time it was announced.
 
-> "any results yet?" [^24]
+> "any results yet?" [^25]
 
 ### I answer that,
 
@@ -371,7 +429,7 @@ Statistical limitation: observing 0 failures in 30 independent trials bounds the
 
 The complete pre-registration protocol lives in the "Falsification & Replication" section of [`METHODOLOGY.md`](../METHODOLOGY.md) (rendered on site at [`./methodology.html`](./methodology.html)), which is added on branch `p90/catalog-v2-2026-11-28` and will resolve once that branch merges; it is not duplicated here.
 
-### Reply to Objection 19.
+### Reply to Objection 20.
 
 *Verdict: Valid (`valid`) · Status: Decided (pending) (`decided_pending`)*
 
@@ -402,7 +460,8 @@ Valid. The root post[^1] announced a hypothesis under active testing without pub
 21. `@twerpzz`, post `2126550211413610533`, 2026-11-28 05:34:14 UTC (2026-11-28 12:34:14 AM ET), [https://x.com/twerpzz/status/2126550211413610533](https://x.com/twerpzz/status/2126550211413610533).
 22. `@AlbertLath14811`, post `2126576071797784840`, 2026-11-28 07:17:00 UTC (2026-11-28 2:17:00 AM ET), [https://x.com/AlbertLath14811/status/2126576071797784840](https://x.com/AlbertLath14811/status/2126576071797784840).
 23. `@ppkatariya`, post `2126644017647714711`, 2026-11-28 11:46:59 UTC (2026-11-28 6:46:59 AM ET), [https://x.com/ppkatariya/status/2126644017647714711](https://x.com/ppkatariya/status/2126644017647714711).
-24. `@faizkrisnadi`, post `2126652168308703324`, 2026-11-28 12:19:22 UTC (2026-11-28 7:19:22 AM ET), [https://x.com/faizkrisnadi/status/2126652168308703324](https://x.com/faizkrisnadi/status/2126652168308703324).
+24. `@technomantics`, post `2126673559972114936`, 2026-11-28 13:44:23 UTC (2026-11-28 8:44:23 AM ET), [https://x.com/technomantics/status/2126673559972114936](https://x.com/technomantics/status/2126673559972114936).
+25. `@faizkrisnadi`, post `2126652168308703324`, 2026-11-28 12:19:22 UTC (2026-11-28 7:19:22 AM ET), [https://x.com/faizkrisnadi/status/2126652168308703324](https://x.com/faizkrisnadi/status/2126652168308703324).
 
 ## Open questions we cannot yet answer
 

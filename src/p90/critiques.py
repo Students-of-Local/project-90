@@ -16,6 +16,15 @@ from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from p90.clairvoyance import (
+    clairvoyance_dir,
+    compute_clairvoyance_stats,
+    render_cards_classified_csv,
+    render_summary_md,
+    render_summary_tables_md,
+    validate_clairvoyance_artifacts,
+)
+
 VALID_VERDICTS = frozenset({"valid", "partly_valid", "not_valid", "untested"})
 VALID_STATUSES = frozenset(
     {
@@ -156,7 +165,63 @@ def _escape_table_cell(text: str) -> str:
     return text.replace("|", "\\|").replace("\n", " ").strip()
 
 
-def render_objections_md(critiques: dict[str, Any], posts_by_id: dict[str, dict[str, Any]]) -> str:
+def _load_clairvoyance_context(root: Path) -> tuple[dict[str, Any] | None, list[dict[str, Any]] | None, dict[str, Any] | None]:
+    cdir = clairvoyance_dir(root)
+    cards_path = cdir / "cards.json"
+    outcomes_path = cdir / "outcomes-classified.json"
+    if not (cards_path.is_file() and outcomes_path.is_file()):
+        return None, None, None
+    cards = json.loads(cards_path.read_text(encoding="utf-8"))
+    data = json.loads(outcomes_path.read_text(encoding="utf-8"))
+    stats = compute_clairvoyance_stats(data, cards)
+    return data, cards, stats
+
+
+def _expand_dynamic_tokens(text: str, note_map: dict[str, int], clairvoyance_stats: dict[str, Any] | None) -> str:
+    resolved = _resolve_note_tokens(text, note_map)
+    if clairvoyance_stats is None:
+        return resolved
+    cc = clairvoyance_stats["class_counts"]
+    n_out = clairvoyance_stats["total_outcomes"]
+    prose_summary = (
+        f"Across the {n_out} outcomes ({clairvoyance_stats['total_cards']} role cards): "
+        f"**{clairvoyance_stats['checkable_count']}/{n_out} ({clairvoyance_stats['checkable_count'] / n_out * 100:.1f}%)** "
+        f"formulated as checkable candidates (`checkable = true`), while **{cc['not_checkable']} ({cc['not_checkable'] / n_out * 100:.1f}%)** "
+        f"were classified `not_checkable` (`judgment_or_relationship`: {clairvoyance_stats['not_checkable_reasons'].get('judgment_or_relationship', 0)}, "
+        f"`physical_action`: {clairvoyance_stats['not_checkable_reasons'].get('physical_action', 0)}, "
+        f"`subjective_quality`: {clairvoyance_stats['not_checkable_reasons'].get('subjective_quality', 0)}, "
+        f"`no_ground_truth`: {clairvoyance_stats['not_checkable_reasons'].get('no_ground_truth', 0)}, "
+        f"`requires_private_data`: {clairvoyance_stats['not_checkable_reasons'].get('requires_private_data', 0)}). "
+        f"Of the {clairvoyance_stats['checkable_count']} checkable candidates, **{cc['no_llm_needed']} ({cc['no_llm_needed'] / n_out * 100:.1f}%)** "
+        f"are backed by executed stdlib `code_only` baselines ({clairvoyance_stats['distinct_baseline_scripts']} scripts × 35 distinct synthetic instances = "
+        f"{clairvoyance_stats['total_script_instances']} trials, {clairvoyance_stats['total_script_failures']} failures) and are therefore excluded from the LLM claim as `no_llm_needed`. "
+        f"The remaining checkable candidates—the verifiable-but-not-scriptable slice—comprise **{cc['small_model_skill_or_tool']} ({cc['small_model_skill_or_tool'] / n_out * 100:.1f}%)** "
+        f"triaged as `small_model_skill_or_tool` (including {clairvoyance_stats['unmeasured_scriptable_count']} unmeasured scriptable candidates flagged `scriptable_candidate_unmeasured = true`, never labeled `no_llm_needed`) "
+        f"and **{cc['needs_larger_model']} ({cc['needs_larger_model'] / n_out * 100:.1f}%)** triaged as `needs_larger_model`. "
+        f"In the O*NET 31.0 lexical mapping, **{clairvoyance_stats['mapped_cards_count']}/200** cards matched an O*NET occupation title "
+        f"({clairvoyance_stats['unmapped_cards_count']}/200 left unmatched), with {clairvoyance_stats['cards_with_taxonomy_match']} cards intersecting Project 90's 686-kind DWA taxonomy "
+        f"and {clairvoyance_stats['cards_with_p90_family_match']} linking via IWA prefix to existing P90 standards families."
+    )
+    reply_summary = (
+        f"On this 600-outcome sample, {clairvoyance_stats['checkable_count']}/600 ({clairvoyance_stats['checkable_count'] / n_out * 100:.1f}%) "
+        f"yielded checkable candidates: {cc['no_llm_needed']} measured `no_llm_needed` (0 failures across {clairvoyance_stats['total_script_instances']} synthetic baseline trials), "
+        f"{cc['small_model_skill_or_tool']} hypothesized `small_model_skill_or_tool` (including {clairvoyance_stats['unmeasured_scriptable_count']} unmeasured scriptable candidates), "
+        f"{cc['needs_larger_model']} hypothesized `needs_larger_model`, and {cc['not_checkable']} `not_checkable`. "
+        f"O*NET 31.0 lexical mapping matched {clairvoyance_stats['mapped_cards_count']}/200 cards ({clairvoyance_stats['unmapped_cards_count']} unmatched)."
+    )
+    tables_md = render_summary_tables_md(clairvoyance_stats)
+    return (
+        resolved.replace("{{clairvoyance_prose_summary}}", prose_summary)
+        .replace("{{clairvoyance_reply_summary}}", reply_summary)
+        .replace("{{clairvoyance_tables}}", tables_md)
+    )
+
+
+def render_objections_md(
+    critiques: dict[str, Any],
+    posts_by_id: dict[str, dict[str, Any]],
+    clairvoyance_stats: dict[str, Any] | None = None,
+) -> str:
     """Render docs/OBJECTIONS.md deterministically from critiques.json and snapshot."""
     doc = critiques["document"]
     note_order = _collect_note_order(critiques)
@@ -169,7 +234,7 @@ def render_objections_md(critiques: dict[str, Any], posts_by_id: dict[str, dict[
         "",
         f"**Date:** {doc['date']}",
         "",
-        _resolve_note_tokens(doc["method_paragraph"], note_map),
+        _expand_dynamic_tokens(doc["method_paragraph"], note_map, clairvoyance_stats),
         "",
     ]
 
@@ -189,10 +254,10 @@ def render_objections_md(critiques: dict[str, Any], posts_by_id: dict[str, dict[
                 lines.append(f"{obj['argument']} (*{src}*)")
                 lines.append("")
                 if obj.get("internal_facts"):
-                    lines.append(_resolve_note_tokens(obj["internal_facts"], note_map))
+                    lines.append(_expand_dynamic_tokens(obj["internal_facts"], note_map, clairvoyance_stats))
                     lines.append("")
             else:
-                lines.append(_resolve_note_tokens(obj["argument"], note_map))
+                lines.append(_expand_dynamic_tokens(obj["argument"], note_map, clairvoyance_stats))
                 lines.append("")
                 for qt in obj.get("quotes", []):
                     n = note_map[str(qt["post_id"])]
@@ -203,12 +268,12 @@ def render_objections_md(critiques: dict[str, Any], posts_by_id: dict[str, dict[
         otc = q.get("on_the_contrary")
         if otc:
             lines.extend(["### On the contrary,", ""])
-            lines.append(_resolve_note_tokens(otc["text"], note_map))
+            lines.append(_expand_dynamic_tokens(otc["text"], note_map, clairvoyance_stats))
             lines.append("")
 
         lines.extend(["### I answer that,", ""])
         for para in q["i_answer_that"]["paragraphs"]:
-            lines.append(_resolve_note_tokens(para, note_map))
+            lines.append(_expand_dynamic_tokens(para, note_map, clairvoyance_stats))
             lines.append("")
 
         for rep in q["replies"]:
@@ -220,7 +285,7 @@ def render_objections_md(critiques: dict[str, Any], posts_by_id: dict[str, dict[
                     "",
                     f"*Verdict: {verdict_lbl} (`{rep['verdict']}`) · Status: {status_lbl} (`{rep['status']}`)*",
                     "",
-                    _resolve_note_tokens(rep["text"], note_map),
+                    _expand_dynamic_tokens(rep["text"], note_map, clairvoyance_stats),
                     "",
                 ]
             )
@@ -247,8 +312,9 @@ def render_critiques_md(
     critiques: dict[str, Any],
     snapshot: dict[str, Any],
     posts_by_id: dict[str, dict[str, Any]],
+    clairvoyance_stats: dict[str, Any] | None = None,
 ) -> str:
-    """Render docs/CRITIQUES.md (raw critique log + Appendix A + Appendix B)."""
+    """Render docs/CRITIQUES.md (raw critique log + Task-card exhibit section + Appendix A + Appendix B)."""
     doc = critiques["document"]
     retrieved_utc = snapshot.get("retrieved", "")
     # Parse YYYY-MM-DDTHH:MMZ if seconds omitted
@@ -268,10 +334,12 @@ def render_critiques_md(
             "open",
         )
     }
+    total_obj = 0
     for q in critiques["questions"]:
         for rep in q["replies"]:
             verdict_counts[rep["verdict"]] += 1
             status_counts[rep["status"]] += 1
+            total_obj += 1
 
     lines: list[str] = [
         "# Raw Critique Log",
@@ -287,12 +355,12 @@ def render_critiques_md(
         "| Dimension | Breakdown |",
         "| --- | --- |",
         (
-            "| Verdicts (19 objections) | "
+            f"| Verdicts ({total_obj} objections) | "
             + ", ".join(f"`{k}`: {verdict_counts[k]}" for k in ("valid", "partly_valid", "not_valid", "untested"))
             + " |"
         ),
         (
-            "| Statuses (19 objections) | "
+            f"| Statuses ({total_obj} objections) | "
             + ", ".join(
                 f"`{k}`: {status_counts[k]}"
                 for k in (
@@ -341,6 +409,20 @@ def render_critiques_md(
                         f"| {obj['number']} | `{pid}` | `@{post['handle']}` | {q_cell} | {claim} | {verdict} | {resp} | {status} |"
                     )
         lines.append("")
+
+    if clairvoyance_stats is not None:
+        lines.extend(
+            [
+                "## Task-card exhibit: classification",
+                "",
+                "Summary recomputed directly from [`docs/critiques/clairvoyance/outcomes-classified.json`](critiques/clairvoyance/outcomes-classified.json) and [`docs/critiques/clairvoyance/cards.json`](critiques/clairvoyance/cards.json) (Clairvoyance Artisan Cards exhibit by hatcher, `clairvoyanceai.com`, from a critic's examples; full narrative and baseline table in [`docs/critiques/clairvoyance/SUMMARY.md`](critiques/clairvoyance/SUMMARY.md)). Primary unit of analysis: 600 outcomes across 200 role cards; candidates are model-drafted and unreviewed; only `no_llm_needed` outcomes are empirically measured.",
+                "",
+                render_summary_tables_md(clairvoyance_stats),
+                "",
+                f"- **O*NET 31.0 lexical mapping:** {clairvoyance_stats['mapped_cards_count']}/200 cards matched, {clairvoyance_stats['unmapped_cards_count']}/200 unmatched (lexical mapping only, not a validated crosswalk); {clairvoyance_stats['cards_with_taxonomy_match']} matched cards intersect `taxonomy-kinds.tsv` and {clairvoyance_stats['cards_with_p90_family_match']} link to P90 standards families.",
+                "",
+            ]
+        )
 
     lines.extend(
         [
@@ -518,14 +600,23 @@ def validate_critiques_data(
 
 
 def build_critiques_docs(root: Path) -> tuple[Path, Path]:
-    """Validate structured source and write docs/OBJECTIONS.md and docs/CRITIQUES.md."""
+    """Validate structured source and write OBJECTIONS.md, CRITIQUES.md, and Clairvoyance derived docs."""
     critiques, snapshot, posts_by_id = load_critiques_data(root)
-    objections_md = render_objections_md(critiques, posts_by_id)
-    critiques_md = render_critiques_md(critiques, snapshot, posts_by_id)
+    cl_data, cl_cards, cl_stats = _load_clairvoyance_context(root)
+    objections_md = render_objections_md(critiques, posts_by_id, clairvoyance_stats=cl_stats)
+    critiques_md = render_critiques_md(critiques, snapshot, posts_by_id, clairvoyance_stats=cl_stats)
 
     errors = validate_critiques_data(critiques, snapshot, posts_by_id, objections_md)
     if errors:
         raise ValueError("Critiques validation failed:\n" + "\n".join(f"  - {e}" for e in errors))
+
+    if cl_data is not None and cl_cards is not None:
+        cdir = clairvoyance_dir(root)
+        (cdir / "cards-classified.csv").write_text(render_cards_classified_csv(cl_data, cl_cards), encoding="utf-8")
+        (cdir / "SUMMARY.md").write_text(render_summary_md(cl_data, cl_cards), encoding="utf-8")
+        cl_errors = validate_clairvoyance_artifacts(root)
+        if cl_errors:
+            raise ValueError("Clairvoyance validation failed:\n" + "\n".join(f"  - {e}" for e in cl_errors))
 
     obj_path = root / "docs" / "OBJECTIONS.md"
     cri_path = root / "docs" / "CRITIQUES.md"
@@ -535,12 +626,14 @@ def build_critiques_docs(root: Path) -> tuple[Path, Path]:
 
 
 def check_critiques_docs(root: Path) -> list[str]:
-    """Validate rules (a)-(e) plus snapshot coverage and file sync. Returns list of errors."""
+    """Validate rules (a)-(e), Clairvoyance artifacts/baselines, snapshot coverage, and file sync."""
     critiques, snapshot, posts_by_id = load_critiques_data(root)
-    expected_obj = render_objections_md(critiques, posts_by_id)
-    expected_cri = render_critiques_md(critiques, snapshot, posts_by_id)
+    _cl_data, _cl_cards, cl_stats = _load_clairvoyance_context(root)
+    expected_obj = render_objections_md(critiques, posts_by_id, clairvoyance_stats=cl_stats)
+    expected_cri = render_critiques_md(critiques, snapshot, posts_by_id, clairvoyance_stats=cl_stats)
 
     errors = validate_critiques_data(critiques, snapshot, posts_by_id, expected_obj)
+    errors.extend(validate_clairvoyance_artifacts(root))
 
     obj_path = root / "docs" / "OBJECTIONS.md"
     cri_path = root / "docs" / "CRITIQUES.md"
