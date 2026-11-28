@@ -242,20 +242,54 @@ function render() {
   });
 }
 
+function formatHeadline(s) {
+  const tested = Number(s.tasks_tested ?? s.tasks_fulfilled ?? 0);
+  const certified = Number(s.certified_skills ?? 0);
+  const total = Number(s.total_tasks ?? tested);
+  const planned = Number(s.tasks_planned ?? Math.max(0, total - tested));
+  const taskWord = tested === 1 ? "task" : "tasks";
+  const skillWord = certified === 1 ? "skill" : "skills";
+  const base = `${tested.toLocaleString("en-US")} tested ${taskWord}, ${certified.toLocaleString("en-US")} certified ${skillWord}`;
+  return planned > 0
+    ? `${base}; ${planned.toLocaleString("en-US")} more planned`
+    : base;
+}
+
+function getBuildId() {
+  const script =
+    document.currentScript || document.querySelector('script[src*="app.js"]');
+  if (script) {
+    const fromAttr = script.getAttribute("data-build-id");
+    if (fromAttr) return fromAttr;
+    try {
+      const v = new URL(
+        script.getAttribute("src") || script.src,
+        window.location.href,
+      ).searchParams.get("v");
+      if (v) return v;
+    } catch {
+      // Ignore URL parse error and fall back to timestamp bucket.
+    }
+  }
+  return String(Math.floor(Date.now() / 30000));
+}
+
+const BUILD_ID = getBuildId();
+
 function applyCatalog(data) {
-  const sig = `${data.generated_utc}|${data.stats.total_tasks}|${data.stats.tasks_fulfilled}|${data.stats.certified_skills}|${data.stats.total_blind_trials}`;
+  const s = data.stats;
+  const sig = `${data.build_id || ""}|${data.generated_utc}|${s.total_tasks}|${s.tasks_tested}|${s.tasks_planned}|${s.tasks_fulfilled}|${s.certified_skills}|${s.total_blind_trials}`;
   if (sig === lastSignature) return;
   lastSignature = sig;
   CATALOG = data;
-  const s = CATALOG.stats;
+  const tested = Number(s.tasks_tested ?? s.tasks_fulfilled ?? 0);
   const pct = Math.max(
     2,
-    Math.round((s.tasks_fulfilled / Math.max(1, s.total_tasks)) * 100),
+    Math.round((tested / Math.max(1, s.total_tasks)) * 100),
   );
-  document.getElementById("st-summary").textContent =
-    `${s.tasks_fulfilled.toLocaleString()} of ${s.total_tasks.toLocaleString()} tasks certified (${s.certified_skills} skills)`;
+  document.getElementById("st-summary").textContent = formatHeadline(s);
   document.getElementById("st-trials").textContent =
-    `${s.total_blind_trials.toLocaleString()} blind trials · ${s.total_blind_failures} failures`;
+    `${s.total_blind_trials.toLocaleString("en-US")} blind trials · ${s.total_blind_failures} failures`;
   const bar = document.getElementById("st-bar");
   if (bar) bar.style.width = `${pct}%`;
   document.getElementById("generated-at").textContent =
@@ -278,9 +312,11 @@ function applyCatalog(data) {
   render();
 }
 
-async function fetchCatalogLive() {
-  const bucket = Math.floor(Date.now() / 30000);
-  const res = await fetch(`./catalog.json?v=${bucket}`, { cache: "no-store" });
+async function fetchCatalogLive(refresh = false) {
+  const query = refresh
+    ? `v=${encodeURIComponent(BUILD_ID)}&t=${Math.floor(Date.now() / 30000)}`
+    : `v=${encodeURIComponent(BUILD_ID)}`;
+  const res = await fetch(`./catalog.json?${query}`, { cache: "no-store" });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return res.json();
 }
@@ -312,12 +348,12 @@ async function init() {
   const params = new URLSearchParams(window.location.search);
   if (params.get("q")) searchEl.value = params.get("q");
 
-  applyCatalog(await fetchCatalogLive());
+  applyCatalog(await fetchCatalogLive(false));
 
   // Keep the certified/total counter and catalog live when new tasks or skills publish
   const refreshQuietly = () => {
     if (document.visibilityState === "hidden") return;
-    fetchCatalogLive().then(applyCatalog).catch(() => {});
+    fetchCatalogLive(true).then(applyCatalog).catch(() => {});
   };
   window.setInterval(refreshQuietly, 60000);
   document.addEventListener("visibilitychange", refreshQuietly);

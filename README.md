@@ -6,7 +6,9 @@
   <a href="https://dbaney.com/p90/"><img src="https://img.shields.io/badge/Live%20Directory-dbaney.com%2Fp90-E07A2F?style=flat-square" alt="Live Directory dbaney.com/p90"></a>
   <a href="CERTIFICATION.md"><img src="https://img.shields.io/badge/Bar-0%20Failures%20%E2%89%A43B-2DD4BF?style=flat-square" alt="0 Failures <=3B"></a>
   <a href="SECURITY.md"><img src="https://img.shields.io/badge/Security-AST%20%2B%20ClamAV%20First-A9431F?style=flat-square" alt="Security First"></a>
-  <a href="registry/tasks.json"><img src="https://img.shields.io/badge/Canonical%20Scope-1%2C010%20Tasks%20(52%20Domains)-243142?style=flat-square" alt="1,010 Canonical Tasks"></a>
+  <!-- p90:scope-badge:start -->
+  <a href="registry/tasks.json"><img src="https://img.shields.io/badge/P90%20Scope-3%20tested%20tasks%2C%202%20certified%20skills%3B%201%2C007%20more%20planned-243142?style=flat-square" alt="3 tested tasks, 2 certified skills; 1,007 more planned"></a>
+  <!-- p90:scope-badge:end -->
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-F4C76E?style=flat-square" alt="MIT License"></a>
 </p>
 
@@ -30,7 +32,9 @@ Full auto-generated scoreboard: [`docs/SCOREBOARD.md`](docs/SCOREBOARD.md) · Se
 | [`conventional-commit`](skills/conventional-commit) | `conventional-commit` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/30 (0.0%) | **30/30 (100.0%)** | **+100.0 pp** | **0** | 844 ms | **P90 CERTIFIED** |
 | [`invoice-extract`](skills/invoice-extract) | `invoice-extract`, `receipt-extract` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 12/30 (40.0%) | **30/30 (100.0%)** | **+60.0 pp** | **0** | 3,671 ms | **P90 CERTIFIED** |
 
-**60/60 blind held-out trials passed (0 failures)** across 3 fulfilled canonical tasks on a 1.1 GB model at ~85–93 tok/s.
+<!-- p90:status-summary:start -->
+**60/60 blind held-out trials passed (0 failures)** — 3 tested tasks, 2 certified skills; 1,007 more planned across 52 domains on a 1.1 GB model at ~85–93 tok/s.
+<!-- p90:status-summary:end -->
 
 ---
 
@@ -131,7 +135,7 @@ project-90/
 │   └── LFM3-GAUNTLET.md           # Gabu 6-head LFM3 + fast-language (Rust/Go/Zig) P-vs-NP blueprint
 ├── registry/
 │   ├── tasks.json                 # Canonical list of P90 tasks (scales 100 -> 100,000+)
-│   └── domains/*.json             # Sharded P-vs-NP task packs across 52 domains (1,010 total tasks)
+│   └── domains/*.json             # Sharded P-vs-NP task packs (auto-merged by p90)
 ├── site/                          # Searchable P90 web app (synced to dbaney.com/p90 & GitHub Pages)
 ├── docs/SCOREBOARD.md             # Auto-generated blind held-out A/B scoreboard
 ├── src/p90/                       # Zero-dependency CLI: scan, search, eval, certify, verify, build-site

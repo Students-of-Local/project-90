@@ -15,6 +15,8 @@ from p90.catalog import (
     fetch_remote_catalog,
     report_to_dict,
     search_catalog,
+    stamp_site_assets,
+    sync_readme_counts,
 )
 from p90.runner import evaluate_skill, save_result
 from p90.schema import MAX_TOASTER_PARAMS_B, discover_skills, load_skill, repo_root, validate_repo
@@ -169,6 +171,7 @@ def _cmd_build_site(args: argparse.Namespace) -> int:
     site_dir.mkdir(parents=True, exist_ok=True)
     out_json = site_dir / "catalog.json"
     out_json.write_text(json.dumps(catalog, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    stamp_site_assets(root, site_dir, catalog)
     st = catalog["stats"]
     print(
         f"Wrote {out_json} ({st['tasks_fulfilled']}/{st['total_tasks']} tasks fulfilled by "
@@ -282,6 +285,7 @@ def _cmd_scoreboard(args: argparse.Namespace) -> int:
         out = root / "docs" / "SCOREBOARD.md"
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_text(md, encoding="utf-8")
+        sync_readme_counts(root)
         print(f"Wrote {out}")
     else:
         print(md, end="")
