@@ -1,8 +1,11 @@
-# Project 90 Comparator — LFM2.5-8B-A1B Q4_K_M on GPU 0 (RTX 4080 Laptop 12 GB, sm_89)
-# Comparator only (NOT a <=3B P90 student). Reasonable config, no tuning sweep.
+# Project 90 Teacher — LFM2.5-8B-A1B Q4_K_M on GPU 0 (RTX 4080 Laptop 12 GB, sm_89)
+# Serves as P90 hill-climb teacher (LFM2.5-24B-A2B does not fit on V100S alongside >=18 GB Theon headroom).
+# Uses lfm25-no-think.jinja (empty closed <think></think> prefill) + logit-bias ban on <think>/<\/think>
+# (token IDs 124901, 124902) + --reasoning off for guaranteed 0-leakage reasoning-off replies.
+# No --sleep-idle-seconds so first harness request never stalls on cold wake.
 # SHA256: 4923ec14f06b968b74d663e5949867d2d9c3bf13a20b8be1a9f9af39989b2bb0
 -m /home/baney75/models/liquid/LFM2.5-8B-A1B-Q4_K_M.gguf
---alias lfm2.5-8b-a1b,LFM2.5-8B-A1B-Q4_K_M
+--alias lfm2.5-8b-a1b,LFM2.5-8B-A1B-Q4_K_M,hf.co/LiquidAI/LFM2.5-8B-A1B-GGUF:Q4_K_M
 -sm none
 -ngl 99
 -fa on
@@ -14,7 +17,10 @@
 -b 2048
 -ub 512
 --cache-ram 1024
---sleep-idle-seconds 600
+--cache-reuse 256
 --jinja
+--chat-template-file /home/baney75/.config/p90-llm/lfm25-no-think.jinja
+--logit-bias 124901-inf
+--logit-bias 124902-inf
 --metrics
 --reasoning off
