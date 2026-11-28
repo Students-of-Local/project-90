@@ -11,11 +11,11 @@ from p90.catalog import (
     CERTIFICATION_DISCLAIMER,
     DEFAULT_REMOTE_CATALOG_URL,
     build_catalog,
+    build_site,
     evaluate_certification,
     fetch_remote_catalog,
     report_to_dict,
     search_catalog,
-    stamp_site_assets,
     sync_readme_counts,
 )
 from p90.runner import evaluate_skill, save_result
@@ -166,15 +166,13 @@ def _cmd_certify(args: argparse.Namespace) -> int:
 
 def _cmd_build_site(args: argparse.Namespace) -> int:
     root = repo_root()
-    catalog = build_catalog(root)
     site_dir = Path(args.out_dir) if args.out_dir else (root / "site")
-    site_dir.mkdir(parents=True, exist_ok=True)
+    catalog = build_site(root, out_dir=site_dir)
     out_json = site_dir / "catalog.json"
-    out_json.write_text(json.dumps(catalog, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    stamp_site_assets(root, site_dir, catalog)
+    out_status = site_dir / "status.json"
     st = catalog["stats"]
     print(
-        f"Wrote {out_json} ({st['tasks_fulfilled']}/{st['total_tasks']} tasks fulfilled by "
+        f"Wrote {out_json} and {out_status} ({st['tasks_fulfilled']}/{st['total_tasks']} tasks fulfilled by "
         f"{st['certified_skills']} P90 Certified monorepo skill(s) across {st['domains_count']} domains)."
     )
     return 0
