@@ -1,0 +1,164 @@
+# Publish Gate: trust classification, Donovan approval gate, and trusted auto-merge.
+#
+# WHY pull_request_target IS SAFE HERE:
+# 1. Every checkout in this workflow uses the default ref (the trusted base branch,
+#    main). It NEVER checks out, builds, imports, or executes the PR branch or fork
+#    code. Security scanning and certification stay in ci.yml on `pull_request`
+#    (read-only token, no secrets for forks).
+# 2. Untrusted PR text (titles, bodies, branch names, commit messages) is NEVER
+#    interpolated into shell commands. The decision CLI reads the GitHub event JSON
+#    directly from $GITHUB_EVENT_PATH using Python stdlib only, and shell steps
+#    receive only safe scalar identifiers via env vars.
+# 3. Top-level permissions are empty (`permissions: {}`). Write permissions are
+#    scoped solely to the enable-auto-merge and disable-auto-merge jobs, which only
+#    call `gh pr merge` after classification on trusted base-branch code.
+# 4. If classification errors for any reason, `needs-donovan-approval` runs with
+#    `if: always()` and explicitly exits 1 (fails closed) so GitHub never treats a
+#    skipped required check as passing.
+
+name: Publish Gate
+
+on:
+  pull_request_target:
+    types:
+      - opened
+      - reopened
+      - synchronize
+      - ready_for_review
+      - edited
+      - converted_to_draft
+  pull_request_review:
+    types:
+      - submitted
+      - dismissed
+      - edited
+
+permissions: {}
+
+concurrency:
+  group: publish-gate-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  classify:
+    name: Classify PR Trust
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      trust: ${{ steps.classify.outputs.trust }}
+      auto_merge_action: ${{ steps.classify.outputs.auto_merge_action }}
+      reason: ${{ steps.classify.outputs.reason }}
+      untrusted_sender_push: ${{ steps.classify.outputs.untrusted_sender_push }}
+    steps:
+      # Checks out trusted base branch (main) only; never checks out PR branch code.
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run publish-gate classification
+        id: classify
+        run: |
+          PYTHONPATH=src python3 -m p90 publish-gate classify \
+            --event "$GITHUB_EVENT_PATH" \
+            --repo "$GITHUB_REPOSITORY" \
+            --github-output "$GITHUB_OUTPUT" \
+            --json
+
+  needs-donovan-approval:
+    name: needs-donovan-approval
+    needs: classify
+    if: always()
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Fail closed if classification errored
+        env:
+          CLASSIFY_RESULT: ${{ needs.classify.result }}
+          TRUST_LEVEL: ${{ needs.classify.outputs.trust }}
+        run: |
+          if [ "$CLASSIFY_RESULT" != "success" ]; then
+            echo "::error::Classification job did not succeed (result=${CLASSIFY_RESULT}); failing gate closed."
+            exit 1
+          fi
+          if [ "$TRUST_LEVEL" != "trusted" ] && [ "$TRUST_LEVEL" != "gated" ]; then
+            echo "::error::Unexpected trust classification (${TRUST_LEVEL}); failing gate closed."
+            exit 1
+          fi
+      # Checks out trusted base branch (main) only; never checks out PR branch code.
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Fetch PR reviews via GitHub API
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+          TRUST_LEVEL: ${{ needs.classify.outputs.trust }}
+        run: |
+          if [ "$TRUST_LEVEL" = "trusted" ]; then
+            printf '[]\n' > /tmp/p90-pr-reviews.json
+            exit 0
+          fi
+          gh api --paginate --slurp "repos/${REPO}/pulls/${PR_NUMBER}/reviews" \
+            | python3 -c 'import json, sys; pages = json.load(sys.stdin); flat = [item for page in pages for item in (page if isinstance(page, list) else [])]; json.dump(flat, sys.stdout)' \
+            > /tmp/p90-pr-reviews.json
+      - name: Evaluate needs-donovan-approval gate
+        run: |
+          PYTHONPATH=src python3 -m p90 publish-gate approval \
+            --event "$GITHUB_EVENT_PATH" \
+            --reviews /tmp/p90-pr-reviews.json \
+            --repo "$GITHUB_REPOSITORY" \
+            --json
+
+  enable-auto-merge:
+    name: Enable Auto-Merge (Trusted PRs Only)
+    needs: classify
+    if: >-
+      needs.classify.result == 'success' &&
+      needs.classify.outputs.trust == 'trusted' &&
+      needs.classify.outputs.auto_merge_action == 'enable' &&
+      github.event_name == 'pull_request_target'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Enable squash auto-merge for trusted PR
+        env:
+          GH_TOKEN: ${{ secrets.P90_AUTOMERGE_TOKEN || github.token }}
+          HAS_AUTOMERGE_TOKEN: ${{ secrets.P90_AUTOMERGE_TOKEN != '' }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+        run: |
+          if [ "$HAS_AUTOMERGE_TOKEN" != "true" ]; then
+            echo "::warning::P90_AUTOMERGE_TOKEN is not set; using GITHUB_TOKEN. Merges completed by GITHUB_TOKEN do not trigger push workflows, so pages.yml will rely on its workflow_run fallback."
+          fi
+          gh pr merge --auto --squash "$PR_NUMBER" --repo "$REPO"
+
+  disable-auto-merge:
+    name: Disable Auto-Merge (Gated or Draft PRs)
+    needs: classify
+    if: >-
+      needs.classify.result == 'success' &&
+      needs.classify.outputs.auto_merge_action == 'disable'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Disable auto-merge if currently enabled
+        env:
+          GH_TOKEN: ${{ secrets.P90_AUTOMERGE_TOKEN || github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+        run: |
+          AUTO_ENABLED=$(gh pr view "$PR_NUMBER" --repo "$REPO" --json autoMergeRequest --jq '.autoMergeRequest != null')
+          if [ "$AUTO_ENABLED" = "true" ]; then
+            gh pr merge --disable-auto "$PR_NUMBER" --repo "$REPO"
+          else
+            echo "Auto-merge is already disabled on PR #${PR_NUMBER}."
+          fi
