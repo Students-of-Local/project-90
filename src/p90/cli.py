@@ -241,6 +241,10 @@ def _cmd_eval(args: argparse.Namespace) -> int:
     think_opt = None if args.think == "auto" else (args.think == "true")
     exit_code = 0
 
+    prov_data: dict[str, object] | None = None
+    if getattr(args, "provenance_json", None):
+        prov_data = json.loads(Path(args.provenance_json).read_text(encoding="utf-8"))
+
     for mode in modes:
         print(f"\n=== Evaluating {args.skill} | mode={mode} | split={args.split} | seeds={args.seeds} | model={args.model} ===")
         result = evaluate_skill(
@@ -258,6 +262,7 @@ def _cmd_eval(args: argparse.Namespace) -> int:
             limit=args.limit,
             verbose=not args.quiet,
             root=root,
+            provenance=prov_data,
         )
         s = result["summary"]
         print(
@@ -267,7 +272,7 @@ def _cmd_eval(args: argparse.Namespace) -> int:
             f"avg_latency={s['avg_latency_ms']:.0f}ms, median_tps={s['median_tok_per_sec']:.1f} tok/s"
         )
         if args.save:
-            saved = save_result(result, root)
+            saved = save_result(result, root, tag=getattr(args, "save_tag", None))
             print(f"Saved evidence: {saved}")
         if mode == "distilled" and not s["zero_failures"]:
             exit_code = 2
@@ -386,6 +391,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_ev.add_argument("--think", default="auto", choices=["auto", "true", "false"])
     p_ev.add_argument("--limit", type=int, default=None)
     p_ev.add_argument("--save", action="store_true", help="Save JSON evidence under results/<skill>/")
+    p_ev.add_argument("--save-tag", default=None, help="Optional filename prefix when saving (avoids overwriting certified results)")
+    p_ev.add_argument("--provenance-json", default=None, help="Optional JSON file with provenance metadata to embed in saved result")
     p_ev.add_argument("--quiet", action="store_true")
     p_ev.set_defaults(func=_cmd_eval)
 

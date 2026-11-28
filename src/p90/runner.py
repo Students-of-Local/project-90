@@ -40,6 +40,7 @@ class TrialRecord:
     tokens_out: int
     tok_per_sec: float
     final_output: str
+    raw_responses: list[dict[str, Any]] | None = None
 
 
 def _resolve_script_cmd(script_path: Path) -> list[str]:
@@ -181,6 +182,7 @@ def run_trial(
     total_latency_ms = 0.0
     total_tokens_out = 0
     tps_samples: list[float] = []
+    raw_responses: list[dict[str, Any]] = []
     final_output = ""
     last_runtime = CheckResult(passed=False, output="Not run", exit_code=1)
     attempts_used = 0
@@ -199,6 +201,8 @@ def run_trial(
             think=think,
         )
         raw_reply = resp.content
+        if resp.raw_response is not None:
+            raw_responses.append(resp.raw_response)
         total_latency_ms += resp.latency_ms
         total_tokens_out += resp.tokens_out
         if resp.tok_per_sec > 0:
@@ -248,6 +252,7 @@ def run_trial(
         tokens_out=total_tokens_out,
         tok_per_sec=avg_tps,
         final_output=final_output[:2000],
+        raw_responses=raw_responses or None,
     )
 
 
@@ -267,6 +272,7 @@ def evaluate_skill(
     limit: int | None = None,
     verbose: bool = True,
     root: Path | None = None,
+    provenance: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     base = root or repo_root()
     spec = load_skill(skill_id, base)
@@ -326,7 +332,7 @@ def evaluate_skill(
     tps_vals = [t.tok_per_sec for t in trials if t.tok_per_sec > 0]
     median_tps = round(statistics.median(tps_vals), 1) if tps_vals else 0.0
 
-    return {
+    payload = {
         "schema_version": "1.0",
         "timestamp_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "skill_id": skill_id,
@@ -361,13 +367,17 @@ def evaluate_skill(
         },
         "trials": [asdict(t) for t in trials],
     }
+    if provenance:
+        payload["provenance"] = provenance
+    return payload
 
 
-def save_result(result: dict[str, Any], root: Path | None = None) -> Path:
+def save_result(result: dict[str, Any], root: Path | None = None, *, tag: str | None = None) -> Path:
     base = root or repo_root()
     out_dir = base / "results" / result["skill_id"]
     out_dir.mkdir(parents=True, exist_ok=True)
-    filename = f"{result['split']}_{result['mode']}.json"
+    prefix = f"{tag}_" if tag else ""
+    filename = f"{prefix}{result['split']}_{result['mode']}.json"
     out_path = out_dir / filename
     out_path.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     return out_path
