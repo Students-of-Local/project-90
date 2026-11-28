@@ -1,0 +1,22 @@
+\section{Threats to Validity}
+\label{sec:threats}
+
+% TODO(Donovan): Expand each threat and planned mitigation into prose.
+\begin{itemize}
+  \item \textbf{Held-out contamination in initial certified skills:} Audit of \texttt{skills/invoice-extract/SKILL.md} and \texttt{skills/conventional-commit/SKILL.md} found specifics mirroring their held-out sets (e.g., \texttt{invoice-extract} names \texttt{CHK-309}, \texttt{BK-88412}, ``Insurance Adjustment: -\$30.00'', and \texttt{14.11.2026}; \texttt{conventional-commit} rules and scope lists mirror held-out diffs). Both remain P90 Certified under prior rules, but their 30/30 results are \emph{not} clean sealed-held-out evidence.
+  \item \textbf{Public held-out sets with expected answers:} Existing \texttt{evals/heldout.jsonl} files and ground-truth \texttt{expected} labels are committed publicly in the repository, creating leakage risk for future models and human authors; new families and routing evals move to sealed held-out splits with committed SHA-256 hashes.
+  \item \textbf{Single-model evidence:} Current measured results evaluate one toaster-class model family (\texttt{LFM3-1.7B} Q4\_K\_M)~\cite{liquidai_lfm3_17b_gguf}; generalization across other $\le$3B architectures remains to be measured.
+  \item \textbf{Hardware heterogeneity (Apple Silicon vs.\ parish1):} Earlier certification baselines were measured on different hardware/runtimes than parish1's NVIDIA GPUs; decode tok/s and latency are hardware- and runtime-dependent.
+  \item \textbf{Metadata-only planned rows:} The majority of entries in \texttt{registry/catalog.v2.json} are \texttt{planned} job kinds without checkers or instances yet; only \texttt{tested} entries count toward verified coverage.
+  \item \textbf{Generator-written paraphrases in routing eval:} Routing dev and sealed queries are produced by a deterministic template/synonym generator (\texttt{src/p90/route\_eval\_gen.py}) with bounded 3-gram overlap rather than organic user logs, which may under-represent naturalistic phrasing drift.
+\end{itemize}
+
+\subsection{Excluding Scriptable Tasks}
+\label{sec:threats-scriptable}
+
+% TODO(Donovan): Analyze selection effects of excluding scriptable (`llm_needed: false`) job kinds from the P90 claim.
+\begin{itemize}
+  \item Under the mandatory code-first baseline rule, any job kind where plain deterministic code hits 0 failures on the certification/sealed set receives \texttt{llm\_needed: false} and is excluded from the P90 claim (which covers verifiable-but-not-scriptable work).
+  \item \textbf{Selection bias risk:} Excluding scriptable job kinds shrinks the denominator of ``repetitive tasks'' and concentrates the remaining pool on harder semantic or heterogeneous-format tasks; conversely, keeping trivial scriptable tasks in the numerator would artificially inflate neural-model success claims.
+  \item \textbf{Mitigation:} Table~\ref{tab:coverage-denominator} reports catalog coverage and denominators \emph{both} including and excluding scriptable (\texttt{llm\_needed: false}) entries directly from \texttt{registry/catalog.v2.json}.
+\end{itemize}

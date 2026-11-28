@@ -1,0 +1,44 @@
+\section{Method}
+\label{sec:method}
+
+% TODO(Donovan): Describe the two-layer checker split, teacher-student skill distillation,
+% and agent-actionable Catalog Contract v2 architecture.
+\begin{itemize}
+  \item Two-layer P vs NP verification split: Layer~1 runtime checker (input + output only, returns crisp \texttt{FIX:} diagnostics) vs.\ Layer~2 blind grader (runs once after termination against hidden ground truth).
+  \item Catalog Contract v2 (\texttt{schemas/catalog-entry.v2.json}, JSON Schema 2020-12): pins governing standard URLs~\cite{conventional_commits_100,rfc3339,rfc8259}, skill/checker/renderer SHA-256 hashes, GGUF SHA-256 weight hash, runtime sampling/context settings, execution step split, baseline evidence, and exact reproducible shell commands.
+  \item Cold-start runner (\texttt{p90 e2e}): loads only the catalog entry, verifies GGUF SHA-256 on disk (refusing to run on mismatch), verifies server model identity, runs $N$ trials (cycling over $K$ unique instances with distinct seeds when $K < N$), and logs full hardware/software provenance.
+\end{itemize}
+
+\subsection{When Code Suffices}
+\label{sec:method-code-first}
+
+% TODO(Donovan): Elaborate on the code-first rule ("no lower bar for code", Nov 28 2026).
+\begin{itemize}
+  \item Every Catalog v2 entry declares an ordered \texttt{execution.steps} pipeline tagging each step as \texttt{code} or \texttt{model}, plus a \texttt{baselines} block comparing \texttt{code\_only}, \texttt{bare\_model}, \texttt{skill\_model}, and \texttt{code\_plus\_model}.
+  \item \textbf{No lower bar for code:} Deterministic code replaces a model step (or an entire entry) \emph{only} when measured on the exact same deterministic checker and instances with \textbf{0 failures} (\texttt{baselines.code\_only.failures == 0}, $n > 0$ on the certification or sealed split).
+  \item Validation gate in \texttt{p90 catalog validate} enforces this invariant automatically.
+  \item Hybrid decomposition example: \texttt{conventional-commit} delegates path-only type overrides and Conventional Commits 1.0.0 formatting to deterministic \texttt{render.py} while keeping the $\le$3B model for semantic diff summarization.
+\end{itemize}
+
+\subsection{Send-Back Contract}
+\label{sec:method-sendback}
+
+% TODO(Donovan): Expand send-back contract motivation and formal acceptance rules.
+\begin{itemize}
+  \item Distinct from unstructured abstention (\texttt{abstain}, which is always a failure).
+  \item Each entry specifies deterministic \texttt{required\_inputs} detectors (\texttt{jsonpath}, \texttt{regex}, \texttt{nonempty}, or declarative \texttt{python}) and a strict \texttt{send\_back.response\_schema}: \texttt{\{"status":"needs\_more\_data","missing":[...],"reason":"..."\}}.
+  \item Passes (\texttt{send\_back\_correct}) \emph{only} if: (1) every named field in \texttt{missing} is objectively absent/invalid per detectors, and (2) \texttt{missing} is complete (names \emph{all} missing required fields).
+  \item Send-back on a complete input $\rightarrow$ \texttt{send\_back\_wrong} (failure); partial/extra \texttt{missing} list $\rightarrow$ \texttt{send\_back\_wrong} (failure); guessed answer on an incomplete input $\rightarrow$ \texttt{silent\_wrong} (failure).
+  \item Deterministic ablation generator (\texttt{src/p90/sendback.py}) produces seeded incomplete-input instances with verified ground-truth \texttt{missing} lists.
+\end{itemize}
+
+\subsection{Catalog Discovery by Small Models}
+\label{sec:method-discovery}
+
+% TODO(Donovan): Describe compact JSONL indexing, tokenizer budgeting, BM25 routing, and sealed evaluation.
+\begin{itemize}
+  \item Compact index (\texttt{registry/catalog-index.jsonl}): one JSON line per entry (id, name, synonyms, truncated example inputs, one-line description, status).
+  \item Token budget measured directly with the LFM3-1.7B tokenizer; when the full index exceeds the usable working context window, entries are sharded by domain (\texttt{registry/catalog-index-shards/*.jsonl}).
+  \item Deterministic Okapi BM25~\cite{robertson2009bm25} retriever (\texttt{p90 route}) with alphabetical \texttt{id} tie-breaking and dev-calibrated \texttt{no\_match} threshold, exposed to small models via tool skill \texttt{skills/\_tools/catalog-route/SKILL.md}.
+  \item Three-condition routing evaluation (\texttt{p90 route-eval}): (i) retrieval-only (BM25 + threshold), (ii) LFM3-1.7B + top-$k$ retrieval, and (iii) LFM3-1.7B with full index or domain shard, evaluated on public dev and sealed held-out paraphrases with enforced n-gram overlap bounds and out-of-catalog \texttt{no\_match} queries.
+\end{itemize}
