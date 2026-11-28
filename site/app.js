@@ -1,8 +1,11 @@
 const REPO = "https://github.com/Students-of-Local/project-90";
 const THEME_KEY = "p90-theme";
+const PAGE_SIZE = 100;
 let CATALOG = null;
+let lastSignature = "";
 let statusFilter = "all";
 let domainFilter = "all";
+let visibleLimit = PAGE_SIZE;
 
 function initTheme() {
   const root = document.documentElement;
@@ -188,7 +191,7 @@ function render() {
   if (q.trim() || domainFilter !== "all" || statusFilter !== "all") {
     countEl.hidden = false;
     countEl.textContent =
-      `${items.length} of ${CATALOG.stats.total_tasks} canonical tasks` +
+      `${items.length.toLocaleString()} of ${CATALOG.stats.total_tasks.toLocaleString()} canonical tasks` +
       (q.trim() ? ` matching "${q.trim()}"` : "");
   } else {
     countEl.hidden = true;
@@ -202,16 +205,32 @@ function render() {
 
   const certified = items.filter((i) => i.p90_certified);
   const rest = items.filter((i) => !i.p90_certified);
+  const shownRest = rest.slice(0, visibleLimit);
+  const remaining = rest.length - shownRest.length;
+
   let html = "";
   if (certified.length) {
-    html += `<h2 class="group-head">P90 Certified (${certified.length})</h2><div class="list">${certified.map(renderRow).join("")}</div>`;
+    html += `<h2 class="group-head">P90 Certified (${certified.length.toLocaleString()})</h2><div class="list">${certified.map(renderRow).join("")}</div>`;
   }
   if (rest.length) {
-    html += `<h2 class="group-head">Open &amp; Planned (${rest.length})</h2><div class="list">${rest.map(renderRow).join("")}</div>`;
+    html += `<h2 class="group-head">Open &amp; Planned (${rest.length.toLocaleString()})</h2><div class="list">${shownRest.map(renderRow).join("")}</div>`;
+    if (remaining > 0) {
+      const nextStep = Math.min(PAGE_SIZE, remaining);
+      html += `<div class="row-actions" style="margin-top:16px"><button type="button" class="btn-copy" id="btn-load-more">Show ${nextStep} more (${remaining.toLocaleString()} remaining)</button></div>`;
+    }
   }
   root.innerHTML = html;
 
+  const moreBtn = document.getElementById("btn-load-more");
+  if (moreBtn) {
+    moreBtn.addEventListener("click", () => {
+      visibleLimit += PAGE_SIZE;
+      render();
+    });
+  }
+
   root.querySelectorAll(".btn-copy").forEach((btn) => {
+    if (btn.id === "btn-load-more") return;
     btn.addEventListener("click", async () => {
       await navigator.clipboard.writeText(btn.dataset.cmd);
       const orig = btn.textContent;
@@ -223,25 +242,30 @@ function render() {
   });
 }
 
-async function init() {
-  const res = await fetch("./catalog.json");
-  CATALOG = await res.json();
+function applyCatalog(data) {
+  const sig = `${data.generated_utc}|${data.stats.total_tasks}|${data.stats.tasks_fulfilled}|${data.stats.certified_skills}|${data.stats.total_blind_trials}`;
+  if (sig === lastSignature) return;
+  lastSignature = sig;
+  CATALOG = data;
   const s = CATALOG.stats;
   const pct = Math.max(
     2,
     Math.round((s.tasks_fulfilled / Math.max(1, s.total_tasks)) * 100),
   );
   document.getElementById("st-summary").textContent =
-    `${s.tasks_fulfilled} of ${s.total_tasks} tasks certified (${s.certified_skills} skills)`;
+    `${s.tasks_fulfilled.toLocaleString()} of ${s.total_tasks.toLocaleString()} tasks certified (${s.certified_skills} skills)`;
   document.getElementById("st-trials").textContent =
-    `${s.total_blind_trials} blind trials · ${s.total_blind_failures} failures`;
+    `${s.total_blind_trials.toLocaleString()} blind trials · ${s.total_blind_failures} failures`;
   const bar = document.getElementById("st-bar");
   if (bar) bar.style.width = `${pct}%`;
   document.getElementById("generated-at").textContent =
-    `Auto-updated ${CATALOG.generated_utc.slice(0, 10)}`;
+    `Auto-updated ${CATALOG.generated_utc.replace("T", " ").slice(0, 16)} UTC`;
 
   const sel = document.getElementById("domain-select");
   const domains = Object.keys(CATALOG.domains).sort();
+  if (domainFilter !== "all" && !CATALOG.domains[domainFilter]) {
+    domainFilter = "all";
+  }
   sel.innerHTML =
     `<option value="all">All ${domains.length} domains</option>` +
     domains
@@ -250,14 +274,29 @@ async function init() {
           `<option value="${esc(d)}">${esc(d)} (${CATALOG.domains[d].fulfilled}/${CATALOG.domains[d].total})</option>`,
       )
       .join("");
+  sel.value = domainFilter;
+  render();
+}
+
+async function fetchCatalogLive() {
+  const bucket = Math.floor(Date.now() / 30000);
+  const res = await fetch(`./catalog.json?v=${bucket}`, { cache: "no-store" });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json();
+}
+
+async function init() {
+  const sel = document.getElementById("domain-select");
   sel.addEventListener("change", () => {
     domainFilter = sel.value;
+    visibleLimit = PAGE_SIZE;
     render();
   });
 
   document.querySelectorAll("#status-pills button").forEach((btn) => {
     btn.addEventListener("click", () => {
       statusFilter = btn.dataset.filter;
+      visibleLimit = PAGE_SIZE;
       document
         .querySelectorAll("#status-pills button")
         .forEach((b) => b.classList.toggle("active", b === btn));
@@ -266,10 +305,22 @@ async function init() {
   });
 
   const searchEl = document.getElementById("search");
-  searchEl.addEventListener("input", render);
+  searchEl.addEventListener("input", () => {
+    visibleLimit = PAGE_SIZE;
+    render();
+  });
   const params = new URLSearchParams(window.location.search);
   if (params.get("q")) searchEl.value = params.get("q");
-  render();
+
+  applyCatalog(await fetchCatalogLive());
+
+  // Keep the certified/total counter and catalog live when new tasks or skills publish
+  const refreshQuietly = () => {
+    if (document.visibilityState === "hidden") return;
+    fetchCatalogLive().then(applyCatalog).catch(() => {});
+  };
+  window.setInterval(refreshQuietly, 60000);
+  document.addEventListener("visibilitychange", refreshQuietly);
 }
 
 init().catch((err) => {
