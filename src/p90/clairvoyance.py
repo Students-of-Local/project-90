@@ -16,6 +16,15 @@ from collections import Counter, defaultdict
 from pathlib import Path
 from typing import Any
 
+from p90._clairvoyance_audit import (
+    BASELINE_MATCH_AUDIT,
+    BASELINE_REVISION_PROVENANCE,
+    PRIOR_AUDIT_COMMIT,
+    PRIOR_NO_LLM_COUNT,
+    RETRIAGED_FROM_NEEDS_LARGER_MODEL,
+    RETRIAGED_SMALL_TO_UNMEASURED_SCRIPTABLE,
+    VAL_SEED_PREFIX,
+)
 from p90._clairvoyance_data_a import OUTCOME_SPECS_A
 from p90._clairvoyance_data_b import OUTCOME_SPECS_B
 
@@ -34,6 +43,7 @@ CLASS_DEMAND_RANK = {
     "no_llm_needed": 1,
 }
 VALID_CLASS_BASES = frozenset({"measured_baseline", "rubric_triage"})
+VALID_BASELINE_MATCHES = frozenset({"direct", "pattern_proxy"})
 VALID_NOT_CHECKABLE_REASONS = frozenset(
     {
         "subjective_quality",
@@ -49,7 +59,7 @@ ONET_31_URL = "https://www.onetcenter.org/dl_files/database/db_31_0_text.zip"
 ONET_31_SHA256 = "6883548adf5fde64cf6f801b35d15519c9225f2732c3cab0e281c652d16b23a9"
 ONET_JACCARD_THRESHOLD = 0.60
 STANDARDS_FAMILIES_BRANCH = "p90/standards-families-2026-11-28"
-STANDARDS_FAMILIES_COMMIT = "8b1dff81289e287dd1019096f2c305684e50aebc"
+STANDARDS_FAMILIES_COMMIT = "736c0587a312a4786a6bc070af8a1348b7976f63"
 
 # All 31 published standard URLs verified HTTP 200 on 2026-11-28
 VERIFIED_STANDARDS: dict[str, str] = {
@@ -92,21 +102,25 @@ RUBRIC_HEADER: dict[str, str] = {
         "physical action, future forecast with no ground truth, or live private data we cannot define)."
     ),
     "no_llm_needed": (
-        "Assigned ONLY when a plain stdlib script was actually executed and passed its independent checker "
-        "with 0 failures across >= 30 distinct synthetic instances (class_basis = 'measured_baseline'). "
-        "Unmeasured scriptable candidates are NEVER assigned no_llm_needed."
+        "Assigned ONLY when baseline_match == 'direct' (the frozen stdlib script's generator and checker implement "
+        "the same input-to-output transformation on the same kind of domain object as candidate_task) AND the script "
+        "passed with n >= 30 and 0 failures on BOTH the development seed and a fresh validation seed never used in "
+        "development (class_basis = 'measured_baseline'). Pattern-proxy baselines and unmeasured scriptable candidates "
+        "are NEVER assigned no_llm_needed. Covers only the structured-input candidate_task, not unstructured parsing."
     ),
     "small_model_skill_or_tool": (
-        "Checkable, bounded-size input whose output is not produced by a measured plain script here "
-        "(messy-text extraction, closed-set classification, constrained drafting with deterministic checks, "
-        "or tool-assisted lookup/validation; also holds unmeasured scriptable candidates flagged with "
-        "scriptable_candidate_unmeasured = true). class_basis = 'rubric_triage' (hypothesis for P90 <=3B pipeline; "
-        "no model was run)."
+        "Checkable, bounded-size input not backed by a direct passing baseline here. Holds two distinct slices under "
+        "class_basis = 'rubric_triage' (no model was run): (1) non-scriptable messy-text extraction, closed-set "
+        "classification, constrained drafting, or tool-assisted lookup (scriptable_candidate_unmeasured = false), and "
+        "(2) structured-input deterministic or classic-algorithm candidates (filter, lookup, arithmetic, templating, "
+        "bounded search, greedy/DP/exact/ILP/routing solvers on bounded size) without a direct passing baseline "
+        "(scriptable_candidate_unmeasured = true; includes all pattern_proxy rows with proxy_baseline preserved)."
     ),
     "needs_larger_model": (
-        "Checkable in principle, but requires broad domain/world knowledge, long-context multi-document synthesis, "
-        "combinatorial planning, or open-ended technical/code/legal generation not expected of a <= 3B model. "
-        "class_basis = 'rubric_triage' (explicit hypothesis; no larger-model run performed)."
+        "Reserved strictly for checkable outcomes where NO deterministic or classic-algorithm solver is plausible AND "
+        "the task requires broad domain/world knowledge, open-ended code/IaC/SQL/legal generation, or long-context "
+        "multi-document synthesis. Bounded combinatorial/optimization tasks with structured inputs are NOT "
+        "needs_larger_model. class_basis = 'rubric_triage' (explicit hypothesis; no larger-model run performed)."
     ),
 }
 
@@ -128,6 +142,13 @@ _STOP_WORDS = frozenset({"and", "or", "of", "the", "a", "an", "for", "in", "to",
 
 def clairvoyance_dir(root: Path) -> Path:
     return root / "docs" / "critiques" / "clairvoyance"
+
+
+def validation_seed_for(baseline_id: str) -> tuple[str, int]:
+    """Derive a deterministic validation seed from a fixed string never used in development."""
+    source = f"{VAL_SEED_PREFIX}:{baseline_id}"
+    seed = int(hashlib.sha256(source.encode("utf-8")).hexdigest()[:8], 16)
+    return source, seed
 
 
 def _normalize_title(text: str) -> str:
@@ -177,8 +198,28 @@ def load_p90_standards_families_readonly(root: Path) -> dict[str, dict[str, Any]
     return {}
 
 
+def _execute_seed(mod: Any, seed: int, n: int) -> tuple[int, int, int, list[str], set[str]]:
+    instances = mod.generate_instances(seed=seed, n=n)
+    if len(instances) != n:
+        raise ValueError(f"{mod.BASELINE_ID}: generate_instances(seed={seed}) returned {len(instances)} != {n}")
+    input_hashes = {
+        hashlib.sha256(json.dumps(inst["input"], sort_keys=True).encode("utf-8")).hexdigest()
+        for inst in instances
+    }
+    failures = 0
+    fail_notes: list[str] = []
+    for inst in instances:
+        out = mod.solve(inst["input"])
+        passed, reason = mod.check(inst["input"], out, inst["expected"])
+        if not passed:
+            failures += 1
+            if len(fail_notes) < 5:
+                fail_notes.append(f"{inst['id']}: {reason}")
+    return len(instances), len(input_hashes), failures, fail_notes, input_hashes
+
+
 def run_all_baselines(root: Path) -> dict[str, dict[str, Any]]:
-    """Execute every stdlib baseline script in docs/critiques/clairvoyance/baselines/*.py and record results."""
+    """Execute every frozen stdlib baseline script on both development and fresh validation seeds."""
     bdir = clairvoyance_dir(root) / "baselines"
     results: dict[str, dict[str, Any]] = {}
     for path in sorted(bdir.glob("*.py")):
@@ -192,39 +233,61 @@ def run_all_baselines(root: Path) -> dict[str, dict[str, Any]]:
         spec.loader.exec_module(mod)
 
         bid = str(mod.BASELINE_ID)
-        seed = int(mod.SEED)
+        dev_seed = int(mod.SEED)
         n = int(mod.N_INSTANCES)
-        instances = mod.generate_instances(seed=seed, n=n)
-        if len(instances) != n:
-            raise ValueError(f"{bid}: generate_instances returned {len(instances)} != {n}")
-        # Verify distinct inputs
-        input_hashes = {hashlib.sha256(json.dumps(inst["input"], sort_keys=True).encode("utf-8")).hexdigest() for inst in instances}
-        if len(input_hashes) < n:
-            raise ValueError(f"{bid}: synthetic instances are not all distinct ({len(input_hashes)}/{n})")
+        val_seed_source, val_seed = validation_seed_for(bid)
 
-        failures = 0
-        fail_notes: list[str] = []
-        for inst in instances:
-            out = mod.solve(inst["input"])
-            passed, reason = mod.check(inst["input"], out, inst["expected"])
-            if not passed:
-                failures += 1
-                if len(fail_notes) < 5:
-                    fail_notes.append(f"{inst['id']}: {reason}")
+        dev_n, dev_distinct_n, dev_failures, dev_fail_notes, dev_hashes = _execute_seed(mod, dev_seed, n)
+        if dev_distinct_n < dev_n:
+            raise ValueError(f"{bid}: dev instances are not all distinct ({dev_distinct_n}/{dev_n})")
+        val_n, val_distinct_n, val_failures, val_fail_notes, val_hashes = _execute_seed(mod, val_seed, n)
+        dev_val_overlap = len(dev_hashes & val_hashes)
 
+        prov = BASELINE_REVISION_PROVENANCE.get(
+            bid,
+            {"script_revised_after_failure": "unknown", "revision_note": "Provenance not recorded."},
+        )
         rel_path = path.relative_to(root).as_posix()
         results[bid] = {
             "baseline_id": bid,
             "script_path": rel_path,
             "sha256": sha,
-            "n": n,
-            "failures": failures,
-            "instance_seed": seed,
+            "dev_n": dev_n,
+            "dev_distinct_n": dev_distinct_n,
+            "dev_failures": dev_failures,
+            "dev_seed": dev_seed,
+            "dev_failure_samples": dev_fail_notes,
+            "val_n": val_n,
+            "val_distinct_n": val_distinct_n,
+            "val_failures": val_failures,
+            "val_seed": val_seed,
+            "val_seed_source": val_seed_source,
+            "val_failure_samples": val_fail_notes,
+            "dev_val_overlap": dev_val_overlap,
+            "script_revised_after_failure": prov["script_revised_after_failure"],
+            "revision_note": str(prov["revision_note"]),
             "checker": str(mod.CHECKER_DESC),
             "p90_family_id": getattr(mod, "P90_FAMILY_ID", None),
-            "failure_samples": fail_notes,
         }
     return results
+
+
+def _baseline_ref_dict(b: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "baseline_id": b["baseline_id"],
+        "script_path": b["script_path"],
+        "sha256": b["sha256"],
+        "dev_n": b["dev_n"],
+        "dev_failures": b["dev_failures"],
+        "dev_seed": b["dev_seed"],
+        "val_n": b["val_n"],
+        "val_distinct_n": b["val_distinct_n"],
+        "val_failures": b["val_failures"],
+        "val_seed": b["val_seed"],
+        "val_seed_source": b["val_seed_source"],
+        "script_revised_after_failure": b["script_revised_after_failure"],
+        "checker": b["checker"],
+    }
 
 
 def map_cards_to_onet(
@@ -273,7 +336,6 @@ def map_cards_to_onet(
                 if dwa not in soc_to_dwas[r["O*NET-SOC Code"]]:
                     soc_to_dwas[r["O*NET-SOC Code"]].append(dwa)
 
-    # Index exact normalized primary titles and exact normalized reported/job titles (including parenthetical variants)
     exact_primary: dict[str, list[tuple[str, str]]] = defaultdict(list)
     exact_primary_tok: dict[frozenset[str], list[tuple[str, str]]] = defaultdict(list)
     for soc, title in sorted(occ_titles.items()):
@@ -320,7 +382,6 @@ def map_cards_to_onet(
             method = "exact_token_set_primary"
             score = 1.0
         elif cn in exact_reported:
-            # Deduplicate by SOC code preserving order
             seen_s = set()
             for soc, otitle, alias in exact_reported[cn]:
                 if soc not in seen_s:
@@ -357,14 +418,12 @@ def map_cards_to_onet(
                 score = round(best_score, 4)
                 matched_alias = alias
 
-        # Intersect matched occupation DWAs with taxonomy-kinds.tsv and P90 families
         dwas_union: list[str] = []
         for soc, _ot in matched_socs:
             for d in soc_to_dwas.get(soc, []):
                 if d not in dwas_union:
                     dwas_union.append(d)
 
-        # Prioritize checkable kinds (Y, then W, then N, then blank) deterministically by kind_id
         plaus_rank = {"Y": 0, "W": 1, "N": 2, "": 3}
         matched_kinds_all = [tax_by_kind[d] for d in dwas_union if d in tax_by_kind]
         matched_kinds_all.sort(key=lambda x: (plaus_rank.get(x["checker_plausible"], 9), x["kind_id"]))
@@ -395,7 +454,7 @@ def map_cards_to_onet(
 
 
 def build_outcomes_classified(root: Path, onet_zip_path: Path = Path("/tmp/onet-31.0/db_31_0_text.zip")) -> dict[str, Any]:
-    """Run all baselines, perform O*NET 31.0 lexical mapping, and build outcomes-classified.json data."""
+    """Run all frozen baselines on dev+val seeds, perform O*NET 31.0 mapping, and build outcomes-classified.json."""
     cdir = clairvoyance_dir(root)
     cards = json.loads((cdir / "cards.json").read_text(encoding="utf-8"))
     cards_by_num = {int(c["num"]): c for c in cards}
@@ -410,6 +469,8 @@ def build_outcomes_classified(root: Path, onet_zip_path: Path = Path("/tmp/onet-
 
     outcomes_rows: list[dict[str, Any]] = []
     seen_pairs: set[tuple[int, int]] = set()
+    baseline_cited_pairs: set[tuple[int, int]] = set()
+
     for spec in all_specs:
         (
             card_num,
@@ -464,36 +525,91 @@ def build_outcomes_classified(root: Path, onet_zip_path: Path = Path("/tmp/onet-
                 "source_commit": STANDARDS_FAMILIES_COMMIT,
             }
 
-        # Enforce strict baseline rule: no_llm_needed ONLY when measured baseline ran with n>=30 and failures==0
         baseline_rec = None
+        proxy_baseline_rec = None
+        baseline_match: str | None = None
+        baseline_match_reason: str | None = None
+        reclassification: dict[str, Any] | None = None
+
         if triage == "no_llm_needed":
             if not baseline_id or baseline_id not in baselines:
                 raise ValueError(f"Missing measured baseline {baseline_id!r} for {pair}")
+            if pair not in BASELINE_MATCH_AUDIT:
+                raise ValueError(f"Missing BASELINE_MATCH_AUDIT entry for baseline-citing outcome {pair}")
+            baseline_cited_pairs.add(pair)
             b = baselines[baseline_id]
-            baseline_rec = {
-                "baseline_id": b["baseline_id"],
-                "script_path": b["script_path"],
-                "sha256": b["sha256"],
-                "n": b["n"],
-                "failures": b["failures"],
-                "instance_seed": b["instance_seed"],
-                "checker": b["checker"],
-            }
-            if b["n"] >= 30 and b["failures"] == 0:
+            match_type, match_reason = BASELINE_MATCH_AUDIT[pair]
+            if match_type not in VALID_BASELINE_MATCHES:
+                raise ValueError(f"Invalid baseline_match {match_type!r} for {pair}")
+            baseline_match = match_type
+            baseline_match_reason = match_reason
+            b_ref = _baseline_ref_dict(b)
+            passes_both_seeds = (
+                b["dev_n"] >= 30
+                and b["dev_failures"] == 0
+                and b["val_n"] >= 30
+                and b["val_failures"] == 0
+            )
+            if match_type == "direct" and passes_both_seeds:
                 assigned_class = "no_llm_needed"
                 class_basis = "measured_baseline"
+                is_unmeasured_scriptable = False
+                baseline_rec = b_ref
             else:
                 assigned_class = "small_model_skill_or_tool"
                 class_basis = "rubric_triage"
+                is_unmeasured_scriptable = True
+                proxy_baseline_rec = b_ref
+                change_kind = "proxy_demotion" if match_type == "pattern_proxy" else "validation_failure_demotion"
+                reclassification = {
+                    "from_commit": PRIOR_AUDIT_COMMIT,
+                    "change_kind": change_kind,
+                    "from_class": "no_llm_needed",
+                    "to_class": "small_model_skill_or_tool",
+                    "from_unmeasured_scriptable": False,
+                    "to_unmeasured_scriptable": True,
+                    "reason": (
+                        f"pattern_proxy ({baseline_id}): {match_reason}"
+                        if match_type == "pattern_proxy"
+                        else f"Baseline {baseline_id} failed dev/validation gate: dev={b['dev_failures']}/{b['dev_n']}, val={b['val_failures']}/{b['val_n']}."
+                    ),
+                }
         elif triage == "not_checkable":
             assigned_class = "not_checkable"
             class_basis = "rubric_triage"
         elif triage == "needs_larger_model":
-            assigned_class = "needs_larger_model"
-            class_basis = "rubric_triage"
+            if pair in RETRIAGED_FROM_NEEDS_LARGER_MODEL:
+                assigned_class = "small_model_skill_or_tool"
+                class_basis = "rubric_triage"
+                is_unmeasured_scriptable = True
+                reclassification = {
+                    "from_commit": PRIOR_AUDIT_COMMIT,
+                    "change_kind": "classic_solver_retriage",
+                    "from_class": "needs_larger_model",
+                    "to_class": "small_model_skill_or_tool",
+                    "from_unmeasured_scriptable": False,
+                    "to_unmeasured_scriptable": True,
+                    "reason": RETRIAGED_FROM_NEEDS_LARGER_MODEL[pair],
+                }
+            else:
+                assigned_class = "needs_larger_model"
+                class_basis = "rubric_triage"
         elif triage == "small_model_skill_or_tool":
             assigned_class = "small_model_skill_or_tool"
             class_basis = "rubric_triage"
+            if pair in RETRIAGED_SMALL_TO_UNMEASURED_SCRIPTABLE:
+                if is_unmeasured_scriptable:
+                    raise ValueError(f"Outcome {pair} was already marked scriptable_candidate_unmeasured")
+                is_unmeasured_scriptable = True
+                reclassification = {
+                    "from_commit": PRIOR_AUDIT_COMMIT,
+                    "change_kind": "scriptable_flag_update",
+                    "from_class": "small_model_skill_or_tool",
+                    "to_class": "small_model_skill_or_tool",
+                    "from_unmeasured_scriptable": False,
+                    "to_unmeasured_scriptable": True,
+                    "reason": RETRIAGED_SMALL_TO_UNMEASURED_SCRIPTABLE[pair],
+                }
         else:
             raise ValueError(f"Unknown triage {triage!r} at {pair}")
 
@@ -514,23 +630,49 @@ def build_outcomes_classified(root: Path, onet_zip_path: Path = Path("/tmp/onet-
                 "class": assigned_class,
                 "class_basis": class_basis,
                 "scriptable_candidate_unmeasured": is_unmeasured_scriptable,
+                "baseline_match": baseline_match,
+                "baseline_match_reason": baseline_match_reason,
                 "baseline": baseline_rec,
+                "proxy_baseline": proxy_baseline_rec,
+                "reclassification": reclassification,
                 "p90_standards_family": p90_fam_ref,
                 "notes": notes,
             }
         )
 
+    extra_audit_keys = set(BASELINE_MATCH_AUDIT.keys()) - baseline_cited_pairs
+    if extra_audit_keys:
+        raise ValueError(f"Unused BASELINE_MATCH_AUDIT keys: {sorted(extra_audit_keys)}")
+    for pair in RETRIAGED_FROM_NEEDS_LARGER_MODEL:
+        if not any(r["card_num"] == pair[0] and r["outcome_idx"] == pair[1] and r["reclassification"] for r in outcomes_rows):
+            raise ValueError(f"Unused RETRIAGED_FROM_NEEDS_LARGER_MODEL key: {pair}")
+    for pair in RETRIAGED_SMALL_TO_UNMEASURED_SCRIPTABLE:
+        if not any(r["card_num"] == pair[0] and r["outcome_idx"] == pair[1] and r["reclassification"] for r in outcomes_rows):
+            raise ValueError(f"Unused RETRIAGED_SMALL_TO_UNMEASURED_SCRIPTABLE key: {pair}")
+
     outcomes_rows.sort(key=lambda r: (r["card_num"], r["outcome_idx"]))
 
     return {
-        "schema_version": "1.0",
+        "schema_version": "1.1",
         "generated_date": "2026-11-28",
         "model_drafted_unreviewed": True,
+        "audit_revision": {
+            "prior_commit": PRIOR_AUDIT_COMMIT,
+            "prior_no_llm_needed_count": PRIOR_NO_LLM_COUNT,
+            "val_seed_prefix": VAL_SEED_PREFIX,
+            "summary": (
+                "Post-5b968f6 audit correction: separated direct baseline matches from pattern proxies, "
+                "froze all 18 scripts and evaluated each on a fresh validation seed (n=35), recorded "
+                "script_revised_after_failure provenance, and re-triaged all needs_larger_model and "
+                "small_model_skill_or_tool rows against the classic-solver/scriptability rule."
+            ),
+        },
         "disclaimer": (
             "Task candidates and rubric-triaged classes (small_model_skill_or_tool, needs_larger_model, not_checkable) "
-            "are model-drafted and unreviewed hypotheses. Only no_llm_needed rows are backed by executed stdlib baseline "
-            "scripts (n >= 30 synthetic instances, 0 failures). No LLM was run for this classification. The exhibit's "
-            "'fit' field (automate/assist/both) is the exhibit author's label and is NOT used as ground truth."
+            "are model-drafted and unreviewed hypotheses. Only direct-match no_llm_needed rows are backed by executed "
+            "frozen stdlib baseline scripts passing n=35 development and n=35 fresh validation instances with 0 failures "
+            "(assuming structured inputs; unstructured parsing is not covered). No LLM was run for this classification. "
+            "The exhibit's 'fit' field (automate/assist/both) is the exhibit author's label and is NOT ground truth."
         ),
         "citation": "Clairvoyance Artisan Cards exhibit by hatcher, clairvoyanceai.com, from a critic's examples",
         "primary_unit_of_analysis": "outcome (600 outcomes across 200 role cards; a card is a role, not a task)",
@@ -644,11 +786,33 @@ def compute_clairvoyance_stats(data: dict[str, Any], cards: list[dict[str, Any]]
     checkable_count = sum(1 for r in outcomes if r["checkable"])
     not_checkable_reasons = Counter(r["not_checkable_reason"] for r in outcomes if not r["checkable"])
     unmeasured_scriptable_count = sum(1 for r in outcomes if r.get("scriptable_candidate_unmeasured"))
+    small_model_non_scriptable_count = sum(
+        1 for r in outcomes if r["class"] == "small_model_skill_or_tool" and not r.get("scriptable_candidate_unmeasured")
+    )
+
+    direct_rows = [r for r in outcomes if r.get("baseline_match") == "direct"]
+    proxy_rows = [r for r in outcomes if r.get("baseline_match") == "pattern_proxy"]
     measured_rows = [r for r in outcomes if r.get("baseline") is not None]
-    measured_failures = sum(int(r["baseline"]["failures"]) for r in measured_rows)
+
     distinct_scripts = data.get("baselines_measured", [])
-    total_script_instances = sum(int(b["n"]) for b in distinct_scripts)
-    total_script_failures = sum(int(b["failures"]) for b in distinct_scripts)
+    dev_total_instances = sum(int(b["dev_n"]) for b in distinct_scripts)
+    dev_total_failures = sum(int(b["dev_failures"]) for b in distinct_scripts)
+    val_total_instances = sum(int(b["val_n"]) for b in distinct_scripts)
+    val_total_failures = sum(int(b["val_failures"]) for b in distinct_scripts)
+    revised_scripts = [b["baseline_id"] for b in distinct_scripts if b.get("script_revised_after_failure") is True]
+
+    reclass_kinds = Counter(
+        r["reclassification"]["change_kind"]
+        for r in outcomes
+        if isinstance(r.get("reclassification"), dict)
+    )
+    total_class_changes = sum(
+        1
+        for r in outcomes
+        if isinstance(r.get("reclassification"), dict)
+        and r["reclassification"]["from_class"] != r["reclassification"]["to_class"]
+    )
+    total_logged_changes = sum(reclass_kinds.values())
 
     domains = sorted({c["domain"] for c in cards})
     domain_x_class: dict[str, dict[str, int]] = {
@@ -662,7 +826,6 @@ def compute_clairvoyance_stats(data: dict[str, Any], cards: list[dict[str, Any]]
         domain_x_class[r["domain"]][r["class"]] += 1
         fit_x_class[r["exhibit_fit"]][r["class"]] += 1
 
-    # Card roll-up stats
     outcomes_by_card: dict[int, list[dict[str, Any]]] = defaultdict(list)
     for r in outcomes:
         outcomes_by_card[int(r["card_num"])].append(r)
@@ -678,6 +841,8 @@ def compute_clairvoyance_stats(data: dict[str, Any], cards: list[dict[str, Any]]
     cards_with_p90_fam = sum(1 for m in mapped_cards if m["matched_p90_families"])
     match_method_counts = Counter(m["match_method"] for m in onet_maps)
 
+    audit_rev = data.get("audit_revision") or {}
+
     return {
         "total_cards": len(cards),
         "total_outcomes": len(outcomes),
@@ -686,11 +851,27 @@ def compute_clairvoyance_stats(data: dict[str, Any], cards: list[dict[str, Any]]
         "not_checkable_count": len(outcomes) - checkable_count,
         "not_checkable_reasons": dict(sorted(not_checkable_reasons.items())),
         "unmeasured_scriptable_count": unmeasured_scriptable_count,
+        "small_model_non_scriptable_count": small_model_non_scriptable_count,
+        "direct_baseline_count": len(direct_rows),
+        "pattern_proxy_count": len(proxy_rows),
+        "total_baseline_cited_count": len(direct_rows) + len(proxy_rows),
         "measured_outcome_count": len(measured_rows),
-        "measured_outcome_failures": measured_failures,
         "distinct_baseline_scripts": len(distinct_scripts),
-        "total_script_instances": total_script_instances,
-        "total_script_failures": total_script_failures,
+        "dev_total_instances": dev_total_instances,
+        "dev_total_failures": dev_total_failures,
+        "val_total_instances": val_total_instances,
+        "val_total_failures": val_total_failures,
+        "revised_scripts": revised_scripts,
+        "prior_no_llm_needed_count": int(audit_rev.get("prior_no_llm_needed_count", PRIOR_NO_LLM_COUNT)),
+        "prior_audit_commit": str(audit_rev.get("prior_commit", PRIOR_AUDIT_COMMIT)),
+        "reclassification_counts": {
+            "proxy_demotion": reclass_kinds["proxy_demotion"],
+            "validation_failure_demotion": reclass_kinds["validation_failure_demotion"],
+            "classic_solver_retriage": reclass_kinds["classic_solver_retriage"],
+            "scriptable_flag_update": reclass_kinds["scriptable_flag_update"],
+            "total_class_changes": total_class_changes,
+            "total_logged_changes": total_logged_changes,
+        },
         "domains": domains,
         "domain_x_class": domain_x_class,
         "fit_order": list(fit_order),
@@ -705,6 +886,34 @@ def compute_clairvoyance_stats(data: dict[str, Any], cards: list[dict[str, Any]]
     }
 
 
+def render_limitations_paragraph_md(stats: dict[str, Any]) -> str:
+    """Render the mandatory four-part audit limitations paragraph shared by SUMMARY.md, CRITIQUES.md, and OBJECTIONS.md."""
+    n_out = stats["total_outcomes"]
+    direct_n = stats["direct_baseline_count"]
+    proxy_n = stats["pattern_proxy_count"]
+    prior_n = stats["prior_no_llm_needed_count"]
+    prior_commit = stats["prior_audit_commit"]
+    rc = stats["reclassification_counts"]
+    return (
+        "**Methodological limitations and audit correction (read alongside all counts):** "
+        "(a) Every `candidate_task` is formulated over structured input (JSON/tables in, JSON out), so the often-LLM-needing "
+        "step of turning messy real-world workplace inputs into structured records is **not** covered by any `no_llm_needed` label; "
+        "(b) all baseline instances are synthetic and were written by the same job that authored the 18 scripts (which are now frozen "
+        "and evaluated on both development and fresh validation seeds, with `numeric_anomaly_detect.py` transparently flagged "
+        "`script_revised_after_failure = true` after initial dev-seed failures); "
+        "(c) pattern-proxy evidence (`proxy_baseline`) demonstrates that a computational pattern is scriptable on another task and is "
+        "**not** a direct measurement of the outcome it is attached to; and "
+        f"(d) the earlier `{prior_n}/{n_out}` (`{prior_n / n_out * 100:.1f}%`) `no_llm_needed` figure at commit `{prior_commit}` "
+        "was an overstatement because it credited pattern-proxy scripts as direct measurements—it is replaced here by "
+        f"**{direct_n}/{n_out} ({direct_n / n_out * 100:.1f}%) direct-match** `no_llm_needed` outcomes, while the "
+        f"**{proxy_n}/{n_out} ({proxy_n / n_out * 100:.1f}%) pattern-proxy** outcomes are reclassified to "
+        "`small_model_skill_or_tool` (`scriptable_candidate_unmeasured = true`, with `proxy_baseline` preserved), alongside "
+        f"{rc['classic_solver_retriage']} bounded-algorithm outcomes moved out of `needs_larger_model` and "
+        f"{rc['scriptable_flag_update']} existing `small_model_skill_or_tool` outcomes flagged `scriptable_candidate_unmeasured = true` "
+        "(see `docs/critiques/clairvoyance/RECLASSIFICATION-LOG.md`)."
+    )
+
+
 def render_summary_tables_md(stats: dict[str, Any]) -> str:
     """Render reusable Markdown summary tables shared by SUMMARY.md and CRITIQUES.md."""
     cc = stats["class_counts"]
@@ -714,9 +923,20 @@ def render_summary_tables_md(stats: dict[str, Any]) -> str:
         "",
         "| Class | Outcomes | Share | Basis |",
         "| --- | ---: | ---: | --- |",
-        f"| `no_llm_needed` | {cc['no_llm_needed']} | {cc['no_llm_needed'] / n_out * 100:.1f}% | `measured_baseline` ({stats['distinct_baseline_scripts']} stdlib scripts, n=35 each, {stats['total_script_failures']} failures) |",
-        f"| `small_model_skill_or_tool` | {cc['small_model_skill_or_tool']} | {cc['small_model_skill_or_tool'] / n_out * 100:.1f}% | `rubric_triage` (hypothesis; includes {stats['unmeasured_scriptable_count']} unmeasured scriptable candidates) |",
-        f"| `needs_larger_model` | {cc['needs_larger_model']} | {cc['needs_larger_model'] / n_out * 100:.1f}% | `rubric_triage` (hypothesis; no larger model run) |",
+        (
+            f"| `no_llm_needed` | {cc['no_llm_needed']} | {cc['no_llm_needed'] / n_out * 100:.1f}% | "
+            f"`measured_baseline` (direct match only; {stats['distinct_baseline_scripts']} frozen stdlib scripts, "
+            f"dev {stats['dev_total_failures']}/{stats['dev_total_instances']} & val {stats['val_total_failures']}/{stats['val_total_instances']} failures) |"
+        ),
+        (
+            f"| `small_model_skill_or_tool` | {cc['small_model_skill_or_tool']} | {cc['small_model_skill_or_tool'] / n_out * 100:.1f}% | "
+            f"`rubric_triage` (hypothesis; {stats['small_model_non_scriptable_count']} non-scriptable + "
+            f"{stats['unmeasured_scriptable_count']} unmeasured scriptable candidates incl. {stats['pattern_proxy_count']} pattern proxies) |"
+        ),
+        (
+            f"| `needs_larger_model` | {cc['needs_larger_model']} | {cc['needs_larger_model'] / n_out * 100:.1f}% | "
+            "`rubric_triage` (hypothesis; broad knowledge / code or legal generation / long-context synthesis; no larger model run) |"
+        ),
         f"| `not_checkable` | {cc['not_checkable']} | {cc['not_checkable'] / n_out * 100:.1f}% | `rubric_triage` (no objective acceptance test) |",
         f"| **Total** | **{n_out}** | **100.0%** | **Checkable candidates: {stats['checkable_count']}/{n_out} ({stats['checkable_count'] / n_out * 100:.1f}%)** |",
         "",
@@ -763,6 +983,14 @@ def render_summary_md(data: dict[str, Any], cards: list[dict[str, Any]]) -> str:
     stats = compute_clairvoyance_stats(data, cards)
     mc = stats["modal_counts"]
     ncr = stats["not_checkable_reasons"]
+    rc = stats["reclassification_counts"]
+    direct_by_bid = Counter(
+        r["baseline"]["baseline_id"] for r in data["outcomes"] if r.get("baseline") is not None
+    )
+    proxy_by_bid = Counter(
+        r["proxy_baseline"]["baseline_id"] for r in data["outcomes"] if r.get("proxy_baseline") is not None
+    )
+
     lines: list[str] = [
         "# Clairvoyance Artisan Cards — P90 Task Classification Summary",
         "",
@@ -772,7 +1000,21 @@ def render_summary_md(data: dict[str, Any], cards: list[dict[str, Any]]) -> str:
         "",
         "**Primary unit of analysis:** The **outcome (600 outcomes across 200 role cards)**, because each card represents an occupational role rather than a single task.",
         "",
+        render_limitations_paragraph_md(stats),
+        "",
         render_summary_tables_md(stats),
+        "",
+        "### Audit Reclassification Summary (Post-`5b968f6` Correction Pass)",
+        "",
+        "Complete row-by-row record of every moved or updated outcome: [`RECLASSIFICATION-LOG.md`](RECLASSIFICATION-LOG.md).",
+        "",
+        "| Change Category | Rows | From -> To |",
+        "| --- | ---: | --- |",
+        f"| Pattern-proxy demotions | {rc['proxy_demotion']} | `no_llm_needed` -> `small_model_skill_or_tool` (`scriptable_candidate_unmeasured=true`, `proxy_baseline` preserved) |",
+        f"| Validation-seed failure demotions | {rc['validation_failure_demotion']} | `no_llm_needed` -> `small_model_skill_or_tool` |",
+        f"| Bounded-solver re-triage | {rc['classic_solver_retriage']} | `needs_larger_model` -> `small_model_skill_or_tool` (`scriptable_candidate_unmeasured=true`) |",
+        f"| Structured-input flag updates | {rc['scriptable_flag_update']} | `small_model_skill_or_tool` (`scriptable_candidate_unmeasured: false -> true`) |",
+        f"| **Total class changes** | **{rc['total_class_changes']}** | **Total rows logged in `RECLASSIFICATION-LOG.md`: {rc['total_logged_changes']}** |",
         "",
         "### Non-Checkable Reason Breakdown",
         "",
@@ -785,22 +1027,26 @@ def render_summary_md(data: dict[str, Any], cards: list[dict[str, Any]]) -> str:
     lines.extend(
         [
             "",
-            "### Measured Code-Only Baselines (`no_llm_needed`)",
+            "### Frozen Code-Only Baselines: Direct Matches vs. Pattern Proxies (Dev & Fresh Validation Seeds)",
             "",
-            f"- **Outcomes backed by measured `code_only` baselines:** {stats['measured_outcome_count']} / {stats['total_outcomes']} (total failures: {stats['measured_outcome_failures']}).",
-            f"- **Distinct stdlib baseline scripts run:** {stats['distinct_baseline_scripts']} scripts × 35 synthetic instances = {stats['total_script_instances']} total baseline trials ({stats['total_script_failures']} failures).",
-            f"- **Unmeasured scriptable candidates:** {stats['unmeasured_scriptable_count']} outcomes (retained in `small_model_skill_or_tool` with `scriptable_candidate_unmeasured: true`, never labeled `no_llm_needed`).",
+            f"- **Prior overstatement (`{stats['prior_audit_commit']}`):** `{stats['prior_no_llm_needed_count']}/{stats['total_outcomes']}` outcomes were previously credited as `no_llm_needed` without separating direct matches from pattern proxies.",
+            f"- **Corrected direct-match `no_llm_needed` outcomes:** **{stats['direct_baseline_count']} / {stats['total_outcomes']}** ({stats['direct_baseline_count'] / stats['total_outcomes'] * 100:.1f}%) — backed by direct-match frozen scripts passing both dev and validation seeds with 0 failures.",
+            f"- **Pattern-proxy outcomes (reclassified to `small_model_skill_or_tool`):** **{stats['pattern_proxy_count']} / {stats['total_outcomes']}** ({stats['pattern_proxy_count'] / stats['total_outcomes'] * 100:.1f}%) — preserved in `proxy_baseline` with `scriptable_candidate_unmeasured = true`.",
+            f"- **Total unmeasured scriptable candidates in `small_model_skill_or_tool`:** **{stats['unmeasured_scriptable_count']}** ({stats['pattern_proxy_count']} pattern-proxy + {rc['classic_solver_retriage']} re-triaged from `needs_larger_model` + {stats['unmeasured_scriptable_count'] - stats['pattern_proxy_count'] - rc['classic_solver_retriage']} originally in `small_model_skill_or_tool`).",
+            f"- **Distinct frozen stdlib scripts run:** {stats['distinct_baseline_scripts']} scripts × 35 dev instances ({stats['dev_total_failures']}/{stats['dev_total_instances']} failures) + 35 fresh validation instances from `{VAL_SEED_PREFIX}:<baseline_id>` ({stats['val_total_failures']}/{stats['val_total_instances']} failures).",
+            f"- **Scripts revised after initial dev failure (`script_revised_after_failure = true`):** {len(stats['revised_scripts'])} (`{', '.join(stats['revised_scripts']) if stats['revised_scripts'] else 'none'}`).",
             "",
-            "| Baseline Script | Outcomes | n | Failures | Seed | P90 Standards Family | SHA-256 (prefix) |",
-            "| --- | ---: | ---: | ---: | ---: | --- | --- |",
+            "| Baseline Script | Direct | Proxy | Dev (fail/n) | Val (fail/n, dist, ovlp) | Val Seed | Revised After Failure | SHA-256 (prefix) |",
+            "| --- | ---: | ---: | ---: | ---: | ---: | :---: | --- |",
         ]
     )
-    by_bid = Counter(r["baseline"]["baseline_id"] for r in data["outcomes"] if r.get("baseline"))
     for b in data["baselines_measured"]:
-        fam = f"`{b['p90_family_id']}`" if b.get("p90_family_id") else "—"
+        bid = b["baseline_id"]
+        rev_flag = "true" if b["script_revised_after_failure"] is True else str(b["script_revised_after_failure"]).lower()
         lines.append(
-            f"| `{b['script_path']}` | {by_bid[b['baseline_id']]} | {b['n']} | {b['failures']} | "
-            f"`{b['instance_seed']}` | {fam} | `{b['sha256'][:12]}` |"
+            f"| `{b['script_path']}` | {direct_by_bid[bid]} | {proxy_by_bid[bid]} | "
+            f"{b['dev_failures']}/{b['dev_n']} | {b['val_failures']}/{b['val_n']} ({b['val_distinct_n']} dist, {b['dev_val_overlap']} ovlp) | "
+            f"`{b['val_seed']}` | `{rev_flag}` | `{b['sha256'][:12]}` |"
         )
 
     lines.extend(
@@ -816,28 +1062,104 @@ def render_summary_md(data: dict[str, Any], cards: list[dict[str, Any]]) -> str:
             f"- **Match methods:** " + ", ".join(f"`{k}`: {v}" for k, v in stats["match_method_counts"].items()) + ".",
             f"- **Unmatched cards ({stats['unmapped_cards_count']}):** " + ", ".join(stats["unmapped_card_names"]) + ".",
             "",
-            "### Limitations",
+            "### Additional Limitations",
             "",
             "1. **Roles are not tasks:** Each card is an occupational role summarized by three short descriptive phrases rather than formal task specifications.",
             "2. **Model-drafted and unreviewed candidates:** Every one-sentence `candidate_task` and every rubric-triaged label (`small_model_skill_or_tool`, `needs_larger_model`, `not_checkable`) is an unreviewed draft hypothesis.",
-            "3. **No LLM runs performed:** Neither `<= 3B` nor larger-model evaluations were executed for this classification; only `no_llm_needed` outcomes are empirically measured (via synthetic `code_only` baselines).",
-            "4. **Synthetic baselines test the formulated candidate, not real-world messiness:** Passing 35 synthetic instances proves the formulated task is scriptable, not that unstructured workplace inputs require no parsing.",
-            "5. **Exhibit `fit` labels are not ground truth:** `automate` / `assist` / `both` reflect the exhibit author's assessment and are reported solely for comparison.",
-            "6. **Lexical O*NET mapping:** Card-name-to-O*NET-SOC linking uses deterministic string/token matching (threshold 0.60) and is not a human-validated occupational crosswalk.",
+            "3. **No LLM runs performed:** Neither `<= 3B` nor larger-model evaluations were executed for this classification; only direct-match `no_llm_needed` outcomes are empirically measured.",
+            "4. **Exhibit `fit` labels are not ground truth:** `automate` / `assist` / `both` reflect the exhibit author's assessment and are reported solely for comparison.",
+            "5. **Lexical O*NET mapping:** Card-name-to-O*NET-SOC linking uses deterministic string/token matching (threshold 0.60) and is not a human-validated occupational crosswalk.",
             "",
         ]
     )
     return "\n".join(lines)
 
 
+def _escape_md_cell(text: str) -> str:
+    return text.replace("|", "\\|").replace("\n", " ").strip()
+
+
+def render_reclassification_log_md(data: dict[str, Any]) -> str:
+    """Render docs/critiques/clairvoyance/RECLASSIFICATION-LOG.md deterministically from outcomes-classified.json."""
+    moved = [r for r in data["outcomes"] if isinstance(r.get("reclassification"), dict)]
+    proxy_rows = [r for r in moved if r["reclassification"]["change_kind"] in {"proxy_demotion", "validation_failure_demotion"}]
+    solver_rows = [r for r in moved if r["reclassification"]["change_kind"] == "classic_solver_retriage"]
+    flag_rows = [r for r in moved if r["reclassification"]["change_kind"] == "scriptable_flag_update"]
+
+    lines: list[str] = [
+        "# Clairvoyance Audit Reclassification Log",
+        "",
+        f"Generated deterministically from [`outcomes-classified.json`](outcomes-classified.json) comparing the post-audit classification against commit `{PRIOR_AUDIT_COMMIT}`.",
+        "",
+        "## Summary Counts",
+        "",
+        "| Change Category | Rows | From | To |",
+        "| --- | ---: | --- | --- |",
+        f"| Pattern-proxy demotions (and validation-gate demotions) | {len(proxy_rows)} | `no_llm_needed` | `small_model_skill_or_tool` (`scriptable_candidate_unmeasured=true`, `proxy_baseline` preserved) |",
+        f"| Bounded-solver re-triage from `needs_larger_model` | {len(solver_rows)} | `needs_larger_model` | `small_model_skill_or_tool` (`scriptable_candidate_unmeasured=true`) |",
+        f"| Structured-input scriptability flag updates | {len(flag_rows)} | `small_model_skill_or_tool` (`scriptable_candidate_unmeasured=false`) | `small_model_skill_or_tool` (`scriptable_candidate_unmeasured=true`) |",
+        f"| **Total rows logged** | **{len(moved)}** | **{len(proxy_rows) + len(solver_rows)} class changes** | **{len(flag_rows)} within-class flag updates** |",
+        "",
+        f"## 1. Moved Out of `no_llm_needed` ({len(proxy_rows)} rows)",
+        "",
+        "| Card | Outcome | Role & Outcome Phrase | From | To | Reason |",
+        "| ---: | ---: | --- | --- | --- | --- |",
+    ]
+    for r in proxy_rows:
+        rc = r["reclassification"]
+        label = _escape_md_cell(f"{r['card_name']}: {r['outcome_text']}")
+        lines.append(
+            f"| {r['card_num']} | {r['outcome_idx']} | {label} | `{rc['from_class']}` | "
+            f"`{rc['to_class']}` (`scriptable_candidate_unmeasured=true`) | {_escape_md_cell(rc['reason'])} |"
+        )
+
+    lines.extend(
+        [
+            "",
+            f"## 2. Moved Out of `needs_larger_model` ({len(solver_rows)} rows)",
+            "",
+            "| Card | Outcome | Role & Outcome Phrase | From | To | Reason |",
+            "| ---: | ---: | --- | --- | --- | --- |",
+        ]
+    )
+    for r in solver_rows:
+        rc = r["reclassification"]
+        label = _escape_md_cell(f"{r['card_name']}: {r['outcome_text']}")
+        lines.append(
+            f"| {r['card_num']} | {r['outcome_idx']} | {label} | `{rc['from_class']}` | "
+            f"`{rc['to_class']}` (`scriptable_candidate_unmeasured=true`) | {_escape_md_cell(rc['reason'])} |"
+        )
+
+    lines.extend(
+        [
+            "",
+            f"## 3. Updated Within `small_model_skill_or_tool` to `scriptable_candidate_unmeasured=true` ({len(flag_rows)} rows)",
+            "",
+            "| Card | Outcome | Role & Outcome Phrase | From | To | Reason |",
+            "| ---: | ---: | --- | --- | --- | --- |",
+        ]
+    )
+    for r in flag_rows:
+        rc = r["reclassification"]
+        label = _escape_md_cell(f"{r['card_name']}: {r['outcome_text']}")
+        lines.append(
+            f"| {r['card_num']} | {r['outcome_idx']} | {label} | "
+            "`small_model_skill_or_tool` (`scriptable_candidate_unmeasured=false`) | "
+            f"`small_model_skill_or_tool` (`scriptable_candidate_unmeasured=true`) | {_escape_md_cell(rc['reason'])} |"
+        )
+    lines.append("")
+    return "\n".join(lines)
+
+
 def validate_clairvoyance_artifacts(root: Path) -> list[str]:
-    """Validate cards.json, outcomes-classified.json, baseline reruns, cards-classified.csv, and SUMMARY.md."""
+    """Validate cards.json, outcomes-classified.json, frozen baseline dev+val reruns, CSV, SUMMARY.md, and RECLASSIFICATION-LOG.md."""
     errors: list[str] = []
     cdir = clairvoyance_dir(root)
     cards_path = cdir / "cards.json"
     outcomes_path = cdir / "outcomes-classified.json"
     csv_path = cdir / "cards-classified.csv"
     summary_path = cdir / "SUMMARY.md"
+    reclass_path = cdir / "RECLASSIFICATION-LOG.md"
 
     if not cards_path.is_file():
         return ["Missing docs/critiques/clairvoyance/cards.json"]
@@ -864,32 +1186,85 @@ def validate_clairvoyance_artifacts(root: Path) -> list[str]:
         errors.append(f"outcomes-classified.json must have 600 outcomes, got {len(outcomes)}")
 
     live_baselines = run_all_baselines(root)
+    recorded_baselines = {b["baseline_id"]: b for b in data.get("baselines_measured", [])}
+    if set(recorded_baselines.keys()) != set(live_baselines.keys()):
+        errors.append("baselines_measured IDs do not match scripts in docs/critiques/clairvoyance/baselines/")
+    else:
+        for bid, lb in live_baselines.items():
+            rb = recorded_baselines[bid]
+            for key in ("sha256", "dev_n", "dev_failures", "dev_seed", "val_n", "val_failures", "val_seed", "val_seed_source"):
+                if rb.get(key) != lb.get(key):
+                    errors.append(f"Baseline {bid} mismatch on {key}: recorded={rb.get(key)!r} live={lb.get(key)!r}")
+            if rb.get("script_revised_after_failure") not in {True, False, "unknown"}:
+                errors.append(f"Baseline {bid}: invalid script_revised_after_failure={rb.get('script_revised_after_failure')!r}")
+
     seen_pairs: set[tuple[int, int]] = set()
     for row in outcomes:
         pair = (int(row.get("card_num", -1)), int(row.get("outcome_idx", -1)))
         seen_pairs.add(pair)
         cls = row.get("class")
         basis = row.get("class_basis")
+        bmatch = row.get("baseline_match")
+        breason = row.get("baseline_match_reason")
+
         if cls not in VALID_CLASSES:
             errors.append(f"Outcome {pair}: invalid class {cls!r}")
         if basis not in VALID_CLASS_BASES:
             errors.append(f"Outcome {pair}: invalid class_basis {basis!r}")
+        if bmatch is not None:
+            if bmatch not in VALID_BASELINE_MATCHES:
+                errors.append(f"Outcome {pair}: invalid baseline_match {bmatch!r}")
+            if not (isinstance(breason, str) and breason.strip()):
+                errors.append(f"Outcome {pair}: baseline_match={bmatch!r} requires non-empty baseline_match_reason")
+
         if cls == "no_llm_needed":
             if basis != "measured_baseline":
                 errors.append(f"Outcome {pair}: no_llm_needed must have class_basis='measured_baseline'")
+            if bmatch != "direct":
+                errors.append(f"Outcome {pair}: no_llm_needed must have baseline_match='direct', got {bmatch!r}")
+            if row.get("proxy_baseline") is not None:
+                errors.append(f"Outcome {pair}: no_llm_needed must not carry proxy_baseline")
+            if row.get("scriptable_candidate_unmeasured") is not False:
+                errors.append(f"Outcome {pair}: no_llm_needed must have scriptable_candidate_unmeasured=false")
             b = row.get("baseline")
             if not isinstance(b, dict):
                 errors.append(f"Outcome {pair}: no_llm_needed missing baseline object")
             else:
                 bid = b.get("baseline_id")
-                if b.get("n", 0) < 30 or b.get("failures", 1) != 0:
-                    errors.append(f"Outcome {pair}: baseline must have n>=30 and failures==0, got {b}")
+                if b.get("dev_n", 0) < 30 or b.get("dev_failures", 1) != 0:
+                    errors.append(f"Outcome {pair}: dev baseline must have dev_n>=30 and dev_failures==0, got {b}")
+                if b.get("val_n", 0) < 30 or b.get("val_failures", 1) != 0:
+                    errors.append(f"Outcome {pair}: val baseline must have val_n>=30 and val_failures==0, got {b}")
                 if bid not in live_baselines:
                     errors.append(f"Outcome {pair}: unknown baseline_id {bid!r}")
                 else:
                     lb = live_baselines[bid]
-                    if lb["sha256"] != b.get("sha256") or lb["failures"] != 0 or lb["n"] != b.get("n"):
+                    if (
+                        lb["sha256"] != b.get("sha256")
+                        or lb["dev_failures"] != 0
+                        or lb["val_failures"] != 0
+                        or lb["dev_n"] != b.get("dev_n")
+                        or lb["val_n"] != b.get("val_n")
+                    ):
                         errors.append(f"Outcome {pair}: live baseline rerun mismatch for {bid}")
+
+        if bmatch == "pattern_proxy":
+            if cls != "small_model_skill_or_tool":
+                errors.append(f"Outcome {pair}: pattern_proxy row must be small_model_skill_or_tool, got {cls!r}")
+            if basis != "rubric_triage":
+                errors.append(f"Outcome {pair}: pattern_proxy row must have class_basis='rubric_triage'")
+            if row.get("scriptable_candidate_unmeasured") is not True:
+                errors.append(f"Outcome {pair}: pattern_proxy row must have scriptable_candidate_unmeasured=true")
+            if row.get("baseline") is not None:
+                errors.append(f"Outcome {pair}: pattern_proxy row must have baseline=null (use proxy_baseline)")
+            pb = row.get("proxy_baseline")
+            if not isinstance(pb, dict) or pb.get("baseline_id") not in live_baselines:
+                errors.append(f"Outcome {pair}: pattern_proxy row missing valid proxy_baseline")
+            else:
+                lb = live_baselines[pb["baseline_id"]]
+                if lb["sha256"] != pb.get("sha256") or lb["dev_failures"] != pb.get("dev_failures") or lb["val_failures"] != pb.get("val_failures"):
+                    errors.append(f"Outcome {pair}: proxy_baseline live rerun mismatch for {pb['baseline_id']}")
+
         if cls == "not_checkable":
             if row.get("checkable") is not False:
                 errors.append(f"Outcome {pair}: not_checkable row must have checkable=false")
@@ -904,7 +1279,7 @@ def validate_clairvoyance_artifacts(root: Path) -> list[str]:
     if len(seen_pairs) != 600:
         errors.append(f"Expected 600 unique (card_num, outcome_idx) pairs, got {len(seen_pairs)}")
 
-    # Check CSV and SUMMARY.md sync
+    # Check CSV, SUMMARY.md, and RECLASSIFICATION-LOG.md sync
     expected_csv = render_cards_classified_csv(data, cards)
     if not csv_path.is_file() or csv_path.read_text(encoding="utf-8") != expected_csv:
         errors.append("docs/critiques/clairvoyance/cards-classified.csv is missing or out of sync")
@@ -913,11 +1288,15 @@ def validate_clairvoyance_artifacts(root: Path) -> list[str]:
     if not summary_path.is_file() or summary_path.read_text(encoding="utf-8") != expected_summary:
         errors.append("docs/critiques/clairvoyance/SUMMARY.md is missing or out of sync")
 
+    expected_reclass = render_reclassification_log_md(data)
+    if not reclass_path.is_file() or reclass_path.read_text(encoding="utf-8") != expected_reclass:
+        errors.append("docs/critiques/clairvoyance/RECLASSIFICATION-LOG.md is missing or out of sync")
+
     return errors
 
 
 def build_clairvoyance_artifacts(root: Path, onet_zip_path: Path = Path("/tmp/onet-31.0/db_31_0_text.zip")) -> dict[str, Any]:
-    """Generate outcomes-classified.json, cards-classified.csv, and SUMMARY.md."""
+    """Generate outcomes-classified.json, cards-classified.csv, SUMMARY.md, and RECLASSIFICATION-LOG.md."""
     cdir = clairvoyance_dir(root)
     cards = json.loads((cdir / "cards.json").read_text(encoding="utf-8"))
     data = build_outcomes_classified(root, onet_zip_path=onet_zip_path)
@@ -926,4 +1305,5 @@ def build_clairvoyance_artifacts(root: Path, onet_zip_path: Path = Path("/tmp/on
     )
     (cdir / "cards-classified.csv").write_text(render_cards_classified_csv(data, cards), encoding="utf-8")
     (cdir / "SUMMARY.md").write_text(render_summary_md(data, cards), encoding="utf-8")
+    (cdir / "RECLASSIFICATION-LOG.md").write_text(render_reclassification_log_md(data), encoding="utf-8")
     return compute_clairvoyance_stats(data, cards)
