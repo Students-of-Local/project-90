@@ -6,7 +6,7 @@
   <a href="https://dbaney.com/p90/"><img src="https://img.shields.io/badge/Live%20Directory-dbaney.com%2Fp90-E07A2F?style=flat-square" alt="Live Directory dbaney.com/p90"></a>
   <a href="CERTIFICATION.md"><img src="https://img.shields.io/badge/Bar-0%20Failures%20%E2%89%A43B-2DD4BF?style=flat-square" alt="0 Failures <=3B"></a>
   <a href="SECURITY.md"><img src="https://img.shields.io/badge/Security-AST%20%2B%20ClamAV%20First-A9431F?style=flat-square" alt="Security First"></a>
-  <a href="registry/tasks.json"><img src="https://img.shields.io/badge/Canonical%20Scope-121%20Tasks%20(17%20Domains)-243142?style=flat-square" alt="121 Canonical Tasks"></a>
+  <a href="registry/tasks.json"><img src="https://img.shields.io/badge/Canonical%20Scope-473%20Tasks%20(26%20Domains)-243142?style=flat-square" alt="473 Canonical Tasks"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-F4C76E?style=flat-square" alt="MIT License"></a>
 </p>
 
@@ -131,7 +131,7 @@ project-90/
 │   └── LFM3-GAUNTLET.md           # Gabu 6-head LFM3 + fast-language (Rust/Go/Zig) P-vs-NP blueprint
 ├── registry/
 │   ├── tasks.json                 # Canonical list of P90 tasks (scales 100 -> 100,000+)
-│   └── domains/gabu-lfm3-ops.json # Sharded Data Org, Email Ops, VL-2B & Omni-2B tasks
+│   └── domains/*.json             # Sharded P-vs-NP task packs across 26 domains (473 total tasks)
 ├── site/                          # Searchable P90 web app (synced to dbaney.com/p90 & GitHub Pages)
 ├── docs/SCOREBOARD.md             # Auto-generated blind held-out A/B scoreboard
 ├── src/p90/                       # Zero-dependency CLI: scan, search, eval, certify, verify, build-site
