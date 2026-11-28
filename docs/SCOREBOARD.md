@@ -17,6 +17,13 @@
 | `conventional-commit` | `dev-git` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/30 (0.0%) | 30/30 (100.0%) | +100.0 pp | 0 | 1.07 | 93.1 tok/s | **P90 CERTIFIED (0 failures)** |
 | `invoice-extract` | `data-extract` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 12/30 (40.0%) | 30/30 (100.0%) | +60.0 pp | 0 | 1.20 | 85.0 tok/s | **P90 CERTIFIED (0 failures)** |
 
+## Scriptable Ledger (Excluded from 90% Model Claim)
+
+- **Scriptable (0 failures, public + sealed):** 40/55 tested families (72.73% of tested families; 3.78% of all 1,059 ledger rows)
+- **Scriptable on messy variant (reported separately):** 35 families
+- **Model-only denominator (`tested - scriptable`):** 15 tested families (18 all tested rows incl. certified skills)
+- **Full ledger:** [`docs/SCRIPTABLE.md`](SCRIPTABLE.md) & [`registry/scriptable.json`](../registry/scriptable.json)
+
 ## Reproduce Any Row
 
 ```sh

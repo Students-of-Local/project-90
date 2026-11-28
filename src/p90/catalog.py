@@ -77,6 +77,27 @@ def _load_json_if_exists(path: Path) -> dict[str, Any] | None:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+def _load_scriptable_summary(base: Path) -> dict[str, Any] | None:
+    """Load optional machine-generated scriptable ledger totals from registry/scriptable.json."""
+    ledger = _load_json_if_exists(base / "registry" / "scriptable.json")
+    if not isinstance(ledger, dict) or not isinstance(ledger.get("totals"), dict):
+        return None
+    t = ledger["totals"]
+    return {
+        "ledger_path": "registry/scriptable.json",
+        "docs_path": "docs/SCRIPTABLE.md",
+        "total_rows": t.get("total_rows"),
+        "built_families_tested": t.get("built_families_tested"),
+        "scriptable_count": t.get("scriptable_count"),
+        "scriptable_on_messy_count": t.get("scriptable_on_messy_count"),
+        "scriptable_pct_of_tested_families": t.get("scriptable_pct_of_tested_families"),
+        "scriptable_pct_of_all_rows": t.get("scriptable_pct_of_all_rows"),
+        "model_only_denominator_families": t.get("model_only_denominator_families"),
+        "model_only_denominator_all_tested": t.get("model_only_denominator_all_tested"),
+        "scriptable_excluded_from_90pct_model_claim": bool(t.get("scriptable_excluded_from_90pct_model_claim", True)),
+    }
+
+
 def load_all_registry_tasks(root: Path) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     """Load registry/tasks.json plus any optional domain shard files in registry/domains/*.json."""
     reg = json.loads((root / "registry" / "tasks.json").read_text(encoding="utf-8"))
@@ -586,6 +607,11 @@ def build_catalog(root: Path | None = None) -> dict[str, Any]:
             "total_blind_trials": total_blind_trials,
             "total_blind_failures": total_blind_failures,
             "domains_count": len(domains_summary),
+            **(
+                {"scriptable": scriptable_summary}
+                if (scriptable_summary := _load_scriptable_summary(base)) is not None
+                else {}
+            ),
         },
         "domains": domains_summary,
         "monorepo_skills": list(skill_records.values()),

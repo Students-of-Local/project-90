@@ -128,6 +128,20 @@ def render_scoreboard(root: Path | None = None) -> str:
     else:
         lines.append("_No held-out benchmark results recorded yet. Run `p90 eval <skill> --mode both --split heldout --seeds 3 --save`._")
 
+    scriptable = stats.get("scriptable")
+    if isinstance(scriptable, dict):
+        lines.extend(
+            [
+                "",
+                "## Scriptable Ledger (Excluded from 90% Model Claim)",
+                "",
+                f"- **Scriptable (0 failures, public + sealed):** {scriptable['scriptable_count']}/{scriptable['built_families_tested']} tested families ({scriptable['scriptable_pct_of_tested_families']:.2f}% of tested families; {scriptable['scriptable_pct_of_all_rows']:.2f}% of all {scriptable['total_rows']:,} ledger rows)",
+                f"- **Scriptable on messy variant (reported separately):** {scriptable['scriptable_on_messy_count']} families",
+                f"- **Model-only denominator (`tested - scriptable`):** {scriptable['model_only_denominator_families']} tested families ({scriptable['model_only_denominator_all_tested']} all tested rows incl. certified skills)",
+                "- **Full ledger:** [`docs/SCRIPTABLE.md`](SCRIPTABLE.md) & [`registry/scriptable.json`](../registry/scriptable.json)",
+            ]
+        )
+
     lines.extend(
         [
             "",

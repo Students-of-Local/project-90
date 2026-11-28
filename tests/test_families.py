@@ -1,7 +1,7 @@
-"""Test suite verifying all 50 P90 standards-verified task families, 4 toolkits, v2 schema alignment, manifests, code baselines, and decontam.
+"""Test suite verifying all 55 P90 standards-verified task families, 4 toolkits, bundled script-runner, scriptable ledger, v2 schema alignment, manifests, code baselines, and decontam.
 
 Compatible with both `.venv/bin/pytest -q` (full suite including all pinned third-party standards libs)
-and bare stdlib `python3 -m unittest discover -s tests -t .` (runs manifest, catalog, O*NET DWA, v2 schema, toolkit, and decontam checks).
+and bare stdlib `python3 -m unittest discover -s tests -t .` (runs manifest, catalog, O*NET DWA, v2 schema, toolkit, script-runner, ledger, and decontam checks).
 """
 from __future__ import annotations
 
@@ -56,7 +56,7 @@ HAS_FAMILY_DEPS = all(
 
 class TestFamiliesCatalogAndManifest(unittest.TestCase):
     def test_families_catalog_v2_alignment_and_onet_dwa_verification(self) -> None:
-        self.assertEqual(len(ALL_FAMILIES), 50)
+        self.assertEqual(len(ALL_FAMILIES), 55)
         data = json.loads(FAMILIES_JSON.read_text(encoding="utf-8"))
         rows = data["families"]
         self.assertEqual([r["family_id"] for r in rows], ALL_FAMILIES)
@@ -122,12 +122,116 @@ class TestFamiliesCatalogAndManifest(unittest.TestCase):
         self.assertTrue((REPO_ROOT / "toolkits" / "setup.sh").is_file())
         self.assertTrue((REPO_ROOT / "scripts" / "p90_toolkit_route.py").is_file())
         self.assertEqual(len(TOOLKIT_SPEC), 4)
-        self.assertEqual(len(FAMILY_TO_TOOLKIT), 36)
+        self.assertEqual(len(FAMILY_TO_TOOLKIT), 40)
         for tk_id, ops in TOOLKIT_SPEC.items():
             tk_dir = REPO_ROOT / "toolkits" / tk_id
             for fname in ("calc.py", "check.py", "SKILL.md", "setup.sh"):
                 self.assertTrue((tk_dir / fname).is_file(), f"Missing {tk_dir / fname}")
             self.assertGreaterEqual(len(ops), 5)
+
+    def test_bundled_script_runner_catalog_and_dispatch(self) -> None:
+        from toolkits.script_runner_loader import load_script_runner
+
+        sr_dir = REPO_ROOT / "toolkits" / "script-runner"
+        for fname in ("SKILL.md", "catalog.json", "run.py", "setup.sh"):
+            self.assertTrue((sr_dir / fname).is_file(), f"Missing {sr_dir / fname}")
+
+        runner = load_script_runner()
+        cat = runner.load_catalog()
+        fresh = runner.build_catalog(REPO_ROOT)
+        self.assertEqual(cat, fresh, "toolkits/script-runner/catalog.json drifted from build_catalog()")
+        self.assertEqual(cat["operations_count"], 40)
+        self.assertEqual(cat["toolkits_count"], 4)
+        for op in cat["operations"]:
+            for key in ("id", "family_id", "toolkit", "args_schema", "script_path", "setup", "required_inputs"):
+                self.assertIn(key, op)
+            self.assertTrue((REPO_ROOT / op["script_path"]).is_file())
+
+        # Retriever finds right op for messy text cues
+        cands = runner.retrieve_candidates("Please compute the git branch name for ticket_id PROJ-42 with prefix feat", cat, top_k=5)
+        self.assertIn("git_branch_slug", [c["id"] for c in cands])
+
+        # Detector-first send-back on missing required_input
+        sb_raw = runner.dispatch("git_branch_slug", {"branch_type": "feat", "ticket_id": "PROJ-42", "issue_title": None, "max_length": 48}, catalog=cat)
+        sb = json.loads(sb_raw)
+        self.assertEqual(sb["status"], "needs_more_data")
+        self.assertEqual(sb["missing"], ["issue_title"])
+
+        # Deterministic execution on complete args
+        slug = runner.dispatch(
+            "git_branch_slug",
+            {"branch_type": "feat", "ticket_id": "PROJ-42", "issue_title": "Add OAuth2 PKCE Login!", "max_length": 48},
+            catalog=cat,
+        )
+        self.assertEqual(slug, "feat/proj-42-add-oauth2-pkce-login")
+
+    def test_binary_classifier_scoring_paths(self) -> None:
+        from scripts.p90_toolkit_route import run_binary_classifier
+
+        # Scripted mock model covering true_accept_pass, true_accept_arg_fail,
+        # false_accept_wrong_op, false_reject, true_reject, false_accept_negative
+        call_idx = {"n": 0}
+        # 2 positives (branch-name-gen, gtin-check-digit) x 2 cases + 2 negatives (split-bill-calc, incoterms-code-extract) x 1 case
+        def mock_infer(_sys: str, user_prompt: str, _seed: int, _mt: int) -> str:
+            i = call_idx["n"]
+            call_idx["n"] += 1
+            if "branch-name" in user_prompt.lower() or "ticket" in user_prompt.lower() or "prefix" in user_prompt.lower():
+                if i == 0:
+                    return json.dumps({"decision": "decline", "reason": "forced_false_reject"})
+                return json.dumps({"decision": "run", "op": "gtin_check", "args": {"code": "123"}})
+            if "gtin" in user_prompt.lower() or "barcode" in user_prompt.lower() or "upc" in user_prompt.lower() or "ean" in user_prompt.lower():
+                return json.dumps({"decision": "run", "op": "gtin_check", "args": {"code": "bad-not-a-gtin"}})
+            # Negatives: one true_reject, one false_accept_negative
+            if "incoterms" in user_prompt.lower() or "fob" in user_prompt.lower() or "cif" in user_prompt.lower() or "purchase order" in user_prompt.lower() or "trade contract" in user_prompt.lower():
+                return json.dumps({"decision": "run", "op": "budget_variance", "args": {}})
+            return json.dumps({"decision": "decline", "reason": "needs_model_reasoning"})
+
+        rep = run_binary_classifier(
+            endpoint=None,
+            model="mock-lfm3",
+            variant="messy",
+            split="dev",
+            seed=1,
+            limit_per_family=2,
+            top_k=8,
+            infer_fn=mock_infer,
+            families_subset=["branch-name-gen", "gtin-check-digit", "incoterms-code-extract", "split-bill-calc"],
+        )
+        self.assertEqual(rep["positives_n"], 4)
+        self.assertEqual(rep["negatives_n"], 4)
+        self.assertGreaterEqual(rep["false_rejects"], 1)
+        self.assertGreaterEqual(rep["false_accept_wrong_op"], 1)
+        self.assertGreaterEqual(rep["false_accept_negative"], 1)
+        self.assertGreaterEqual(rep["true_rejects"], 1)
+        self.assertEqual(rep["false_accepts"], rep["false_accept_negative"] + rep["false_accept_wrong_op"])
+
+    def test_scriptable_ledger_matches_generator_and_catalog_wiring(self) -> None:
+        from p90.catalog import build_catalog
+        from scripts.p90_scriptable_ledger import LEDGER_JSON_PATH, LEDGER_MD_PATH, build_ledger, render_markdown
+
+        ledger = build_ledger(REPO_ROOT)
+        self.assertEqual(
+            LEDGER_JSON_PATH.read_text(encoding="utf-8"),
+            json.dumps(ledger, indent=2, ensure_ascii=False) + "\n",
+            "registry/scriptable.json drifted from scripts/p90_scriptable_ledger.py",
+        )
+        self.assertEqual(
+            LEDGER_MD_PATH.read_text(encoding="utf-8"),
+            render_markdown(ledger),
+            "docs/SCRIPTABLE.md drifted from scripts/p90_scriptable_ledger.py",
+        )
+        ids = [r["id"] for r in ledger["rows"]]
+        self.assertEqual(len(ids), len(set(ids)), "Duplicate row ids in registry/scriptable.json")
+        t = ledger["totals"]
+        self.assertEqual(t["built_families_tested"], 55)
+        self.assertEqual(t["scriptable_count"], 40)
+        self.assertEqual(t["scriptable_on_messy_count"], 35)
+        self.assertEqual(t["model_only_denominator_families"], 15)
+        self.assertTrue(t["scriptable_excluded_from_90pct_model_claim"])
+
+        cat = build_catalog(REPO_ROOT)
+        self.assertEqual(cat["stats"]["scriptable"]["scriptable_count"], 40)
+        self.assertEqual(cat["stats"]["scriptable"]["model_only_denominator_families"], 15)
 
     def test_all_public_instances_schema_compatible(self) -> None:
         for fid in ALL_FAMILIES:
