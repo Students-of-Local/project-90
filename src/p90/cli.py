@@ -163,16 +163,20 @@ def _cmd_certify(args: argparse.Namespace) -> int:
 
 
 def _cmd_build_site(args: argparse.Namespace) -> int:
+    from p90.site_docs import render_site_docs
+
     root = repo_root()
     catalog = build_catalog(root)
     site_dir = Path(args.out_dir) if args.out_dir else (root / "site")
     site_dir.mkdir(parents=True, exist_ok=True)
     out_json = site_dir / "catalog.json"
     out_json.write_text(json.dumps(catalog, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    docs = render_site_docs(root, site_dir)
     st = catalog["stats"]
     print(
         f"Wrote {out_json} ({st['tasks_fulfilled']}/{st['total_tasks']} tasks fulfilled by "
-        f"{st['certified_skills']} P90 Certified monorepo skill(s) across {st['domains_count']} domains)."
+        f"{st['certified_skills']} P90 Certified monorepo skill(s) across {st['domains_count']} domains) "
+        f"and {len(docs)} styled HTML doc page(s)."
     )
     return 0
 

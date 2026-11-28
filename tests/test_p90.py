@@ -16,6 +16,7 @@ from p90.cli import build_parser  # noqa: E402
 from p90.runner import _strip_frontmatter  # noqa: E402
 from p90.schema import discover_skills, validate_repo  # noqa: E402
 from p90.scoreboard import render_scoreboard  # noqa: E402
+from p90.site_docs import DOC_SPECS, render_site_docs  # noqa: E402
 
 
 class TestP90Core(unittest.TestCase):
@@ -151,6 +152,26 @@ class TestP90Core(unittest.TestCase):
             md = render_scoreboard(troot)
             self.assertIn("P90 CERTIFIED (0 failures)", md)
             self.assertIn("+60.0 pp", md)
+
+    def test_site_docs_render_cleanly_without_theme_button(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            out_dir = Path(tmp)
+            written = render_site_docs(ROOT, out_dir)
+            self.assertEqual(len(written), len(DOC_SPECS))
+            for path in written:
+                html_text = path.read_text(encoding="utf-8")
+                self.assertIn('<link rel="stylesheet" href="./styles.css">', html_text)
+                self.assertNotIn("theme-toggle", html_text)
+                self.assertNotIn("\n---\nname:", html_text)
+                self.assertIn('href="./p90-skill.html"', html_text)
+                self.assertIn('href="./lfm3-optimizer.html"', html_text)
+                self.assertIn('href="./security.html"', html_text)
+
+        index_html = (ROOT / "site" / "index.html").read_text(encoding="utf-8")
+        self.assertNotIn("theme-toggle", index_html)
+        self.assertIn('href="./p90-skill.html"', index_html)
+        self.assertIn('href="./lfm3-optimizer.html"', index_html)
+        self.assertIn('href="./security.html"', index_html)
 
 
 if __name__ == "__main__":

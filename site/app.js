@@ -1,61 +1,10 @@
 const REPO = "https://github.com/Students-of-Local/project-90";
-const THEME_KEY = "p90-theme";
 const PAGE_SIZE = 100;
 let CATALOG = null;
 let lastSignature = "";
 let statusFilter = "all";
 let domainFilter = "all";
 let visibleLimit = PAGE_SIZE;
-
-function initTheme() {
-  const root = document.documentElement;
-  const btn = document.getElementById("theme-toggle");
-  const mq = window.matchMedia("(prefers-color-scheme: dark)");
-
-  const effective = () => {
-    const saved = root.getAttribute("data-theme");
-    if (saved === "dark" || saved === "light") return saved;
-    return mq.matches ? "dark" : "light";
-  };
-
-  const syncLabel = () => {
-    if (!btn) return;
-    const isDark = effective() === "dark";
-    btn.textContent = isDark ? "Light" : "Dark";
-    btn.setAttribute("aria-pressed", String(isDark));
-    btn.setAttribute(
-      "aria-label",
-      isDark ? "Switch to light mode" : "Switch to dark mode",
-    );
-  };
-
-  try {
-    const stored = localStorage.getItem(THEME_KEY);
-    if (stored === "dark" || stored === "light") {
-      root.setAttribute("data-theme", stored);
-    }
-  } catch {
-    // Ignore storage errors in private browsing.
-  }
-
-  syncLabel();
-  mq.addEventListener("change", syncLabel);
-
-  if (btn) {
-    btn.addEventListener("click", () => {
-      const next = effective() === "dark" ? "light" : "dark";
-      root.setAttribute("data-theme", next);
-      try {
-        localStorage.setItem(THEME_KEY, next);
-      } catch {
-        // Ignore storage errors in private browsing.
-      }
-      syncLabel();
-    });
-  }
-}
-
-initTheme();
 
 const esc = (s) =>
   String(s ?? "").replace(
@@ -99,22 +48,107 @@ function scoreTask(item, query) {
   return s > 0 ? s + (item.p90_certified ? 8 : 0) : 0;
 }
 
+function bindCopyButtons(container) {
+  container.querySelectorAll(".btn-copy[data-cmd]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(btn.dataset.cmd);
+        const orig = btn.textContent;
+        btn.textContent = "Copied";
+        window.setTimeout(() => {
+          btn.textContent = orig;
+        }, 1200);
+      } catch {
+        // Clipboard unavailable in restricted contexts
+      }
+    });
+  });
+}
+
+function renderProofTable(data) {
+  const tbody = document.getElementById("proof-body");
+  if (!tbody) return;
+  const skills = (data.monorepo_skills || []).filter((sk) => sk.evidence);
+  if (!skills.length) {
+    tbody.innerHTML =
+      '<tr><td colspan="7">No held-out benchmark evidence recorded yet.</td></tr>';
+    return;
+  }
+
+  tbody.innerHTML = skills
+    .map((sk) => {
+      const ev = sk.evidence;
+      const barePct = Math.max(0, Math.min(100, Number(ev.bare_pass_rate || 0)));
+      const distPct = Math.max(
+        0,
+        Math.min(100, Number(ev.distilled_pass_rate || 0)),
+      );
+      const fulfills = (sk.fulfills || [sk.id]).join(", ");
+      const cmd = `PYTHONPATH=src python3 -m p90 eval ${sk.id} --mode both --split heldout --seeds 3`;
+      return `<tr>
+        <td>
+          <strong class="mono">${esc(sk.id)}</strong>
+          <span class="cell-sub">Fulfills: <code>${esc(fulfills)}</code> · ${sk.skill_lines} lines</span>
+          <div class="proof-links">
+            <a href="${REPO}/blob/main/${esc(sk.skill_path)}">SKILL.md</a>
+            <a href="${REPO}/blob/main/${esc(ev.bare_result_path)}">Bare JSON</a>
+            <a href="${REPO}/blob/main/${esc(ev.distilled_result_path)}">Distilled JSON</a>
+            <a href="${REPO}/blob/main/${esc(ev.cert_path)}">Cert JSON</a>
+          </div>
+        </td>
+        <td class="mono">
+          ${esc(ev.short_model)}
+          <span class="cell-sub">${Number(ev.disk_size_gb).toFixed(2)} GB · ${ev.parameter_count_b}B</span>
+        </td>
+        <td class="mono num">
+          ${ev.bare_passed}/${ev.bare_total}
+          <span class="cell-sub">${barePct.toFixed(1)}%</span>
+        </td>
+        <td class="mono num ok-txt">
+          <strong>${ev.distilled_passed}/${ev.distilled_total}</strong>
+          <span class="cell-sub ok-txt">${distPct.toFixed(1)}%</span>
+        </td>
+        <td class="mono num">
+          <strong>+${Number(ev.delta_pp).toFixed(1)} pp</strong>
+          <div class="delta-bars" aria-hidden="true">
+            <div class="bar-track"><div class="bar-fill-bare" style="width:${Math.max(barePct, 2)}%"></div></div>
+            <div class="bar-track"><div class="bar-fill-dist" style="width:${distPct}%"></div></div>
+          </div>
+        </td>
+        <td class="mono num">
+          ${Math.round(ev.avg_latency_ms).toLocaleString()} ms
+          <span class="cell-sub">${Number(ev.median_tok_per_sec).toFixed(1)} tok/s · ${Number(ev.avg_attempts).toFixed(2)}x</span>
+        </td>
+        <td>
+          <span class="badge-ok">${sk.p90_certified ? "0 FAIL · CERTIFIED" : "DRAFT"}</span>
+          <div class="proof-links">
+            <button type="button" class="btn-copy" data-cmd="${esc(cmd)}">Copy eval</button>
+          </div>
+        </td>
+      </tr>`;
+    })
+    .join("");
+
+  bindCopyButtons(tbody);
+}
+
 function renderRow(item) {
   const statusLabel = item.p90_certified
     ? `${item.evidence.bare_passed}/${item.evidence.bare_total} → ${item.evidence.distilled_passed}/${item.evidence.distilled_total} · 0 fail`
     : item.status === "external"
       ? "Sibling repo"
       : "Open";
-  const statusCls = item.p90_certified ? "ok" : "open";
+  const statusCls = item.p90_certified ? "badge-ok" : "badge-muted";
 
   const metrics = item.evidence
-    ? `<div class="row-metrics">Skill: ${esc(item.fulfilled_by_skill)} &middot; ${esc(item.evidence.short_model)} (${item.evidence.disk_size_gb} GB) &middot; ${Math.round(item.evidence.avg_latency_ms)} ms &middot; Security + ClamAV scanned</div>`
-    : item.lfm3_head || item.preferred_script_lang
+    ? `<div class="row-metrics">Skill: ${esc(item.fulfilled_by_skill)} &middot; ${esc(item.evidence.short_model)} (${Number(item.evidence.disk_size_gb).toFixed(2)} GB) &middot; ${Math.round(item.evidence.avg_latency_ms).toLocaleString()} ms &middot; AST + ClamAV scanned</div>`
+    : item.lfm3_head || item.preferred_script_lang || item.checker
       ? `<div class="row-metrics">${[
           item.lfm3_head,
           item.preferred_script_lang
             ? `Fast script: ${item.preferred_script_lang}`
             : "",
+          item.checker ? `Checker: ${item.checker}` : "",
         ]
           .filter(Boolean)
           .map(esc)
@@ -173,6 +207,7 @@ function render() {
   const items = CATALOG.skills
     .filter((it) => {
       if (statusFilter === "fulfilled" && !it.p90_certified) return false;
+      if (statusFilter === "external" && it.status !== "external") return false;
       if (
         statusFilter === "open" &&
         (it.p90_certified || it.status === "external")
@@ -210,10 +245,10 @@ function render() {
 
   let html = "";
   if (certified.length) {
-    html += `<h2 class="group-head">P90 Certified (${certified.length.toLocaleString()})</h2><div class="list">${certified.map(renderRow).join("")}</div>`;
+    html += `<h3 class="group-head">P90 Certified (${certified.length.toLocaleString()})</h3><div class="list">${certified.map(renderRow).join("")}</div>`;
   }
   if (rest.length) {
-    html += `<h2 class="group-head">Open &amp; Planned (${rest.length.toLocaleString()})</h2><div class="list">${shownRest.map(renderRow).join("")}</div>`;
+    html += `<h3 class="group-head">Open &amp; Sibling Scope (${rest.length.toLocaleString()})</h3><div class="list">${shownRest.map(renderRow).join("")}</div>`;
     if (remaining > 0) {
       const nextStep = Math.min(PAGE_SIZE, remaining);
       html += `<div class="row-actions" style="margin-top:16px"><button type="button" class="btn-copy" id="btn-load-more">Show ${nextStep} more (${remaining.toLocaleString()} remaining)</button></div>`;
@@ -229,17 +264,7 @@ function render() {
     });
   }
 
-  root.querySelectorAll(".btn-copy").forEach((btn) => {
-    if (btn.id === "btn-load-more") return;
-    btn.addEventListener("click", async () => {
-      await navigator.clipboard.writeText(btn.dataset.cmd);
-      const orig = btn.textContent;
-      btn.textContent = "Copied";
-      setTimeout(() => {
-        btn.textContent = orig;
-      }, 1200);
-    });
-  });
+  bindCopyButtons(root);
 }
 
 function applyCatalog(data) {
@@ -248,18 +273,27 @@ function applyCatalog(data) {
   lastSignature = sig;
   CATALOG = data;
   const s = CATALOG.stats;
-  const pct = Math.max(
-    2,
-    Math.round((s.tasks_fulfilled / Math.max(1, s.total_tasks)) * 100),
+
+  const set = (id, text) => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = text;
+  };
+
+  set("kpi-fulfilled", `${s.tasks_fulfilled.toLocaleString()} / ${s.total_tasks.toLocaleString()}`);
+  set("kpi-fulfilled-sub", `Canonical tasks certified (${s.coverage_pct}%)`);
+  set("kpi-skills", `${s.certified_skills} skills`);
+  set("kpi-trials", `${s.total_blind_trials.toLocaleString()} / ${s.total_blind_trials.toLocaleString()}`);
+  set("kpi-failures", String(s.total_blind_failures));
+  set(
+    "registry-scope-tag",
+    `${s.total_tasks.toLocaleString()} tasks · ${s.domains_count} domains (sharded registry)`,
   );
-  document.getElementById("st-summary").textContent =
-    `${s.tasks_fulfilled.toLocaleString()} of ${s.total_tasks.toLocaleString()} tasks certified (${s.certified_skills} skills)`;
-  document.getElementById("st-trials").textContent =
-    `${s.total_blind_trials.toLocaleString()} blind trials · ${s.total_blind_failures} failures`;
-  const bar = document.getElementById("st-bar");
-  if (bar) bar.style.width = `${pct}%`;
-  document.getElementById("generated-at").textContent =
-    `Auto-updated ${CATALOG.generated_utc.replace("T", " ").slice(0, 16)} UTC`;
+  set(
+    "generated-at",
+    `Catalog synced ${CATALOG.generated_utc.replace("T", " ").slice(0, 16)} UTC`,
+  );
+
+  renderProofTable(CATALOG);
 
   const sel = document.getElementById("domain-select");
   const domains = Object.keys(CATALOG.domains).sort();
@@ -297,9 +331,11 @@ async function init() {
     btn.addEventListener("click", () => {
       statusFilter = btn.dataset.filter;
       visibleLimit = PAGE_SIZE;
-      document
-        .querySelectorAll("#status-pills button")
-        .forEach((b) => b.classList.toggle("active", b === btn));
+      document.querySelectorAll("#status-pills button").forEach((b) => {
+        const active = b === btn;
+        b.classList.toggle("active", active);
+        b.setAttribute("aria-pressed", String(active));
+      });
       render();
     });
   });
@@ -314,7 +350,6 @@ async function init() {
 
   applyCatalog(await fetchCatalogLive());
 
-  // Keep the certified/total counter and catalog live when new tasks or skills publish
   const refreshQuietly = () => {
     if (document.visibilityState === "hidden") return;
     fetchCatalogLive().then(applyCatalog).catch(() => {});
@@ -324,6 +359,8 @@ async function init() {
 }
 
 init().catch((err) => {
-  document.getElementById("list-root").innerHTML =
-    `<p class="search-note">Failed to load catalog: ${esc(err.message)}</p>`;
+  const root = document.getElementById("list-root");
+  if (root) {
+    root.innerHTML = `<p class="search-note">Failed to load catalog: ${esc(err.message)}</p>`;
+  }
 });
