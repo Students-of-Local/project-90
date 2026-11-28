@@ -339,31 +339,31 @@ def distill_family_skill(
             )
 
         system_prompt = (
-            "You are a Project 90 teacher distilling a concise, literal SKILL.md for a 1.7B local student model.\n"
-            "Write ONLY the raw SKILL.md markdown content (NO outer ``` fence, NO triple-backtick code fences inside).\n"
-            f"Hard limits: <= {MAX_DISTILL_SKILL_LINES} lines total. Follow the template structure.\n"
-            "The student MUST:\n"
-            "1. Output ONLY the exact target format (no prose, no markdown fences).\n"
-            '2. If any required_input field is missing/empty/null, output ONLY: {"status": "needs_more_data", "missing": [<sorted missing field paths>]}.\n'
-            "3. NEVER emit an abstain object (abstaining always fails).\n"
-            "4. Give explicit numbered decision rules, edge-case traps, and 2-3 short worked examples (including one send-back example)."
+            "You are a technical writer authoring a Markdown instruction document (`SKILL.md`) for a 1.7B AI model.\n"
+            "DO NOT solve or answer any of the sample inputs below. Instead, write the reusable Markdown guide that teaches a 1.7B model how to solve ANY input in this task family.\n"
+            f"Hard requirements:\n"
+            f"- Start immediately with `# {family_id}` (plain Markdown, NO outer code fence, NO triple-backtick code fences anywhere in the file).\n"
+            f"- Total length: 40 to {MAX_DISTILL_SKILL_LINES} lines.\n"
+            "- Include sections: `## Output Format`, `## Rules`, `## Send-Back Rule`, `## Traps`, `## Examples`.\n"
+            "- In `## Send-Back Rule`, instruct the 1.7B model: when any required input field is absent, null, or empty, output the exact send-back JSON object `{\"status\": \"needs_more_data\", \"missing\": [<missing field names>]}`; otherwise never send back and never abstain.\n"
+            "- Include 2-3 short worked examples (2 complete + 1 send-back) formatted inline without triple backticks."
         )
 
         user_prompt = (
-            f"Family ID: {family_id}\n"
-            f"Title: {rec.get('title', '')}\n"
+            f"Author the Markdown `SKILL.md` guide for task family `{family_id}`.\n\n"
+            f"Task title: {rec.get('title', '')}\n"
             f"Standard reference: {standard_ref}\n"
-            f"Required inputs (dotted paths): {json.dumps(req_inputs)}\n"
+            f"Required input fields: {json.dumps(req_inputs)}\n"
             f"Scope & output contract: {rec.get('scope', '')}\n"
-            f"Checker verifies: {checker_detail}\n"
+            f"Deterministic checker verifies: {checker_detail}\n"
             f"Key disambiguation needed: {model_value}\n\n"
-            "Typical checker FIX diagnostics for wrong outputs:\n"
+            "Typical checker FIX diagnostics on wrong student outputs:\n"
             + "\n".join(f"- {m}" for m in fix_msgs)
-            + "\n\nPublic DEV examples (up to 6):\n"
+            + "\n\nReference public DEV examples (for crafting rules and examples — DO NOT just answer one):\n"
             + "\n".join(ex_blocks)
-            + "\n\nSkill template (skills/_template/SKILL.md):\n"
-            + template_text[:1200]
-            + f"\n\nNow write the complete SKILL.md for `{family_id}` in <= {MAX_DISTILL_SKILL_LINES} lines with NO triple-backtick code fences."
+            + "\n\nReference template structure (skills/_template/SKILL.md):\n"
+            + template_text[:900]
+            + f"\n\nWrite the complete Markdown `SKILL.md` document now, starting with `# {family_id}` (<= {MAX_DISTILL_SKILL_LINES} lines, no triple-backtick fences)."
         )
 
         endpoint, model_opt = _parse_openai_teacher_spec(teacher_spec)
@@ -390,6 +390,34 @@ def distill_family_skill(
         cleaned, leaked = strip_leaked_think(resp.content)
         leaked = leaked or bool(resp.thinking.strip())
         skill_text = _unwrap_outer_fence(cleaned)
+
+        # If teacher mistakenly emitted a single JSON answer instead of a Markdown SKILL.md, re-prompt once.
+        if skill_text.lstrip().startswith("{") and len(skill_text.splitlines()) < 10:
+            retry_resp = client.chat(
+                model=str(eff_model),
+                messages=[
+                    {"role": "system", "content": system_prompt},
+                    {"role": "user", "content": user_prompt},
+                    {"role": "assistant", "content": skill_text},
+                    {
+                        "role": "user",
+                        "content": (
+                            f"You answered a single example with JSON instead of writing the Markdown SKILL.md guide. "
+                            f"Output the complete Markdown SKILL.md document starting with `# {family_id}` (40-{MAX_DISTILL_SKILL_LINES} lines, no triple backticks)."
+                        ),
+                    },
+                ],
+                seed=2,
+                temperature=temperature,
+                max_tokens=max_tokens,
+                think=False,
+            )
+            c_retry, l_retry = strip_leaked_think(retry_resp.content)
+            leaked = leaked or l_retry or bool(retry_resp.thinking.strip())
+            cand_retry = _unwrap_outer_fence(c_retry)
+            if cand_retry.strip():
+                skill_text = cand_retry
+                resp = retry_resp
 
         # If teacher exceeded 120 lines, ask teacher once to condense; never hand-author.
         if len(skill_text.splitlines()) > MAX_DISTILL_SKILL_LINES:
