@@ -16,6 +16,11 @@ from p90.catalog import (
     report_to_dict,
     search_catalog,
 )
+from p90.catalog_v2 import (
+    migrate_catalog,
+    show_catalog_entry,
+    validate_catalog_v2,
+)
 from p90.runner import evaluate_skill, save_result
 from p90.schema import MAX_TOASTER_PARAMS_B, discover_skills, load_skill, repo_root, validate_repo
 from p90.scoreboard import render_scoreboard
@@ -288,6 +293,53 @@ def _cmd_scoreboard(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_catalog_migrate(args: argparse.Namespace) -> int:
+    root = repo_root()
+    out_path = Path(args.out) if args.out else None
+    doc = migrate_catalog(root, write=True, out_path=out_path)
+    c = doc["counts"]
+    target = out_path or (root / "registry" / "catalog.v2.json")
+    print(
+        f"Migrated catalog v2 -> {target} "
+        f"({c['total_job_kinds']} job kinds across {c['domains']} domains: "
+        f"{c['tested']} tested, {c['planned']} planned)."
+    )
+    if args.check_urls:
+        errors = validate_catalog_v2(root, path=target, check_urls=True)
+        if errors:
+            print("URL/SCHEMA VALIDATION FAILED:")
+            for e in errors[:20]:
+                print(f"  - {e}")
+            return 1
+        print("Schema + standard URL resolution OK.")
+    return 0
+
+
+def _cmd_catalog_validate(args: argparse.Namespace) -> int:
+    root = repo_root()
+    target = Path(args.path) if args.path else None
+    errors = validate_catalog_v2(root, path=target, check_urls=args.check_urls)
+    if errors:
+        print(f"CATALOG V2 VALIDATION FAILED ({len(errors)} error(s)):")
+        for err in errors[:50]:
+            print(f"  - {err}")
+        return 1
+    print("CATALOG V2 VALIDATION OK: all entries satisfy schemas/catalog-entry.v2.json.")
+    return 0
+
+
+def _cmd_catalog_show(args: argparse.Namespace) -> int:
+    root = repo_root()
+    target = Path(args.path) if args.path else None
+    try:
+        entry = show_catalog_entry(args.id, root, path=target)
+    except KeyError as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+    print(json.dumps(entry, ensure_ascii=False, indent=2))
+    return 0
+
+
 def _cmd_distill_init(args: argparse.Namespace) -> int:
     root = repo_root()
     spec = load_skill(args.skill, root)
@@ -397,6 +449,24 @@ def build_parser() -> argparse.ArgumentParser:
     p_di.add_argument("skill")
     p_di.add_argument("--model", default=DEFAULT_MODEL)
     p_di.set_defaults(func=_cmd_distill_init)
+
+    p_cat = sub.add_parser("catalog", help="Manage Project 90 agent-actionable catalog contract v2")
+    cat_sub = p_cat.add_subparsers(dest="catalog_cmd", required=True)
+
+    p_cm = cat_sub.add_parser("migrate", help="Generate registry/catalog.v2.json from tasks/domains/families")
+    p_cm.add_argument("--out", default=None, help="Optional output path (default: registry/catalog.v2.json)")
+    p_cm.add_argument("--check-urls", action="store_true", help="Also verify schema and standard URLs")
+    p_cm.set_defaults(func=_cmd_catalog_migrate)
+
+    p_cv = cat_sub.add_parser("validate", help="Validate registry/catalog.v2.json against schemas/catalog-entry.v2.json")
+    p_cv.add_argument("--path", default=None, help="Optional catalog v2 JSON path")
+    p_cv.add_argument("--check-urls", action="store_true", help="Verify non-null standard.url values resolve")
+    p_cv.set_defaults(func=_cmd_catalog_validate)
+
+    p_cs = cat_sub.add_parser("show", help="Print one catalog v2 entry by id")
+    p_cs.add_argument("id", help="Catalog entry id")
+    p_cs.add_argument("--path", default=None, help="Optional catalog v2 JSON path")
+    p_cs.set_defaults(func=_cmd_catalog_show)
 
     return ap
 

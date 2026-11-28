@@ -1,0 +1,333 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/Students-of-Local/project-90/schemas/catalog-entry.v2.json",
+  "title": "Project 90 Catalog Entry v2",
+  "description": "Self-contained agent-actionable catalog entry contract for Project 90. One entry supplies everything an agent needs to cold-start a <=3B local model, verify its weights, run checkable instances, handle incomplete inputs via the send-back contract, and verify outputs deterministically. Send-back contract: when an instance lacks required input per `required_inputs` detectors, the model MUST return the `send_back` JSON object instead of guessing. The send-back checker passes ONLY if (1) every field named in `missing` is objectively absent or invalid in the input per `required_inputs` detectors, AND (2) `missing` is complete (names ALL missing required fields). A send-back on a complete input is a FAILURE (`send_back_wrong`). A guessed answer on an incomplete input is a FAILURE (`silent_wrong`). Unstructured refusal/abstention is a FAILURE (`abstain`) and is distinct from `send_back`.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "schema_version",
+    "status",
+    "job_kind",
+    "domain",
+    "standard",
+    "skill",
+    "model",
+    "runtime",
+    "required_inputs",
+    "send_back",
+    "checker",
+    "instances",
+    "run",
+    "certification"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]*$"
+    },
+    "schema_version": {
+      "const": "2"
+    },
+    "status": {
+      "type": "string",
+      "enum": ["tested", "planned"]
+    },
+    "job_kind": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "synonyms", "description_one_line", "onet", "bls_refs"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "synonyms": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "description_one_line": { "type": "string", "minLength": 1 },
+        "onet": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["soc_code", "task_id", "task_statement"],
+            "properties": {
+              "soc_code": { "type": "string", "pattern": "^[0-9]{2}-[0-9]{4}\\.[0-9]{2}$" },
+              "task_id": { "type": ["string", "integer", "null"] },
+              "task_statement": { "type": ["string", "null"] }
+            }
+          }
+        },
+        "bls_refs": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    "domain": {
+      "type": "string",
+      "minLength": 1
+    },
+    "standard": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["name", "version", "url"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "version": { "type": "string", "minLength": 1 },
+        "url": { "type": "string", "format": "uri", "pattern": "^https?://" },
+        "section": { "type": ["string", "null"] }
+      }
+    },
+    "skill": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["path", "sha256"],
+      "properties": {
+        "path": { "type": "string", "minLength": 1 },
+        "sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+        "renderer_path": { "type": ["string", "null"] },
+        "renderer_sha256": { "type": ["string", "null"], "pattern": "^[a-f0-9]{64}$" }
+      }
+    },
+    "model": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["hf_repo", "file", "gguf_sha256", "quant", "params_b", "license"],
+      "properties": {
+        "hf_repo": { "type": ["string", "null"] },
+        "file": { "type": ["string", "null"] },
+        "gguf_sha256": { "type": ["string", "null"], "pattern": "^[a-f0-9]{64}$" },
+        "quant": { "type": ["string", "null"] },
+        "params_b": { "type": ["number", "null"], "exclusiveMinimum": 0 },
+        "license": { "type": ["string", "null"] }
+      }
+    },
+    "runtime": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": [
+        "engine",
+        "llama_cpp_build",
+        "ctx",
+        "n_parallel",
+        "sampling",
+        "think",
+        "max_tokens",
+        "endpoint_hint"
+      ],
+      "properties": {
+        "engine": { "type": "string", "enum": ["llama.cpp", "ollama"] },
+        "llama_cpp_build": { "type": ["string", "null"] },
+        "server_args_file": { "type": ["string", "null"] },
+        "server_args": {
+          "type": ["array", "null"],
+          "items": { "type": "string" }
+        },
+        "ctx": { "type": "integer", "minimum": 512 },
+        "n_parallel": { "type": "integer", "minimum": 1 },
+        "sampling": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["temperature", "top_p", "top_k", "seed"],
+          "properties": {
+            "temperature": { "type": "number", "minimum": 0 },
+            "top_p": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
+            "top_k": { "type": ["integer", "null"], "minimum": 0 },
+            "seed": { "type": "integer" }
+          }
+        },
+        "think": { "const": false },
+        "max_tokens": { "type": "integer", "minimum": 1 },
+        "endpoint_hint": { "type": "string", "minLength": 1 }
+      }
+    },
+    "required_inputs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["path", "description", "detector", "required"],
+        "properties": {
+          "path": { "type": "string", "minLength": 1 },
+          "description": { "type": "string", "minLength": 1 },
+          "detector": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["kind", "spec"],
+            "properties": {
+              "kind": { "type": "string", "enum": ["jsonpath", "regex", "nonempty", "python"] },
+              "spec": { "type": ["string", "object"] }
+            }
+          },
+          "required": { "const": true }
+        }
+      }
+    },
+    "send_back": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["response_schema"],
+      "properties": {
+        "response_schema": {
+          "type": "object",
+          "required": ["type", "required", "properties"],
+          "properties": {
+            "type": { "const": "object" },
+            "additionalProperties": { "const": false },
+            "required": {
+              "type": "array",
+              "contains": { "const": "status" }
+            },
+            "properties": {
+              "type": "object",
+              "required": ["status", "missing", "reason"]
+            }
+          }
+        }
+      }
+    },
+    "checker": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["command", "path", "sha256", "proves", "strength", "format_only_caveat"],
+      "properties": {
+        "command": { "type": "string", "minLength": 1 },
+        "path": { "type": "string", "minLength": 1 },
+        "sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+        "proves": { "type": "string", "minLength": 1 },
+        "strength": { "type": "string", "enum": ["correctness", "format_only", "mixed"] },
+        "format_only_caveat": { "type": ["string", "null"] }
+      }
+    },
+    "instances": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": [
+        "source",
+        "generator_path",
+        "dataset_url",
+        "license",
+        "manifest_path",
+        "manifest_sha256",
+        "public_count",
+        "sealed_count",
+        "sealed_commitment_sha256",
+        "incomplete_input_count"
+      ],
+      "properties": {
+        "source": { "type": "string", "enum": ["generator", "dataset", "curated"] },
+        "generator_path": { "type": ["string", "null"] },
+        "dataset_url": { "type": ["string", "null"] },
+        "license": { "type": ["string", "null"] },
+        "manifest_path": { "type": ["string", "null"] },
+        "manifest_sha256": { "type": ["string", "null"], "pattern": "^[a-f0-9]{64}$" },
+        "public_count": { "type": "integer", "minimum": 0 },
+        "sealed_count": { "type": "integer", "minimum": 0 },
+        "sealed_commitment_sha256": { "type": ["string", "null"], "pattern": "^[a-f0-9]{64}$" },
+        "incomplete_input_count": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "run": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["setup", "e2e", "verify"],
+      "properties": {
+        "setup": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "e2e": { "type": "string", "minLength": 1 },
+        "verify": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    "certification": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "results_paths", "trials", "seeds", "counts", "notes"],
+      "properties": {
+        "status": { "type": "string", "enum": ["certified", "dev", "none"] },
+        "results_paths": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "trials": { "type": ["integer", "null"], "minimum": 0 },
+        "seeds": {
+          "type": "array",
+          "items": { "type": "integer" }
+        },
+        "counts": {
+          "type": ["object", "null"],
+          "additionalProperties": false,
+          "required": [
+            "pass",
+            "silent_wrong",
+            "abstain",
+            "format_error",
+            "send_back_correct",
+            "send_back_wrong"
+          ],
+          "properties": {
+            "pass": { "type": "integer", "minimum": 0 },
+            "silent_wrong": { "type": "integer", "minimum": 0 },
+            "abstain": { "type": "integer", "minimum": 0 },
+            "format_error": { "type": "integer", "minimum": 0 },
+            "send_back_correct": { "type": "integer", "minimum": 0 },
+            "send_back_wrong": { "type": "integer", "minimum": 0 }
+          }
+        },
+        "notes": { "type": ["string", "null"] }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": { "status": { "const": "tested" } }
+      },
+      "then": {
+        "properties": {
+          "standard": { "type": "object" },
+          "skill": { "type": "object" },
+          "model": {
+            "type": "object",
+            "properties": {
+              "params_b": { "type": "number", "maximum": 3.0 }
+            },
+            "required": ["params_b"]
+          },
+          "runtime": { "type": "object" },
+          "required_inputs": { "type": "array", "minItems": 1 },
+          "checker": { "type": "object" },
+          "instances": { "type": "object" },
+          "run": { "type": "object" }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "certification": {
+            "properties": { "status": { "const": "certified" } },
+            "required": ["status"]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "status": { "const": "tested" },
+          "model": {
+            "type": "object",
+            "properties": {
+              "params_b": { "type": "number", "maximum": 3.0 }
+            },
+            "required": ["params_b"]
+          }
+        }
+      }
+    }
+  ]
+}
