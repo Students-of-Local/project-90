@@ -18,6 +18,7 @@ from p90.catalog import (
     stamp_site_assets,
     sync_readme_counts,
 )
+from p90.climb import run_climb
 from p90.runner import evaluate_skill, save_result
 from p90.schema import MAX_TOASTER_PARAMS_B, discover_skills, load_skill, repo_root, validate_repo
 from p90.scoreboard import render_scoreboard
@@ -292,6 +293,33 @@ def _cmd_scoreboard(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_climb(args: argparse.Namespace) -> int:
+    summary = run_climb(
+        args.skill,
+        endpoint=args.endpoint,
+        model=args.model,
+        slots=args.slots,
+        seeds=args.seeds,
+        max_iters=args.max_iters,
+        plateau=args.plateau,
+        budget_minutes=args.budget_minutes,
+        teacher=args.teacher,
+        workdir=args.workdir,
+        think=args.think,
+        apply=args.apply,
+        code_only_probe=args.code_only_probe,
+        gguf_sha256=args.gguf_sha256,
+        temperature=args.temperature,
+        max_tokens=args.max_tokens,
+        max_attempts=args.max_attempts,
+        timeout=args.timeout,
+        quiet=args.quiet,
+    )
+    if summary.get("stop_reason") in {"dev_clean", "code_only_pass"}:
+        return 0
+    return 2
+
+
 def _cmd_distill_init(args: argparse.Namespace) -> int:
     root = repo_root()
     spec = load_skill(args.skill, root)
@@ -401,6 +429,40 @@ def build_parser() -> argparse.ArgumentParser:
     p_di.add_argument("skill")
     p_di.add_argument("--model", default=DEFAULT_MODEL)
     p_di.set_defaults(func=_cmd_distill_init)
+
+    p_cl = sub.add_parser(
+        "climb",
+        help="Closed dev hill-climb loop for skills, tools, and deterministic scripts to 0 dev failures",
+    )
+    p_cl.add_argument("skill", help="Skill id under skills/ or path to a skill directory")
+    p_cl.add_argument("--endpoint", required=True, help="OpenAI-compatible student endpoint (e.g. http://127.0.0.1:18190)")
+    p_cl.add_argument("--model", default=None, help="Student model name (default: queried from endpoint /props or /v1/models)")
+    p_cl.add_argument("--slots", type=int, default=None, help="Concurrent slots (default: queried from /props or /slots, else 1)")
+    p_cl.add_argument("--seeds", type=int, default=3, help="Number of consecutive seeds (1..N) per dev case")
+    p_cl.add_argument("--max-iters", type=int, default=10, help="Maximum candidate edit iterations")
+    p_cl.add_argument("--plateau", type=int, default=3, help="Stop after K consecutive rejected edits")
+    p_cl.add_argument("--budget-minutes", type=float, default=60.0, help="Wall-clock time budget in minutes")
+    p_cl.add_argument(
+        "--teacher",
+        default="none",
+        help="Teacher backend: openai:http://HOST:PORT[:model] | scripted:<path.jsonl> | none",
+    )
+    p_cl.add_argument("--workdir", default=None, help="Output directory (default: runs/climb/<skill>/<utc-ts>/)")
+    p_cl.add_argument("--think", default="off", choices=["off", "on", "auto", "false", "true"], help="Thinking mode flag")
+    p_cl.add_argument("--apply", action="store_true", help="Write accepted best version back into the skill dir")
+    p_cl.add_argument(
+        "--code-only-probe",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="Probe manifest 'solver' with no LLM call before iteration 1 (default: on)",
+    )
+    p_cl.add_argument("--gguf-sha256", default=None, help="Explicit GGUF SHA-256 (otherwise hashed once from /props model_path)")
+    p_cl.add_argument("--temperature", type=float, default=None, help="Sampling temperature override")
+    p_cl.add_argument("--max-tokens", type=int, default=None, help="Max output tokens override")
+    p_cl.add_argument("--max-attempts", type=int, default=None, help="Max runtime FIX attempts override")
+    p_cl.add_argument("--timeout", type=float, default=180.0, help="Per-request HTTP timeout in seconds")
+    p_cl.add_argument("--quiet", action="store_true")
+    p_cl.set_defaults(func=_cmd_climb)
 
     return ap
 
