@@ -39,6 +39,66 @@ CERTIFICATION_DISCLAIMER = (
     "External third-party skills bearing a P90 Certified badge outside this monorepo are NOT safety-vetted by us."
 )
 
+CATALOG_LICENSE_NOTE = (
+    "Models: Liquid AI LFM models are used under the LFM Open License v1.0 (not Apache 2.0): "
+    "free for research and non-profit use, and for commercial use only below US$10M annual revenue. "
+    "See the license. Repository code: MIT."
+)
+
+LFM_OPEN_LICENSE_1_0_SHA256 = "4d28ca14dedc0b3d0fcc2b3339f0e79931faa33874f3d24f522183a8fc70068c"
+LFM_OPEN_LICENSE_1_0_URL = "https://www.liquid.ai/lfm-license"
+LFM_OPEN_LICENSE_1_0_COMMERCIAL_TERMS = (
+    "Commercial use is licensed only while the user's Legal Entity annual revenue is below US$10,000,000 "
+    "(Section 5(a)-(b), Threshold defined as $10,000,000 or more). Qualified non-profit organizations may use "
+    "it for non-commercial or research purposes without the threshold (Section 5(c)). Not legal advice; read the license."
+)
+LFM_LICENSE_VERIFIED_UTC = "2026-11-28T13:40:44Z"
+
+
+def build_catalog_models() -> list[dict[str, Any]]:
+    """Return structured per-model license metadata for models used in Project 90."""
+    base_license = {
+        "name": "LFM Open License",
+        "version": "1.0",
+        "url": LFM_OPEN_LICENSE_1_0_URL,
+        "commercial_terms": LFM_OPEN_LICENSE_1_0_COMMERCIAL_TERMS,
+    }
+    return [
+        {
+            "id": "LiquidAI/LFM3-1.7B",
+            "params_b": 1.73,
+            "role": "reference_student",
+            "within_toaster_cap": True,
+            "id_on_hub": "LiquidAI/LFM3-1.7B",
+            "canonical_url": "https://huggingface.co/LiquidAI/LFM3-1.7B",
+            "license_file_sha256": LFM_OPEN_LICENSE_1_0_SHA256,
+            "verified_utc": LFM_LICENSE_VERIFIED_UTC,
+            "license": dict(base_license),
+        },
+        {
+            "id": "LiquidAI/LFM2.5-8B-A1B",
+            "params_b": 8.47,
+            "role": "comparison",
+            "within_toaster_cap": False,
+            "id_on_hub": "LiquidAI/LFM2.5-8B-A1B",
+            "canonical_url": "https://huggingface.co/LiquidAI/LFM2.5-8B-A1B",
+            "license_file_sha256": LFM_OPEN_LICENSE_1_0_SHA256,
+            "verified_utc": LFM_LICENSE_VERIFIED_UTC,
+            "license": dict(base_license),
+        },
+        {
+            "id": "LiquidAI/LFM2.5-24B-A2B",
+            "params_b": 23.97,
+            "role": "comparison",
+            "within_toaster_cap": False,
+            "id_on_hub": "LiquidAI/LFM2.5-24B-A2B",
+            "canonical_url": "https://huggingface.co/LiquidAI/LFM2.5-24B-A2B",
+            "license_file_sha256": LFM_OPEN_LICENSE_1_0_SHA256,
+            "verified_utc": LFM_LICENSE_VERIFIED_UTC,
+            "license": dict(base_license),
+        },
+    ]
+
 
 @dataclass(frozen=True)
 class CertificationReport:
@@ -348,6 +408,8 @@ def build_catalog(root: Path | None = None) -> dict[str, Any]:
         "hypothesis": registry.get("hypothesis", ""),
         "reference_student": registry.get("reference_student", ""),
         "max_params_b": MAX_TOASTER_PARAMS_B,
+        "license_note": CATALOG_LICENSE_NOTE,
+        "models": build_catalog_models(),
         "certification_policy": {
             "stage_1_security": "Zero-execution hardened static/AST scan (p90 scan --strict) + ClamAV virus scan + human maintainer review BEFORE any skill code runs.",
             "stage_2_p_vs_np": f"Independent P vs NP verification: 0 failures across >= {MIN_CERT_TRIALS} blind held-out trials (>= {MIN_HELDOUT_CASES} cases x >= {MIN_CERT_SEEDS} seeds) on <= {MAX_TOASTER_PARAMS_B}B model, SKILL.md <= {MAX_SKILL_LINES} lines, >= {MIN_DEV_CASES} disjoint dev cases.",

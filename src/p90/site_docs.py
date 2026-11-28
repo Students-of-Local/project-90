@@ -6,6 +6,7 @@ so on-site HTML docs stay in sync with source Markdown files in the repository.
 from __future__ import annotations
 
 import html
+import posixpath
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -65,16 +66,33 @@ DOC_SPECS: tuple[DocSpec, ...] = (
         default_title="Methodology — Project 90",
         description="How Project 90 combines teacher-to-student skill distillation and deterministic P vs NP checkers to reach 0 failures on ≤3B models.",
     ),
+    DocSpec(
+        slug="objections",
+        source_rel="docs/OBJECTIONS.md",
+        nav_key="objections",
+        kicker="Scholarly Disputation · docs/OBJECTIONS.md",
+        default_title="Objections and Replies — Project 90",
+        description="Scholastic disputation examining public and internal methodological critiques of Project 90, with numbered source notes, verdicts, and open questions.",
+    ),
 )
 
-# Map repo-relative markdown links to on-site HTML doc pages
+# Map repo-relative markdown links to on-site HTML doc pages (or canonical GitHub blobs)
 INTERNAL_DOC_MAP: dict[str, str] = {
     "skill/SKILL.md": "./p90-skill.html",
     "ops/lfm3-inference-optimisation/SKILL.md": "./lfm3-optimizer.html",
     "SECURITY.md": "./security.html",
     "CERTIFICATION.md": "./certification.html",
     "METHODOLOGY.md": "./methodology.html",
+    "docs/OBJECTIONS.md": "./objections.html",
+    "docs/CRITIQUES.md": f"{REPO_URL}/blob/main/docs/CRITIQUES.md",
 }
+
+SITE_FOOTER_LICENSE_HTML = (
+    'Models: Liquid AI LFM models are used under the '
+    '<a href="https://www.liquid.ai/lfm-license">LFM Open License v1.0</a> '
+    '(not Apache 2.0): free for research and non-profit use, and for commercial use only below US$10M annual revenue. '
+    'See the <a href="https://www.liquid.ai/lfm-license">license</a>. Repository code: MIT.'
+)
 
 NAV_MARK_SVG = (
     '<svg viewBox="0 0 64 64" width="32" height="32" fill="none" aria-hidden="true">'
@@ -131,10 +149,13 @@ def _rewrite_href(href: str, source_rel: str) -> str:
     href = href.strip()
     if href.startswith(("http://", "https://", "mailto:", "#")):
         return href
+    if href.startswith("./") and href.endswith(".html"):
+        return href
     if href in INTERNAL_DOC_MAP:
         return INTERNAL_DOC_MAP[href]
-    base_dir = Path(source_rel).parent
-    resolved = str((base_dir / href).as_posix()).lstrip("./")
+    base_dir = Path(source_rel).parent.as_posix()
+    joined = href if base_dir in ("", ".") else f"{base_dir}/{href}"
+    resolved = posixpath.normpath(joined).lstrip("./")
     if resolved in INTERNAL_DOC_MAP:
         return INTERNAL_DOC_MAP[resolved]
     return f"{REPO_URL}/blob/main/{resolved}"
@@ -159,6 +180,12 @@ def _render_inline(text: str, source_rel: str) -> str:
         return f'<a href="{url}">{label}</a>'
 
     work = re.sub(r"\[([^\]]+)\]\(([^)]+)\)", _link, work)
+    # Footnote / source-note markers [^1]
+    work = re.sub(
+        r"\[\^(\d+)\]",
+        r'<sup class="fn-ref"><a href="#note-\1" aria-label="Source note \1">[\1]</a></sup>',
+        work,
+    )
     # Bold and italic
     work = re.sub(r"\*\*([^*]+)\*\*", r"<strong>\1</strong>", work)
     work = re.sub(r"(?<!\*)\*([^*]+)\*(?!\*)", r"<em>\1</em>", work)
@@ -166,6 +193,21 @@ def _render_inline(text: str, source_rel: str) -> str:
     for idx, snippet in enumerate(code_spans):
         work = work.replace(f"\x00CODE{idx}\x00", snippet)
     return work
+
+
+def _disputation_heading_class(lvl: int, raw_text: str) -> str:
+    if lvl == 2 and raw_text.startswith("Question "):
+        return ' class="disp-question"'
+    if lvl == 3:
+        if raw_text.startswith("Objection "):
+            return ' class="disp-objection"'
+        if raw_text.startswith("On the contrary"):
+            return ' class="disp-contrary"'
+        if raw_text.startswith("I answer that"):
+            return ' class="disp-answer"'
+        if raw_text.startswith("Reply to Objection "):
+            return ' class="disp-reply"'
+    return ""
 
 
 def _is_table_sep(line: str) -> bool:
@@ -185,6 +227,7 @@ def markdown_to_html(md_text: str, source_rel: str) -> tuple[str, str | None, li
     first_h1: str | None = None
     toc: list[tuple[int, str, str]] = []
     used_ids: dict[str, int] = {}
+    current_h2: str = ""
 
     def unique_id(text: str) -> str:
         base = _slugify(text)
@@ -192,7 +235,13 @@ def markdown_to_html(md_text: str, source_rel: str) -> tuple[str, str | None, li
         used_ids[base] = cnt + 1
         return base if cnt == 0 else f"{base}-{cnt}"
 
-    def parse_list(start_idx: int, base_indent: int, ordered: bool) -> tuple[str, int]:
+    def parse_list(
+        start_idx: int,
+        base_indent: int,
+        ordered: bool,
+        *,
+        source_notes: bool = False,
+    ) -> tuple[str, int]:
         tag = "ol" if ordered else "ul"
         items: list[str] = []
         idx = start_idx
@@ -206,6 +255,7 @@ def markdown_to_html(md_text: str, source_rel: str) -> tuple[str, str | None, li
             m = pat.match(line)
             if not m or len(m.group(1)) != base_indent:
                 break
+            item_num = m.group(2) if ordered else None
             content = m.group(3) if ordered else m.group(2)
             parts = [_render_inline(content, source_rel)]
             idx += 1
@@ -248,8 +298,10 @@ def markdown_to_html(md_text: str, source_rel: str) -> tuple[str, str | None, li
                     parts.append(" " + _render_inline(stripped, source_rel))
                     idx += 1
 
-            items.append(f"<li>{''.join(parts)}</li>")
-        return f"<{tag}>\n" + "\n".join(items) + f"\n</{tag}>", idx
+            id_attr = f' id="note-{item_num}"' if (source_notes and item_num) else ""
+            items.append(f"<li{id_attr}>{''.join(parts)}</li>")
+        cls_attr = ' class="source-notes"' if source_notes else ""
+        return f"<{tag}{cls_attr}>\n" + "\n".join(items) + f"\n</{tag}>", idx
 
     while i < n:
         line = lines[i]
@@ -287,10 +339,13 @@ def markdown_to_html(md_text: str, source_rel: str) -> tuple[str, str | None, li
                 first_h1 = raw_text
                 i += 1
                 continue
+            if lvl == 2:
+                current_h2 = raw_text
             anchor = unique_id(raw_text)
             if lvl in (2, 3):
                 toc.append((lvl, anchor, re.sub(r"`([^`]*)`", r"\1", raw_text)))
-            out.append(f'<h{lvl} id="{anchor}">{_render_inline(raw_text, source_rel)}</h{lvl}>')
+            h_cls = _disputation_heading_class(lvl, raw_text)
+            out.append(f'<h{lvl} id="{anchor}"{h_cls}>{_render_inline(raw_text, source_rel)}</h{lvl}>')
             i += 1
             continue
 
@@ -328,7 +383,8 @@ def markdown_to_html(md_text: str, source_rel: str) -> tuple[str, str | None, li
             continue
         if re.match(r"^\s*\d+\.\s+", line):
             indent = len(line) - len(line.lstrip(" "))
-            list_html, i = parse_list(i, indent, ordered=True)
+            is_notes = current_h2.strip().lower() == "source notes" and indent == 0
+            list_html, i = parse_list(i, indent, ordered=True, source_notes=is_notes)
             out.append(list_html)
             continue
 
@@ -347,7 +403,9 @@ def markdown_to_html(md_text: str, source_rel: str) -> tuple[str, str | None, li
                 break
             p_lines.append(nxt)
             i += 1
-        out.append(f"<p>{_render_inline(' '.join(p_lines), source_rel)}</p>")
+        joined_p = " ".join(p_lines)
+        p_cls = ' class="disp-meta"' if joined_p.startswith("*Verdict:") and joined_p.endswith("*") else ""
+        out.append(f"<p{p_cls}>{_render_inline(joined_p, source_rel)}</p>")
 
     return "\n".join(out), first_h1, toc
 
@@ -450,6 +508,7 @@ def render_doc_page(spec: DocSpec, root: Path) -> str:
           {_nav_link("./security.html", "Security", spec.nav_key == "security")}
           {_nav_link("./certification.html", "Certification", spec.nav_key == "certification")}
           {_nav_link("./methodology.html", "Methodology", spec.nav_key == "methodology")}
+          {_nav_link("./objections.html", "Objections", spec.nav_key == "objections")}
         </div>
       </nav>
     </main>
@@ -459,11 +518,13 @@ def render_doc_page(spec: DocSpec, root: Path) -> str:
         <a href="./">Directory</a>
         <a href="./certification.html">Certification</a>
         <a href="./methodology.html">Methodology</a>
+        <a href="./objections.html">Objections</a>
         <a href="https://github.com/Students-of-Local/project-90">Students of Local</a>
         <a href="https://dbaney.com/">Donovan Baney</a>
         <a href="./catalog.json">catalog.json</a>
       </div>
       <div class="foot-note">Generated directly from <code>{html.escape(spec.source_rel)}</code> via <code>p90 build-site</code>.</div>
+      <div class="foot-license">{SITE_FOOTER_LICENSE_HTML}</div>
     </footer>
   </div>
 </body>
