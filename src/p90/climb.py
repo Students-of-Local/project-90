@@ -31,13 +31,14 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Protocol
 
 from p90.backends import ChatResponse, strip_think_tags
-from p90.runner import CheckResult, _resolve_script_cmd, _strip_frontmatter, run_trial
+from p90.runner import CheckResult, _format_case_input, _resolve_script_cmd, _strip_frontmatter, run_trial
 from p90.schema import MAX_SKILL_LINES, SkillSpec, load_jsonl, repo_root
 
 SEALED_SUBPROCESS_EXIT_CODE = 86
@@ -1201,10 +1202,11 @@ class OpenAITeacher:
         self.name = f"openai:{self.endpoint}:{self.model}"
         self._client = ClimbStudentClient(self.endpoint, timeout=timeout)
 
-    def propose_edit(self, ctx: TeacherContext) -> ProposedEdit | None:
+    def propose_edit(self, ctx: TeacherContext, *, seed_offset: int = 0, focus_hint: str = "") -> ProposedEdit | None:
         assert_no_heldout_in_teacher_context(ctx)
+        extra_focus = f"\nCandidate focus: {focus_hint}" if focus_hint else ""
         system_prompt = (
-            "You are a Project 90 skill distillation teacher improving a skill for a <=3B student model.\n"
+            "You are a Project 90 offline skill distillation teacher improving a skill for a <=3B student model.\n"
             "Propose EXACTLY ONE edit to reduce DEV failures without regressing passing DEV cases.\n"
             "Rules:\n"
             "1. ONLY edit SKILL.md (or a script in tools/ or scripts/, NEVER scripts/check.py or evals/**).\n"
@@ -1212,6 +1214,7 @@ class OpenAITeacher:
             "3. Fix the root cause of the largest failure cluster with clear rules and 1-2 short examples.\n"
             "4. Output ONLY one raw JSON object: "
             '{"path": "SKILL.md", "mode": "replace"|"diff", "content": "<full file or unified diff>", "rationale": "<short why>"}.'
+            + extra_focus
         )
         # Keep prompt comfortably under ~2200 tokens so prompt + max_tokens (1200) < 3500 tokens on 4096-ctx slots.
         compact_clusters: list[dict[str, Any]] = []
@@ -1251,8 +1254,8 @@ class OpenAITeacher:
                     {"role": "system", "content": system_prompt},
                     {"role": "user", "content": json.dumps(user_payload, ensure_ascii=False)},
                 ],
-                seed=100 + ctx.iteration,
-                temperature=self.temperature,
+                seed=100 + ctx.iteration * 10 + seed_offset,
+                temperature=self.temperature + (0.15 * seed_offset if seed_offset > 0 else 0.0),
                 max_tokens=self.max_tokens,
                 think=False,
             )
@@ -1278,6 +1281,34 @@ class OpenAITeacher:
             content=content,
             rationale=str(obj.get("rationale") or ""),
         )
+
+    def propose_edits(self, ctx: TeacherContext, k: int = 2) -> list[ProposedEdit | TeacherNoValidEdit]:
+        """Propose up to k candidate edits concurrently for parallel candidate evaluation."""
+        count = max(1, int(k))
+        if count == 1:
+            try:
+                ed = self.propose_edit(ctx, seed_offset=0)
+                return [ed] if ed is not None else []
+            except TeacherNoValidEdit as exc:
+                return [exc]
+
+        hints = [
+            "Focus on fixing the #1 failure cluster with sharper numbered decision rules.",
+            "Focus on strict output format, edge cases, and concise worked examples without regressing passing cases.",
+        ]
+
+        def _one(idx: int) -> ProposedEdit | TeacherNoValidEdit | None:
+            try:
+                return self.propose_edit(ctx, seed_offset=idx, focus_hint=hints[idx % len(hints)])
+            except TeacherNoValidEdit as exc:
+                return exc
+
+        out: list[ProposedEdit | TeacherNoValidEdit] = []
+        with ThreadPoolExecutor(max_workers=min(count, 2)) as pool:
+            for item in pool.map(_one, range(count)):
+                if item is not None:
+                    out.append(item)
+        return out
 
 
 def parse_teacher_spec(spec: str | None, *, max_tokens: int = 1200) -> TeacherBackend:
@@ -1341,7 +1372,7 @@ def run_code_only_probe(
     failures = total - passed
     all_passed = total > 0 and passed == total
     msg = (
-        f"code-only: {passed}/{total} pass — no LLM needed"
+        f"code-only: {passed}/{total} pass — no LLM needed — defer to shared script skill"
         if all_passed
         else f"code-only: {passed}/{total} pass ({failures} failures) — continuing with LLM climb"
     )
@@ -1357,7 +1388,132 @@ def run_code_only_probe(
 
 
 # ---------------------------------------------------------------------------
-# Parallel async dev evaluation (bounded queue + semaphore = slots)
+# Fast-loop helpers: pre-rendered dev pool, prefix warmup, fail-fast ordering
+# ---------------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class PreRenderedItem:
+    case: dict[str, Any]
+    case_id: str
+    formatted_input: str
+    runtime_payload: dict[str, Any]
+
+
+@dataclass(frozen=True)
+class PreRenderedDevPool:
+    """Materialized dev pool + byte-identical skill prefix built once per skill version."""
+
+    skill_sha: str
+    skill_text: str
+    prefix_sha256: str
+    items: tuple[PreRenderedItem, ...]
+
+
+def build_prerendered_dev_pool(
+    dev_cases: list[dict[str, Any]],
+    *,
+    skill_sha: str,
+    skill_text: str,
+) -> PreRenderedDevPool:
+    """Materialize formatted inputs and runtime payloads once per skill version."""
+    items = tuple(
+        PreRenderedItem(
+            case=c,
+            case_id=str(c["id"]),
+            formatted_input=_format_case_input(c["input"]),
+            runtime_payload={"id": c["id"], "input": c["input"]},
+        )
+        for c in dev_cases
+    )
+    prefix_sha = hashlib.sha256(skill_text.encode("utf-8")).hexdigest()
+    return PreRenderedDevPool(
+        skill_sha=skill_sha,
+        skill_text=skill_text,
+        prefix_sha256=prefix_sha,
+        items=items,
+    )
+
+
+def warmup_prefix_cache(
+    client: ClimbStudentClient,
+    model: str,
+    skill_text: str,
+    *,
+    think: bool | None,
+) -> tuple[bool, float]:
+    """Send one lightweight request with the exact system SKILL.md prefix to populate llama-server --cache-reuse."""
+    if not skill_text:
+        return False, 0.0
+    t0 = time.perf_counter()
+    try:
+        client.chat(
+            model=model,
+            messages=[
+                {"role": "system", "content": skill_text},
+                {"role": "user", "content": "OK"},
+            ],
+            seed=1,
+            temperature=0.0,
+            max_tokens=1,
+            think=think,
+        )
+        return True, round(time.perf_counter() - t0, 3)
+    except Exception:
+        return False, round(time.perf_counter() - t0, 3)
+
+
+def order_trials_fail_fast(
+    dev_pool: PreRenderedDevPool,
+    seeds: int,
+    *,
+    prev_failed_keys: set[tuple[str, int]] | None = None,
+    prev_passed_keys: set[tuple[str, int]] | None = None,
+    prev_attempts: dict[tuple[str, int], int] | None = None,
+) -> list[tuple[PreRenderedItem, int]]:
+    """Fail-fast trial order: prior failures first, then likely regressions (passed last iter), then the rest."""
+    tier1_prior_fail: list[tuple[PreRenderedItem, int]] = []
+    tier2_fragile_pass: list[tuple[PreRenderedItem, int]] = []
+    tier2_other_pass: list[tuple[PreRenderedItem, int]] = []
+    tier3_rest: list[tuple[PreRenderedItem, int]] = []
+
+    failed_set = prev_failed_keys or set()
+    passed_set = prev_passed_keys or set()
+    att_map = prev_attempts or {}
+
+    for seed in range(1, seeds + 1):
+        for item in dev_pool.items:
+            key = (item.case_id, seed)
+            if key in failed_set:
+                tier1_prior_fail.append((item, seed))
+            elif key in passed_set:
+                if att_map.get(key, 1) > 1:
+                    tier2_fragile_pass.append((item, seed))
+                else:
+                    tier2_other_pass.append((item, seed))
+            else:
+                tier3_rest.append((item, seed))
+    return tier1_prior_fail + tier2_fragile_pass + tier2_other_pass + tier3_rest
+
+
+@dataclass
+class EvalOutcome:
+    trials: list[ClimbTrialResult]
+    wall_s: float
+    student_s: float
+    checker_s: float
+    warmup_ran: bool
+    warmup_s: float
+    prefix_sha256: str
+    early_stopped: bool
+    early_stop_reason: str
+    trials_completed: int
+    trials_skipped: int
+    failures: int
+    regressions: list[tuple[str, int]]
+
+
+# ---------------------------------------------------------------------------
+# Parallel async dev evaluation (bounded queue + semaphore = slots + fail-fast)
 # ---------------------------------------------------------------------------
 
 async def evaluate_dev_parallel(
@@ -1379,24 +1535,87 @@ async def evaluate_dev_parallel(
     run_meta: dict[str, Any],
     mode: str = "distilled",
     sealed_roots: tuple[str, ...] | None = None,
-) -> tuple[list[ClimbTrialResult], float]:
-    """Run dev_cases x seeds concurrently using asyncio.Semaphore(slots) and a bounded Queue."""
-    skill_text = (
-        _strip_frontmatter(spec.skill_md_path.read_text(encoding="utf-8"))
-        if mode == "distilled"
-        else None
+    dev_pool: PreRenderedDevPool | None = None,
+    ordered_pairs: list[tuple[PreRenderedItem, int]] | None = None,
+    shared_sem: asyncio.Semaphore | None = None,
+    early_stop: bool = False,
+    baseline_failures: int | None = None,
+    prev_passed_keys: set[tuple[str, int]] | None = None,
+    prefix_warmup: bool = True,
+    candidate_index: int = 0,
+) -> EvalOutcome:
+    """Run dev_cases x seeds concurrently using asyncio.Semaphore(slots), bounded Queue, prefix warmup, and fail-fast early stop."""
+    if dev_pool is None:
+        skill_text = (
+            _strip_frontmatter(spec.skill_md_path.read_text(encoding="utf-8"))
+            if mode == "distilled"
+            else ""
+        )
+        dev_pool = build_prerendered_dev_pool(dev_cases, skill_sha=skill_sha, skill_text=skill_text)
+    else:
+        skill_text = dev_pool.skill_text
+
+    pairs = (
+        ordered_pairs
+        if ordered_pairs is not None
+        else [(item, seed) for seed in range(1, seeds + 1) for item in dev_pool.items]
     )
-    checker_fn = make_guarded_checker(protected_paths, sealed_roots)
-    renderer_fn = make_guarded_renderer(protected_paths, sealed_roots)
+    total_expected = len(pairs)
+
+    base_checker_fn = make_guarded_checker(protected_paths, sealed_roots)
+    base_renderer_fn = make_guarded_renderer(protected_paths, sealed_roots)
 
     eff_slots = max(1, int(slots))
-    queue: asyncio.Queue[tuple[dict[str, Any], int] | None] = asyncio.Queue(maxsize=eff_slots)
-    sem = asyncio.Semaphore(eff_slots)
+    sem = shared_sem if shared_sem is not None else asyncio.Semaphore(eff_slots)
+    queue: asyncio.Queue[tuple[PreRenderedItem, int] | None] = asyncio.Queue(maxsize=eff_slots)
     results: list[ClimbTrialResult] = []
-    log_lock = threading.Lock()
+    state_lock = threading.Lock()
+    stop_event = threading.Event()
+    early_state: dict[str, Any] = {
+        "stopped": False,
+        "reason": "",
+        "failures": 0,
+        "regressions": [],
+        "student_thread_s": 0.0,
+        "checker_thread_s": 0.0,
+    }
+    passed_baseline = prev_passed_keys or set()
+
     t_wall_start = time.perf_counter()
 
-    def _run_one_sync(case: dict[str, Any], seed: int) -> ClimbTrialResult:
+    # Prefix cache warmup: one request with exact byte-identical system SKILL.md prefix before fan-out
+    warmup_ran = False
+    warmup_s = 0.0
+    if mode == "distilled" and prefix_warmup and skill_text:
+        async with sem:
+            warmup_ran, warmup_s = await asyncio.to_thread(
+                warmup_prefix_cache,
+                client,
+                model,
+                skill_text,
+                think=think,
+            )
+
+    def _run_one_sync(item: PreRenderedItem, seed: int) -> ClimbTrialResult | None:
+        if stop_event.is_set():
+            return None
+        case = item.case
+        local_checker_s = [0.0]
+
+        def timed_checker(checker_path: Path, phase: str, payload: dict[str, Any], candidate_output: str, timeout: int = 30) -> CheckResult:
+            t0 = time.perf_counter()
+            try:
+                return base_checker_fn(checker_path, phase, payload, candidate_output, timeout=timeout)
+            finally:
+                local_checker_s[0] += time.perf_counter() - t0
+
+        def timed_renderer(renderer_path: Path, raw_output: str, runtime_payload: dict[str, Any] | None = None, timeout: int = 15) -> CheckResult:
+            t0 = time.perf_counter()
+            try:
+                return base_renderer_fn(renderer_path, raw_output, runtime_payload, timeout=timeout)
+            finally:
+                local_checker_s[0] += time.perf_counter() - t0
+
         rec = run_trial(
             spec,
             case,
@@ -1408,9 +1627,9 @@ async def evaluate_dev_parallel(
             max_tokens=max_tokens,
             max_attempts=1 if mode == "bare" else max_attempts,
             think=think,
-            checker_fn=checker_fn,
-            renderer_fn=renderer_fn,
-            skill_text_override=skill_text,
+            checker_fn=timed_checker,
+            renderer_fn=timed_renderer,
+            skill_text_override=skill_text if mode == "distilled" else None,
         )
         if not rec.final_output.strip():
             passed = False
@@ -1434,7 +1653,7 @@ async def evaluate_dev_parallel(
             ts=ts,
             iter=iteration,
             skill_sha=skill_sha,
-            case_id=str(case["id"]),
+            case_id=item.case_id,
             seed=seed,
             verdict="pass" if passed else "fail",
             fail_reason=fail_reason,
@@ -1450,6 +1669,7 @@ async def evaluate_dev_parallel(
         log_row = {
             "ts": trial_res.ts,
             "iter": trial_res.iter,
+            "candidate_idx": candidate_index,
             "mode": mode,
             "skill_sha": trial_res.skill_sha,
             "case_id": trial_res.case_id,
@@ -1458,6 +1678,7 @@ async def evaluate_dev_parallel(
             "fail_reason": trial_res.fail_reason,
             "attempts": trial_res.attempts,
             "latency_ms": trial_res.latency_ms,
+            "checker_ms": round(local_checker_s[0] * 1000.0, 1),
             "tokens_out": trial_res.tokens_out,
             "tok_per_sec": trial_res.tok_per_sec,
             "git_sha": run_meta["git_sha"],
@@ -1471,32 +1692,54 @@ async def evaluate_dev_parallel(
             "think": run_meta["think"],
             "temperature": run_meta["temperature"],
             "endpoint": run_meta["endpoint"],
+            "teacher_role": run_meta.get("teacher_role", "offline_editor"),
             "teacher_model": run_meta.get("teacher_model"),
             "teacher_gguf_sha256": run_meta.get("teacher_gguf_sha256"),
         }
         line = json.dumps(log_row, ensure_ascii=False) + "\n"
-        with log_lock:
+        key = (item.case_id, seed)
+        with state_lock:
+            early_state["student_thread_s"] += rec.latency_ms / 1000.0
+            early_state["checker_thread_s"] += local_checker_s[0]
+            if not passed:
+                early_state["failures"] += 1
+                if key in passed_baseline:
+                    early_state["regressions"].append(key)
+                    if early_stop and not stop_event.is_set():
+                        early_state["stopped"] = True
+                        early_state["reason"] = "regression"
+                        stop_event.set()
+                if early_stop and baseline_failures is not None and early_state["failures"] >= baseline_failures and not stop_event.is_set():
+                    early_state["stopped"] = True
+                    early_state["reason"] = "cannot_beat_baseline"
+                    stop_event.set()
             with trials_log_path.open("a", encoding="utf-8") as fh:
                 fh.write(line)
         return trial_res
 
     async def producer() -> None:
-        for seed in range(1, seeds + 1):
-            for case in dev_cases:
-                await queue.put((case, seed))
+        for item, seed in pairs:
+            if stop_event.is_set():
+                break
+            await queue.put((item, seed))
         for _ in range(eff_slots):
             await queue.put(None)
 
     async def worker() -> None:
         while True:
-            item = await queue.get()
+            item_pair = await queue.get()
             try:
-                if item is None:
+                if item_pair is None:
                     return
-                case, seed = item
+                if stop_event.is_set():
+                    continue
+                item, seed = item_pair
                 async with sem:
-                    tr = await asyncio.to_thread(_run_one_sync, case, seed)
-                results.append(tr)
+                    if stop_event.is_set():
+                        continue
+                    tr = await asyncio.to_thread(_run_one_sync, item, seed)
+                if tr is not None:
+                    results.append(tr)
             finally:
                 queue.task_done()
 
@@ -1513,8 +1756,37 @@ async def evaluate_dev_parallel(
         raise
 
     wall_s = round(time.perf_counter() - t_wall_start, 3)
+    eval_body_s = max(0.0, wall_s - warmup_s)
+    stu_t = early_state["student_thread_s"]
+    chk_t = early_state["checker_thread_s"]
+    tot_t = stu_t + chk_t
+    if tot_t > 0 and eval_body_s > 0:
+        active_s = min(eval_body_s, tot_t)
+        student_s = round(min(wall_s, warmup_s + active_s * (stu_t / tot_t)), 3)
+        checker_s = round(min(max(0.0, wall_s - student_s), active_s * (chk_t / tot_t)), 3)
+    else:
+        student_s = round(min(wall_s, warmup_s), 3)
+        checker_s = 0.0
+
     results.sort(key=lambda r: (r.seed, r.case_id))
-    return results, wall_s
+    completed = len(results)
+    skipped = max(0, total_expected - completed)
+    regs = sorted(set(early_state["regressions"]))
+    return EvalOutcome(
+        trials=results,
+        wall_s=wall_s,
+        student_s=student_s,
+        checker_s=checker_s,
+        warmup_ran=warmup_ran,
+        warmup_s=warmup_s,
+        prefix_sha256=dev_pool.prefix_sha256,
+        early_stopped=bool(early_state["stopped"]),
+        early_stop_reason=str(early_state["reason"]),
+        trials_completed=completed,
+        trials_skipped=skipped,
+        failures=int(early_state["failures"]),
+        regressions=regs,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -1549,21 +1821,52 @@ def _read_skill_text_files(skill_dir: Path, manifest: dict[str, Any]) -> dict[st
 def format_summary_table(summary: dict[str, Any]) -> str:
     lines = [
         "",
-        f"p90 climb summary — skill={summary['skill_id']} model={summary['model']} slots={summary['slots']} stop={summary['stop_reason']}",
-        f"{'ITER':>4}  {'SHA':>10}  {'FAILS':>9}  {'TASKS/MIN':>10}  {'WALL_S':>8}  {'TOK/S':>8}  {'ACCEPTED':>8}",
-        "-" * 69,
+        f"p90 climb summary — skill={summary['skill_id']} model={summary['model']} slots={summary['slots']} (-np={summary.get('server_np')}) stop={summary['stop_reason']}",
+        f"{'ITER':>4}  {'SHA':>10}  {'FAILS':>9}  {'TASKS/MIN':>10}  {'WALL_S':>7}  {'TCHR_S':>7}  {'STU_S':>7}  {'CHK_S':>7}  {'OVH_S':>7}  {'EARLY':>5}  {'ACC':>4}",
+        "-" * 99,
     ]
     for it in summary.get("iterations", []):
         fails_str = f"{it['dev_failures']}/{it['dev_trials']}"
         acc_str = "yes" if it["accepted"] else "no"
+        es_str = "yes" if it.get("early_stopped") else "no"
         lines.append(
             f"{it['iter']:>4}  {it['skill_sha'][:10]:>10}  {fails_str:>9}  "
-            f"{it['tasks_per_min']:>10.1f}  {it['wall_s']:>8.2f}  {it['mean_tok_s']:>8.1f}  {acc_str:>8}"
+            f"{it['tasks_per_min']:>10.1f}  {it['wall_s']:>7.2f}  {it.get('teacher_s', 0.0):>7.2f}  "
+            f"{it.get('student_s', 0.0):>7.2f}  {it.get('checker_s', 0.0):>7.2f}  {it.get('overhead_s', 0.0):>7.2f}  "
+            f"{es_str:>5}  {acc_str:>4}"
         )
     lines.append(f"Failure curve: {summary.get('failure_curve', [])}")
+    lines.append(
+        f"Fast loop:     prefix_warmup={summary.get('prefix_warmup_ran_count', 0)} "
+        f"early_stops={summary.get('early_stops_count', 0)} skipped_trials={summary.get('total_trials_skipped', 0)} "
+        f"candidates={summary.get('candidates_per_iter', 1)}"
+    )
     lines.append(f"Best version:  {summary.get('best_sha', '')[:12]} (applied={summary.get('applied', False)})")
     lines.append(f"Workdir:       {summary.get('workdir', '')}")
     return "\n".join(lines)
+
+
+def _propose_candidate_edits(
+    teacher_backend: TeacherBackend,
+    tctx: TeacherContext,
+    k: int,
+) -> list[ProposedEdit | TeacherNoValidEdit | None]:
+    """Request up to k candidate edits from the offline teacher."""
+    if k > 1 and hasattr(teacher_backend, "propose_edits"):
+        return list(teacher_backend.propose_edits(tctx, k=k))  # type: ignore[attr-defined]
+    if k > 1 and isinstance(teacher_backend, ScriptedTeacher):
+        out: list[ProposedEdit | TeacherNoValidEdit | None] = []
+        for _ in range(k):
+            ed = teacher_backend.propose_edit(tctx)
+            if ed is None:
+                break
+            out.append(ed)
+        return out
+    try:
+        ed = teacher_backend.propose_edit(tctx)
+        return [ed]
+    except TeacherNoValidEdit as exc:
+        return [exc]
 
 
 def run_climb(
@@ -1586,6 +1889,9 @@ def run_climb(
     max_tokens: int | None = None,
     max_attempts: int | None = None,
     teacher_max_tokens: int = 1200,
+    candidates: int = 1,
+    early_stop: bool = True,
+    prefix_warmup: bool = True,
     timeout: float = 180.0,
     retry_base_delay: float = 0.25,
     retry_max_delay: float = 8.0,
@@ -1595,7 +1901,7 @@ def run_climb(
     guard_out: dict[str, Any] | None = None,
     sealed_roots: list[Path] | None = None,
 ) -> dict[str, Any]:
-    """Run the closed dev hill-climb loop and return the summary dict."""
+    """Run the closed fast-loop dev hill-climb and return the summary dict."""
     skill_dir = resolve_skill_dir(skill_id_or_dir, root=root)
     heldout_ref = skill_dir / "evals" / "heldout.jsonl"
     eff_sealed_roots = get_sealed_roots(sealed_roots)
@@ -1670,6 +1976,11 @@ def run_climb(
         server_np = int(probed.get("slots") or (slots if slots is not None else 1))
         eff_slots = int(slots) if slots is not None else server_np
         eff_slots = max(1, eff_slots)
+        eff_candidates = max(1, int(candidates))
+        # Leave slot headroom when running multiple candidates concurrently so total in-flight never exceeds -np
+        slot_headroom = (2 if eff_slots >= 8 else (1 if eff_slots >= 4 else 0)) if eff_candidates > 1 else 0
+        parallel_slot_budget = max(1, min(eff_slots, server_np) - slot_headroom) if eff_candidates > 1 else eff_slots
+
         eff_model = model or probed.get("model_alias") or (probed["models"][0] if probed.get("models") else "local-model")
         eff_gguf_sha = resolve_gguf_sha256(gguf_sha256, probed.get("model_path"))
         eff_ctx = probed.get("ctx")
@@ -1701,6 +2012,7 @@ def run_climb(
             "think": think_label,
             "temperature": eff_temp,
             "endpoint": endpoint.rstrip("/"),
+            "teacher_role": "offline_editor",
             "teacher_model": teacher_model,
             "teacher_gguf_sha256": teacher_gguf_sha,
         }
@@ -1715,6 +2027,7 @@ def run_climb(
             "ctx": eff_ctx,
             "slots": eff_slots,
             "server_np": server_np,
+            "parallel_slot_budget": parallel_slot_budget,
             "certify_at_np": server_np,
             "certify_at_np_note": (
                 "Batched 1-slot vs multi-slot outputs are not guaranteed byte-identical; "
@@ -1724,8 +2037,17 @@ def run_climb(
             "think": think_label,
             "temperature": eff_temp,
             "teacher": teacher_backend.name,
+            "teacher_role": "offline_editor",
+            "runtime_student_only": True,
             "teacher_model": teacher_model,
             "teacher_gguf_sha256": teacher_gguf_sha,
+            "fast_loop": True,
+            "candidates_per_iter": eff_candidates,
+            "early_stop_enabled": early_stop,
+            "prefix_warmup_enabled": prefix_warmup,
+            "prefix_warmup_ran_count": 0,
+            "early_stops_count": 0,
+            "total_trials_skipped": 0,
             "git_sha": git_sha,
             "git_dirty": git_dirty,
             "seeds": seeds,
@@ -1773,27 +2095,47 @@ def run_climb(
 
         t_budget_start = time.monotonic()
         budget_sec = float(budget_minutes) * 60.0
+        total_expected_trials = len(dev_cases) * seeds
 
         def _record_iter(
             it_num: int,
             sha: str,
-            trials: list[ClimbTrialResult],
-            wall_s: float,
+            outcome: EvalOutcome,
+            *,
+            iter_wall_s: float,
+            teacher_s: float,
             accepted: bool,
+            candidates_evaluated: int = 1,
         ) -> tuple[int, int]:
-            dev_trials = len(trials)
-            dev_failures = sum(1 for t in trials if t.verdict != "pass")
-            tasks_per_min = round((dev_trials / wall_s) * 60.0, 2) if wall_s > 0 else 0.0
-            tps_vals = [t.tok_per_sec for t in trials if t.tok_per_sec > 0]
+            dev_trials = total_expected_trials
+            dev_failures = outcome.failures
+            tasks_per_min = round((outcome.trials_completed / iter_wall_s) * 60.0, 2) if iter_wall_s > 0 else 0.0
+            tps_vals = [t.tok_per_sec for t in outcome.trials if t.tok_per_sec > 0]
             mean_tok_s = round(statistics.mean(tps_vals), 1) if tps_vals else 0.0
+            t_s = round(teacher_s, 3)
+            s_s = round(min(max(0.0, iter_wall_s - t_s), outcome.student_s), 3)
+            c_s = round(min(max(0.0, iter_wall_s - t_s - s_s), outcome.checker_s), 3)
+            o_s = round(max(0.0, iter_wall_s - t_s - s_s - c_s), 3)
             summary["iterations"].append(
                 {
                     "iter": it_num,
                     "skill_sha": sha,
                     "dev_failures": dev_failures,
                     "dev_trials": dev_trials,
+                    "trials_completed": outcome.trials_completed,
+                    "trials_skipped": outcome.trials_skipped,
+                    "early_stopped": outcome.early_stopped,
+                    "early_stop_reason": outcome.early_stop_reason,
+                    "prefix_warmup_ran": outcome.warmup_ran,
+                    "prefix_warmup_s": outcome.warmup_s,
+                    "prefix_sha256": outcome.prefix_sha256,
+                    "candidates_evaluated": candidates_evaluated,
                     "tasks_per_min": tasks_per_min,
-                    "wall_s": wall_s,
+                    "wall_s": round(iter_wall_s, 3),
+                    "teacher_s": t_s,
+                    "student_s": s_s,
+                    "checker_s": c_s,
+                    "overhead_s": o_s,
                     "mean_tok_s": mean_tok_s,
                     "accepted": accepted,
                 }
@@ -1804,7 +2146,10 @@ def run_climb(
         # Baseline evaluation (iteration 0)
         verify_pinned_files(pinned_frozen)
         current_sha = initial_sha
-        current_trials, wall_s = asyncio.run(
+        t_iter0 = time.perf_counter()
+        init_skill_text = _strip_frontmatter(staging_spec.skill_md_path.read_text(encoding="utf-8"))
+        init_pool = build_prerendered_dev_pool(dev_cases, skill_sha=current_sha, skill_text=init_skill_text)
+        iter0_outcome = asyncio.run(
             evaluate_dev_parallel(
                 staging_spec,
                 dev_cases,
@@ -1822,10 +2167,21 @@ def run_climb(
                 trials_log_path=trials_log_path,
                 run_meta=run_meta,
                 sealed_roots=eff_sealed_roots,
+                dev_pool=init_pool,
+                early_stop=False,
+                prefix_warmup=prefix_warmup,
             )
         )
-        current_failures, total_trials = _record_iter(0, current_sha, current_trials, wall_s, True)
+        if iter0_outcome.warmup_ran:
+            summary["prefix_warmup_ran_count"] += 1
+        iter0_wall_s = time.perf_counter() - t_iter0
+        current_trials = iter0_outcome.trials
+        current_failures, total_trials = _record_iter(
+            0, current_sha, iter0_outcome, iter_wall_s=iter0_wall_s, teacher_s=0.0, accepted=True
+        )
         current_passed_keys = {(t.case_id, t.seed) for t in current_trials if t.verdict == "pass"}
+        current_failed_keys = {(t.case_id, t.seed) for t in current_trials if t.verdict != "pass"}
+        current_attempts = {(t.case_id, t.seed): t.attempts for t in current_trials}
         history: list[dict[str, Any]] = []
 
         if current_failures == 0:
@@ -1835,12 +2191,14 @@ def run_climb(
         else:
             consecutive_rejections = 0
             stop_reason = "max_iters"
+            skill_rel = Path(spec.manifest.get("skill_file", "SKILL.md")).as_posix()
 
             for it in range(1, max_iters + 1):
                 if (time.monotonic() - t_budget_start) >= budget_sec:
                     stop_reason = "budget"
                     break
 
+                t_iter_start = time.perf_counter()
                 verify_pinned_files(pinned_frozen)
 
                 clusters = cluster_failures(current_trials)
@@ -1853,133 +2211,173 @@ def run_climb(
                 )
                 assert_no_heldout_in_teacher_context(tctx)
 
-                try:
-                    edit = teacher_backend.propose_edit(tctx)
-                except TeacherNoValidEdit as exc:
-                    diff_rec = {
-                        "ts": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-                        "iter": it,
-                        "parent_sha": current_sha,
-                        "candidate_sha": current_sha,
-                        "target_path": "",
-                        "accepted": False,
-                        "reason": str(exc),
-                        "failures_before": current_failures,
-                        "failures_after": current_failures,
-                        "regressions": [],
-                        "diff": "",
-                        "rationale": "",
-                    }
-                    _append_jsonl(diffs_log_path, diff_rec)
-                    history.append({k: diff_rec[k] for k in ("iter", "target_path", "accepted", "reason", "failures_before", "failures_after")})
-                    consecutive_rejections += 1
-                    if consecutive_rejections >= plateau:
-                        stop_reason = "plateau"
-                        break
-                    continue
+                t_teacher_start = time.perf_counter()
+                raw_proposals = _propose_candidate_edits(teacher_backend, tctx, eff_candidates)
+                teacher_s = round(time.perf_counter() - t_teacher_start, 3)
 
-                if edit is None:
+                # Handle no-teacher / exhausted ScriptedTeacher
+                if not raw_proposals or all(p is None for p in raw_proposals):
                     stop_reason = "no_teacher" if teacher_backend.name == "none" else "teacher_exhausted"
                     break
 
-                allowed, norm_rel, reject_reason = validate_edit_target(edit.target_path, spec.manifest)
-                if not allowed:
-                    diff_rec = {
-                        "ts": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-                        "iter": it,
-                        "parent_sha": current_sha,
-                        "candidate_sha": current_sha,
-                        "target_path": norm_rel,
-                        "accepted": False,
-                        "reason": reject_reason,
-                        "failures_before": current_failures,
-                        "failures_after": current_failures,
-                        "regressions": [],
-                        "diff": "",
-                        "rationale": edit.rationale,
-                    }
-                    _append_jsonl(diffs_log_path, diff_rec)
-                    history.append({k: diff_rec[k] for k in ("iter", "target_path", "accepted", "reason", "failures_before", "failures_after")})
+                # Prepare valid candidate directories for concurrent evaluation
+                prepared_candidates: list[dict[str, Any]] = []
+                seen_cand_shas: set[str] = set()
+
+                for c_idx, prop in enumerate(raw_proposals):
+                    if prop is None:
+                        continue
+                    if isinstance(prop, TeacherNoValidEdit):
+                        diff_rec = {
+                            "ts": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                            "iter": it,
+                            "candidate_idx": c_idx,
+                            "parent_sha": current_sha,
+                            "candidate_sha": current_sha,
+                            "target_path": "",
+                            "accepted": False,
+                            "reason": str(prop),
+                            "failures_before": current_failures,
+                            "failures_after": current_failures,
+                            "regressions": [],
+                            "diff": "",
+                            "rationale": "",
+                        }
+                        _append_jsonl(diffs_log_path, diff_rec)
+                        history.append({k: diff_rec[k] for k in ("iter", "target_path", "accepted", "reason", "failures_before", "failures_after")})
+                        continue
+
+                    allowed, norm_rel, reject_reason = validate_edit_target(prop.target_path, spec.manifest)
+                    if not allowed:
+                        diff_rec = {
+                            "ts": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                            "iter": it,
+                            "candidate_idx": c_idx,
+                            "parent_sha": current_sha,
+                            "candidate_sha": current_sha,
+                            "target_path": norm_rel,
+                            "accepted": False,
+                            "reason": reject_reason,
+                            "failures_before": current_failures,
+                            "failures_after": current_failures,
+                            "regressions": [],
+                            "diff": "",
+                            "rationale": prop.rationale,
+                        }
+                        _append_jsonl(diffs_log_path, diff_rec)
+                        history.append({k: diff_rec[k] for k in ("iter", "target_path", "accepted", "reason", "failures_before", "failures_after")})
+                        continue
+
+                    base_target_file = staging_dir / norm_rel
+                    before_text = base_target_file.read_text(encoding="utf-8") if base_target_file.is_file() else ""
+                    try:
+                        after_text = apply_unified_diff(before_text, prop.content) if prop.mode == "diff" else prop.content
+                    except ValueError as exc:
+                        diff_rec = {
+                            "ts": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                            "iter": it,
+                            "candidate_idx": c_idx,
+                            "parent_sha": current_sha,
+                            "candidate_sha": current_sha,
+                            "target_path": norm_rel,
+                            "accepted": False,
+                            "reason": f"invalid_diff: {exc}",
+                            "failures_before": current_failures,
+                            "failures_after": current_failures,
+                            "regressions": [],
+                            "diff": prop.content[:2000],
+                            "rationale": prop.rationale,
+                        }
+                        _append_jsonl(diffs_log_path, diff_rec)
+                        history.append({k: diff_rec[k] for k in ("iter", "target_path", "accepted", "reason", "failures_before", "failures_after")})
+                        continue
+
+                    if norm_rel == skill_rel and len(after_text.splitlines()) > MAX_SKILL_LINES:
+                        diff_rec = {
+                            "ts": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                            "iter": it,
+                            "candidate_idx": c_idx,
+                            "parent_sha": current_sha,
+                            "candidate_sha": current_sha,
+                            "target_path": norm_rel,
+                            "accepted": False,
+                            "reason": f"skill_too_long: {len(after_text.splitlines())} lines > {MAX_SKILL_LINES}",
+                            "failures_before": current_failures,
+                            "failures_after": current_failures,
+                            "regressions": [],
+                            "diff": make_unified_diff(norm_rel, before_text, after_text),
+                            "rationale": prop.rationale,
+                        }
+                        _append_jsonl(diffs_log_path, diff_rec)
+                        history.append({k: diff_rec[k] for k in ("iter", "target_path", "accepted", "reason", "failures_before", "failures_after")})
+                        continue
+
+                    cand_dir = wd / f"staging_cand_{c_idx}"
+                    if cand_dir.exists():
+                        shutil.rmtree(cand_dir)
+                    cand_dir.mkdir(parents=True, exist_ok=True)
+                    sync_version_to_dir(versions_dir / current_sha, cand_dir, spec.manifest)
+                    cand_target = cand_dir / norm_rel
+                    cand_target.parent.mkdir(parents=True, exist_ok=True)
+                    cand_target.write_text(after_text, encoding="utf-8")
+
+                    verify_pinned_files(pinned_frozen)
+                    candidate_sha, _cand_ver_dir = snapshot_skill_version(cand_dir, versions_dir, spec.manifest)
+                    if candidate_sha in seen_cand_shas:
+                        continue
+                    seen_cand_shas.add(candidate_sha)
+
+                    cand_spec = SkillSpec(
+                        skill_dir=cand_dir,
+                        manifest=spec.manifest,
+                        skill_md_path=cand_dir / skill_rel,
+                        checker_path=cand_dir / checker_rel,
+                        dev_path=dev_path,
+                        heldout_path=heldout_ref,
+                    )
+                    cand_skill_text = _strip_frontmatter(cand_spec.skill_md_path.read_text(encoding="utf-8"))
+                    cand_pool = build_prerendered_dev_pool(dev_cases, skill_sha=candidate_sha, skill_text=cand_skill_text)
+                    ordered = order_trials_fail_fast(
+                        cand_pool,
+                        seeds,
+                        prev_failed_keys=current_failed_keys,
+                        prev_passed_keys=current_passed_keys,
+                        prev_attempts=current_attempts,
+                    )
+                    prepared_candidates.append(
+                        {
+                            "idx": c_idx,
+                            "spec": cand_spec,
+                            "sha": candidate_sha,
+                            "pool": cand_pool,
+                            "ordered": ordered,
+                            "target_path": norm_rel,
+                            "diff": make_unified_diff(norm_rel, before_text, after_text),
+                            "rationale": prop.rationale,
+                        }
+                    )
+
+                if not prepared_candidates:
                     consecutive_rejections += 1
                     if consecutive_rejections >= plateau:
                         stop_reason = "plateau"
                         break
                     continue
 
-                # Compute new file content in memory before writing to staging
-                target_file = staging_dir / norm_rel
-                before_text = target_file.read_text(encoding="utf-8") if target_file.is_file() else ""
-                try:
-                    if edit.mode == "diff":
-                        after_text = apply_unified_diff(before_text, edit.content)
-                    else:
-                        after_text = edit.content
-                except ValueError as exc:
-                    diff_rec = {
-                        "ts": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-                        "iter": it,
-                        "parent_sha": current_sha,
-                        "candidate_sha": current_sha,
-                        "target_path": norm_rel,
-                        "accepted": False,
-                        "reason": f"invalid_diff: {exc}",
-                        "failures_before": current_failures,
-                        "failures_after": current_failures,
-                        "regressions": [],
-                        "diff": edit.content[:2000],
-                        "rationale": edit.rationale,
-                    }
-                    _append_jsonl(diffs_log_path, diff_rec)
-                    history.append({k: diff_rec[k] for k in ("iter", "target_path", "accepted", "reason", "failures_before", "failures_after")})
-                    consecutive_rejections += 1
-                    if consecutive_rejections >= plateau:
-                        stop_reason = "plateau"
-                        break
-                    continue
-
-                skill_rel = Path(spec.manifest.get("skill_file", "SKILL.md")).as_posix()
-                if norm_rel == skill_rel and len(after_text.splitlines()) > MAX_SKILL_LINES:
-                    diff_rec = {
-                        "ts": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-                        "iter": it,
-                        "parent_sha": current_sha,
-                        "candidate_sha": current_sha,
-                        "target_path": norm_rel,
-                        "accepted": False,
-                        "reason": f"skill_too_long: {len(after_text.splitlines())} lines > {MAX_SKILL_LINES}",
-                        "failures_before": current_failures,
-                        "failures_after": current_failures,
-                        "regressions": [],
-                        "diff": make_unified_diff(norm_rel, before_text, after_text),
-                        "rationale": edit.rationale,
-                    }
-                    _append_jsonl(diffs_log_path, diff_rec)
-                    history.append({k: diff_rec[k] for k in ("iter", "target_path", "accepted", "reason", "failures_before", "failures_after")})
-                    consecutive_rejections += 1
-                    if consecutive_rejections >= plateau:
-                        stop_reason = "plateau"
-                        break
-                    continue
-
-                unified_diff = make_unified_diff(norm_rel, before_text, after_text)
-                target_file.parent.mkdir(parents=True, exist_ok=True)
-                target_file.write_text(after_text, encoding="utf-8")
-
-                # Verify pinned checker + frozen files weren't touched, snapshot candidate version
-                verify_pinned_files(pinned_frozen)
-                candidate_sha, _cand_ver_dir = snapshot_skill_version(staging_dir, versions_dir, spec.manifest)
-
-                try:
-                    cand_trials, cand_wall_s = asyncio.run(
+                # Evaluate all prepared candidates concurrently sharing ONE slot-budget semaphore (never exceeds -np)
+                async def _eval_all_candidates() -> list[EvalOutcome]:
+                    shared_sem = asyncio.Semaphore(parallel_slot_budget)
+                    per_cand_workers = max(1, parallel_slot_budget // len(prepared_candidates)) if len(prepared_candidates) > 1 else parallel_slot_budget
+                    coros = [
                         evaluate_dev_parallel(
-                            staging_spec,
+                            c["spec"],
                             dev_cases,
                             client,
                             model=eff_model,
                             seeds=seeds,
-                            slots=eff_slots,
+                            slots=per_cand_workers,
                             iteration=it,
-                            skill_sha=candidate_sha,
+                            skill_sha=c["sha"],
                             temperature=eff_temp,
                             max_tokens=eff_max_tokens,
                             max_attempts=eff_max_attempts,
@@ -1988,55 +2386,159 @@ def run_climb(
                             trials_log_path=trials_log_path,
                             run_meta=run_meta,
                             sealed_roots=eff_sealed_roots,
+                            dev_pool=c["pool"],
+                            ordered_pairs=c["ordered"],
+                            shared_sem=shared_sem,
+                            early_stop=early_stop,
+                            baseline_failures=current_failures,
+                            prev_passed_keys=current_passed_keys,
+                            prefix_warmup=prefix_warmup,
+                            candidate_index=c["idx"],
                         )
-                    )
+                        for c in prepared_candidates
+                    ]
+                    return list(await asyncio.gather(*coros))
+
+                try:
+                    outcomes = asyncio.run(_eval_all_candidates())
                 except SealedSplitAccess:
-                    # Restore clean staging state before propagating the violation
                     sync_version_to_dir(versions_dir / current_sha, staging_dir, spec.manifest)
                     raise
 
-                cand_passed_keys = {(t.case_id, t.seed) for t in cand_trials if t.verdict == "pass"}
-                cand_failures = sum(1 for t in cand_trials if t.verdict != "pass")
-                regressions = sorted(current_passed_keys - cand_passed_keys)
-                regression_rows = [{"case_id": cid, "seed": sd} for cid, sd in regressions]
+                # Determine unique strictly-best candidate (strictly fewer failures, zero regressions; tie -> reject all)
+                eligible: list[tuple[int, dict[str, Any], EvalOutcome]] = []
+                for idx_pos, (c, out) in enumerate(zip(prepared_candidates, outcomes)):
+                    if out.warmup_ran:
+                        summary["prefix_warmup_ran_count"] += 1
+                    if out.early_stopped:
+                        summary["early_stops_count"] += 1
+                        summary["total_trials_skipped"] += out.trials_skipped
+                    cand_passed = {(t.case_id, t.seed) for t in out.trials if t.verdict == "pass"}
+                    regs = sorted(set(out.regressions) | ((current_passed_keys - cand_passed) if not out.early_stopped else set()))
+                    c["regressions"] = regs
+                    c["cand_passed"] = cand_passed
+                    if (not out.early_stopped) and (out.failures < current_failures) and (len(regs) == 0):
+                        eligible.append((idx_pos, c, out))
 
-                accepted = (cand_failures < current_failures) and (len(regressions) == 0)
-                if accepted:
-                    reason = "accepted"
-                elif regressions:
-                    reason = f"regression: {len(regressions)} previously passing trial(s) failed"
-                else:
-                    reason = f"no_improvement: failures {current_failures} -> {cand_failures}"
+                winner_pos: int | None = None
+                tied_min: int | None = None
+                if eligible:
+                    min_f = min(out.failures for _, _, out in eligible)
+                    top = [(pos, c, out) for pos, c, out in eligible if out.failures == min_f]
+                    if len(top) == 1:
+                        winner_pos = top[0][0]
+                    else:
+                        tied_min = min_f
 
-                _record_iter(it, candidate_sha, cand_trials, cand_wall_s, accepted)
-                diff_rec = {
-                    "ts": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-                    "iter": it,
-                    "parent_sha": current_sha,
-                    "candidate_sha": candidate_sha,
-                    "target_path": norm_rel,
-                    "accepted": accepted,
-                    "reason": reason,
-                    "failures_before": current_failures,
-                    "failures_after": cand_failures,
-                    "regressions": regression_rows,
-                    "diff": unified_diff,
-                    "rationale": edit.rationale,
-                }
-                _append_jsonl(diffs_log_path, diff_rec)
-                history.append({k: diff_rec[k] for k in ("iter", "target_path", "accepted", "reason", "failures_before", "failures_after")})
+                iter_wall_s = time.perf_counter() - t_iter_start
 
-                if accepted:
-                    current_sha = candidate_sha
-                    current_trials = cand_trials
-                    current_failures = cand_failures
-                    current_passed_keys = cand_passed_keys
+                # Log every evaluated candidate to diffs.jsonl
+                for idx_pos, (c, out) in enumerate(zip(prepared_candidates, outcomes)):
+                    regs = c["regressions"]
+                    reg_rows = [{"case_id": cid, "seed": sd} for cid, sd in regs]
+                    is_win = winner_pos is not None and idx_pos == winner_pos
+                    if is_win:
+                        reason = "accepted"
+                    elif tied_min is not None and (not out.early_stopped) and out.failures == tied_min and not regs:
+                        reason = f"tie_rejected: tied at {tied_min} failures with sibling candidate"
+                    elif out.early_stopped:
+                        reason = f"early_stopped:{out.early_stop_reason} (completed={out.trials_completed}, skipped={out.trials_skipped})"
+                    elif regs:
+                        reason = f"regression: {len(regs)} previously passing trial(s) failed"
+                    elif out.failures >= current_failures:
+                        reason = f"no_improvement: failures {current_failures} -> {out.failures}"
+                    else:
+                        reason = "outperformed_by_sibling_candidate"
+
+                    diff_rec = {
+                        "ts": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                        "iter": it,
+                        "candidate_idx": c["idx"],
+                        "parent_sha": current_sha,
+                        "candidate_sha": c["sha"],
+                        "target_path": c["target_path"],
+                        "accepted": is_win,
+                        "reason": reason,
+                        "failures_before": current_failures,
+                        "failures_after": out.failures,
+                        "trials_completed": out.trials_completed,
+                        "trials_skipped": out.trials_skipped,
+                        "early_stopped": out.early_stopped,
+                        "regressions": reg_rows,
+                        "diff": c["diff"],
+                        "rationale": c["rationale"],
+                    }
+                    _append_jsonl(diffs_log_path, diff_rec)
+                    history.append({k: diff_rec[k] for k in ("iter", "target_path", "accepted", "reason", "failures_before", "failures_after")})
+
+                # Record iteration summary row (winner if accepted, else lowest-failure evaluated candidate)
+                if winner_pos is not None:
+                    win_c = prepared_candidates[winner_pos]
+                    win_out = outcomes[winner_pos]
+                    # Aggregate student/checker wall share across parallel candidates
+                    agg_out = EvalOutcome(
+                        trials=win_out.trials,
+                        wall_s=round(iter_wall_s, 3),
+                        student_s=round(max(o.student_s for o in outcomes), 3),
+                        checker_s=round(max(o.checker_s for o in outcomes), 3),
+                        warmup_ran=any(o.warmup_ran for o in outcomes),
+                        warmup_s=round(max(o.warmup_s for o in outcomes), 3),
+                        prefix_sha256=win_out.prefix_sha256,
+                        early_stopped=False,
+                        early_stop_reason="",
+                        trials_completed=sum(o.trials_completed for o in outcomes),
+                        trials_skipped=sum(o.trials_skipped for o in outcomes),
+                        failures=win_out.failures,
+                        regressions=[],
+                    )
+                    _record_iter(
+                        it,
+                        win_c["sha"],
+                        agg_out,
+                        iter_wall_s=iter_wall_s,
+                        teacher_s=teacher_s,
+                        accepted=True,
+                        candidates_evaluated=len(prepared_candidates),
+                    )
+                    current_sha = win_c["sha"]
+                    current_trials = win_out.trials
+                    current_failures = win_out.failures
+                    current_passed_keys = win_c["cand_passed"]
+                    current_failed_keys = {(t.case_id, t.seed) for t in current_trials if t.verdict != "pass"}
+                    current_attempts = {(t.case_id, t.seed): t.attempts for t in current_trials}
+                    sync_version_to_dir(versions_dir / current_sha, staging_dir, spec.manifest)
                     consecutive_rejections = 0
                     if current_failures == 0:
                         stop_reason = "dev_clean"
                         break
                 else:
-                    # Rollback staging to exact parent_sha bytes
+                    best_rej_pos = min(range(len(outcomes)), key=lambda i: outcomes[i].failures)
+                    rej_c = prepared_candidates[best_rej_pos]
+                    rej_out = outcomes[best_rej_pos]
+                    agg_rej = EvalOutcome(
+                        trials=rej_out.trials,
+                        wall_s=round(iter_wall_s, 3),
+                        student_s=round(max(o.student_s for o in outcomes), 3),
+                        checker_s=round(max(o.checker_s for o in outcomes), 3),
+                        warmup_ran=any(o.warmup_ran for o in outcomes),
+                        warmup_s=round(max(o.warmup_s for o in outcomes), 3),
+                        prefix_sha256=rej_out.prefix_sha256,
+                        early_stopped=any(o.early_stopped for o in outcomes),
+                        early_stop_reason=rej_out.early_stop_reason,
+                        trials_completed=sum(o.trials_completed for o in outcomes),
+                        trials_skipped=sum(o.trials_skipped for o in outcomes),
+                        failures=rej_out.failures,
+                        regressions=rej_c["regressions"],
+                    )
+                    _record_iter(
+                        it,
+                        rej_c["sha"],
+                        agg_rej,
+                        iter_wall_s=iter_wall_s,
+                        teacher_s=teacher_s,
+                        accepted=False,
+                        candidates_evaluated=len(prepared_candidates),
+                    )
                     sync_version_to_dir(versions_dir / current_sha, staging_dir, spec.manifest)
                     consecutive_rejections += 1
                     if consecutive_rejections >= plateau:
@@ -2138,11 +2640,13 @@ def run_bare_baseline(
             "think": think_label,
             "temperature": eff_temp,
             "endpoint": endpoint.rstrip("/"),
+            "teacher_role": "none",
             "teacher_model": None,
             "teacher_gguf_sha256": None,
         }
         client = ClimbStudentClient(endpoint, timeout=timeout)
-        trials, wall_s = asyncio.run(
+        bare_pool = build_prerendered_dev_pool(dev_cases, skill_sha="bare", skill_text="")
+        outcome = asyncio.run(
             evaluate_dev_parallel(
                 spec,
                 dev_cases,
@@ -2161,8 +2665,13 @@ def run_bare_baseline(
                 run_meta=run_meta,
                 mode="bare",
                 sealed_roots=eff_sealed_roots,
+                dev_pool=bare_pool,
+                early_stop=False,
+                prefix_warmup=False,
             )
         )
+        trials = outcome.trials
+        wall_s = outcome.wall_s
         dev_trials = len(trials)
         dev_failures = sum(1 for t in trials if t.verdict != "pass")
         tasks_per_min = round((dev_trials / wall_s) * 60.0, 2) if wall_s > 0 else 0.0
@@ -2178,6 +2687,7 @@ def run_bare_baseline(
             "slots": eff_slots,
             "server_np": server_np,
             "certify_at_np": server_np,
+            "runtime_student_only": True,
             "hardware": hardware,
             "think": think_label,
             "temperature": eff_temp,
@@ -2189,6 +2699,9 @@ def run_bare_baseline(
             "dev_failures": dev_failures,
             "dev_passed": dev_trials - dev_failures,
             "wall_s": wall_s,
+            "student_s": outcome.student_s,
+            "checker_s": outcome.checker_s,
+            "overhead_s": round(max(0.0, wall_s - outcome.student_s - outcome.checker_s), 3),
             "tasks_per_min": tasks_per_min,
             "mean_tok_s": mean_tok_s,
         }

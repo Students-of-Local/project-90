@@ -369,6 +369,9 @@ def _cmd_climb(args: argparse.Namespace) -> int:
         max_tokens=args.max_tokens,
         max_attempts=args.max_attempts,
         teacher_max_tokens=args.teacher_max_tokens,
+        candidates=args.candidates,
+        early_stop=args.early_stop,
+        prefix_warmup=args.prefix_warmup,
         timeout=args.timeout,
         quiet=args.quiet,
     )
@@ -528,6 +531,19 @@ def build_parser() -> argparse.ArgumentParser:
         help="Teacher backend: openai:http://HOST:PORT[:model] | scripted:<path.jsonl> | none",
     )
     p_cl.add_argument("--teacher-max-tokens", type=int, default=1200, help="Max output tokens for OpenAITeacher")
+    p_cl.add_argument("--candidates", type=int, default=2, help="Parallel candidate edits per iteration (default: 2)")
+    p_cl.add_argument(
+        "--early-stop",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="Reject candidates early on regression or inability to beat baseline (default: on)",
+    )
+    p_cl.add_argument(
+        "--prefix-warmup",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="Send one warmup request per skill prefix for --cache-reuse (default: on)",
+    )
     p_cl.add_argument("--workdir", default=None, help="Output directory (default: runs/climb/<skill>/<utc-ts>/)")
     p_cl.add_argument("--think", default="off", choices=["off", "on", "auto", "false", "true"], help="Thinking mode flag")
     p_cl.add_argument("--apply", action="store_true", help="Write accepted best version back into the skill dir")
