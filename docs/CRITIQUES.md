@@ -19,14 +19,14 @@ This log records every external X post retrieved in the read-only snapshot along
 
 | Obj. | Post ID | Handle | Exact Quote / Source | Claim (Plain Words) | Verdict | Response | Status |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | `2126663504933638481` | `@technomantics` | "Don't confuse deterministic and programmatic tasks that regular computer tools have been doing for 4 decades." | Many tasks cited as suited to small language models are deterministic and programmatic problems that conventional software has solved for decades; counting them inflates the claim. | `valid` | Conceded. Adopted code-first exclusion rule, mandatory code_only baseline arm, and llm_needed flag (decided; implemented on branch p90/catalog-v2-2026-11-28, not yet measured in committed form). | `decided_pending` |
-| 2 | `2126661944614793408` | `@v202602` | "these tasks cannot be done in.. code?" | Raises the same boundary objection as a direct question: whether the tasks in scope cannot already be completed in ordinary code. | `partly_valid` | Same code-first rule and code_only baseline arm as Obj. 1; premise that all listed tasks are scriptable is untested (1,007 of 1,010 rows are planned, not tested). | `decided_pending` |
+| 1 | `2126663504933638481` | `@technomantics` | "Don't confuse deterministic and programmatic tasks that regular computer tools have been doing for 4 decades." | Many tasks cited as suited to small language models are deterministic and programmatic problems that conventional software has solved for decades; counting them inflates the claim. | `valid` | Valid for any script-solvable task. Claim narrowed via mandatory code_only gate in unmerged PR #8 (d915157; 3/1,010 tested, 0 excluded) and PR #3 (736c058; 36/50 synthetic families excluded, 14/50 model-needed); send-back conceded as code-owned (16/16, 18/18 vs 0/16, 0/18); messy-text re-run and grouped-calculator-toolkit remain untested. | `decided_pending` |
+| 2 | `2126661944614793408` | `@v202602` | "these tasks cannot be done in.. code?" | Raises the same boundary objection as a direct question: whether the tasks in scope cannot already be completed in ordinary code. | `partly_valid` | Partly valid: 36/50 synthetic families in unmerged PR #3 (736c058) are code-solvable and excluded, while 14/50 plus tested PR #8 entries (d915157) failed code_only; 1,007 planned catalog rows and messy-text re-runs remain untested. | `decided_pending` |
 
 ## Question 2: Tool augmentation, tool-calling reliability, and sandboxing
 
 | Obj. | Post ID | Handle | Exact Quote / Source | Claim (Plain Words) | Verdict | Response | Status |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| 3 | `2126663504933638481` | `@technomantics` | "You can augment the smaller models by installing tools they can use." | Small models should be evaluated with installed tools they can invoke rather than restricted to bare text generation. | `valid` | Accepted. Added separate tool_augmented arm with closed SHA-256-pinned tools_allowed allowlist (branch p90/catalog-v2-2026-11-28; not yet measured). | `decided_pending` |
+| 3 | `2126663504933638481` | `@technomantics` | "You can augment the smaller models by installing tools they can use." | Small models should be evaluated with installed tools they can invoke rather than restricted to bare text generation. | `valid` | Accepted. Implemented as separate tool_augmented arm in unmerged PR #8 (d915157; public leaked split 69/100 and 81/100 pass, 0 tool_error); sealed split and grouped-calculator-toolkit remain untested. | `decided_pending` |
 | 4 | `2126577619500179797` | `@iam_nota_bot` | "That model can't even do proper call tooling inside harness such as oh my pi" | Tool calling by this class of small model is reported to be unreliable in agent harnesses and unsafe to permit outside a strict sandbox. | `partly_valid` | Sandbox concern accepted (closed SHA-256 allowlist + SECURITY.md Stage 1 static/AST + ClamAV gate). Tool-call reliability of reference student is not yet measured; owner's contrary claim is uncommitted and not relied upon. | `untested` |
 | 4 | `2126580244585083325` | `@tooeni` | "Sounds interesting, could use as subagent but it’s hit or miss with tool calls" | Tool calling by this class of small model is reported to be unreliable in agent harnesses and unsafe to permit outside a strict sandbox. | `partly_valid` | Sandbox concern accepted (closed SHA-256 allowlist + SECURITY.md Stage 1 static/AST + ClamAV gate). Tool-call reliability of reference student is not yet measured; owner's contrary claim is uncommitted and not relied upon. | `untested` |
 | 4 | `2126585503164018754` | `@Koksny` | "It can't even pass a car wash test, it shouldn't be even let to do any tool calls outside of sandbox at all" | Tool calling by this class of small model is reported to be unreliable in agent harnesses and unsafe to permit outside a strict sandbox. | `partly_valid` | Sandbox concern accepted (closed SHA-256 allowlist + SECURITY.md Stage 1 static/AST + ClamAV gate). Tool-call reliability of reference student is not yet measured; owner's contrary claim is uncommitted and not relied upon. | `untested` |
@@ -83,7 +83,7 @@ This log records every external X post retrieved in the read-only snapshot along
 
 | Obj. | Post ID | Handle | Exact Quote / Source | Claim (Plain Words) | Verdict | Response | Status |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| 19 | `2126673559972114936` | `@technomantics` | "Depends on your use cases. Tap the cards to see more." | What Project 90 should test depends on concrete use cases; a public exhibit of 200 occupational role cards (600 short outcome phrases; Clairvoyance Artisan Cards exhibit by hatcher, clairvoyanceai.com, from a critic's examples) is offered as an illustrative sample. | `valid` | Valid. Classified all 600 outcomes across the 200 role cards with 18 executed stdlib baselines (n=35 each, 0 failures) and O*NET 31.0 lexical mapping in this PR; model runs for non-scriptable candidates remain untested. | `implemented_in_this_pr` |
+| 19 | `2126673559972114936` | `@technomantics` | "Depends on your use cases. Tap the cards to see more." | What Project 90 should test depends on concrete use cases; a public exhibit of 200 occupational role cards (600 short outcome phrases; Clairvoyance Artisan Cards exhibit by hatcher, clairvoyanceai.com, from a critic's examples) is offered as an illustrative sample. | `valid` | Valid. Classified all 600 outcomes across the 200 role cards, audited direct vs. pattern-proxy baseline matches across dev and fresh validation seeds (18 frozen scripts, n=35 each), re-triaged bounded-solver candidates, and mapped O*NET 31.0 in this PR; model runs remain untested. | `implemented_in_this_pr` |
 
 ## Question 10: Falsification and Replication
 
@@ -93,15 +93,17 @@ This log records every external X post retrieved in the read-only snapshot along
 
 ## Task-card exhibit: classification
 
-Summary recomputed directly from [`docs/critiques/clairvoyance/outcomes-classified.json`](critiques/clairvoyance/outcomes-classified.json) and [`docs/critiques/clairvoyance/cards.json`](critiques/clairvoyance/cards.json) (Clairvoyance Artisan Cards exhibit by hatcher, `clairvoyanceai.com`, from a critic's examples; full narrative and baseline table in [`docs/critiques/clairvoyance/SUMMARY.md`](critiques/clairvoyance/SUMMARY.md)). Primary unit of analysis: 600 outcomes across 200 role cards; candidates are model-drafted and unreviewed; only `no_llm_needed` outcomes are empirically measured.
+Summary recomputed directly from [`docs/critiques/clairvoyance/outcomes-classified.json`](critiques/clairvoyance/outcomes-classified.json) and [`docs/critiques/clairvoyance/cards.json`](critiques/clairvoyance/cards.json) (Clairvoyance Artisan Cards exhibit by hatcher, `clairvoyanceai.com`, from a critic's examples; full narrative and baseline table in [`docs/critiques/clairvoyance/SUMMARY.md`](critiques/clairvoyance/SUMMARY.md); audit reclassification log in [`docs/critiques/clairvoyance/RECLASSIFICATION-LOG.md`](critiques/clairvoyance/RECLASSIFICATION-LOG.md)). Primary unit of analysis: 600 outcomes across 200 role cards; candidates are model-drafted and unreviewed; only direct-match `no_llm_needed` outcomes are empirically measured.
+
+**Methodological limitations and audit correction (read alongside all counts):** (a) Every `candidate_task` is formulated over structured input (JSON/tables in, JSON out), so the often-LLM-needing step of turning messy real-world workplace inputs into structured records is **not** covered by any `no_llm_needed` label; (b) all baseline instances are synthetic and were written by the same job that authored the 18 scripts (which are now frozen and evaluated on both development and fresh validation seeds, with `numeric_anomaly_detect.py` transparently flagged `script_revised_after_failure = true` after initial dev-seed failures); (c) pattern-proxy evidence (`proxy_baseline`) demonstrates that a computational pattern is scriptable on another task and is **not** a direct measurement of the outcome it is attached to; and (d) the earlier `200/600` (`33.3%`) `no_llm_needed` figure at commit `5b968f6` was an overstatement because it credited pattern-proxy scripts as direct measurements—it is replaced here by **61/600 (10.2%) direct-match** `no_llm_needed` outcomes, while the **139/600 (23.2%) pattern-proxy** outcomes are reclassified to `small_model_skill_or_tool` (`scriptable_candidate_unmeasured = true`, with `proxy_baseline` preserved), alongside 10 bounded-algorithm outcomes moved out of `needs_larger_model` and 33 existing `small_model_skill_or_tool` outcomes flagged `scriptable_candidate_unmeasured = true` (see `docs/critiques/clairvoyance/RECLASSIFICATION-LOG.md`).
 
 ### Outcome Classification (Primary Unit: 600 Outcomes)
 
 | Class | Outcomes | Share | Basis |
 | --- | ---: | ---: | --- |
-| `no_llm_needed` | 200 | 33.3% | `measured_baseline` (18 stdlib scripts, n=35 each, 0 failures) |
-| `small_model_skill_or_tool` | 140 | 23.3% | `rubric_triage` (hypothesis; includes 8 unmeasured scriptable candidates) |
-| `needs_larger_model` | 36 | 6.0% | `rubric_triage` (hypothesis; no larger model run) |
+| `no_llm_needed` | 61 | 10.2% | `measured_baseline` (direct match only; 18 frozen stdlib scripts, dev 0/630 & val 0/630 failures) |
+| `small_model_skill_or_tool` | 289 | 48.2% | `rubric_triage` (hypothesis; 99 non-scriptable + 190 unmeasured scriptable candidates incl. 139 pattern proxies) |
+| `needs_larger_model` | 26 | 4.3% | `rubric_triage` (hypothesis; broad knowledge / code or legal generation / long-context synthesis; no larger model run) |
 | `not_checkable` | 224 | 37.3% | `rubric_triage` (no objective acceptance test) |
 | **Total** | **600** | **100.0%** | **Checkable candidates: 376/600 (62.7%)** |
 
@@ -109,17 +111,17 @@ Summary recomputed directly from [`docs/critiques/clairvoyance/outcomes-classifi
 
 | Domain | `no_llm_needed` | `small_model_skill_or_tool` | `needs_larger_model` | `not_checkable` | Total |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Administration & HR | 25 | 22 | 1 | 9 | 57 |
-| Customer & Marketing | 10 | 21 | 0 | 29 | 60 |
-| Education & Media | 16 | 16 | 0 | 28 | 60 |
-| Engineering & Industry | 17 | 7 | 6 | 30 | 60 |
-| Finance & Legal | 29 | 18 | 5 | 11 | 63 |
-| Government & Social | 25 | 18 | 1 | 16 | 60 |
-| Healthcare | 19 | 13 | 6 | 22 | 60 |
-| Logistics & Agriculture | 17 | 4 | 3 | 36 | 60 |
-| Retail & Hospitality | 26 | 7 | 2 | 25 | 60 |
-| Software & IT | 16 | 14 | 12 | 18 | 60 |
-| **Total** | **200** | **140** | **36** | **224** | **600** |
+| Administration & HR | 16 | 32 | 0 | 9 | 57 |
+| Customer & Marketing | 3 | 28 | 0 | 29 | 60 |
+| Education & Media | 2 | 30 | 0 | 28 | 60 |
+| Engineering & Industry | 4 | 24 | 2 | 30 | 60 |
+| Finance & Legal | 12 | 35 | 5 | 11 | 63 |
+| Government & Social | 6 | 37 | 1 | 16 | 60 |
+| Healthcare | 6 | 26 | 6 | 22 | 60 |
+| Logistics & Agriculture | 1 | 23 | 0 | 36 | 60 |
+| Retail & Hospitality | 3 | 32 | 0 | 25 | 60 |
+| Software & IT | 8 | 22 | 12 | 18 | 60 |
+| **Total** | **61** | **289** | **26** | **224** | **600** |
 
 ### Exhibit Author's `fit` Label × Project 90 Outcome Class
 
@@ -127,9 +129,9 @@ Summary recomputed directly from [`docs/critiques/clairvoyance/outcomes-classifi
 
 | Exhibit `fit` (Cards) | `no_llm_needed` | `small_model_skill_or_tool` | `needs_larger_model` | `not_checkable` | Outcomes |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| `automate` (12) | 27 | 6 | 0 | 3 | 36 |
-| `both` (75) | 94 | 49 | 6 | 76 | 225 |
-| `assist` (113) | 79 | 85 | 30 | 145 | 339 |
+| `automate` (12) | 14 | 19 | 0 | 3 | 36 |
+| `both` (75) | 33 | 113 | 3 | 76 | 225 |
+| `assist` (113) | 14 | 157 | 23 | 145 | 339 |
 
 - **O*NET 31.0 lexical mapping:** 178/200 cards matched, 22/200 unmatched (lexical mapping only, not a validated crosswalk); 162 matched cards intersect `taxonomy-kinds.tsv` and 98 link to P90 standards families.
 

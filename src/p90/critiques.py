@@ -20,6 +20,8 @@ from p90.clairvoyance import (
     clairvoyance_dir,
     compute_clairvoyance_stats,
     render_cards_classified_csv,
+    render_limitations_paragraph_md,
+    render_reclassification_log_md,
     render_summary_md,
     render_summary_tables_md,
     validate_clairvoyance_artifacts,
@@ -193,27 +195,37 @@ def _expand_dynamic_tokens(text: str, note_map: dict[str, int], clairvoyance_sta
         f"`no_ground_truth`: {clairvoyance_stats['not_checkable_reasons'].get('no_ground_truth', 0)}, "
         f"`requires_private_data`: {clairvoyance_stats['not_checkable_reasons'].get('requires_private_data', 0)}). "
         f"Of the {clairvoyance_stats['checkable_count']} checkable candidates, **{cc['no_llm_needed']} ({cc['no_llm_needed'] / n_out * 100:.1f}%)** "
-        f"are backed by executed stdlib `code_only` baselines ({clairvoyance_stats['distinct_baseline_scripts']} scripts × 35 distinct synthetic instances = "
-        f"{clairvoyance_stats['total_script_instances']} trials, {clairvoyance_stats['total_script_failures']} failures) and are therefore excluded from the LLM claim as `no_llm_needed`. "
-        f"The remaining checkable candidates—the verifiable-but-not-scriptable slice—comprise **{cc['small_model_skill_or_tool']} ({cc['small_model_skill_or_tool'] / n_out * 100:.1f}%)** "
-        f"triaged as `small_model_skill_or_tool` (including {clairvoyance_stats['unmeasured_scriptable_count']} unmeasured scriptable candidates flagged `scriptable_candidate_unmeasured = true`, never labeled `no_llm_needed`) "
-        f"and **{cc['needs_larger_model']} ({cc['needs_larger_model'] / n_out * 100:.1f}%)** triaged as `needs_larger_model`. "
+        f"are backed by **direct-match** executed frozen stdlib `code_only` baselines ({clairvoyance_stats['distinct_baseline_scripts']} scripts, "
+        f"dev {clairvoyance_stats['dev_total_failures']}/{clairvoyance_stats['dev_total_instances']} & fresh validation "
+        f"{clairvoyance_stats['val_total_failures']}/{clairvoyance_stats['val_total_instances']} failures) and are excluded from the LLM claim as `no_llm_needed` "
+        f"(replacing the earlier overstated {clairvoyance_stats['prior_no_llm_needed_count']}/{n_out} figure, which had credited {clairvoyance_stats['pattern_proxy_count']} pattern proxies). "
+        f"The remaining checkable candidates comprise **{cc['small_model_skill_or_tool']} ({cc['small_model_skill_or_tool'] / n_out * 100:.1f}%)** "
+        f"triaged as `small_model_skill_or_tool` ({clairvoyance_stats['small_model_non_scriptable_count']} non-scriptable messy-text/constrained-drafting candidates plus "
+        f"{clairvoyance_stats['unmeasured_scriptable_count']} unmeasured scriptable candidates flagged `scriptable_candidate_unmeasured = true`, including the "
+        f"{clairvoyance_stats['pattern_proxy_count']} pattern-proxy rows) and **{cc['needs_larger_model']} ({cc['needs_larger_model'] / n_out * 100:.1f}%)** "
+        f"triaged as `needs_larger_model`. "
         f"In the O*NET 31.0 lexical mapping, **{clairvoyance_stats['mapped_cards_count']}/200** cards matched an O*NET occupation title "
         f"({clairvoyance_stats['unmapped_cards_count']}/200 left unmatched), with {clairvoyance_stats['cards_with_taxonomy_match']} cards intersecting Project 90's 686-kind DWA taxonomy "
         f"and {clairvoyance_stats['cards_with_p90_family_match']} linking via IWA prefix to existing P90 standards families."
     )
     reply_summary = (
         f"On this 600-outcome sample, {clairvoyance_stats['checkable_count']}/600 ({clairvoyance_stats['checkable_count'] / n_out * 100:.1f}%) "
-        f"yielded checkable candidates: {cc['no_llm_needed']} measured `no_llm_needed` (0 failures across {clairvoyance_stats['total_script_instances']} synthetic baseline trials), "
-        f"{cc['small_model_skill_or_tool']} hypothesized `small_model_skill_or_tool` (including {clairvoyance_stats['unmeasured_scriptable_count']} unmeasured scriptable candidates), "
+        f"yielded checkable candidates: {cc['no_llm_needed']} direct-match measured `no_llm_needed` "
+        f"(dev {clairvoyance_stats['dev_total_failures']}/{clairvoyance_stats['dev_total_instances']} & fresh validation "
+        f"{clairvoyance_stats['val_total_failures']}/{clairvoyance_stats['val_total_instances']} failures across {clairvoyance_stats['distinct_baseline_scripts']} frozen scripts; "
+        f"down from an earlier overstated {clairvoyance_stats['prior_no_llm_needed_count']}/600 after separating {clairvoyance_stats['pattern_proxy_count']} pattern proxies), "
+        f"{cc['small_model_skill_or_tool']} hypothesized `small_model_skill_or_tool` ({clairvoyance_stats['small_model_non_scriptable_count']} non-scriptable + "
+        f"{clairvoyance_stats['unmeasured_scriptable_count']} unmeasured scriptable candidates), "
         f"{cc['needs_larger_model']} hypothesized `needs_larger_model`, and {cc['not_checkable']} `not_checkable`. "
         f"O*NET 31.0 lexical mapping matched {clairvoyance_stats['mapped_cards_count']}/200 cards ({clairvoyance_stats['unmapped_cards_count']} unmatched)."
     )
     tables_md = render_summary_tables_md(clairvoyance_stats)
+    limitations_md = render_limitations_paragraph_md(clairvoyance_stats)
     return (
         resolved.replace("{{clairvoyance_prose_summary}}", prose_summary)
         .replace("{{clairvoyance_reply_summary}}", reply_summary)
         .replace("{{clairvoyance_tables}}", tables_md)
+        .replace("{{clairvoyance_limitations}}", limitations_md)
     )
 
 
@@ -290,13 +302,23 @@ def render_objections_md(
                 ]
             )
 
+    source_note_quotes: dict[str, str] = {}
+    for q in critiques.get("questions", []):
+        otc = q.get("on_the_contrary") or {}
+        otc_text = otc.get("text", "")
+        for qt in otc.get("quotes", []):
+            pid = str(qt["post_id"])
+            if qt["quote"] not in otc_text and pid not in source_note_quotes:
+                source_note_quotes[pid] = qt["quote"]
+
     lines.extend(["## Source notes", ""])
     for idx, pid in enumerate(note_order, start=1):
         post = posts_by_id[pid]
         utc_str, et_str = format_utc_and_et(post["created_utc"])
+        quote_suffix = f' — "{source_note_quotes[pid]}"' if pid in source_note_quotes else ""
         lines.append(
             f"{idx}. `@{post['handle']}`, post `{post['id']}`, {utc_str} ({et_str}), "
-            f"[{post['url']}]({post['url']})."
+            f"[{post['url']}]({post['url']}){quote_suffix}."
         )
     lines.append("")
 
@@ -415,7 +437,9 @@ def render_critiques_md(
             [
                 "## Task-card exhibit: classification",
                 "",
-                "Summary recomputed directly from [`docs/critiques/clairvoyance/outcomes-classified.json`](critiques/clairvoyance/outcomes-classified.json) and [`docs/critiques/clairvoyance/cards.json`](critiques/clairvoyance/cards.json) (Clairvoyance Artisan Cards exhibit by hatcher, `clairvoyanceai.com`, from a critic's examples; full narrative and baseline table in [`docs/critiques/clairvoyance/SUMMARY.md`](critiques/clairvoyance/SUMMARY.md)). Primary unit of analysis: 600 outcomes across 200 role cards; candidates are model-drafted and unreviewed; only `no_llm_needed` outcomes are empirically measured.",
+                "Summary recomputed directly from [`docs/critiques/clairvoyance/outcomes-classified.json`](critiques/clairvoyance/outcomes-classified.json) and [`docs/critiques/clairvoyance/cards.json`](critiques/clairvoyance/cards.json) (Clairvoyance Artisan Cards exhibit by hatcher, `clairvoyanceai.com`, from a critic's examples; full narrative and baseline table in [`docs/critiques/clairvoyance/SUMMARY.md`](critiques/clairvoyance/SUMMARY.md); audit reclassification log in [`docs/critiques/clairvoyance/RECLASSIFICATION-LOG.md`](critiques/clairvoyance/RECLASSIFICATION-LOG.md)). Primary unit of analysis: 600 outcomes across 200 role cards; candidates are model-drafted and unreviewed; only direct-match `no_llm_needed` outcomes are empirically measured.",
+                "",
+                render_limitations_paragraph_md(clairvoyance_stats),
                 "",
                 render_summary_tables_md(clairvoyance_stats),
                 "",
@@ -614,6 +638,7 @@ def build_critiques_docs(root: Path) -> tuple[Path, Path]:
         cdir = clairvoyance_dir(root)
         (cdir / "cards-classified.csv").write_text(render_cards_classified_csv(cl_data, cl_cards), encoding="utf-8")
         (cdir / "SUMMARY.md").write_text(render_summary_md(cl_data, cl_cards), encoding="utf-8")
+        (cdir / "RECLASSIFICATION-LOG.md").write_text(render_reclassification_log_md(cl_data), encoding="utf-8")
         cl_errors = validate_clairvoyance_artifacts(root)
         if cl_errors:
             raise ValueError("Clairvoyance validation failed:\n" + "\n".join(f"  - {e}" for e in cl_errors))

@@ -14,9 +14,12 @@ sys.path.insert(0, str(ROOT / "src"))
 from p90.catalog import build_catalog  # noqa: E402
 from p90.clairvoyance import (  # noqa: E402
     ALLOWED_CARD_KEYS,
+    VALID_BASELINE_MATCHES,
     VALID_CLASS_BASES,
     VALID_CLASSES,
     compute_clairvoyance_stats,
+    render_limitations_paragraph_md,
+    render_reclassification_log_md,
     render_summary_md,
     validate_clairvoyance_artifacts,
 )
@@ -89,9 +92,42 @@ class TestCritiquesAndObjections(unittest.TestCase):
         _, _, posts_by_id = load_critiques_data(ROOT)
         self.assertIn("2126673559972114936", posts_by_id)
         self.assertIn("2126673845310349677", posts_by_id)
+        self.assertIn("2126663650383454487", posts_by_id)
         self.assertEqual(posts_by_id["2126673559972114936"]["handle"], "technomantics")
         self.assertEqual(posts_by_id["2126673845310349677"]["handle"], "baney75")
+        self.assertEqual(posts_by_id["2126663650383454487"]["handle"], "baney75")
         self.assertIn("Depends on your use cases. Tap the cards to see more.", posts_by_id["2126673559972114936"]["text"])
+        self.assertIn("a combo of both scripts for the models to run and skills and prompts", posts_by_id["2126663650383454487"]["text"])
+
+    def test_question_1_lead_scripts_vs_models_citations(self) -> None:
+        critiques, _, _ = load_critiques_data(ROOT)
+        q1 = critiques["questions"][0]
+        self.assertEqual(q1["number"], 1)
+        obj_md = (ROOT / "docs" / "OBJECTIONS.md").read_text(encoding="utf-8")
+        # Verify Q1 leads the document and cites verified PR #8 (d915157) and PR #3 (736c058) facts
+        self.assertLess(obj_md.index("## Question 1."), obj_md.index("## Question 2."))
+        for token in (
+            "d915157",
+            "736c058",
+            "3/1,010 (0.30%)",
+            "36",
+            "14",
+            "31 of 41",
+            "5 of 9",
+            "46/125",
+            "8/55",
+            "69/100",
+            "0.6965",
+            "81/100",
+            "0.5069",
+            "16/16",
+            "18/18",
+            "0/16",
+            "0/18",
+            "not yet measured, no number claimed",
+            "2126663650383454487",
+        ):
+            self.assertIn(token, obj_md, f"Missing expected Q1 verified fact token {token!r} in OBJECTIONS.md")
 
     def test_negative_corrupted_quote_fails_validation(self) -> None:
         critiques, snapshot, posts_by_id = load_critiques_data(ROOT)
@@ -206,19 +242,63 @@ class TestClairvoyanceExhibitClassification(unittest.TestCase):
         self.assertTrue(data.get("model_drafted_unreviewed"))
         outcomes = data["outcomes"]
         self.assertEqual(len(outcomes), 600)
+
+        by_bid = {b["baseline_id"]: b for b in data["baselines_measured"]}
+        self.assertEqual(len(by_bid), 18)
+        self.assertIs(by_bid["numeric_anomaly_detect"]["script_revised_after_failure"], True)
+        for bid, b in by_bid.items():
+            self.assertIn(b["script_revised_after_failure"], {True, False, "unknown"}, bid)
+            self.assertGreaterEqual(b["dev_n"], 30, bid)
+            self.assertGreaterEqual(b["val_n"], 30, bid)
+            self.assertTrue(b["val_seed_source"], bid)
+
+        by_pair = {(r["card_num"], r["outcome_idx"]): r for r in outcomes}
         for row in outcomes:
             self.assertIn(row["class"], VALID_CLASSES)
             self.assertIn(row["class_basis"], VALID_CLASS_BASES)
+            bmatch = row.get("baseline_match")
+            if bmatch is not None:
+                self.assertIn(bmatch, VALID_BASELINE_MATCHES)
+                self.assertTrue(row.get("baseline_match_reason"))
             if row["class"] == "no_llm_needed":
                 self.assertEqual(row["class_basis"], "measured_baseline")
+                self.assertEqual(bmatch, "direct")
+                self.assertIsNone(row.get("proxy_baseline"))
+                self.assertFalse(row.get("scriptable_candidate_unmeasured"))
                 b = row["baseline"]
                 self.assertIsInstance(b, dict)
-                self.assertGreaterEqual(b["n"], 30)
-                self.assertEqual(b["failures"], 0)
+                self.assertGreaterEqual(b["dev_n"], 30)
+                self.assertEqual(b["dev_failures"], 0)
+                self.assertGreaterEqual(b["val_n"], 30)
+                self.assertEqual(b["val_failures"], 0)
                 self.assertTrue((ROOT / b["script_path"]).is_file())
+            if bmatch == "pattern_proxy":
+                self.assertEqual(row["class"], "small_model_skill_or_tool")
+                self.assertNotEqual(row["class"], "no_llm_needed")
+                self.assertEqual(row["class_basis"], "rubric_triage")
+                self.assertTrue(row.get("scriptable_candidate_unmeasured"))
+                self.assertIsNone(row.get("baseline"))
+                pb = row.get("proxy_baseline")
+                self.assertIsInstance(pb, dict)
+                self.assertGreaterEqual(pb["dev_n"], 30)
+                self.assertGreaterEqual(pb["val_n"], 30)
             if row.get("scriptable_candidate_unmeasured"):
                 self.assertEqual(row["class"], "small_model_skill_or_tool")
                 self.assertEqual(row["class_basis"], "rubric_triage")
+
+        # Audit Pass A explicit proxy examples must never be no_llm_needed
+        for pair in ((146, 2), (97, 3), (18, 2), (44, 1), (172, 2)):
+            self.assertEqual(by_pair[pair]["baseline_match"], "pattern_proxy", pair)
+            self.assertEqual(by_pair[pair]["class"], "small_model_skill_or_tool", pair)
+            self.assertTrue(by_pair[pair]["scriptable_candidate_unmeasured"], pair)
+
+        # Audit Pass B explicit bounded-solver and structured-filter/templating examples
+        for pair in ((169, 3), (150, 1), (163, 1), (20, 3), (96, 1), (153, 1), (168, 1)):
+            self.assertEqual(by_pair[pair]["class"], "small_model_skill_or_tool", pair)
+            self.assertTrue(by_pair[pair]["scriptable_candidate_unmeasured"], pair)
+        for pair in ((9, 1), (155, 3)):
+            self.assertEqual(by_pair[pair]["class"], "small_model_skill_or_tool", pair)
+            self.assertTrue(by_pair[pair]["scriptable_candidate_unmeasured"], pair)
 
     def test_clairvoyance_summary_matches_recomputed_json_and_zero_drift(self) -> None:
         errors = validate_clairvoyance_artifacts(ROOT)
@@ -229,11 +309,28 @@ class TestClairvoyanceExhibitClassification(unittest.TestCase):
         data = json.loads((cdir / "outcomes-classified.json").read_text(encoding="utf-8"))
         stats = compute_clairvoyance_stats(data, cards)
         summary_text = (cdir / "SUMMARY.md").read_text(encoding="utf-8")
+        reclass_text = (cdir / "RECLASSIFICATION-LOG.md").read_text(encoding="utf-8")
+        objections_text = (ROOT / "docs" / "OBJECTIONS.md").read_text(encoding="utf-8")
+        critiques_text = (ROOT / "docs" / "CRITIQUES.md").read_text(encoding="utf-8")
+
         self.assertEqual(summary_text, render_summary_md(data, cards))
+        self.assertEqual(reclass_text, render_reclassification_log_md(data))
         for cls in VALID_CLASSES:
             self.assertIn(f"| `{cls}` | {stats['class_counts'][cls]} |", summary_text)
         self.assertIn(f"**{stats['mapped_cards_count']} / 200**", summary_text)
         self.assertIn(f"**{stats['unmapped_cards_count']} / 200**", summary_text)
+
+        # Limitations paragraph (a)-(d) including prior 200/600 overstatement and direct/proxy counts
+        lim = render_limitations_paragraph_md(stats)
+        for doc_name, doc_text in (
+            ("SUMMARY.md", summary_text),
+            ("OBJECTIONS.md", objections_text),
+            ("CRITIQUES.md", critiques_text),
+        ):
+            self.assertIn(lim, doc_text, f"Missing audit limitations paragraph in {doc_name}")
+            self.assertIn("200/600", doc_text, f"Missing prior 200/600 disclosure in {doc_name}")
+            self.assertIn(f"{stats['direct_baseline_count']}/600", doc_text, f"Missing direct count in {doc_name}")
+            self.assertIn(f"{stats['pattern_proxy_count']}/600", doc_text, f"Missing proxy count in {doc_name}")
 
 
 if __name__ == "__main__":
