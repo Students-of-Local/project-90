@@ -172,7 +172,11 @@ def validate_repo(root: Path | None = None) -> list[str]:
     if not reg_path.is_file():
         return ["Missing registry/tasks.json"]
     registry = json.loads(reg_path.read_text(encoding="utf-8"))
-    tasks = registry.get("tasks", [])
+    tasks = list(registry.get("tasks", []))
+    domains_dir = base / "registry" / "domains"
+    if domains_dir.is_dir():
+        for shard in sorted(domains_dir.glob("*.json")):
+            tasks.extend(json.loads(shard.read_text(encoding="utf-8")).get("tasks", []))
     reg_ids = [t["id"] for t in tasks]
     if len(reg_ids) != len(set(reg_ids)):
         errors.append("registry/tasks.json contains duplicate task ids")

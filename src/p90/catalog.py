@@ -291,6 +291,8 @@ def build_catalog(root: Path | None = None) -> dict[str, Any]:
             "title": task["title"],
             "domain": task["domain"],
             "checker": task.get("checker", ""),
+            "lfm3_head": task.get("lfm3_head", "LFM3-1.7B"),
+            "preferred_script_lang": task.get("preferred_script_lang", "rust"),
             "scope": task.get("scope", task["title"]),
             "tags": list(task.get("tags", [])),
             "status": "external" if is_external else "open",

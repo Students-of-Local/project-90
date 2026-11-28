@@ -6,7 +6,7 @@
   <a href="https://dbaney.com/p90/"><img src="https://img.shields.io/badge/Live%20Directory-dbaney.com%2Fp90-E07A2F?style=flat-square" alt="Live Directory dbaney.com/p90"></a>
   <a href="CERTIFICATION.md"><img src="https://img.shields.io/badge/Bar-0%20Failures%20%E2%89%A43B-2DD4BF?style=flat-square" alt="0 Failures <=3B"></a>
   <a href="SECURITY.md"><img src="https://img.shields.io/badge/Security-AST%20%2B%20ClamAV%20First-A9431F?style=flat-square" alt="Security First"></a>
-  <a href="registry/tasks.json"><img src="https://img.shields.io/badge/Canonical%20Scope-100%20Tasks%20(12%20Domains)-243142?style=flat-square" alt="100 Canonical Tasks"></a>
+  <a href="registry/tasks.json"><img src="https://img.shields.io/badge/Canonical%20Scope-121%20Tasks%20(17%20Domains)-243142?style=flat-square" alt="121 Canonical Tasks"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-F4C76E?style=flat-square" alt="MIT License"></a>
 </p>
 
@@ -97,17 +97,41 @@ PYTHONPATH=src python3 -m p90 build-site
 
 ---
 
+## LFM3 Multi-Head Blueprint (`gabu-lfm3`) & Inference Optimizer
+
+Project 90 pairs the six `<= 2B` Liquid AI LFM3 specialist heads studied in [`professorpalmer/gabu-lfm3`](https://github.com/professorpalmer/gabu-lfm3) with **fast-language deterministic scripts (Rust / Go / Zig — audited plain-text source, zero prebuilt binaries)** and ships an **LFM3-specialized clone of Sybil's inference optimizer**:
+
+- **LFM3 + Gabu P-vs-NP Task Blueprint ([`research/LFM3-GAUNTLET.md`](research/LFM3-GAUNTLET.md) & [`registry/domains/gabu-lfm3-ops.json`](registry/domains/gabu-lfm3-ops.json)):** Maps high-leverage P-vs-NP tasks across **Data Organization** (`file-organize-plan`, `duplicate-file-resolve`, `photo-doc-filer`, `vault-note-organize`, `dataset-schema-audit`), **Email Connection & Organization** (`email-connect-sync`, `email-folder-rules`, `email-newsletter-digest`, `email-attachment-harvest`, `email-to-actions`, `email-followup-radar`, `email-header-audit`), **Multimodal VL-2B OCR/Charts** (which beat Gemma 4 12B / Qwen3.5-9B / Bonsai 27B at 3–8x speed in Gabu), and **CPU-viable Omni-2B Audio** (`0.74 s/utterance`).
+- **LFM3 Inference Optimiser Skill ([`ops/lfm3-inference-optimisation/`](ops/lfm3-inference-optimisation/SKILL.md)):** Cloned from [`sybil-solutions/inference-optimisation-skill`](https://github.com/sybil-solutions/inference-optimisation-skill) (MIT) and pre-loaded with exact measured `LFM3-1.7B` GGUF architecture math (`1,728.8M` params, 13 ShortConv + 5 SWA-256 + **6 global KV layers = 12,288 B/tok FP16**), Gabu 6-head SHA-256 manifest, and ready-to-run ceiling & server configs for laptops, RTX 2060 SUPER 8 GB, and RTX 4070 12 GB.
+- **Fast-Language Audited Scripts (`check.rs` / `check.go` / `check.zig`):** `p90 scan --strict` statically audits plain-text Rust/Go/Zig scripts (blocking `unsafe`, network, subprocesses, FFI, and writes) and `p90` compiles audited scripts on demand into a local temp cache for sub-2 ms P-vs-NP verification.
+
+```sh
+# Compute exact LFM3-1.7B decode/prefill/KV ceilings on your hardware
+python3 ops/lfm3-inference-optimisation/scripts/ceiling.py \
+  ops/lfm3-inference-optimisation/examples/ceiling-lfm3-1.7b-rtx4070.json
+
+# Install the LFM3 Inference Optimiser skill alongside P90
+ln -s "$PWD/ops/lfm3-inference-optimisation" ~/.claude/skills/lfm3-inference-optimisation
+```
+
+---
+
 ## Monorepo Architecture
 
 ```text
 project-90/
 ├── brand/                         # Precision 90% Dial brand system (SVG/PNG marks, banner, BRAND.md)
 ├── skill/SKILL.md                 # Portable `P90` meta-skill (search first -> security scan -> distill -> certify)
+├── ops/lfm3-inference-optimisation/ # LFM3-specialized clone of sybil-solutions/inference-optimisation-skill (MIT)
 ├── SECURITY.md                    # Two-stage security-first & ClamAV virus-scanning architecture
 ├── CERTIFICATION.md               # P90 Certified 0-failure <=3B standard
 ├── METHODOLOGY.md                 # Teacher -> skill-distill -> <=3B student P-vs-NP workflow
-├── research/TAXONOMY.md           # The 90% vs 10% boundary research
-├── registry/tasks.json            # Canonical list of ALL P90 tasks (100+ seed, shardable to 100,000+)
+├── research/
+│   ├── TAXONOMY.md                # The 90% vs 10% boundary research
+│   └── LFM3-GAUNTLET.md           # Gabu 6-head LFM3 + fast-language (Rust/Go/Zig) P-vs-NP blueprint
+├── registry/
+│   ├── tasks.json                 # Canonical list of P90 tasks (scales 100 -> 100,000+)
+│   └── domains/gabu-lfm3-ops.json # Sharded Data Org, Email Ops, VL-2B & Omni-2B tasks
 ├── site/                          # Searchable P90 web app (synced to dbaney.com/p90 & GitHub Pages)
 ├── docs/SCOREBOARD.md             # Auto-generated blind held-out A/B scoreboard
 ├── src/p90/                       # Zero-dependency CLI: scan, search, eval, certify, verify, build-site

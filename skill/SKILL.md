@@ -78,7 +78,9 @@ Never bump past `3.0B` parameters to make a task pass.
 
 Write `skills/<task-id>/SKILL.md` (`<= 120` lines target, hard cap `250` lines) for a literal `<= 3B` reader:
 
-- **Scripts beat prose:** If the small model fumbles syntax, formatting, or arithmetic, have it output a tiny flat JSON decision card and add a deterministic `scripts/render.py` (`"renderer": "scripts/render.py"` in `manifest.json`) to render the final artifact cleanly.
+- **Fast-language scripts preferred (`check.rs` / `check.go` / `check.zig`):** For high-volume tasks (data organization, email sync/triage, bulk CSV/log processing), prefer plain-text Rust, Go, or Zig scripts audited by `p90 scan --strict` and compiled on demand by `p90` (never commit prebuilt binaries).
+- **Need faster LFM3 serving?** Use Project 90's LFM3-specialized clone of Sybil's inference optimizer at `ops/lfm3-inference-optimisation/SKILL.md` (`ceiling.py`, `bench.py`, `queue.sh`).
+- **Scripts beat prose:** If the small model fumbles syntax, formatting, or arithmetic, have it output a tiny flat JSON decision card and add a deterministic `scripts/render.py` or `scripts/render.rs` (`"renderer": ...` in `manifest.json`) to render the final artifact cleanly.
 - **Prompt hygiene for `<= 3B`:** Never put triple-backtick code fences inside `SKILL.md` if outputs must not contain code fences. (`p90` automatically strips YAML frontmatter before injecting `SKILL.md`.)
 - **Diagnose first divergence on `dev.jsonl`:**
   ```sh

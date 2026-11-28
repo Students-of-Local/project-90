@@ -1,8 +1,10 @@
 """Bare vs. Distilled evaluation runner with strict two-layer (runtime vs. blind grade) checking."""
 from __future__ import annotations
 
+import hashlib
 import json
 import platform
+import shutil
 import statistics
 import subprocess
 import sys
@@ -40,6 +42,38 @@ class TrialRecord:
     final_output: str
 
 
+def _resolve_script_cmd(script_path: Path) -> list[str]:
+    """Resolve command to execute a skill script (.py, or compiled-on-demand audited .rs/.go/.zig)."""
+    ext = script_path.suffix.lower()
+    if ext == ".py":
+        return [sys.executable, str(script_path)]
+
+    if ext in {".rs", ".go", ".zig"}:
+        digest = hashlib.sha256(script_path.read_bytes()).hexdigest()[:16]
+        cache_dir = Path(tempfile.gettempdir()) / "p90-fast-bin-cache"
+        cache_dir.mkdir(parents=True, exist_ok=True)
+        bin_path = cache_dir / f"{script_path.stem}-{digest}"
+        if not bin_path.is_file():
+            if ext == ".rs":
+                compiler = shutil.which("rustc")
+                if not compiler:
+                    raise RuntimeError("rustc not found on PATH to compile fast Rust skill script")
+                subprocess.run([compiler, "-O", str(script_path), "-o", str(bin_path)], check=True, capture_output=True, text=True)
+            elif ext == ".go":
+                compiler = shutil.which("go")
+                if not compiler:
+                    raise RuntimeError("go not found on PATH to compile fast Go skill script")
+                subprocess.run([compiler, "build", "-o", str(bin_path), str(script_path)], check=True, capture_output=True, text=True)
+            elif ext == ".zig":
+                compiler = shutil.which("zig")
+                if not compiler:
+                    raise RuntimeError("zig not found on PATH to compile fast Zig skill script")
+                subprocess.run([compiler, "build-exe", "-O", "ReleaseFast", f"-femit-bin={bin_path}", str(script_path)], check=True, capture_output=True, text=True)
+        return [str(bin_path)]
+
+    raise ValueError(f"Unsupported skill script extension: {script_path.suffix}")
+
+
 def run_checker(
     checker_path: Path,
     phase: str,
@@ -47,7 +81,7 @@ def run_checker(
     candidate_output: str,
     timeout: int = 30,
 ) -> CheckResult:
-    """Invoke a skill's deterministic scripts/check.py in an isolated subprocess.
+    """Invoke a skill's deterministic scripts/check.{py,rs,go,zig} in an isolated subprocess.
 
     phase='runtime': receives ONLY {id, input} (zero access to ground truth).
     phase='grade':   receives full case including hidden 'expected' ground truth.
@@ -60,7 +94,7 @@ def run_checker(
         out_file = tmp_path / "output.txt"
         case_file.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
         out_file.write_text(candidate_output, encoding="utf-8")
-        cmd = [sys.executable, str(checker_path), phase, "--case", str(case_file), "--output", str(out_file)]
+        cmd = [*_resolve_script_cmd(checker_path), phase, "--case", str(case_file), "--output", str(out_file)]
         proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
         combined = (proc.stdout or "").strip()
         if proc.stderr:
@@ -83,7 +117,7 @@ def run_renderer(
         tmp_path = Path(tmp)
         out_file = tmp_path / "raw.txt"
         out_file.write_text(raw_output, encoding="utf-8")
-        cmd = [sys.executable, str(renderer_path), "--input", str(out_file)]
+        cmd = [*_resolve_script_cmd(renderer_path), "--input", str(out_file)]
         if runtime_payload is not None:
             case_file = tmp_path / "case.json"
             case_file.write_text(json.dumps(runtime_payload, ensure_ascii=False, indent=2), encoding="utf-8")

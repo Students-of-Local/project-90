@@ -114,6 +114,54 @@ class TestP90SecurityScanner(unittest.TestCase):
             self.assertIn("PY-FS-WRITE", codes)
             self.assertIn("OBFUSCATED-HEX", codes)
 
+    def test_fast_language_scanner_blocks_hostile_rust_go_zig_and_runs_clean_rust(self) -> None:
+        import shutil
+        from p90.runner import run_checker
+
+        with tempfile.TemporaryDirectory() as tmp:
+            t = Path(tmp)
+            # Hostile Rust
+            bad_rs = t / "bad.rs"
+            bad_rs.write_text("use std::net::TcpStream;\nuse std::process::Command;\nfn main() { unsafe {} }\n", encoding="utf-8")
+            rep_rs = scan_path(bad_rs, strict=True)
+            self.assertFalse(rep_rs.passed)
+            self.assertTrue({"RS-NET", "RS-PROC", "RS-UNSAFE"}.issubset({f.code for f in rep_rs.findings}))
+
+            # Hostile Go
+            bad_go = t / "bad.go"
+            bad_go.write_text('package main\nimport ("net/http"; "os/exec")\nfunc main() { _ = exec.Command("sh") }\n', encoding="utf-8")
+            rep_go = scan_path(bad_go, strict=True)
+            self.assertFalse(rep_go.passed)
+            self.assertTrue({"GO-NET", "GO-EXEC"}.issubset({f.code for f in rep_go.findings}))
+
+            # Hostile Zig
+            bad_zig = t / "bad.zig"
+            bad_zig.write_text("const std = @import(\"std\");\npub fn main() void { _ = std.net; _ = std.process.Child; }\n", encoding="utf-8")
+            rep_zig = scan_path(bad_zig, strict=True)
+            self.assertFalse(rep_zig.passed)
+            self.assertTrue({"ZIG-NET", "ZIG-PROC"}.issubset({f.code for f in rep_zig.findings}))
+
+            # Clean read-only Rust checker passes Stage 1 scan AND compiles/runs via run_checker
+            good_rs = t / "check.rs"
+            good_rs.write_text(
+                'use std::env;\nuse std::fs;\nuse std::process::ExitCode;\n'
+                'fn main() -> ExitCode {\n'
+                '    let args: Vec<String> = env::args().collect();\n'
+                '    let out_idx = args.iter().position(|a| a == "--output").unwrap() + 1;\n'
+                '    let text = fs::read_to_string(&args[out_idx]).unwrap();\n'
+                '    if text.trim() == "OK" { println!("PASS"); ExitCode::SUCCESS } else { println!("FIX: expected OK"); ExitCode::FAILURE }\n'
+                '}\n',
+                encoding="utf-8",
+            )
+            rep_good = scan_path(good_rs, strict=True)
+            self.assertTrue(rep_good.passed, f"Clean Rust checker failed scan: {rep_good.findings}")
+            if shutil.which("rustc"):
+                res_ok = run_checker(good_rs, "runtime", {"id": "t1", "input": "x"}, "OK")
+                self.assertTrue(res_ok.passed, res_ok.output)
+                res_bad = run_checker(good_rs, "runtime", {"id": "t1", "input": "x"}, "NOPE")
+                self.assertFalse(res_bad.passed)
+                self.assertIn("FIX:", res_bad.output)
+
 
 if __name__ == "__main__":
     unittest.main()

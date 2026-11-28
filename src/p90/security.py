@@ -28,7 +28,7 @@ MAX_TOTAL_BYTES = 2 * 1024 * 1024  # 2 MB per skill folder
 MAX_FILES_PER_SKILL = 64
 MAX_AST_DEPTH = 120
 
-ALLOWED_EXTENSIONS = {".md", ".json", ".jsonl", ".py", ".txt", ".csv", ".toml", ".yaml", ".yml"}
+ALLOWED_EXTENSIONS = {".md", ".json", ".jsonl", ".py", ".rs", ".go", ".zig", ".txt", ".csv", ".toml", ".yaml", ".yml"}
 SKIP_DIR_NAMES = {"__pycache__"}
 
 # Raw-byte magic headers for binaries, archives, bytecode, and executables
@@ -189,6 +189,28 @@ TEXT_RULES: tuple[tuple[str, str, re.Pattern[str], str], ...] = (
 
 B64_CANDIDATE_RE = re.compile(r"[A-Za-z0-9+/=_-]{88,}")
 HEX_ESCAPE_RE = re.compile(r"(?:\\x[0-9a-fA-F]{2}){8,}|(?:\\u[0-9a-fA-F]{4}){8,}")
+
+# Fast-language static security rules (pure-source auditing for Rust, Go, Zig; ReDoS-safe linear patterns)
+RUST_RULES: tuple[tuple[str, str, re.Pattern[str], str], ...] = (
+    ("CRITICAL", "RS-UNSAFE", re.compile(r"\bunsafe\b"), "Rust `unsafe` block/fn disallowed in P90 skill scripts"),
+    ("CRITICAL", "RS-NET", re.compile(r"\b(?:std::net|tokio::net|reqwest|ureq|hyper|TcpStream|UdpSocket)\b"), "Network access disallowed in P90 skill scripts"),
+    ("CRITICAL", "RS-PROC", re.compile(r"\b(?:std::process::Command|Command::new|std::process::\*)\b"), "Subprocess execution disallowed in P90 skill scripts"),
+    ("CRITICAL", "RS-FFI", re.compile(r'\bextern\s+"C"|\blibc::|\binclude_bytes!\s*\('), "FFI or raw byte inclusion disallowed in P90 skill scripts"),
+    ("CRITICAL", "RS-FS-WRITE", re.compile(r"\b(?:fs::write|fs::remove_file|fs::remove_dir|fs::create_dir|File::create|OpenOptions)\b"), "Filesystem write/delete disallowed in read-only P90 skill scripts"),
+    ("CRITICAL", "RS-ENV", re.compile(r"\bstd::env::(?:var|vars|var_os)\b"), "Host environment variable reading disallowed in P90 skill scripts"),
+)
+
+GO_RULES: tuple[tuple[str, str, re.Pattern[str], str], ...] = (
+    ("CRITICAL", "GO-NET", re.compile(r'"(?:net|net/http|net/url|net/smtp)"'), "Go network package import disallowed in P90 skill scripts"),
+    ("CRITICAL", "GO-EXEC", re.compile(r'"(?:os/exec|syscall|unsafe|plugin)"|\bexec\.Command\b'), "Go exec/syscall/unsafe disallowed in P90 skill scripts"),
+    ("CRITICAL", "GO-FS-WRITE", re.compile(r"\bos\.(?:WriteFile|Remove|RemoveAll|Create|Mkdir|Getenv|Environ)\b"), "Go write/delete/env access disallowed in read-only P90 skill scripts"),
+)
+
+ZIG_RULES: tuple[tuple[str, str, re.Pattern[str], str], ...] = (
+    ("CRITICAL", "ZIG-NET", re.compile(r"\bstd\.(?:net|http)\b"), "Zig network access disallowed in P90 skill scripts"),
+    ("CRITICAL", "ZIG-PROC", re.compile(r"\b(?:std\.process\.Child|std\.posix\.execve|@cImport|extern\s+fn)\b"), "Zig subprocess/FFI disallowed in P90 skill scripts"),
+    ("CRITICAL", "ZIG-FS-WRITE", re.compile(r"\b(?:createFile|deleteFile|deleteTree|getEnvMap|getenv)\b"), "Zig write/delete/env access disallowed in read-only P90 skill scripts"),
+)
 
 
 @dataclass(frozen=True)
@@ -450,8 +472,15 @@ def _scan_single_file(path: Path, rel_file: str, findings: list[Finding]) -> int
     _scan_invisible_unicode(text, rel_file, findings)
     _scan_text_patterns(text, rel_file, findings)
 
-    if path.suffix.lower() == ".py":
+    ext = path.suffix.lower()
+    if ext == ".py":
         _scan_python_ast(text, rel_file, findings)
+    elif ext in {".rs", ".go", ".zig"}:
+        rules = {".rs": RUST_RULES, ".go": GO_RULES, ".zig": ZIG_RULES}[ext]
+        for lineno, line in enumerate(text.splitlines(), start=1):
+            for sev, code, pat, desc in rules:
+                if pat.search(line):
+                    findings.append(Finding(sev, code, rel_file, lineno, desc))
 
     return size
 
