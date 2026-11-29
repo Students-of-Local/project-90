@@ -549,3 +549,64 @@ def scan_path(target: Path, *, strict: bool = True) -> ScanReport:
         total_bytes=total_bytes,
         findings=findings,
     )
+
+
+def scan_skills_dir(skills_dir: Path, *, strict: bool = True) -> ScanReport:
+    """Scan a collection directory of skills, enforcing file and byte caps per skill folder."""
+    findings: list[Finding] = []
+    if skills_dir.is_symlink():
+        findings.append(Finding("CRITICAL", "SYMLINK-DIR", skills_dir.name, None, "Symlinks are forbidden inside P90 skills"))
+        return ScanReport(str(skills_dir), False, 0, 0, findings)
+    if not skills_dir.exists():
+        findings.append(Finding("CRITICAL", "MISSING-TARGET", str(skills_dir), None, "Scan target does not exist"))
+        return ScanReport(str(skills_dir), False, 0, 0, findings)
+
+    resolved = skills_dir.resolve()
+    if resolved.is_file():
+        return scan_path(resolved, strict=strict)
+
+    files_scanned = 0
+    total_bytes = 0
+    loose_files = 0
+    loose_bytes = 0
+
+    for child in sorted(resolved.iterdir(), key=lambda p: p.name):
+        if child.name == ".DS_Store" or child.name in SKIP_DIR_NAMES:
+            continue
+        if child.is_symlink():
+            code = "SYMLINK-FILE" if child.is_file() else "SYMLINK-DIR"
+            findings.append(Finding("CRITICAL", code, child.name, None, "Symlinks are forbidden inside P90 skills"))
+            continue
+        if child.is_dir():
+            sub_report = scan_path(child, strict=strict)
+            files_scanned += sub_report.files_scanned
+            total_bytes += sub_report.total_bytes
+            for f in sub_report.findings:
+                prefixed = f"{child.name}/{f.file}" if f.file else child.name
+                findings.append(Finding(f.severity, f.code, prefixed, f.line, f.message))
+        else:
+            loose_files += 1
+            files_scanned += 1
+            if loose_files > MAX_FILES_PER_SKILL:
+                findings.append(
+                    Finding("CRITICAL", "FILE-COUNT-CAP", child.name, None, f"Skill exceeds max file count ({MAX_FILES_PER_SKILL})")
+                )
+                break
+            fsize = _scan_single_file(child, child.name, findings)
+            loose_bytes += fsize
+            total_bytes += fsize
+            if loose_bytes > MAX_TOTAL_BYTES:
+                findings.append(
+                    Finding("CRITICAL", "DIR-SIZE-CAP", child.name, None, f"Total skill size exceeds cap ({MAX_TOTAL_BYTES} bytes)")
+                )
+                break
+
+    blocking_severities = {"CRITICAL", "HIGH", "MEDIUM"} if strict else {"CRITICAL", "HIGH"}
+    passed = not any(f.severity in blocking_severities for f in findings)
+    return ScanReport(
+        target=str(resolved),
+        passed=passed,
+        files_scanned=files_scanned,
+        total_bytes=total_bytes,
+        findings=findings,
+    )
