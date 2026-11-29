@@ -1,48 +1,51 @@
-# LFM3 Architecture & Gabu Empirical Reference
+# LFM3 Architecture & Empirical Reference
 
-Exact measurements pulled directly from `hf.co/LiquidAI/LFM3-1.7B-GGUF:Q4_K_M` (local GGUF metadata) and [`professorpalmer/gabu-lfm3`](https://github.com/professorpalmer/gabu-lfm3) (2026-10-28/30 studies on RTX 4070 12 GB and RTX 2060 SUPER 8 GB).
-
----
-
-## 1. Exact LFM3 Backbone Specs (`lfm3` GGUF Metadata)
-
-All six LFM3 heads share the **exact same 24-block hybrid architecture** (`287` tensors, `1,728,801,600` parameters):
-
-| Parameter | Exact Value | Impact on Inference Optimisation |
-| --- | --- | --- |
-| `general.architecture` | `lfm3` | Supported in upstream `llama.cpp` (`src/models/lfm3.cpp`, commit `>= 39febd2ad`) |
-| `general.parameter_count` | `1,728,801,600` (`1.73B`) | Well under P90's `<= 3.0B` toaster ceiling |
-| `lfm3.block_count` | `24` | Hybrid: 13 ShortConv + 5 SWA-256 + 6 Global Attention |
-| ShortConv blocks (`head_count_kv=0`) | `13` (`l_cache = 7`) | **O(1) constant state** — zero KV growth with sequence length |
-| Sliding-Window blocks (`SWA = 256`) | `5` (blocks 4, 8, 12, 16, 20) | **Bounded KV** (capped at 256 tokens max) |
-| Global Attention blocks | `6` (blocks 2, 6, 10, 14, 18, 22) | Only 6 layers grow KV with full context |
-| `head_count` / `head_count_kv` | `16` / `4` (4:1 GQA) | `key_length = value_length = 128` |
-| `embedding_length` / `feed_forward_length` | `2048` / `7680` | Compact GEMV footprint |
-| `lfm3.context_length` | `262,144` (`256K`) | `rope.freq_base = 1,000,000` (`10,000` for SWA) |
-| **Global KV bytes / token (FP16)** | **`12,288 B/tok`** | `6 layers * 2 (K+V) * 4 kv_heads * 128 dim * 2 B` = **3.22 GB @ 256K**, **100 MB @ 8K** |
-| **Global KV bytes / token (Q8_0)** | **`6,144 B/tok`** | **1.61 GB @ 256K**, **50 MB @ 8K** |
-| Recommended sampling | `temp=0.1, top_k=50, repeat_penalty=1.1` | Use `think: false` for bounded P90 JSON tasks |
+Grounded in `LiquidAI/LFM3-1.7B-GGUF` metadata ([HF model card](https://huggingface.co/LiquidAI/LFM3-1.7B-GGUF), [Liquid docs](https://docs.liquid.ai/lfm/models/lfm3-1.7b), [llama.cpp#31252](https://github.com/ggml-org/llama.cpp/pull/31252)) and [`professorpalmer/gabu-lfm3`](https://github.com/professorpalmer/gabu-lfm3). Claims are tagged `[SOURCED]`, `[MEASURED]`, or `[ASSUMED]`.
 
 ---
 
-## 2. The Six Gabu LFM3 Heads (Pinned GGUF Manifest)
+## 1. Exact LFM3-1.7B Backbone Specs (`lfm3` GGUF Metadata)
 
-Source: `professorpalmer/gabu-lfm3/docs/research/feasibility-20261028/data/models_manifest.json` (`~8.96 GB` total for all 6 heads + encoders):
+All LFM3 1.7B/2B heads share the 24-block hybrid architecture (`[SOURCED]`):
 
-| Head | Repo & File | Size | Modality / Role in Project 90 |
+| Parameter | Value | Impact on Inference Optimisation | Tag |
 | --- | --- | --- | --- |
-| **Text** | `LiquidAI/LFM3-1.7B-GGUF` (`LFM3-1.7B-Q4_K_M.gguf`, or `QAD-Q4_0` `1.05 GB`) | `1.10 GB` | General P90 structured JSON, extraction, commits, data/email ops (`153/164` HumanEval thinking-on; `60/60` P90 blind thinking-off) |
-| **VL (Vision)** | `LiquidAI/LFM3-VL-2B-GGUF` (`Q4_K_M` + `mmproj-Q8_0`) | `1.10 + 0.20 GB` | **Gabu standout:** beats Gemma 4 12B (+11.4 ChartQA, +9.0 OCRBench), Qwen3.5-9B/4B, and Bonsai 27B at **3–8x speed**. Ideal for receipt photos, screenshots, charts, PDFs, labels |
-| **Omni** | `LiquidAI/LFM3-Omni-2B-GGUF` (`Q4_K_M` + `mmproj-Q8_0`) | `1.10 + 0.54 GB` | Vision + Audio + Text. Matches Audio head on WER (**makes `LFM3-Audio-2B` redundant**). Runs ASR on **CPU in 0.74 s/utterance** (`--no-op-offload`) |
-| **Audio** | `LiquidAI/LFM3-Audio-2B-GGUF` (`Q4_K_M` + `mmproj-Q8_0`) | `1.10 + 0.34 GB` | Redundant with `LFM3-Omni-2B` on ASR WER per Gabu verdict |
-| **d1 (Decision)** | `LiquidAI/d1-2B-GGUF` (`Q4_K_M` + `mmproj-Q8_0`) | `1.10 + 0.20 GB` | Single-pass typed decisions with calibrated probabilities (`llama-server` `/v1/systemone`) — ideal for high-speed email triage, routing, classification |
-| **d1-Omni** | `LiquidAI/d1-Omni-2B-GGUF` (`Q8_0` + `mmproj-Q8_0`) | `1.85 + 0.33 GB` | Multimodal single-pass calibrated decisions (audio + vision + text) |
+| `general.architecture` | `lfm3` | Supported in `llama.cpp >= b11960` (Liquid tested `b12359`) | `[SOURCED]` |
+| `general.parameter_count` | `1,728,801,600` (`1.73B`) | Well under P90 `<= 3.0B` toaster cap | `[SOURCED]` |
+| `lfm3.block_count` | `24` | 13 ShortConv + 5 SWA + 6 Global Attention | `[SOURCED]` |
+| ShortConv blocks (`head_count_kv=0`) | `13` (`l_cache = 7`) | Fixed per-sequence recurrent state (~0.61 MiB/slot FP32), zero growth with context | `[SOURCED]` |
+| Sliding-Window blocks (`SWA`) | `5` (window `256` tokens) | Bounded KV capped at `min(per_slot_ctx, swa_window)` tokens/slot | `[SOURCED]` |
+| Global Attention blocks | `6` | Only 6 layers grow KV linearly with `per_slot_ctx` | `[SOURCED]` |
+| `head_count` / `head_count_kv` | `16` / `4` (4:1 GQA) | `key_length = value_length = 128` | `[SOURCED]` |
+| `embedding_length` / `feed_forward_length` | `2048` / `7680` | Compact GEMV footprint | `[SOURCED]` |
+| `lfm3.context_length` | `262,144` (`256K`) | `vocab = 128K` | `[SOURCED]` |
+| Global KV bytes / token (`f16`/`f16`) | `12,288 B/tok` | `6 * 2 * 4 * 128 * 2 B` = **48 MiB @ 4K**, **96 MiB @ 8K**, **3.0 GiB @ 256K** | `[SOURCED]` |
+| Global KV bytes / token (`q8_0`/`q8_0`) | `6,528 B/tok` (exact 34B/32) | ~`6,144 B/tok` payload + scale overhead = **~25.5 MiB @ 4K**, **~51 MiB @ 8K** | `[SOURCED]` |
+| Recommended sampling | `temp=0.1, top_k=50, repeat_penalty=1.1` | Stored in GGUF; use `enable_thinking: false` for bounded P90 tasks | `[SOURCED]` |
+
+> **Always read the live GGUF:** Pass `--gguf /path/to/model.gguf` to `scripts/ceiling.py` (or inspect `llama-server` startup logs) so exact layer counts, `l_cache`, `sliding_window`, and file byte sizes come from the real checkpoint rather than assumptions.
 
 ---
 
-## 3. Measured Gabu Findings That Guide P90 Tuning
+## 2. LFM3-1.7B Quantization Variants
 
-1. **All 6 heads share architecture, NOT weights** (F3 shared-base study): cosine similarity between heads is `0.78–0.985` across two lineages (Vision: `VL -> d1`; Audio: `Audio -> Omni -> d1-Omni`), so each head needs its own weight file.
-2. **Router head-flip timing** (F2 study): upstream `llama-server --models-dir --models-max` LRU flip takes `0.85–1.54 s` end-to-end; pinned host-RAM copy is only `46–78 ms` (meaning an in-process flip can reach `~0.15 s`).
-3. **8 GB vs 12 GB VRAM budget:** All 6 Q4 heads fit simultaneously on 12 GB only at `ctx 8192`; on 8 GB cards use `--models-max 2` (or keep `LFM3-1.7B` + `LFM3-VL-2B` hot and run `LFM3-Omni-2B` on CPU with `--no-op-offload`!).
-4. **Why P90 beats raw small-model agents:** In Gabu, bare `LFM3-1.7B` scored only `16–18%` on AppWorld and `10/17` (`0/6` hard) on Marionette open-ended agent tasks, and `N=8` docstring sampling without thinking hit `134–135/164` vs `153/164` thinking-on. Project 90 solves this by restricting `LFM3` to **bounded P-vs-NP tasks** paired with fast deterministic scripts (`check` + `render`) where `think: false` hits **100% (0 failures)** in under 1–4 seconds.
+| Quant | File (`LiquidAI/LFM3-1.7B-GGUF`) | Role & Quality Gate | Tag |
+| --- | --- | --- | --- |
+| `QAD-Q4_0` | `LFM3-1.7B-QAD-Q4_0.gguf` | Quantization-Aware-Distillation Q4_0 checkpoint; speed candidate only until 0-fail P90 heldout parity is proven | `[SOURCED]` |
+| `Q4_K_M` | `LFM3-1.7B-Q4_K_M.gguf` | Liquid recommended; **current Project 90 certified student quant** | `[SOURCED]` |
+| `Q8_0` | `LFM3-1.7B-Q8_0.gguf` | Near-lossless speed/quality reference | `[SOURCED]` |
+| `F16` | `LFM3-1.7B-F16.gguf` | Full FP16 baseline + max DSpark draft speedup test target (V100-safe; no BF16 on Volta) | `[SOURCED]` |
+
+---
+
+## 3. Speculative Decoding Reference
+
+- **Draftless `ngram-mod` (`[SOURCED]`):** `--spec-type ngram-mod` uses a ~16 MB shared hash pool across slots ([docs/speculative.md](https://github.com/ggml-org/llama.cpp/blob/master/docs/speculative.md)). Promising for P90 extraction/diff tasks where outputs repeat input tokens (`[ASSUMED]` until measured).
+- **DSpark (`[SOURCED]`):** Liquid ships no official LFM3-1.7B DSpark drafter ([Liquid spec-decoding docs](https://docs.liquid.ai/lfm/key-concepts/speculative-decoding)). Community drafter [`rasyosef/LFM3-1.7B-DSpark-GGUF`](https://huggingface.co/rasyosef/LFM3-1.7B-DSpark-GGUF) (~0.3B, block 8, F16 ~641 MB) requires checking `--spec-type draft-dspark` initialization and response `timings.draft_n` / `timings.draft_n_accepted`. Use F16 (never BF16) on Tesla V100S (`sm_70`).
+
+---
+
+## 4. Comparator Models (Non-Student)
+
+- `LiquidAI/LFM2.5-8B-A1B-GGUF` (`Q4_K_M`): MoE comparator (8B total, 1B active) — NOT a P90 <=3B student.
+- `LiquidAI/LFM2.5-24B-A2B-GGUF` (`Q4_K_M`): MoE comparator (24B total, 2B active) — NOT a P90 <=3B student; needs ~18+ GB VRAM (place on V100S only when not conflicting with Theon's 24B stage).

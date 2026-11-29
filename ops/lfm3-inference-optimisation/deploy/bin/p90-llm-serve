@@ -1,0 +1,15 @@
+#!/bin/sh
+# Serve a tuned Project 90 Liquid model with llama.cpp on 127.0.0.1 only.
+# Mirrors ~/.local/bin/parish-llm-serve: flags live in ~/.config/p90-llm/<name>.args (one per line).
+set -eu
+NAME="${1:?usage: p90-llm-serve <name> <port>}"
+PORT="${2:?usage: p90-llm-serve <name> <port>}"
+L="$HOME/.local/opt/llama.cpp-b12823"
+ARGS="$HOME/.config/p90-llm/${NAME}.args"
+if [ ! -f "$ARGS" ]; then
+  echo "p90-llm-serve: missing args file $ARGS" >&2
+  exit 1
+fi
+export LD_LIBRARY_PATH="$L${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+# shellcheck disable=SC2046
+exec "$L/llama-server" --host 127.0.0.1 --port "$PORT" $(grep -v '^[[:space:]]*#' "$ARGS" | tr '\n' ' ')

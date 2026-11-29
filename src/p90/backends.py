@@ -30,6 +30,7 @@ class ChatResponse:
     tokens_in: int
     latency_ms: float
     tok_per_sec: float
+    raw_response: dict[str, Any] | None = None
 
 
 def _http_json(url: str, payload: dict[str, Any] | None = None, timeout: int = 180) -> dict[str, Any]:
@@ -124,12 +125,13 @@ class LocalBackend:
                 disk_size_gb=disk_gb,
             )
 
+        quant_m = re.search(r"(Q[2-8]_[A-Z0-9_]+|F16|BF16)", model, re.I)
         return ModelInfo(
             model=model,
             backend=self.backend,
             base_url=self.base_url,
             parameter_count_b=_parse_params_b(model),
-            quantization=None,
+            quantization=quant_m.group(1).upper() if quant_m else None,
             disk_size_gb=None,
         )
 
@@ -175,6 +177,7 @@ class LocalBackend:
                 tokens_in=tokens_in,
                 latency_ms=round(wall_ms, 1),
                 tok_per_sec=tps,
+                raw_response=raw,
             )
 
         payload = {
@@ -184,6 +187,8 @@ class LocalBackend:
             "seed": seed,
             "max_tokens": max_tokens,
         }
+        if think is not None:
+            payload["chat_template_kwargs"] = {"enable_thinking": think}
         raw = _http_json(f"{self.base_url}/v1/chat/completions", payload, timeout=self.timeout)
         wall_ms = (time.perf_counter() - t0) * 1000.0
         choices = raw.get("choices") or []
@@ -195,9 +200,13 @@ class LocalBackend:
         content, inline_thought = strip_think_tags(content_raw)
         thinking = "\n".join(x for x in (reasoning.strip(), inline_thought) if x)
         usage = raw.get("usage") or {}
-        tokens_out = int(usage.get("completion_tokens") or 0)
-        tokens_in = int(usage.get("prompt_tokens") or 0)
-        tps = round(tokens_out / (wall_ms / 1000.0), 1) if wall_ms > 0 and tokens_out > 0 else 0.0
+        timings = raw.get("timings") or {}
+        tokens_out = int(usage.get("completion_tokens") or timings.get("predicted_n") or 0)
+        tokens_in = int(usage.get("prompt_tokens") or timings.get("prompt_n") or 0)
+        if timings.get("predicted_per_second"):
+            tps = round(float(timings["predicted_per_second"]), 1)
+        else:
+            tps = round(tokens_out / (wall_ms / 1000.0), 1) if wall_ms > 0 and tokens_out > 0 else 0.0
         return ChatResponse(
             content=content,
             thinking=thinking,
@@ -205,4 +214,5 @@ class LocalBackend:
             tokens_in=tokens_in,
             latency_ms=round(wall_ms, 1),
             tok_per_sec=tps,
+            raw_response=raw,
         )
