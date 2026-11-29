@@ -1,0 +1,54 @@
+{
+  "id": "cron-builder",
+  "title": "Plain-English schedule to verified 5-field cron",
+  "domain": "devops-sysadmin",
+  "version": "0.1.0",
+  "fulfills": ["cron-builder"],
+  "scope": "Convert a plain-English schedule request and Anchor UTC timestamp into a valid 5-field POSIX cron expression and its next 5 UTC fire timestamps.",
+  "tags": ["cron", "schedule", "linux", "devops", "posix", "automation"],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 384,
+  "think": false,
+  "bare_output_schema": {
+    "type": "object",
+    "properties": {
+      "cron": {"type": "string"},
+      "anchor_utc": {"type": "string"},
+      "next_5_utc": {
+        "type": "array",
+        "items": {"type": "string"},
+        "minItems": 5,
+        "maxItems": 5
+      }
+    },
+    "required": ["cron", "anchor_utc", "next_5_utc"],
+    "additionalProperties": false
+  },
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "every_n_minutes": {"anyOf": [{"type": "integer", "minimum": 1, "maximum": 59}, {"type": "null"}]},
+      "every_n_hours": {"anyOf": [{"type": "integer", "minimum": 1, "maximum": 23}, {"type": "null"}]},
+      "times_utc": {"anyOf": [{"type": "array", "items": {"type": "string"}, "minItems": 1}, {"type": "null"}]},
+      "hour_range": {"anyOf": [{"type": "string"}, {"type": "null"}]},
+      "minutes_in_hour": {"anyOf": [{"type": "array", "items": {"type": "integer", "minimum": 0, "maximum": 59}, "minItems": 1}, {"type": "null"}]},
+      "days_of_month": {"anyOf": [{"type": "array", "items": {"type": "integer", "minimum": 1, "maximum": 31}, "minItems": 1}, {"type": "null"}]},
+      "months": {"anyOf": [{"type": "array", "items": {"type": "integer", "minimum": 1, "maximum": 12}, "minItems": 1}, {"type": "null"}]},
+      "weekdays": {
+        "anyOf": [
+          {"type": "string", "enum": ["weekdays", "weekends"]},
+          {"type": "array", "items": {"type": "string", "enum": ["sun", "mon", "tue", "wed", "thu", "fri", "sat"]}, "minItems": 1},
+          {"type": "null"}
+        ]
+      }
+    },
+    "required": ["every_n_minutes", "every_n_hours", "times_utc", "hour_range", "minutes_in_hour", "days_of_month", "months", "weekdays"],
+    "additionalProperties": false
+  },
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Convert the Anchor UTC timestamp and plain-English schedule request into a valid 5-field POSIX cron expression (minute hour day-of-month month day-of-week, UTC) and compute its next 5 UTC fire timestamps strictly after Anchor UTC. Output ONLY one raw JSON object with exact keys: \"cron\" (string of 5 space-separated fields), \"anchor_utc\" (string YYYY-MM-DDTHH:MM:SSZ matching Anchor UTC), and \"next_5_utc\" (array of 5 strings YYYY-MM-DDTHH:MM:00Z). Do not include markdown fences or extra text."
+}

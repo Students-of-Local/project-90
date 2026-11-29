@@ -1,0 +1,117 @@
+{
+  "id": "expense-categorize",
+  "title": "Bank CSV transactions to budget categories",
+  "domain": "personal-finance",
+  "version": "0.1.0",
+  "fulfills": ["expense-categorize"],
+  "scope": "Categorize messy bank and card CSV statement rows into a fixed 8-category budget allowlist with tax-deductible flags and exact cent-reconciled totals matching the statement total.",
+  "tags": ["expenses", "budget", "bank", "csv", "finance", "accounting", "taxes", "json"],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 768,
+  "think": false,
+  "bare_output_schema": {
+    "type": "object",
+    "properties": {
+      "transactions": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": {"type": "string"},
+            "category": {
+              "type": "string",
+              "enum": [
+                "software_saas",
+                "travel",
+                "meals",
+                "office_supplies",
+                "utilities_telecom",
+                "payroll_contractors",
+                "taxes_fees",
+                "groceries_personal"
+              ]
+            },
+            "tax_deductible": {"type": "boolean"},
+            "amount": {"type": "number"}
+          },
+          "required": ["id", "category", "tax_deductible", "amount"],
+          "additionalProperties": false
+        }
+      },
+      "category_totals": {
+        "type": "object",
+        "properties": {
+          "software_saas": {"type": "number"},
+          "travel": {"type": "number"},
+          "meals": {"type": "number"},
+          "office_supplies": {"type": "number"},
+          "utilities_telecom": {"type": "number"},
+          "payroll_contractors": {"type": "number"},
+          "taxes_fees": {"type": "number"},
+          "groceries_personal": {"type": "number"}
+        },
+        "required": [
+          "software_saas",
+          "travel",
+          "meals",
+          "office_supplies",
+          "utilities_telecom",
+          "payroll_contractors",
+          "taxes_fees",
+          "groceries_personal"
+        ],
+        "additionalProperties": false
+      },
+      "total_deductible": {"type": "number"},
+      "total_non_deductible": {"type": "number"},
+      "statement_total": {"type": "number"}
+    },
+    "required": [
+      "transactions",
+      "category_totals",
+      "total_deductible",
+      "total_non_deductible",
+      "statement_total"
+    ],
+    "additionalProperties": false
+  },
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "transactions": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": {"type": "string"},
+            "kind": {"type": "string", "minLength": 2, "maxLength": 48},
+            "category": {
+              "type": "string",
+              "enum": [
+                "software_saas",
+                "travel",
+                "meals",
+                "office_supplies",
+                "utilities_telecom",
+                "payroll_contractors",
+                "taxes_fees",
+                "groceries_personal"
+              ]
+            },
+            "tax_deductible": {"type": "boolean"}
+          },
+          "required": ["id", "kind", "category", "tax_deductible"],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": ["transactions"],
+    "additionalProperties": false
+  },
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Categorize every transaction row in this bank statement CSV into one of the 8 allowed categories (software_saas, travel, meals, office_supplies, utilities_telecom, payroll_contractors, groceries_personal, taxes_fees), set tax_deductible (true or false), and compute exact cent-reconciled totals. Output ONLY a single JSON object with keys: transactions (each with id, category, tax_deductible, amount), category_totals (all 8 category keys), total_deductible, total_non_deductible, and statement_total."
+}

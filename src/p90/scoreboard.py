@@ -129,6 +129,40 @@ def render_scoreboard(root: Path | None = None) -> str:
     else:
         lines.append("_No held-out benchmark results recorded yet. Run `p90 eval <skill> --mode both --split heldout --seeds 3 --save`._")
 
+    ablation_rows: list[str] = []
+    for skill_id, modes in sorted(grouped.items()):
+        bs = modes.get("bare_schema")
+        if not bs:
+            continue
+        bare = modes.get("bare")
+        dist = modes.get("distilled")
+        schema_gain = (
+            f"{bs['summary']['pass_rate'] - bare['summary']['pass_rate']:+.1f} pp"
+            if bare
+            else "—"
+        )
+        skill_gain = (
+            f"{dist['summary']['pass_rate'] - bs['summary']['pass_rate']:+.1f} pp"
+            if dist
+            else "—"
+        )
+        ablation_rows.append(
+            f"| `{skill_id}` | {_fmt_score(bare)} | {_fmt_score(bs)} | {_fmt_score(dist)} | "
+            f"{schema_gain} | {skill_gain} |"
+        )
+
+    if ablation_rows:
+        lines.extend(
+            [
+                "",
+                "## Constrained-Decoding Ablation (Bare vs. Bare+Schema vs. Distilled)",
+                "",
+                "| Skill | Bare (Held-out) | Bare+Schema (Held-out) | Distilled (Held-out) | Schema Gain | Skill+Checker Gain |",
+                "| --- | --- | --- | --- | --- | --- |",
+                *ablation_rows,
+            ]
+        )
+
     lines.extend(
         [
             "",

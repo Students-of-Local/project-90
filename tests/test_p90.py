@@ -6,11 +6,12 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from p90.backends import _parse_params_b, strip_think_tags  # noqa: E402
+from p90.backends import LocalBackend, _parse_params_b, strip_think_tags  # noqa: E402
 from p90.catalog import build_catalog, evaluate_certification, search_catalog  # noqa: E402
 from p90.cli import build_parser  # noqa: E402
 from p90.runner import _strip_frontmatter  # noqa: E402
@@ -95,8 +96,8 @@ class TestP90Core(unittest.TestCase):
 
     def test_search_catalog_finds_certified_skills_first(self) -> None:
         cat = build_catalog(ROOT)
-        self.assertEqual(cat["stats"]["certified_skills"], 2)
-        self.assertEqual(cat["stats"]["tasks_fulfilled"], 3)
+        self.assertGreaterEqual(cat["stats"]["certified_skills"], 2)
+        self.assertGreaterEqual(cat["stats"]["tasks_fulfilled"], 3)
         self.assertGreaterEqual(cat["stats"]["total_tasks"], 100)
         self.assertEqual(cat["stats"]["total_blind_failures"], 0)
 
@@ -335,6 +336,327 @@ class TestP90Core(unittest.TestCase):
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
         self.assertIn(format_readme_badge_line(s), readme)
         self.assertIn(format_readme_summary_line(s), readme)
+
+    def test_openai_inspect_model_reads_v1_models_meta_and_props(self) -> None:
+        def fake_http(url: str, payload=None, timeout: int = 180):
+            if url.endswith("/v1/models"):
+                return {
+                    "data": [
+                        {
+                            "id": "LFM3-1.7B-Q4_K_M",
+                            "aliases": ["hf.co/LiquidAI/LFM3-1.7B-GGUF:Q4_K_M"],
+                            "meta": {
+                                "n_params": 1728801600,
+                                "size": 1091380480,
+                                "ftype": "Q4_K - Medium",
+                            },
+                        }
+                    ]
+                }
+            if url.endswith("/props"):
+                return {"build_info": "b5123"}
+            raise AssertionError(f"Unexpected URL: {url}")
+
+        with mock.patch("p90.backends._http_json", side_effect=fake_http):
+            info = LocalBackend(backend="openai", base_url="http://127.0.0.1:8090").inspect_model(
+                "hf.co/LiquidAI/LFM3-1.7B-GGUF:Q4_K_M"
+            )
+        self.assertEqual(info.parameter_count_b, 1.729)
+        self.assertEqual(info.disk_size_gb, 1.09)
+        self.assertEqual(info.quantization, "Q4_K - Medium")
+        self.assertEqual(info.server_build_info, "b5123")
+
+        # Fallback to /props when /v1/models lacks ftype and n_params
+        def fake_props_fallback(url: str, payload=None, timeout: int = 180):
+            if url.endswith("/v1/models"):
+                return {"data": [{"id": "custom-alias", "meta": {"size": 1091380480}}]}
+            if url.endswith("/props"):
+                return {
+                    "model_ftype": "Q4_K - Medium",
+                    "model_alias": "custom-alias",
+                    "model_path": "/models/LFM3-1.7B-Q4_K_M.gguf",
+                }
+            raise AssertionError(f"Unexpected URL: {url}")
+
+        with mock.patch("p90.backends._http_json", side_effect=fake_props_fallback):
+            info_fb = LocalBackend(backend="openai", base_url="http://127.0.0.1:8090").inspect_model("custom-alias")
+        self.assertEqual(info_fb.parameter_count_b, 1.7)
+        self.assertEqual(info_fb.disk_size_gb, 1.09)
+        self.assertEqual(info_fb.quantization, "Q4_K - Medium")
+
+    def test_openai_chat_forwards_chat_template_kwargs_enable_thinking(self) -> None:
+        seen_payloads = []
+
+        def fake_http(url: str, payload=None, timeout: int = 180):
+            seen_payloads.append((url, payload))
+            return {
+                "choices": [{"message": {"content": "OK"}}],
+                "usage": {"completion_tokens": 2, "prompt_tokens": 16},
+                "timings": {"predicted_per_second": 94.58},
+            }
+
+        backend = LocalBackend(backend="openai", base_url="http://127.0.0.1:8090")
+        with mock.patch("p90.backends._http_json", side_effect=fake_http):
+            r_false = backend.chat("LFM3-1.7B-Q4_K_M", [{"role": "user", "content": "hi"}], think=False)
+            r_true = backend.chat("LFM3-1.7B-Q4_K_M", [{"role": "user", "content": "hi"}], think=True)
+            r_none = backend.chat("LFM3-1.7B-Q4_K_M", [{"role": "user", "content": "hi"}], think=None)
+
+        self.assertEqual(seen_payloads[0][1]["chat_template_kwargs"], {"enable_thinking": False})
+        self.assertEqual(seen_payloads[0][1]["reasoning_effort"], "none")
+        self.assertNotIn("response_format", seen_payloads[0][1])
+        self.assertEqual(seen_payloads[1][1]["chat_template_kwargs"], {"enable_thinking": True})
+        self.assertNotIn("reasoning_effort", seen_payloads[1][1])
+        self.assertNotIn("chat_template_kwargs", seen_payloads[2][1])
+        self.assertEqual(r_false.tok_per_sec, 94.6)
+        self.assertEqual(r_true.tok_per_sec, 94.6)
+        self.assertEqual(r_none.content, "OK")
+
+    def test_backend_forwards_response_schema_to_openai_and_ollama(self) -> None:
+        seen_payloads = []
+        schema = {
+            "type": "object",
+            "properties": {"status": {"type": "string"}},
+            "required": ["status"],
+            "additionalProperties": False,
+        }
+
+        def fake_http(url: str, payload=None, timeout: int = 180):
+            seen_payloads.append((url, payload))
+            if url.endswith("/api/chat"):
+                return {"message": {"content": '{"status":"ok"}'}, "eval_count": 3, "eval_duration": 100000000}
+            return {
+                "choices": [{"message": {"content": '{"status":"ok"}'}}],
+                "usage": {"completion_tokens": 3, "prompt_tokens": 12},
+                "timings": {"predicted_per_second": 120.0},
+            }
+
+        oa = LocalBackend(backend="openai", base_url="http://127.0.0.1:8090")
+        ol = LocalBackend(backend="ollama", base_url="http://127.0.0.1:11434")
+        with mock.patch("p90.backends._http_json", side_effect=fake_http):
+            oa.chat("LFM3-1.7B", [{"role": "user", "content": "hi"}], think=False, response_schema=schema, schema_name="my_skill")
+            ol.chat("lfm3:1.7b", [{"role": "user", "content": "hi"}], think=False, response_schema=schema, schema_name="my_skill")
+
+        self.assertEqual(
+            seen_payloads[0][1]["response_format"],
+            {"type": "json_schema", "json_schema": {"name": "my_skill", "strict": True, "schema": schema}},
+        )
+        self.assertEqual(seen_payloads[0][1]["reasoning_effort"], "none")
+        self.assertEqual(seen_payloads[1][1]["format"], schema)
+
+    def test_run_trial_applies_output_schema_only_in_distilled_mode(self) -> None:
+        from p90.runner import run_trial
+        from p90.schema import load_jsonl, load_skill
+
+        spec = load_skill("issue-triage", ROOT)
+        case = load_jsonl(spec.dev_path)[0]
+        seen_calls: list[dict] = []
+
+        def fake_chat(self_obj, model, messages, *, seed=1, temperature=0.1, max_tokens=1024, think=None, response_schema=None, schema_name="result"):
+            seen_calls.append({"response_schema": response_schema, "schema_name": schema_name, "think": think})
+            from p90.backends import ChatResponse
+            return ChatResponse(content=json.dumps(case["expected"]), thinking="", tokens_out=10, tokens_in=20, latency_ms=5.0, tok_per_sec=100.0)
+
+        backend = LocalBackend(backend="openai", base_url="http://127.0.0.1:8090")
+        with mock.patch.object(LocalBackend, "chat", fake_chat):
+            r_bare = run_trial(spec, case, backend, "LFM3-1.7B", mode="bare", seed=1, temperature=0.1, max_tokens=256, max_attempts=3, think=False)
+            r_bschema = run_trial(spec, case, backend, "LFM3-1.7B", mode="bare_schema", seed=1, temperature=0.1, max_tokens=256, max_attempts=3, think=False)
+            r_dist = run_trial(spec, case, backend, "LFM3-1.7B", mode="distilled", seed=1, temperature=0.1, max_tokens=512, max_attempts=3, think=False)
+
+        self.assertIsNone(seen_calls[0]["response_schema"])
+        self.assertEqual(r_bare.attempts, 1)
+        self.assertEqual(seen_calls[1]["response_schema"], spec.manifest["output_schema"])
+        self.assertEqual(r_bschema.attempts, 1)
+        self.assertEqual(seen_calls[2]["response_schema"], spec.manifest["output_schema"])
+        self.assertEqual(seen_calls[2]["schema_name"], "issue-triage")
+        self.assertTrue(r_dist.grade_passed)
+
+    def test_evaluate_skill_records_full_provenance_and_sampling_fields(self) -> None:
+        from p90.backends import ChatResponse, ModelInfo
+        from p90.runner import evaluate_skill
+        from p90.schema import load_jsonl, load_skill
+
+        spec = load_skill("issue-triage", ROOT)
+        dev0 = load_jsonl(spec.dev_path)[0]
+        fake_info = ModelInfo(
+            model="hf.co/LiquidAI/LFM3-1.7B-GGUF:Q4_K_M",
+            backend="openai",
+            base_url="http://127.0.0.1:8090",
+            parameter_count_b=1.729,
+            quantization="Q4_K - Medium",
+            disk_size_gb=1.09,
+            server_build_info="b5123",
+        )
+
+        def fake_chat(self_obj, model, messages, *, seed=1, temperature=0.1, max_tokens=1024, think=None, response_schema=None, schema_name="result"):
+            return ChatResponse(content=json.dumps(dev0["expected"]), thinking="", tokens_out=12, tokens_in=24, latency_ms=8.0, tok_per_sec=150.0)
+
+        with (
+            mock.patch.object(LocalBackend, "inspect_model", return_value=fake_info),
+            mock.patch.object(LocalBackend, "chat", fake_chat),
+        ):
+            res = evaluate_skill(
+                "issue-triage",
+                mode="distilled",
+                split="dev",
+                seeds=1,
+                limit=1,
+                model="hf.co/LiquidAI/LFM3-1.7B-GGUF:Q4_K_M",
+                backend_name="openai",
+                base_url="http://127.0.0.1:8090",
+                think=False,
+                verbose=False,
+                root=ROOT,
+            )
+
+        self.assertEqual(res["model"]["server_build_info"], "b5123")
+        self.assertRegex(res["git_sha"], r"^[0-9a-f]{40}$")
+        self.assertEqual(res["sampling"]["reasoning_effort"], "none")
+        self.assertTrue(res["sampling"]["structured_output"])
+        self.assertRegex(res["sampling"]["output_schema_sha256"], r"^[0-9a-f]{64}$")
+        prov = res["provenance"]
+        self.assertEqual(prov["git_sha"], res["git_sha"])
+        for k in ("manifest_sha256", "skill_md_sha256", "renderer_sha256", "checker_sha256", "split_sha256", "skill_bundle_sha256"):
+            self.assertRegex(prov[k], r"^[0-9a-f]{64}$")
+
+    def test_scoreboard_renders_constrained_decoding_ablation_section(self) -> None:
+        import shutil
+        with tempfile.TemporaryDirectory() as tmp:
+            troot = Path(tmp) / "repo"
+            shutil.copytree(ROOT / "registry", troot / "registry")
+            res_dir = troot / "results" / "demo-skill"
+            res_dir.mkdir(parents=True)
+            base_meta = {
+                "skill_id": "demo-skill",
+                "domain": "dev-git",
+                "split": "heldout",
+                "seeds": 3,
+                "model": {"model": "hf.co/LiquidAI/LFM3-1.7B-GGUF:Q4_K_M", "disk_size_gb": 1.09},
+                "trials": [],
+            }
+            for mode, passed, rate in [("bare", 0, 0.0), ("bare_schema", 15, 50.0), ("distilled", 30, 100.0)]:
+                payload = {
+                    **base_meta,
+                    "mode": mode,
+                    "summary": {
+                        "passed": passed,
+                        "total": 30,
+                        "failures": 30 - passed,
+                        "pass_rate": rate,
+                        "zero_failures": passed == 30,
+                        "avg_attempts": 1.0,
+                        "avg_latency_ms": 500.0,
+                        "median_tok_per_sec": 120.0,
+                    },
+                }
+                (res_dir / f"heldout_{mode}.json").write_text(json.dumps(payload), encoding="utf-8")
+
+            md = render_scoreboard(troot)
+            self.assertIn("## Held-Out A/B Results (Bare vs. Distilled)", md)
+            self.assertIn("## Constrained-Decoding Ablation (Bare vs. Bare+Schema vs. Distilled)", md)
+            self.assertIn("| `demo-skill` | 0/30 (0.0%) | 15/30 (50.0%) | 30/30 (100.0%) | +50.0 pp | +50.0 pp |", md)
+
+    def test_export_training_jsonl_strictly_dev_only_and_verified(self) -> None:
+        from p90.runner import run_checker
+        from p90.schema import load_jsonl, load_skill
+        from p90.training import export_training_jsonl
+
+        with tempfile.TemporaryDirectory() as tmp:
+            out_path = Path(tmp) / "train.jsonl"
+            skills_tested = ["conventional-commit", "issue-triage"]
+            summary = export_training_jsonl(skills_tested, out_path, root=ROOT)
+
+            self.assertTrue(summary["heldout_excluded"])
+            self.assertEqual(summary["split"], "dev")
+            rows = [json.loads(line) for line in out_path.read_text(encoding="utf-8").splitlines() if line.strip()]
+            self.assertEqual(len(rows), summary["records_total"])
+
+            heldout_ids = set()
+            dev_map: dict[tuple[str, str], dict] = {}
+            for sid in skills_tested:
+                spec = load_skill(sid, ROOT)
+                for c in load_jsonl(spec.heldout_path):
+                    heldout_ids.add((sid, c["id"]))
+                for c in load_jsonl(spec.dev_path):
+                    dev_map[(sid, c["id"])] = c
+
+            for rec in rows:
+                self.assertEqual(rec["split"], "dev")
+                self.assertTrue(rec["heldout_excluded"])
+                self.assertNotIn((rec["skill_id"], rec["case_id"]), heldout_ids)
+                if rec["record_type"] == "sft+rlvr":
+                    spec = load_skill(rec["skill_id"], ROOT)
+                    case = dev_map[(rec["skill_id"], rec["case_id"])]
+                    target = rec["messages"][-1]["content"]
+                    self.assertTrue(run_checker(spec.checker_path, "grade", case, target).passed)
+
+    def test_evaluate_skill_workers_and_retry_temperature(self) -> None:
+        from p90.backends import ChatResponse, LocalBackend, ModelInfo
+        from p90.runner import evaluate_skill
+
+        fake_info = ModelInfo(
+            model="hf.co/LiquidAI/LFM3-1.7B-GGUF:Q4_K_M",
+            backend="openai",
+            base_url="http://127.0.0.1:8090",
+            parameter_count_b=1.729,
+            quantization="Q4_K - Medium",
+            disk_size_gb=1.09,
+        )
+        with self.assertRaises(ValueError):
+            evaluate_skill("issue-triage", mode="distilled", split="heldout", seeds=1, model="LFM3-1.7B", workers=4, verbose=False, root=ROOT)
+
+        import threading
+
+        seen_temps: list[float] = []
+        lock = threading.Lock()
+        retried_once = False
+
+        def fake_chat(self_obj, model, messages, *, seed=1, temperature=0.1, max_tokens=1024, think=None, response_schema=None, schema_name="result"):
+            nonlocal retried_once
+            with lock:
+                seen_temps.append(temperature)
+                do_fail = not retried_once
+                retried_once = True
+            from p90.schema import load_jsonl, load_skill
+            if do_fail:
+                return ChatResponse(content="{}", thinking="", tokens_out=4, tokens_in=20, latency_ms=2.0, tok_per_sec=100.0)
+            spec = load_skill("issue-triage", ROOT)
+            case_map = {c["input"]: c["expected"] for c in load_jsonl(spec.dev_path)}
+            msg_blob = "\n".join(str(m.get("content", "")) for m in messages)
+            for inp, exp in case_map.items():
+                if inp in msg_blob:
+                    return ChatResponse(content=json.dumps(exp), thinking="", tokens_out=10, tokens_in=20, latency_ms=5.0, tok_per_sec=100.0)
+            case = load_jsonl(spec.dev_path)[0]
+            return ChatResponse(content=json.dumps(case["expected"]), thinking="", tokens_out=10, tokens_in=20, latency_ms=5.0, tok_per_sec=100.0)
+
+        with (
+            mock.patch.object(LocalBackend, "inspect_model", return_value=fake_info),
+            mock.patch.object(LocalBackend, "chat", fake_chat),
+        ):
+            res = evaluate_skill(
+                "issue-triage",
+                mode="distilled",
+                split="dev",
+                seeds=2,
+                limit=2,
+                workers=4,
+                model="hf.co/LiquidAI/LFM3-1.7B-GGUF:Q4_K_M",
+                backend_name="openai",
+                base_url="http://127.0.0.1:8090",
+                think=False,
+                verbose=False,
+                root=ROOT,
+            )
+
+        self.assertEqual(res["sampling"]["workers"], 4)
+        self.assertNotIn("retry_temperature_escalation", res["sampling"])
+        self.assertEqual([(t["seed"], t["case_id"]) for t in res["trials"]], [
+            (1, "dev-01-auth-invite-idor"),
+            (1, "dev-02-billing-double-charge"),
+            (2, "dev-01-auth-invite-idor"),
+            (2, "dev-02-billing-double-charge"),
+        ])
+        self.assertEqual(set(seen_temps), {0.1})
+        self.assertEqual(len(seen_temps), 5)
 
 
 if __name__ == "__main__":
