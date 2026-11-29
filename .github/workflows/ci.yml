@@ -59,9 +59,18 @@ jobs:
         run: NODE_PATH=/tmp/p90-pw/node_modules node tests/test_site_live_browser.mjs
 
   check:
+    if: always()
     needs: [security-and-virus-scan, verify]
     runs-on: ubuntu-latest
     permissions: {}
     steps:
       - name: Confirm Stage 1 and Stage 2 passed
-        run: echo "Stage 1 security scan and Stage 2 verification passed"
+        env:
+          SCAN_RESULT: ${{ needs.security-and-virus-scan.result }}
+          VERIFY_RESULT: ${{ needs.verify.result }}
+        run: |
+          if [ "$SCAN_RESULT" != "success" ] || [ "$VERIFY_RESULT" != "success" ]; then
+            echo "CI rollup failed closed: security-and-virus-scan=$SCAN_RESULT, verify=$VERIFY_RESULT" >&2
+            exit 1
+          fi
+          echo "Stage 1 security scan and Stage 2 verification passed"
