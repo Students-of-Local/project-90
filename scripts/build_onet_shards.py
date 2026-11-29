@@ -1,5 +1,16 @@
 #!/usr/bin/env python3
-"""Generate O*NET 31.0 P-vs-NP digital-repetitive domain shards and coverage report."""
+"""Generate O*NET 31.0 P-vs-NP digital-repetitive domain shards and coverage report.
+
+Expected ``--onet-dir`` CSV inputs (built by joining USDOL/ETA O*NET 31.0 Database
+text tables ``Task Statements.txt``, ``Task Ratings.txt``, ``Work Context.txt``,
+``Work Activities.txt``, ``Tasks to DWAs.txt``, and ``DWA Reference.txt``):
+
+- ``tasks.csv`` columns: ``onet_soc_code,soc6,title,task_id,task,task_type,im,rt,
+  pct_daily_plus,pct_hourly,dwa_ids,job_zone,employment,repeat_cx,automation_cx,
+  exact_cx,freedom_cx,hands_cx,repmotion_cx,sitting_cx,computers_im,documenting_im,
+  processing_im,physical_im,handling_im``
+- ``dwa_stats.csv`` columns: ``dwa_id,gwa_id,physical_gwa``
+"""
 from __future__ import annotations
 
 import argparse
@@ -33,19 +44,21 @@ EXCLUDE_TEXT_RE = re.compile(
     r"deliver lectures|teach|instruct students|supervise|hire|fire|discipline|recruit|interview|"
     r"attend meetings|confer with|meet with|visit sites|fieldwork|community events|campus|"
     r"participate in|collaborate with|liaise|lobby|persuade|sell|solicit|fundrais|mentor|coach|"
-    r"provide consultation|advise clients|presentations|greet|serve customers|wait on|"
+    r"provide consultation|advise clients|presentations|greet\w*|serve customers|wait on|"
     r"inspect facilities|inspect physical|inspect equipment|inspect machinery|tour|travel to|"
     r"dna|electrophoresis|specimen collection|radio or telephone|control tower|microscope|"
-    r"physical inventory|stock shelves|unpack|pack boxes|load trucks|deliver packages|"
+    r"physical inventory|stock\w*\s+shelves|unpack|pack boxes|load trucks|deliver packages|"
     r"operate.*machine|operate.*equipment|calibrated|calibrate|athlet|exercise|rehabilitation|"
     r"direct or coordinate|establish.*goals|broad outlines|represent.*organization|"
     r"unruly patrons|study abroad|community development|social policy|microbial|boutiques|"
     r"procure.*equipment|test equipment|emission control devices|treatment of patients|"
-    r"examine patients|diagnose|therapy|clinical trials|surgical|anesthesia|physical examination|"
+    r"examine patients|diagnos\w*|therapy|clinical trials|surgical|anesthesia|physical examination|"
     r"disburse money|generate new images|maintaining order|rules for behavior|"
     r"punch tickets|admitting patrons|vital signs|examine merchandise|merchandise|"
     r"personality characteristics|students' abilities|illustrative material|functions as advertised|"
-    r"patrons|blood pressure|temperature of patients|weigh patients)\b",
+    r"patrons|blood pressure|temperature of patients|weigh patients|"
+    r"examine\s+gem|change\s+due|treatment\s+plan\w*|refund\s+money|returned\s+parts|"
+    r"videotapes?|cash\s+register|sales\s+floor)\b",
     re.I,
 )
 
@@ -105,13 +118,17 @@ SOFT_ARTIFACT_RE = re.compile(
 MONEY_CHECKER_RE = re.compile(
     r"\b(invoice|invoices|receipt|receipts|budget|budgets|budgeted|payroll|tax|taxes|ledger|"
     r"debit|debits|credit|credits|billing|cost|costs|price|prices|pricing|wage|wages|"
-    r"salary|salaries|fee|fees|interest|principal|accounting|bookkeeping|payment|payments|"
+    r"salary|salaries|fee|fees|interest\s+rates?|principal\s+sum|accounting|bookkeeping|payment|payments|"
     r"revenue|expense|expenses|reconcil\w*|financial|appraisal|valuation|premium|premiums|"
     r"claim|claims|dollar|dollars|currency)\b",
     re.I,
 )
 CODE_CHECKER_RE = re.compile(
-    r"\b(code|software|program|programs|sql|script|scripts|query|queries|bug|defects|xml|json|schema|schemas)\b",
+    r"\b(software|programming|programmer\w*|source\s+code|computer\s+code|coding|"
+    r"sql|script|scripts|scripting|query|queries|bug|bugs|software\s+defect\w*|"
+    r"xml|json|yaml|html|css|regex|schema|schemas|database|databases|api|apis|"
+    r"algorithm\w*|compiler\w*|debug\w*|computer\s+program\w*|web\s+application\w*|"
+    r"application\s+software|codebase|firmware)\b",
     re.I,
 )
 SCHED_CHECKER_RE = re.compile(
@@ -143,7 +160,7 @@ STOPWORDS = {
     "first", "line", "non", "general", "except", "workers", "specialists",
     "managers", "assistants", "technicians", "officers", "clerks", "operators",
     "supervisors", "representatives", "directors", "coordinators", "analysts",
-    "engineers", "teachers", "aides", "helpers",
+    "engineers", "teachers", "aides", "helpers", "laborers", "movers",
 }
 
 TITLE_STOPWORDS = {"the", "and", "or", "for", "of", "to", "in", "on", "with", "a", "an", "as", "by", "such"}
@@ -497,6 +514,12 @@ def build_shards(repo: Path, onet_dir: Path) -> int:
         "# O*NET 31.0 P-vs-NP Task Coverage Report",
         "",
         "Generated reproducibly via [`scripts/build_onet_shards.py`](../scripts/build_onet_shards.py) from O*NET 31.0 (`tasks.csv` + `dwa_stats.csv` + `occupations.csv`) using Project 90's strict digital-repetitive and deterministic-verifier eligibility filter.",
+        "",
+        "## Input Schema & Provenance",
+        "",
+        "The `--onet-dir` tables (`tasks.csv`, `dwa_stats.csv`) are pre-joined from USDOL/ETA O*NET 31.0 Database text tables (`Task Statements.txt`, `Task Ratings.txt`, `Work Context.txt`, `Work Activities.txt`, `Tasks to DWAs.txt`, `DWA Reference.txt`):",
+        "- `tasks.csv`: `onet_soc_code,soc6,title,task_id,task,task_type,im,rt,pct_daily_plus,pct_hourly,dwa_ids,job_zone,employment,repeat_cx,automation_cx,exact_cx,freedom_cx,hands_cx,repmotion_cx,sitting_cx,computers_im,documenting_im,processing_im,physical_im,handling_im`",
+        "- `dwa_stats.csv`: `dwa_id,gwa_id,physical_gwa`",
         "",
         "## Attribution & License",
         "",
