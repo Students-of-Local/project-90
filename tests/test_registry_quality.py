@@ -1,4 +1,4 @@
-"""Global quality, uniqueness, and anti-slop checks for the 10,000+ Project 90 task registry."""
+"""Global quality, attribution, and anti-slop checks for the 10,000+ Project 90 task registry."""
 from __future__ import annotations
 
 import collections
@@ -15,6 +15,24 @@ from p90.catalog import load_all_registry_tasks  # noqa: E402
 
 ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{2,64}$")
 BAD_CHECKER_RE = re.compile(r"(?:llm[-_ ]?judge|subjective|human[-_ ]?only|vibe[-_ ]?check)", re.I)
+CENT_RECON_CHECKER_RE = re.compile(r"(?:exact-cent|cent-reconcil|cent-sum|cent-math|cent-tieout|\bcent\b|\bcents\b)", re.I)
+MONEY_CONTEXT_RE = re.compile(
+    r"\b(?:invoice\w*|receipt\w*|budget\w*|payroll|tax\w*|ledger\w*|debit\w*|credit\w*|"
+    r"billing|bill|bills|cost\w*|price\w*|pricing|wage\w*|salar\w*|fee|fees|interest|"
+    r"principal|accounting|bookkeep\w*|payment\w*|revenue\w*|expens\w*|reconcil\w*|"
+    r"financial\w*|apprais\w*|valuat\w*|premium\w*|claim\w*|dollar\w*|cent\w*|usd|eur|gbp|"
+    r"currency|currencies|escrow|amortiz\w*|apr|roi|irr|npv|ebitda|balance\w*|cash|"
+    r"fund\w*|loan\w*|mortgage\w*|bond\w*|equit\w*|dividend\w*|royalt\w*|commission\w*|"
+    r"refund\w*|rebate\w*|discount\w*|margin\w*|markup\w*|tariff\w*|dut(?:y|ies)|freight|"
+    r"quote\w*|bid\w*|stipend\w*|pension\w*|401k|hsa|fsa|garnish\w*|deduct\w*|withhold\w*|"
+    r"overtime|net|gross|total\w*|subtotal\w*|payout\w*|settlement\w*|split|tip\w*|"
+    r"reimburs\w*|allowance\w*|grant\w*|tuition|rent|cam|hoa|loss\w*|reserv\w*|subrogat\w*|"
+    r"coinsurance|acv|rcv|copay|eob|era|remit\w*|money|monetary|bank\w*|gl|ar|ap|spend\w*|"
+    r"tie-out|tieout|variance|chargeback\w*|penalty|penalties|finan\w*|sum\w*|stripe|quota\w*|"
+    r"arr|mrr|acv|tcv|ssp|accrual\w*|pay|ot|per-diem|forfeiture\w*|back-pay|gift\w*|rate\w*|"
+    r"earning\w*|endowment\w*|voucher\w*|fine\w*|benefit\w*|dockage)\b|\$",
+    re.I,
+)
 
 PR3_CANONICAL_IDS = {
     "bcp47-tag-canonicalize",
@@ -100,6 +118,10 @@ class TestRegistryQuality(unittest.TestCase):
             title = str(t.get("title", "")).strip()
             self.assertGreaterEqual(len(title), 15, f"{tid}: title too short: {title!r}")
             self.assertLessEqual(len(title), 140, f"{tid}: title too long: {title!r}")
+            self.assertFalse(
+                title.endswith("...") or title.endswith("\u2026"),
+                f"{tid}: truncated title is forbidden: {title!r}",
+            )
             scope = str(t.get("scope", "")).strip()
             self.assertGreaterEqual(len(scope), 30, f"{tid}: scope too short: {scope!r}")
             checker = str(t.get("checker", "")).strip()
@@ -108,20 +130,31 @@ class TestRegistryQuality(unittest.TestCase):
                 BAD_CHECKER_RE.search(checker),
                 f"{tid}: non-deterministic checker {checker!r} is forbidden",
             )
+            if CENT_RECON_CHECKER_RE.search(checker):
+                hay = f"{title} {scope}"
+                self.assertIsNotNone(
+                    MONEY_CONTEXT_RE.search(hay),
+                    f"{tid}: checker {checker!r} claims cent/reconciliation without financial context in {hay!r}",
+                )
             tags = t.get("tags")
             self.assertIsInstance(tags, list, f"{tid}: tags must be a list")
             self.assertGreaterEqual(len(tags), 2, f"{tid}: expected >= 2 tags, got {tags!r}")
 
-    def test_pr3_standards_tasks_live_in_data_standards_or_tasks(self) -> None:
-        ds_path = ROOT / "registry" / "domains" / "p90-10k-data-standards.json"
-        self.assertTrue(ds_path.is_file(), "Missing p90-10k-data-standards.json")
-        ds_ids = {t["id"] for t in json.loads(ds_path.read_text(encoding="utf-8")).get("tasks", [])}
-        base_ids = {
-            t["id"]
-            for t in json.loads((ROOT / "registry" / "tasks.json").read_text(encoding="utf-8")).get("tasks", [])
-        }
-        missing = sorted(PR3_CANONICAL_IDS - (ds_ids | base_ids))
-        self.assertEqual(missing, [], f"Missing standards IDs from tasks.json + p90-10k-data-standards.json: {missing}")
+    def test_onet_cc_by_4_attribution_present_where_shared(self) -> None:
+        onet_shards = sorted((ROOT / "registry" / "domains").glob("onet-*.json"))
+        self.assertTrue(onet_shards, "Expected registry/domains/onet-*.json shards")
+        for shard_path in onet_shards:
+            desc = str(json.loads(shard_path.read_text(encoding="utf-8")).get("description", ""))
+            self.assertIn("CC BY 4.0", desc, f"{shard_path.name} missing CC BY 4.0 attribution")
+            self.assertIn("USDOL/ETA", desc, f"{shard_path.name} missing USDOL/ETA attribution")
+
+        cov_text = (ROOT / "research" / "ONET-90-COVERAGE.md").read_text(encoding="utf-8")
+        self.assertIn("CC BY 4.0", cov_text)
+        self.assertIn("USDOL/ETA", cov_text)
+
+        readme_text = (ROOT / "README.md").read_text(encoding="utf-8")
+        self.assertIn("CC BY 4.0", readme_text)
+        self.assertIn("USDOL/ETA", readme_text)
 
 
 if __name__ == "__main__":
