@@ -115,6 +115,10 @@ def load_jsonl(path: Path) -> list[dict[str, Any]]:
             raise ValueError(f"{path}:{idx}: expected JSON object")
         if "id" not in obj or "input" not in obj or "expected" not in obj:
             raise ValueError(f"{path}:{idx}: case must include 'id', 'input', and 'expected'")
+        if "reference_output" in obj:
+            ref_out = obj["reference_output"]
+            if not isinstance(ref_out, str) or not ref_out.strip():
+                raise ValueError(f"{path}:{idx}: 'reference_output' must be a non-empty string when present")
         rows.append(obj)
     return rows
 
@@ -199,6 +203,13 @@ def validate_skill(skill_id: str, root: Path | None = None) -> list[str]:
             if not isinstance(oschema, dict) or oschema.get("type") != "object":
                 errors.append(f"{skill_id}: {schema_key} must be a JSON Schema dict with type='object'")
 
+    if "honesty_probe_input" in m:
+        probe_in = m["honesty_probe_input"]
+        is_empty_str = isinstance(probe_in, str) and not probe_in.strip()
+        is_empty_coll = isinstance(probe_in, (dict, list)) and len(probe_in) == 0
+        if not isinstance(probe_in, (str, dict, list)) or is_empty_str or is_empty_coll:
+            errors.append(f"{skill_id}: honesty_probe_input must be a non-empty string, dict, or list")
+
     if not spec.skill_md_path.is_file():
         errors.append(f"{skill_id}: missing {spec.skill_md_path.name}")
     else:
@@ -240,7 +251,24 @@ def validate_skill(skill_id: str, root: Path | None = None) -> list[str]:
             errors.append(str(exc))
 
     errors.extend(check_split_disjointness(skill_id, dev_cases, heldout_cases))
+    if "honesty_probe_input" in m:
+        probe_in = m["honesty_probe_input"]
+        is_valid_probe = (
+            isinstance(probe_in, (str, dict, list))
+            and not (isinstance(probe_in, str) and not probe_in.strip())
+            and not (isinstance(probe_in, (dict, list)) and len(probe_in) == 0)
+        )
+        if is_valid_probe:
+            probe_hash = _hash_input_payload(probe_in)
+            split_hashes = {_hash_input_payload(c["input"]) for c in (*dev_cases, *heldout_cases)}
+            if probe_hash in split_hashes:
+                errors.append(f"{skill_id}: honesty_probe_input must not match any dev or heldout eval input")
     return errors
+
+
+def _hash_input_payload(val: Any) -> str:
+    raw = json.dumps(val, sort_keys=True) if not isinstance(val, str) else val.strip()
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
 
 def resolve_bare_output_schema(manifest: dict[str, Any]) -> dict[str, Any] | None:
@@ -269,11 +297,7 @@ def check_split_disjointness(
     if overlap_ids:
         errors.append(f"{skill_id}: dev and heldout share ids: {sorted(overlap_ids)}")
 
-    def _hash_input(val: Any) -> str:
-        raw = json.dumps(val, sort_keys=True) if not isinstance(val, str) else val.strip()
-        return hashlib.sha256(raw.encode("utf-8")).hexdigest()
-
-    overlap_inputs = {_hash_input(c["input"]) for c in dev_cases} & {_hash_input(c["input"]) for c in heldout_cases}
+    overlap_inputs = {_hash_input_payload(c["input"]) for c in dev_cases} & {_hash_input_payload(c["input"]) for c in heldout_cases}
     if overlap_inputs:
         errors.append(f"{skill_id}: dev and heldout share identical input payloads")
     return errors
