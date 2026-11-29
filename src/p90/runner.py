@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -148,7 +149,7 @@ def _format_case_input(raw_input: Any) -> str:
 def run_trial(
     spec: SkillSpec,
     case: dict[str, Any],
-    backend: LocalBackend,
+    backend: Any,
     model: str,
     *,
     mode: str,
@@ -157,10 +158,15 @@ def run_trial(
     max_tokens: int,
     max_attempts: int,
     think: bool | None,
+    checker_fn: Callable[[Path, str, dict[str, Any], str], CheckResult] | None = None,
+    renderer_fn: Callable[[Path, str, dict[str, Any] | None], CheckResult] | None = None,
+    skill_text_override: str | None = None,
 ) -> TrialRecord:
     input_text = _format_case_input(case["input"])
     # Layer 1 payload strictly excludes 'expected'
     runtime_payload = {"id": case["id"], "input": case["input"]}
+    invoke_checker = checker_fn or run_checker
+    invoke_renderer = renderer_fn or run_renderer
 
     if mode == "bare":
         messages = [
@@ -169,7 +175,11 @@ def run_trial(
         ]
         attempts_limit = 1
     elif mode == "distilled":
-        skill_text = _strip_frontmatter(spec.skill_md_path.read_text(encoding="utf-8"))
+        skill_text = (
+            skill_text_override
+            if skill_text_override is not None
+            else _strip_frontmatter(spec.skill_md_path.read_text(encoding="utf-8"))
+        )
         messages = [
             {"role": "system", "content": skill_text},
             {"role": "user", "content": input_text},
@@ -205,16 +215,16 @@ def run_trial(
             tps_samples.append(resp.tok_per_sec)
 
         if renderer_path is not None:
-            rendered = run_renderer(renderer_path, raw_reply, runtime_payload)
+            rendered = invoke_renderer(renderer_path, raw_reply, runtime_payload)
             if not rendered.passed:
                 final_output = raw_reply
                 last_runtime = rendered
             else:
                 final_output = rendered.output
-                last_runtime = run_checker(spec.checker_path, "runtime", runtime_payload, final_output)
+                last_runtime = invoke_checker(spec.checker_path, "runtime", runtime_payload, final_output)
         else:
             final_output = raw_reply
-            last_runtime = run_checker(spec.checker_path, "runtime", runtime_payload, final_output)
+            last_runtime = invoke_checker(spec.checker_path, "runtime", runtime_payload, final_output)
 
         if mode == "bare" or last_runtime.passed or attempt == attempts_limit:
             break
@@ -232,7 +242,7 @@ def run_trial(
             }
         )
 
-    grade = run_checker(spec.checker_path, "grade", case, final_output)
+    grade = invoke_checker(spec.checker_path, "grade", case, final_output)
     avg_tps = round(statistics.mean(tps_samples), 1) if tps_samples else 0.0
 
     return TrialRecord(
