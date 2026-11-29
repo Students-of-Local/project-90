@@ -135,7 +135,7 @@ class TestLiveStatusAndLogo(unittest.TestCase):
             # Mutate a real results log: introduce 1 failure and record a real commit SHA + newer timestamp.
             dist_path = troot / "results" / "conventional-commit" / "heldout_distilled.json"
             dist_data = json.loads(dist_path.read_text(encoding="utf-8"))
-            dist_data["timestamp_utc"] = "2026-11-28T23:59:59Z"
+            dist_data["timestamp_utc"] = "2099-01-01T00:00:00Z"
             dist_data["git_sha"] = "2" * 40
             dist_data["summary"]["passed"] = 29
             dist_data["summary"]["failures"] = 1
