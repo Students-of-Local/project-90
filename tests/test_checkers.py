@@ -65,6 +65,18 @@ class TestConventionalCommitChecker(unittest.TestCase):
         self.assertFalse(res.passed)
         self.assertIn("breaking=False", res.output)
 
+    def test_rejects_fix_type_on_breaking_diff_without_hinting_target_types(self) -> None:
+        case = self.dev["dev-breaking-drop-v1"]
+        res = run_checker(
+            self.checker,
+            "runtime",
+            {"id": case["id"], "input": case["input"]},
+            "fix(auth)!: drop login_v1\n\nBREAKING CHANGE: removed login_v1.",
+        )
+        self.assertFalse(res.passed)
+        self.assertIn("cannot use type", res.output)
+        self.assertNotIn("refactor", res.output.lower())
+
     def test_rejects_file_extension_in_scope(self) -> None:
         case = self.dev["dev-docs-readme"]
         res = run_checker(self.checker, "runtime", {"id": case["id"], "input": case["input"]}, "docs(readme.md): update install steps")

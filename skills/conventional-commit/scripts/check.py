@@ -181,7 +181,7 @@ def check_runtime(diff_text: str, output: str) -> list[str]:
         )
     if dropped_api and parsed["type"] == "fix":
         fixes.append(
-            f"FIX: Removing/renaming public API/flag ({', '.join(dropped_api)}) is a breaking API change (`feat` or `refactor`), not `fix`."
+            f"FIX: Removing/renaming public API/flag ({', '.join(dropped_api)}) is a breaking API change and cannot use type `fix`."
         )
     if not dropped_api and parsed["breaking"]:
         fixes.append(
