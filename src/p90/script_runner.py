@@ -119,7 +119,13 @@ def _validate_or_create_private_dir(target: Path) -> Path:
         os.chmod(target, 0o700)
         return target
 
-    target.mkdir(parents=True, exist_ok=True)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        os.mkdir(target, 0o700)
+    except FileExistsError:
+        _verify_private_path(target, expect_dir=True)
+        os.chmod(target, 0o700)
+        return target
     os.chmod(target, 0o700)
     _verify_private_path(target, expect_dir=True)
     return target
@@ -135,7 +141,7 @@ def _private_cache_dir(cache_root: Path | None = None) -> Path:
         if isinstance(exc, _CacheSecurityError) or exc.errno not in {errno.EACCES, errno.EROFS, errno.ENOENT, errno.EPERM}:
             raise
         uid = os.getuid() if hasattr(os, "getuid") else 0
-        fallback = Path(tempfile.gettempdir()) / f"p90-fast-bin-cache-{uid}"
+        fallback = Path(tempfile.gettempdir()).resolve() / f"p90-fast-bin-cache-{uid}"
         return _validate_or_create_private_dir(fallback)
 
 
@@ -155,9 +161,9 @@ def _resolve_script_cmd(
 
     if ext in {".rs", ".go", ".zig"}:
         digest = hashlib.sha256(staged_script.read_bytes()).hexdigest()[:16]
-        cache_dir = _private_cache_dir(cache_root)
-        bin_path = cache_dir / f"{staged_script.stem}-{digest}"
         with _BUILD_LOCK:
+            cache_dir = _private_cache_dir(cache_root)
+            bin_path = cache_dir / f"{staged_script.stem}-{digest}"
             try:
                 bin_path.lstat()
                 bin_exists = True
@@ -261,7 +267,7 @@ def run_renderer(
 ) -> CheckResult:
     """Invoke a skill's renderer in an isolated staging dir; `--case` allowed only for pinned legacy digests."""
     resolved = renderer_path.resolve()
-    derived_sid = skill_id or (
+    derived_sid = skill_id if skill_id is not None else (
         resolved.parents[1].name if len(resolved.parents) >= 2 and resolved.parent.name == "scripts" else ""
     )
 

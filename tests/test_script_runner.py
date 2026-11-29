@@ -1,6 +1,7 @@
 """Unit tests for staged script execution hygiene, SkillSpec boundary, and legacy renderer pinning."""
 from __future__ import annotations
 
+import errno
 import json
 import os
 import shutil
@@ -300,6 +301,107 @@ class TestP90ScriptRunnerHygiene(unittest.TestCase):
                 )
                 with self.assertRaises(subprocess.CalledProcessError):
                     run_checker(leak_rs, "grade", {"id": "h1", "input": "x", "expected": "SECRET_H"}, "OK")
+
+    def test_private_cache_dir_atomic_umask_and_tempdir_fallback(self) -> None:
+        from p90.schema import validate_repo
+        from p90.script_runner import _CacheSecurityError, _private_cache_dir, _validate_or_create_private_dir
+
+        with tempfile.TemporaryDirectory() as tmp:
+            troot = Path(tmp)
+            atomic_dir = troot / "atomic_cache"
+            old_umask = os.umask(0o002)
+            real_mkdir = os.mkdir
+            seen_mkdir: list[tuple[Path, int]] = []
+            try:
+                def spy_mkdir(path, mode=0o777, *args, **kwargs):
+                    seen_mkdir.append((Path(path), mode))
+                    return real_mkdir(path, mode, *args, **kwargs)
+
+                with mock.patch("os.mkdir", side_effect=spy_mkdir):
+                    created = _private_cache_dir(atomic_dir)
+                self.assertEqual(created, atomic_dir)
+                self.assertEqual(seen_mkdir[-1], (atomic_dir, 0o700))
+                self.assertEqual(stat.S_IMODE(atomic_dir.stat().st_mode), 0o700)
+            finally:
+                os.umask(old_umask)
+
+            # Symlink planted before FileExistsError must fail _verify_private_path before os.chmod runs
+            victim = troot / "victim_dir"
+            victim.mkdir(mode=0o755)
+            race_link = troot / "race_cache"
+
+            def race_mkdir(path, mode=0o777, *args, **kwargs):
+                if Path(path) == race_link:
+                    Path(path).symlink_to(victim)
+                    raise FileExistsError(errno.EEXIST, "exists")
+                return real_mkdir(path, mode, *args, **kwargs)
+
+            with (
+                mock.patch("os.mkdir", side_effect=race_mkdir),
+                mock.patch("os.chmod") as mocked_chmod,
+            ):
+                with self.assertRaises(_CacheSecurityError):
+                    _validate_or_create_private_dir(race_link)
+                mocked_chmod.assert_not_called()
+            self.assertEqual(stat.S_IMODE(victim.stat().st_mode), 0o755)
+
+            # Symlinked tempdir fallback resolves tempdir root before ancestor lstat check
+            fake_home = troot / "home"
+            real_tmp = troot / "real_tmp"
+            real_tmp.mkdir(mode=0o700)
+            link_tmp = troot / "link_tmp"
+            link_tmp.symlink_to(real_tmp)
+            orig_validate = _validate_or_create_private_dir
+            err = PermissionError(errno.EACCES, "denied")
+            with (
+                mock.patch("pathlib.Path.home", return_value=fake_home),
+                mock.patch("tempfile.gettempdir", return_value=str(link_tmp)),
+                mock.patch(
+                    "p90.script_runner._validate_or_create_private_dir",
+                    side_effect=lambda p: (_ for _ in ()).throw(err)
+                    if p == fake_home / ".cache" / "p90" / "fast-bin-cache"
+                    else orig_validate(p),
+                ),
+            ):
+                fb = _private_cache_dir(None)
+                self.assertEqual(fb.parent, real_tmp.resolve())
+                self.assertEqual(stat.S_IMODE(fb.stat().st_mode), 0o700)
+
+            # Explicit skill_id="" bypasses path-derived conventional-commit --case waiver
+            cc_copy = troot / "skills" / "conventional-commit"
+            shutil.copytree(ROOT / "skills" / "conventional-commit", cc_copy)
+            cc_r = cc_copy / "scripts" / "render.py"
+            docs_diff = "diff --git a/README.md b/README.md\nindex 1..2 100644\n--- a/README.md\n+++ b/README.md\n@@ -1 +1 @@\n-a\n+b\n"
+            raw = json.dumps({"type": "feat", "scope": "", "subject": "add guide", "breaking": False, "breaking_note": ""})
+            res_empty_sid = run_renderer(cc_r, raw, {"id": "c1", "input": docs_diff, "expected": "x"}, skill_id="")
+            self.assertTrue(res_empty_sid.passed, res_empty_sid.output)
+            self.assertEqual(res_empty_sid.output.strip(), "feat: add guide")
+
+            # validate_repo reports unknown fulfills task IDs even when a skill file is missing
+            (troot / "registry").mkdir(parents=True, exist_ok=True)
+            (troot / "registry" / "tasks.json").write_text(json.dumps({"tasks": [{"id": "broken-skill"}]}), encoding="utf-8")
+            bs = troot / "skills" / "broken-skill"
+            (bs / "scripts").mkdir(parents=True, exist_ok=True)
+            (bs / "evals").mkdir(parents=True, exist_ok=True)
+            (bs / "SKILL.md").write_text("# Broken\n", encoding="utf-8")
+            (bs / "scripts" / "check.py").write_text("import sys\nsys.exit(1)\n", encoding="utf-8")
+            (bs / "manifest.json").write_text(
+                json.dumps({
+                    "id": "broken-skill",
+                    "title": "Broken",
+                    "domain": "dev-git",
+                    "version": "0.1.0",
+                    "fulfills": ["unknown-task-999"],
+                    "max_params_b": 3.0,
+                    "max_attempts": 3,
+                    "bare_prompt": "x",
+                    "checker": "scripts/check.py",
+                }),
+                encoding="utf-8",
+            )
+            (bs / "evals" / "dev.jsonl").write_text('{"id":"1","input":"a","expected":"b"}\n', encoding="utf-8")
+            errs = validate_repo(troot)
+            self.assertTrue(any("unknown-task-999" in e for e in errs), errs)
 
 
 if __name__ == "__main__":

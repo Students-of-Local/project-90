@@ -301,7 +301,7 @@ def validate_repo(root: Path | None = None) -> list[str]:
             errors.append(f"skills/{skill_id} is not registered in registry/tasks.json")
         errors.extend(validate_skill(skill_id, base))
         try:
-            spec = load_skill(skill_id, base)
+            spec = load_skill(skill_id, base, require_files=False)
             for tid in spec.manifest.get("fulfills", []):
                 if tid not in reg_id_set:
                     errors.append(f"skills/{skill_id}: fulfills unknown task id '{tid}' not in registry/tasks.json")
