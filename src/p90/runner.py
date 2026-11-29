@@ -287,8 +287,7 @@ def evaluate_skill(
 
     manifest_hash = _sha256_file(spec.skill_dir / "manifest.json")
     skill_md_hash = _sha256_file(spec.skill_md_path)
-    renderer_path = spec.renderer_path
-    renderer_hash = _sha256_file(renderer_path) if renderer_path is not None and renderer_path.is_file() else None
+    renderer_hash = _sha256_file(spec.renderer_path) if spec.renderer_path is not None else None
     checker_hash = _sha256_file(spec.checker_path)
     split_hash = _sha256_file(cases_path)
     bundle_parts = sorted(h for h in (manifest_hash, skill_md_hash, renderer_hash, checker_hash) if h)

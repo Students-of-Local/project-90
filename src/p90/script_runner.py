@@ -1,6 +1,7 @@
-"""Staged subprocess runner, path validation, and payload hygiene for Project 90 skill scripts."""
+"""Staged subprocess execution, private cache validation, and payload hygiene for P90 scripts."""
 from __future__ import annotations
 
+import errno
 import hashlib
 import json
 import os
@@ -19,8 +20,12 @@ FROZEN_LEGACY_RENDERERS: dict[str, str] = {
     "conventional-commit": "877547cc14d3886ce35e83efc4f775f403d42eeaf0d3e37d0739db6463b16638",
 }
 
+DEFAULT_COMPILE_TIMEOUT_S = 120.0
 _BUILD_LOCK = threading.Lock()
-_SUPPORTED_SCRIPT_SUFFIXES = {".py", ".rs", ".go", ".zig"}
+
+
+class _CacheSecurityError(PermissionError):
+    """Non-recoverable cache symlink, ownership, or permission failure."""
 
 
 @dataclass(frozen=True)
@@ -32,79 +37,6 @@ class CheckResult:
     @property
     def returncode(self) -> int:
         return self.exit_code
-
-
-def repo_root(start: Path | None = None) -> Path:
-    cur = (start or Path(__file__)).resolve()
-    for parent in (cur, *cur.parents):
-        if (parent / "registry" / "tasks.json").exists() and (parent / "skills").is_dir():
-            return parent
-    raise FileNotFoundError("Could not locate Project 90 repository root (missing registry/tasks.json).")
-
-
-def resolve_skill_dir(root: Path, skill_id: str) -> Path:
-    """Resolve `skills/<skill_id>` safely, rejecting traversal and symlinks."""
-    if not isinstance(skill_id, str) or not skill_id or "/" in skill_id or "\\" in skill_id or skill_id in {".", ".."}:
-        raise ValueError(f"Invalid skill id (path escape rejected): {skill_id!r}")
-    base = root.resolve()
-    skills_root = (base / "skills").resolve()
-    candidate = base / "skills" / skill_id
-    if candidate.is_symlink():
-        raise ValueError(f"Skill directory must not be a symlink: {candidate}")
-    resolved = candidate.resolve()
-    if not resolved.is_relative_to(skills_root) or resolved == skills_root:
-        raise ValueError(f"Invalid skill id (path escape rejected): {skill_id!r}")
-    if not candidate.is_dir():
-        raise FileNotFoundError(f"Skill directory not found: {candidate}")
-    return resolved
-
-
-def resolve_internal_file(
-    skill_dir: Path,
-    rel_path: Any,
-    label: str,
-    *,
-    allow_evals: bool = False,
-    allowed_suffixes: set[str] | None = None,
-    require_exists: bool = True,
-) -> Path:
-    """Resolve a manifest-declared relative file inside `skill_dir` without `..`, symlinks, or `evals/` exposure."""
-    if not isinstance(rel_path, str) or not rel_path.strip():
-        raise ValueError(f"{skill_dir.name}: {label} path must be a non-empty string")
-    if skill_dir.is_symlink():
-        raise ValueError(f"{skill_dir.name}: skill directory must not be a symlink")
-    p = Path(rel_path)
-    if p.is_absolute() or ".." in p.parts or "\\" in rel_path or not p.parts:
-        raise ValueError(f"{skill_dir.name}: {label} path escapes skill directory ({rel_path})")
-    if not allow_evals and p.parts[0] == "evals":
-        raise ValueError(f"{skill_dir.name}: {label} path must not point into evals/ ({rel_path})")
-
-    base = skill_dir.resolve()
-    cur = skill_dir
-    for part in p.parts:
-        cur = cur / part
-        if cur.is_symlink():
-            raise ValueError(f"{skill_dir.name}: {label} path must not traverse symlinks ({rel_path})")
-    resolved = cur.resolve()
-    if not resolved.is_relative_to(base):
-        raise ValueError(f"{skill_dir.name}: {label} path escapes skill directory ({rel_path})")
-    if allowed_suffixes is not None and resolved.suffix.lower() not in allowed_suffixes:
-        raise ValueError(f"Unsupported skill script extension: {resolved.suffix}")
-    if require_exists and not resolved.is_file():
-        raise FileNotFoundError(f"{skill_dir.name}: declared {label} file missing ({rel_path})")
-    return resolved
-
-
-def resolve_internal_script(skill_dir: Path, rel_path: Any, label: str, *, require_exists: bool = True) -> Path:
-    """Resolve a manifest-declared internal script path safely."""
-    return resolve_internal_file(
-        skill_dir,
-        rel_path,
-        label,
-        allow_evals=False,
-        allowed_suffixes=_SUPPORTED_SCRIPT_SUFFIXES,
-        require_exists=require_exists,
-    )
 
 
 def is_frozen_legacy_renderer(skill_id: str, staged_renderer_path: Path | None) -> bool:
@@ -150,46 +82,71 @@ def _compiler_env(staging_dir: Path, compiler_cache: Path) -> dict[str, str]:
     return env
 
 
-def _verify_private_path(path: Path) -> None:
-    if path.is_symlink():
-        raise PermissionError(f"Refusing symlink in private cache path: {path}")
-    st = path.stat()
+def _verify_private_path(path: Path, *, expect_dir: bool) -> None:
+    try:
+        st = path.lstat()
+    except OSError as exc:
+        raise _CacheSecurityError(f"Cannot inspect cache path {path}: {exc}") from exc
+    if stat.S_ISLNK(st.st_mode):
+        raise _CacheSecurityError(f"Refusing symlink in private cache path: {path}")
+    if expect_dir and not stat.S_ISDIR(st.st_mode):
+        raise _CacheSecurityError(f"Cache path is not a directory: {path}")
+    if not expect_dir and not stat.S_ISREG(st.st_mode):
+        raise _CacheSecurityError(f"Cached binary is not a regular file: {path}")
     if hasattr(os, "getuid") and st.st_uid != os.getuid():
-        raise PermissionError(f"Cache path not owned by current user: {path}")
+        raise _CacheSecurityError(f"Cache path not owned by current user: {path}")
     if st.st_mode & (stat.S_IWGRP | stat.S_IWOTH):
-        raise PermissionError(f"Cache path must not be group/world-writable: {path}")
+        raise _CacheSecurityError(f"Cache path must not be group/world-writable: {path}")
+
+
+def _validate_or_create_private_dir(target: Path) -> Path:
+    for ancestor in (target.parent, target):
+        try:
+            ast = ancestor.lstat()
+            if stat.S_ISLNK(ast.st_mode):
+                raise _CacheSecurityError(f"Refusing symlinked cache path: {ancestor}")
+        except FileNotFoundError:
+            pass
+
+    try:
+        target.lstat()
+        exists = True
+    except FileNotFoundError:
+        exists = False
+
+    if exists:
+        _verify_private_path(target, expect_dir=True)
+        os.chmod(target, 0o700)
+        return target
+
+    target.mkdir(parents=True, exist_ok=True)
+    os.chmod(target, 0o700)
+    _verify_private_path(target, expect_dir=True)
+    return target
 
 
 def _private_cache_dir(cache_root: Path | None = None) -> Path:
     if cache_root is not None:
-        target = cache_root
-    else:
-        target = Path.home() / ".cache" / "p90" / "fast-bin-cache"
+        return _validate_or_create_private_dir(cache_root)
+    primary = Path.home() / ".cache" / "p90" / "fast-bin-cache"
     try:
-        if target.parent.is_symlink():
-            raise PermissionError(f"Refusing symlinked cache parent: {target.parent}")
-        target.mkdir(parents=True, exist_ok=True)
-        os.chmod(target, 0o700)
-        _verify_private_path(target)
-        return target
-    except OSError:
-        if cache_root is not None:
+        return _validate_or_create_private_dir(primary)
+    except OSError as exc:
+        if isinstance(exc, _CacheSecurityError) or exc.errno not in {errno.EACCES, errno.EROFS, errno.ENOENT, errno.EPERM}:
             raise
-        fallback = Path(tempfile.gettempdir()) / f"p90-fast-bin-cache-{os.getuid()}"
-        fallback.mkdir(parents=True, exist_ok=True)
-        os.chmod(fallback, 0o700)
-        _verify_private_path(fallback)
-        return fallback
+        uid = os.getuid() if hasattr(os, "getuid") else 0
+        fallback = Path(tempfile.gettempdir()) / f"p90-fast-bin-cache-{uid}"
+        return _validate_or_create_private_dir(fallback)
 
 
 def _resolve_script_cmd(
     staged_script: Path,
     staging_dir: Path,
-    timeout: float,
+    compile_timeout: float = DEFAULT_COMPILE_TIMEOUT_S,
     *,
     cache_root: Path | None = None,
 ) -> list[str]:
-    """Resolve/compile command for a staged regular script using isolated compiler cwd, env, and cache."""
+    """Resolve/compile command for a staged regular script before writing live payloads."""
     if staged_script.is_symlink() or not staged_script.is_file():
         raise ValueError(f"Script must be a regular non-symlink file: {staged_script}")
     ext = staged_script.suffix.lower()
@@ -201,8 +158,13 @@ def _resolve_script_cmd(
         cache_dir = _private_cache_dir(cache_root)
         bin_path = cache_dir / f"{staged_script.stem}-{digest}"
         with _BUILD_LOCK:
-            if bin_path.exists():
-                _verify_private_path(bin_path)
+            try:
+                bin_path.lstat()
+                bin_exists = True
+            except FileNotFoundError:
+                bin_exists = False
+            if bin_exists:
+                _verify_private_path(bin_path, expect_dir=False)
             else:
                 tmp_bin = cache_dir / f"{bin_path.name}.{os.getpid()}.{threading.get_ident()}.tmp"
                 cenv = _compiler_env(staging_dir, cache_dir)
@@ -211,41 +173,26 @@ def _resolve_script_cmd(
                         compiler = shutil.which("rustc")
                         if not compiler:
                             raise RuntimeError("rustc not found on PATH to compile fast Rust skill script")
-                        subprocess.run(
-                            [compiler, "-O", str(staged_script), "-o", str(tmp_bin)],
-                            cwd=str(staging_dir),
-                            env=cenv,
-                            timeout=timeout,
-                            check=True,
-                            capture_output=True,
-                            text=True,
-                        )
+                        cmd = [compiler, "-O", str(staged_script), "-o", str(tmp_bin)]
                     elif ext == ".go":
                         compiler = shutil.which("go")
                         if not compiler:
                             raise RuntimeError("go not found on PATH to compile fast Go skill script")
-                        subprocess.run(
-                            [compiler, "build", "-o", str(tmp_bin), str(staged_script)],
-                            cwd=str(staging_dir),
-                            env=cenv,
-                            timeout=timeout,
-                            check=True,
-                            capture_output=True,
-                            text=True,
-                        )
-                    elif ext == ".zig":
+                        cmd = [compiler, "build", "-o", str(tmp_bin), str(staged_script)]
+                    else:
                         compiler = shutil.which("zig")
                         if not compiler:
                             raise RuntimeError("zig not found on PATH to compile fast Zig skill script")
-                        subprocess.run(
-                            [compiler, "build-exe", "-O", "ReleaseFast", f"-femit-bin={tmp_bin}", str(staged_script)],
-                            cwd=str(staging_dir),
-                            env=cenv,
-                            timeout=timeout,
-                            check=True,
-                            capture_output=True,
-                            text=True,
-                        )
+                        cmd = [compiler, "build-exe", "-O", "ReleaseFast", f"-femit-bin={tmp_bin}", str(staged_script)]
+                    subprocess.run(
+                        cmd,
+                        cwd=str(staging_dir),
+                        env=cenv,
+                        timeout=compile_timeout,
+                        check=True,
+                        capture_output=True,
+                        text=True,
+                    )
                     os.chmod(tmp_bin, 0o700)
                     os.replace(tmp_bin, bin_path)
                 finally:
@@ -272,19 +219,22 @@ def run_checker(
     payload: dict[str, Any],
     candidate_output: str,
     timeout: float = 30,
+    *,
+    compile_timeout: float = DEFAULT_COMPILE_TIMEOUT_S,
 ) -> CheckResult:
-    """Invoke a skill's checker inside an isolated temp staging directory free of `evals/*.jsonl`."""
+    """Invoke a skill's checker in an isolated temp dir; compiles before writing payloads."""
     if phase not in {"runtime", "grade"}:
         raise ValueError(f"Invalid checker phase: {phase}")
     effective_payload = runtime_case_payload(payload) if phase == "runtime" else payload
     with tempfile.TemporaryDirectory(prefix="p90-check-") as tmp:
         staging_dir = Path(tmp)
         staged_checker = _stage_script(checker_path, staging_dir)
+        cmd_prefix = _resolve_script_cmd(staged_checker, staging_dir, compile_timeout=compile_timeout)
         case_file = staging_dir / "case.json"
         out_file = staging_dir / "output.txt"
         case_file.write_text(json.dumps(effective_payload, ensure_ascii=False, indent=2), encoding="utf-8")
         out_file.write_text(candidate_output, encoding="utf-8")
-        cmd = [*_resolve_script_cmd(staged_checker, staging_dir, timeout), phase, "--case", str(case_file), "--output", str(out_file)]
+        cmd = [*cmd_prefix, phase, "--case", str(case_file), "--output", str(out_file)]
         proc = subprocess.run(
             cmd,
             cwd=str(staging_dir),
@@ -307,8 +257,9 @@ def run_renderer(
     timeout: float = 15,
     *,
     skill_id: str | None = None,
+    compile_timeout: float = DEFAULT_COMPILE_TIMEOUT_S,
 ) -> CheckResult:
-    """Invoke a skill's renderer inside an isolated staging dir; `--case` allowed only for pinned legacy digests."""
+    """Invoke a skill's renderer in an isolated staging dir; `--case` allowed only for pinned legacy digests."""
     resolved = renderer_path.resolve()
     derived_sid = skill_id or (
         resolved.parents[1].name if len(resolved.parents) >= 2 and resolved.parent.name == "scripts" else ""
@@ -317,9 +268,10 @@ def run_renderer(
     with tempfile.TemporaryDirectory(prefix="p90-render-") as tmp:
         staging_dir = Path(tmp)
         staged_renderer = _stage_script(renderer_path, staging_dir)
+        cmd_prefix = _resolve_script_cmd(staged_renderer, staging_dir, compile_timeout=compile_timeout)
         out_file = staging_dir / "raw.txt"
         out_file.write_text(raw_output, encoding="utf-8")
-        cmd = [*_resolve_script_cmd(staged_renderer, staging_dir, timeout), "--input", str(out_file)]
+        cmd = [*cmd_prefix, "--input", str(out_file)]
         if runtime_payload is not None and is_frozen_legacy_renderer(derived_sid, staged_renderer):
             case_file = staging_dir / "case.json"
             case_file.write_text(

@@ -7,12 +7,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from p90.script_runner import repo_root, resolve_internal_file, resolve_internal_script, resolve_skill_dir
-
 MAX_TOASTER_PARAMS_B = 3.0
 MAX_SKILL_LINES = 250
 MIN_DEV_CASES = 5
 MIN_HELDOUT_CASES = 10
+SUPPORTED_SCRIPT_SUFFIXES = {".py", ".rs", ".go", ".zig"}
 
 
 @dataclass(frozen=True)
@@ -24,6 +23,82 @@ class SkillSpec:
     dev_path: Path
     heldout_path: Path
     renderer_path: Path | None = None
+
+
+def repo_root(start: Path | None = None) -> Path:
+    cur = (start or Path(__file__)).resolve()
+    for parent in (cur, *cur.parents):
+        if (parent / "registry" / "tasks.json").exists() and (parent / "skills").is_dir():
+            return parent
+    raise FileNotFoundError("Could not locate Project 90 repository root (missing registry/tasks.json).")
+
+
+def resolve_skill_dir(root: Path, skill_id: str) -> Path:
+    """Resolve `skills/<skill_id>` safely, rejecting traversal and symlinks."""
+    if not isinstance(skill_id, str) or not skill_id or "/" in skill_id or "\\" in skill_id or skill_id in {".", ".."}:
+        raise ValueError(f"Invalid skill id (path escape rejected): {skill_id!r}")
+    base = root.resolve()
+    skills_root = (base / "skills").resolve()
+    candidate = base / "skills" / skill_id
+    if candidate.is_symlink():
+        raise ValueError(f"Skill directory must not be a symlink: {candidate}")
+    resolved = candidate.resolve()
+    if not resolved.is_relative_to(skills_root) or resolved == skills_root:
+        raise ValueError(f"Invalid skill id (path escape rejected): {skill_id!r}")
+    if not candidate.is_dir():
+        raise FileNotFoundError(f"Skill directory not found: {candidate}")
+    return resolved
+
+
+def resolve_internal_file(
+    skill_dir: Path,
+    rel_path: Any,
+    label: str,
+    *,
+    allow_evals: bool = False,
+    allowed_suffixes: set[str] | None = None,
+    require_exists: bool = True,
+) -> Path:
+    """Resolve a manifest-declared relative file inside `skill_dir` without `..`, symlinks, or `evals/` exposure."""
+    if not isinstance(rel_path, str) or not rel_path.strip():
+        raise ValueError(f"{skill_dir.name}: {label} path must be a non-empty string")
+    if skill_dir.is_symlink():
+        raise ValueError(f"{skill_dir.name}: skill directory must not be a symlink")
+    p = Path(rel_path)
+    if p.is_absolute() or p.drive or ".." in p.parts or "\\" in rel_path or not p.parts:
+        raise ValueError(f"{skill_dir.name}: {label} path escapes skill directory ({rel_path})")
+    if not allow_evals and p.parts[0].lower() == "evals":
+        raise ValueError(f"{skill_dir.name}: {label} path must not point into evals/ ({rel_path})")
+
+    base = skill_dir.resolve()
+    cur = skill_dir
+    for part in p.parts:
+        cur = cur / part
+        if cur.is_symlink():
+            raise ValueError(f"{skill_dir.name}: {label} path must not traverse symlinks ({rel_path})")
+    resolved = cur.resolve()
+    if not resolved.is_relative_to(base):
+        raise ValueError(f"{skill_dir.name}: {label} path escapes skill directory ({rel_path})")
+    rel_resolved = resolved.relative_to(base)
+    if not allow_evals and rel_resolved.parts and rel_resolved.parts[0].lower() == "evals":
+        raise ValueError(f"{skill_dir.name}: {label} path must not point into evals/ ({rel_path})")
+    if allowed_suffixes is not None and resolved.suffix.lower() not in allowed_suffixes:
+        raise ValueError(f"Unsupported skill script extension: {resolved.suffix}")
+    if require_exists and not resolved.is_file():
+        raise FileNotFoundError(f"{skill_dir.name}: declared {label} file missing ({rel_path})")
+    return resolved
+
+
+def resolve_internal_script(skill_dir: Path, rel_path: Any, label: str, *, require_exists: bool = True) -> Path:
+    """Resolve a manifest-declared internal script path safely."""
+    return resolve_internal_file(
+        skill_dir,
+        rel_path,
+        label,
+        allow_evals=False,
+        allowed_suffixes=SUPPORTED_SCRIPT_SUFFIXES,
+        require_exists=require_exists,
+    )
 
 
 def load_jsonl(path: Path) -> list[dict[str, Any]]:
@@ -44,7 +119,7 @@ def load_jsonl(path: Path) -> list[dict[str, Any]]:
     return rows
 
 
-def load_skill(skill_id: str, root: Path | None = None) -> SkillSpec:
+def load_skill(skill_id: str, root: Path | None = None, *, require_files: bool = True) -> SkillSpec:
     base = (root or repo_root()).resolve()
     skill_dir = resolve_skill_dir(base, skill_id)
     manifest_path = skill_dir / "manifest.json"
@@ -55,20 +130,20 @@ def load_skill(skill_id: str, root: Path | None = None) -> SkillSpec:
         raise ValueError(f"{skill_id}: manifest.json must be a JSON object")
 
     raw_skill_file = manifest.get("skill_file", "SKILL.md")
-    skill_md_path = resolve_internal_file(skill_dir, raw_skill_file, "skill_file", allow_evals=False, require_exists=False)
+    skill_md_path = resolve_internal_file(skill_dir, raw_skill_file, "skill_file", allow_evals=False, require_exists=require_files)
 
     raw_checker = manifest.get("checker", "scripts/check.py")
-    checker_path = resolve_internal_script(skill_dir, raw_checker, "checker", require_exists=False)
+    checker_path = resolve_internal_script(skill_dir, raw_checker, "checker", require_exists=require_files)
 
     raw_renderer = manifest.get("renderer")
     renderer_path = (
-        resolve_internal_script(skill_dir, raw_renderer, "renderer", require_exists=False)
+        resolve_internal_script(skill_dir, raw_renderer, "renderer", require_exists=require_files)
         if raw_renderer is not None
         else None
     )
 
-    dev_path = resolve_internal_file(skill_dir, "evals/dev.jsonl", "dev_path", allow_evals=True, require_exists=False)
-    heldout_path = resolve_internal_file(skill_dir, "evals/heldout.jsonl", "heldout_path", allow_evals=True, require_exists=False)
+    dev_path = resolve_internal_file(skill_dir, "evals/dev.jsonl", "dev_path", allow_evals=True, require_exists=require_files)
+    heldout_path = resolve_internal_file(skill_dir, "evals/heldout.jsonl", "heldout_path", allow_evals=True, require_exists=require_files)
 
     return SkillSpec(
         skill_dir=skill_dir,
@@ -95,7 +170,7 @@ def validate_skill(skill_id: str, root: Path | None = None) -> list[str]:
     """Return a list of validation errors (empty list means valid)."""
     errors: list[str] = []
     try:
-        spec = load_skill(skill_id, root)
+        spec = load_skill(skill_id, root, require_files=False)
     except Exception as exc:
         return [f"{skill_id}: {exc}"]
 

@@ -7,8 +7,8 @@ from pathlib import Path
 from typing import Any
 
 from p90.catalog import evaluate_certification
-from p90.schema import check_split_disjointness, discover_skills, load_jsonl, load_skill, resolve_bare_output_schema
-from p90.script_runner import repo_root, run_checker, run_renderer, runtime_case_payload
+from p90.schema import check_split_disjointness, discover_skills, load_jsonl, load_skill, repo_root, resolve_bare_output_schema
+from p90.script_runner import run_checker, run_renderer, runtime_case_payload
 
 
 def _sha256_file(path: Path) -> str:
@@ -29,7 +29,7 @@ def _derive_verified_target(spec: Any, case: dict[str, Any]) -> str | None:
         return candidate
 
     renderer_path = getattr(spec, "renderer_path", None)
-    if renderer_path is not None and renderer_path.is_file():
+    if renderer_path is not None:
         rendered = run_renderer(
             renderer_path,
             candidate,
