@@ -7,8 +7,8 @@ from pathlib import Path
 from typing import Any
 
 from p90.catalog import evaluate_certification
-from p90.runner import run_checker, run_renderer
-from p90.schema import check_split_disjointness, discover_skills, load_jsonl, load_skill, repo_root, resolve_bare_output_schema
+from p90.schema import check_split_disjointness, discover_skills, load_jsonl, load_skill, resolve_bare_output_schema
+from p90.script_runner import repo_root, run_checker, run_renderer, runtime_case_payload
 
 
 def _sha256_file(path: Path) -> str:
@@ -28,16 +28,18 @@ def _derive_verified_target(spec: Any, case: dict[str, Any]) -> str | None:
     if grade.passed:
         return candidate
 
-    renderer_rel = spec.manifest.get("renderer")
-    if renderer_rel:
-        renderer_path = spec.skill_dir / renderer_rel
-        if renderer_path.is_file():
-            runtime_payload = {"id": case["id"], "input": case["input"]}
-            rendered = run_renderer(renderer_path, candidate, runtime_payload)
-            if rendered.passed:
-                rgrade = run_checker(spec.checker_path, "grade", case, rendered.output)
-                if rgrade.passed:
-                    return rendered.output
+    renderer_path = getattr(spec, "renderer_path", None)
+    if renderer_path is not None and renderer_path.is_file():
+        rendered = run_renderer(
+            renderer_path,
+            candidate,
+            runtime_case_payload(case),
+            skill_id=spec.skill_dir.name,
+        )
+        if rendered.passed:
+            rgrade = run_checker(spec.checker_path, "grade", case, rendered.output)
+            if rgrade.passed:
+                return rendered.output
     return None
 
 
@@ -49,7 +51,7 @@ def export_training_jsonl(
     root: Path | None = None,
 ) -> dict[str, Any]:
     """Export dev.jsonl cases (strictly excluding heldout.jsonl) for SFT and RLVR training."""
-    base = root or repo_root()
+    base = (root or repo_root()).resolve()
     selected = list(skill_ids) if skill_ids else discover_skills(base)
     if certified_only:
         selected = [sid for sid in selected if evaluate_certification(sid, base, official=True).certified]
@@ -70,9 +72,8 @@ def export_training_jsonl(
             raise ValueError("; ".join(overlap_errors))
         dev_sha256 = _sha256_file(spec.dev_path)
         bare_prompt = str(spec.manifest["bare_prompt"])
-        renderer_rel = spec.manifest.get("renderer")
         checker_repo_rel = str(spec.checker_path.relative_to(base))
-        renderer_repo_rel = str((spec.skill_dir / renderer_rel).relative_to(base)) if renderer_rel else None
+        renderer_repo_rel = str(spec.renderer_path.relative_to(base)) if spec.renderer_path else None
         bare_schema = resolve_bare_output_schema(spec.manifest)
 
         for case in dev_cases:

@@ -7,6 +7,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from p90.script_runner import repo_root, resolve_internal_file, resolve_internal_script, resolve_skill_dir
+
 MAX_TOASTER_PARAMS_B = 3.0
 MAX_SKILL_LINES = 250
 MIN_DEV_CASES = 5
@@ -21,14 +23,7 @@ class SkillSpec:
     checker_path: Path
     dev_path: Path
     heldout_path: Path
-
-
-def repo_root(start: Path | None = None) -> Path:
-    cur = (start or Path(__file__)).resolve()
-    for parent in (cur, *cur.parents):
-        if (parent / "registry" / "tasks.json").exists() and (parent / "skills").is_dir():
-            return parent
-    raise FileNotFoundError("Could not locate Project 90 repository root (missing registry/tasks.json).")
+    renderer_path: Path | None = None
 
 
 def load_jsonl(path: Path) -> list[dict[str, Any]]:
@@ -50,21 +45,39 @@ def load_jsonl(path: Path) -> list[dict[str, Any]]:
 
 
 def load_skill(skill_id: str, root: Path | None = None) -> SkillSpec:
-    base = root or repo_root()
-    skill_dir = base / "skills" / skill_id
-    if not skill_dir.is_dir():
-        raise FileNotFoundError(f"Skill directory not found: {skill_dir}")
+    base = (root or repo_root()).resolve()
+    skill_dir = resolve_skill_dir(base, skill_id)
     manifest_path = skill_dir / "manifest.json"
-    if not manifest_path.is_file():
+    if manifest_path.is_symlink() or not manifest_path.is_file():
         raise FileNotFoundError(f"Missing manifest.json in {skill_dir}")
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    if not isinstance(manifest, dict):
+        raise ValueError(f"{skill_id}: manifest.json must be a JSON object")
+
+    raw_skill_file = manifest.get("skill_file", "SKILL.md")
+    skill_md_path = resolve_internal_file(skill_dir, raw_skill_file, "skill_file", allow_evals=False, require_exists=False)
+
+    raw_checker = manifest.get("checker", "scripts/check.py")
+    checker_path = resolve_internal_script(skill_dir, raw_checker, "checker", require_exists=False)
+
+    raw_renderer = manifest.get("renderer")
+    renderer_path = (
+        resolve_internal_script(skill_dir, raw_renderer, "renderer", require_exists=False)
+        if raw_renderer is not None
+        else None
+    )
+
+    dev_path = resolve_internal_file(skill_dir, "evals/dev.jsonl", "dev_path", allow_evals=True, require_exists=False)
+    heldout_path = resolve_internal_file(skill_dir, "evals/heldout.jsonl", "heldout_path", allow_evals=True, require_exists=False)
+
     return SkillSpec(
         skill_dir=skill_dir,
         manifest=manifest,
-        skill_md_path=skill_dir / manifest.get("skill_file", "SKILL.md"),
-        checker_path=skill_dir / manifest.get("checker", "scripts/check.py"),
-        dev_path=skill_dir / "evals" / "dev.jsonl",
-        heldout_path=skill_dir / "evals" / "heldout.jsonl",
+        skill_md_path=skill_md_path,
+        checker_path=checker_path,
+        dev_path=dev_path,
+        heldout_path=heldout_path,
+        renderer_path=renderer_path,
     )
 
 
@@ -124,6 +137,8 @@ def validate_skill(skill_id: str, root: Path | None = None) -> list[str]:
 
     if not spec.checker_path.is_file():
         errors.append(f"{skill_id}: missing checker script {spec.checker_path}")
+    if spec.renderer_path is not None and not spec.renderer_path.is_file():
+        errors.append(f"{skill_id}: missing renderer script {spec.renderer_path}")
 
     dev_cases: list[dict[str, Any]] = []
     heldout_cases: list[dict[str, Any]] = []

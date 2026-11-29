@@ -3,15 +3,10 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 import platform
 import re
-import shutil
 import statistics
 import subprocess
-import sys
-import tempfile
-import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass
@@ -21,15 +16,7 @@ from typing import Any
 
 from p90.backends import LocalBackend, ModelInfo
 from p90.schema import MAX_TOASTER_PARAMS_B, SkillSpec, load_jsonl, load_skill, repo_root, resolve_bare_output_schema
-
-_BUILD_LOCK = threading.Lock()
-
-
-@dataclass(frozen=True)
-class CheckResult:
-    passed: bool
-    output: str
-    exit_code: int
+from p90.script_runner import CheckResult, run_checker, run_renderer, runtime_case_payload
 
 
 @dataclass(frozen=True)
@@ -46,101 +33,6 @@ class TrialRecord:
     tokens_out: int
     tok_per_sec: float
     final_output: str
-
-
-def _resolve_script_cmd(script_path: Path) -> list[str]:
-    """Resolve command to execute a skill script (.py, or compiled-on-demand audited .rs/.go/.zig)."""
-    ext = script_path.suffix.lower()
-    if ext == ".py":
-        return [sys.executable, str(script_path)]
-
-    if ext in {".rs", ".go", ".zig"}:
-        digest = hashlib.sha256(script_path.read_bytes()).hexdigest()[:16]
-        cache_dir = Path(tempfile.gettempdir()) / "p90-fast-bin-cache"
-        cache_dir.mkdir(parents=True, exist_ok=True)
-        bin_path = cache_dir / f"{script_path.stem}-{digest}"
-        with _BUILD_LOCK:
-            if not bin_path.is_file():
-                tmp_bin = cache_dir / f"{bin_path.name}.{os.getpid()}.{threading.get_ident()}.tmp"
-                try:
-                    if ext == ".rs":
-                        compiler = shutil.which("rustc")
-                        if not compiler:
-                            raise RuntimeError("rustc not found on PATH to compile fast Rust skill script")
-                        subprocess.run([compiler, "-O", str(script_path), "-o", str(tmp_bin)], check=True, capture_output=True, text=True)
-                    elif ext == ".go":
-                        compiler = shutil.which("go")
-                        if not compiler:
-                            raise RuntimeError("go not found on PATH to compile fast Go skill script")
-                        subprocess.run([compiler, "build", "-o", str(tmp_bin), str(script_path)], check=True, capture_output=True, text=True)
-                    elif ext == ".zig":
-                        compiler = shutil.which("zig")
-                        if not compiler:
-                            raise RuntimeError("zig not found on PATH to compile fast Zig skill script")
-                        subprocess.run([compiler, "build-exe", "-O", "ReleaseFast", f"-femit-bin={tmp_bin}", str(script_path)], check=True, capture_output=True, text=True)
-                    os.replace(tmp_bin, bin_path)
-                finally:
-                    if tmp_bin.exists():
-                        tmp_bin.unlink(missing_ok=True)
-        return [str(bin_path)]
-
-    raise ValueError(f"Unsupported skill script extension: {script_path.suffix}")
-
-
-def run_checker(
-    checker_path: Path,
-    phase: str,
-    payload: dict[str, Any],
-    candidate_output: str,
-    timeout: int = 30,
-) -> CheckResult:
-    """Invoke a skill's deterministic scripts/check.{py,rs,go,zig} in an isolated subprocess.
-
-    phase='runtime': receives ONLY {id, input} (zero access to ground truth).
-    phase='grade':   receives full case including hidden 'expected' ground truth.
-    """
-    if phase not in {"runtime", "grade"}:
-        raise ValueError(f"Invalid checker phase: {phase}")
-    with tempfile.TemporaryDirectory(prefix="p90-check-") as tmp:
-        tmp_path = Path(tmp)
-        case_file = tmp_path / "case.json"
-        out_file = tmp_path / "output.txt"
-        case_file.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
-        out_file.write_text(candidate_output, encoding="utf-8")
-        cmd = [*_resolve_script_cmd(checker_path), phase, "--case", str(case_file), "--output", str(out_file)]
-        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
-        combined = (proc.stdout or "").strip()
-        if proc.stderr:
-            stderr = proc.stderr.strip()
-            combined = f"{combined}\n{stderr}".strip() if combined else stderr
-        return CheckResult(passed=proc.returncode == 0, output=combined, exit_code=proc.returncode)
-
-
-def run_renderer(
-    renderer_path: Path,
-    raw_output: str,
-    runtime_payload: dict[str, Any] | None = None,
-    timeout: int = 15,
-) -> CheckResult:
-    """Optionally render structured <=3B student output (e.g. JSON) into the final artifact.
-
-    If runtime_payload is passed, it contains ONLY {id, input} (zero access to ground truth).
-    """
-    with tempfile.TemporaryDirectory(prefix="p90-render-") as tmp:
-        tmp_path = Path(tmp)
-        out_file = tmp_path / "raw.txt"
-        out_file.write_text(raw_output, encoding="utf-8")
-        cmd = [*_resolve_script_cmd(renderer_path), "--input", str(out_file)]
-        if runtime_payload is not None:
-            case_file = tmp_path / "case.json"
-            case_file.write_text(json.dumps(runtime_payload, ensure_ascii=False, indent=2), encoding="utf-8")
-            cmd.extend(["--case", str(case_file)])
-        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
-        combined = (proc.stdout or "").strip()
-        if proc.stderr:
-            stderr = proc.stderr.strip()
-            combined = f"{combined}\n{stderr}".strip() if combined else stderr
-        return CheckResult(passed=proc.returncode == 0, output=combined, exit_code=proc.returncode)
 
 
 def _strip_frontmatter(text: str) -> str:
@@ -224,8 +116,8 @@ def run_trial(
     think: bool | None,
 ) -> TrialRecord:
     input_text = _format_case_input(case["input"])
-    # Layer 1 payload strictly excludes 'expected'
-    runtime_payload = {"id": case["id"], "input": case["input"]}
+    # Layer 1 payload strictly excludes 'expected', 'ground_truth', and real case IDs
+    runtime_payload = runtime_case_payload(case)
 
     if mode in {"bare", "bare_schema"}:
         messages = [
@@ -251,10 +143,10 @@ def run_trial(
     last_runtime = CheckResult(passed=False, output="Not run", exit_code=1)
     attempts_used = 0
 
-    raw_id = str(spec.manifest.get("id") or spec.skill_dir.name)
+    canonical_sid = spec.skill_dir.name
+    raw_id = str(spec.manifest.get("id") or canonical_sid)
     schema_name = "".join(ch if (ch.isalnum() or ch in "_-") else "_" for ch in raw_id) or "result"
-    renderer_rel = spec.manifest.get("renderer") if mode == "distilled" else None
-    renderer_path = (spec.skill_dir / renderer_rel) if renderer_rel else None
+    renderer_path = spec.renderer_path if mode == "distilled" else None
     if mode == "bare_schema":
         output_schema = resolve_bare_output_schema(spec.manifest)
         if output_schema is None:
@@ -286,7 +178,12 @@ def run_trial(
             tps_samples.append(resp.tok_per_sec)
 
         if renderer_path is not None:
-            rendered = run_renderer(renderer_path, raw_reply, runtime_payload)
+            rendered = run_renderer(
+                renderer_path,
+                raw_reply,
+                runtime_payload,
+                skill_id=canonical_sid,
+            )
             if not rendered.passed:
                 final_output = raw_reply
                 last_runtime = rendered
@@ -356,7 +253,7 @@ def evaluate_skill(
         raise ValueError("workers must be >= 1")
     if split == "heldout" and workers > 1:
         raise ValueError("heldout certification runs must use --workers 1 (strictly sequential single-stream provenance)")
-    base = root or repo_root()
+    base = (root or repo_root()).resolve()
     spec = load_skill(skill_id, base)
     cases_path = spec.heldout_path if split == "heldout" else spec.dev_path
     cases = load_jsonl(cases_path)
@@ -390,8 +287,7 @@ def evaluate_skill(
 
     manifest_hash = _sha256_file(spec.skill_dir / "manifest.json")
     skill_md_hash = _sha256_file(spec.skill_md_path)
-    renderer_rel = spec.manifest.get("renderer")
-    renderer_path = (spec.skill_dir / renderer_rel) if renderer_rel else None
+    renderer_path = spec.renderer_path
     renderer_hash = _sha256_file(renderer_path) if renderer_path is not None and renderer_path.is_file() else None
     checker_hash = _sha256_file(spec.checker_path)
     split_hash = _sha256_file(cases_path)
