@@ -21,7 +21,7 @@ from p90.catalog import (
 from p90.runner import evaluate_skill, save_result
 from p90.schema import MAX_TOASTER_PARAMS_B, discover_skills, load_skill, repo_root, resolve_bare_output_schema, validate_repo
 from p90.scoreboard import render_scoreboard
-from p90.security import scan_path
+from p90.security import scan_path, scan_skills_dir
 from p90.training import export_training_jsonl
 
 DEFAULT_MODEL = "hf.co/LiquidAI/LFM3-1.7B-GGUF:Q4_K_M"
@@ -50,8 +50,17 @@ def _cmd_list(args: argparse.Namespace) -> int:
 
 
 def _cmd_scan(args: argparse.Namespace) -> int:
+    try:
+        monorepo_skills = (repo_root() / "skills").resolve()
+    except FileNotFoundError:
+        monorepo_skills = None
     targets = [Path(p) for p in args.paths] if args.paths else [repo_root() / "skills", repo_root() / "skill"]
-    reports = [scan_path(t, strict=args.strict) for t in targets]
+    reports = []
+    for t in targets:
+        is_collection = bool(args.collection) or (
+            monorepo_skills is not None and not t.is_symlink() and t.resolve() == monorepo_skills
+        )
+        reports.append(scan_skills_dir(t, strict=args.strict) if is_collection else scan_path(t, strict=args.strict))
     all_passed = all(r.passed for r in reports)
 
     if args.json:
@@ -182,7 +191,7 @@ def _cmd_build_site(args: argparse.Namespace) -> int:
 def _cmd_verify(_args: argparse.Namespace) -> int:
     root = repo_root()
     # Stage 1: Hardened security scan runs BEFORE any validation passes
-    sec_skills = scan_path(root / "skills", strict=True)
+    sec_skills = scan_skills_dir(root / "skills", strict=True)
     sec_meta = scan_path(root / "skill", strict=True)
     errors = validate_repo(root)
     for rep in (sec_skills, sec_meta):
@@ -365,6 +374,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_scan = sub.add_parser("scan", help="Stage 1 hardened zero-execution security & evasion scan")
     p_scan.add_argument("paths", nargs="*", help="Skill directory or file paths (default: skills/ and skill/)")
     p_scan.add_argument("--strict", action="store_true", default=True, help="Fail on CRITICAL, HIGH, or MEDIUM findings")
+    p_scan.add_argument("--collection", action="store_true", help="Scan target directory as a collection of skill folders")
     p_scan.add_argument("--json", action="store_true")
     p_scan.set_defaults(func=_cmd_scan)
 

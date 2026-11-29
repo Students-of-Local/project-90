@@ -15,15 +15,58 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from p90.security import scan_path  # noqa: E402
+from p90.security import scan_path, scan_skills_dir  # noqa: E402
 
 
 class TestP90SecurityScanner(unittest.TestCase):
     def test_monorepo_skills_and_meta_skill_pass_strict_scan(self) -> None:
-        rep_skills = scan_path(ROOT / "skills", strict=True)
+        rep_skills = scan_skills_dir(ROOT / "skills", strict=True)
         self.assertTrue(rep_skills.passed, f"Unexpected findings in skills/: {rep_skills.findings}")
         rep_meta = scan_path(ROOT / "skill", strict=True)
         self.assertTrue(rep_meta.passed, f"Unexpected findings in skill/: {rep_meta.findings}")
+
+    def test_scan_skills_dir_scales_past_single_skill_cap_while_enforcing_per_skill_cap(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            skills_root = Path(tmp) / "skills"
+            skills_root.mkdir()
+            for idx in range(15):
+                sdir = skills_root / f"skill-{idx:02d}"
+                sdir.mkdir()
+                (sdir / "manifest.json").write_text('{"id": "ok"}\n', encoding="utf-8")
+                (sdir / "SKILL.md").write_text("# Clean skill\n", encoding="utf-8")
+                for j in range(4):
+                    (sdir / f"note-{j}.txt").write_text("clean\n", encoding="utf-8")
+
+            rep_ok = scan_skills_dir(skills_root, strict=True)
+            self.assertTrue(rep_ok.passed, f"Expected 90 clean files across 15 skills to pass: {rep_ok.findings}")
+            self.assertEqual(rep_ok.files_scanned, 90)
+
+            bloated = skills_root / "skill-bloated"
+            bloated.mkdir()
+            for k in range(65):
+                (bloated / f"f{k:02d}.txt").write_text("x\n", encoding="utf-8")
+
+            rep_bad = scan_skills_dir(skills_root, strict=True)
+            self.assertFalse(rep_bad.passed)
+            self.assertTrue(
+                any(f.code == "FILE-COUNT-CAP" and f.file.startswith("skill-bloated/") for f in rep_bad.findings),
+                rep_bad.findings,
+            )
+
+    def test_scan_path_does_not_bypass_cap_via_fake_nested_manifests(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "sneaky"
+            root.mkdir()
+            for idx in range(15):
+                sub = root / f"sub-{idx:02d}"
+                sub.mkdir()
+                (sub / "manifest.json").write_text('{"id": "decoy"}\n', encoding="utf-8")
+                for j in range(5):
+                    (sub / f"f-{j}.txt").write_text("ok\n", encoding="utf-8")
+
+            rep = scan_path(root, strict=True)
+            self.assertFalse(rep.passed)
+            self.assertIn("FILE-COUNT-CAP", {f.code for f in rep.findings})
 
     def test_catches_network_and_subprocess_imports(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
