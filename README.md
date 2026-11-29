@@ -88,11 +88,16 @@ PYTHONPATH=src python3 -m p90 verify
 ollama pull hf.co/LiquidAI/LFM3-1.7B-GGUF:Q4_K_M
 PYTHONPATH=src python3 -m p90 check-model
 
-# 4. Run Stage 2 blind held-out A/B evals (bare vs distilled, 3 seeds)
+# 4. Hill-climb a skill on the DEV split only (never touches evals/heldout.jsonl)
+PYTHONPATH=src python3 -m p90 climb conventional-commit \
+  --endpoint http://127.0.0.1:8090 --seeds 3 --max-iters 6 --think off \
+  --teacher openai:http://127.0.0.1:11434:hf.co/LiquidAI/LFM2.5-8B-A1B-GGUF:Q4_K_M
+
+# 5. Run Stage 2 blind held-out A/B evals (bare vs distilled, 3 seeds)
 PYTHONPATH=src python3 -m p90 eval conventional-commit --mode both --split heldout --seeds 3
 PYTHONPATH=src python3 -m p90 eval invoice-extract --mode both --split heldout --seeds 3
 
-# 5. Certify, update scoreboard, and rebuild the searchable catalog
+# 6. Certify, update scoreboard, and rebuild the searchable catalog
 PYTHONPATH=src python3 -m p90 certify conventional-commit --write-cert
 PYTHONPATH=src python3 -m p90 scoreboard --write
 PYTHONPATH=src python3 -m p90 build-site

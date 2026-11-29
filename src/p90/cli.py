@@ -18,6 +18,8 @@ from p90.catalog import (
     search_catalog,
     sync_readme_counts,
 )
+from p90.climb import run_bare_baseline, run_climb
+from p90.families_climb import distill_family_skill, materialize_family_skill
 from p90.runner import evaluate_skill, save_result
 from p90.schema import MAX_TOASTER_PARAMS_B, discover_skills, load_skill, repo_root, validate_repo
 from p90.scoreboard import render_scoreboard
@@ -290,6 +292,92 @@ def _cmd_scoreboard(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_family_skill(args: argparse.Namespace) -> int:
+    out_dir = materialize_family_skill(
+        args.family,
+        out_dir=args.out_dir,
+        overwrite_skill_md=args.overwrite_skill_md,
+    )
+    print(f"Materialized public-only family skill directory: {out_dir}")
+    return 0
+
+
+def _cmd_distill(args: argparse.Namespace) -> int:
+    rec = distill_family_skill(
+        args.family,
+        teacher_spec=args.teacher,
+        out_dir=args.out_dir,
+        max_tokens=args.max_tokens,
+        temperature=args.temperature,
+        timeout=args.timeout,
+    )
+    print(
+        f"Distilled {rec['family_id']} SKILL.md ({rec['lines']} lines) via {rec['teacher_model']} "
+        f"[prompt={rec['prompt_sha256'][:12]} out={rec['output_sha256'][:12]} leaked={rec['leaked_think']}]"
+    )
+    print(f"Path: {rec['skill_md_path']}")
+    return 0
+
+
+def _cmd_climb(args: argparse.Namespace) -> int:
+    target = args.skill
+    if args.family:
+        target = str(materialize_family_skill(args.family, out_dir=args.family_skill_dir))
+    elif not target:
+        raise SystemExit("p90 climb requires either <skill> or --family <family-id>")
+
+    if args.bare_only:
+        wd = args.workdir or str(Path("runs") / "climb-families" / (args.family or Path(target).name) / "bare")
+        bare = run_bare_baseline(
+            target,
+            endpoint=args.endpoint,
+            model=args.model,
+            slots=args.slots,
+            seeds=args.seeds,
+            workdir=wd,
+            think=args.think,
+            gguf_sha256=args.gguf_sha256,
+            temperature=args.temperature,
+            max_tokens=args.max_tokens,
+            timeout=args.timeout,
+        )
+        print(
+            f"BARE [{bare['skill_id']}]: failures={bare['dev_failures']}/{bare['dev_trials']} "
+            f"wall={bare['wall_s']:.2f}s tasks/min={bare['tasks_per_min']:.1f} mean_tok_s={bare['mean_tok_s']:.1f} "
+            f"(endpoint={bare['endpoint']} -np={bare['server_np']})"
+        )
+        return 0 if bare["dev_failures"] == 0 else 2
+
+    summary = run_climb(
+        target,
+        endpoint=args.endpoint,
+        model=args.model,
+        slots=args.slots,
+        seeds=args.seeds,
+        max_iters=args.max_iters,
+        plateau=args.plateau,
+        budget_minutes=args.budget_minutes,
+        teacher=args.teacher,
+        workdir=args.workdir,
+        think=args.think,
+        apply=args.apply,
+        code_only_probe=args.code_only_probe,
+        gguf_sha256=args.gguf_sha256,
+        temperature=args.temperature,
+        max_tokens=args.max_tokens,
+        max_attempts=args.max_attempts,
+        teacher_max_tokens=args.teacher_max_tokens,
+        candidates=args.candidates,
+        early_stop=args.early_stop,
+        prefix_warmup=args.prefix_warmup,
+        timeout=args.timeout,
+        quiet=args.quiet,
+    )
+    if summary.get("stop_reason") in {"dev_clean", "code_only_pass"}:
+        return 0
+    return 2
+
+
 def _cmd_distill_init(args: argparse.Namespace) -> int:
     root = repo_root()
     spec = load_skill(args.skill, root)
@@ -399,6 +487,78 @@ def build_parser() -> argparse.ArgumentParser:
     p_di.add_argument("skill")
     p_di.add_argument("--model", default=DEFAULT_MODEL)
     p_di.set_defaults(func=_cmd_distill_init)
+
+    p_fs = sub.add_parser(
+        "family-skill",
+        help="Materialize a public-only climb skill directory for a standards family",
+    )
+    p_fs.add_argument("family", help="Family id from registry/families.json")
+    p_fs.add_argument("--out-dir", default=None, help="Output skill directory (default: runs/climb-families/<family>/skill)")
+    p_fs.add_argument("--overwrite-skill-md", action="store_true", help="Reset SKILL.md placeholder")
+    p_fs.set_defaults(func=_cmd_family_skill)
+
+    p_dist = sub.add_parser(
+        "distill",
+        help="Distill a starting SKILL.md (<=120 lines) for a standards family using an OpenAI-compatible teacher",
+    )
+    p_dist.add_argument("--family", required=True, help="Family id from registry/families.json")
+    p_dist.add_argument("--teacher", required=True, help="Teacher endpoint: openai:http://HOST:PORT[:model]")
+    p_dist.add_argument("--out-dir", default=None, help="Output skill directory (default: runs/climb-families/<family>/skill)")
+    p_dist.add_argument("--max-tokens", type=int, default=1200)
+    p_dist.add_argument("--temperature", type=float, default=0.2)
+    p_dist.add_argument("--timeout", type=float, default=180.0)
+    p_dist.set_defaults(func=_cmd_distill)
+
+    p_cl = sub.add_parser(
+        "climb",
+        help="Closed dev hill-climb loop for skills, tools, and deterministic scripts to 0 dev failures",
+    )
+    p_cl.add_argument("skill", nargs="?", default=None, help="Skill id under skills/ or path to a skill directory")
+    p_cl.add_argument("--family", default=None, help="Standards family id (materializes public-only skill dir under runs/climb-families/<id>/skill/)")
+    p_cl.add_argument("--family-skill-dir", default=None, help="Override materialized family skill dir")
+    p_cl.add_argument("--endpoint", required=True, help="OpenAI-compatible student endpoint (e.g. http://127.0.0.1:8090)")
+    p_cl.add_argument("--model", default=None, help="Student model name (default: queried from endpoint /props or /v1/models)")
+    p_cl.add_argument("--slots", type=int, default=None, help="Concurrent slots (default: queried from /props or /slots, else 1)")
+    p_cl.add_argument("--seeds", type=int, default=3, help="Number of consecutive seeds (1..N) per dev case")
+    p_cl.add_argument("--max-iters", type=int, default=10, help="Maximum candidate edit iterations")
+    p_cl.add_argument("--plateau", type=int, default=3, help="Stop after K consecutive rejected edits")
+    p_cl.add_argument("--budget-minutes", type=float, default=60.0, help="Wall-clock time budget in minutes")
+    p_cl.add_argument(
+        "--teacher",
+        default="none",
+        help="Teacher backend: openai:http://HOST:PORT[:model] | scripted:<path.jsonl> | none",
+    )
+    p_cl.add_argument("--teacher-max-tokens", type=int, default=1200, help="Max output tokens for OpenAITeacher")
+    p_cl.add_argument("--candidates", type=int, default=2, help="Parallel candidate edits per iteration (default: 2)")
+    p_cl.add_argument(
+        "--early-stop",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="Reject candidates early on regression or inability to beat baseline (default: on)",
+    )
+    p_cl.add_argument(
+        "--prefix-warmup",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="Send one warmup request per skill prefix for --cache-reuse (default: on)",
+    )
+    p_cl.add_argument("--workdir", default=None, help="Output directory (default: runs/climb/<skill>/<utc-ts>/)")
+    p_cl.add_argument("--think", default="off", choices=["off", "on", "auto", "false", "true"], help="Thinking mode flag")
+    p_cl.add_argument("--apply", action="store_true", help="Write accepted best version back into the skill dir")
+    p_cl.add_argument("--bare-only", action="store_true", help="Run bare baseline only (no skill, no FIX loop)")
+    p_cl.add_argument(
+        "--code-only-probe",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="Probe manifest 'solver' with no LLM call before iteration 1 (default: on)",
+    )
+    p_cl.add_argument("--gguf-sha256", default=None, help="Explicit GGUF SHA-256 (otherwise hashed once from /props model_path)")
+    p_cl.add_argument("--temperature", type=float, default=None, help="Sampling temperature override")
+    p_cl.add_argument("--max-tokens", type=int, default=None, help="Max output tokens override")
+    p_cl.add_argument("--max-attempts", type=int, default=None, help="Max runtime FIX attempts override")
+    p_cl.add_argument("--timeout", type=float, default=180.0, help="Per-request HTTP timeout in seconds")
+    p_cl.add_argument("--quiet", action="store_true")
+    p_cl.set_defaults(func=_cmd_climb)
 
     return ap
 
