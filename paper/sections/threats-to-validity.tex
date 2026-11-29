@@ -1,0 +1,23 @@
+\section{Threats to Validity}
+\label{sec:threats}
+
+% TODO(Donovan): Expand each threat and planned mitigation into prose.
+\begin{itemize}
+  \item \textbf{Held-out contamination in initial certified skills (\texttt{dev\_leaked\_not\_evidence}):} Audit of \texttt{skills/invoice-extract/SKILL.md} and \texttt{skills/conventional-commit/SKILL.md} found specifics mirroring their public held-out sets (e.g., \texttt{invoice-extract} names \texttt{CHK-309}, \texttt{BK-88412}, ``Insurance Adjustment: -\$30.00'', and \texttt{14.11.2026}; \texttt{conventional-commit} rules and scope lists mirror held-out diffs). Every run on those $K=10$ splits is tagged \texttt{evidence\_status: "dev\_leaked\_not\_evidence"} and excluded from blind certification claims. Clean evidence comes from fresh unseen splits (\texttt{src/p90/fresh\_gen.py}, $K=100$ complete + $20$ incomplete sealed cases with 0 4-gram overlap, secret 64-bit random seeds, committed SHA-256 hashes, evaluated once without post-sealed edits).
+  \item \textbf{Synthetic fresh unseen generators vs.\ wild corpora:} While \texttt{fresh\_sealed} eliminates lexical/structural leakage against \texttt{SKILL.md} and public evals, synthetic unseen generators may still under-represent noisy OCR artifacts, multi-file refactor diffs, or non-standard vendor invoices found in wild production streams; real-world corpus validation remains future work.
+  \item \textbf{Single-model evidence:} Current measured results evaluate one toaster-class model family (\texttt{LFM3-1.7B} Q4\_K\_M)~\cite{liquidai_lfm3_17b_gguf}; generalization across other $\le$3B architectures remains to be measured.
+  \item \textbf{Hardware heterogeneity (Apple Silicon vs.\ parish1):} Earlier certification baselines were measured on different hardware/runtimes than parish1's NVIDIA GPUs; decode tok/s and latency are hardware- and runtime-dependent.
+  \item \textbf{Metadata-only planned rows:} The majority of entries in \texttt{registry/catalog.v2.json} are \texttt{planned} job kinds without checkers or instances yet; only \texttt{tested} entries count toward verified coverage.
+  \item \textbf{Small-model catalog routing negative result (\texttt{negative\_result}):} On the v1 sealed routing split (\texttt{evals/routing/sealed-commitment.json}, marked \texttt{consumed}), adding \texttt{LFM3-1.7B} reranking or domain-sharded selection degraded sealed top-1 accuracy from 62.5\% (BM25-only) to 47.5\% and 37.5\% (Table~\ref{tab:routing}). We drop any small-model routing claim and default to deterministic Exact-key + BM25 (0 LLM calls), which reaches 74.0\% top-1 and 92.5\% in-catalog top-1 on fresh sealed v2 (100\% exact-key, 90\% paraphrase), while leaving out-of-catalog \texttt{no\_match} calibration (0.0\% recall under the dev-calibrated threshold) as an open threat.
+  \item \textbf{Generator-written paraphrases in routing eval:} Routing dev and sealed queries are produced by a deterministic template/synonym generator (\texttt{src/p90/route\_eval\_gen.py}) with bounded 3-gram overlap rather than organic user logs, which may under-represent naturalistic phrasing drift.
+\end{itemize}
+
+\subsection{Excluding Scriptable Tasks}
+\label{sec:threats-scriptable}
+
+% TODO(Donovan): Analyze selection effects of excluding scriptable (`llm_needed: false`) job kinds from the P90 claim.
+\begin{itemize}
+  \item Under the mandatory code-first baseline rule and per-entry \texttt{scriptable\_ledger} (\texttt{verdict}: \texttt{scriptable} vs.\ \texttt{needs\_model} vs.\ \texttt{untested} vs.\ \texttt{not\_checkable\_or\_physical}; optional pointer \texttt{ledger\_ref} to \texttt{registry/scriptable.json} when published), any job kind where plain deterministic code hits 0 failures on the certification/sealed set receives \texttt{llm\_needed: false} and is \emph{counted in the catalog} but \emph{excluded from the 90\% model claim} (which covers verifiable-but-not-scriptable work only).
+  \item \textbf{Selection bias risk:} Excluding scriptable job kinds shrinks the denominator of ``repetitive tasks'' and concentrates the remaining pool on harder semantic or heterogeneous-format tasks; conversely, keeping trivial scriptable tasks in the numerator would artificially inflate neural-model success claims.
+  \item \textbf{Mitigation:} Table~\ref{tab:coverage-denominator} reports catalog and tested coverage under \emph{both} denominators---all kinds (including scriptable) and model-needed kinds only (explicitly labeled as the P90 model-claim denominator)---directly from \texttt{registry/catalog.v2.json}.
+\end{itemize}

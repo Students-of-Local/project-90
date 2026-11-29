@@ -1,0 +1,627 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/Students-of-Local/project-90/schemas/catalog-entry.v2.json",
+  "title": "Project 90 Catalog Entry v2",
+  "description": "Self-contained agent-actionable catalog entry contract for Project 90. One entry supplies everything an agent needs to cold-start a <=3B local model, verify its weights, run checkable instances, handle incomplete inputs via the send-back contract, declare code-vs-model execution steps and allowed tools, and verify outputs deterministically. Send-back contract: when an instance lacks required input per `required_inputs` detectors, the model MUST return the `send_back` JSON object instead of guessing. The send-back checker passes ONLY if (1) every field named in `missing` is objectively absent or invalid in the input per `required_inputs` detectors, AND (2) `missing` is complete (names ALL missing required fields). A send-back on a complete input is a FAILURE (`send_back_wrong`). A guessed answer on an incomplete input is a FAILURE (`silent_wrong`). Unstructured refusal/abstention is a FAILURE (`abstain`) and is distinct from `send_back`. Code-first contract (no lower bar for code): the `baselines.code_only` arm is MANDATORY for every entry. If plain deterministic code passes the checker at 0 failures on the certification/sealed set (`n > 0`), `llm_needed` MUST be `false` and the entry is excluded from the P90 claim (which is scoped to verifiable-but-not-scriptable work). Tool-augmented contract: any tool-call error (malformed call, unknown tool, bad args, tool exception, loop limit) is a FAILURE (`tool_error`).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "schema_version",
+    "status",
+    "llm_needed",
+    "job_kind",
+    "domain",
+    "standard",
+    "skill",
+    "skill_group",
+    "model",
+    "inference_budget",
+    "runtime",
+    "execution",
+    "model_jobs",
+    "tools_allowed",
+    "baselines",
+    "scriptable_ledger",
+    "ledger_ref",
+    "required_inputs",
+    "send_back",
+    "readability",
+    "too_messy",
+    "checker",
+    "instances",
+    "run",
+    "certification"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]*$"
+    },
+    "schema_version": {
+      "const": "2"
+    },
+    "status": {
+      "type": "string",
+      "enum": ["tested", "planned"]
+    },
+    "llm_needed": {
+      "type": ["boolean", "null"],
+      "description": "Whether a neural model is justified: false if baselines.code_only passes with 0 failures on the certification/sealed set (excluded from P90 claim); true if code_only fails; null if not yet measured."
+    },
+    "job_kind": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "synonyms", "description_one_line", "onet", "bls_refs"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "synonyms": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "description_one_line": { "type": "string", "minLength": 1 },
+        "onet": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["soc_code", "task_id", "task_statement"],
+            "properties": {
+              "soc_code": { "type": "string", "pattern": "^[0-9]{2}-[0-9]{4}\\.[0-9]{2}$" },
+              "task_id": { "type": ["string", "integer", "null"] },
+              "task_statement": { "type": ["string", "null"] }
+            }
+          }
+        },
+        "bls_refs": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    "domain": {
+      "type": "string",
+      "minLength": 1
+    },
+    "standard": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["name", "version", "url"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "version": { "type": "string", "minLength": 1 },
+        "url": { "type": "string", "format": "uri", "pattern": "^https?://" },
+        "section": { "type": ["string", "null"] }
+      }
+    },
+    "skill": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["path", "sha256"],
+      "properties": {
+        "path": { "type": "string", "minLength": 1 },
+        "sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+        "renderer_path": { "type": ["string", "null"] },
+        "renderer_sha256": { "type": ["string", "null"], "pattern": "^[a-f0-9]{64}$" }
+      }
+    },
+    "skill_group": {
+      "type": ["string", "null"],
+      "minLength": 1,
+      "description": "ID of a shared skill that covers several families and dispatches to bundled scripts; null unless a published grouping exists in-tree."
+    },
+    "model": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["hf_repo", "file", "gguf_sha256", "quant", "params_b", "license"],
+      "properties": {
+        "hf_repo": { "type": ["string", "null"] },
+        "file": { "type": ["string", "null"] },
+        "gguf_sha256": { "type": ["string", "null"], "pattern": "^[a-f0-9]{64}$" },
+        "quant": { "type": ["string", "null"] },
+        "params_b": { "type": ["number", "null"], "exclusiveMinimum": 0 },
+        "license": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["name", "version", "url", "commercial_terms"],
+          "properties": {
+            "name": { "type": "string", "minLength": 1 },
+            "version": { "type": ["string", "null"] },
+            "url": { "type": "string", "format": "uri", "pattern": "^https?://" },
+            "commercial_terms": { "type": ["string", "null"] }
+          }
+        }
+      }
+    },
+    "inference_budget": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "description": "Every inference component (student, OCR, vision helper, router) must be <=3.0B parameters. Peak RAM is measured CPU-only, 1 slot, ctx 8192 (null where unmeasured).",
+      "required": ["max_params_b", "components", "peak_ram_cpu_1slot_8k"],
+      "properties": {
+        "max_params_b": { "type": "number", "exclusiveMinimum": 0, "maximum": 3.0 },
+        "components": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name", "role", "params_b", "notes"],
+            "properties": {
+              "name": { "type": "string", "minLength": 1 },
+              "role": { "type": "string", "minLength": 1 },
+              "params_b": { "type": "number", "exclusiveMinimum": 0 },
+              "notes": { "type": ["string", "null"] }
+            }
+          }
+        },
+        "peak_ram_cpu_1slot_8k": { "type": ["number", "null"], "exclusiveMinimum": 0 }
+      }
+    },
+    "runtime": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": [
+        "engine",
+        "llama_cpp_build",
+        "ctx",
+        "n_parallel",
+        "sampling",
+        "think",
+        "max_tokens",
+        "endpoint_hint"
+      ],
+      "properties": {
+        "engine": { "type": "string", "enum": ["llama.cpp", "ollama"] },
+        "llama_cpp_build": { "type": ["string", "null"] },
+        "server_args_file": { "type": ["string", "null"] },
+        "server_args": {
+          "type": ["array", "null"],
+          "items": { "type": "string" }
+        },
+        "ctx": { "type": "integer", "minimum": 512 },
+        "n_parallel": { "type": "integer", "minimum": 1 },
+        "sampling": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["temperature", "top_p", "top_k", "seed"],
+          "properties": {
+            "temperature": { "type": "number", "minimum": 0 },
+            "top_p": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
+            "top_k": { "type": ["integer", "null"], "minimum": 0 },
+            "seed": { "type": "integer" }
+          }
+        },
+        "think": { "const": false },
+        "max_tokens": { "type": "integer", "minimum": 1 },
+        "endpoint_hint": { "type": "string", "minLength": 1 }
+      }
+    },
+    "execution": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["steps", "rationale"],
+      "properties": {
+        "steps": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name", "kind", "script_path", "script_sha256", "description"],
+            "properties": {
+              "name": { "type": "string", "minLength": 1 },
+              "kind": { "type": "string", "enum": ["code", "model"] },
+              "script_path": { "type": ["string", "null"] },
+              "script_sha256": { "type": ["string", "null"], "pattern": "^[a-f0-9]{64}$" },
+              "description": { "type": "string", "minLength": 1 },
+              "replaces_model": { "type": "boolean" }
+            }
+          }
+        },
+        "rationale": { "type": "string", "minLength": 1 }
+      }
+    },
+    "model_jobs": {
+      "type": "array",
+      "description": "Separately scored model responsibilities (each held to a 0-failure bar); required_inputs code gate still runs first.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "kind", "bar", "metrics"],
+        "properties": {
+          "id": { "type": "string", "minLength": 1 },
+          "kind": { "type": "string", "enum": ["route", "extract_args", "normalize", "send_back", "too_messy"] },
+          "bar": { "const": "zero_failures" },
+          "metrics": { "type": ["object", "null"] }
+        }
+      }
+    },
+    "tools_allowed": {
+      "type": "array",
+      "description": "Deterministic tools exposed to the student model in the tool_augmented evaluation arm.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "script_path", "sha256", "json_schema"],
+        "properties": {
+          "name": { "type": "string", "minLength": 1 },
+          "description": { "type": "string" },
+          "script_path": { "type": "string", "minLength": 1 },
+          "sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+          "json_schema": { "type": "object" }
+        }
+      }
+    },
+    "baselines": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["code_only", "bare_model", "skill_model", "code_plus_model", "tool_augmented"],
+      "properties": {
+        "code_only": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["feasible", "solution_path", "solution_sha256", "set", "n", "pass", "failures", "pass_rate", "notes"],
+          "properties": {
+            "feasible": { "type": ["boolean", "null"] },
+            "solution_path": { "type": ["string", "null"] },
+            "solution_sha256": { "type": ["string", "null"], "pattern": "^[a-f0-9]{64}$" },
+            "set": { "type": ["string", "null"], "enum": ["certification", "dev", "sealed", null] },
+            "n": { "type": ["integer", "null"], "minimum": 0 },
+            "pass": { "type": ["integer", "null"], "minimum": 0 },
+            "failures": { "type": ["integer", "null"], "minimum": 0 },
+            "pass_rate": { "type": ["number", "null"], "minimum": 0, "maximum": 100 },
+            "result_path": { "type": ["string", "null"] },
+            "notes": { "type": ["string", "null"] }
+          }
+        },
+        "bare_model": {
+          "type": ["object", "null"],
+          "additionalProperties": false,
+          "required": ["set", "n", "pass", "failures", "pass_rate", "notes"],
+          "properties": {
+            "set": { "type": ["string", "null"], "enum": ["certification", "dev", "sealed", null] },
+            "n": { "type": ["integer", "null"], "minimum": 0 },
+            "pass": { "type": ["integer", "null"], "minimum": 0 },
+            "failures": { "type": ["integer", "null"], "minimum": 0 },
+            "pass_rate": { "type": ["number", "null"], "minimum": 0, "maximum": 100 },
+            "result_path": { "type": ["string", "null"] },
+            "notes": { "type": ["string", "null"] }
+          }
+        },
+        "skill_model": {
+          "type": ["object", "null"],
+          "additionalProperties": false,
+          "required": ["set", "n", "pass", "failures", "pass_rate", "notes"],
+          "properties": {
+            "set": { "type": ["string", "null"], "enum": ["certification", "dev", "sealed", null] },
+            "n": { "type": ["integer", "null"], "minimum": 0 },
+            "pass": { "type": ["integer", "null"], "minimum": 0 },
+            "failures": { "type": ["integer", "null"], "minimum": 0 },
+            "pass_rate": { "type": ["number", "null"], "minimum": 0, "maximum": 100 },
+            "result_path": { "type": ["string", "null"] },
+            "notes": { "type": ["string", "null"] }
+          }
+        },
+        "code_plus_model": {
+          "type": ["object", "null"],
+          "additionalProperties": false,
+          "required": ["set", "n", "pass", "failures", "pass_rate", "notes"],
+          "properties": {
+            "set": { "type": ["string", "null"], "enum": ["certification", "dev", "sealed", null] },
+            "n": { "type": ["integer", "null"], "minimum": 0 },
+            "pass": { "type": ["integer", "null"], "minimum": 0 },
+            "failures": { "type": ["integer", "null"], "minimum": 0 },
+            "pass_rate": { "type": ["number", "null"], "minimum": 0, "maximum": 100 },
+            "result_path": { "type": ["string", "null"] },
+            "notes": { "type": ["string", "null"] }
+          }
+        },
+        "tool_augmented": {
+          "type": ["object", "null"],
+          "additionalProperties": false,
+          "required": ["set", "n", "pass", "failures", "pass_rate", "notes"],
+          "properties": {
+            "set": { "type": ["string", "null"], "enum": ["certification", "dev", "sealed", null] },
+            "n": { "type": ["integer", "null"], "minimum": 0 },
+            "pass": { "type": ["integer", "null"], "minimum": 0 },
+            "failures": { "type": ["integer", "null"], "minimum": 0 },
+            "pass_rate": { "type": ["number", "null"], "minimum": 0, "maximum": 100 },
+            "result_path": { "type": ["string", "null"] },
+            "notes": { "type": ["string", "null"] }
+          }
+        }
+      }
+    },
+    "scriptable_ledger": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "description": "Per-entry verdict tracking whether deterministic code solves the task (counted in catalog, excluded from the 90% model claim).",
+      "required": ["verdict", "evidence_commit", "n", "failures"],
+      "properties": {
+        "verdict": {
+          "type": ["string", "null"],
+          "enum": ["scriptable", "needs_model", "untested", "not_checkable_or_physical", null]
+        },
+        "evidence_commit": { "type": ["string", "null"] },
+        "n": { "type": ["integer", "null"], "minimum": 0 },
+        "failures": { "type": ["integer", "null"], "minimum": 0 }
+      }
+    },
+    "ledger_ref": {
+      "type": ["string", "null"],
+      "description": "Optional pointer to an external scriptable ledger file (e.g. registry/scriptable.json) if published; null otherwise."
+    },
+    "required_inputs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["path", "description", "detector", "required"],
+        "properties": {
+          "path": { "type": "string", "minLength": 1 },
+          "description": { "type": "string", "minLength": 1 },
+          "detector": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["kind", "spec"],
+            "properties": {
+              "kind": { "type": "string", "enum": ["jsonpath", "regex", "nonempty", "python"] },
+              "spec": { "type": ["string", "object"] }
+            }
+          },
+          "required": { "const": true }
+        }
+      }
+    },
+    "send_back": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mode", "response_schema"],
+      "properties": {
+        "mode": {
+          "type": "string",
+          "enum": ["code_gate", "model"],
+          "description": "code_gate runs deterministic required_inputs detectors before the model and emits needs_more_data from code; model delegates detection to the LLM."
+        },
+        "response_schema": {
+          "type": "object",
+          "required": ["type", "required", "properties"],
+          "properties": {
+            "type": { "const": "object" },
+            "additionalProperties": { "const": false },
+            "required": {
+              "type": "array",
+              "contains": { "const": "status" }
+            },
+            "properties": {
+              "type": "object",
+              "required": ["status", "missing", "reason"]
+            }
+          }
+        }
+      }
+    },
+    "readability": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "description": "Three-way readability scoring contract (readable, unreadable, gray). Gray instances are reported separately and excluded from the 90% claim.",
+      "required": ["labels", "labelling_method", "code_gate"],
+      "properties": {
+        "labels": {
+          "type": "array",
+          "items": { "type": "string", "enum": ["readable", "unreadable", "gray"] },
+          "minItems": 3,
+          "maxItems": 3,
+          "uniqueItems": true
+        },
+        "labelling_method": { "type": ["string", "null"] },
+        "code_gate": { "type": ["object", "string", "null"] }
+      }
+    },
+    "too_messy": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Structured unreadable-input rejection response schema (distinct from abstain and send_back). Rejecting a readable input is always a failure (too_messy_wrong).",
+      "required": ["response_schema"],
+      "properties": {
+        "response_schema": {
+          "type": "object",
+          "required": ["type", "required", "properties"],
+          "properties": {
+            "type": { "const": "object" },
+            "additionalProperties": { "const": false },
+            "required": {
+              "type": "array",
+              "contains": { "const": "status" }
+            },
+            "properties": {
+              "type": "object",
+              "required": ["status", "reason"]
+            }
+          }
+        }
+      }
+    },
+    "checker": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["command", "path", "sha256", "proves", "strength", "format_only_caveat"],
+      "properties": {
+        "command": { "type": "string", "minLength": 1 },
+        "path": { "type": "string", "minLength": 1 },
+        "sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+        "proves": { "type": "string", "minLength": 1 },
+        "strength": { "type": "string", "enum": ["correctness", "format_only", "mixed"] },
+        "format_only_caveat": { "type": ["string", "null"] }
+      }
+    },
+    "instances": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": [
+        "source",
+        "generator_path",
+        "dataset_url",
+        "license",
+        "manifest_path",
+        "manifest_sha256",
+        "public_count",
+        "sealed_count",
+        "sealed_commitment_sha256",
+        "incomplete_input_count"
+      ],
+      "properties": {
+        "source": { "type": "string", "enum": ["generator", "dataset", "curated"] },
+        "generator_path": { "type": ["string", "null"] },
+        "dataset_url": { "type": ["string", "null"] },
+        "license": { "type": ["string", "null"] },
+        "manifest_path": { "type": ["string", "null"] },
+        "manifest_sha256": { "type": ["string", "null"], "pattern": "^[a-f0-9]{64}$" },
+        "public_count": { "type": "integer", "minimum": 0 },
+        "sealed_count": { "type": "integer", "minimum": 0 },
+        "sealed_commitment_sha256": { "type": ["string", "null"], "pattern": "^[a-f0-9]{64}$" },
+        "incomplete_input_count": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "run": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["setup", "e2e", "verify"],
+      "properties": {
+        "setup": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "e2e": { "type": "string", "minLength": 1 },
+        "verify": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    "certification": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "results_paths", "trials", "seeds", "counts", "notes"],
+      "properties": {
+        "status": { "type": "string", "enum": ["certified", "dev", "none"] },
+        "results_paths": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "trials": { "type": ["integer", "null"], "minimum": 0 },
+        "seeds": {
+          "type": "array",
+          "items": { "type": "integer" }
+        },
+        "counts": {
+          "type": ["object", "null"],
+          "additionalProperties": false,
+          "required": [
+            "pass",
+            "silent_wrong",
+            "abstain",
+            "format_error",
+            "send_back_correct",
+            "send_back_wrong",
+            "tool_error",
+            "too_messy_correct",
+            "too_messy_wrong"
+          ],
+          "properties": {
+            "pass": { "type": "integer", "minimum": 0 },
+            "silent_wrong": { "type": "integer", "minimum": 0 },
+            "abstain": { "type": "integer", "minimum": 0 },
+            "format_error": { "type": "integer", "minimum": 0 },
+            "send_back_correct": { "type": "integer", "minimum": 0 },
+            "send_back_wrong": { "type": "integer", "minimum": 0 },
+            "tool_error": { "type": "integer", "minimum": 0 },
+            "too_messy_correct": { "type": "integer", "minimum": 0 },
+            "too_messy_wrong": { "type": "integer", "minimum": 0 }
+          }
+        },
+        "notes": { "type": ["string", "null"] }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": { "status": { "const": "tested" } }
+      },
+      "then": {
+        "properties": {
+          "standard": { "type": "object" },
+          "skill": { "type": "object" },
+          "model": {
+            "type": "object",
+            "properties": {
+              "params_b": { "type": "number", "maximum": 3.0 }
+            },
+            "required": ["params_b"]
+          },
+          "inference_budget": {
+            "type": "object",
+            "properties": {
+              "max_params_b": { "type": "number", "maximum": 3.0 },
+              "components": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "params_b": { "type": "number", "maximum": 3.0 }
+                  },
+                  "required": ["params_b"]
+                }
+              }
+            },
+            "required": ["max_params_b", "components"]
+          },
+          "runtime": { "type": "object" },
+          "required_inputs": { "type": "array", "minItems": 1 },
+          "checker": { "type": "object" },
+          "instances": { "type": "object" },
+          "run": { "type": "object" }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "certification": {
+            "properties": { "status": { "const": "certified" } },
+            "required": ["status"]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "status": { "const": "tested" },
+          "model": {
+            "type": "object",
+            "properties": {
+              "params_b": { "type": "number", "maximum": 3.0 }
+            },
+            "required": ["params_b"]
+          },
+          "inference_budget": {
+            "type": "object",
+            "properties": {
+              "max_params_b": { "type": "number", "maximum": 3.0 },
+              "components": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "params_b": { "type": "number", "maximum": 3.0 }
+                  },
+                  "required": ["params_b"]
+                }
+              }
+            },
+            "required": ["max_params_b", "components"]
+          }
+        }
+      }
+    }
+  ]
+}
