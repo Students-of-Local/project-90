@@ -19,9 +19,10 @@ from p90.catalog import (
     sync_readme_counts,
 )
 from p90.runner import evaluate_skill, save_result
-from p90.schema import MAX_TOASTER_PARAMS_B, discover_skills, load_skill, repo_root, validate_repo
+from p90.schema import MAX_TOASTER_PARAMS_B, discover_skills, load_skill, repo_root, resolve_bare_output_schema, validate_repo
 from p90.scoreboard import render_scoreboard
 from p90.security import scan_path
+from p90.training import export_training_jsonl
 
 DEFAULT_MODEL = "hf.co/LiquidAI/LFM3-1.7B-GGUF:Q4_K_M"
 
@@ -238,7 +239,14 @@ def _cmd_eval(args: argparse.Namespace) -> int:
             print(f"  - [{f.severity} {f.code}] {f.file}:{f.line or '-'}: {f.message}")
         return 3
 
-    modes = ["bare", "distilled"] if args.mode == "both" else [args.mode]
+    if args.mode == "both":
+        modes = ["bare", "distilled"]
+    elif args.mode == "ablation":
+        spec = load_skill(args.skill, root)
+        has_schema = resolve_bare_output_schema(spec.manifest) is not None
+        modes = ["bare", "bare_schema", "distilled"] if has_schema else ["bare", "distilled"]
+    else:
+        modes = [args.mode]
     think_opt = None if args.think == "auto" else (args.think == "true")
     exit_code = 0
 
@@ -257,6 +265,7 @@ def _cmd_eval(args: argparse.Namespace) -> int:
             max_attempts=args.max_attempts,
             think=think_opt,
             limit=args.limit,
+            workers=args.workers,
             verbose=not args.quiet,
             root=root,
         )
@@ -329,6 +338,21 @@ def _cmd_distill_init(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_export_train(args: argparse.Namespace) -> int:
+    root = repo_root()
+    summary = export_training_jsonl(
+        args.skills or None,
+        Path(args.out),
+        certified_only=bool(args.certified_only),
+        root=root,
+    )
+    print(
+        f"Exported {summary['records_total']} dev-only training record(s) across {summary['skills_count']} skill(s) "
+        f"(sft+rlvr={summary['sft_ready_count']}, rlvr_only={summary['rlvr_only_count']}, heldout_excluded=True) -> {summary['out_path']}"
+    )
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(prog="p90", description="Project 90 toaster-class (<=3B) skill eval, security scan, search & certification CLI")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -376,7 +400,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_ev = sub.add_parser("eval", help="Run Stage 1 security check then bare and/or distilled eval on a skill")
     p_ev.add_argument("skill", help="Skill folder name under skills/")
-    p_ev.add_argument("--mode", default="both", choices=["bare", "distilled", "both"])
+    p_ev.add_argument("--mode", default="both", choices=["bare", "bare_schema", "distilled", "both", "ablation"])
     p_ev.add_argument("--split", default="heldout", choices=["dev", "heldout"])
     p_ev.add_argument("--seeds", type=int, default=3)
     p_ev.add_argument("--model", default=DEFAULT_MODEL)
@@ -387,6 +411,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_ev.add_argument("--max-attempts", type=int, default=None)
     p_ev.add_argument("--think", default="auto", choices=["auto", "true", "false"])
     p_ev.add_argument("--limit", type=int, default=None)
+    p_ev.add_argument("--workers", type=int, default=1, help="Concurrent trial workers (dev split only; heldout requires 1)")
     p_ev.add_argument("--save", action="store_true", help="Save JSON evidence under results/<skill>/")
     p_ev.add_argument("--quiet", action="store_true")
     p_ev.set_defaults(func=_cmd_eval)
@@ -399,6 +424,12 @@ def build_parser() -> argparse.ArgumentParser:
     p_di.add_argument("skill")
     p_di.add_argument("--model", default=DEFAULT_MODEL)
     p_di.set_defaults(func=_cmd_distill_init)
+
+    p_exp = sub.add_parser("export-train", help="Export dev-only SFT + RLVR JSONL training data (excludes heldout)")
+    p_exp.add_argument("--skills", nargs="*", help="Specific skill IDs (default: all discovered skills)")
+    p_exp.add_argument("--certified-only", action="store_true", help="Export only P90 Certified skills")
+    p_exp.add_argument("--out", required=True, help="Output JSONL path")
+    p_exp.set_defaults(func=_cmd_export_train)
 
     return ap
 
