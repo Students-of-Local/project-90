@@ -288,20 +288,29 @@ async function main() {
         shaText: shaLink?.textContent?.trim(),
       };
     });
+    const v1S = v1Status.stats;
+    assert.ok(v1S.certified_skills >= 2, "Expected >=2 certified skills at baseline");
+    assert.ok(v1S.total_tasks >= 1000, "Expected >=1,000 total tasks");
     assert.equal(v1Dom.hypothesisLabel, "Hypothesis");
     assert.equal(
       v1Dom.hypothesis,
       "It is hypothesized that 90% of repetitive tasks can be done by small models like LFM3 1.7B.",
     );
-    assert.equal(v1Dom.primary, "P90 Certified: 3 tasks");
+    assert.equal(
+      v1Dom.primary,
+      `P90 Certified: ${v1S.tasks_fulfilled.toLocaleString("en-US")} ${v1S.tasks_fulfilled === 1 ? "task" : "tasks"}`,
+    );
     assert.equal(
       v1Dom.secondary,
-      "2 skills · LFM3-1.7B · 0 failures on sealed held-out",
+      `${v1S.certified_skills.toLocaleString("en-US")} ${v1S.certified_skills === 1 ? "skill" : "skills"} · LFM3-1.7B · ${v1S.total_blind_failures} failures on sealed held-out`,
     );
-    assert.equal(v1Dom.trials, "60 blind trials · 0 failures");
+    assert.equal(
+      v1Dom.trials,
+      `${v1S.total_blind_trials.toLocaleString("en-US")} blind trials · ${v1S.total_blind_failures} failures`,
+    );
     assert.equal(
       v1Dom.registry,
-      "Task registry: 1,010 candidates, 1,007 awaiting tests",
+      `Task registry: ${v1S.total_tasks.toLocaleString("en-US")} candidates, ${v1S.tasks_planned.toLocaleString("en-US")} awaiting tests`,
     );
     assert.equal(v1Dom.liveVisible, true);
     assert.equal(v1Dom.dotVisible, true);
@@ -413,25 +422,45 @@ async function main() {
         kpiFailures: document.getElementById("kpi-failures")?.textContent?.trim(),
       };
     });
-    assert.equal(v2Dom.primary, "P90 Certified: 2 tasks");
+    const v2S = v2Status.stats;
+    assert.equal(v2S.certified_skills, v1S.certified_skills - 1);
+    assert.equal(v2S.tasks_fulfilled, v1S.tasks_fulfilled - 1);
+    assert.equal(v2S.tasks_planned, v1S.tasks_planned + 1);
+    assert.equal(v2S.total_blind_trials, v1S.total_blind_trials - 30);
+    assert.equal(
+      v2Dom.primary,
+      `P90 Certified: ${v2S.tasks_fulfilled.toLocaleString("en-US")} ${v2S.tasks_fulfilled === 1 ? "task" : "tasks"}`,
+    );
     assert.equal(
       v2Dom.secondary,
-      "1 skill · LFM3-1.7B · 0 failures on sealed held-out",
+      `${v2S.certified_skills.toLocaleString("en-US")} ${v2S.certified_skills === 1 ? "skill" : "skills"} · LFM3-1.7B · ${v2S.total_blind_failures} failures on sealed held-out`,
     );
-    assert.equal(v2Dom.trials, "30 blind trials · 0 failures");
+    assert.equal(
+      v2Dom.trials,
+      `${v2S.total_blind_trials.toLocaleString("en-US")} blind trials · ${v2S.total_blind_failures} failures`,
+    );
     assert.equal(
       v2Dom.registry,
-      "Task registry: 1,010 candidates, 1,008 awaiting tests",
+      `Task registry: ${v2S.total_tasks.toLocaleString("en-US")} candidates, ${v2S.tasks_planned.toLocaleString("en-US")} awaiting tests`,
     );
     assert.equal(
       v2Dom.shaHref,
       `https://github.com/Students-of-Local/project-90/commit/${v2Sha}`,
     );
     assert.equal(v2Dom.shaText, v2Sha.slice(0, 7));
-    assert.equal(v2Dom.kpiFulfilled, "2 / 1,010");
-    assert.equal(v2Dom.kpiSkills, "1 skill");
-    assert.equal(v2Dom.kpiTrials, "30 / 30");
-    assert.equal(v2Dom.kpiFailures, "0");
+    assert.equal(
+      v2Dom.kpiFulfilled,
+      `${v2S.tasks_fulfilled.toLocaleString("en-US")} / ${v2S.total_tasks.toLocaleString("en-US")}`,
+    );
+    assert.equal(
+      v2Dom.kpiSkills,
+      `${v2S.certified_skills.toLocaleString("en-US")} ${v2S.certified_skills === 1 ? "skill" : "skills"}`,
+    );
+    assert.equal(
+      v2Dom.kpiTrials,
+      `${v2S.total_blind_trials.toLocaleString("en-US")} / ${v2S.total_blind_trials.toLocaleString("en-US")}`,
+    );
+    assert.equal(v2Dom.kpiFailures, String(v2S.total_blind_failures));
 
     // Verify zero layout jump on live update.
     const boxesAfter = await page.evaluate(() => {

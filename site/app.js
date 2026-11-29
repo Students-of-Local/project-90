@@ -74,10 +74,8 @@ const esc = (s) =>
       })[c],
   );
 
-function scoreTask(item, query) {
-  const q = query.trim().toLowerCase();
-  if (!q) return item.p90_certified ? 10 : item.status === "external" ? 3 : 1;
-  const hay = [
+function buildSearchHaystack(item) {
+  return [
     item.id,
     item.title,
     item.scope,
@@ -90,10 +88,17 @@ function scoreTask(item, query) {
   ]
     .join(" ")
     .toLowerCase();
+}
+
+function scoreTask(item, query) {
+  const q = query.trim().toLowerCase();
+  if (!q) return item.p90_certified ? 10 : item.status === "external" ? 3 : 1;
+  const hay = item._hay || buildSearchHaystack(item);
+  const idLower = item._idLower || String(item.id || "").toLowerCase();
   const tokens = q.split(/[^a-z0-9]+/).filter((t) => t.length >= 2);
   let s = 0;
-  if (item.id.toLowerCase() === q) s += 100;
-  else if (item.id.toLowerCase().includes(q)) s += 40;
+  if (idLower === q) s += 100;
+  else if (idLower.includes(q)) s += 40;
   if (hay.includes(q)) s += 25;
   for (const t of tokens) {
     const stem = t.length >= 4 && t.endsWith("s") ? t.slice(0, -1) : t;
@@ -435,6 +440,10 @@ function applyCatalog(data) {
   const sig = `${data.build_id || ""}|${data.generated_utc}|${s.total_tasks}|${s.tasks_tested}|${s.tasks_planned}|${s.tasks_fulfilled}|${s.certified_skills}|${s.total_blind_trials}`;
   if (sig === lastCatalogSignature) return;
   lastCatalogSignature = sig;
+  for (const item of data.skills || []) {
+    item._idLower = String(item.id || "").toLowerCase();
+    item._hay = buildSearchHaystack(item);
+  }
   CATALOG = data;
   applyStats(s, CATALOG.generated_utc, CATALOG.reference_student);
 
@@ -512,9 +521,15 @@ async function init() {
   });
 
   const searchEl = document.getElementById("search");
+  let searchTimer = null;
   searchEl.addEventListener("input", () => {
     visibleLimit = PAGE_SIZE;
-    render();
+    window.clearTimeout(searchTimer);
+    if (!searchEl.value.trim()) {
+      render();
+      return;
+    }
+    searchTimer = window.setTimeout(() => render(), 120);
   });
   const params = new URLSearchParams(window.location.search);
   if (params.get("q")) searchEl.value = params.get("q");
