@@ -20,6 +20,7 @@ class ModelInfo:
     parameter_count_b: float | None
     quantization: str | None
     disk_size_gb: float | None
+    server_build_info: str | None = None
 
 
 @dataclass(frozen=True)
@@ -124,13 +125,56 @@ class LocalBackend:
                 disk_size_gb=disk_gb,
             )
 
+        params_b: float | None = None
+        quant: str | None = None
+        disk_gb: float | None = None
+        server_build_info: str | None = None
+        try:
+            models_resp = _http_json(f"{self.base_url}/v1/models", timeout=15)
+            data = models_resp.get("data") or []
+            matched: dict[str, Any] | None = None
+            for item in data:
+                if item.get("id") == model or model in (item.get("aliases") or []):
+                    matched = item
+                    break
+            if matched is None and len(data) == 1:
+                matched = data[0]
+            if matched is not None:
+                meta = matched.get("meta") or {}
+                if meta.get("n_params") is not None:
+                    params_b = _parse_params_b(meta.get("n_params"))
+                size_bytes = meta.get("size")
+                if isinstance(size_bytes, (int, float)) and size_bytes > 0:
+                    disk_gb = round(float(size_bytes) / 1e9, 2)
+                if meta.get("ftype"):
+                    quant = str(meta["ftype"]).strip() or None
+        except RuntimeError:
+            pass
+
+        try:
+            props = _http_json(f"{self.base_url}/props", timeout=10)
+            if props.get("build_info"):
+                server_build_info = str(props["build_info"]).strip() or None
+            if quant is None and props.get("model_ftype"):
+                quant = str(props["model_ftype"]).strip() or None
+            if params_b is None:
+                params_b = _parse_params_b(props.get("model_alias"))
+            if params_b is None:
+                params_b = _parse_params_b(props.get("model_path"))
+        except RuntimeError:
+            pass
+
+        if params_b is None:
+            params_b = _parse_params_b(model)
+
         return ModelInfo(
             model=model,
             backend=self.backend,
             base_url=self.base_url,
-            parameter_count_b=_parse_params_b(model),
-            quantization=None,
-            disk_size_gb=None,
+            parameter_count_b=params_b,
+            quantization=quant,
+            disk_size_gb=disk_gb,
+            server_build_info=server_build_info,
         )
 
     def chat(
@@ -142,6 +186,8 @@ class LocalBackend:
         temperature: float = 0.1,
         max_tokens: int = 1024,
         think: bool | None = None,
+        response_schema: dict[str, Any] | None = None,
+        schema_name: str = "result",
     ) -> ChatResponse:
         t0 = time.perf_counter()
         if self.backend == "ollama":
@@ -157,6 +203,8 @@ class LocalBackend:
             }
             if think is not None:
                 payload["think"] = think
+            if response_schema is not None:
+                payload["format"] = response_schema
             raw = _http_json(f"{self.base_url}/api/chat", payload, timeout=self.timeout)
             wall_ms = (time.perf_counter() - t0) * 1000.0
             msg = raw.get("message") or {}
@@ -184,6 +232,19 @@ class LocalBackend:
             "seed": seed,
             "max_tokens": max_tokens,
         }
+        if think is not None:
+            payload["chat_template_kwargs"] = {"enable_thinking": bool(think)}
+            if think is False:
+                payload["reasoning_effort"] = "none"
+        if response_schema is not None:
+            payload["response_format"] = {
+                "type": "json_schema",
+                "json_schema": {
+                    "name": schema_name,
+                    "strict": True,
+                    "schema": response_schema,
+                },
+            }
         raw = _http_json(f"{self.base_url}/v1/chat/completions", payload, timeout=self.timeout)
         wall_ms = (time.perf_counter() - t0) * 1000.0
         choices = raw.get("choices") or []
@@ -197,7 +258,12 @@ class LocalBackend:
         usage = raw.get("usage") or {}
         tokens_out = int(usage.get("completion_tokens") or 0)
         tokens_in = int(usage.get("prompt_tokens") or 0)
-        tps = round(tokens_out / (wall_ms / 1000.0), 1) if wall_ms > 0 and tokens_out > 0 else 0.0
+        timings = raw.get("timings") or {}
+        pred_tps = timings.get("predicted_per_second")
+        if isinstance(pred_tps, (int, float)) and pred_tps > 0:
+            tps = round(float(pred_tps), 1)
+        else:
+            tps = round(tokens_out / (wall_ms / 1000.0), 1) if wall_ms > 0 and tokens_out > 0 else 0.0
         return ChatResponse(
             content=content,
             thinking=thinking,

@@ -4,12 +4,14 @@ from __future__ import annotations
 import hashlib
 import json
 import platform
+import re
 import shutil
 import statistics
 import subprocess
 import sys
 import tempfile
 import time
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -139,6 +141,34 @@ def _strip_frontmatter(text: str) -> str:
     return text
 
 
+def _sha256_file(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _sha256_json(obj: Any) -> str:
+    canonical = json.dumps(obj, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    return hashlib.sha256(canonical).hexdigest()
+
+
+def _resolve_git_sha_safe(base: Path) -> str | None:
+    if not (base / ".git").exists():
+        return None
+    try:
+        proc = subprocess.run(
+            ["git", "-C", str(base), "rev-parse", "HEAD"],
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
+        )
+        sha = (proc.stdout or "").strip()
+        if proc.returncode == 0 and re.fullmatch(r"[0-9a-fA-F]{40}", sha):
+            return sha.lower()
+    except OSError:
+        pass
+    return None
+
+
 def _format_case_input(raw_input: Any) -> str:
     if isinstance(raw_input, str):
         return raw_input
@@ -162,7 +192,7 @@ def run_trial(
     # Layer 1 payload strictly excludes 'expected'
     runtime_payload = {"id": case["id"], "input": case["input"]}
 
-    if mode == "bare":
+    if mode in {"bare", "bare_schema"}:
         messages = [
             {"role": "system", "content": "You are a helpful assistant. Follow the user's request carefully."},
             {"role": "user", "content": f"{spec.manifest['bare_prompt']}\n\n{input_text}"},
@@ -178,6 +208,7 @@ def run_trial(
     else:
         raise ValueError(f"Unsupported mode: {mode}")
 
+    base_messages = list(messages)
     total_latency_ms = 0.0
     total_tokens_out = 0
     tps_samples: list[float] = []
@@ -185,8 +216,18 @@ def run_trial(
     last_runtime = CheckResult(passed=False, output="Not run", exit_code=1)
     attempts_used = 0
 
+    raw_id = str(spec.manifest.get("id") or spec.skill_dir.name)
+    schema_name = "".join(ch if (ch.isalnum() or ch in "_-") else "_" for ch in raw_id) or "result"
     renderer_rel = spec.manifest.get("renderer") if mode == "distilled" else None
     renderer_path = (spec.skill_dir / renderer_rel) if renderer_rel else None
+    if mode == "bare_schema":
+        output_schema = spec.manifest.get("bare_output_schema") or spec.manifest.get("output_schema")
+        if output_schema is None:
+            raise ValueError(f"Skill {raw_id} defines no output_schema/bare_output_schema for bare_schema mode")
+    elif mode == "distilled":
+        output_schema = spec.manifest.get("output_schema")
+    else:
+        output_schema = None
 
     for attempt in range(1, attempts_limit + 1):
         attempts_used = attempt
@@ -197,6 +238,8 @@ def run_trial(
             temperature=temperature,
             max_tokens=max_tokens,
             think=think,
+            response_schema=output_schema,
+            schema_name=schema_name,
         )
         raw_reply = resp.content
         total_latency_ms += resp.latency_ms
@@ -216,21 +259,23 @@ def run_trial(
             final_output = raw_reply
             last_runtime = run_checker(spec.checker_path, "runtime", runtime_payload, final_output)
 
-        if mode == "bare" or last_runtime.passed or attempt == attempts_limit:
+        if mode in {"bare", "bare_schema"} or last_runtime.passed or attempt == attempts_limit:
             break
 
         # Layer 1 FIX feedback loop (purely runtime diagnostics, zero ground-truth leakage)
-        messages.append({"role": "assistant", "content": raw_reply})
-        messages.append(
+        messages = [
+            *base_messages,
+            {"role": "assistant", "content": raw_reply},
             {
                 "role": "user",
                 "content": (
                     "The deterministic checker rejected your output:\n"
                     f"{last_runtime.output}\n\n"
-                    "Fix every FIX line above and output ONLY the corrected final result."
+                    "Keep all valid fields, fix ONLY the rejected field(s) named in the FIX lines above, "
+                    "and output ONLY the corrected final result."
                 ),
-            }
-        )
+            },
+        ]
 
     grade = run_checker(spec.checker_path, "grade", case, final_output)
     avg_tps = round(statistics.mean(tps_samples), 1) if tps_samples else 0.0
@@ -265,9 +310,14 @@ def evaluate_skill(
     max_attempts: int | None = None,
     think: bool | None = None,
     limit: int | None = None,
+    workers: int = 1,
     verbose: bool = True,
     root: Path | None = None,
 ) -> dict[str, Any]:
+    if workers < 1:
+        raise ValueError("workers must be >= 1")
+    if split == "heldout" and workers > 1:
+        raise ValueError("heldout certification runs must use --workers 1 (strictly sequential single-stream provenance)")
     base = root or repo_root()
     spec = load_skill(skill_id, base)
     cases_path = spec.heldout_path if split == "heldout" else spec.dev_path
@@ -288,11 +338,34 @@ def evaluate_skill(
     eff_attempts = max_attempts if max_attempts is not None else int(spec.manifest.get("max_attempts", 3))
     eff_think = think if think is not None else spec.manifest.get("think", None)
 
+    if mode == "bare_schema":
+        eff_schema = spec.manifest.get("bare_output_schema") or spec.manifest.get("output_schema")
+        if eff_schema is None:
+            raise ValueError(f"Skill {skill_id} defines no output_schema/bare_output_schema for bare_schema mode")
+    elif mode == "distilled":
+        eff_schema = spec.manifest.get("output_schema")
+    else:
+        eff_schema = None
+
+    manifest_hash = _sha256_file(spec.skill_dir / "manifest.json")
+    skill_md_hash = _sha256_file(spec.skill_md_path)
+    renderer_rel = spec.manifest.get("renderer")
+    renderer_path = (spec.skill_dir / renderer_rel) if renderer_rel else None
+    renderer_hash = _sha256_file(renderer_path) if renderer_path is not None and renderer_path.is_file() else None
+    checker_hash = _sha256_file(spec.checker_path)
+    split_hash = _sha256_file(cases_path)
+    bundle_parts = sorted(h for h in (manifest_hash, skill_md_hash, renderer_hash, checker_hash) if h)
+    bundle_hash = _sha256_json(bundle_parts)
+    git_sha = _resolve_git_sha_safe(base)
+    gen_path = base / "scripts" / "eval_generators" / f"{skill_id}.py"
+    gen_hash = _sha256_file(gen_path) if gen_path.is_file() else None
+
     trials: list[TrialRecord] = []
     t_start = time.perf_counter()
 
-    for seed in range(1, seeds + 1):
-        for case in cases:
+    jobs = [(seed, case) for seed in range(1, seeds + 1) for case in cases]
+    if workers == 1:
+        for seed, case in jobs:
             rec = run_trial(
                 spec,
                 case,
@@ -309,7 +382,36 @@ def evaluate_skill(
             if verbose:
                 status = "PASS" if rec.grade_passed else "FAIL"
                 print(
-                    f"  [{mode:9s}] seed={seed} case={rec.case_id:24s} "
+                    f"  [{mode:11s}] seed={seed} case={rec.case_id:24s} "
+                    f"{status} (attempts={rec.attempts}, {rec.latency_ms:.0f}ms, {rec.tok_per_sec:.1f} tok/s)",
+                    flush=True,
+                )
+                if not rec.grade_passed:
+                    first_line = rec.grade_log.splitlines()[0] if rec.grade_log else "no details"
+                    print(f"      -> {first_line}", flush=True)
+    else:
+        def _run_job(job: tuple[int, dict[str, Any]]) -> TrialRecord:
+            seed, case = job
+            return run_trial(
+                spec,
+                case,
+                backend,
+                model,
+                mode=mode,
+                seed=seed,
+                temperature=eff_temp,
+                max_tokens=eff_max_tokens,
+                max_attempts=eff_attempts,
+                think=eff_think,
+            )
+
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            trials = list(pool.map(_run_job, jobs))
+        if verbose:
+            for rec in trials:
+                status = "PASS" if rec.grade_passed else "FAIL"
+                print(
+                    f"  [{mode:11s}] seed={rec.seed} case={rec.case_id:24s} "
                     f"{status} (attempts={rec.attempts}, {rec.latency_ms:.0f}ms, {rec.tok_per_sec:.1f} tok/s)",
                     flush=True,
                 )
@@ -329,6 +431,7 @@ def evaluate_skill(
     return {
         "schema_version": "1.0",
         "timestamp_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "git_sha": git_sha,
         "skill_id": skill_id,
         "skill_version": spec.manifest.get("version", "0.1.0"),
         "domain": spec.manifest.get("domain", "unknown"),
@@ -340,8 +443,22 @@ def evaluate_skill(
         "sampling": {
             "temperature": eff_temp,
             "max_tokens": eff_max_tokens,
-            "max_attempts": 1 if mode == "bare" else eff_attempts,
+            "max_attempts": 1 if mode in {"bare", "bare_schema"} else eff_attempts,
             "think": eff_think,
+            "reasoning_effort": "none" if (backend_name == "openai" and eff_think is False) else None,
+            "structured_output": eff_schema is not None,
+            "output_schema_sha256": _sha256_json(eff_schema) if eff_schema is not None else None,
+            "workers": workers,
+        },
+        "provenance": {
+            "git_sha": git_sha,
+            "manifest_sha256": manifest_hash,
+            "skill_md_sha256": skill_md_hash,
+            "renderer_sha256": renderer_hash,
+            "checker_sha256": checker_hash,
+            "split_sha256": split_hash,
+            "skill_bundle_sha256": bundle_hash,
+            "generator_sha256": gen_hash,
         },
         "host": {
             "system": platform.system(),

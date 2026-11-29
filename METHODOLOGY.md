@@ -71,3 +71,15 @@ If a skill hits **0 failures** on Layer 2 across all blind held-out cases and se
 ## 5. Pairing with `sybil-solutions/skill-distill`
 
 For multi-step agentic repo tasks (editing codebases, running CLIs, multi-turn workflows), use [`sybil-solutions/skill-distill`](https://github.com/sybil-solutions/skill-distill) with `adapters/ollama-skill-distill.sh` or `p90 distill-init <task>` to drive a local <= 3B student in tmux from a frontier teacher session, then import the verified skill and its held-out suite into `skills/<task>/`.
+
+## 6. Repeatability, 3-Way Ablation & SFT/RLVR Trainability
+
+- **3-Way Blind Held-Out Ablation (`p90 eval <skill> --mode ablation --split heldout`):** Every skill that uses `output_schema` constrained decoding reports three modes sequentially on an idle server: `bare` (raw prompt, unconstrained), `bare_schema` (raw prompt + schema on the graded output contract, 1 attempt, no `SKILL.md` or checker loop), and `distilled` (`SKILL.md` + `output_schema` + `render.py`/`check.py`). This cleanly separates grammar constraints from distilled domain instructions and P-vs-NP verification.
+- **Full Run Provenance:** Every saved eval JSON logs `git_sha`, `server_build_info`, `reasoning_effort`, `structured_output`, `output_schema_sha256`, and SHA-256 digests of `manifest.json`, `SKILL.md`, `renderer`, `checker`, and the evaluated split.
+- **Direct Weight Training (`p90 export-train`):** Future `<= 3B` models (including next-gen LFM3 weights or local fine-tunes) can distill P90 competence directly into bare weights without runtime scaffolding by exporting `dev.jsonl` ONLY (`heldout.jsonl` is strictly excluded):
+
+```sh
+PYTHONPATH=src python3 -m p90 export-train --certified-only --out runs/train-dev.jsonl
+```
+
+Every emitted `sft+rlvr` record provides a ChatML conversation (`bare_prompt + input -> grade-verified output`) alongside deterministic `checker` / `renderer` / schema hooks for RLVR reward computation, while blind `heldout` remains untouched as the promotion benchmark.

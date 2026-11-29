@@ -71,6 +71,11 @@ class CertificationReport:
     median_tok_per_sec: float | None
     reasons: list[str]
     badge_markdown: str
+    bare_schema_passed: int | None = None
+    bare_schema_total: int | None = None
+    bare_schema_pass_rate: float | None = None
+    sampling: dict[str, Any] | None = None
+    provenance: dict[str, Any] | None = None
 
 
 def _load_json_if_exists(path: Path) -> dict[str, Any] | None:
@@ -116,6 +121,7 @@ def evaluate_certification(skill_id: str, root: Path | None = None, *, official:
         pass
 
     bare = _load_json_if_exists(base / "results" / skill_id / "heldout_bare.json")
+    bare_schema = _load_json_if_exists(base / "results" / skill_id / "heldout_bare_schema.json")
     dist = _load_json_if_exists(base / "results" / skill_id / "heldout_distilled.json")
 
     if bare is None:
@@ -127,7 +133,10 @@ def evaluate_certification(skill_id: str, root: Path | None = None, *, official:
     params_b: float | None = None
     disk_gb: float | None = None
     bare_passed = bare_total = dist_passed = dist_total = dist_failures = None
-    bare_rate = dist_rate = delta_pp = avg_attempts = avg_latency = median_tps = None
+    bare_schema_passed = bare_schema_total = None
+    bare_rate = bare_schema_rate = dist_rate = delta_pp = avg_attempts = avg_latency = median_tps = None
+    sampling_meta: dict[str, Any] | None = None
+    provenance_meta: dict[str, Any] | None = None
 
     if bare is not None:
         bs = bare.get("summary") or {}
@@ -135,11 +144,21 @@ def evaluate_certification(skill_id: str, root: Path | None = None, *, official:
         bare_total = bs.get("total")
         bare_rate = bs.get("pass_rate")
 
+    if bare_schema is not None:
+        bss = bare_schema.get("summary") or {}
+        bare_schema_passed = bss.get("passed")
+        bare_schema_total = bss.get("total")
+        bare_schema_rate = bss.get("pass_rate")
+
     if dist is not None:
         mi = dist.get("model") or {}
         model_name = mi.get("model")
         params_b = mi.get("parameter_count_b")
         disk_gb = mi.get("disk_size_gb")
+        if isinstance(dist.get("sampling"), dict):
+            sampling_meta = dist["sampling"]
+        if isinstance(dist.get("provenance"), dict):
+            provenance_meta = dist["provenance"]
         ds = dist.get("summary") or {}
         dist_passed = ds.get("passed")
         dist_total = ds.get("total")
@@ -172,6 +191,15 @@ def evaluate_certification(skill_id: str, root: Path | None = None, *, official:
             reasons.append(f"{skill_id}: bare trial count ({bare_total}) != distilled trial count ({dist_total})")
         if isinstance(bare_rate, (int, float)) and isinstance(dist_rate, (int, float)):
             delta_pp = round(dist_rate - bare_rate, 2)
+
+    if bare_schema is not None and dist is not None:
+        bs_model = (bare_schema.get("model") or {}).get("model")
+        if bs_model != model_name:
+            reasons.append(f"{skill_id}: bare_schema model ({bs_model}) does not match distilled model ({model_name})")
+        if bare_schema_total != dist_total:
+            reasons.append(
+                f"{skill_id}: bare_schema trial count ({bare_schema_total}) != distilled trial count ({dist_total})"
+            )
 
     certified = len(reasons) == 0
     safety_note = (
@@ -210,6 +238,11 @@ def evaluate_certification(skill_id: str, root: Path | None = None, *, official:
         median_tok_per_sec=median_tps,
         reasons=reasons,
         badge_markdown=badge,
+        bare_schema_passed=bare_schema_passed,
+        bare_schema_total=bare_schema_total,
+        bare_schema_pass_rate=bare_schema_rate,
+        sampling=sampling_meta,
+        provenance=provenance_meta,
     )
 
 

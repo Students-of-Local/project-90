@@ -105,6 +105,12 @@ def validate_skill(skill_id: str, root: Path | None = None) -> list[str]:
     if not isinstance(max_attempts, int) or max_attempts < 1 or max_attempts > 6:
         errors.append(f"{skill_id}: max_attempts={max_attempts!r} must be an integer between 1 and 6")
 
+    for schema_key in ("output_schema", "bare_output_schema"):
+        if schema_key in m and m[schema_key] is not None:
+            oschema = m[schema_key]
+            if not isinstance(oschema, dict) or oschema.get("type") != "object":
+                errors.append(f"{skill_id}: {schema_key} must be a JSON Schema dict with type='object'")
+
     if not spec.skill_md_path.is_file():
         errors.append(f"{skill_id}: missing {spec.skill_md_path.name}")
     else:
