@@ -158,9 +158,21 @@ class TestLiveStatusAndLogo(unittest.TestCase):
             self.assertEqual(st2["stats"]["total_blind_trials"], st1["stats"]["total_blind_trials"] - 30)
             self.assertNotEqual(format_headline(cat1["stats"]), format_headline(cat2["stats"]))
             p2 = format_headline_parts(cat2["stats"], cat2.get("reference_student"))
-            self.assertEqual(p2["primary"], "P90 Certified: 2 tasks")
-            self.assertEqual(p2["secondary"], "1 skill · LFM3-1.7B · 0 failures on sealed held-out")
-            self.assertEqual(p2["registry"], "Task registry: 1,010 candidates, 1,008 awaiting tests")
+            exp_fulfilled = st1["stats"]["tasks_fulfilled"] - 1
+            exp_skills = st1["stats"]["certified_skills"] - 1
+            exp_total = st1["stats"]["total_tasks"]
+            exp_planned = st1["stats"]["tasks_planned"] + 1
+            exp_task_word = "task" if exp_fulfilled == 1 else "tasks"
+            exp_skill_word = "skill" if exp_skills == 1 else "skills"
+            self.assertEqual(p2["primary"], f"P90 Certified: {exp_fulfilled:,} {exp_task_word}")
+            self.assertEqual(
+                p2["secondary"],
+                f"{exp_skills:,} {exp_skill_word} · LFM3-1.7B · 0 failures on sealed held-out",
+            )
+            self.assertEqual(
+                p2["registry"],
+                f"Task registry: {exp_total:,} candidates, {exp_planned:,} awaiting tests",
+            )
 
             top_result = st2["latest_results"][0]
             self.assertEqual(top_result["result_path"], "results/conventional-commit/heldout_distilled.json")

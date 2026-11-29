@@ -730,7 +730,7 @@ def build_site(
     catalog = build_catalog(base)
     status = build_status(base, catalog=catalog, git_sha=git_sha)
     out_json = site_dir / "catalog.json"
-    out_json.write_text(json.dumps(catalog, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    out_json.write_text(json.dumps(catalog, ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf-8")
     out_status = site_dir / "status.json"
     out_status.write_text(json.dumps(status, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     stamp_site_assets(base, site_dir, catalog)
