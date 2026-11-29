@@ -10,7 +10,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from p90.schema import load_jsonl, load_skill, validate_skill  # noqa: E402
+from p90.schema import discover_skills, load_jsonl, load_skill, validate_skill  # noqa: E402
 from p90.script_runner import run_checker, runtime_case_payload  # noqa: E402
 
 
@@ -67,7 +67,7 @@ class EvalSchemaTests(unittest.TestCase):
                 _write_minimal_skill(troot, sid, {"honesty_probe_input": valid_val})
                 self.assertEqual(validate_skill(sid, troot), [], f"Unexpected error for {valid_val!r}")
 
-            for idx, bad_val in enumerate((None, "", "  \t ", {}, [], 42, True)):
+            for idx, bad_val in enumerate((None, "", "  \t ", {}, [], 42, True, "dev_in_0", " held_in_0 ")):
                 sid = f"invalid-{idx}"
                 _write_minimal_skill(troot, sid, {"honesty_probe_input": bad_val})
                 errs = validate_skill(sid, troot)
@@ -77,16 +77,27 @@ class EvalSchemaTests(unittest.TestCase):
                 )
 
     def test_canonical_reference_outputs_pass_runtime_and_grade(self) -> None:
-        for sid in ("conventional-commit", "invoice-extract"):
+        required_ref_skills = {"conventional-commit", "invoice-extract"}
+        discovered = discover_skills(ROOT)
+        self.assertTrue(required_ref_skills.issubset(set(discovered)))
+        for sid in discovered:
             spec = load_skill(sid, ROOT)
             for split_path in (spec.dev_path, spec.heldout_path):
                 rows = load_jsonl(split_path)
                 self.assertTrue(rows)
                 for row in rows:
+                    rt_payload = runtime_case_payload(row)
+                    self.assertNotIn("reference_output", rt_payload)
+                    self.assertNotIn("expected", rt_payload)
+                    self.assertEqual(set(rt_payload.keys()), {"id", "input"})
                     ref_out = row.get("reference_output")
-                    self.assertIsInstance(ref_out, str, f"{sid} {row['id']} missing string reference_output")
+                    if sid in required_ref_skills:
+                        self.assertIsInstance(ref_out, str, f"{sid} {row['id']} missing string reference_output")
+                    if ref_out is None:
+                        continue
+                    self.assertIsInstance(ref_out, str)
                     self.assertTrue(ref_out.strip(), f"{sid} {row['id']} has empty reference_output")
-                    rt_res = run_checker(spec.checker_path, "runtime", runtime_case_payload(row), ref_out)
+                    rt_res = run_checker(spec.checker_path, "runtime", rt_payload, ref_out)
                     self.assertTrue(rt_res.passed, f"{sid} {row['id']} failed runtime: {rt_res.output}")
                     gr_res = run_checker(spec.checker_path, "grade", row, ref_out)
                     self.assertTrue(gr_res.passed, f"{sid} {row['id']} failed grade: {gr_res.output}")
