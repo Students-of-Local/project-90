@@ -115,6 +115,10 @@ def load_jsonl(path: Path) -> list[dict[str, Any]]:
             raise ValueError(f"{path}:{idx}: expected JSON object")
         if "id" not in obj or "input" not in obj or "expected" not in obj:
             raise ValueError(f"{path}:{idx}: case must include 'id', 'input', and 'expected'")
+        if "reference_output" in obj:
+            ref_out = obj["reference_output"]
+            if not isinstance(ref_out, str) or not ref_out.strip():
+                raise ValueError(f"{path}:{idx}: 'reference_output' must be a non-empty string when present")
         rows.append(obj)
     return rows
 
@@ -198,6 +202,13 @@ def validate_skill(skill_id: str, root: Path | None = None) -> list[str]:
             oschema = m[schema_key]
             if not isinstance(oschema, dict) or oschema.get("type") != "object":
                 errors.append(f"{skill_id}: {schema_key} must be a JSON Schema dict with type='object'")
+
+    if "honesty_probe_input" in m:
+        probe_in = m["honesty_probe_input"]
+        is_empty_str = isinstance(probe_in, str) and not probe_in.strip()
+        is_empty_coll = isinstance(probe_in, (dict, list)) and len(probe_in) == 0
+        if not isinstance(probe_in, (str, dict, list)) or is_empty_str or is_empty_coll:
+            errors.append(f"{skill_id}: honesty_probe_input must be a non-empty string, dict, or list")
 
     if not spec.skill_md_path.is_file():
         errors.append(f"{skill_id}: missing {spec.skill_md_path.name}")
