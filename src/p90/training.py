@@ -8,7 +8,7 @@ from typing import Any
 
 from p90.catalog import evaluate_certification
 from p90.runner import run_checker, run_renderer
-from p90.schema import discover_skills, load_jsonl, load_skill, repo_root
+from p90.schema import check_split_disjointness, discover_skills, load_jsonl, load_skill, repo_root, resolve_bare_output_schema
 
 
 def _sha256_file(path: Path) -> str:
@@ -61,13 +61,19 @@ def export_training_jsonl(
 
     for sid in selected:
         spec = load_skill(sid, base)
+        if not spec.heldout_path.is_file():
+            raise FileNotFoundError(f"{sid}: missing {spec.heldout_path} required to verify split disjointness")
         dev_cases = load_jsonl(spec.dev_path)
+        heldout_cases = load_jsonl(spec.heldout_path)
+        overlap_errors = check_split_disjointness(sid, dev_cases, heldout_cases)
+        if overlap_errors:
+            raise ValueError("; ".join(overlap_errors))
         dev_sha256 = _sha256_file(spec.dev_path)
         bare_prompt = str(spec.manifest["bare_prompt"])
         renderer_rel = spec.manifest.get("renderer")
         checker_repo_rel = str(spec.checker_path.relative_to(base))
         renderer_repo_rel = str((spec.skill_dir / renderer_rel).relative_to(base)) if renderer_rel else None
-        bare_schema = spec.manifest.get("bare_output_schema") or spec.manifest.get("output_schema")
+        bare_schema = resolve_bare_output_schema(spec.manifest)
 
         for case in dev_cases:
             bare_user_msg = f"{bare_prompt}\n\n{_format_input(case['input'])}"

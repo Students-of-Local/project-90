@@ -149,7 +149,26 @@ def validate_skill(skill_id: str, root: Path | None = None) -> list[str]:
         except ValueError as exc:
             errors.append(str(exc))
 
-    # Disjointness check: no ID or normalized input overlap between dev and heldout
+    errors.extend(check_split_disjointness(skill_id, dev_cases, heldout_cases))
+    return errors
+
+
+def resolve_bare_output_schema(manifest: dict[str, Any]) -> dict[str, Any] | None:
+    """Return the graded-output schema for bare_schema mode without leaking renderer-input schemas."""
+    if manifest.get("bare_output_schema") is not None:
+        return manifest["bare_output_schema"]
+    if manifest.get("renderer"):
+        return None
+    return manifest.get("output_schema")
+
+
+def check_split_disjointness(
+    skill_id: str,
+    dev_cases: list[dict[str, Any]],
+    heldout_cases: list[dict[str, Any]],
+) -> list[str]:
+    """Return errors if dev and heldout splits share IDs, duplicate IDs, or normalized input payloads."""
+    errors: list[str] = []
     dev_ids = [c["id"] for c in dev_cases]
     heldout_ids = [c["id"] for c in heldout_cases]
     if len(dev_ids) != len(set(dev_ids)):
@@ -167,7 +186,6 @@ def validate_skill(skill_id: str, root: Path | None = None) -> list[str]:
     overlap_inputs = {_hash_input(c["input"]) for c in dev_cases} & {_hash_input(c["input"]) for c in heldout_cases}
     if overlap_inputs:
         errors.append(f"{skill_id}: dev and heldout share identical input payloads")
-
     return errors
 
 

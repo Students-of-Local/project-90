@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import platform
 import re
 import shutil
@@ -10,6 +11,7 @@ import statistics
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass
@@ -18,7 +20,9 @@ from pathlib import Path
 from typing import Any
 
 from p90.backends import LocalBackend, ModelInfo
-from p90.schema import MAX_TOASTER_PARAMS_B, SkillSpec, load_jsonl, load_skill, repo_root
+from p90.schema import MAX_TOASTER_PARAMS_B, SkillSpec, load_jsonl, load_skill, repo_root, resolve_bare_output_schema
+
+_BUILD_LOCK = threading.Lock()
 
 
 @dataclass(frozen=True)
@@ -55,22 +59,29 @@ def _resolve_script_cmd(script_path: Path) -> list[str]:
         cache_dir = Path(tempfile.gettempdir()) / "p90-fast-bin-cache"
         cache_dir.mkdir(parents=True, exist_ok=True)
         bin_path = cache_dir / f"{script_path.stem}-{digest}"
-        if not bin_path.is_file():
-            if ext == ".rs":
-                compiler = shutil.which("rustc")
-                if not compiler:
-                    raise RuntimeError("rustc not found on PATH to compile fast Rust skill script")
-                subprocess.run([compiler, "-O", str(script_path), "-o", str(bin_path)], check=True, capture_output=True, text=True)
-            elif ext == ".go":
-                compiler = shutil.which("go")
-                if not compiler:
-                    raise RuntimeError("go not found on PATH to compile fast Go skill script")
-                subprocess.run([compiler, "build", "-o", str(bin_path), str(script_path)], check=True, capture_output=True, text=True)
-            elif ext == ".zig":
-                compiler = shutil.which("zig")
-                if not compiler:
-                    raise RuntimeError("zig not found on PATH to compile fast Zig skill script")
-                subprocess.run([compiler, "build-exe", "-O", "ReleaseFast", f"-femit-bin={bin_path}", str(script_path)], check=True, capture_output=True, text=True)
+        with _BUILD_LOCK:
+            if not bin_path.is_file():
+                tmp_bin = cache_dir / f"{bin_path.name}.{os.getpid()}.{threading.get_ident()}.tmp"
+                try:
+                    if ext == ".rs":
+                        compiler = shutil.which("rustc")
+                        if not compiler:
+                            raise RuntimeError("rustc not found on PATH to compile fast Rust skill script")
+                        subprocess.run([compiler, "-O", str(script_path), "-o", str(tmp_bin)], check=True, capture_output=True, text=True)
+                    elif ext == ".go":
+                        compiler = shutil.which("go")
+                        if not compiler:
+                            raise RuntimeError("go not found on PATH to compile fast Go skill script")
+                        subprocess.run([compiler, "build", "-o", str(tmp_bin), str(script_path)], check=True, capture_output=True, text=True)
+                    elif ext == ".zig":
+                        compiler = shutil.which("zig")
+                        if not compiler:
+                            raise RuntimeError("zig not found on PATH to compile fast Zig skill script")
+                        subprocess.run([compiler, "build-exe", "-O", "ReleaseFast", f"-femit-bin={tmp_bin}", str(script_path)], check=True, capture_output=True, text=True)
+                    os.replace(tmp_bin, bin_path)
+                finally:
+                    if tmp_bin.exists():
+                        tmp_bin.unlink(missing_ok=True)
         return [str(bin_path)]
 
     raise ValueError(f"Unsupported skill script extension: {script_path.suffix}")
@@ -169,6 +180,30 @@ def _resolve_git_sha_safe(base: Path) -> str | None:
     return None
 
 
+def _resolve_git_dirty_safe(base: Path) -> bool | None:
+    if not (base / ".git").exists():
+        return None
+    try:
+        proc = subprocess.run(
+            ["git", "-C", str(base), "status", "--porcelain"],
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
+        )
+        if proc.returncode == 0:
+            return bool(proc.stdout.strip())
+    except OSError:
+        pass
+    return None
+
+
+def _hash_harness_sha256() -> str:
+    pkg_dir = Path(__file__).resolve().parent
+    digests = {p.name: _sha256_file(p) for p in sorted(pkg_dir.glob("*.py"))}
+    return _sha256_json(digests)
+
+
 def _format_case_input(raw_input: Any) -> str:
     if isinstance(raw_input, str):
         return raw_input
@@ -221,9 +256,12 @@ def run_trial(
     renderer_rel = spec.manifest.get("renderer") if mode == "distilled" else None
     renderer_path = (spec.skill_dir / renderer_rel) if renderer_rel else None
     if mode == "bare_schema":
-        output_schema = spec.manifest.get("bare_output_schema") or spec.manifest.get("output_schema")
+        output_schema = resolve_bare_output_schema(spec.manifest)
         if output_schema is None:
-            raise ValueError(f"Skill {raw_id} defines no output_schema/bare_output_schema for bare_schema mode")
+            raise ValueError(
+                f"Skill {raw_id} defines no graded bare_output_schema for bare_schema mode "
+                "(skills with a renderer require explicit bare_output_schema)"
+            )
     elif mode == "distilled":
         output_schema = spec.manifest.get("output_schema")
     else:
@@ -339,9 +377,12 @@ def evaluate_skill(
     eff_think = think if think is not None else spec.manifest.get("think", None)
 
     if mode == "bare_schema":
-        eff_schema = spec.manifest.get("bare_output_schema") or spec.manifest.get("output_schema")
+        eff_schema = resolve_bare_output_schema(spec.manifest)
         if eff_schema is None:
-            raise ValueError(f"Skill {skill_id} defines no output_schema/bare_output_schema for bare_schema mode")
+            raise ValueError(
+                f"Skill {skill_id} defines no graded bare_output_schema for bare_schema mode "
+                "(skills with a renderer require explicit bare_output_schema)"
+            )
     elif mode == "distilled":
         eff_schema = spec.manifest.get("output_schema")
     else:
@@ -357,6 +398,8 @@ def evaluate_skill(
     bundle_parts = sorted(h for h in (manifest_hash, skill_md_hash, renderer_hash, checker_hash) if h)
     bundle_hash = _sha256_json(bundle_parts)
     git_sha = _resolve_git_sha_safe(base)
+    git_dirty = _resolve_git_dirty_safe(base)
+    harness_hash = _hash_harness_sha256()
     gen_path = base / "scripts" / "eval_generators" / f"{skill_id}.py"
     gen_hash = _sha256_file(gen_path) if gen_path.is_file() else None
 
@@ -452,6 +495,8 @@ def evaluate_skill(
         },
         "provenance": {
             "git_sha": git_sha,
+            "git_dirty": git_dirty,
+            "harness_sha256": harness_hash,
             "manifest_sha256": manifest_hash,
             "skill_md_sha256": skill_md_hash,
             "renderer_sha256": renderer_hash,

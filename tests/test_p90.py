@@ -96,6 +96,8 @@ class TestP90Core(unittest.TestCase):
 
     def test_search_catalog_finds_certified_skills_first(self) -> None:
         cat = build_catalog(ROOT)
+        expected_cert = len([s for s in discover_skills(ROOT) if evaluate_certification(s, ROOT, official=True).certified])
+        self.assertEqual(cat["stats"]["certified_skills"], expected_cert)
         self.assertGreaterEqual(cat["stats"]["certified_skills"], 2)
         self.assertGreaterEqual(cat["stats"]["tasks_fulfilled"], 3)
         self.assertGreaterEqual(cat["stats"]["total_tasks"], 100)
@@ -443,7 +445,14 @@ class TestP90Core(unittest.TestCase):
         self.assertEqual(seen_payloads[0][1]["reasoning_effort"], "none")
         self.assertEqual(seen_payloads[1][1]["format"], schema)
 
-    def _make_schema_skill_repo(self, tmp_dir: Path) -> Path:
+    def _make_schema_skill_repo(
+        self,
+        tmp_dir: Path,
+        *,
+        include_bare_schema: bool = True,
+        shape_changing_renderer: bool = True,
+        include_generator: bool = False,
+    ) -> Path:
         """Create a minimal temp Project 90 repo containing a schema+renderer demo skill."""
         import shutil
 
@@ -454,42 +463,57 @@ class TestP90Core(unittest.TestCase):
         (skill_dir / "scripts").mkdir(parents=True)
         (skill_dir / "evals").mkdir(parents=True)
 
-        manifest = {
+        token_schema = {
+            "type": "object",
+            "additionalProperties": False,
+            "required": ["token"],
+            "properties": {"token": {"type": "string"}},
+        }
+        answer_schema = {
+            "type": "object",
+            "additionalProperties": False,
+            "required": ["rendered_answer"],
+            "properties": {"rendered_answer": {"type": "string"}},
+        }
+
+        manifest: dict[str, object] = {
             "id": "demo-schema",
             "title": "Demo Schema",
             "domain": "dev",
             "version": "0.1.0",
             "max_params_b": 1.7,
             "max_attempts": 3,
-            "bare_prompt": "Return JSON with key answer matching the input token.",
-            "renderer": "scripts/render.py",
-            "output_schema": {
-                "type": "object",
-                "additionalProperties": False,
-                "required": ["answer"],
-                "properties": {"answer": {"type": "string"}},
-            },
+            "bare_prompt": "Return JSON with key rendered_answer prefixed by OUT:.",
+            "output_schema": token_schema if shape_changing_renderer else answer_schema,
             "limits": {"max_tokens": 256, "temperature": 0.1},
         }
+        if shape_changing_renderer:
+            manifest["renderer"] = "scripts/render.py"
+        if include_bare_schema:
+            manifest["bare_output_schema"] = answer_schema
+
         (skill_dir / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
         (skill_dir / "SKILL.md").write_text(
-            "---\nname: demo-schema\ndescription: Return normalized JSON answer.\n---\n\nReturn JSON with key answer.\n",
+            "---\nname: demo-schema\ndescription: Return normalized JSON token.\n---\n\nReturn JSON token.\n",
             encoding="utf-8",
         )
-        (skill_dir / "scripts" / "render.py").write_text(
-            "import argparse, json, pathlib, sys\n"
-            "p = argparse.ArgumentParser()\n"
-            "p.add_argument('--input', required=True)\n"
-            "p.add_argument('--case')\n"
-            "a = p.parse_args()\n"
-            "try:\n"
-            "    obj = json.loads(pathlib.Path(a.input).read_text(encoding='utf-8'))\n"
-            "    ans = obj['answer'].strip()\n"
-            "except Exception:\n"
-            "    print('FIX: output valid JSON with string key answer'); sys.exit(1)\n"
-            "print(json.dumps({'answer': ans}))\n",
-            encoding="utf-8",
-        )
+        if shape_changing_renderer:
+            (skill_dir / "scripts" / "render.py").write_text(
+                "import argparse, json, pathlib, sys\n"
+                "p = argparse.ArgumentParser()\n"
+                "p.add_argument('--input', required=True)\n"
+                "p.add_argument('--case')\n"
+                "a = p.parse_args()\n"
+                "try:\n"
+                "    obj = json.loads(pathlib.Path(a.input).read_text(encoding='utf-8'))\n"
+                "    tok = obj['token'].strip()\n"
+                "    if not tok:\n"
+                "        raise ValueError('empty token')\n"
+                "except Exception:\n"
+                "    print('FIX: output valid JSON with non-empty string key token'); sys.exit(1)\n"
+                "print(json.dumps({'rendered_answer': f'OUT:{tok}'}))\n",
+                encoding="utf-8",
+            )
         (skill_dir / "scripts" / "check.py").write_text(
             "import argparse, json, pathlib, sys\n"
             "p = argparse.ArgumentParser()\n"
@@ -499,24 +523,32 @@ class TestP90Core(unittest.TestCase):
             "a = p.parse_args()\n"
             "try:\n"
             "    obj = json.loads(pathlib.Path(a.output).read_text(encoding='utf-8'))\n"
-            "    ans = obj['answer']\n"
-            "    if not isinstance(ans, str) or not ans:\n"
-            "        raise ValueError('empty answer')\n"
+            "    ans = obj['rendered_answer']\n"
+            "    if not isinstance(ans, str) or not ans.startswith('OUT:'):\n"
+            "        raise ValueError('bad rendered_answer')\n"
             "except Exception:\n"
-            "    print('FIX: invalid json answer'); sys.exit(1)\n"
+            "    print('FIX: invalid json rendered_answer'); sys.exit(1)\n"
             "if a.phase == 'grade':\n"
-            "    exp = json.loads(pathlib.Path(a.case).read_text(encoding='utf-8'))['expected']['answer']\n"
+            "    exp = json.loads(pathlib.Path(a.case).read_text(encoding='utf-8'))['expected']['rendered_answer']\n"
             "    if ans != exp:\n"
             "        print(f'FAIL: expected {exp!r}, got {ans!r}'); sys.exit(1)\n",
             encoding="utf-8",
         )
+        if include_generator:
+            gen_dir = troot / "scripts" / "eval_generators"
+            gen_dir.mkdir(parents=True, exist_ok=True)
+            (gen_dir / "demo-schema.py").write_text("# deterministic generator fixture\n", encoding="utf-8")
+
         dev_rows = [
-            {"id": f"demo-dev-0{i}", "input": f"token-dev-{i}", "expected": {"answer": f"token-dev-{i}"}}
+            {"id": f"demo-dev-0{i}", "input": f"token-dev-{i}", "expected": {"rendered_answer": f"OUT:token-dev-{i}"}}
             for i in range(1, 6)
         ]
         held_rows = [
-            {"id": f"demo-held-{i:02d}", "input": f"token-held-{i}", "expected": {"answer": f"token-held-{i}"}}
-            for i in range(1, 11)
+            {"id": "demo-held-01", "input": "HELDOUT_CANARY_9f8e7d", "expected": {"rendered_answer": "OUT:HELDOUT_CANARY_9f8e7d"}},
+            *[
+                {"id": f"demo-held-{i:02d}", "input": f"token-held-{i}", "expected": {"rendered_answer": f"OUT:token-held-{i}"}}
+                for i in range(2, 11)
+            ],
         ]
         (skill_dir / "evals" / "dev.jsonl").write_text(
             "\n".join(json.dumps(r) for r in dev_rows) + "\n", encoding="utf-8"
@@ -526,12 +558,13 @@ class TestP90Core(unittest.TestCase):
         )
         return troot
 
-    def test_run_trial_applies_output_schema_only_in_distilled_mode(self) -> None:
+    def test_run_trial_schema_routing_across_modes(self) -> None:
+        from p90.cli import main as p90_main
         from p90.runner import run_trial
-        from p90.schema import load_jsonl, load_skill
+        from p90.schema import load_jsonl, load_skill, resolve_bare_output_schema
 
         with tempfile.TemporaryDirectory() as tmp:
-            troot = self._make_schema_skill_repo(Path(tmp))
+            troot = self._make_schema_skill_repo(Path(tmp) / "with_bare", include_bare_schema=True, shape_changing_renderer=True)
             spec = load_skill("demo-schema", troot)
             case = load_jsonl(spec.dev_path)[0]
             seen_calls: list[dict] = []
@@ -539,7 +572,11 @@ class TestP90Core(unittest.TestCase):
             def fake_chat(self_obj, model, messages, *, seed=1, temperature=0.1, max_tokens=1024, think=None, response_schema=None, schema_name="result"):
                 seen_calls.append({"response_schema": response_schema, "schema_name": schema_name, "think": think})
                 from p90.backends import ChatResponse
-                return ChatResponse(content=json.dumps(case["expected"]), thinking="", tokens_out=10, tokens_in=20, latency_ms=5.0, tok_per_sec=100.0)
+                if response_schema == spec.manifest["output_schema"]:
+                    payload = {"token": case["input"]}
+                else:
+                    payload = case["expected"]
+                return ChatResponse(content=json.dumps(payload), thinking="", tokens_out=10, tokens_in=20, latency_ms=5.0, tok_per_sec=100.0)
 
             backend = LocalBackend(backend="openai", base_url="http://127.0.0.1:8090")
             with mock.patch.object(LocalBackend, "chat", fake_chat):
@@ -549,15 +586,49 @@ class TestP90Core(unittest.TestCase):
 
             self.assertIsNone(seen_calls[0]["response_schema"])
             self.assertEqual(r_bare.attempts, 1)
-            self.assertEqual(seen_calls[1]["response_schema"], spec.manifest["output_schema"])
+            self.assertEqual(seen_calls[1]["response_schema"], spec.manifest["bare_output_schema"])
+            self.assertNotEqual(seen_calls[1]["response_schema"], spec.manifest["output_schema"])
             self.assertEqual(r_bschema.attempts, 1)
+            self.assertTrue(r_bschema.grade_passed)
             self.assertEqual(seen_calls[2]["response_schema"], spec.manifest["output_schema"])
             self.assertEqual(seen_calls[2]["schema_name"], "demo-schema")
             self.assertTrue(r_dist.grade_passed)
 
+            # Skill with shape-changing renderer and NO bare_output_schema skips bare_schema in ablation
+            troot_no_bare = self._make_schema_skill_repo(Path(tmp) / "no_bare", include_bare_schema=False, shape_changing_renderer=True)
+            spec_no_bare = load_skill("demo-schema", troot_no_bare)
+            self.assertIsNone(resolve_bare_output_schema(spec_no_bare.manifest))
+            with self.assertRaises(ValueError):
+                run_trial(spec_no_bare, case, backend, "LFM3-1.7B", mode="bare_schema", seed=1, temperature=0.1, max_tokens=256, max_attempts=3, think=False)
+
+            called_modes: list[str] = []
+
+            def fake_eval(skill_id, *, mode, **kwargs):
+                called_modes.append(mode)
+                return {
+                    "summary": {
+                        "passed": 1,
+                        "total": 1,
+                        "failures": 0,
+                        "zero_failures": True,
+                        "pass_rate": 100.0,
+                        "avg_attempts": 1.0,
+                        "avg_latency_ms": 5.0,
+                        "median_tok_per_sec": 100.0,
+                    }
+                }
+
+            with (
+                mock.patch("p90.cli.repo_root", return_value=troot_no_bare),
+                mock.patch("p90.cli.evaluate_skill", side_effect=fake_eval),
+            ):
+                rc = p90_main(["eval", "demo-schema", "--mode", "ablation", "--split", "dev", "--quiet"])
+            self.assertEqual(rc, 0)
+            self.assertEqual(called_modes, ["bare", "distilled"])
+
     def test_evaluate_skill_records_full_provenance_and_sampling_fields(self) -> None:
         from p90.backends import ChatResponse, ModelInfo
-        from p90.runner import evaluate_skill
+        from p90.runner import _sha256_file, evaluate_skill
         from p90.schema import load_jsonl, load_skill
 
         fake_info = ModelInfo(
@@ -571,11 +642,12 @@ class TestP90Core(unittest.TestCase):
         )
 
         with tempfile.TemporaryDirectory() as tmp:
-            troot = self._make_schema_skill_repo(Path(tmp))
-            schema_dev0 = load_jsonl(load_skill("demo-schema", troot).dev_path)[0]
+            troot_no_gen = self._make_schema_skill_repo(Path(tmp) / "no_gen", include_generator=False)
+            troot_with_gen = self._make_schema_skill_repo(Path(tmp) / "with_gen", include_generator=True)
+            schema_dev0 = load_jsonl(load_skill("demo-schema", troot_no_gen).dev_path)[0]
 
             def fake_chat(self_obj, model, messages, *, seed=1, temperature=0.1, max_tokens=1024, think=None, response_schema=None, schema_name="result"):
-                content = json.dumps(schema_dev0["expected"]) if response_schema else "feat(http): add retry support on client timeout"
+                content = json.dumps({"token": schema_dev0["input"]}) if response_schema else "feat(http): add retry support on client timeout"
                 return ChatResponse(content=content, thinking="", tokens_out=12, tokens_in=24, latency_ms=8.0, tok_per_sec=150.0)
 
             with (
@@ -606,18 +678,36 @@ class TestP90Core(unittest.TestCase):
                     base_url="http://127.0.0.1:8090",
                     think=False,
                     verbose=False,
-                    root=troot,
+                    root=troot_no_gen,
+                )
+                res_gen = evaluate_skill(
+                    "demo-schema",
+                    mode="distilled",
+                    split="dev",
+                    seeds=1,
+                    limit=1,
+                    model="hf.co/LiquidAI/LFM3-1.7B-GGUF:Q4_K_M",
+                    backend_name="openai",
+                    base_url="http://127.0.0.1:8090",
+                    think=False,
+                    verbose=False,
+                    root=troot_with_gen,
                 )
 
             self.assertEqual(res_git["model"]["server_build_info"], "b5123")
-            self.assertRegex(res_git["git_sha"], r"^[0-9a-f]{40}$")
-            self.assertEqual(res_git["provenance"]["git_sha"], res_git["git_sha"])
+            if (ROOT / ".git").exists():
+                self.assertRegex(res_git["git_sha"], r"^[0-9a-f]{40}$")
+                self.assertEqual(res_git["provenance"]["git_sha"], res_git["git_sha"])
+                self.assertIsInstance(res_git["provenance"]["git_dirty"], bool)
             self.assertEqual(res["sampling"]["reasoning_effort"], "none")
             self.assertTrue(res["sampling"]["structured_output"])
             self.assertRegex(res["sampling"]["output_schema_sha256"], r"^[0-9a-f]{64}$")
             prov = res["provenance"]
-            for k in ("manifest_sha256", "skill_md_sha256", "renderer_sha256", "checker_sha256", "split_sha256", "skill_bundle_sha256"):
+            for k in ("manifest_sha256", "skill_md_sha256", "renderer_sha256", "checker_sha256", "split_sha256", "skill_bundle_sha256", "harness_sha256"):
                 self.assertRegex(prov[k], r"^[0-9a-f]{64}$")
+            self.assertIsNone(prov["generator_sha256"])
+            expected_gen_sha = _sha256_file(troot_with_gen / "scripts" / "eval_generators" / "demo-schema.py")
+            self.assertEqual(res_gen["provenance"]["generator_sha256"], expected_gen_sha)
 
     def test_scoreboard_renders_constrained_decoding_ablation_section(self) -> None:
         import shutil
@@ -663,18 +753,23 @@ class TestP90Core(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmp:
             troot = self._make_schema_skill_repo(Path(tmp) / "repo_data")
+            troot_no_bare = self._make_schema_skill_repo(Path(tmp) / "repo_no_bare", include_bare_schema=False)
             out_root = Path(tmp) / "train_root.jsonl"
             summary_root = export_training_jsonl(["conventional-commit", "invoice-extract"], out_root, root=ROOT)
             self.assertTrue(summary_root["heldout_excluded"])
             self.assertEqual(summary_root["split"], "dev")
+            self.assertGreater(summary_root["rlvr_only_count"], 0)
             root_rows = [json.loads(line) for line in out_root.read_text(encoding="utf-8").splitlines() if line.strip()]
             self.assertEqual(len(root_rows), summary_root["records_total"])
+            self.assertTrue(any(r["record_type"] == "rlvr" and "messages" not in r for r in root_rows))
 
             out_path = Path(tmp) / "train_schema.jsonl"
             summary = export_training_jsonl(["demo-schema"], out_path, root=troot)
             self.assertTrue(summary["heldout_excluded"])
             self.assertEqual(summary["split"], "dev")
-            rows = [json.loads(line) for line in out_path.read_text(encoding="utf-8").splitlines() if line.strip()]
+            raw_text = out_path.read_text(encoding="utf-8")
+            self.assertNotIn("HELDOUT_CANARY_9f8e7d", raw_text)
+            rows = [json.loads(line) for line in raw_text.splitlines() if line.strip()]
             self.assertEqual(len(rows), summary["records_total"])
             self.assertGreater(summary["sft_ready_count"], 0)
 
@@ -686,10 +781,22 @@ class TestP90Core(unittest.TestCase):
                 self.assertEqual(rec["split"], "dev")
                 self.assertTrue(rec["heldout_excluded"])
                 self.assertNotIn((rec["skill_id"], rec["case_id"]), heldout_ids)
+                self.assertEqual(rec["bare_output_schema"], spec.manifest["bare_output_schema"])
                 if rec["record_type"] == "sft+rlvr":
                     case = dev_map[(rec["skill_id"], rec["case_id"])]
                     target = rec["messages"][-1]["content"]
                     self.assertTrue(run_checker(spec.checker_path, "grade", case, target).passed)
+
+            out_no_bare = Path(tmp) / "train_no_bare.jsonl"
+            export_training_jsonl(["demo-schema"], out_no_bare, root=troot_no_bare)
+            no_bare_rows = [json.loads(line) for line in out_no_bare.read_text(encoding="utf-8").splitlines() if line.strip()]
+            self.assertTrue(all(r["bare_output_schema"] is None for r in no_bare_rows))
+
+            # Disjointness guard refuses export when heldout content or ID leaks into dev.jsonl
+            leaked_row = json.loads(spec.heldout_path.read_text(encoding="utf-8").splitlines()[0])
+            spec.dev_path.write_text(spec.dev_path.read_text(encoding="utf-8") + json.dumps(leaked_row) + "\n", encoding="utf-8")
+            with self.assertRaises(ValueError):
+                export_training_jsonl(["demo-schema"], Path(tmp) / "blocked.jsonl", root=troot)
 
     def test_evaluate_skill_workers_and_retry_temperature(self) -> None:
         from p90.backends import ChatResponse, LocalBackend, ModelInfo
@@ -712,25 +819,23 @@ class TestP90Core(unittest.TestCase):
             import threading
 
             seen_temps: list[float] = []
+            retry_lengths: list[int] = []
             lock = threading.Lock()
-            retried_once = False
             spec = load_skill("demo-schema", troot)
-            case_map = {c["input"]: c["expected"] for c in load_jsonl(spec.dev_path)}
+            dev_inputs = [c["input"] for c in load_jsonl(spec.dev_path)[:2]]
 
             def fake_chat(self_obj, model, messages, *, seed=1, temperature=0.1, max_tokens=1024, think=None, response_schema=None, schema_name="result"):
-                nonlocal retried_once
+                msg_blob = "\n".join(str(m.get("content", "")) for m in messages)
                 with lock:
                     seen_temps.append(temperature)
-                    do_fail = not retried_once
-                    retried_once = True
-                if do_fail:
+                    if seed >= 1000:
+                        retry_lengths.append(len(messages))
+                if "token-dev-1" in msg_blob and seed in {1, 1001}:
                     return ChatResponse(content="{}", thinking="", tokens_out=4, tokens_in=20, latency_ms=2.0, tok_per_sec=100.0)
-                msg_blob = "\n".join(str(m.get("content", "")) for m in messages)
-                for inp, exp in case_map.items():
-                    if inp in msg_blob:
-                        return ChatResponse(content=json.dumps(exp), thinking="", tokens_out=10, tokens_in=20, latency_ms=5.0, tok_per_sec=100.0)
-                first = load_jsonl(spec.dev_path)[0]
-                return ChatResponse(content=json.dumps(first["expected"]), thinking="", tokens_out=10, tokens_in=20, latency_ms=5.0, tok_per_sec=100.0)
+                for tok in dev_inputs:
+                    if tok in msg_blob:
+                        return ChatResponse(content=json.dumps({"token": tok}), thinking="", tokens_out=10, tokens_in=20, latency_ms=5.0, tok_per_sec=100.0)
+                return ChatResponse(content=json.dumps({"token": dev_inputs[0]}), thinking="", tokens_out=10, tokens_in=20, latency_ms=5.0, tok_per_sec=100.0)
 
             with (
                 mock.patch.object(LocalBackend, "inspect_model", return_value=fake_info),
@@ -759,8 +864,10 @@ class TestP90Core(unittest.TestCase):
                 (2, "demo-dev-01"),
                 (2, "demo-dev-02"),
             ])
+            self.assertEqual(res["summary"]["passed"], 4)
             self.assertEqual(set(seen_temps), {0.1})
-            self.assertEqual(len(seen_temps), 5)
+            self.assertEqual(len(seen_temps), 6)
+            self.assertEqual(retry_lengths, [4, 4])
 
 
 if __name__ == "__main__":

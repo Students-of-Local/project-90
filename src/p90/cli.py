@@ -19,7 +19,7 @@ from p90.catalog import (
     sync_readme_counts,
 )
 from p90.runner import evaluate_skill, save_result
-from p90.schema import MAX_TOASTER_PARAMS_B, discover_skills, load_skill, repo_root, validate_repo
+from p90.schema import MAX_TOASTER_PARAMS_B, discover_skills, load_skill, repo_root, resolve_bare_output_schema, validate_repo
 from p90.scoreboard import render_scoreboard
 from p90.security import scan_path
 from p90.training import export_training_jsonl
@@ -243,7 +243,7 @@ def _cmd_eval(args: argparse.Namespace) -> int:
         modes = ["bare", "distilled"]
     elif args.mode == "ablation":
         spec = load_skill(args.skill, root)
-        has_schema = bool(spec.manifest.get("bare_output_schema") or spec.manifest.get("output_schema"))
+        has_schema = resolve_bare_output_schema(spec.manifest) is not None
         modes = ["bare", "bare_schema", "distilled"] if has_schema else ["bare", "distilled"]
     else:
         modes = [args.mode]
