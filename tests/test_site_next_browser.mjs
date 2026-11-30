@@ -1,30 +1,47 @@
 #!/usr/bin/env node
 // Browser test for site/next/: serves site/ under /p90/ with a fixture hub (live, desk, WebSocket) and drives the page.
-// --write-screenshots saves full-page shots to tests/screenshots/next/. --serve keeps the preview server up.
+// Fixtures come from the hub's own buildPublicState (see tests/fixtures/site_next/README.md).
+// --write-screenshots [dir] saves full-page shots outside the repo (default: $TMPDIR/p90-site-next-shots).
+// --serve <fixture> keeps the preview server up.
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
 import { createRequire } from "node:module";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const SITE = path.join(ROOT, "site");
-const FIX = (name) => JSON.parse(fs.readFileSync(path.join(ROOT, "tests/fixtures/site_next", `${name}.json`), "utf8"));
-const SHOTS = path.join(ROOT, "tests/screenshots/next");
 const MIME = { ".html": "text/html; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png", ".json": "application/json" };
 
-// A fixture hub: GET /p90/api/live and /p90/api/desk serve hub.feed; /p90/api/ws speaks the hub's {type:"state"} frames.
+// Fixtures carry fixed timestamps. Shift every *_utc value so the fixture's updated_utc reads as now,
+// which keeps agent activity windows and "Just in" times as they were when the fixture was made.
+function fresh(feed) {
+  const delta = Date.now() - Date.parse(feed.updated_utc);
+  const walk = (v, key) => {
+    if (Array.isArray(v)) return v.map((x) => walk(x));
+    if (v && typeof v === "object") return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x, k)]));
+    if (typeof v === "string" && /_utc$/.test(key || "") && Number.isFinite(Date.parse(v))) return new Date(Date.parse(v) + delta).toISOString();
+    return v;
+  };
+  return walk(feed);
+}
+const FIX = (name) => fresh(JSON.parse(fs.readFileSync(path.join(ROOT, "tests/fixtures/site_next", `${name}.json`), "utf8")));
+const feedOf = (f) => Object.fromEntries(Object.entries(f).filter(([k]) => !k.startsWith("_")));
+
+// A fixture hub: GET /p90/api/live serves hub.feed; /p90/api/desk serves its _desk, or 404 like today's hub;
+// /p90/api/ws speaks the hub's {type:"state"} frames.
 function startHub() {
-  const hub = { feed: FIX("empty"), sockets: new Set(), wsEnabled: true, hits: [] };
+  const hub = { feed: FIX("empty"), deskUp: false, extraUnits: [], sockets: new Set(), wsEnabled: true, hits: [] };
   const server = http.createServer((req, res) => {
     const url = new URL(req.url, "http://x");
     hub.hits.push(url.pathname);
-    const json = (body) => { res.writeHead(200, { "Content-Type": MIME[".json"], "Cache-Control": "no-store" }); res.end(JSON.stringify(body)); };
-    if (url.pathname === "/p90/api/live") { const { _desk, ...feed } = hub.feed; return json(feed); }
-    if (url.pathname === "/p90/api/desk") return json({ ok: true, units: hub.feed._desk || [] });
+    const json = (body, status = 200) => { res.writeHead(status, { "Content-Type": MIME[".json"], "Cache-Control": "no-store" }); res.end(JSON.stringify(body)); };
+    if (url.pathname === "/p90/api/live") return json(feedOf(hub.feed));
+    if (url.pathname === "/p90/api/desk") return hub.deskUp ? json({ ok: true, units: [...(hub.feed._desk || []), ...hub.extraUnits] }) : json({ error: "Not found" }, 404);
     let rel = url.pathname.replace(/^\/p90\//, "");
     if (rel === "" || rel.endsWith("/")) rel += "index.html";
     const file = path.resolve(SITE, rel);
@@ -45,8 +62,7 @@ function startHub() {
   });
   hub.push = (feed) => {
     hub.feed = feed;
-    const { _desk, ...state } = feed;
-    const body = Buffer.from(JSON.stringify({ type: "state", state }));
+    const body = Buffer.from(JSON.stringify({ type: "state", state: feedOf(feed) }));
     const head = body.length < 126 ? Buffer.from([0x81, body.length])
       : body.length < 65536 ? Buffer.from([0x81, 126, body.length >> 8, body.length & 255])
       : Buffer.concat([Buffer.from([0x81, 127]), (() => { const b = Buffer.alloc(8); b.writeBigUInt64BE(BigInt(body.length)); return b; })()]);
@@ -67,12 +83,20 @@ async function launch() {
 
 const tickCount = (page, cls) => page.$eval(`#dial path.${cls}`, (p) => (p.getAttribute("d").match(/M/g) || []).length).catch(() => 0);
 const text = (page, sel) => page.$eval(sel, (e) => e.textContent.trim());
+const levels = (page) => page.$$eval("#f-level button", (els) => els.map((b) => b.textContent));
+const deskHits = (hub) => hub.hits.filter((p) => p === "/p90/api/desk").length;
 
 async function main() {
   const hub = await startHub();
   const serve = process.argv.indexOf("--serve");
-  if (serve >= 0) { hub.feed = FIX(process.argv[serve + 1] || "loaded"); console.log(`Preview at ${hub.url}`); return; }
-  const writeShots = process.argv.includes("--write-screenshots");
+  if (serve >= 0) {
+    const name = process.argv[serve + 1] || "loaded";
+    hub.feed = FIX(name); hub.deskUp = Boolean(hub.feed._desk);
+    console.log(`Preview at ${hub.url}`); return;
+  }
+  const shotsAt = process.argv.indexOf("--write-screenshots");
+  const shotsDir = shotsAt < 0 ? null : process.argv[shotsAt + 1] && !process.argv[shotsAt + 1].startsWith("--")
+    ? path.resolve(process.argv[shotsAt + 1]) : path.join(os.tmpdir(), "p90-site-next-shots");
   const browser = await launch();
   try {
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
@@ -81,25 +105,34 @@ async function main() {
     const errors = [];
     page.on("pageerror", (e) => errors.push(String(e)));
 
-    // Case 1: empty hub. All 1,500 ticks gray, center says the sample is not drawn, empty states read plainly.
+    // Case 1: empty hub, no desk route (404, as on the live hub today). All ticks gray, plain empty states,
+    // and the desk keeps retrying instead of giving up after one failure.
     await page.goto(hub.url);
     await page.waitForFunction(() => document.getElementById("ro-line").textContent === "Sample not drawn yet");
     assert.equal(await tickCount(page, "t-un"), 1500);
     assert.equal(await tickCount(page, "t-ce"), 0);
     assert.equal(await text(page, "#ro-big"), "");
     assert.match(await text(page, "#results"), /Pending/);
-    assert.match(await text(page, "#results"), /Blind trials\d[\d,]*0 failures/);
+    assert.match(await text(page, "#results"), /Blind trials0/);
     assert.equal(await page.$eval("#census", (e) => e.hidden), true);
     assert.equal(await text(page, "#lanes"), "No credit report yet.");
     assert.equal(await text(page, "#names"), "No sponsors yet.");
     assert.equal(await text(page, "#sponsors .fine"), "Paid listing. Not tax-deductible.");
     assert.match(await text(page, "#units"), /No open units yet/);
+    assert.equal(await page.$eval("#filters", (e) => e.hidden), true);
     assert.equal(await page.$eval("#groups", (e) => e.hidden), true);
     assert.equal(await page.$$eval("input", (els) => els.length), 0, "the page collects no tokens or other input");
     assert.ok(hub.hits.includes("/p90/api/live"), "first paint comes from /p90/api/live");
-    if (writeShots) await shoot(browser, hub, "empty");
+    await page.waitForFunction(() => /Desk unavailable\. Trying again in \d+ seconds\./.test(document.getElementById("desk-count").textContent));
+    const firstHits = deskHits(hub);
+    await new Promise((r) => setTimeout(r, 3500));
+    assert.ok(deskHits(hub) > firstHits, `the desk retries after a 404 (hits ${firstHits} then ${deskHits(hub)})`);
 
-    // Case 2: a WebSocket delta loads the hub-shaped sample. Ticks color in order, the census line appears.
+    // Case 2: the desk comes up and a WebSocket delta loads the hub-shaped sample. Ticks color in order,
+    // the desk renders, difficulty buttons come from the data, and a unit with a bad id is skipped.
+    hub.deskUp = true;
+    hub.extraUnits = [{ id: "../x", task_id: "t", group: "11", level: "easy", holders: 0, lease_until_utc: null },
+      { id: "u 9", task_id: "t", group: "11", level: "easy", holders: 0, lease_until_utc: null }];
     hub.push(FIX("loaded"));
     await page.waitForFunction(() => document.getElementById("ro-big").textContent === "5.3%");
     assert.equal(await tickCount(page, "t-ce"), 97);
@@ -108,63 +141,134 @@ async function main() {
     assert.equal(await tickCount(page, "t-un"), 1364);
     assert.ok(await page.$("#dial path.t-flash"), "changed ticks flash once");
     assert.equal(await text(page, "#ro-sub"), "108 of 1,500 tested");
-    assert.equal(await text(page, "#census"), "Census: 14 of 10,977 in-frame tasks");
+    assert.equal(await page.$eval("#census", (e) => e.hidden), true, "the hub sends no census yet");
     assert.equal(await page.$$eval("#lanes li.lane", (els) => els.length), 7);
     assert.match(await text(page, "#lanes"), /Near cap, 83% used/);
     assert.match(await text(page, "#live-meta"), /ordered by state/);
     assert.equal(await page.$$eval("#dial .ag-dot", (els) => els.length), 0, "no agent markers without a task index");
+    assert.match(await text(page, "#results"), /Agents working31 house, 2 outside/);
     await page.waitForFunction(() => document.querySelectorAll("#units li").length === 8);
     assert.equal(await page.$$eval("#units button[data-unit]", (els) => els.length), 7, "the leased unit shows no lease button");
     assert.match(await text(page, "#units"), /u0003.*Leased until/);
-    assert.match(await text(page, "#desk-count"), /Showing 8 of 40 units/);
+    assert.match(await text(page, "#desk-count"), /Showing 8 of 40 units/, "units with a bad id are skipped");
+    assert.deepEqual(await levels(page), ["All", "Easy", "Medium", "Hard"]);
+    assert.equal(await page.$$eval("#f-group option", (els) => els.length), 4);
+    await page.click('#f-level button[data-level="easy"]');
+    assert.match(await text(page, "#desk-count"), /of 13 units/);
+    await page.click('#f-level button[data-level=""]');
 
-    // Case 3: Lease for my agent copies a prompt with the unit id and the exact API call, token from the agent's env.
+    // Case 3: Lease for my agent copies a prompt with the unit id and the exact call to the hub's own origin.
     await page.click('#units button[data-unit="u0000"]');
     await page.waitForFunction(() => /copied/.test(document.getElementById("lease-status").textContent));
     const copied = await page.evaluate(() => navigator.clipboard.readText());
     assert.match(copied, /Lease unit u0000/);
-    assert.ok(copied.includes(`curl -sS -X POST ${new URL(hub.url).origin}/p90/api/desk/lease`));
+    assert.ok(copied.includes("curl -sS -X POST https://dbaney.com/p90/api/desk/lease"), "the lease call always targets dbaney.com");
     assert.match(copied, /\\"unit_id\\": \\"u0000\\", \\"github_token\\": \\"\$GITHUB_TOKEN\\"/);
+    assert.match(copied, /fine-grained GitHub token for this lease alone: no repository access and no permissions/);
+    assert.match(copied, /only calls GET https:\/\/api\.github\.com\/user/);
+    assert.match(copied, /The lease token goes only to the lease API above\. Never put it in a web page, a chat/);
     assert.equal(await text(page, "#prompt"), copied);
 
-    // Case 4: per-group counts and agent task indexes, when the feed carries them.
-    hub.push(FIX("grouped"));
+    // Case 4: forward-looking fields the hub does not send yet (sample.groups, census, agents[].task_index).
+    // Its desk_summary changed, so the desk refetches at once and the buttons follow the new level names.
+    hub.extraUnits = [];
+    hub.push(FIX("forward-grouped"));
     await page.waitForFunction(() => !document.getElementById("groups").hidden);
     assert.equal(await page.$$eval("#group-rows tr", (els) => els.length), 22);
     assert.equal(await page.$$eval("#dial .ag-dot", (els) => els.length), 3);
     assert.equal(await tickCount(page, "t-ce"), 97);
-    if (writeShots) { await shoot(browser, hub, "loaded"); await shoot(browser, hub, "grouped"); }
+    assert.equal(await text(page, "#census"), "Census: 14 of 10,977 in-frame tasks");
+    await page.waitForFunction(() => document.querySelectorAll("#f-level button").length === 3);
+    assert.deepEqual(await levels(page), ["All", "Level 1", "Level 2"]);
+    assert.match(await text(page, "#units"), /u0005.*Leased until/);
 
-    // Case 5: with the socket refused, the page still loads from the poll endpoint.
-    hub.wsEnabled = false;
-    hub.feed = FIX("loaded");
+    // Case 5: a feed with an absurd sample.n draws at most 20,000 ticks.
+    const huge = FIX("loaded"); huge.sample = { ...huge.sample, n: 50000000 };
+    hub.push(huge);
+    await page.waitForFunction(() => document.getElementById("ro-sub").textContent === "108 of 20,000 tested");
+    assert.equal(await tickCount(page, "t-un"), 20000 - 136);
+    hub.push(FIX("loaded"));
+    await page.waitForFunction(() => document.getElementById("ro-sub").textContent === "108 of 1,500 tested");
+
+    // Case 6: today's live response (null sample, null credits, no desk_summary, desk 404). Every section reads sensibly.
+    hub.deskUp = false;
+    hub.feed = FIX("live-today");
     const p2 = await ctx.newPage();
+    p2.on("pageerror", (e) => errors.push(String(e)));
     await p2.goto(hub.url);
-    await p2.waitForFunction(() => document.getElementById("ro-big").textContent === "5.3%");
+    await p2.waitForFunction(() => document.getElementById("ro-line").textContent === "Sample not drawn yet");
+    assert.equal(await tickCount(p2, "t-un"), 1500);
+    assert.equal(await p2.$eval("#justin", (e) => e.hidden), false);
+    assert.match(await text(p2, "#justin"), /crm-lead-qualify certified, 36 of 36 blind, 0 failures\./);
+    assert.match(await text(p2, "#results"), /Certified sharePendingSample not drawn yet/);
+    assert.match(await text(p2, "#results"), /Blind trials276/);
+    assert.match(await text(p2, "#results"), /Agents working11 house, 0 outside/);
+    assert.equal(await p2.$$eval("#events li", (els) => els.length), 3);
+    assert.equal(await text(p2, "#lanes"), "No credit report yet.");
+    assert.equal(await text(p2, "#credits-meta"), "");
+    assert.equal(await p2.$eval("#census", (e) => e.hidden), true);
+    assert.equal(await p2.$eval("#groups", (e) => e.hidden), true);
+    assert.match(await text(p2, "#agents-note"), /^1 working\. 0 desk leases held\.$/);
+    assert.match(await text(p2, "#units"), /No open units yet/);
+    await p2.waitForFunction(() => /Desk unavailable/.test(document.getElementById("desk-count").textContent));
+    assert.match(await text(p2, "#foot"), /Sample not drawn yet\. Skills certified in the registry: 8\./);
     await p2.close();
 
+    // Case 7: with the socket refused, the page still loads from the poll endpoint.
+    hub.wsEnabled = false;
+    hub.deskUp = true;
+    hub.feed = FIX("loaded");
+    const p3 = await ctx.newPage();
+    await p3.goto(hub.url);
+    await p3.waitForFunction(() => document.getElementById("ro-big").textContent === "5.3%");
+    await p3.close();
+
+    // Case 8: any other host (a GitHub Pages copy) gets a link to the live page and makes no hub calls.
+    const mirror = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    const apiCalls = [];
+    await mirror.route("http://p90-mirror.test/**", async (route) => {
+      const u = new URL(route.request().url());
+      if (u.pathname.startsWith("/p90/api/")) { apiCalls.push(u.pathname); return route.fulfill({ status: 404, body: "" }); }
+      const r = await fetch(new URL(u.pathname, hub.url));
+      route.fulfill({ status: r.status, headers: { "content-type": r.headers.get("content-type") || "text/plain" }, body: Buffer.from(await r.arrayBuffer()) });
+    });
+    const p4 = await mirror.newPage();
+    p4.on("pageerror", (e) => errors.push(String(e)));
+    await p4.goto("http://p90-mirror.test/p90/next/");
+    await p4.waitForFunction(() => !document.getElementById("justin").hidden);
+    assert.equal(await p4.$eval("#justin a", (a) => a.href), "https://dbaney.com/p90/next/");
+    assert.equal(await text(p4, "#ro-line"), "No live feed on this copy");
+    assert.match(await text(p4, "#units"), /The desk is on the live page\./);
+    assert.match(await text(p4, "#prompt"), /curl -sS https:\/\/dbaney\.com\/p90\/api\/desk/);
+    await new Promise((r) => setTimeout(r, 500));
+    assert.deepEqual(apiCalls, [], "a mirror never calls its own /p90/api");
+    await mirror.close();
+
     assert.deepEqual(errors, []);
-    console.log("site/next browser test: 5 cases passed");
+    if (shotsDir) {
+      for (const name of ["empty", "loaded", "live-today", "forward-grouped"]) await shoot(browser, hub, name, shotsDir);
+      console.log(`screenshots in ${shotsDir}`);
+    }
+    console.log("site/next browser test: 8 cases passed");
   } finally {
     await browser.close();
     hub.close();
   }
 }
 
-async function shoot(browser, hub, name) {
-  const keep = hub.feed;
+async function shoot(browser, hub, name, dir) {
   hub.feed = FIX(name);
-  fs.mkdirSync(SHOTS, { recursive: true });
+  hub.deskUp = Boolean(hub.feed._desk);
+  fs.mkdirSync(dir, { recursive: true });
   for (const width of [390, 1280]) {
     const page = await browser.newPage({ viewport: { width, height: width === 390 ? 844 : 800 }, deviceScaleFactor: 1 });
     await page.goto(hub.url);
-    const want = name === "empty" ? "Sample not drawn yet" : "lower bound";
+    const want = hub.feed.sample ? "lower bound" : "Sample not drawn yet";
     await page.waitForFunction((w) => document.getElementById("ro-line").textContent.includes(w), want);
     await page.waitForTimeout(1000);
-    await page.screenshot({ path: path.join(SHOTS, `${name}-${width}.png`), fullPage: true });
+    await page.screenshot({ path: path.join(dir, `${name}-${width}.png`), fullPage: true });
     await page.close();
   }
-  hub.feed = keep;
 }
 
 main().catch((e) => { console.error(e); process.exit(1); });

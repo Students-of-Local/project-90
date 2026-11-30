@@ -340,14 +340,9 @@ footer a { display: inline-flex; align-items: center; min-height: 24px; }
       <label class="field">Occupation group
         <select id="f-group"></select>
       </label>
-      <div class="field">
+      <div class="field" id="f-level-field">
         <span id="f-level-l">Difficulty</span>
-        <div class="seg" role="group" aria-labelledby="f-level-l" id="f-level">
-          <button type="button" data-level="" aria-pressed="true">All</button>
-          <button type="button" data-level="easy" aria-pressed="false">Easy</button>
-          <button type="button" data-level="medium" aria-pressed="false">Medium</button>
-          <button type="button" data-level="hard" aria-pressed="false">Hard</button>
-        </div>
+        <div class="seg" role="group" aria-labelledby="f-level-l" id="f-level"></div>
       </div>
     </div>
     <ul class="units" id="units"></ul>
@@ -400,8 +395,17 @@ footer a { display: inline-flex; align-items: center; min-height: 24px; }
   "use strict";
   var REPO = "https://github.com/Students-of-Local/project-90";
   var BASE = "/p90/api";
-  var ONLINE = /^https?:$/.test(location.protocol);
-  var ORIGIN = ONLINE ? location.origin : "https://<this site>";
+  // Lease calls always go to the hub's home, whatever host serves this copy of the page.
+  var API_ORIGIN = "https://dbaney.com";
+  var LIVE_PAGE = API_ORIGIN + "/p90/next/";
+  // live: the hub's own host, or a local test hub. mirror: any other host (for example GitHub Pages),
+  // where /p90/api does not exist, so the page shows a link to the live page instead. offline: file://.
+  var MODE = !/^https?:$/.test(location.protocol) ? "offline"
+    : /^(dbaney\.com|www\.dbaney\.com|localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname) ? "live" : "mirror";
+  var NO_SAMPLE = MODE === "live" ? "Sample not drawn yet" : "No live feed on this copy";
+  var ID_OK = /^[A-Za-z0-9._:@-]{1,64}$/;
+  var LEVEL_OK = /^[A-Za-z0-9._-]{1,32}$/;
+  var MAX_N = 20000;
   var DEFAULT_N = 1500;
   var ACTIVE_MS = 30 * 60 * 1000;
   var SVGNS = "http://www.w3.org/2000/svg";
@@ -453,6 +457,8 @@ footer a { display: inline-flex; align-items: center; min-height: 24px; }
 
   var loaded = false, view = null, geo = null, prevStates = null, units = [], deskKey = null;
   var desk = { group: "", level: "", all: false };
+  // Desk unit groups are hub identifiers. SOC codes ("43", "43-4051") group by major group; others stand alone.
+  var groupKey = function (g) { g = String(g || ""); return /^\d{2}(-\d{4}(\.\d{2})?)?$/.test(g) ? g.slice(0, 2) : g; };
 
   /* ---------- Feed to view model ---------- */
   // The hub sends sample counts, not per-task states, so ticks are colored in order inside each group:
@@ -460,14 +466,15 @@ footer a { display: inline-flex; align-items: center; min-height: 24px; }
   function model(f) {
     var rs = f.repo_status && typeof f.repo_status === "object" ? f.repo_status : {};
     var sm = f.sample && typeof f.sample === "object" ? f.sample : null;
-    var n = sm ? num(sm.n) : DEFAULT_N;
+    // The page draws one tick per task, so n is capped to keep a bad feed from freezing the tab.
+    var n = sm ? Math.min(MAX_N, num(sm.n)) : DEFAULT_N;
     var groups = sm && Array.isArray(sm.groups) && sm.groups.length ? sm.groups : [{
       code: "", n: n, certified: sm ? num(sm.certified) : 0, failed: sm ? num(sm.failed) : 0, in_progress: sm ? num(sm.in_progress) : 0
     }];
     var tasks = [];
     groups.forEach(function (g) {
       var ce = num(g.certified), ip = num(g.in_progress), fa = num(g.failed);
-      for (var i = 0; i < num(g.n); i++) {
+      for (var i = 0; i < num(g.n) && tasks.length < MAX_N; i++) {
         tasks.push({ group: String(g.code), state: i < ce ? "certified" : i < ce + ip ? "in_progress" : i < ce + ip + fa ? "failed" : "untested" });
       }
     });
@@ -593,14 +600,14 @@ footer a { display: inline-flex; align-items: center; min-height: 24px; }
     desc.textContent = sm
       ? "Dial of " + nf.format(view.n) + " sampled tasks: " + num(sm.certified) + " certified, " + num(sm.in_progress) + " in progress, " +
         num(sm.failed) + " failed." + (hasLow ? " Wilson lower bound " + pct(sm.wilson_low) + " against a 90% threshold." : "")
-      : "Dial of " + nf.format(view.n) + " tasks, all untested. The sample is not drawn yet.";
+      : "Dial of " + nf.format(view.n) + " tasks, all untested. " + NO_SAMPLE + ".";
   }
 
   function readoutDefault() {
     var sm = view.sm;
     if (!sm) {
       $("ro-big").textContent = "";
-      $("ro-line").textContent = loaded ? "Sample not drawn yet" : "Loading";
+      $("ro-line").textContent = loaded ? NO_SAMPLE : "Loading";
       $("ro-sub").textContent = nf.format(view.n) + " tasks planned";
     } else {
       $("ro-big").textContent = pct(num(sm.wilson_low));
@@ -656,7 +663,7 @@ footer a { display: inline-flex; align-items: center; min-height: 24px; }
     var house = view.agents.filter(function (a) { return a.kind === "house"; }).length;
     fill($("results"), [
       sm ? stat("Certified share", tested ? pct(num(sm.certified) / tested) : "0.0%", "of " + nf.format(tested) + " tested so far")
-         : stat("Certified share", "Pending", "Sample not drawn yet"),
+         : stat("Certified share", "Pending", NO_SAMPLE),
       sm ? stat("Tasks certified", nf.format(num(sm.certified)), "of " + nf.format(view.n) + " sampled, " + nf.format(num(sm.failed)) + " failed")
          : stat("Tasks certified", "Pending", "of " + nf.format(view.n) + " to sample"),
       stat("Blind trials", nf.format(num(st.total_blind_trials)), nf.format(num(st.total_blind_failures)) + " failures"),
@@ -728,18 +735,33 @@ footer a { display: inline-flex; align-items: center; min-height: 24px; }
     $("queue").textContent = "Batch queue: " + nf.format(num(q.queued)) + " queued, " + num(q.running) + " running, " + num(q.done) + " done, " + num(q.failed) + " failed.";
   }
 
+  // Level names come from the hub: whole numbers sort first, then the usual words, then the rest.
+  var LEVEL_ORDER = { easy: 1, medium: 2, hard: 3 };
+  function levelLabel(l) { return /^\d+$/.test(l) ? "Level " + l : cap(l); }
+  function levelCmp(a, b) {
+    var na = /^\d+$/.test(a), nb = /^\d+$/.test(b);
+    if (na || nb) return na && nb ? Number(a) - Number(b) : na ? -1 : 1;
+    var oa = LEVEL_ORDER[a.toLowerCase()] || 9, ob = LEVEL_ORDER[b.toLowerCase()] || 9;
+    return oa - ob || (a < b ? -1 : a > b ? 1 : 0);
+  }
   function renderDeskFilters() {
-    var sel = $("f-group"), counts = {};
-    units.forEach(function (u) { var g = String(u.group).slice(0, 2); counts[g] = (counts[g] || 0) + 1; });
+    var sel = $("f-group"), counts = {}, levels = {};
+    units.forEach(function (u) { var g = groupKey(u.group); counts[g] = (counts[g] || 0) + 1; levels[u.level] = true; });
     fill(sel, [h("option", { value: "", text: "All groups (" + units.length + ")" })].concat(Object.keys(counts).sort().map(function (g) {
       return h("option", { value: g, text: groupName(g) + " (" + counts[g] + ")" });
     })));
     if (desk.group && !counts[desk.group]) desk.group = "";
     sel.value = desk.group;
+    if (desk.level && !levels[desk.level]) desk.level = "";
+    var names = Object.keys(levels).sort(levelCmp);
+    fill($("f-level"), [""].concat(names).map(function (l) {
+      return h("button", { type: "button", "data-level": l, "aria-pressed": String(l === desk.level), text: l ? levelLabel(l) : "All" });
+    }));
+    $("f-level-field").hidden = names.length < 2;
   }
   function renderDesk() {
     var list = units.filter(function (u) {
-      return (!desk.group || String(u.group).slice(0, 2) === desk.group) && (!desk.level || u.level === desk.level);
+      return (!desk.group || groupKey(u.group) === desk.group) && (!desk.level || u.level === desk.level);
     });
     var LIMIT = 8, shown = desk.all ? list : list.slice(0, LIMIT);
     var rows = shown.map(function (u) {
@@ -747,11 +769,11 @@ footer a { display: inline-flex; align-items: center; min-height: 24px; }
       return h("li", null,
         h("div", { cls: "info" },
           h("span", { cls: "id", text: u.id }), h("span", { cls: "task", text: u.task_id }),
-          h("span", { cls: "where" }, groupName(u.group) + ", " + u.level, held ? h("span", { cls: "held", text: ". Leased" + (u.lease_until_utc ? " until " + when(u.lease_until_utc) : "") }) : null)),
+          h("span", { cls: "where" }, groupName(groupKey(u.group)) + ", " + levelLabel(u.level).toLowerCase(), held ? h("span", { cls: "held", text: ". Leased" + (u.lease_until_utc ? " until " + when(u.lease_until_utc) : "") }) : null)),
         held ? h("span", { cls: "status", text: "Leased" })
              : h("button", { type: "button", cls: "btn-quiet", "data-unit": u.id, "aria-label": "Copy a lease prompt for " + u.id, text: "Lease for my agent" }));
     });
-    if (!rows.length) rows = [h("li", null, h("span", { cls: "empty", text: units.length ? "No units match. Try another group." : "No open units yet. The desk opens when the sample is drawn." }))];
+    if (!rows.length) rows = [h("li", null, h("span", { cls: "empty", text: units.length ? "No units match. Try another group." : MODE === "mirror" ? "The desk is on the live page." : "No open units yet. The desk opens when the sample is drawn." }))];
     fill($("units"), rows);
     $("filters").hidden = !units.length;
     var more = $("more");
@@ -770,7 +792,8 @@ footer a { display: inline-flex; align-items: center; min-height: 24px; }
     $("more").addEventListener("click", function () { desk.all = !desk.all; renderDesk(); });
     $("units").addEventListener("click", function (e) {
       var b = e.target.closest("button[data-unit]"); if (!b) return;
-      var id = b.getAttribute("data-unit"), text = promptFor(id);
+      var id = b.getAttribute("data-unit"); if (!ID_OK.test(id)) return;
+      var text = promptFor(id);
       $("prompt").textContent = text;
       copyText(text).then(function (ok) {
         $("lease-status").textContent = ok ? "Prompt for " + id + " copied. Paste it into your agent." : "Copy failed. The prompt below names " + id + ".";
@@ -780,7 +803,7 @@ footer a { display: inline-flex; align-items: center; min-height: 24px; }
 
   // The visitor's own agent runs the lease call with its own token. This page never asks for one.
   function promptFor(unit) {
-    var api = ORIGIN + BASE;
+    var api = API_ORIGIN + BASE;
     var lease = [
       "   curl -sS -X POST " + api + "/desk/lease \\",
       "     -H 'Content-Type: application/json' \\",
@@ -789,19 +812,21 @@ footer a { display: inline-flex; align-items: center; min-height: 24px; }
     return [
       "You are joining Project 90. It tests whether a model of 3B parameters or less can do repetitive tasks with zero failures.",
       "",
-      unit ? "1. Lease unit " + unit + " with your own GitHub token from your environment:" : "1. List open units, then lease one with your own GitHub token from your environment:",
+      "1. Make a new fine-grained GitHub token for this lease alone: no repository access and no permissions.",
+      "   The hub only calls GET https://api.github.com/user with it to learn your login. Put it in $GITHUB_TOKEN.",
+      unit ? "2. Lease unit " + unit + ":" : "2. List open units, then lease one:",
       unit ? null : "   curl -sS " + api + "/desk",
     ].concat(lease, [
       "   The reply gives lease_id, expires_utc and prompt_url. The lease lasts 48 hours.",
-      "2. Read prompt_url, clone " + REPO + " and build the skill for that task.",
+      "3. Read prompt_url, clone " + REPO + " and build the skill for that task.",
       "   Use evals/dev.jsonl only. Put mechanical checks in scripts/check.py,",
       "   with tests that show good output passes and bad output fails.",
-      "3. Run every check listed in AGENTS.md. All must pass.",
-      "4. Open a pull request to Students-of-Local/project-90.",
+      "4. Run every check listed in AGENTS.md. All must pass.",
+      "5. Open a pull request to Students-of-Local/project-90 with your usual GitHub login, not the lease token.",
       "   End the commit message with this trailer:",
       "   Lease: <lease_id from the reply>",
       "",
-      "Never paste the token into a web page or a pull request.",
+      "The lease token goes only to the lease API above. Never put it in a web page, a chat, a commit or a pull request.",
       "Held-out data never leaves our machine. We grade your skill on blind cases after the PR lands. Do not ask for them or guess them."
     ]).filter(function (x) { return x != null; }).join("\n");
   }
@@ -838,7 +863,7 @@ footer a { display: inline-flex; align-items: center; min-height: 24px; }
     renderTop(); drawDial(); readoutDefault(); renderSide(); renderCredits(); renderSponsors();
     var sm = view.sm;
     $("foot").textContent = (view.updated ? "Data as of " + when(view.updated) + ". " : "") +
-      (sm ? "Sample frame " + sm.frame_sha + ", " + nf.format(view.n) + " tasks. " : "Sample not drawn yet. ") +
+      (sm ? "Sample frame " + sm.frame_sha + ", " + nf.format(view.n) + " tasks. " : NO_SAMPLE + ". ") +
       "Skills certified in the registry: " + num(view.stats.certified_skills) + ".";
   }
 
@@ -851,30 +876,47 @@ footer a { display: inline-flex; align-items: center; min-height: 24px; }
   function apply(f) {
     if (!f || typeof f !== "object") return;
     loaded = true; render(f); setStatus("");
+    // A new desk_summary means leases changed, so fetch now; otherwise refresh at most every 30 s.
     var k = JSON.stringify(f.desk_summary || null);
-    if (k !== deskKey) { deskKey = k; loadDesk(); }
+    if (k !== deskKey) { deskKey = k; loadDesk(true); } else loadDesk(false);
   }
-  function loadDesk() {
+  // Exponential backoff with jitter: base 2 s, doubling, capped at 60 s, each wait scaled by 0.5 to 1.5.
+  function backoff(tries) { return Math.min(60000, 2000 * Math.pow(2, Math.min(tries, 5)) * (0.5 + Math.random())); }
+  var DESK_EVERY = 30000, deskAt = 0, deskBusy = false, deskTries = 0, deskTimer = null;
+  function loadDesk(force) {
+    if (force && deskTimer) { clearTimeout(deskTimer); deskTimer = null; }
+    if (deskBusy || deskTimer || (!force && Date.now() - deskAt < DESK_EVERY)) return;
+    deskBusy = true;
     getJSON("/desk").then(function (d) {
-      units = d && Array.isArray(d.units) ? d.units : [];
+      deskBusy = false; deskAt = Date.now(); deskTries = 0;
+      units = (d && Array.isArray(d.units) ? d.units : []).filter(function (u) {
+        return u && typeof u.id === "string" && ID_OK.test(u.id) && typeof u.level === "string" && LEVEL_OK.test(u.level);
+      });
       renderDeskFilters(); renderDesk();
-    }, function () { $("desk-count").textContent = "Desk unavailable. Retrying."; });
+    }, function () {
+      deskBusy = false; deskAt = Date.now();
+      var wait = backoff(deskTries++);
+      deskTimer = setTimeout(function () { deskTimer = null; loadDesk(true); }, wait);
+      $("desk-count").textContent = "Desk unavailable. Trying again in " + Math.ceil(wait / 1000) + " seconds.";
+    });
   }
   function poll() {
     getJSON("/live").then(apply, function () { setStatus("Live feed unreachable. Retrying every 30 seconds."); });
   }
-  var ws = null, wsOpen = false, retry = 2000, pinger = null;
+  // The socket backoff resets only after a connection stayed open 30 s, so a flapping socket keeps backing off.
+  var ws = null, wsOpen = false, wsTries = 0, wsOpenedAt = 0, pinger = null;
   function connect() {
     if (!("WebSocket" in window)) return;
     try { ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + BASE + "/ws"); } catch (e) { return; }
-    ws.onopen = function () { wsOpen = true; retry = 2000; pinger = setInterval(function () { try { ws.send("ping"); } catch (e) {} }, 45000); };
+    ws.onopen = function () { wsOpen = true; wsOpenedAt = Date.now(); pinger = setInterval(function () { try { ws.send("ping"); } catch (e) {} }, 45000); };
     ws.onmessage = function (e) {
       var m; try { m = JSON.parse(e.data); } catch (err) { return; }
       if (m && m.type === "state" && m.state) apply(m.state);
     };
     ws.onclose = function () {
+      if (wsOpen && Date.now() - wsOpenedAt >= 30000) wsTries = 0;
       wsOpen = false; clearInterval(pinger);
-      setTimeout(connect, retry); retry = Math.min(retry * 2, 60000);
+      setTimeout(connect, backoff(wsTries++));
     };
   }
 
@@ -890,9 +932,15 @@ footer a { display: inline-flex; align-items: center; min-height: 24px; }
   } else {
     render({});
     renderDeskFilters(); renderDesk();
-    if (ONLINE) {
+    if (MODE === "live") {
       poll(); connect();
-      setInterval(function () { if (!wsOpen) poll(); }, 30000);
+      setInterval(function () { if (!wsOpen) poll(); loadDesk(false); }, 30000);
+    } else if (MODE === "mirror") {
+      loaded = true; render({}); renderDesk();
+      fill($("justin"), [h("span", { cls: "tag", text: "Copy" }), "This copy of the page has no live feed. ",
+        h("a", { href: LIVE_PAGE, text: "Open the live page" }), "."]);
+      $("justin").hidden = false;
+      setStatus("No live feed on this copy.");
     } else {
       loaded = true; render({}); setStatus("Offline preview: no live feed.");
     }
