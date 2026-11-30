@@ -37,11 +37,11 @@ def _cmd_report(args: argparse.Namespace) -> int:
     if args.json:
         print(json.dumps(rows, indent=2, default=str))
         return 0
-    print(f"{'MODEL':36s} {'TRIES':>5s} {'FAILED':>6s} {'STAGES':>6s} {'COST':>10s} {'COST/STAGE':>10s}")
+    print(f"{'FAMILY':28s} {'CALLS':>5s} {'PASSED':>6s} {'SPENT':>10s} {'PER STAGE':>10s} MODELS")
     for row in rows:
         print(
-            f"{row['model']:36s} {row['attempts']:5d} {row['failed']:6d} {row['stages_passed']:6d} "
-            f"{_money(row['cost_usd']):>10s} {_money(row['cost_per_passed_stage']):>10s}"
+            f"{row['family_id']:28s} {row['calls']:5d} {row['stages_passed']:6d} {_money(row['spent_usd']):>10s} "
+            f"{_money(row['cost_per_passed_stage']):>10s} {', '.join(row['models'])}"
         )
     return 0
 
@@ -98,7 +98,7 @@ def register(sub: argparse._SubParsersAction) -> None:
     status = commands.add_parser("status", help="Spent, remaining and state of every lane (never prints a key)")
     status.add_argument("--json", action="store_true")
     status.set_defaults(func=_cmd_status)
-    report = commands.add_parser("report", help="Cost per gate-passing stage for each model")
+    report = commands.add_parser("report", help="Ledger spend per family and per stage that passed the gates")
     report.add_argument("--json", action="store_true")
     report.set_defaults(func=_cmd_report)
     smoke = commands.add_parser("smoke", help="One live call (16 output tokens) on a lane's cheapest model")
