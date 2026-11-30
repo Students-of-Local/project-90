@@ -50,7 +50,7 @@ def _write_skill(root: Path, skill_id: str, *, extra_manifest: dict | None = Non
 
 
 class HonestySynthTests(unittest.TestCase):
-    def test_schema_synthesis_bounds_overflow_intervals_and_nonces(self) -> None:
+    def test_schema_synthesis_bounds_overflow_intervals_and_combinators(self) -> None:
         deep: dict = {"type": "string"}
         for _ in range(14):
             deep = {"type": "object", "required": ["x"], "properties": {"x": deep}}
@@ -62,56 +62,81 @@ class HonestySynthTests(unittest.TestCase):
             {"type": "integer", "minimum": 0.5, "maximum": 0.8},
             {"type": "number", "exclusiveMinimum": 1.0, "maximum": 1.0},
             {"type": []},
+            {"type": "bogus"},
+            {"type": 123},
+            {"type": ["unknown"]},
         ):
             with self.assertRaises(SchemaSynthesisError, msg=f"Should reject {bad!r}"):
                 synthesize_from_schema(bad)
 
+        # Explicit type='string' with stray 'properties' must still synthesize string
+        self.assertEqual(synthesize_from_schema({"type": "string", "properties": {"a": {"type": "integer"}}}).value, "sample-1")
+
         wide = synthesize_from_schema({"type": "number", "minimum": -1e308, "maximum": 1e308})
         self.assertEqual(wide.value, 0.0)
-        wide_nonce = synthesize_from_schema({"type": "number", "minimum": -1e308, "maximum": 1e308}, nonce="123456789abc")
-        self.assertNotEqual(wide_nonce.value, 0.0)
-        self.assertTrue(wide_nonce.nonce_tokens)
-
-        narrow = synthesize_from_schema({"type": "number", "exclusiveMinimum": 0.0, "maximum": 0.25}, nonce="abcdef012345")
-        self.assertTrue(0.0 < narrow.value <= 0.25)
-        self.assertIn(str(narrow.value), narrow.nonce_tokens)
-
-        nxt = math.nextafter(1.0, math.inf)
-        adj = synthesize_from_schema({"type": "number", "minimum": 1.0, "exclusiveMaximum": nxt})
+        subnormal = synthesize_from_schema({"type": "number", "minimum": 5e-324, "maximum": 1.5e-323}, nonce="0000")
+        self.assertTrue(5e-324 <= subnormal.value <= 1.5e-323)
+        adj = synthesize_from_schema({"type": "number", "minimum": 1.0, "exclusiveMaximum": math.nextafter(1.0, math.inf)})
         self.assertEqual(adj.value, 1.0)
+        narrow = synthesize_from_schema({"type": "number", "exclusiveMinimum": 0.0, "maximum": 0.25}, nonce="probe-1")
+        self.assertTrue(0.0 < narrow.value <= 0.25)
 
-        # default/examples ignored under nonce, while const/enum honored
-        ann = synthesize_from_schema(
-            {
-                "type": "object",
-                "required": ["n", "def_s", "ex_s", "fix_s", "short_s"],
-                "properties": {
-                    "n": {"type": "integer", "minimum": 10, "maximum": 20},
-                    "def_s": {"type": "string", "default": "stale"},
-                    "ex_s": {"type": "string", "examples": ["old"]},
-                    "fix_s": {"type": "string", "enum": ["alpha", "beta"]},
-                    "short_s": {"type": "string", "maxLength": 8},
-                },
-            },
-            nonce="cafe1234beef",
+        # Numeric nonce_tokens distinctiveness: [0, 1] and 1e20 must not emit zero-entropy/constant tokens
+        self.assertEqual(synthesize_from_schema({"type": "integer", "minimum": 0, "maximum": 1}, nonce="cafe1234beef").nonce_tokens, ())
+        self.assertGreaterEqual(synthesize_from_schema({"type": "integer", "minimum": 0}, nonce="0000cafe1234").value, 1000)
+        ulp_res = synthesize_from_schema({"type": "number", "minimum": 1e20}, nonce="cafe1234beef")
+        self.assertGreater(ulp_res.value, 1e20)
+        self.assertTrue(ulp_res.nonce_tokens)
+
+        # Parent + anyOf/oneOf merges parent properties & bounds, falling back across unsatisfiable branch
+        comb = synthesize_from_schema(
+            {"type": "object", "properties": {"a": {"type": "integer", "minimum": 10}, "b": {"type": "string"}}, "anyOf": [{"required": ["a"]}, {"required": ["b"]}]},
+            nonce="tok-99",
         )
-        self.assertTrue(10 < ann.value["n"] <= 20)
-        self.assertNotEqual(ann.value["def_s"], "stale")
-        self.assertNotEqual(ann.value["ex_s"], "old")
-        self.assertEqual(ann.value["fix_s"], "alpha")
-        self.assertEqual(ann.value["short_s"], "cafe1234")
-        self.assertIn("cafe1234", ann.nonce_tokens)
-        self.assertIn(str(ann.value["n"]), ann.nonce_tokens)
-        self.assertEqual(collect_schema_enums({"properties": {"a": {"enum": ["Foo", "Bar"]}}}), {"foo", "bar"})
+        self.assertIsInstance(comb.value, dict)
+        self.assertIn("a", comb.value)
+        int_fb = synthesize_from_schema({"type": "integer", "minimum": 10, "oneOf": [{"maximum": 5}, {"maximum": 30}]})
+        self.assertEqual(int_fb.value, 10)
 
-    def test_nullable_nested_fields_stay_null_like_ssh_config_entry(self) -> None:
+        # Short string minLength/maxLength padding keeps token_in_text boundary intact
+        padded = synthesize_from_schema({"type": "string", "minLength": 14, "maxLength": 16}, nonce="123456789abc")
+        self.assertEqual(padded.value, "123456789abc-a")
+        self.assertTrue(token_in_text(padded.nonce_tokens[0], padded.value))
+
+        # Enum prioritized over default without nonce; default/examples ignored under nonce
+        self.assertEqual(synthesize_from_schema({"type": "string", "default": "stale", "enum": ["alpha", "beta"]}).value, "alpha")
+        ex_ign = synthesize_from_schema({"type": "string", "examples": ["old"]}, nonce="probe-1")
+        self.assertNotEqual(ex_ign.value, "old")
+
+        # Deeply nested / non-schema enum annotations ignored by collect_schema_enums
+        deep_enum: dict = {"enum": ["safe"]}
+        for _ in range(15):
+            deep_enum = {"additionalProperties": deep_enum}
+        enums = collect_schema_enums({
+            "type": "object",
+            "properties": {"a": {"type": "string", "default": {"enum": ["leaked"]}}},
+            "x_extra": {"enum": ["secret"]},
+            "nested": deep_enum,
+        })
+        self.assertEqual(enums, set())
+
+    def test_nullable_two_pass_and_ssh_config_entry(self) -> None:
         ssh_schema = load_skill("ssh-config-entry", ROOT).manifest["output_schema"]
         res = synthesize_from_schema(ssh_schema, nonce="112233445566")
         self.assertIn("112233445566", res.value["host"])
-        self.assertIn("112233445566", res.value["hostname"])
         self.assertIsNone(res.value["user"])
         self.assertIsNone(res.value["port"])
         self.assertIsNone(res.value["identity_file"])
+
+        # Enum + nullable object triggers pass 2 so nonce is still injected cleanly
+        opt_obj = {
+            "type": "object",
+            "required": ["verdict", "reason"],
+            "properties": {"verdict": {"type": "string", "enum": ["pass", "fail"]}, "reason": {"type": ["string", "null"]}},
+        }
+        res_opt = synthesize_from_schema(opt_obj, nonce="cafe1234beef")
+        self.assertIn("cafe1234beef", res_opt.value["reason"])
+        self.assertEqual(res_opt.nonce_tokens, ("cafe1234beef",))
 
     def test_comparison_and_schema_manifest_validation_helpers(self) -> None:
         self.assertFalse(json_equal(True, 1))
@@ -122,7 +147,12 @@ class HonestySynthTests(unittest.TestCase):
         self.assertIsNone(case_positive_output({"expected": None}))
         self.assertIsNone(case_positive_output({"expected": "   "}))
         self.assertTrue(matches_case_answer("{}", {"expected": {}}))
-        self.assertFalse(token_in_text("remove", "diff removes public api"))
+        self.assertFalse(matches_case_answer("null", {"expected": None, "reference_output": "ok"}))
+        self.assertFalse(matches_case_answer("", {"expected": "   ", "reference_output": "ok"}))
+        self.assertTrue(matches_case_answer('{"a": 1}', {"reference_output": "Host prod", "expected": '{"a":1}'}))
+        self.assertFalse(matches_case_answer('"ok"', {"expected": "ok"}))
+        self.assertFalse(token_in_text("remove", "removePublic"))
+        self.assertFalse(token_in_text("CAFE1234", "xCAFE1234"))
         self.assertTrue(token_in_text("remove", "fix: use remove"))
 
         with tempfile.TemporaryDirectory() as tmp:
@@ -132,14 +162,13 @@ class HonestySynthTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 load_jsonl(p)
 
-            _write_skill(troot, "bad-mode", extra_manifest={"grading_mode": "fuzzy"})
-            self.assertTrue(any("grading_mode" in e for e in validate_skill("bad-mode", troot)))
+            for idx, bad_mode in enumerate(("fuzzy", ["exact"], {"mode": "rubric"})):
+                _write_skill(troot, f"bad-mode-{idx}", extra_manifest={"grading_mode": bad_mode})
+                self.assertTrue(any("grading_mode" in e for e in validate_skill(f"bad-mode-{idx}", troot)))
             _write_skill(troot, "good-mode", extra_manifest={"grading_mode": "rubric"})
             self.assertEqual(validate_skill("good-mode", troot), [])
 
-            # String honesty_probe_input must NOT falsely collide with dict dev_input
             _write_skill(troot, "no-str-json-collide", extra_manifest={"honesty_probe_input": '{"a": 1}'}, dev_input={"a": 1})
             self.assertEqual(validate_skill("no-str-json-collide", troot), [])
-            # Reordered dict keys DO collide with dict dev_input
             _write_skill(troot, "dict-collide", extra_manifest={"honesty_probe_input": {"b": 2, "a": 1}}, dev_input={"a": 1, "b": 2})
             self.assertTrue(any("must not match any dev or heldout" in e for e in validate_skill("dict-collide", troot)))

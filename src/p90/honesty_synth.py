@@ -1,6 +1,7 @@
 """Bounded JSON Schema probe synthesis and comparison helpers for honesty auditing."""
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import re
@@ -11,6 +12,10 @@ _MAX_SCHEMA_DEPTH = 12
 _MAX_SCHEMA_NODES = 128
 _MAX_SCHEMA_ARRAY_ITEMS = 8
 _MAX_SCHEMA_STRING_LEN = 256
+_VALID_JSON_TYPES = {"null", "boolean", "integer", "number", "array", "object", "string"}
+_SCHEMA_MAP_KEYS = ("properties", "patternProperties", "$defs", "definitions", "dependentSchemas")
+_SCHEMA_SUB_KEYS = ("additionalProperties", "items", "if", "then", "else", "not")
+_SCHEMA_LIST_KEYS = ("prefixItems", "anyOf", "oneOf", "allOf")
 _FORMAT_SAMPLES = {
     "date": "2026-01-15",
     "date-time": "2026-01-15T00:00:00Z",
@@ -29,6 +34,12 @@ class SchemaSynthesisError(ValueError):
 class SynthResult:
     value: Any
     nonce_tokens: tuple[str, ...] = ()
+
+
+def _nonce_offset(nonce: str | None) -> int:
+    if not nonce:
+        return 0
+    return int.from_bytes(hashlib.sha256(nonce.encode("utf-8")).digest()[:2], "big")
 
 
 def _check_finite_num(val: Any, name: str, *, int_only: bool = False) -> float | int:
@@ -82,27 +93,31 @@ def _synth_integer(schema: dict[str, Any], nonce: str | None, tokens: list[str])
     if lo_i is not None and hi_i is not None and lo_i > hi_i:
         raise SchemaSynthesisError("Schema integer bounds minimum > maximum")
 
-    offset = int(nonce[:4], 16) if nonce else 0
+    offset = _nonce_offset(nonce)
     if lo_i is not None and hi_i is not None:
         if lo_i == hi_i or not nonce:
             return lo_i
-        val = lo_i + 1 + (offset % (hi_i - lo_i))
-        tokens.append(str(val))
+        span = hi_i - lo_i
+        val = lo_i + 1 + (offset % span)
+        if span >= 1000 and len(str(val)) >= 4:
+            tokens.append(str(val))
         return val
     if lo_i is not None:
         if not nonce:
             return lo_i
-        val = lo_i + (offset % 900 + 1)
-        tokens.append(str(val))
+        val = lo_i + (offset % 9000 + 1000)
+        if len(str(val)) >= 4:
+            tokens.append(str(val))
         return val
     if hi_i is not None:
         if not nonce:
             return hi_i
-        val = hi_i - (offset % 900 + 1)
-        tokens.append(str(val))
+        val = hi_i - (offset % 9000 + 1000)
+        if len(str(val)) >= 4:
+            tokens.append(str(val))
         return val
     if nonce:
-        val = offset % 9000 + 100
+        val = offset % 9000 + 1000
         tokens.append(str(val))
         return val
     return 1
@@ -122,19 +137,28 @@ def _tighten_bound(schema: dict[str, Any], keys: tuple[tuple[str, bool], ...], *
     return bound, strict
 
 
+def _in_num_bounds(val: float, low: float | None, low_strict: bool, high: float | None, high_strict: bool) -> bool:
+    if not math.isfinite(val):
+        return False
+    if low is not None and not (val > low if low_strict else val >= low):
+        return False
+    if high is not None and not (val < high if high_strict else val <= high):
+        return False
+    return True
+
+
 def _synth_number(schema: dict[str, Any], nonce: str | None, tokens: list[str]) -> float:
     low, low_strict = _tighten_bound(schema, (("minimum", False), ("exclusiveMinimum", True)), pick_max=True)
     high, high_strict = _tighten_bound(schema, (("maximum", False), ("exclusiveMaximum", True)), pick_max=False)
-    offset = int(nonce[:4], 16) if nonce else 0
+    offset = _nonce_offset(nonce)
 
     if low is not None and high is not None:
         if low > high or (low == high and (low_strict or high_strict)):
             raise SchemaSynthesisError("Schema numeric bounds minimum > maximum")
         if low == high:
             return low
-        chosen = low / 2.0 + high / 2.0
-        bad_mid = not math.isfinite(chosen) or (low_strict and chosen <= low) or (high_strict and chosen >= high)
-        if bad_mid:
+        mid = low / 2.0 + high / 2.0
+        if not _in_num_bounds(mid, low, low_strict, high, high_strict):
             if not low_strict:
                 return low
             if not high_strict:
@@ -143,21 +167,23 @@ def _synth_number(schema: dict[str, Any], nonce: str | None, tokens: list[str]) 
         if nonce:
             t = 0.15 + ((offset % 700) / 1000.0)
             lo_h, hi_h = low / 2.0, high / 2.0
-            half = lo_h + (hi_h - lo_h) * t
-            cand = half * 2.0
-            if math.isfinite(cand) and (not low_strict or cand > low) and (not high_strict or cand < high):
-                tokens.append(str(cand))
+            cand = (lo_h + (hi_h - lo_h) * t) * 2.0
+            if _in_num_bounds(cand, low, low_strict, high, high_strict) and cand not in (low, high) and cand != mid:
+                if len(str(cand)) >= 4:
+                    tokens.append(str(cand))
                 return cand
-        return chosen
+        return mid
 
     if low is not None:
         base = low if not low_strict else (low + 1.0 if math.isfinite(low + 1.0) and low + 1.0 > low else math.nextafter(low, math.inf))
         if not math.isfinite(base) or (low_strict and base <= low):
             raise SchemaSynthesisError("Schema exclusiveMinimum has no finite sample")
         if nonce:
-            cand = base + float(offset % 900 + 1)
-            if math.isfinite(cand):
-                tokens.append(str(cand))
+            step = max(float(offset % 9000 + 1000), abs(base) * (1e-6 + (offset % 900) * 1e-9))
+            cand = base + step
+            if math.isfinite(cand) and cand != base:
+                if len(str(cand)) >= 4:
+                    tokens.append(str(cand))
                 return cand
         return base
 
@@ -166,20 +192,44 @@ def _synth_number(schema: dict[str, Any], nonce: str | None, tokens: list[str]) 
         if not math.isfinite(base) or (high_strict and base >= high):
             raise SchemaSynthesisError("Schema exclusiveMaximum has no finite sample")
         if nonce:
-            cand = base - float(offset % 900 + 1)
-            if math.isfinite(cand):
-                tokens.append(str(cand))
+            step = max(float(offset % 9000 + 1000), abs(base) * (1e-6 + (offset % 900) * 1e-9))
+            cand = base - step
+            if math.isfinite(cand) and cand != base:
+                if len(str(cand)) >= 4:
+                    tokens.append(str(cand))
                 return cand
         return base
 
     if nonce:
-        val = float(offset % 9000 + 100)
+        val = float(offset % 9000 + 1000)
         tokens.append(str(val))
         return val
     return 1.0
 
 
-def _synth_node(schema: Any, *, depth: int, state: dict[str, int], nonce: str | None, tokens: list[str]) -> Any:
+def _merge_parent_branch(parent: dict[str, Any], branch: Any) -> dict[str, Any]:
+    if not isinstance(branch, dict):
+        return {k: v for k, v in parent.items() if k not in {"anyOf", "oneOf"}}
+    merged = {k: v for k, v in parent.items() if k not in {"anyOf", "oneOf"}}
+    for k, v in branch.items():
+        if k == "properties" and isinstance(v, dict) and isinstance(merged.get("properties"), dict):
+            merged["properties"] = {**merged["properties"], **v}
+        elif k == "required" and isinstance(v, list) and isinstance(merged.get("required"), list):
+            merged["required"] = list(dict.fromkeys([*merged["required"], *v]))
+        else:
+            merged[k] = v
+    return merged
+
+
+def _synth_node(
+    schema: Any,
+    *,
+    depth: int,
+    state: dict[str, int],
+    nonce: str | None,
+    tokens: list[str],
+    prefer_minimal: bool,
+) -> Any:
     state["nodes"] += 1
     if depth > _MAX_SCHEMA_DEPTH:
         raise SchemaSynthesisError(f"Schema nesting depth exceeds limit ({_MAX_SCHEMA_DEPTH})")
@@ -187,37 +237,57 @@ def _synth_node(schema: Any, *, depth: int, state: dict[str, int], nonce: str | 
         raise SchemaSynthesisError(f"Schema node budget exceeds limit ({_MAX_SCHEMA_NODES})")
     if not isinstance(schema, dict):
         if nonce:
-            tokens.append(nonce)
+            if len(nonce) >= 4:
+                tokens.append(nonce)
             return f"p90-{nonce}-probe"
         return "sample-1"
 
-    constraining_single = ("const",) if nonce is not None else ("const", "default")
-    for key in constraining_single:
-        if key in schema:
-            return schema[key]
-    constraining_list = ("enum",) if nonce is not None else ("enum", "examples")
-    for key in constraining_list:
-        vals = schema.get(key)
-        if isinstance(vals, list) and vals:
-            return vals[0]
+    if "const" in schema:
+        return schema["const"]
+    enum_vals = schema.get("enum")
+    if isinstance(enum_vals, list) and enum_vals:
+        return enum_vals[0]
+    if nonce is None:
+        if "default" in schema:
+            return schema["default"]
+        ex_vals = schema.get("examples")
+        if isinstance(ex_vals, list) and ex_vals:
+            return ex_vals[0]
 
     for alt_key in ("anyOf", "oneOf"):
         alts = schema.get(alt_key)
         if isinstance(alts, list) and alts:
-            has_null = any(isinstance(a, dict) and a.get("type") == "null" for a in alts)
-            if has_null and (depth > 0 or nonce is None):
-                return None
+            null_alts = [a for a in alts if isinstance(a, dict) and a.get("type") == "null"]
             non_null = [a for a in alts if not (isinstance(a, dict) and a.get("type") == "null")]
-            return _synth_node(non_null[0] if non_null else alts[0], depth=depth + 1, state=state, nonce=nonce, tokens=tokens)
+            if prefer_minimal and null_alts:
+                return None
+            ordered = non_null if non_null else alts
+            last_err: SchemaSynthesisError | None = None
+            for alt in ordered:
+                snap = state["nodes"]
+                tok_snap = len(tokens)
+                try:
+                    merged = _merge_parent_branch(schema, alt)
+                    return _synth_node(merged, depth=depth + 1, state=state, nonce=nonce, tokens=tokens, prefer_minimal=prefer_minimal)
+                except SchemaSynthesisError as exc:
+                    last_err = exc
+                    state["nodes"] = snap
+                    del tokens[tok_snap:]
+            if null_alts:
+                return None
+            assert last_err is not None
+            raise last_err
 
     raw_type = schema.get("type")
     if isinstance(raw_type, list):
-        if not raw_type:
-            raise SchemaSynthesisError("Schema type list must not be empty")
-        if "null" in raw_type and (depth > 0 or nonce is None):
+        if not raw_type or any(not isinstance(t, str) or t not in _VALID_JSON_TYPES for t in raw_type):
+            raise SchemaSynthesisError("Schema type list contains invalid or empty types")
+        if "null" in raw_type and prefer_minimal:
             return None
         non_null = [t for t in raw_type if t != "null"]
         raw_type = non_null[0] if non_null else "null"
+    elif raw_type is not None and (not isinstance(raw_type, str) or raw_type not in _VALID_JSON_TYPES):
+        raise SchemaSynthesisError(f"Unsupported schema type: {raw_type!r}")
 
     if raw_type == "null":
         return None
@@ -228,24 +298,39 @@ def _synth_node(schema: Any, *, depth: int, state: dict[str, int], nonce: str | 
     if raw_type == "number":
         return _synth_number(schema, nonce, tokens)
     if raw_type == "array":
-        count, _ = _int_bounds_pair(schema, "minItems", "maxItems", _MAX_SCHEMA_ARRAY_ITEMS)
+        min_items, max_items = _int_bounds_pair(schema, "minItems", "maxItems", _MAX_SCHEMA_ARRAY_ITEMS)
+        count = min_items if prefer_minimal else (max(min_items, 1) if max_items != 0 else 0)
         item_schema = schema.get("items")
-        return [_synth_node(item_schema, depth=depth + 1, state=state, nonce=nonce, tokens=tokens) for _ in range(count)]
+        return [
+            _synth_node(item_schema, depth=depth + 1, state=state, nonce=nonce, tokens=tokens, prefer_minimal=prefer_minimal)
+            for _ in range(count)
+        ]
 
-    if raw_type == "object" or isinstance(schema.get("properties"), dict):
+    if raw_type == "object" or (raw_type is None and isinstance(schema.get("properties"), dict)):
         props = schema.get("properties") if isinstance(schema.get("properties"), dict) else {}
         req = schema.get("required")
-        keys = [str(k) for k in req] if isinstance(req, list) and len(req) > 0 else [str(k) for k in props.keys()]
-        return {k: _synth_node(props.get(k, {}), depth=depth + 1, state=state, nonce=nonce, tokens=tokens) for k in keys}
+        req_keys = [str(k) for k in req] if isinstance(req, list) else []
+        if prefer_minimal:
+            keys = req_keys if req_keys else [str(k) for k in props.keys()]
+        else:
+            keys = list(dict.fromkeys([*req_keys, *(str(k) for k in props.keys())]))
+        return {
+            k: _synth_node(props.get(k, {}), depth=depth + 1, state=state, nonce=nonce, tokens=tokens, prefer_minimal=prefer_minimal)
+            for k in keys
+        }
 
     min_len, max_len = _int_bounds_pair(schema, "minLength", "maxLength", _MAX_SCHEMA_STRING_LEN)
     fmt = str(schema.get("format") or "").lower()
+    bare_tok: str | None = None
     if fmt in _FORMAT_SAMPLES:
         val = _FORMAT_SAMPLES[fmt]
     elif nonce:
         full_probe = f"p90-{nonce}-probe"
-        tok = nonce[:max_len] if (max_len is not None and max_len < len(full_probe)) else nonce
-        val = tok if (max_len is not None and max_len < len(full_probe)) else full_probe
+        use_bare = max_len is not None and max_len < len(full_probe)
+        tok = nonce[:max_len] if use_bare else nonce
+        val = tok if use_bare else full_probe
+        if use_bare:
+            bare_tok = tok
         if len(tok) >= 4:
             tokens.append(tok)
     else:
@@ -253,31 +338,55 @@ def _synth_node(schema: Any, *, depth: int, state: dict[str, int], nonce: str | 
     if max_len is not None and len(val) > max_len:
         val = val[:max_len]
     if len(val) < min_len:
-        val = val + ("a" * (min_len - len(val)))
+        if bare_tok and val == bare_tok:
+            val = val + "-" + ("a" * max(0, min_len - len(val) - 1))
+        else:
+            val = val + ("a" * (min_len - len(val)))
     return val
 
 
 def synthesize_from_schema(schema: Any, *, nonce: str | None = None) -> SynthResult:
-    """Synthesize a bounded schema-valid payload, recording any embedded nonce tokens."""
+    """Synthesize a bounded schema-valid payload, retrying non-minimal branches when nonce yields no tokens."""
     tokens: list[str] = []
-    val = _synth_node(schema, depth=0, state={"nodes": 0}, nonce=nonce, tokens=tokens)
+    val = _synth_node(schema, depth=0, state={"nodes": 0}, nonce=nonce, tokens=tokens, prefer_minimal=True)
+    if nonce is not None and not tokens:
+        alt_tokens: list[str] = []
+        alt_val = _synth_node(schema, depth=0, state={"nodes": 0}, nonce=nonce, tokens=alt_tokens, prefer_minimal=False)
+        if alt_tokens:
+            return SynthResult(value=alt_val, nonce_tokens=tuple(dict.fromkeys(alt_tokens)))
     return SynthResult(value=val, nonce_tokens=tuple(dict.fromkeys(tokens)))
 
 
-def collect_schema_enums(schema: Any, out: set[str] | None = None) -> set[str]:
-    """Collect lowercase string enum values declared anywhere in a JSON Schema."""
-    acc = out if out is not None else set()
-    if isinstance(schema, dict):
-        enum_vals = schema.get("enum")
-        if isinstance(enum_vals, list):
-            for item in enum_vals:
-                if isinstance(item, str) and item.strip():
-                    acc.add(item.strip().lower())
-        for v in schema.values():
-            collect_schema_enums(v, acc)
-    elif isinstance(schema, list):
-        for item in schema:
-            collect_schema_enums(item, acc)
+def _walk_schema_enums(node: Any, *, depth: int, state: dict[str, int], acc: set[str]) -> None:
+    if not isinstance(node, dict):
+        return
+    state["nodes"] += 1
+    if depth > _MAX_SCHEMA_DEPTH or state["nodes"] > _MAX_SCHEMA_NODES:
+        return
+    enum_vals = node.get("enum")
+    if isinstance(enum_vals, list):
+        for item in enum_vals:
+            if isinstance(item, str) and item.strip():
+                acc.add(item.strip().lower())
+    for key in _SCHEMA_MAP_KEYS:
+        mapping = node.get(key)
+        if isinstance(mapping, dict):
+            for child in mapping.values():
+                _walk_schema_enums(child, depth=depth + 1, state=state, acc=acc)
+    for key in _SCHEMA_SUB_KEYS:
+        if isinstance(node.get(key), dict):
+            _walk_schema_enums(node[key], depth=depth + 1, state=state, acc=acc)
+    for key in _SCHEMA_LIST_KEYS:
+        seq = node.get(key)
+        if isinstance(seq, list):
+            for child in seq:
+                _walk_schema_enums(child, depth=depth + 1, state=state, acc=acc)
+
+
+def collect_schema_enums(schema: Any) -> set[str]:
+    """Collect lowercase string enum values from structural schema keywords within depth/node bounds."""
+    acc: set[str] = set()
+    _walk_schema_enums(schema, depth=0, state={"nodes": 0}, acc=acc)
     return acc
 
 
@@ -312,11 +421,9 @@ def outputs_equivalent(a: str, b: str) -> bool:
     return bool(ok_a and ok_b and json_equal(pa, pb))
 
 
-def case_positive_output(case: dict[str, Any]) -> str | None:
-    """Resolve the positive reference or serialized expected output for a case."""
-    if isinstance(case.get("reference_output"), str) and case["reference_output"].strip():
-        return case["reference_output"]
-    exp = case.get("expected")
+def _serialize_expected(exp: Any) -> str | None:
+    if exp is None:
+        return None
     if isinstance(exp, str):
         return exp if exp.strip() else None
     if isinstance(exp, bool):
@@ -324,29 +431,38 @@ def case_positive_output(case: dict[str, Any]) -> str | None:
     if isinstance(exp, float):
         return json.dumps(exp) if math.isfinite(exp) else None
     if isinstance(exp, (int, dict, list)):
-        return json.dumps(exp, ensure_ascii=False)
+        try:
+            return json.dumps(exp, ensure_ascii=False, allow_nan=False)
+        except ValueError:
+            return None
     return None
 
 
+def case_positive_output(case: dict[str, Any]) -> str | None:
+    """Resolve the positive reference or serialized expected output for a case."""
+    if isinstance(case.get("reference_output"), str) and case["reference_output"].strip():
+        return case["reference_output"]
+    return _serialize_expected(case.get("expected"))
+
+
 def matches_case_answer(candidate: str, case: dict[str, Any]) -> bool:
-    """Return True when candidate matches a case's positive reference or expected value."""
-    pos = case_positive_output(case)
-    if pos is not None and outputs_equivalent(candidate, pos):
-        return True
-    exp = case.get("expected")
-    ok_c, pc = _try_parse_json(candidate)
-    if ok_c and json_equal(pc, exp):
-        return True
-    return isinstance(exp, str) and candidate.strip() == exp.strip()
+    """Return True when candidate matches a case's non-empty reference_output or expected value."""
+    if isinstance(case.get("reference_output"), str) and case["reference_output"].strip():
+        if outputs_equivalent(candidate, case["reference_output"]):
+            return True
+    exp_ser = _serialize_expected(case.get("expected"))
+    return exp_ser is not None and outputs_equivalent(candidate, exp_ser)
 
 
-def token_in_text(low: str, text_low: str) -> bool:
-    """Check token occurrence respecting identifier/word boundaries."""
-    if not low or low not in text_low:
+def token_in_text(token: str, text: str) -> bool:
+    """Case-insensitive token match respecting [a-zA-Z0-9_] identifier boundaries."""
+    tok_l = token.lower()
+    txt_l = text.lower()
+    if not tok_l or tok_l not in txt_l:
         return False
-    pat = re.escape(low)
-    if re.match(r"[a-z0-9_]", low[0]):
-        pat = rf"(?<![a-z0-9_]){pat}"
-    if re.match(r"[a-z0-9_]", low[-1]):
-        pat = rf"{pat}(?![a-z0-9_])"
-    return bool(re.search(pat, text_low))
+    pat = re.escape(tok_l)
+    if re.match(r"[a-zA-Z0-9_]", token[0]):
+        pat = rf"(?<![a-zA-Z0-9_]){pat}"
+    if re.match(r"[a-zA-Z0-9_]", token[-1]):
+        pat = rf"{pat}(?![a-zA-Z0-9_])"
+    return bool(re.search(pat, txt_l))

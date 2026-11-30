@@ -218,7 +218,7 @@ def validate_skill(skill_id: str, root: Path | None = None) -> list[str]:
             valid_probe_in = probe_in
 
     if "grading_mode" in m and m["grading_mode"] is not None:
-        if m["grading_mode"] not in {"exact", "rubric"}:
+        if not isinstance(m["grading_mode"], str) or m["grading_mode"] not in {"exact", "rubric"}:
             errors.append(f"{skill_id}: grading_mode must be 'exact' or 'rubric'")
 
     if not spec.skill_md_path.is_file():
