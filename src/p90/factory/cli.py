@@ -14,7 +14,8 @@ def _cmd_status(args: argparse.Namespace) -> int:
     from p90.factory.lanes import load_lanes
     from p90.factory.ledger import Ledger, lane_status
 
-    rows = lane_status(load_lanes(), Ledger(), datetime.now(timezone.utc))
+    cfg = load_lanes()
+    rows = lane_status(cfg, Ledger(cfg=cfg), datetime.now(timezone.utc))
     if args.json:
         print(json.dumps(rows, indent=2, default=str))
         return 0
