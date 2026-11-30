@@ -16,12 +16,14 @@ from datetime import datetime, timezone
 from decimal import ROUND_UP, Decimal
 from pathlib import Path
 
-from p90.factory.lanes import Lane, LaneConfig, refusal
+from p90.factory.lanes import Lane, LaneConfig, load_lanes, refusal
 
 STATE_ENV = "P90_STATE_DIR"
 MODES = ("standard", "batch")
 TOKEN_FIELDS = ("tokens_in", "tokens_out", "tokens_thinking")
-OWN_FIELDS = ("lane", "model", "mode", "ts", "usd")  # written by this code, so never rewritten
+# Written by this code, so a caller never rewrites them, and redaction spares them only when
+# they hold a value this code chose (a configured lane or model, a mode, our own id or stamp).
+OWN_FIELDS = ("lane", "model", "mode", "ts", "usd", "hold_id")
 
 
 class LedgerError(RuntimeError):
@@ -33,13 +35,25 @@ def state_dir() -> Path:
 
 
 class Ledger:
-    def __init__(self, directory: Path | None = None, *, secrets: Iterable[str] = ()):
+    def __init__(
+        self, directory: Path | None = None, *, secrets: Iterable[str] | None = None, cfg: LaneConfig | None = None,
+    ):
+        """With no `secrets`, every configured key found in the environment is redacted."""
         self.directory = Path(directory) if directory else state_dir()
         self.path = self.directory / "ledger.jsonl"
         self.state_path = self.directory / "lanes-state.json"
+        self._cfg = cfg
+        if secrets is None:
+            secrets = self.cfg.secrets(os.environ)
         found = {s for s in secrets if s}
         found |= {json.dumps(s)[1:-1] for s in found}  # as it would appear inside JSON text
         self.secrets = tuple(sorted(found, key=len, reverse=True))
+
+    @property
+    def cfg(self) -> LaneConfig:
+        if self._cfg is None:
+            self._cfg = load_lanes()
+        return self._cfg
 
     def redact(self, text: str) -> str:
         for secret in self.secrets:
@@ -47,10 +61,24 @@ class Ledger:
         return text
 
     def _clean(self, value, name: str = ""):
-        """Redact string values before they are serialized, leaving keys and our own fields."""
+        """Redact string values at any depth before they are serialized, leaving keys and our own fields."""
         if isinstance(value, dict):
             return {key: self._clean(item, key) for key, item in value.items()}
-        return self.redact(value) if isinstance(value, str) and name not in OWN_FIELDS else value
+        if isinstance(value, (list, tuple)):
+            return [self._clean(item) for item in value]
+        if not isinstance(value, str):
+            return value
+        cleaned = self.redact(value)
+        return value if cleaned != value and self._own_value(name, value) else cleaned
+
+    def _own_value(self, name: str, value: str) -> bool:
+        if name == "lane":
+            return value in self.cfg.lanes
+        if name == "model":
+            return any(value in lane.models for lane in self.cfg.lanes.values())
+        if name == "mode":
+            return value in MODES
+        return name in ("ts", "usd", "hold_id")  # made here from a clock, a Decimal and uuid4
 
     @contextmanager
     def locked(self) -> Iterator[None]:
@@ -108,14 +136,21 @@ class Ledger:
             os.fsync(handle.fileno())
         os.replace(temp, self.state_path)
 
+    def settled(self) -> set[str]:
+        """Ids of holds that already have their ledger row."""
+        return {r["hold_id"] for r in self.records() if r.get("hold_id")}
+
     def held(self, lane_id: str, state: dict | None = None) -> Decimal:
-        holds = (state or self.state())["holds"].values()
-        return sum((Decimal(h["usd"]) for h in holds if h["lane"] == lane_id), Decimal(0))
+        """A hold whose row is already written (a crash before it was dropped) counts once, as spent."""
+        holds, done = (state or self.state())["holds"], self.settled()
+        return sum(
+            (Decimal(h["usd"]) for i, h in holds.items() if h["lane"] == lane_id and i not in done), Decimal(0)
+        )
 
     def _append(
         self, *, lane: str, model: str, mode: str, cost_usd: Decimal, tokens_in: int = 0,
         tokens_out: int = 0, tokens_thinking: int = 0, request_id: str = "",
-        family_id: str = "", stage: str = "", ts: datetime | None = None,
+        family_id: str = "", stage: str = "", ts: datetime | None = None, hold_id: str = "",
     ) -> None:
         tokens = dict(zip(TOKEN_FIELDS, (tokens_in, tokens_out, tokens_thinking)))
         if not lane or mode not in MODES or not cost_usd.is_finite() or cost_usd < 0 or min(tokens.values()) < 0:
@@ -124,7 +159,7 @@ class Ledger:
             "ts": (ts or datetime.now(timezone.utc)).isoformat(),
             "lane": lane, "model": model, "mode": mode, **tokens,
             "cost_usd": float(cost_usd.quantize(Decimal("1e-10"), rounding=ROUND_UP)),
-            "request_id": request_id, "family_id": family_id, "stage": stage,
+            "request_id": request_id, "family_id": family_id, "stage": stage, "hold_id": hold_id,
         }
         line = (json.dumps(self._clean(record)) + "\n").encode()
         fd = os.open(self.path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
@@ -143,6 +178,8 @@ class Ledger:
         """(hold_id, None) with the worst case set aside, or (None, (code, reason))."""
         if not worst.is_finite() or worst < 0:
             raise ValueError(f"Refusing a hold with worst={worst}.")
+        if now.tzinfo is None:
+            raise ValueError("Refusing a hold stamped with a clock that has no timezone.")
         with self.locked():
             state = self.state()
             if lane.id in state["exhausted"]:
@@ -158,13 +195,30 @@ class Ledger:
             self._write_state(state)
             return hold_id, None
 
-    def settle(self, hold_id: str, **record) -> None:
-        """Record what the call really cost and drop its hold (in that order)."""
+    def settle(self, hold_id: str, **record) -> bool:
+        """Record what the call really cost and drop its hold, once per hold.
+
+        The row carries the hold id, so a second settle, or one rerun after a crash between
+        the row and the state write, only drops the hold and returns False. Lane and model
+        come from the hold; a record naming others is refused.
+        """
         with self.locked():
-            self._append(**record)
             state = self.state()
-            state["holds"].pop(hold_id, None)
+            hold = state["holds"].get(hold_id)
+            if hold_id and hold_id in self.settled():
+                if hold is not None:
+                    del state["holds"][hold_id]
+                    self._write_state(state)
+                return False
+            if hold is None:
+                raise LedgerError("settle: no such hold; nothing was recorded.")
+            for field in ("lane", "model"):
+                if record.setdefault(field, hold[field]) != hold[field]:
+                    raise ValueError(f"settle: the record's {field} is not the hold's {hold[field]!r}.")
+            self._append(**record, hold_id=hold_id)
+            del state["holds"][hold_id]
             self._write_state(state)
+            return True
 
     def release(self, hold_id: str) -> None:
         """Drop a hold for a call that was certainly not billed."""
@@ -174,6 +228,8 @@ class Ledger:
             self._write_state(state)
 
     def annotate_hold(self, hold_id: str, **meta: str) -> None:
+        if set(meta) & set(OWN_FIELDS):
+            raise ValueError(f"annotate_hold cannot change {sorted(set(meta) & set(OWN_FIELDS))}.")
         with self.locked():
             state = self.state()
             state["holds"][hold_id].update(meta)
@@ -206,6 +262,6 @@ def lane_status(cfg: LaneConfig, ledger: Ledger, now: datetime) -> list[dict]:
             status, reason = "open", ""
         rows.append({
             "lane": lane.id, "kind": lane.kind, "spent": spent, "held": held,
-            "remaining": remaining, "state": status, "reason": reason,
+            "remaining": remaining, "state": status, "reason": ledger.redact(reason),
         })
     return rows
