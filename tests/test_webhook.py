@@ -85,10 +85,32 @@ class _RecordingServer:
         self.httpd.server_close()
 
 
-class _GarbageServer:
-    """Answers every connection with bytes that are not an HTTP status line."""
+def _read_request(conn: socket.socket) -> None:
+    """Read headers and the declared body so closing the socket never resets the connection."""
+    data = b""
+    while b"\r\n\r\n" not in data:
+        chunk = conn.recv(65536)
+        if not chunk:
+            return
+        data += chunk
+    head, _, body = data.partition(b"\r\n\r\n")
+    length = 0
+    for line in head.split(b"\r\n")[1:]:
+        name, _, value = line.partition(b":")
+        if name.strip().lower() == b"content-length":
+            length = int(value.strip())
+    while len(body) < length:
+        chunk = conn.recv(65536)
+        if not chunk:
+            return
+        body += chunk
 
-    def __init__(self) -> None:
+
+class _GarbageServer:
+    """Answers every connection with fixed raw bytes (default: not an HTTP status line)."""
+
+    def __init__(self, reply: bytes = b"GARBAGE\r\n\r\n") -> None:
+        self.reply = reply
         self.sock = socket.socket()
         self.sock.bind(("127.0.0.1", 0))
         self.sock.listen(4)
@@ -102,8 +124,9 @@ class _GarbageServer:
             except OSError:
                 return
             with conn:
-                conn.recv(65536)
-                conn.sendall(b"GARBAGE\r\n\r\n")
+                _read_request(conn)
+                conn.sendall(self.reply)
+                conn.shutdown(socket.SHUT_WR)
 
     def __enter__(self) -> _GarbageServer:
         self.thread.start()
@@ -159,6 +182,12 @@ class TestWebhookConfig(unittest.TestCase):
         out = sanitize_payload(raw, {"handle": "alice"})
         self.assertEqual(out, {"stage": "authoring", "skill_id": "x", "contributor_handle": "alice"})
 
+    def test_sanitize_cuts_local_paths_from_notes(self) -> None:
+        raw = {"stage": "failed", "note": "Not certified: MISSING-TARGET /home/someone/repo/results/x/heldout.json"}
+        self.assertEqual(sanitize_payload(raw, {})["note"], "Not certified: MISSING-TARGET heldout.json")
+        win = {"stage": "failed", "note": r"missing C:\Users\someone\repo\x.json here"}
+        self.assertEqual(sanitize_payload(win, {})["note"], "missing x.json here")
+
 
 class TestEmit(unittest.TestCase):
     def test_unconfigured_invalid_and_offline_never_raise(self) -> None:
@@ -192,6 +221,19 @@ class TestEmit(unittest.TestCase):
             res = emit_webhook_event({"stage": "claimed"}, config_path=cfg, timeout=2)
         self.assertEqual((res["sent"], res["reason"]), (False, "request_failed"))
         self.assertNotIn(FIXTURE_A, json.dumps(res))
+
+    def test_truncated_error_body_and_deep_json_are_reported_not_raised(self) -> None:
+        replies = (
+            b"HTTP/1.1 500 Oops\r\nContent-Length: 100\r\n\r\nshort",
+            b"HTTP/1.1 401 No\r\nContent-Length: 200000\r\n\r\n" + b"[" * 200000,
+            b"HTTP/1.1 200 OK\r\nContent-Length: 200000\r\n\r\n" + b"[" * 200000,
+        )
+        for reply in replies:
+            with _GarbageServer(reply) as srv, tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, _NO_ENV):
+                cfg = _write_config(Path(tmp) / "c.json", _cfg(srv.url, FIXTURE_A))
+                res = emit_webhook_event({"stage": "claimed"}, config_path=cfg, timeout=2)
+            self.assertEqual((res["sent"], res["reason"]), (False, "request_failed"), reply[:20])
+            self.assertNotIn(FIXTURE_A, json.dumps(res))
 
     def test_redirect_is_refused_and_bearer_not_forwarded(self) -> None:
         with _RecordingServer() as other:
@@ -271,9 +313,12 @@ class TestEvalCertifyFlags(unittest.TestCase):
                         env,
                     )
                     rc_cert = self._run(["certify", "conventional-commit", "--webhook"], env)
+                    rc_json = self._run(["certify", "conventional-commit", "--webhook", "--json"], env)
                     rc_plain = self._run(["eval", "conventional-commit", "--mode", "distilled", "--quiet"], env)
-        self.assertEqual((rc_eval, rc_cert, rc_plain), (0, 0, 0))
-        self.assertEqual([r["body"]["stage"] for r in srv.requests], ["dev_eval", "dev_eval", "certified"])
+        self.assertEqual((rc_eval, rc_cert, rc_json, rc_plain), (0, 0, 0, 0))
+        self.assertEqual(
+            [r["body"]["stage"] for r in srv.requests], ["dev_eval", "dev_eval", "certified", "certified"]
+        )
         self.assertEqual(srv.requests[0]["body"]["model"], "teacher-x")
         self.assertEqual(srv.requests[1]["body"]["passed"], 30)
         self.assertEqual(srv.requests[2]["body"]["fulfills_count"], 1)

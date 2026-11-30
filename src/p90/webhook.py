@@ -174,12 +174,24 @@ def _post_json(url: str, token: str, payload: dict[str, Any], timeout: int) -> d
     return parsed if isinstance(parsed, dict) else {"ok": True}
 
 
+# Every way a send can fail without a bug in this module: socket and TLS errors, bad URLs,
+# HTTP protocol errors (bad status line, truncated body) and malformed or deeply nested JSON.
+_SEND_ERRORS = (OSError, ValueError, RecursionError, http.client.HTTPException)
+# Absolute local paths (POSIX or Windows) in a note are cut to their last component.
+_LOCAL_PATH_RE = re.compile(r"(?:[A-Za-z]:)?(?:[\\/][^\\/\s:'\"]+)+[\\/]([^\\/\s:'\"]+)")
+
+
+def scrub_local_paths(text: str) -> str:
+    """Replace absolute local paths with their final component so notes never publish them."""
+    return _LOCAL_PATH_RE.sub(r"\1", text)
+
+
 def _format_http_error(exc: Exception) -> str:
     if isinstance(exc, urllib.error.HTTPError):
         detail = ""
         try:
             parsed = json.loads(exc.read().decode("utf-8", errors="replace") or "null")
-        except (OSError, ValueError):
+        except (OSError, ValueError, RecursionError, http.client.HTTPException):
             parsed = None
         finally:
             exc.close()
@@ -196,6 +208,8 @@ def sanitize_payload(payload: dict[str, Any], cfg: dict[str, Any]) -> dict[str, 
     out = {key: payload[key] for key in _ALLOWED_PAYLOAD_KEYS if payload.get(key) not in (None, "")}
     stage = str(out.get("stage") or "authoring").strip().lower()
     out["stage"] = stage if stage in VALID_STAGES else "authoring"
+    if isinstance(out.get("note"), str):
+        out["note"] = scrub_local_paths(out["note"])
     if "contributor_handle" not in out and cfg.get("handle"):
         out["contributor_handle"] = cfg["handle"]
     if "contributor_name" not in out and cfg.get("display_name"):
@@ -225,7 +239,7 @@ def emit_webhook_event(
     body = sanitize_payload(payload, cfg)
     try:
         res = _post_json(cfg["url"], cfg["token"], body, timeout)
-    except (OSError, ValueError, http.client.HTTPException) as exc:
+    except _SEND_ERRORS as exc:
         err = _format_http_error(exc)
         if strict:
             raise RuntimeError(f"Webhook emit failed: {err}") from exc

@@ -161,9 +161,37 @@ def _cmd_search(args: argparse.Namespace) -> int:
     return 0
 
 
+def _emit_certify(args: argparse.Namespace, report) -> None:
+    common = {
+        "student_model": short_student_name(report.model),
+        "skill_id": report.skill_id,
+        "passed": report.distilled_passed,
+        "total": report.distilled_total,
+        "failures": report.distilled_failures,
+    }
+    if report.certified:
+        _emit(
+            args,
+            **common,
+            stage="certified",
+            status="done",
+            fulfills_count=len(report.fulfills),
+            note=f"Certified {report.skill_id} ({report.distilled_passed}/{report.distilled_total}, 0 fail)",
+        )
+    else:
+        _emit(
+            args,
+            **common,
+            stage="failed",
+            status="failed",
+            note=f"Not certified: {report.reasons[0] if report.reasons else 'gate failed'}",
+        )
+
+
 def _cmd_certify(args: argparse.Namespace) -> int:
     root = repo_root()
     report = evaluate_certification(args.skill, root, official=not args.third_party)
+    _emit_certify(args, report)
 
     if args.json:
         print(json.dumps(report_to_dict(report), ensure_ascii=False, indent=2))
@@ -192,31 +220,8 @@ def _cmd_certify(args: argparse.Namespace) -> int:
             out.parent.mkdir(parents=True, exist_ok=True)
             out.write_text(json.dumps(report_to_dict(report), ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
             print(f"\nWrote certification record: {out}")
-        _emit(
-            args,
-            student_model=short_student_name(report.model),
-            skill_id=report.skill_id,
-            stage="certified",
-            status="done",
-            passed=report.distilled_passed,
-            total=report.distilled_total,
-            failures=report.distilled_failures,
-            fulfills_count=len(report.fulfills),
-            note=f"Certified {report.skill_id} ({report.distilled_passed}/{report.distilled_total}, 0 fail)",
-        )
         return 0
 
-    _emit(
-        args,
-        student_model=short_student_name(report.model),
-        skill_id=report.skill_id,
-        stage="failed",
-        status="failed",
-        passed=report.distilled_passed,
-        total=report.distilled_total,
-        failures=report.distilled_failures,
-        note=f"Not certified: {report.reasons[0] if report.reasons else 'gate failed'}",
-    )
     print("\nFailed P90 Certification Gates:")
     for reason in report.reasons:
         print(f"  - {reason}")
