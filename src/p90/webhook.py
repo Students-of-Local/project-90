@@ -1,0 +1,253 @@
+"""Live in-progress telemetry for Project 90 agents.
+
+Events go to the site's agent webhook so the live board shows work before it merges.
+Emitting never fails an eval or certify run: an unconfigured, misconfigured or offline
+hub returns ``{"sent": False, ...}`` instead of raising (unless ``strict=True``).
+"""
+from __future__ import annotations
+
+import http.client
+import json
+import os
+import re
+import stat
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+from typing import Any
+
+from p90.catalog import SITE_URL
+
+DEFAULT_WEBHOOK_URL = SITE_URL.rstrip("/") + "/api/webhook/agent"
+DEFAULT_CONFIG_PATH = Path.home() / ".config" / "p90" / "agent-webhook.json"
+USER_AGENT = "project-90-cli/1.0"
+_BEARER_RE = re.compile(r"^[\x21-\x7e]+$")
+
+VALID_STAGES = frozenset(
+    {
+        "joined",
+        "claimed",
+        "queued",
+        "grouping",
+        "authoring",
+        "purifying",
+        "scanning",
+        "dev_eval",
+        "debugging",
+        "heldout_eval",
+        "certified",
+        "pr_open",
+        "reviewing",
+        "merged",
+        "blocked",
+        "failed",
+    }
+)
+
+_ALLOWED_PAYLOAD_KEYS = (
+    "agent_id",
+    "agent_name",
+    "model",
+    "student_model",
+    "wave",
+    "group_id",
+    "skill_id",
+    "stage",
+    "status",
+    "passed",
+    "total",
+    "failures",
+    "fulfills_count",
+    "pr_url",
+    "note",
+    "contributor_handle",
+    "contributor_name",
+)
+
+
+def validate_webhook_url(url: str) -> str:
+    """Return the URL if it is https://, or http:// on loopback for local tests; else raise ValueError."""
+    cleaned = str(url or "").strip()
+    if not cleaned:
+        raise ValueError("Webhook URL must not be empty.")
+    parsed = urllib.parse.urlsplit(cleaned)
+    scheme = parsed.scheme.lower()
+    host = (parsed.hostname or "").lower()
+    if scheme == "https" and host:
+        return cleaned
+    if scheme == "http" and host in {"127.0.0.1", "localhost", "::1"}:
+        return cleaned
+    raise ValueError(f"Webhook URL must use https:// (http:// only for loopback), got {cleaned!r}.")
+
+
+def check_config_permissions(path: Path) -> list[str]:
+    """Return errors when the config is a symlink, missing, or readable by group or others."""
+    if path.is_symlink():
+        return [f"Webhook config must not be a symlink: {path}"]
+    if not path.exists():
+        return [f"Webhook config does not exist: {path}"]
+    if os.name == "posix":
+        mode = stat.S_IMODE(path.stat().st_mode)
+        if mode & 0o077:
+            return [f"Webhook config {path} has mode {oct(mode)}; expected 0o600."]
+    return []
+
+
+def _checked_bearer(value: str, source: str) -> str:
+    """Return the bearer value if it is printable ASCII with no spaces; the error never echoes it."""
+    if not _BEARER_RE.fullmatch(value):
+        raise ValueError(f"Webhook token from {source} must be printable ASCII with no spaces or newlines.")
+    return value
+
+
+def resolve_config_path(config_path: Path | None = None) -> Path:
+    if config_path is not None:
+        return Path(config_path).expanduser()
+    env_cfg = (os.environ.get("P90_WEBHOOK_CONFIG") or "").strip()
+    if env_cfg:
+        return Path(env_cfg).expanduser()
+    return DEFAULT_CONFIG_PATH
+
+
+def load_webhook_config(config_path: Path | None = None) -> dict[str, Any] | None:
+    """Load url and token from P90_WEBHOOK_TOKEN/P90_WEBHOOK_URL, else a 0600 JSON file. None if unset."""
+    env_tok = (os.environ.get("P90_WEBHOOK_TOKEN") or "").strip()
+    if env_tok:
+        env_url = (os.environ.get("P90_WEBHOOK_URL") or "").strip()
+        return {
+            "url": validate_webhook_url(env_url or DEFAULT_WEBHOOK_URL),
+            "token": _checked_bearer(env_tok, "P90_WEBHOOK_TOKEN"),
+            "handle": (os.environ.get("P90_HANDLE") or "").strip() or None,
+            "display_name": None,
+            "teacher_model": (os.environ.get("P90_TEACHER_MODEL") or "").strip() or None,
+        }
+
+    target = resolve_config_path(config_path)
+    if not target.exists() and not target.is_symlink():
+        return None
+    perm_errors = check_config_permissions(target)
+    if perm_errors:
+        raise ValueError("; ".join(perm_errors))
+    data = json.loads(target.read_text(encoding="utf-8"))
+    if not isinstance(data, dict):
+        raise ValueError(f"Webhook config must be a JSON object: {target}")
+    token = str(data.get("token") or "").strip()
+    if not token:
+        raise ValueError(f"Webhook config missing non-empty 'token': {target}")
+    return {
+        "url": validate_webhook_url(str(data.get("url") or DEFAULT_WEBHOOK_URL)),
+        "token": _checked_bearer(token, str(target)),
+        "handle": data.get("handle"),
+        "display_name": data.get("display_name"),
+        "teacher_model": data.get("teacher_model"),
+    }
+
+
+class _RefuseRedirects(urllib.request.HTTPRedirectHandler):
+    """Never follow a redirect: the hub URL was validated, a redirect target was not."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):  # noqa: ANN001
+        return None
+
+
+_OPENER = urllib.request.build_opener(_RefuseRedirects)
+
+
+def _post_json(url: str, token: str, payload: dict[str, Any], timeout: int) -> dict[str, Any]:
+    req = urllib.request.Request(
+        url,
+        data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+        headers={
+            "Accept": "application/json",
+            "Content-Type": "application/json",
+            "User-Agent": USER_AGENT,
+        },
+        method="POST",
+    )
+    req.add_unredirected_header("Authorization", f"Bearer {token}")
+    with _OPENER.open(req, timeout=timeout) as resp:
+        raw = resp.read().decode("utf-8", errors="replace").strip()
+    if not raw:
+        return {"ok": True}
+    parsed = json.loads(raw)
+    return parsed if isinstance(parsed, dict) else {"ok": True}
+
+
+# Every way a send can fail without a bug in this module: socket and TLS errors, bad URLs,
+# HTTP protocol errors (bad status line, truncated body) and malformed or deeply nested JSON.
+_SEND_ERRORS = (OSError, ValueError, RecursionError, http.client.HTTPException)
+# Absolute local paths (POSIX or Windows) in a note are cut to their last component.
+_LOCAL_PATH_RE = re.compile(r"(?:[A-Za-z]:)?(?:[\\/][^\\/\s:'\"]+)+[\\/]([^\\/\s:'\"]+)")
+
+
+def scrub_local_paths(text: str) -> str:
+    """Replace absolute local paths with their final component so notes never publish them."""
+    return _LOCAL_PATH_RE.sub(r"\1", text)
+
+
+def _format_http_error(exc: Exception) -> str:
+    if isinstance(exc, urllib.error.HTTPError):
+        detail = ""
+        try:
+            parsed = json.loads(exc.read().decode("utf-8", errors="replace") or "null")
+        except (OSError, ValueError, RecursionError, http.client.HTTPException):
+            parsed = None
+        finally:
+            exc.close()
+        if isinstance(parsed, dict) and parsed.get("error"):
+            detail = f" ({parsed['error']})"
+        return f"HTTP {exc.code} {exc.reason}{detail}"
+    if isinstance(exc, urllib.error.URLError):
+        return f"URL error: {exc.reason}"
+    return type(exc).__name__
+
+
+def sanitize_payload(payload: dict[str, Any], cfg: dict[str, Any]) -> dict[str, Any]:
+    """Keep only known keys, force a valid stage, and fill contributor fields from config."""
+    out = {key: payload[key] for key in _ALLOWED_PAYLOAD_KEYS if payload.get(key) not in (None, "")}
+    stage = str(out.get("stage") or "authoring").strip().lower()
+    out["stage"] = stage if stage in VALID_STAGES else "authoring"
+    if isinstance(out.get("note"), str):
+        out["note"] = scrub_local_paths(out["note"])
+    if "contributor_handle" not in out and cfg.get("handle"):
+        out["contributor_handle"] = cfg["handle"]
+    if "contributor_name" not in out and cfg.get("display_name"):
+        out["contributor_name"] = cfg["display_name"]
+    if "model" not in out and cfg.get("teacher_model"):
+        out["model"] = cfg["teacher_model"]
+    return out
+
+
+def emit_webhook_event(
+    payload: dict[str, Any],
+    *,
+    config_path: Path | None = None,
+    timeout: int = 8,
+    strict: bool = False,
+) -> dict[str, Any]:
+    """Post one telemetry event. Returns a result dict; raises only when strict=True."""
+    try:
+        cfg = load_webhook_config(config_path)
+    except (OSError, ValueError) as exc:
+        if strict:
+            raise
+        return {"sent": False, "reason": "invalid_config", "error": str(exc)}
+    if cfg is None:
+        return {"sent": False, "reason": "unconfigured"}
+
+    body = sanitize_payload(payload, cfg)
+    try:
+        res = _post_json(cfg["url"], cfg["token"], body, timeout)
+    except _SEND_ERRORS as exc:
+        err = _format_http_error(exc)
+        if strict:
+            raise RuntimeError(f"Webhook emit failed: {err}") from exc
+        return {"sent": False, "reason": "request_failed", "error": err, "url": cfg["url"]}
+    return {
+        "sent": True,
+        "ok": bool(res.get("ok", True)),
+        "revision": res.get("revision"),
+        "stage": body["stage"],
+        "url": cfg["url"],
+    }
