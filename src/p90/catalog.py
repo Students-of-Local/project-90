@@ -264,18 +264,13 @@ DEFAULT_SITE_HEADERS = """/
 /*.json
   Cache-Control: public, max-age=60, must-revalidate
 
-/app.js
-  Cache-Control: public, max-age=60, must-revalidate
-
-/*.js
+/sitemap.xml
   Cache-Control: public, max-age=60, must-revalidate
 """
 
 LATEST_RESULTS_LIMIT = 10
-STAMPED_BRAND_ASSETS = ("logo.svg", "favicon.svg", "favicon-32.png", "apple-touch-icon.png")
+STAMPED_BRAND_ASSETS = ("favicon.svg", "favicon-32.png", "apple-touch-icon.png")
 SITE_STATIC_ASSETS = (
-    "app.js",
-    "logo.svg",
     "favicon.svg",
     "favicon-32.png",
     "apple-touch-icon.png",
@@ -541,18 +536,14 @@ def _has_verified_instances_and_selftest(
 
 def compute_build_id(
     catalog: dict[str, Any],
-    app_js_path: Path | None = None,
     *,
     latest_results: list[dict[str, Any]] | None = None,
     asset_paths: list[Path] | None = None,
 ) -> str:
-    """Compute a deterministic short build ID from catalog contents, results logs, app.js, and brand assets."""
+    """Compute a deterministic short build ID from catalog contents, results logs, and brand assets."""
     hasher = hashlib.sha256()
     canonical = {k: v for k, v in catalog.items() if k not in {"generated_utc", "build_id"}}
     hasher.update(json.dumps(canonical, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
-    if app_js_path is not None and app_js_path.is_file():
-        hasher.update(b"\n--app.js--\n")
-        hasher.update(app_js_path.read_bytes())
     if latest_results:
         hasher.update(b"\n--latest-results--\n")
         hasher.update(
@@ -578,51 +569,85 @@ def _stamp_element_text(document: str, elem_id: str, text: str) -> tuple[str, in
     )
 
 
+def _stamp_attr(document: str, elem_id: str, attr: str, value: str) -> tuple[str, int]:
+    pattern = re.compile(
+        rf'(<[a-zA-Z0-9]+\b[^>]*\bid="{re.escape(elem_id)}"[^>]*\b{re.escape(attr)}=")[^"]*(")'
+    )
+    return pattern.subn(lambda m: f"{m.group(1)}{html.escape(value, quote=True)}{m.group(2)}", document, count=1)
+
+
+def data_as_of(latest_results: list[dict[str, Any]]) -> str | None:
+    """The newest logged result time (ISO UTC), so the stamp changes only when results change."""
+    stamps = [r["timestamp_utc"] for r in latest_results if isinstance(r.get("timestamp_utc"), str)]
+    return max(stamps) if stamps else None
+
+
+def format_as_of(iso_utc: str | None) -> str:
+    if not iso_utc:
+        return "no results yet"
+    dt = datetime.strptime(iso_utc, "%Y-%m-%dT%H:%M:%SZ")
+    return f"{dt:%b} {dt.day}, {dt.year}, {dt:%H:%M} UTC"
+
+
 def _stamp_index_html(
     index_html: str,
     *,
-    headline: str,
+    stats: dict[str, Any],
     build_id: str,
-    headline_parts: dict[str, str] | None = None,
-    bar_pct: int | None = None,
+    as_of_utc: str | None,
 ) -> str:
-    parts = headline_parts or {
-        "primary": headline,
-        "secondary": "",
-        "trials": "",
-        "registry": "",
-        "summary": headline,
+    """Bake registry numbers, build ID and data-as-of into the page so it reads without JavaScript.
+
+    Every value is replaced in place, so stamping an already stamped page gives the same page.
+    """
+    skills = int(stats.get("certified_skills", 0))
+    trials = int(stats.get("total_blind_trials", 0))
+    failures = int(stats.get("total_blind_failures", 0))
+    texts = {
+        "b-skills": f"{skills:,}",
+        "b-trials": f"{trials:,}",
+        "b-failures": f"{failures:,} {'failure' if failures == 1 else 'failures'}",
+        "b-build": build_id,
+        "b-asof": format_as_of(as_of_utc),
     }
     stamped = index_html
-    stamped, primary_count = _stamp_element_text(stamped, "st-primary", parts["primary"])
-    stamped, summary_count = _stamp_element_text(stamped, "st-summary", parts["summary"])
-    if primary_count == 0 and summary_count == 0:
-        raise ValueError("site/index.html is missing #st-primary or #st-summary element")
+    for elem_id, text in texts.items():
+        stamped, count = _stamp_element_text(stamped, elem_id, text)
+        if count != 1:
+            raise ValueError(f"site/index.html is missing #{elem_id}")
+    stamped, count = _stamp_attr(stamped, "b-asof", "datetime", as_of_utc or "")
+    if count != 1:
+        raise ValueError("site/index.html is missing the datetime attribute on #b-asof")
 
-    if parts.get("secondary"):
-        stamped, _ = _stamp_element_text(stamped, "st-secondary", parts["secondary"])
-    if parts.get("trials"):
-        stamped, _ = _stamp_element_text(stamped, "st-trials", parts["trials"])
-    if parts.get("registry"):
-        stamped, _ = _stamp_element_text(stamped, "st-registry", parts["registry"])
-    if bar_pct is not None:
-        bar_re = re.compile(r'(<div\b[^>]*\bid="st-bar"[^>]*\bstyle="width:\s*)[^";]+(")')
-        stamped = bar_re.sub(rf"\g<1>{bar_pct}%\2", stamped, count=1)
-
-    script_re = re.compile(r'<script\b[^>]*\bsrc="\./app\.js(?:\?[^"]*)?"[^>]*></script>')
-    stamped, script_count = script_re.subn(
-        f'<script src="./app.js?v={build_id}" data-build-id="{build_id}" defer></script>',
-        stamped,
-        count=1,
-    )
-    if script_count != 1:
-        raise ValueError("site/index.html is missing ./app.js script tag")
+    # The page script reads these when the hub feed has no repo stats (mirror copies, an empty hub).
+    baked = {
+        "build_id": build_id,
+        "data_as_of_utc": as_of_utc,
+        "certified_skills": skills,
+        "total_blind_trials": trials,
+        "total_blind_failures": failures,
+    }
+    payload = json.dumps(baked, sort_keys=True, separators=(",", ":")).replace("<", "\\u003c")
+    build_re = re.compile(r'(<script type="application/json" id="p90-build">)(.*?)(</script>)', re.DOTALL)
+    stamped, count = build_re.subn(lambda m: f"{m.group(1)}{payload}{m.group(3)}", stamped, count=1)
+    if count != 1:
+        raise ValueError("site/index.html is missing the #p90-build JSON block")
 
     for asset in STAMPED_BRAND_ASSETS:
         asset_re = re.compile(rf'((?:href|src)="\./{re.escape(asset)})(?:\?[^"]*)?(")')
         stamped = asset_re.sub(rf"\1?v={build_id}\2", stamped)
 
     return stamped
+
+
+def render_sitemap() -> str:
+    """The P90 site serves one indexable page. Retired preview paths stay out."""
+    return (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
+        f"  <url><loc>{SITE_URL}</loc></url>\n"
+        "</urlset>\n"
+    )
 
 
 def format_readme_badge_line(stats: dict[str, Any]) -> str:
@@ -689,27 +714,27 @@ def sync_readme_counts(root: Path | None = None, catalog: dict[str, Any] | None 
     return False
 
 
-def stamp_site_assets(root: Path, site_dir: Path, catalog: dict[str, Any]) -> None:
-    """Bake the computed headline and build ID into index.html and ensure site assets and _headers exist."""
+def stamp_site_assets(
+    root: Path,
+    site_dir: Path,
+    catalog: dict[str, Any],
+    *,
+    as_of_utc: str | None = None,
+) -> None:
+    """Bake registry numbers and the build ID into index.html and write the sitemap, assets and _headers."""
     src_site = root / "site"
     build_id = catalog["build_id"]
-    stats = catalog["stats"]
-    headline = format_headline(stats)
-    headline_parts = format_headline_parts(stats, catalog.get("reference_student"))
-    fulfilled = int(stats.get("tasks_fulfilled", stats.get("tasks_tested", 0)))
-    total = max(1, int(stats.get("total_tasks", fulfilled)))
-    bar_pct = max(2, round((fulfilled / total) * 100))
 
     src_index = (site_dir / "index.html") if (site_dir / "index.html").is_file() else (src_site / "index.html")
     if src_index.is_file():
         stamped = _stamp_index_html(
             src_index.read_text(encoding="utf-8"),
-            headline=headline,
+            stats=catalog["stats"],
             build_id=build_id,
-            headline_parts=headline_parts,
-            bar_pct=bar_pct,
+            as_of_utc=as_of_utc,
         )
         (site_dir / "index.html").write_text(stamped, encoding="utf-8")
+    (site_dir / "sitemap.xml").write_text(render_sitemap(), encoding="utf-8")
 
     if site_dir.resolve() != src_site.resolve() and src_site.is_dir():
         for asset in SITE_STATIC_ASSETS:
@@ -761,12 +786,16 @@ def build_site(
     site_dir.mkdir(parents=True, exist_ok=True)
 
     catalog = build_catalog(base)
-    status = build_status(base, catalog=catalog, git_sha=git_sha)
     out_json = site_dir / "catalog.json"
+    # Same inputs, same build: keep the earlier timestamp so a rebuild with nothing new writes identical files.
+    previous = _load_json_if_exists(out_json)
+    if previous is not None and previous.get("build_id") == catalog["build_id"] and previous.get("generated_utc"):
+        catalog["generated_utc"] = previous["generated_utc"]
+    status = build_status(base, catalog=catalog, git_sha=git_sha)
     out_json.write_text(json.dumps(catalog, ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf-8")
     out_status = site_dir / "status.json"
     out_status.write_text(json.dumps(status, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    stamp_site_assets(base, site_dir, catalog)
+    stamp_site_assets(base, site_dir, catalog, as_of_utc=data_as_of(status["latest_results"]))
     return catalog
 
 
@@ -942,7 +971,6 @@ def build_catalog(root: Path | None = None) -> dict[str, Any]:
     }
     catalog["build_id"] = compute_build_id(
         catalog,
-        base / "site" / "app.js",
         latest_results=collect_latest_results(base),
         asset_paths=[base / "site" / name for name in STAMPED_BRAND_ASSETS],
     )

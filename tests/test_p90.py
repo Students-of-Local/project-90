@@ -211,16 +211,13 @@ class TestP90Core(unittest.TestCase):
             )
             (troot / "site").mkdir()
             (troot / "site" / "index.html").write_text(
-                '<html><body>'
-                '<span class="meter-primary" id="st-primary">Loading...</span>'
-                '<p class="meter-secondary" id="st-secondary"></p>'
-                '<span class="meter-meta" id="st-trials"></span>'
-                '<div class="meter-fill" id="st-bar" style="width: 2%"></div>'
-                '<span class="meter-registry" id="st-registry"></span>'
-                '<script src="./app.js" defer></script></body></html>\n',
+                '<html><head><link rel="icon" href="./favicon.svg"></head><body>'
+                '<dd class="v" id="b-trials">0</dd><dd class="s" id="b-failures">0 failures</dd>'
+                '<dd class="v" id="b-skills">0</dd>'
+                '<span id="b-build">dev</span> <time id="b-asof" datetime="">no results yet</time>'
+                '<script type="application/json" id="p90-build">{}</script></body></html>\n',
                 encoding="utf-8",
             )
-            (troot / "site" / "app.js").write_text("console.log('v1');\n", encoding="utf-8")
             (troot / "README.md").write_text(
                 "  <!-- p90:scope-badge:start -->\n  stale\n  <!-- p90:scope-badge:end -->\n"
                 "<!-- p90:status-summary:start -->\nstale\n<!-- p90:status-summary:end -->\n",
@@ -244,17 +241,16 @@ class TestP90Core(unittest.TestCase):
             self.assertEqual(parts1["registry"], "Task registry: 5 candidates, 3 awaiting tests")
 
             idx1 = (troot / "site" / "index.html").read_text(encoding="utf-8")
-            self.assertIn(f'id="st-primary">{parts1["primary"]}</span>', idx1)
-            self.assertIn(f'id="st-secondary">{parts1["secondary"]}</p>', idx1)
-            self.assertIn(f'id="st-trials">{parts1["trials"]}</span>', idx1)
-            self.assertIn(f'id="st-registry">{parts1["registry"]}</span>', idx1)
-            self.assertIn(f'./app.js?v={cat1["build_id"]}', idx1)
-            self.assertIn(f'data-build-id="{cat1["build_id"]}"', idx1)
+            self.assertIn('id="b-skills">1</dd>', idx1)
+            self.assertIn('id="b-trials">30</dd>', idx1)
+            self.assertIn('id="b-failures">0 failures</dd>', idx1)
+            self.assertIn(f'id="b-build">{cat1["build_id"]}</span>', idx1)
+            self.assertIn(f'./favicon.svg?v={cat1["build_id"]}', idx1)
 
             headers = (troot / "site" / "_headers").read_text(encoding="utf-8")
             self.assertIn("Cache-Control: public, max-age=60, must-revalidate", headers)
             self.assertIn("/catalog.json", headers)
-            self.assertIn("/app.js", headers)
+            self.assertNotIn("/app.js", headers)
 
             sb1 = render_scoreboard(troot)
             self.assertIn(expected_headline_1, sb1)
@@ -292,9 +288,8 @@ class TestP90Core(unittest.TestCase):
             parts2 = format_headline_parts(s2, cat2.get("reference_student"))
             self.assertEqual(parts2["registry"], "Task registry: 7 candidates, 5 awaiting tests")
             idx2 = (troot / "site" / "index.html").read_text(encoding="utf-8")
-            self.assertIn(f'id="st-primary">{parts2["primary"]}</span>', idx2)
-            self.assertIn(f'id="st-registry">{parts2["registry"]}</span>', idx2)
-            self.assertIn(f'./app.js?v={cat2["build_id"]}', idx2)
+            self.assertIn(f'id="b-build">{cat2["build_id"]}</span>', idx2)
+            self.assertNotIn(f'id="b-build">{cat1["build_id"]}</span>', idx2)
 
             sb2 = render_scoreboard(troot)
             self.assertIn("7 across 5 domains", sb2)
@@ -313,19 +308,11 @@ class TestP90Core(unittest.TestCase):
         self.assertEqual(s["tasks_tested"] + s["tasks_planned"], s["total_tasks"])
         self.assertGreater(s["domains_count"], 8)
         headline = format_headline(s)
-        parts = format_headline_parts(s, cat.get("reference_student"))
 
         index_html = (ROOT / "site" / "index.html").read_text(encoding="utf-8")
-        self.assertIn(
-            '<p class="hypothesis">It is hypothesized that 90% of repetitive tasks can be done by small models like LFM3 1.7B.</p>',
-            index_html,
-        )
-        self.assertNotIn("This hypothesis is currently being tested.", index_html)
-        self.assertIn(f'id="st-primary">{parts["primary"]}</span>', index_html)
-        self.assertIn(f'id="st-secondary">{parts["secondary"]}</p>', index_html)
-        self.assertIn(f'id="st-trials">{parts["trials"]}</span>', index_html)
-        self.assertIn(f'id="st-registry">{parts["registry"]}</span>', index_html)
-        self.assertIn(f'./app.js?v={cat["build_id"]}', index_html)
+        self.assertIn(f'id="b-skills">{s["certified_skills"]:,}</dd>', index_html)
+        self.assertIn(f'id="b-trials">{s["total_blind_trials"]:,}</dd>', index_html)
+        self.assertIn(f'id="b-build">{cat["build_id"]}</span>', index_html)
 
         sb_source = (ROOT / "src" / "p90" / "scoreboard.py").read_text(encoding="utf-8")
         self.assertNotIn("across 8 domains", sb_source)

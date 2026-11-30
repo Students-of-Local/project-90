@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Builds the site/next fixtures from the live hub's own reducers and buildPublicState, so their shape is the hub's.
+// Builds the site feed fixtures from the live hub's own reducers and buildPublicState, so their shape is the hub's.
 //
 //   node tests/fixtures/site_next/generate.mjs --main <p90-state.mjs> --desk <p90-state.mjs> --live <live.json> [--rename old=new]
 //
