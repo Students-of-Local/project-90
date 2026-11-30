@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -12,6 +14,158 @@ MAX_SKILL_LINES = 250
 MIN_DEV_CASES = 5
 MIN_HELDOUT_CASES = 10
 SUPPORTED_SCRIPT_SUFFIXES = {".py", ".rs", ".go", ".zig"}
+_MAX_CANON_DEPTH = 64
+
+
+class _JsonDepthError(ValueError):
+    """Raised when syntactically valid JSON nesting depth exceeds _MAX_CANON_DEPTH."""
+
+
+class _NonFiniteJsonError(ValueError):
+    """Raised when JSON contains NaN, Infinity, or overflowing float literals."""
+
+
+_JSON_TOK_RE = re.compile(
+    r'\s*(?P<tok>true|false|null|-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?|"[^"\\]*(?:\\.[^"\\]*)*"|[\{\}\[\]:,])'
+)
+
+
+def _check_json_depth_raw(text: str, max_depth: int = _MAX_CANON_DEPTH) -> None:
+    """Validate structural JSON depth iteratively before json.loads without penalizing non-JSON strings."""
+    stack: list[str] = []
+    expect, pos, n = "VAL", 0, len(text)
+    while pos < n:
+        m = _JSON_TOK_RE.match(text, pos)
+        if not m:
+            return
+        tok, pos = m.group("tok"), m.end()
+        if expect == "KEY_OR_RBRACE":
+            if tok == "}":
+                stack.pop()
+                expect = "AFTER_VAL"
+            elif tok.startswith('"'):
+                expect = "COLON"
+            else:
+                return
+        elif expect == "KEY":
+            if tok.startswith('"'):
+                expect = "COLON"
+            else:
+                return
+        elif expect == "COLON":
+            if tok == ":":
+                expect = "VAL"
+            else:
+                return
+        elif expect == "AFTER_VAL":
+            if not stack:
+                return
+            if tok == ",":
+                expect = "KEY" if stack[-1] == "{" else "VAL"
+            elif tok == ("}" if stack[-1] == "{" else "]"):
+                stack.pop()
+            else:
+                return
+        else:
+            if expect == "VAL_OR_RBRACK" and tok == "]":
+                stack.pop()
+                expect = "AFTER_VAL"
+            elif tok in ("{", "["):
+                if len(stack) > max_depth:
+                    raise _JsonDepthError(f"JSON nesting exceeds max depth {_MAX_CANON_DEPTH}")
+                stack.append(tok)
+                expect = "KEY_OR_RBRACE" if tok == "{" else "VAL_OR_RBRACK"
+            elif tok not in ("}", "]", ":", ","):
+                if len(stack) > max_depth:
+                    raise _JsonDepthError(f"JSON nesting exceeds max depth {_MAX_CANON_DEPTH}")
+                expect = "AFTER_VAL"
+                if not stack:
+                    return
+            else:
+                return
+
+
+def _reject_non_finite(token: str) -> Any:
+    raise _NonFiniteJsonError(f"Non-finite JSON constant not allowed: {token!r}")
+
+
+def _parse_finite_float(token: str) -> float:
+    val = float(token)
+    if not math.isfinite(val):
+        raise _NonFiniteJsonError(f"Non-finite JSON float not allowed: {token!r}")
+    return val
+
+
+def _strict_loads(text: str, *, max_depth: int = _MAX_CANON_DEPTH) -> Any:
+    _check_json_depth_raw(text, max_depth=max_depth)
+    return json.loads(text, parse_constant=_reject_non_finite, parse_float=_parse_finite_float)
+
+
+def parse_strict_json(text: str, *, max_depth: int = _MAX_CANON_DEPTH) -> tuple[bool, Any]:
+    """Parse JSON rejecting NaN, Infinity, overflowing exponents, and excessive depth."""
+    try:
+        return True, _strict_loads(text, max_depth=max_depth)
+    except (json.JSONDecodeError, ValueError, RecursionError):
+        return False, None
+
+
+def canonicalize_json_value(val: Any) -> Any:
+    """Iteratively validate and normalize JSON values (depth <= 64, finite numbers, integer-float match)."""
+    root: list[Any] = [None]
+    stack: list[tuple[Any, Any, Any, int]] = [(val, root, 0, 0)]
+    while stack:
+        cur, parent, key, depth = stack.pop()
+        if depth > _MAX_CANON_DEPTH:
+            raise ValueError(f"JSON nesting exceeds max depth {_MAX_CANON_DEPTH}")
+        if cur is None or isinstance(cur, (bool, str, int)):
+            parent[key] = cur
+        elif isinstance(cur, float):
+            if not math.isfinite(cur):
+                raise ValueError("Non-finite float not allowed in JSON payload")
+            parent[key] = int(cur) if cur.is_integer() and abs(cur) < (1 << 53) else cur
+        elif isinstance(cur, list):
+            out: list[Any] = [None] * len(cur)
+            parent[key] = out
+            for idx in range(len(cur) - 1, -1, -1):
+                stack.append((cur[idx], out, idx, depth + 1))
+        elif isinstance(cur, dict):
+            out_dict: dict[str, Any] = {}
+            parent[key] = out_dict
+            for k, v in cur.items():
+                if not isinstance(k, str):
+                    raise ValueError("JSON object keys must be strings")
+                stack.append((v, out_dict, k, depth + 1))
+        else:
+            raise ValueError(f"Unsupported JSON payload type: {type(cur).__name__}")
+    return root[0]
+
+
+def canonical_payload_key(val: Any) -> str:
+    """Return a canonical comparison key equating stringified JSON objects/arrays and integer floats."""
+    if isinstance(val, str):
+        stripped = val.strip()
+        if stripped.startswith(("{", "[")):
+            try:
+                parsed = _strict_loads(stripped)
+            except (_JsonDepthError, _NonFiniteJsonError, RecursionError) as exc:
+                raise ValueError(str(exc)) from exc
+            except json.JSONDecodeError:
+                parsed = None
+            if isinstance(parsed, (dict, list)):
+                canon = canonicalize_json_value(parsed)
+                return "json:" + json.dumps(canon, sort_keys=True, ensure_ascii=True, separators=(",", ":"), allow_nan=False)
+        return f"str:{stripped}"
+    canon = canonicalize_json_value(val)
+    prefix = "json:" if isinstance(canon, (dict, list)) else "scalar:"
+    return prefix + json.dumps(canon, sort_keys=True, ensure_ascii=True, separators=(",", ":"), allow_nan=False)
+
+
+def payloads_equivalent(a: Any, b: Any) -> bool:
+    """Return True when two payloads have the same canonical form."""
+    try:
+        return canonical_payload_key(a) == canonical_payload_key(b)
+    except ValueError:
+        return False
 
 
 @dataclass(frozen=True)
@@ -108,17 +262,18 @@ def load_jsonl(path: Path) -> list[dict[str, Any]]:
         if not stripped:
             continue
         try:
-            obj = json.loads(stripped)
-        except json.JSONDecodeError as exc:
+            obj = _strict_loads(stripped, max_depth=_MAX_CANON_DEPTH + 1)
+        except (json.JSONDecodeError, ValueError, RecursionError) as exc:
             raise ValueError(f"{path}:{idx}: invalid JSON: {exc}") from exc
         if not isinstance(obj, dict):
             raise ValueError(f"{path}:{idx}: expected JSON object")
         if "id" not in obj or "input" not in obj or "expected" not in obj:
             raise ValueError(f"{path}:{idx}: case must include 'id', 'input', and 'expected'")
-        if "reference_output" in obj:
-            ref_out = obj["reference_output"]
-            if not isinstance(ref_out, str) or not ref_out.strip():
-                raise ValueError(f"{path}:{idx}: 'reference_output' must be a non-empty string when present")
+        for field in ("reference_output", "counterexample_output"):
+            if field in obj:
+                fval = obj[field]
+                if not isinstance(fval, str) or not fval.strip():
+                    raise ValueError(f"{path}:{idx}: {field!r} must be a non-empty string when present")
         rows.append(obj)
     return rows
 
@@ -129,7 +284,10 @@ def load_skill(skill_id: str, root: Path | None = None, *, require_files: bool =
     manifest_path = skill_dir / "manifest.json"
     if manifest_path.is_symlink() or not manifest_path.is_file():
         raise FileNotFoundError(f"Missing manifest.json in {skill_dir}")
-    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    try:
+        manifest = _strict_loads(manifest_path.read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, ValueError, RecursionError) as exc:
+        raise ValueError(f"{skill_id}: invalid manifest.json: {exc}") from exc
     if not isinstance(manifest, dict):
         raise ValueError(f"{skill_id}: manifest.json must be a JSON object")
 
@@ -170,6 +328,23 @@ def discover_skills(root: Path | None = None) -> list[str]:
     )
 
 
+def _validate_probe_entry(skill_id: str, field: str, val: Any, errors: list[str]) -> str | None:
+    is_empty_str = isinstance(val, str) and not val.strip()
+    is_empty_coll = isinstance(val, (dict, list)) and len(val) == 0
+    if not isinstance(val, (str, dict, list)) or is_empty_str or is_empty_coll:
+        errors.append(f"{skill_id}: {field} must be a non-empty string, dict, or list")
+        return None
+    try:
+        key = canonical_payload_key(val)
+    except ValueError as exc:
+        errors.append(f"{skill_id}: {field} contains invalid JSON payload: {exc}")
+        return None
+    if key in {"json:{}", "json:[]"}:
+        errors.append(f"{skill_id}: {field} must not be an empty JSON object or array")
+        return None
+    return key
+
+
 def validate_skill(skill_id: str, root: Path | None = None) -> list[str]:
     """Return a list of validation errors (empty list means valid)."""
     errors: list[str] = []
@@ -188,7 +363,13 @@ def validate_skill(skill_id: str, root: Path | None = None) -> list[str]:
         errors.append(f"{skill_id}: manifest id '{m.get('id')}' does not match folder name")
 
     max_params = m.get("max_params_b")
-    if not isinstance(max_params, (int, float)) or max_params <= 0 or max_params > MAX_TOASTER_PARAMS_B:
+    if (
+        isinstance(max_params, bool)
+        or not isinstance(max_params, (int, float))
+        or not math.isfinite(max_params)
+        or max_params <= 0
+        or max_params > MAX_TOASTER_PARAMS_B
+    ):
         errors.append(
             f"{skill_id}: max_params_b={max_params!r} violates toaster budget (must be <= {MAX_TOASTER_PARAMS_B})"
         )
@@ -203,12 +384,28 @@ def validate_skill(skill_id: str, root: Path | None = None) -> list[str]:
             if not isinstance(oschema, dict) or oschema.get("type") != "object":
                 errors.append(f"{skill_id}: {schema_key} must be a JSON Schema dict with type='object'")
 
+    probe_checks: list[tuple[str, str]] = []
     if "honesty_probe_input" in m:
-        probe_in = m["honesty_probe_input"]
-        is_empty_str = isinstance(probe_in, str) and not probe_in.strip()
-        is_empty_coll = isinstance(probe_in, (dict, list)) and len(probe_in) == 0
-        if not isinstance(probe_in, (str, dict, list)) or is_empty_str or is_empty_coll:
-            errors.append(f"{skill_id}: honesty_probe_input must be a non-empty string, dict, or list")
+        pkey = _validate_probe_entry(skill_id, "honesty_probe_input", m["honesty_probe_input"], errors)
+        if pkey is not None:
+            probe_checks.append(("honesty_probe_input", pkey))
+    if "honesty_probe_inputs" in m:
+        pins = m["honesty_probe_inputs"]
+        if not isinstance(pins, list) or len(pins) != 2:
+            errors.append(f"{skill_id}: honesty_probe_inputs must be a 2-element list")
+        else:
+            pkeys = [
+                _validate_probe_entry(skill_id, f"honesty_probe_inputs[{i}]", item, errors)
+                for i, item in enumerate(pins)
+            ]
+            if all(k is not None for k in pkeys):
+                if pkeys[0] == pkeys[1]:
+                    errors.append(f"{skill_id}: honesty_probe_inputs entries must be distinct")
+                probe_checks.extend((f"honesty_probe_inputs[{i}]", str(k)) for i, k in enumerate(pkeys))
+
+    grading_mode = m.get("grading_mode")
+    if grading_mode is not None and (not isinstance(grading_mode, str) or grading_mode not in {"exact", "rubric"}):
+        errors.append(f"{skill_id}: grading_mode must be 'exact' or 'rubric'")
 
     if not spec.skill_md_path.is_file():
         errors.append(f"{skill_id}: missing {spec.skill_md_path.name}")
@@ -251,24 +448,31 @@ def validate_skill(skill_id: str, root: Path | None = None) -> list[str]:
             errors.append(str(exc))
 
     errors.extend(check_split_disjointness(skill_id, dev_cases, heldout_cases))
-    if "honesty_probe_input" in m:
-        probe_in = m["honesty_probe_input"]
-        is_valid_probe = (
-            isinstance(probe_in, (str, dict, list))
-            and not (isinstance(probe_in, str) and not probe_in.strip())
-            and not (isinstance(probe_in, (dict, list)) and len(probe_in) == 0)
-        )
-        if is_valid_probe:
-            probe_hash = _hash_input_payload(probe_in)
-            split_hashes = {_hash_input_payload(c["input"]) for c in (*dev_cases, *heldout_cases)}
-            if probe_hash in split_hashes:
-                errors.append(f"{skill_id}: honesty_probe_input must not match any dev or heldout eval input")
+    all_cases = (*dev_cases, *heldout_cases)
+    if grading_mode == "rubric" and any(
+        not (isinstance(c.get("reference_output"), str) and c["reference_output"].strip()) for c in all_cases
+    ):
+        errors.append(f"{skill_id}: grading_mode='rubric' requires reference_output on all dev and heldout cases")
+    if probe_checks and all_cases:
+        try:
+            split_keys = {
+                canonical_payload_key(val)
+                for c in all_cases
+                for val in (c["input"], c["expected"], *([c["reference_output"]] if "reference_output" in c else []))
+            }
+        except ValueError as exc:
+            errors.append(f"{skill_id}: invalid eval payload: {exc}")
+        else:
+            for field_name, pkey in probe_checks:
+                if pkey in split_keys:
+                    errors.append(
+                        f"{skill_id}: {field_name} must not match any dev or heldout eval input, expected, or reference_output"
+                    )
     return errors
 
 
 def _hash_input_payload(val: Any) -> str:
-    raw = json.dumps(val, sort_keys=True) if not isinstance(val, str) else val.strip()
-    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+    return hashlib.sha256(canonical_payload_key(val).encode("utf-8", errors="surrogatepass")).hexdigest()
 
 
 def resolve_bare_output_schema(manifest: dict[str, Any]) -> dict[str, Any] | None:
@@ -297,7 +501,11 @@ def check_split_disjointness(
     if overlap_ids:
         errors.append(f"{skill_id}: dev and heldout share ids: {sorted(overlap_ids)}")
 
-    overlap_inputs = {_hash_input_payload(c["input"]) for c in dev_cases} & {_hash_input_payload(c["input"]) for c in heldout_cases}
+    try:
+        overlap_inputs = {_hash_input_payload(c["input"]) for c in dev_cases} & {_hash_input_payload(c["input"]) for c in heldout_cases}
+    except ValueError as exc:
+        errors.append(f"{skill_id}: invalid eval input payload: {exc}")
+        return errors
     if overlap_inputs:
         errors.append(f"{skill_id}: dev and heldout share identical input payloads")
     return errors
@@ -309,12 +517,12 @@ def validate_repo(root: Path | None = None) -> list[str]:
     reg_path = base / "registry" / "tasks.json"
     if not reg_path.is_file():
         return ["Missing registry/tasks.json"]
-    registry = json.loads(reg_path.read_text(encoding="utf-8"))
+    registry = _strict_loads(reg_path.read_text(encoding="utf-8"))
     tasks = list(registry.get("tasks", []))
     domains_dir = base / "registry" / "domains"
     if domains_dir.is_dir():
         for shard in sorted(domains_dir.glob("*.json")):
-            tasks.extend(json.loads(shard.read_text(encoding="utf-8")).get("tasks", []))
+            tasks.extend(_strict_loads(shard.read_text(encoding="utf-8")).get("tasks", []))
     reg_ids = [t["id"] for t in tasks]
     if len(reg_ids) != len(set(reg_ids)):
         errors.append("registry/tasks.json contains duplicate task ids")
