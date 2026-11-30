@@ -503,20 +503,32 @@ def load_population(frame_dir: Path) -> tuple[list[dict], dict]:
     return sorted(rows, key=task_key), src
 
 
-def rubric_text(path: Path) -> str:
-    """The labeler text between the rubric markers, exactly as committed."""
-    text = path.read_text(encoding="utf-8")
+def rubric_block(text: str, where: object) -> str:
+    """The labeler text between the rubric markers."""
     start, end = text.find(RUBRIC_BEGIN), text.find(RUBRIC_END)
     if start < 0 or end < start:
-        raise FrameError(f"FIX: {path} lacks the {RUBRIC_BEGIN} ... {RUBRIC_END} block")
+        raise FrameError(f"FIX: {where} lacks the {RUBRIC_BEGIN} ... {RUBRIC_END} block")
     return text[start + len(RUBRIC_BEGIN):end].strip("\n")
 
 
+def rubric_text(path: Path) -> str:
+    return rubric_block(path.read_text(encoding="utf-8"), path)
+
+
+def committed_rubric(frame_dir: Path) -> tuple[str, str]:
+    """(labeler text, SHA-256 of the committed RUBRIC.md blob). The only rubric any labeler sees."""
+    blob = require_committed(frame_dir, RUBRIC_FILE)
+    text = blob.decode("utf-8")
+    if "\r" in text:
+        raise FrameError(f"FIX: the committed {RUBRIC_FILE} has CR characters; commit it with LF line endings")
+    return rubric_block(text, frame_dir / RUBRIC_FILE), hashlib.sha256(blob).hexdigest()
+
+
 def recheck_ids(population: list[dict], source_sha256: str) -> list[str]:
-    """The 200 statements for the blind second pass, fixed by the pinned source file."""
-    rng = random.Random(seed_from_sha256(source_sha256))
-    ids = [row["task_id"] for row in population]
-    return sorted(rng.sample(ids, min(RECHECK_SIZE, len(ids))), key=int)
+    """The 200 statements for the blind second pass: lowest rank under the pinned source file's seed."""
+    seed = seed_from_sha256(source_sha256)
+    chosen = ranked(population, seed)[:RECHECK_SIZE]
+    return sorted((row["task_id"] for row in chosen), key=int)
 
 
 def statement_text(row: dict) -> str:
@@ -536,9 +548,9 @@ def prompt_row(labeler: str, row: dict, rubric: str, user: str) -> dict:
     }
 
 
-def build_prompts(frame_dir: Path, labeler: str, rubric_path: Path) -> list[dict]:
+def build_prompts(frame_dir: Path, labeler: str) -> list[dict]:
     population, src = load_population(frame_dir)
-    rubric = rubric_text(rubric_path)
+    rubric, _ = committed_rubric(frame_dir)
     if labeler in FIRST_PASS:
         rows = population
     elif labeler == "recheck":
@@ -561,8 +573,7 @@ def _cmd_fetch(args: argparse.Namespace) -> int:
 
 def _cmd_prompts(args: argparse.Namespace) -> int:
     frame_dir = _frame_dir(args)
-    rubric = Path(args.rubric) if args.rubric else frame_dir / RUBRIC_FILE
-    rows = build_prompts(frame_dir, args.labeler, rubric)
+    rows = build_prompts(frame_dir, args.labeler)
     out = Path(args.out) if args.out else repo_root() / "runs" / "frame" / f"{args.labeler}.prompts.jsonl"
     write_jsonl(out, rows)
     print(f"wrote {len(rows)} {args.labeler} requests ({LABELERS[args.labeler]}, temperature 0) to {out}")
@@ -622,7 +633,6 @@ def register(sub: argparse._SubParsersAction) -> None:
     add("fetch", _cmd_fetch, "Download the pinned O*NET task statements and verify their SHA-256")
     p_p = add("prompts", _cmd_prompts, "Write one labeling request per statement as JSONL (no network)")
     p_p.add_argument("--labeler", required=True, choices=PROMPT_LABELERS)
-    p_p.add_argument("--rubric", default=None, help="Rubric path (default: <frame-dir>/RUBRIC.md)")
     p_p.add_argument("--out", default=None, help="Output JSONL (default: runs/frame/<labeler>.prompts.jsonl)")
     p_w = add("wilson", _cmd_wilson, "Print the 95%% Wilson interval for k of n")
     p_w.add_argument("--k", type=int, required=True)
