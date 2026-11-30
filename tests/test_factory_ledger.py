@@ -151,6 +151,72 @@ class LedgerCase(unittest.TestCase):
         rows = json.loads(out.getvalue())
         self.assertEqual(rows[0]["spent"], "1.5")
 
+    def test_settle_is_once_per_hold_and_survives_a_crash(self) -> None:
+        """A2-r1 H1: a second settle, or a crash between the row and the state write, counts once."""
+        rec = {"lane": "claude-1", "model": "claude-haiku-5-5", "mode": "standard", "cost_usd": D("0.75")}
+        hold, _ = self.reserve("claude-1", "claude-haiku-5-5", "1.00")
+        self.ledger.settle(hold, **rec)
+        self.ledger.settle(hold, **rec)
+        self.assertEqual((self.ledger.spent("claude-1"), self.ledger.held("claude-1")), (D("0.75"), 0))
+        self.assertEqual(self.ledger.records()[0]["hold_id"], hold)
+        with self.assertRaises(LedgerError):
+            self.ledger.settle("no-such-hold", **rec)
+        hold, _ = self.reserve("claude-1", "claude-haiku-5-5", "1.00")
+        with mock.patch.object(self.ledger, "_write_state", side_effect=KeyboardInterrupt), \
+                self.assertRaises(KeyboardInterrupt):
+            self.ledger.settle(hold, **rec)
+        self.assertIn(hold, self.ledger.state()["holds"])
+        self.assertEqual((self.ledger.spent("claude-1"), self.ledger.held("claude-1")), (D("1.50"), 0))
+        self.ledger.settle(hold, **rec)  # the rerun after the crash only drops the hold
+        self.assertEqual(self.ledger.spent("claude-1"), D("1.50"))
+        self.assertNotIn(hold, self.ledger.state()["holds"])
+
+    def test_settle_charges_the_lane_and_model_of_the_hold(self) -> None:
+        """A2-r1 H2: a settle naming another lane cannot free the held one."""
+        self.add("claude-1", "189")
+        hold, _ = self.reserve("claude-1", "claude-sonnet-5-5", "1.00")
+        with self.assertRaises(ValueError):
+            self.ledger.settle(hold, lane="claude-2", model="claude-sonnet-5-5", mode="standard", cost_usd=D("0.9"))
+        with self.assertRaises(ValueError):
+            self.ledger.settle(hold, lane="claude-1", model="claude-haiku-5-5", mode="standard", cost_usd=D("0.9"))
+        self.assertEqual((self.ledger.held("claude-1"), self.ledger.spent("claude-2")), (D("1.00"), 0))
+        self.ledger.settle(hold, mode="standard", cost_usd=D("0.9"))
+        row = self.ledger.records()[-1]
+        self.assertEqual((row["lane"], row["model"]), ("claude-1", "claude-sonnet-5-5"))
+        self.assertEqual(self.ledger.spent("claude-1"), D("189.9"))
+
+    def test_status_redacts_stored_reasons_without_being_told_the_keys(self) -> None:
+        """A2-r1 H3: a key already on disk is not printed, and a default Ledger redacts configured keys."""
+        Ledger(self.dir, secrets=()).mark_exhausted("claude-1", f"400: credit balance is too low (key {FAKE_KEY})")
+        with mock.patch.dict(os.environ, {"P90_CLAUDE_1_KEY": FAKE_KEY, STATE_ENV: str(self.dir)}):
+            for flags in ([], ["--json"]):
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out):
+                    main(["lanes", "status", *flags])
+                self.assertNotIn(FAKE_KEY, out.getvalue())
+                self.assertIn("[REDACTED]", out.getvalue())
+            Ledger(self.dir).append(lane="claude-1", model="m", mode="standard", cost_usd=D("1"), request_id=FAKE_KEY)
+        self.assertNotIn(FAKE_KEY, self.ledger.path.read_text())
+
+    def test_annotate_hold_cannot_rewrite_own_fields_or_smuggle_a_key(self) -> None:
+        """A2-r1 H4: own fields are refused, lists are redacted, and model is spared only when configured."""
+        ledger = Ledger(self.dir, secrets=(FAKE_KEY,))
+        hold, _ = ledger.reserve(self.cfg.lanes["claude-1"], "claude-haiku-5-5", D("5"), now=NOW, family_id=FAKE_KEY)
+        for field in ("usd", "model", "lane", "mode", "ts"):
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                ledger.annotate_hold(hold, **{field: "0"})
+        ledger.annotate_hold(hold, note=[FAKE_KEY, {"deep": (FAKE_KEY,)}])
+        self.assertEqual(ledger.held("claude-1"), D("5"))
+        ledger.append(lane="claude-1", model=FAKE_KEY, mode="standard", cost_usd=D("0"))
+        for path in (ledger.state_path, ledger.path):
+            self.assertNotIn(FAKE_KEY, path.read_text(), path.name)
+        self.assertEqual(ledger.state()["holds"][hold]["model"], "claude-haiku-5-5")
+
+    def test_reserve_refuses_a_clock_without_a_timezone(self) -> None:
+        """A2-r1 H9."""
+        with self.assertRaises(ValueError):
+            self.reserve("gemini-1", "gemini-3.8-flash", "0.1", now=datetime(2027, 1, 2, 12))
+
 
 if __name__ == "__main__":
     unittest.main()
