@@ -1,0 +1,162 @@
+"""Lanes: where the factory may spend, at what price, and when it must stop.
+
+Money is `Decimal` throughout so a budget boundary is exact. Keys are never part of the
+configuration; a lane only names the environment variable that holds one.
+"""
+from __future__ import annotations
+
+import tomllib
+import urllib.parse
+from dataclasses import dataclass
+from datetime import date, datetime, timezone
+from decimal import Decimal
+from pathlib import Path
+
+from p90.schema import repo_root
+
+KINDS = ("free", "credit", "subscription")
+CLI_PROVIDERS = ("claude-cli", "cursor-cli")
+PROVIDERS = ("anthropic", "gemini", "openai", *CLI_PROVIDERS)
+MILLION = Decimal(1_000_000)
+
+
+class ConfigError(ValueError):
+    """The lane configuration is unsafe or incomplete."""
+
+
+@dataclass(frozen=True)
+class Price:
+    effective_from: date
+    input: Decimal
+    output: Decimal
+    batch_input: Decimal
+    batch_output: Decimal
+    long_prompt_over: int | None = None
+    long_input: Decimal | None = None
+    long_output: Decimal | None = None
+    long_batch_input: Decimal | None = None
+    long_batch_output: Decimal | None = None
+
+    def rates(self, tokens_in: int, mode: str) -> tuple[Decimal, Decimal]:
+        """(input, output) USD per 1M tokens; a long prompt moves the whole call up a tier."""
+        if mode not in ("standard", "batch"):
+            raise ValueError(f"Unknown mode: {mode!r}")
+        prefix = "batch_" if mode == "batch" else ""
+        if self.long_prompt_over is not None and tokens_in > self.long_prompt_over:
+            prefix = "long_" + prefix
+        return getattr(self, prefix + "input"), getattr(self, prefix + "output")
+
+
+@dataclass(frozen=True)
+class Lane:
+    id: str
+    provider: str
+    kind: str
+    models: tuple[str, ...]
+    base_url: str = ""
+    key_env: str = ""
+    account_env: str = ""
+    budget_usd: Decimal = Decimal(0)
+    not_after: datetime | None = None
+    enabled: bool = True
+
+    @property
+    def free_models_only(self) -> bool:
+        # Tied to the host, not the lane id, so renaming a lane cannot drop the rule.
+        return (urllib.parse.urlsplit(self.base_url).hostname or "").endswith("openrouter.ai")
+
+
+@dataclass(frozen=True)
+class LaneConfig:
+    lanes: dict[str, Lane]
+    prices: dict[str, tuple[Price, ...]]
+
+    def price(self, model: str, when: datetime) -> Price:
+        """The newest price in effect on `when` (UTC date), else the earliest known one."""
+        rows = self.prices.get(model)
+        if not rows:
+            raise ConfigError(f"No price for model {model!r}.")
+        day = when.astimezone(timezone.utc).date()
+        current = [row for row in rows if row.effective_from <= day]
+        return current[-1] if current else rows[0]
+
+    def cost(
+        self,
+        lane: Lane,
+        model: str,
+        tokens_in: int,
+        tokens_out: int,
+        tokens_thinking: int = 0,
+        *,
+        mode: str = "standard",
+        when: datetime,
+    ) -> Decimal:
+        if lane.kind != "credit":
+            return Decimal(0)
+        rate_in, rate_out = self.price(model, when).rates(tokens_in, mode)
+        return (tokens_in * rate_in + (tokens_out + tokens_thinking) * rate_out) / MILLION
+
+
+def refusal(
+    lane: Lane, model: str, *, committed: Decimal, worst: Decimal, now: datetime
+) -> tuple[str, str] | None:
+    """(code, reason) when this call must not be made, else None. `committed` is spent plus held."""
+    if not lane.enabled:
+        return "disabled", "lane is disabled"
+    if lane.not_after is not None and now >= lane.not_after:
+        return "expired", f"lane expired at {lane.not_after.isoformat()}"
+    if lane.free_models_only and not model.endswith(":free"):
+        return "not_free", f"free-only lane: model {model!r} does not end in ':free'"
+    if model not in lane.models:
+        return "model", f"model {model!r} is not allowed on this lane"
+    if committed + worst > lane.budget_usd:
+        return "budget", f"{committed:.4f} committed + {worst:.4f} worst case > {lane.budget_usd:.2f} budget"
+    return None
+
+
+def _price(model: str, row: dict) -> Price:
+    try:
+        price = Price(**row)
+    except TypeError as exc:
+        raise ConfigError(f"Bad price row for {model!r}: {exc}") from None
+    long_fields = ("long_input", "long_output", "long_batch_input", "long_batch_output")
+    if price.long_prompt_over is not None and any(getattr(price, f) is None for f in long_fields):
+        raise ConfigError(f"Price for {model!r} has a long-prompt tier with a rate missing.")
+    return price
+
+
+def _lane(lane_id: str, row: dict) -> Lane:
+    try:
+        lane = Lane(id=lane_id, **{**row, "models": tuple(row["models"])})
+    except (KeyError, TypeError) as exc:
+        raise ConfigError(f"Bad lane {lane_id!r}: {exc}") from None
+    if lane.kind not in KINDS or lane.provider not in PROVIDERS:
+        raise ConfigError(f"Lane {lane_id!r} has an unknown kind or provider.")
+    if lane.not_after is not None and (
+        not isinstance(lane.not_after, datetime) or lane.not_after.tzinfo is None
+    ):
+        raise ConfigError(f"Lane {lane_id!r}: not_after must be a timestamp with a timezone.")
+    if lane.provider not in CLI_PROVIDERS and not (lane.base_url.startswith("https://") and lane.key_env):
+        raise ConfigError(f"Lane {lane_id!r} needs an https base_url and a key_env.")
+    if lane.budget_usd < 0 or (lane.kind != "credit" and lane.budget_usd):
+        raise ConfigError(f"Lane {lane_id!r}: only a credit lane takes a budget, and never a negative one.")
+    return lane
+
+
+def default_config_path() -> Path:
+    return repo_root() / "config" / "lanes.toml"
+
+
+def load_lanes(path: Path | None = None) -> LaneConfig:
+    with open(path or default_config_path(), "rb") as handle:
+        data = tomllib.load(handle, parse_float=Decimal)
+    lanes = {lane_id: _lane(lane_id, row) for lane_id, row in data.get("lanes", {}).items()}
+    prices = {
+        model: tuple(sorted((_price(model, row) for row in rows), key=lambda p: p.effective_from))
+        for model, rows in data.get("prices", {}).items()
+    }
+    for lane in lanes.values():
+        unpriced = [m for m in lane.models if m not in prices] if lane.kind == "credit" else []
+        if unpriced:
+            raise ConfigError(f"Credit lane {lane.id!r} has models without a price: {unpriced}")
+    return LaneConfig(lanes, prices)

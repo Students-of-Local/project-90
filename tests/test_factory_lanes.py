@@ -1,0 +1,113 @@
+"""Lane limits and prices."""
+from __future__ import annotations
+
+import tempfile
+import unittest
+from datetime import datetime, timedelta, timezone
+from decimal import Decimal
+from pathlib import Path
+
+from p90.factory.lanes import ConfigError, load_lanes, refusal
+from tests.test_wave_ssh_config_entry import FORBIDDEN_WORDS
+
+EASTERN = timezone(timedelta(hours=-5))
+NOW = datetime(2026, 12, 1, 12, 0, tzinfo=timezone.utc)
+D = Decimal
+
+
+class TestLaneConfig(unittest.TestCase):
+    def setUp(self) -> None:
+        self.cfg = load_lanes()
+
+    def refused(self, lane_id: str, model: str, committed="0", worst="0", now=NOW) -> str | None:
+        result = refusal(self.cfg.lanes[lane_id], model, committed=D(committed), worst=D(worst), now=now)
+        return result[0] if result else None
+
+    def test_gemini_budget_stop(self) -> None:
+        self.assertEqual(self.refused("gemini-1", "gemini-3.1-flash-lite", "119.90", "0.20"), "budget")
+        self.assertIsNone(self.refused("gemini-1", "gemini-3.1-flash-lite", "119.90", "0.10"))
+
+    def test_claude_lane_expires(self) -> None:
+        late = datetime(2026, 12, 26, 14, 1, tzinfo=EASTERN)
+        for lane in ("claude-1", "claude-2"):
+            self.assertEqual(self.refused(lane, "claude-haiku-5-5", now=late), "expired")
+            self.assertIsNone(self.refused(lane, "claude-haiku-5-5", now=late - timedelta(minutes=2)))
+
+    def test_each_claude_lane_has_its_own_budget(self) -> None:
+        self.assertEqual(self.refused("claude-2", "claude-haiku-5-5", "189.95", "0.10"), "budget")
+        self.assertIsNone(self.refused("claude-1", "claude-haiku-5-5", "0", "0.10"))
+
+    def test_openrouter_refuses_paid_model_ids(self) -> None:
+        self.assertEqual(self.refused("openrouter", "meta/llama-x"), "not_free")
+        self.assertIsNone(self.refused("openrouter", "liquid/lfm-3-1.7b:free"))
+
+    def test_disabled_lane(self) -> None:
+        self.assertEqual(self.refused("nous", "any-model"), "disabled")
+
+    def test_free_lane_cannot_cost_money(self) -> None:
+        self.assertIsNone(self.refused("cerebras", "gpt-oss-120b"))
+        self.assertEqual(self.refused("cerebras", "gpt-oss-120b", worst="0.000001"), "budget")
+        lane = self.cfg.lanes["cerebras"]
+        self.assertEqual(self.cfg.cost(lane, "gpt-oss-120b", 10**6, 10**6, when=NOW), 0)
+
+    def test_dated_prices(self) -> None:
+        lane = self.cfg.lanes["gemini-1"]
+        million = (10**6, 10**6)
+        later = datetime(2027, 1, 2, tzinfo=timezone.utc)
+        for model in ("gemini-3.6-flash", "gemini-3.8-flash"):
+            self.assertEqual(self.cfg.cost(lane, model, *million, when=NOW), D("4.50"))
+            self.assertEqual(self.cfg.cost(lane, model, *million, when=later), D("9.00"))
+            self.assertEqual(self.cfg.cost(lane, model, *million, mode="batch", when=later), D("4.50"))
+
+    def test_price_table(self) -> None:
+        expected = {  # model: (input, output, batch input, batch output)
+            "claude-haiku-5-5": ("0.10", "0.50", "0.05", "0.25"),
+            "claude-sonnet-5-5": ("2.00", "10.00", "1.00", "5.00"),
+            "gemini-3.1-flash-lite": ("0.25", "1.50", "0.125", "0.75"),
+            "gemini-3.5-flash-lite": ("0.30", "2.50", "0.15", "1.25"),
+            "gemini-3.8-flash": ("0.75", "3.75", "0.375", "1.875"),
+        }
+        for model, rates in expected.items():
+            price = self.cfg.price(model, NOW)
+            self.assertEqual((*price.rates(1, "standard"), *price.rates(1, "batch")), tuple(map(D, rates)), model)
+
+    def test_haiku_long_prompt_tier_and_thinking_billed_as_output(self) -> None:
+        price = self.cfg.price("claude-haiku-5-5", NOW)
+        self.assertEqual(price.rates(100_000, "standard"), (D("0.10"), D("0.50")))
+        self.assertEqual(price.rates(100_001, "standard"), (D("0.50"), D("2.50")))
+        self.assertEqual(price.rates(100_001, "batch"), (D("0.25"), D("1.25")))
+        lane = self.cfg.lanes["gemini-1"]
+        cost = self.cfg.cost(lane, "gemini-3.1-flash-lite", 0, 400_000, 600_000, when=NOW)
+        self.assertEqual(cost, D("1.50"))
+
+    def test_unsafe_config_is_rejected(self) -> None:
+        base = '[lanes.x]\nprovider="openai"\nkind="{kind}"\nbase_url="{url}"\nkey_env="K"\nmodels=["m"]\n{extra}\n'
+        ok = {"kind": "free", "url": "https://x.test/v1", "extra": ""}
+        bad = (
+            {"url": "http://x.test/v1"},
+            {"extra": "not_after = 2026-12-26T14:00:00"},
+            {"extra": 'not_after = "2026-12-26"'},
+            {"extra": "budget_usd = 5.0"},
+            {"kind": "credit", "extra": "budget_usd = 5.0"},
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "lanes.toml"
+            path.write_text(base.format(**ok))
+            self.assertIn("x", load_lanes(path).lanes)
+            for change in bad:
+                path.write_text(base.format(**{**ok, **change}))
+                with self.subTest(change=change), self.assertRaises(ConfigError):
+                    load_lanes(path)
+
+    def test_forbidden_identifiers_absent_from_factory_files(self) -> None:
+        root = Path(__file__).resolve().parents[1]
+        files = [*root.glob("config/*.toml"), *root.glob("src/p90/factory/*.py"), *root.glob("tests/test_factory_*.py")]
+        self.assertGreater(len(files), 2)
+        for path in files:
+            text = path.read_text(encoding="utf-8").lower()
+            for index, word in enumerate(FORBIDDEN_WORDS):
+                self.assertFalse(word in text, f"Forbidden token #{index} in {path.name}")
+
+
+if __name__ == "__main__":
+    unittest.main()
