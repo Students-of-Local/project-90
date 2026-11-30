@@ -33,9 +33,11 @@ from p90.webhook import (
     check_handle,
     check_secret_path,
     emit_webhook_event,
+    invite_contributor,
     load_webhook_config,
     redact,
     resolve_config_path,
+    revoke_contributor,
     save_contributor_config,
     send_join_heartbeat,
     validate_webhook_url,
@@ -588,6 +590,36 @@ def _cmd_claim(args: argparse.Namespace) -> int:
     return 0 if res.get("sent") else 1
 
 
+def _run_admin(args: argparse.Namespace, action) -> int:  # noqa: ANN001
+    try:
+        res = action()
+    except PermissionError as exc:
+        print(f"REFUSED: {exc}", file=sys.stderr)
+        return 2
+    except (OSError, ValueError, RuntimeError) as exc:
+        print(f"FAILED: {exc}", file=sys.stderr)
+        return 1
+    if args.json:
+        print(json.dumps(res, ensure_ascii=False, indent=2))
+    elif "token_file" in res:
+        print(f"Invited @{res['handle']}. Their token is in {res['token_file']} (mode 0600).")
+        print(f"Send that file privately; they run: p90 join --handle {res['handle']} --token-file <file>")
+    else:
+        print(f"Revoked @{res['handle']} at {res.get('revoked_utc') or 'an unreported time'}.")
+    return 0
+
+
+def _cmd_invite(args: argparse.Namespace) -> int:
+    cfg = Path(args.config) if args.config else None
+    out = Path(args.token_out) if args.token_out else None
+    return _run_admin(args, lambda: invite_contributor(args.handle, display_name=args.display_name, config_path=cfg, token_out=out))
+
+
+def _cmd_revoke(args: argparse.Namespace) -> int:
+    cfg = Path(args.config) if args.config else None
+    return _run_admin(args, lambda: revoke_contributor(args.handle, config_path=cfg))
+
+
 class _RedactingParser(argparse.ArgumentParser):
     """Never echo raw argv values in usage errors: one of them may be a pasted token."""
 
@@ -756,6 +788,20 @@ def build_parser() -> argparse.ArgumentParser:
     p_claim.add_argument("--config", default=None, help=cfg_help)
     p_claim.add_argument("--json", action="store_true")
     p_claim.set_defaults(func=_cmd_claim)
+
+    p_inv = sub.add_parser("invite", help="Owner only: mint a contributor token and save it to a 0600 file")
+    p_inv.add_argument("handle")
+    p_inv.add_argument("--display-name", default=None)
+    p_inv.add_argument("--token-out", default=None, help="Where to save the token (default: ~/.config/p90/invites/<handle>.token)")
+    p_inv.add_argument("--config", default=None, help=cfg_help)
+    p_inv.add_argument("--json", action="store_true")
+    p_inv.set_defaults(func=_cmd_invite)
+
+    p_rev = sub.add_parser("revoke", help="Owner only: revoke a contributor token")
+    p_rev.add_argument("handle")
+    p_rev.add_argument("--config", default=None, help=cfg_help)
+    p_rev.add_argument("--json", action="store_true")
+    p_rev.set_defaults(func=_cmd_revoke)
 
     ap.command_names = frozenset(_parser_words(ap))
     return ap

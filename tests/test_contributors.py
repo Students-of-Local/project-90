@@ -1,4 +1,4 @@
-"""Tests for p90 join and claim: 0600 token files outside the repo and leak-free output."""
+"""Tests for p90 join, claim, invite and revoke: token files, owner checks and leak-free output."""
 from __future__ import annotations
 
 import contextlib
@@ -19,10 +19,12 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
 from p90.cli import main as p90_main  # noqa: E402
-from p90.webhook import check_handle, redact, write_secret_file  # noqa: E402
+from p90.webhook import admin_contributors_url, check_handle, redact, write_secret_file  # noqa: E402
 from tests.test_webhook import _RecordingServer as _Hub  # noqa: E402
 
 FIXTURE_JOIN = "p90c_fixture-join-not-real"
+FIXTURE_MINTED = "p90c_fixture-minted-not-real"
+FIXTURE_OWNER = "fixture-owner-not-real"
 _NO_ENV = {"P90_WEBHOOK_TOKEN": "", "P90_WEBHOOK_URL": "", "P90_WEBHOOK_CONFIG": "", "P90_JOIN_TOKEN": ""}
 
 
@@ -192,6 +194,75 @@ class JoinTests(_ScratchCase):
             self.assertIn("JOIN REFUSED", text)
 
 
+class OwnerCommandTests(_ScratchCase):
+    def test_revoke_without_owner_config_is_refused_before_network(self) -> None:
+        with _Hub() as hub:
+            rc, text = _invoke(["revoke", "octo-cat", "--config", str(self.tmp / "missing.json")])
+        self.assertEqual(rc, 2, text)
+        self.assertIn("No owner token", text)
+        self.assertEqual(hub.requests, [])
+
+    def test_revoke_with_contributor_token_is_refused_before_network(self) -> None:
+        with _Hub() as hub:
+            cfg = self._config(hub.url, FIXTURE_JOIN)
+            rc, text = _invoke(["revoke", "octo-cat", "--config", str(cfg)])
+        self.assertEqual(rc, 2, text)
+        self.assertEqual(hub.requests, [])
+        self._assert_no_secret(text, FIXTURE_JOIN)
+
+    def test_revoke_with_owner_token_sends_delete(self) -> None:
+        with _Hub(response={"ok": True, "revoked_utc": "2026-01-01T00:00:00Z"}) as hub:
+            cfg = self._config(hub.url, FIXTURE_OWNER)
+            rc, text = _invoke(["revoke", "octo-cat", "--config", str(cfg)])
+        self.assertEqual(rc, 0, text)
+        self.assertEqual(hub.requests, [{"method": "DELETE", "path": "/p90/api/admin/contributors/octo-cat", "auth": f"Bearer {FIXTURE_OWNER}", "body": None}])
+        self._assert_no_secret(text, FIXTURE_OWNER)
+
+    def test_invite_saves_minted_token_0600_and_never_prints_it(self) -> None:
+        for extra in ([], ["--json"]):
+            out = self.tmp / "invites" / f"octo-cat{len(extra)}.token"
+            with _Hub(response={"handle": "octo-cat", "token": FIXTURE_MINTED}) as hub:
+                cfg = self._config(hub.url, FIXTURE_OWNER)
+                rc, text = _invoke(["invite", "octo-cat", "--config", str(cfg), "--token-out", str(out), *extra])
+            self.assertEqual(rc, 0, text)
+            self.assertEqual(out.read_text().strip(), FIXTURE_MINTED)
+            self.assertEqual(stat.S_IMODE(out.stat().st_mode), 0o600)
+            self.assertEqual(hub.requests[0]["method"], "POST")
+            self.assertEqual(hub.requests[0]["path"], "/p90/api/admin/contributors")
+            self.assertEqual(hub.requests[0]["body"]["handle"], "octo-cat")
+            self.assertIn(str(out), text)
+            self._assert_no_secret(text, FIXTURE_MINTED, FIXTURE_OWNER)
+
+    def test_invite_hub_error_echoing_owner_token_is_redacted(self) -> None:
+        out = self.tmp / "invites" / "octo-cat.token"
+        with _Hub(status=403, response={"error": f"denied for {FIXTURE_OWNER}"}) as hub:
+            cfg = self._config(hub.url, FIXTURE_OWNER)
+            rc, text = _invoke(["invite", "octo-cat", "--config", str(cfg), "--token-out", str(out)])
+        self.assertEqual(rc, 1, text)
+        self.assertIn("[redacted]", text)
+        self.assertFalse(out.exists())
+        self._assert_no_secret(text, FIXTURE_OWNER)
+
+    def test_invite_without_token_in_response_saves_nothing(self) -> None:
+        out = self.tmp / "invites" / "octo-cat.token"
+        with _Hub(response={"handle": "octo-cat"}) as hub:
+            cfg = self._config(hub.url, FIXTURE_OWNER)
+            rc, text = _invoke(["invite", "octo-cat", "--config", str(cfg), "--token-out", str(out)])
+        self.assertEqual(rc, 1, text)
+        self.assertIn("no usable contributor token", text)
+        self.assertFalse(out.exists())
+
+    def test_invite_token_out_inside_repo_is_refused_before_network(self) -> None:
+        out = ROOT / "p90-invite-test.token"
+        self.addCleanup(out.unlink, missing_ok=True)
+        with _Hub(response={"token": FIXTURE_MINTED}) as hub:
+            cfg = self._config(hub.url, FIXTURE_OWNER)
+            rc, _ = _invoke(["invite", "octo-cat", "--config", str(cfg), "--token-out", str(out)])
+        self.assertEqual(rc, 1)
+        self.assertEqual(hub.requests, [])
+        self.assertFalse(out.exists())
+
+
 class ClaimTests(_ScratchCase):
     def test_claim_posts_claimed_stage(self) -> None:
         with _Hub() as hub:
@@ -263,6 +334,11 @@ class HelperTests(unittest.TestCase):
         for bad in ("", "-x", "x-", "a--b", "a/b", "x" * 40):
             with self.assertRaises(ValueError):
                 check_handle(bad)
+
+    def test_admin_url_mapping(self) -> None:
+        self.assertEqual(admin_contributors_url("https://h.example/p90/api/webhook/agent"), "https://h.example/p90/api/admin/contributors")
+        with self.assertRaises(ValueError):
+            admin_contributors_url("https://h.example/p90/api/other")
 
 
 if __name__ == "__main__":
