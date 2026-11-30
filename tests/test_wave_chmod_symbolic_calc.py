@@ -140,6 +140,17 @@ class TestWaveChmodSymbolicCalc(unittest.TestCase):
             gr = run_checker(CHECKER, "grade", case, wrong)
             self.assertFalse(gr.passed, f"grade should reject {wrong!r}")
 
+        # Right octal with a wrong or missing rwx (and the reverse) must fail both phases.
+        for partial in ("744 rw-r--r--", "744 ---------", "744 rwxr--r-x", "744", "rwxr--r--"):
+            rt = run_checker(CHECKER, "runtime", rt_payload, partial)
+            self.assertFalse(rt.passed, f"runtime should reject {partial!r}")
+            self.assertIn("FIX:", rt.output)
+            self.assertFalse(run_checker(CHECKER, "grade", case, partial).passed, f"grade should reject {partial!r}")
+
+        # Grade must fail closed when the case's rules cannot be parsed.
+        unparseable = {"id": "x", "input": "Base: 644", "expected": ""}
+        self.assertFalse(run_checker(CHECKER, "grade", unparseable, "644 rw-r--r--").passed)
+
 
 if __name__ == "__main__":
     unittest.main()

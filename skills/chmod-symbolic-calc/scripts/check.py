@@ -21,10 +21,6 @@ def _bits_to_rwx(bits: int) -> str:
     return ("r" if bits & 4 else "-") + ("w" if bits & 2 else "-") + ("x" if bits & 1 else "-")
 
 
-def _rwx_to_bits(rwx: str) -> int:
-    return sum(PERM_BITS[ch] for ch in rwx if ch in PERM_BITS)
-
-
 def _parse_rules(input_text: str) -> dict[str, int] | None:
     """Return {u,g,o} bits after applying the symbolic rules, or None if malformed."""
     bits = {"u": 0, "g": 0, "o": 0}
@@ -92,32 +88,25 @@ def _parse_candidate(output_text: str) -> dict[str, Any]:
         fixes.append("FIX: Remove markdown code fences. Output only the final permissions line.")
 
     octal_m = re.search(r"\b([0-7]{3})\b", text)
-    rwx_m = re.search(r"\b[rwx-]{9}\b", text)
+    rwx_m = re.search(r"(?<![rwx-])[rwx-]{9}(?![rwx-])", text)
 
     octal = octal_m.group(1) if octal_m else None
     rwx = rwx_m.group(0) if rwx_m else None
 
-    if octal is None and rwx is None:
-        fixes.append("FIX: I could not find a 3-digit octal (0-7 digits) or a 9-character rwx string in your output.")
+    if octal is None or rwx is None:
+        missing = "3-digit octal (0-7 digits)" if octal is None else "9-character rwx string"
+        fixes.append(f"FIX: I could not find the {missing}. Output exactly `<octal> <rwx>`, for example `754 rwxr-xr--`.")
         return {"ok": False, "fixes": fixes}
 
     octal_bits = None
     if octal is not None:
         octal_bits = {"u": int(octal[0]), "g": int(octal[1]), "o": int(octal[2])}
         derived_rwx = _bits_to_rwx(octal_bits["u"]) + _bits_to_rwx(octal_bits["g"]) + _bits_to_rwx(octal_bits["o"])
-        if rwx is None:
-            rwx = derived_rwx
-        elif rwx != derived_rwx:
+        if rwx != derived_rwx:
             fixes.append(
                 f"FIX: Octal {octal!r} does not match rwx {rwx!r}. They must describe the same permissions "
                 f"(octal {octal} == {derived_rwx})."
             )
-    if rwx is not None and octal is None:
-        rb = _rwx_to_bits(rwx[0:3])
-        gb = _rwx_to_bits(rwx[3:6])
-        ob = _rwx_to_bits(rwx[6:9])
-        octal_bits = {"u": rb, "g": gb, "o": ob}
-        octal = f"{rb:o}{gb:o}{ob:o}"
 
     return {"ok": not fixes, "octal": octal, "rwx": rwx, "fixes": fixes}
 
@@ -131,7 +120,7 @@ def check_grade(case: dict[str, Any], output: str) -> list[str]:
     errors = check_runtime(output)
     gt = _ground_truth(str(case["input"]))
     if gt is None:
-        return errors
+        return errors + ["FAIL: could not parse Base and Rules from the case input, so the answer cannot be graded."]
     cand = _parse_candidate(output)
     gt_octal, gt_rwx = gt
     if cand["ok"] and (cand["octal"] != gt_octal or cand["rwx"] != gt_rwx):
