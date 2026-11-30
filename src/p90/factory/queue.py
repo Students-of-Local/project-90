@@ -10,9 +10,11 @@ import fcntl
 import json
 import logging
 import os
+import queue as stdqueue
 import re
 import sqlite3
 import subprocess
+import threading
 import time
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
@@ -25,6 +27,7 @@ from p90.factory.lanes import LaneConfig, load_lanes
 from p90.factory.ledger import Ledger, lane_status, state_dir
 from p90.factory.router import BatchPending, LaneExhausted, NoOpenLane, ReplyLost, RouteError
 from p90.schema import repo_root
+from p90.webhook import emit_webhook_event
 
 LOG = logging.getLogger("p90.factory")
 STAGES = ("claimed", "spec", "generator", "dev_eval", "heldout", "certified", "pr")
@@ -37,6 +40,11 @@ REPLY_LOST_RECHECK_SECONDS = 600
 # A closed lane is not the stage's fault, so these parks do not use up a try.
 LANE_WAITS = (NoOpenLane, LaneExhausted, BatchPending)
 FAMILY_ID = re.compile(r"[a-z0-9][a-z0-9-]{0,63}")
+# The live board has its own stage names; writing the spec and the generator is authoring there.
+BOARD_STAGES = {
+    "claimed": "claimed", "spec": "authoring", "generator": "authoring", "dev_eval": "dev_eval",
+    "heldout": "heldout_eval", "certified": "certified", "pr": "pr_open",
+}
 SCHEMA = """CREATE TABLE IF NOT EXISTS families (
     id TEXT PRIMARY KEY, stage TEXT NOT NULL, lane_last_used TEXT NOT NULL DEFAULT '',
     attempts INTEGER NOT NULL DEFAULT 0, parked_reason TEXT NOT NULL DEFAULT '',
@@ -65,8 +73,71 @@ class StageContext:
     lane_last_used: str
 
 
-def emit_progress_noop(event: dict) -> None:
-    """No-op live-progress hook: swap in a webhook sender once the repo has one."""
+WEBHOOK_DEADLINE_SECONDS = 15.0
+WEBHOOK_BACKLOG = 100
+
+
+def board_event(event: dict) -> dict:
+    """The live board's payload for one queue event."""
+    lanes = "; ".join(
+        f"{lane['lane']} spent {lane['spent']} left {lane['remaining'] or 'no cap'}" for lane in event["lanes"]
+    )
+    if event["event"] == "factory.queue":
+        counts = ", ".join(f"{count} {status}" for status, count in event["counts"].items())
+        until = f"until {event['until']}" if event["until"] else "until a person acts"
+        note = f"queue {event['status']} {until}; {counts}. {lanes}"
+        return {"stage": "blocked", "status": event["status"], "group_id": "factory", "note": note}
+    reason = f" ({event['reason']})" if event["reason"] else ""
+    stage = {"parked": "blocked", "failed": "failed"}.get(event["status"], BOARD_STAGES[event["stage"]])
+    return {
+        "stage": stage, "status": event["status"], "group_id": event["family_id"],
+        "note": f"{event['stage']} {event['status']}{reason}. {lanes}",
+    }
+
+
+class WebhookProgress:
+    """Posts queue events from a daemon thread, so a slow or silent hub never holds up a stage.
+
+    The backlog is bounded: when the hub falls behind, new events are dropped and logged.
+    Each post has a total deadline. Nothing is sent until a webhook is configured.
+    """
+
+    def __init__(
+        self, send: Callable[..., dict] = emit_webhook_event, *, backlog: int = WEBHOOK_BACKLOG,
+        deadline: float = WEBHOOK_DEADLINE_SECONDS,
+    ):
+        self.send, self.deadline = send, deadline
+        self.events: stdqueue.Queue = stdqueue.Queue(backlog)
+        self._thread: threading.Thread | None = None
+        self._start = threading.Lock()
+
+    def __call__(self, event: dict) -> None:
+        try:
+            self.events.put_nowait(board_event(event))
+        except stdqueue.Full:
+            LOG.warning("progress event dropped: the webhook is behind")
+            return
+        with self._start:
+            if self._thread is None:
+                self._thread = threading.Thread(target=self._work, name="p90-webhook", daemon=True)
+                self._thread.start()
+
+    def _work(self) -> None:
+        while True:
+            payload = self.events.get()
+            try:
+                result = self.send(payload, deadline=self.deadline)
+                if not result["sent"] and result["reason"] != "unconfigured":
+                    LOG.warning("progress event not sent: %s", result["reason"])
+            except Exception as exc:  # the sender thread never dies
+                LOG.warning("progress event not sent: %s", type(exc).__name__)
+            finally:
+                self.events.task_done()
+
+    def flush(self, timeout: float) -> bool:
+        """Wait up to `timeout` seconds for the backlog to go out; True when it is empty."""
+        with self.events.all_tasks_done:
+            return self.events.all_tasks_done.wait_for(lambda: not self.events.unfinished_tasks, timeout)
 
 
 class Queue:
@@ -77,12 +148,12 @@ class Queue:
         *,
         cfg: LaneConfig | None = None,
         env: Mapping[str, str] | None = None,
-        progress: Callable[[dict], None] = emit_progress_noop,
+        progress: Callable[[dict], None] | None = None,
     ):
         self.repo = Path(repo or repo_root())
         self.directory = Path(directory) if directory else state_dir()
         self._cfg, self._env = cfg, env
-        self.progress = progress
+        self.progress = progress or WebhookProgress()
         self.now: Callable[[], datetime] = lambda: datetime.now(timezone.utc)
         self.wakes: list[datetime | None] = []
         self.not_before: dict[str, datetime] = {}  # families resting after a lost reply
@@ -321,6 +392,7 @@ class Queue:
                 self._git("reset", "-q", "--hard", parent, cwd=worktree)
                 self._git("clean", "-qfd", cwd=worktree)  # ignored files such as runs/ stay
                 self._update(family_id, attempts=row["attempts"] + 1, parked_reason="")
+                self._emit(family_id, stage, "started")
                 runner(StageContext(
                     family_id, stage, tuple(json.loads(row["seeds"])), worktree, row["lane_last_used"]
                 ))

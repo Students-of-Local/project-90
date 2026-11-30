@@ -6,11 +6,15 @@ hub returns ``{"sent": False, ...}`` instead of raising (unless ``strict=True``)
 """
 from __future__ import annotations
 
+import functools
 import http.client
 import json
 import os
 import re
+import socket
 import stat
+import threading
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -154,7 +158,63 @@ class _RefuseRedirects(urllib.request.HTTPRedirectHandler):
 _OPENER = urllib.request.build_opener(_RefuseRedirects)
 
 
-def _post_json(url: str, token: str, payload: dict[str, Any], timeout: int) -> dict[str, Any]:
+def _shutdown(sock: socket.socket) -> None:
+    try:
+        sock.shutdown(socket.SHUT_RDWR)
+    except OSError:  # already closed: the exchange finished in time
+        pass
+
+
+class _Deadline:
+    """Shut the socket down once the exchange passes its total deadline.
+
+    A per-read timeout alone lets a hub that sends one byte at a time hold a send forever.
+    """
+
+    def __init__(self, *args: Any, total: float, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self._ends = time.monotonic() + total
+
+    def connect(self) -> None:
+        super().connect()
+        left = self._ends - time.monotonic()
+        if left <= 0:
+            self.close()
+            raise TimeoutError("webhook deadline passed while connecting")
+        timer = threading.Timer(left, _shutdown, (self.sock,))
+        timer.daemon = True
+        timer.start()
+
+
+class _DeadlineHTTP(_Deadline, http.client.HTTPConnection):
+    pass
+
+
+class _DeadlineHTTPS(_Deadline, http.client.HTTPSConnection):
+    pass
+
+
+class _DeadlineHTTPHandler(urllib.request.HTTPHandler):
+    def __init__(self, total: float) -> None:
+        super().__init__()
+        self.total = total
+
+    def http_open(self, req):  # noqa: ANN001, ANN201
+        return self.do_open(functools.partial(_DeadlineHTTP, total=self.total), req)
+
+
+class _DeadlineHTTPSHandler(urllib.request.HTTPSHandler):
+    def __init__(self, total: float) -> None:
+        super().__init__()
+        self.total = total
+
+    def https_open(self, req):  # noqa: ANN001, ANN201
+        return self.do_open(functools.partial(_DeadlineHTTPS, total=self.total), req, context=self._context)
+
+
+def _post_json(
+    url: str, token: str, payload: dict[str, Any], timeout: float, deadline: float | None = None,
+) -> dict[str, Any]:
     req = urllib.request.Request(
         url,
         data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
@@ -166,7 +226,10 @@ def _post_json(url: str, token: str, payload: dict[str, Any], timeout: int) -> d
         method="POST",
     )
     req.add_unredirected_header("Authorization", f"Bearer {token}")
-    with _OPENER.open(req, timeout=timeout) as resp:
+    opener = _OPENER if deadline is None else urllib.request.build_opener(
+        _RefuseRedirects, _DeadlineHTTPHandler(deadline), _DeadlineHTTPSHandler(deadline),
+    )
+    with opener.open(req, timeout=timeout if deadline is None else min(timeout, deadline)) as resp:
         raw = resp.read().decode("utf-8", errors="replace").strip()
     if not raw:
         return {"ok": True}
@@ -223,10 +286,14 @@ def emit_webhook_event(
     payload: dict[str, Any],
     *,
     config_path: Path | None = None,
-    timeout: int = 8,
+    timeout: float = 8,
     strict: bool = False,
+    deadline: float | None = None,
 ) -> dict[str, Any]:
-    """Post one telemetry event. Returns a result dict; raises only when strict=True."""
+    """Post one telemetry event. Returns a result dict; raises only when strict=True.
+
+    `deadline` bounds the whole send in seconds; `timeout` alone bounds each socket wait.
+    """
     try:
         cfg = load_webhook_config(config_path)
     except (OSError, ValueError) as exc:
@@ -238,7 +305,7 @@ def emit_webhook_event(
 
     body = sanitize_payload(payload, cfg)
     try:
-        res = _post_json(cfg["url"], cfg["token"], body, timeout)
+        res = _post_json(cfg["url"], cfg["token"], body, timeout, deadline)
     except _SEND_ERRORS as exc:
         err = _format_http_error(exc)
         if strict:

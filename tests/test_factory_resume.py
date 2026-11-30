@@ -1,11 +1,14 @@
 """Resume, parking and progress events."""
 from __future__ import annotations
 
+import json
 import logging
 import os
 import signal
 import subprocess
 import sys
+import threading
+import time
 import unittest
 from datetime import timedelta
 from decimal import Decimal
@@ -14,10 +17,11 @@ from pathlib import Path
 import p90
 from p90.factory.ledger import Ledger
 from p90.factory.providers import ProviderError, classify
-from p90.factory.queue import MAX_ATTEMPTS, REPLY_LOST_RECHECK_SECONDS, STAGES, QueueError
+from p90.factory.queue import MAX_ATTEMPTS, REPLY_LOST_RECHECK_SECONDS, STAGES, Queue, QueueError, WebhookProgress
 from p90.factory.router import Candidate, NoOpenLane, Router
 from tests.test_factory_queue import KEY, QueueHarness
 from tests.test_factory_router import CFG, FAKE, HAIKU, NOW, OK
+from tests.test_webhook import _RecordingServer, _SlowServer
 
 PATH = os.pathsep.join((str(Path(p90.__file__).resolve().parents[1]), str(Path(__file__).resolve().parents[1])))
 ONE_LANE = {"draft": ((Candidate("claude-1", HAIKU),),)}
@@ -73,7 +77,10 @@ class ResumeCase(QueueHarness):
         self.assertEqual(seen, [(stage, True) for stage in STAGES[1:]])
         self.assertEqual((self.family()["stage"], self.family()["last_commit"]), ("pr", self.remote_head()))
         self.assertEqual(self.git(self.origin, "rev-list", "--count", "main..factory/family-f1"), "7")
-        self.assertEqual([e["stage"] for e in self.events], list(STAGES))
+        self.assertEqual([e["stage"] for e in self.events if e["status"] == "advanced"], list(STAGES))
+        # A2-r1 #46 F10: every stage says it started before its runner runs.
+        statuses = [(e["stage"], e["status"]) for e in self.events if e["stage"] != "claimed"]
+        self.assertEqual(statuses, [(stage, status) for stage in STAGES[1:] for status in ("started", "advanced")])
         claude = self.events[-1]["lanes"][0]
         self.assertEqual((claude["lane"], claude["spent"], claude["remaining"]), ("claude-1", "0", "190.00"))
 
@@ -248,6 +255,75 @@ class ResumeCase(QueueHarness):
         self.assertEqual(self.family()["stage"], "pr")
         with self.assertRaises(QueueError):
             self.queue.resume(self.runner, "no-such-family")
+
+    def test_stage_changes_reach_the_webhook_with_lane_amounts(self) -> None:
+        queue = Queue(self.repo, self.state, cfg=CFG, env=FAKE)
+        queue.ledger.append(lane="claude-1", model="m", mode="standard", cost_usd=Decimal("1.5"))
+
+        def parks_once(ctx) -> None:
+            if ctx.stage == "spec" and not self.ran:
+                self.ran.append(ctx.stage)
+                raise QueueError("lane claude-1 exhausted: credit")
+            self.runner(ctx)
+
+        with _RecordingServer() as hub:
+            os.environ.update(P90_WEBHOOK_TOKEN="fixture-not-real", P90_WEBHOOK_URL=hub.url)
+            queue.add("f1")
+            queue.resume(parks_once)
+            queue.resume(parks_once)
+            self.assertTrue(queue.progress.flush(10))
+        bodies = [request["body"] for request in hub.requests if request["body"]["status"] != "started"]
+        self.assertEqual([body["stage"] for body in bodies], [
+            "claimed", "blocked", "authoring", "authoring", "dev_eval", "heldout_eval", "certified", "pr_open",
+        ])
+        self.assertEqual({body["group_id"] for body in bodies}, {"f1"})
+        self.assertIn("claimed parked (lane claude-1 exhausted: credit)", bodies[1]["note"])
+        self.assertIn("claude-1 spent 1.5 left 188.50", bodies[1]["note"])
+        self.assertIn("cerebras spent 0 left no cap", bodies[1]["note"])
+        for value in FAKE.values():
+            self.assertNotIn(value, json.dumps(bodies))
+
+    def test_an_unreachable_webhook_is_logged_and_the_work_goes_on(self) -> None:
+        os.environ.update(P90_WEBHOOK_TOKEN="fixture-not-real", P90_WEBHOOK_URL="http://127.0.0.1:9/hook")
+        queue = Queue(self.repo, self.state, cfg=CFG, env=FAKE)
+        with self.assertLogs("p90.factory", logging.WARNING) as logs:
+            queue.add("f1")
+            self.assertTrue(queue.progress.flush(10))
+        self.assertEqual(queue.row("f1")["stage"], "claimed")
+        self.assertIn("progress event not sent: request_failed", logs.output[0])
+        self.assertNotIn("fixture-not-real", "".join(logs.output))
+
+    def test_a_silent_hub_never_holds_up_the_work(self) -> None:
+        """A2-r1 #46 F1: sends run in the background; a full backlog drops events instead of waiting."""
+        with _SlowServer() as hub:
+            os.environ.update(P90_WEBHOOK_TOKEN="fixture-not-real", P90_WEBHOOK_URL=hub.url)
+            queue = Queue(self.repo, self.state, cfg=CFG, env=FAKE)
+            started = time.monotonic()
+            queue.add("f1")
+            queue.resume(self.runner)
+            self.assertLess(time.monotonic() - started, 6)
+            self.assertEqual(queue.row("f1")["stage"], "pr")
+            hub.stop.set()
+
+    def test_a_full_backlog_drops_events_and_says_so(self) -> None:
+        gate, sent = threading.Event(), []
+
+        def send(payload, **kwargs):
+            gate.wait(10)
+            sent.append(payload)
+            return {"sent": True}
+
+        progress = WebhookProgress(send, backlog=2)
+        event = {"event": "factory.stage", "family_id": "f1", "stage": "spec", "status": "started", "reason": "", "lanes": []}
+        with self.assertLogs("p90.factory", logging.WARNING) as logs:
+            progress(event)
+            while progress.events.qsize():  # the sender holds the first one
+                time.sleep(0.01)
+            for _ in range(3):
+                progress(event)
+        gate.set()
+        self.assertTrue(progress.flush(5))
+        self.assertEqual((len(sent), logs.output), (3, ["WARNING:p90.factory:progress event dropped: the webhook is behind"]))
 
     def test_no_key_value_reaches_the_queue_the_remote_or_the_logs(self) -> None:
         def writes_key(ctx) -> None:

@@ -97,16 +97,21 @@ def _cmd_reconcile(args: argparse.Namespace) -> int:
 def _queue_command(args: argparse.Namespace, action) -> int:
     from p90.factory.lanes import ConfigError
     from p90.factory.ledger import LedgerError
-    from p90.factory.queue import Queue, QueueError
+    from p90.factory.queue import WEBHOOK_DEADLINE_SECONDS, Queue, QueueError
 
+    queue = Queue()
     try:
-        action(Queue())
+        action(queue)
     except ConfigError as error:
         print(f"factory {args.factory_cmd}: {error}", file=sys.stderr)
         return 2
     except (QueueError, LedgerError) as error:
         print(f"factory {args.factory_cmd}: {error}", file=sys.stderr)
         return 1
+    finally:
+        flush = getattr(queue.progress, "flush", None)
+        if flush:
+            flush(WEBHOOK_DEADLINE_SECONDS)  # a silent hub delays the exit by at most this
     return 0
 
 
