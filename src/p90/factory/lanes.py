@@ -173,6 +173,8 @@ def _lane(lane_id: str, row: dict) -> Lane:
         raise ConfigError(f"Lane {lane_id!r}: not_after must be a timestamp with a timezone.")
     if lane.provider not in CLI_PROVIDERS and not (lane.base_url.startswith("https://") and lane.key_env):
         raise ConfigError(f"Lane {lane_id!r} needs an https base_url and a key_env.")
+    if lane.free_models_only and any(not model.endswith(":free") for model in lane.models):
+        raise ConfigError(f"Lane {lane_id!r} is free-only, so every model must end in ':free'.")
     if lane.budget_usd < 0 or (lane.kind != "credit" and lane.budget_usd):
         raise ConfigError(f"Lane {lane_id!r}: only a credit lane takes a budget, and never a negative one.")
     return lane

@@ -95,10 +95,14 @@ class TestLaneConfig(unittest.TestCase):
             {"extra": 'label = 5'},
             {"kind": "credit", "extra": 'budget_usd = "5"'},
             {"kind": "credit", "extra": "budget_usd = true"},
+            # A paid model listed on a free-only host (A2-r2 L2).
+            {"url": "https://openrouter.ai/api/v1"},
         )
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "lanes.toml"
             path.write_text(base.format(**ok))
+            self.assertIn("x", load_lanes(path).lanes)
+            path.write_text(base.format(**{**ok, "url": "https://openrouter.ai/api/v1"}).replace('"m"', '"m:free"'))
             self.assertIn("x", load_lanes(path).lanes)
             for change in bad:
                 path.write_text(base.format(**{**ok, **change}))
