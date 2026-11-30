@@ -26,6 +26,7 @@ from p90.factory.providers import ProviderError
 from p90.schema import repo_root
 
 LOG = logging.getLogger("p90.factory")
+BATCH_PROVIDERS = ("anthropic", "gemini")  # half-price batch APIs
 MAX_SERVER_RETRIES = 3
 MAX_RATE_RETRIES = 5
 MAX_WAIT_SECONDS = 300
@@ -113,10 +114,8 @@ def load_cascade(cfg: LaneConfig, path: Path | None = None) -> dict[str, tuple[t
     if unknown:
         raise ConfigError(f"Cascade names unknown lanes: {sorted(unknown)}")
     for c in candidates:
-        if c.mode not in ("standard", "batch") or (c.mode == "batch" and cfg.lanes[c.lane].provider != "anthropic"):
+        if c.mode not in ("standard", "batch") or (c.mode == "batch" and cfg.lanes[c.lane].provider not in BATCH_PROVIDERS):
             raise ConfigError(f"Cascade: mode {c.mode!r} is not available on lane {c.lane!r}")
-    for lane in sorted({c.lane for c in candidates if cfg.lanes[c.lane].provider == "gemini"}):
-        LOG.warning("lane %s runs at the standard price: Gemini batch is not wired yet", lane)
     return cascade
 
 
@@ -132,9 +131,7 @@ class Router:
         now: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
         sleep: Callable[[float], None] = time.sleep,
         jitter: Callable[[], float] = random.random,
-        batch: tuple[Callable, Callable] = (
-            sdk_providers.submit_anthropic_batch, sdk_providers.poll_anthropic_batch,
-        ),
+        batch: tuple[Callable, Callable] = (sdk_providers.submit_batch, sdk_providers.poll_batch),
         batch_wait: float = 3600,
     ):
         self.cfg = cfg or load_lanes()
