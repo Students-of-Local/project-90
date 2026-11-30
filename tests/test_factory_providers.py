@@ -6,13 +6,14 @@ import os
 import socket
 import tempfile
 import threading
+import time
 import unittest
 from unittest import mock
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from p90.factory.lanes import Lane
-from p90.factory.providers import ProviderError, call, classify, parse_retry_after
+from p90.factory.providers import ProviderError, call, classify, parse_retry_after, usage_limit_wait
 
 KEY = "sk-fake-0123456789abcdef"
 ENV = {"K": KEY, "ACCT": "acct-fake-42"}
@@ -183,6 +184,33 @@ class AdapterCase(ProviderCase):
             reply = call(lane("cursor-cli", kind="subscription"), "auto", "--force now", output_cap=16, thinking=0, env=env)
             self.assertEqual(json.loads(reply.text)[-2:], ["--", "--force now"])
             self.assertEqual(self.failure(lane("cursor-cli", kind="subscription"), "auto").kind, "client")
+
+    def test_subscription_usage_limit_is_its_own_error_with_the_reset(self) -> None:
+        """A2-r1 #40 BLOCK 3: a usage-limit reply is not a generic client error."""
+        soon = int(time.time()) + 5400
+        cases = (
+            (f"Claude AI usage limit reached|{soon}", 5300, 5400),
+            ("You've hit your limit \u00b7 resets 3pm (America/New_York)", 1, 86400),
+            ("5-hour limit reached", 3600, 3600),
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            fake = Path(tmp) / "claude"
+            env = {"PATH": f"{tmp}:{os.environ['PATH']}"}
+            for text, low, high in cases:
+                fake.write_text(f"#!/usr/bin/env python3\nimport json\nprint(json.dumps({{'is_error': True, 'result': {text!r}}}))\nraise SystemExit(1)\n")
+                fake.chmod(0o755)
+                with self.subTest(text=text), self.assertRaises(ProviderError) as caught:
+                    call(lane("claude-cli", kind="subscription"), "haiku", "say hi", output_cap=16, thinking=0, env=env)
+                self.assertEqual(caught.exception.kind, "usage_limit")
+                self.assertTrue(low <= caught.exception.retry_after <= high, caught.exception.retry_after)
+                self.assertNotIn("resets", str(caught.exception))
+
+    def test_only_a_subscription_limit_parks_the_lane(self) -> None:
+        """A2-r2 L6: a prompt that is too long is not a usage limit."""
+        for text in ("context limit reached", "Prompt is too long: token limit reached", "rate limit reached"):
+            self.assertIsNone(usage_limit_wait(text), text)
+        for text in ("Claude AI usage limit reached|1", "You've hit your limit", "Weekly limit reached"):
+            self.assertIsNotNone(usage_limit_wait(text), text)
 
 
 if __name__ == "__main__":

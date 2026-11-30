@@ -128,8 +128,11 @@ class Ledger:
                     raise ValueError
             if not all(isinstance(entry["reason"], str) for entry in state["exhausted"].values()):
                 raise ValueError
+            for entry in state.setdefault("parked", {}).values():
+                if not isinstance(entry["reason"], str) or datetime.fromisoformat(entry["until"]).tzinfo is None:
+                    raise ValueError
         except FileNotFoundError:
-            return {"exhausted": {}, "holds": {}}
+            return {"exhausted": {}, "holds": {}, "parked": {}}
         except (ValueError, KeyError, TypeError, AttributeError, ArithmeticError):
             raise LedgerError(f"{self.state_path} is damaged; repair it before spending.") from None
         return state
@@ -157,7 +160,7 @@ class Ledger:
     def _append(
         self, *, lane: str, model: str, mode: str, cost_usd: Decimal, tokens_in: int = 0,
         tokens_out: int = 0, tokens_thinking: int = 0, request_id: str = "",
-        family_id: str = "", stage: str = "", ts: datetime | None = None, hold_id: str = "",
+        family_id: str = "", stage: str = "", ts: datetime | None = None, hold_id: str = "", note: str = "",
     ) -> None:
         tokens = dict(zip(TOKEN_FIELDS, (tokens_in, tokens_out, tokens_thinking)))
         if not lane or mode not in MODES or not cost_usd.is_finite() or cost_usd < 0 or min(tokens.values()) < 0:
@@ -167,6 +170,7 @@ class Ledger:
             "lane": lane, "model": model, "mode": mode, **tokens,
             "cost_usd": float(cost_usd.quantize(Decimal("1e-10"), rounding=ROUND_UP)),
             "request_id": request_id, "family_id": family_id, "stage": stage, "hold_id": hold_id,
+            **({"note": note} if note else {}),
         }
         line = (json.dumps(self._clean(record)) + "\n").encode()
         fd = os.open(self.path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
@@ -193,6 +197,9 @@ class Ledger:
             state = self.state()
             if lane.id in state["exhausted"]:
                 return None, ("exhausted", state["exhausted"][lane.id]["reason"])
+            until = self.parked_until(lane.id, now, state)
+            if until:
+                return None, ("parked", f"parked until {until.isoformat()}: {state['parked'][lane.id]['reason']}")
             committed = self.spent(lane.id) + self.held(lane.id, state)
             refused = refusal(lane, model, committed=committed, worst=worst, now=now)
             if refused:
@@ -232,6 +239,23 @@ class Ledger:
             self._write_state(state)
             return True
 
+    def reconcile(self, hold_id: str, reason: str, cost_usd: Decimal | None = None) -> bool:
+        """Clear a kept hold by hand with a logged reason, charging `cost_usd` or else the worst case.
+
+        A kept hold may have been billed, so it is never just dropped. False when its row was
+        already written (a crash between the row and the state write): the hold is dropped and
+        nothing more is charged.
+        """
+        hold = self.state()["holds"].get(hold_id)
+        if hold is None or not reason.strip():
+            raise LedgerError("reconcile needs a hold that exists and a reason.")
+        cost = Decimal(hold["usd"]) if cost_usd is None else cost_usd
+        mode = "batch" if hold.get("request_key") else "standard"
+        return self.settle(
+            hold_id, mode=mode, cost_usd=cost, family_id=hold.get("family_id", ""), stage=hold.get("stage", ""),
+            note=f"reconciled: {reason}", over_hold=cost_usd is not None,  # a person read the console
+        )
+
     def release(self, hold_id: str) -> None:
         """Drop a hold for a call that was certainly not billed."""
         with self.locked():
@@ -247,6 +271,22 @@ class Ledger:
             state["holds"][hold_id].update(meta)
             self._write_state(state)
 
+    def park(self, lane_id: str, until: datetime, reason: str) -> None:
+        """Close a lane until `until` (a usage limit or a long rate limit). A later time wins."""
+        if until.tzinfo is None:
+            raise ValueError("Refusing a park time without a timezone.")
+        with self.locked():
+            state = self.state()
+            old = state["parked"].get(lane_id)
+            if old is None or datetime.fromisoformat(old["until"]) < until:
+                state["parked"][lane_id] = {"until": until.isoformat(), "reason": reason}
+            self._write_state(state)
+
+    def parked_until(self, lane_id: str, now: datetime, state: dict | None = None) -> datetime | None:
+        entry = (state or self.state())["parked"].get(lane_id)
+        until = datetime.fromisoformat(entry["until"]) if entry else None
+        return until if until and now < until else None
+
     def mark_exhausted(self, lane_id: str, reason: str, *, now: datetime | None = None) -> None:
         """Permanent until someone removes the entry from lanes-state.json."""
         with self.locked():
@@ -261,6 +301,7 @@ def lane_status(cfg: LaneConfig, ledger: Ledger, now: datetime) -> list[dict]:
     rows = []
     for lane in cfg.lanes.values():
         spent, held = ledger.spent(lane.id), ledger.held(lane.id, state)
+        parked_until = ledger.parked_until(lane.id, now, state)
         remaining = lane.budget_usd - spent - held if lane.kind == "credit" else None
         if not lane.enabled:
             status, reason = "disabled", "lane is disabled"
@@ -268,6 +309,8 @@ def lane_status(cfg: LaneConfig, ledger: Ledger, now: datetime) -> list[dict]:
             status, reason = "expired", f"lane expired at {lane.not_after.isoformat()}"
         elif lane.id in state["exhausted"]:
             status, reason = "exhausted", state["exhausted"][lane.id]["reason"]
+        elif parked_until:
+            status, reason = "parked", f"until {parked_until.isoformat()}: {state['parked'][lane.id]['reason']}"
         elif remaining is not None and remaining <= 0:
             status, reason = "exhausted", "budget spent"
         else:
@@ -275,5 +318,6 @@ def lane_status(cfg: LaneConfig, ledger: Ledger, now: datetime) -> list[dict]:
         rows.append({
             "lane": lane.id, "kind": lane.kind, "spent": spent, "held": held,
             "remaining": remaining, "state": status, "reason": ledger.redact(reason),
+            "parked_until": parked_until if status == "parked" else None,
         })
     return rows
