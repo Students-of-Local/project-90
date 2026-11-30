@@ -1,0 +1,169 @@
+"""One call to one provider, with errors sorted into what the router should do next.
+
+`ProviderError` never carries provider text: an error body can echo a request or a key.
+The router owns every retry. Free providers speak the OpenAI shape over plain HTTP, and
+the subscription lanes run a command-line tool.
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import socket
+import subprocess
+import tempfile
+import urllib.error
+import urllib.request
+from collections.abc import Mapping
+from dataclasses import dataclass
+
+from p90.factory.lanes import Lane
+
+TIMEOUT_SECONDS = 180
+USER_AGENT = "project-90-factory"
+# Gemini adds this to ordinary rate limits, so it is not a sign of a billing stop.
+GEMINI_BOILERPLATE = "please check your plan and billing details"
+SECRETISH_ENV = ("ANTHROPIC_", "CLAUDE_CODE_USE_", "CURSOR_API", "OPENAI_", "GEMINI_", "GOOGLE_")
+
+
+@dataclass(frozen=True)
+class Reply:
+    text: str
+    tokens_in: int = 0
+    tokens_out: int = 0
+    tokens_thinking: int = 0
+    request_id: str = ""
+
+
+class ProviderError(Exception):
+    """kind: exhausted | rate_limit | server | network | timeout | client."""
+
+    def __init__(self, kind: str, reason: str, *, retry_after: float | None = None):
+        super().__init__(f"{kind}: {reason}")
+        self.kind, self.reason, self.retry_after = kind, reason, retry_after
+
+
+def classify(lane: Lane, status: int, text: str, *, code: str = "", retry_after: float | None = None) -> ProviderError:
+    low = text.lower()
+    exhausted = None
+    if status == 402:
+        exhausted = "payment required (402)"
+    elif lane.provider == "anthropic":
+        if status in (400, 403) and "credit balance is too low" in low:
+            exhausted = "credit balance too low"
+        elif code == "enforced_spend_limit_reached":
+            exhausted = "spend limit reached"
+    elif lane.provider == "gemini" and status in (403, 429):
+        if re.search(r"spend(ing)?[ -](cap|limit)|billing", low.replace(GEMINI_BOILERPLATE, "")):
+            exhausted = f"spend cap or billing stop ({status})"
+    elif lane.kind == "free" and not lane.free_models_only and status in (403, 429):
+        if re.search(r"quota|per[ -]day|daily|monthly|neurons|credits", low) and not re.search(
+            r"per[ -](minute|second)", low
+        ):
+            exhausted = f"free quota used up ({status})"
+    if exhausted:
+        return ProviderError("exhausted", exhausted)
+    if status == 429:
+        return ProviderError("rate_limit", "rate limited (429)", retry_after=retry_after)
+    if status >= 500 or status in (408, 409):
+        return ProviderError("server", f"server error ({status})", retry_after=retry_after)
+    return ProviderError("client", f"request refused ({status})")
+
+
+def parse_retry_after(value) -> float | None:
+    """Seconds from a `retry-after` header or a Google `retryDelay` such as '30s'."""
+    try:
+        seconds = float(str(value).strip().removesuffix("s"))
+    except ValueError:
+        return None
+    return seconds if seconds >= 0 else None
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """urllib would resend the Authorization header to wherever a redirect points."""
+
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+def call_openai(lane: Lane, model: str, prompt: str, *, output_cap: int, thinking: int, env: Mapping[str, str]) -> Reply:
+    url = lane.base_url.format(account_id=env.get(lane.account_env, "")) + "/chat/completions"
+    body = {"model": model, "messages": [{"role": "user", "content": prompt}], "max_tokens": output_cap}
+    headers = {"Authorization": f"Bearer {env[lane.key_env]}", "Content-Type": "application/json", "User-Agent": USER_AGENT}
+    request = urllib.request.Request(url, data=json.dumps(body).encode(), headers=headers, method="POST")
+    try:
+        with urllib.request.build_opener(_NoRedirect).open(request, timeout=TIMEOUT_SECONDS) as response:
+            data = json.loads(response.read())
+    except urllib.error.HTTPError as exc:
+        with exc:
+            detail = exc.read(8192).decode("utf-8", "replace")
+        raise classify(lane, exc.code, detail, retry_after=parse_retry_after(exc.headers.get("retry-after"))) from None
+    except (TimeoutError, socket.timeout):
+        raise ProviderError("timeout", "no reply in time") from None
+    except (urllib.error.URLError, ConnectionError):
+        raise ProviderError("network", "connection failed") from None
+    except ValueError:
+        raise ProviderError("client", "reply was not JSON") from None
+    try:
+        usage = data.get("usage") or {}
+        reasoning = (usage.get("completion_tokens_details") or {}).get("reasoning_tokens") or 0
+        return Reply(
+            text=data["choices"][0]["message"].get("content") or "",
+            tokens_in=usage.get("prompt_tokens") or 0,
+            tokens_out=max((usage.get("completion_tokens") or 0) - reasoning, 0),
+            tokens_thinking=reasoning,
+            request_id=str(data.get("id") or ""),
+        )
+    except (KeyError, IndexError, TypeError, AttributeError):
+        raise ProviderError("client", "reply had no choices") from None
+
+
+def cli_env(env: Mapping[str, str], secrets: tuple[str, ...]) -> dict[str, str]:
+    """Strip API credentials so a command-line tool uses its subscription, never a paid key."""
+    return {
+        name: value for name, value in env.items()
+        if not name.startswith((*SECRETISH_ENV, "P90_")) and not any(s in value for s in secrets)
+    }
+
+
+def call_cli(lane: Lane, model: str, prompt: str, *, env: Mapping[str, str], secrets: tuple[str, ...]) -> Reply:
+    if lane.provider == "claude-cli":
+        argv = ["claude", "-p", "--model", model, "--output-format", "json", "--tools", "",
+                "--strict-mcp-config", "--safe-mode", "--no-session-persistence"]
+        stdin = prompt
+    else:
+        # "ask" mode is read-only; the empty working directory has nothing to read.
+        argv = ["cursor-agent", "-p", "--output-format", "json", "--mode", "ask", "--trust", "--model", model, prompt]
+        stdin = ""
+    with tempfile.TemporaryDirectory(prefix="p90-cli-") as workdir:
+        try:
+            done = subprocess.run(
+                argv, input=stdin, capture_output=True, text=True, cwd=workdir,
+                env=cli_env(env, secrets), timeout=TIMEOUT_SECONDS * 3,
+            )
+        except subprocess.TimeoutExpired:
+            raise ProviderError("timeout", "command timed out") from None
+        except OSError:
+            raise ProviderError("client", f"{argv[0]} could not be run") from None
+    try:
+        data = json.loads(done.stdout)
+        if done.returncode or data.get("is_error"):
+            raise ValueError
+        usage = data.get("usage") or {}
+        return Reply(
+            text=str(data["result"]),
+            tokens_in=usage.get("input_tokens") or 0,
+            tokens_out=usage.get("output_tokens") or 0,
+            request_id=str(data.get("request_id") or data.get("session_id") or ""),
+        )
+    except (ValueError, KeyError, AttributeError):
+        raise ProviderError("client", f"{argv[0]} failed (exit {done.returncode})") from None
+
+
+def call(lane: Lane, model: str, prompt: str, *, output_cap: int, thinking: int, env: Mapping[str, str] = os.environ, secrets: tuple[str, ...] = ()) -> Reply:
+    """`output_cap` is the whole output limit; the `thinking` budget is already inside it."""
+    if lane.provider in ("claude-cli", "cursor-cli"):
+        return call_cli(lane, model, prompt, env=env, secrets=secrets)
+    if lane.provider != "openai":
+        raise ProviderError("client", f"no adapter for provider {lane.provider!r}")
+    return call_openai(lane, model, prompt, output_cap=output_cap, thinking=thinking, env=env)
