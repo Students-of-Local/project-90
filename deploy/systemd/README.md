@@ -1,0 +1,40 @@
+# Factory daemon as a systemd user unit
+
+`p90-factory.service` runs `p90 factory daemon` under the operator's own user. It is a template:
+nothing in this repo installs or starts it.
+
+## Install
+
+1. Write the wrapper `~/.local/bin/p90-factory-start` and make it executable (`chmod 700`).
+2. `mkdir -p ~/.cache/p90-tmp ~/.config/systemd/user`
+3. `cp deploy/systemd/p90-factory.service ~/.config/systemd/user/`
+4. `systemctl --user daemon-reload && systemctl --user enable --now p90-factory.service`
+5. `loginctl enable-linger "$USER"` so the unit runs while nobody is logged in.
+6. The first boot starts paused (reason `installed`). Check `p90 factory status`, then run `p90 factory unpause`.
+
+Logs go to the journal: `journalctl --user -u p90-factory -f`.
+
+## The wrapper's job
+
+The wrapper gets the provider keys, the admin bearer and any alert URL into the daemon's environment
+through the operator's secret manager, reading references from an env file that holds no secret values,
+then hands over with `exec`:
+
+```sh
+#!/bin/sh
+cd /path/to/project-90 || exit 1
+export PYTHONPATH=src
+exec <secret-manager> run --env-file "$HOME/.config/p90/factory.env" -- \
+  python3 -m p90 factory daemon --start-paused --runner module:function --grader module:function
+```
+
+Keys live only in the process environment. They are never written to disk, to the unit, or to logs.
+
+## Operating it
+
+- `p90 factory pause --reason TEXT` and `p90 factory unpause` flip `<state dir>/factory/PAUSED`.
+- Below `P90_FACTORY_MIN_FREE_GB` (default 20) free disk, the daemon pauses itself and posts one alert to
+  `P90_ALERT_WEBHOOK_URL` when set. It never unpauses itself.
+- Below `P90_FACTORY_MIN_MEM_GB` (default 3) available memory, it skips the pass and retries in 60 s.
+- `systemctl --user stop p90-factory` sends SIGTERM: the daemon stops the credits post, flushes the webhook
+  and exits 0.

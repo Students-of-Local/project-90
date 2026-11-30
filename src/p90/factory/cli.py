@@ -144,6 +144,11 @@ def _cmd_add(args: argparse.Namespace) -> int:
 
 def _cmd_queue_status(args: argparse.Namespace) -> int:
     def show(queue) -> None:
+        from p90.factory.daemon import paused_line
+
+        line = paused_line(queue.directory)
+        if line:  # stderr under --json, so stdout stays JSON
+            print(line, file=sys.stderr if args.json else sys.stdout)
         rows = queue.rows()
         print(json.dumps(rows, indent=2)) if args.json else _print_families(rows)
 
@@ -160,17 +165,23 @@ def _load(kind: str, spec: str):
         raise LookupError(f"cannot load {kind} {spec}: {type(error).__name__}") from None
 
 
-def _cmd_resume(args: argparse.Namespace) -> int:
+def _runner_and_grader(args: argparse.Namespace):
     if not args.runner:
-        print("factory resume: pass --runner module:function (or set P90_FACTORY_RUNNER)", file=sys.stderr)
-        return 2
+        print(f"factory {args.factory_cmd}: pass --runner module:function (or set P90_FACTORY_RUNNER)", file=sys.stderr)
+        return None
     try:
-        runner = _load("runner", args.runner)
         # Without a grader, families stop before the held-out stage with a parked reason.
-        grader = _load("grader", args.grader) if args.grader else None
+        return _load("runner", args.runner), _load("grader", args.grader) if args.grader else None
     except LookupError as error:
-        print(f"factory resume: {error}", file=sys.stderr)
+        print(f"factory {args.factory_cmd}: {error}", file=sys.stderr)
+        return None
+
+
+def _cmd_resume(args: argparse.Namespace) -> int:
+    loaded = _runner_and_grader(args)
+    if loaded is None:
         return 2
+    runner, grader = loaded
     if args.loop:
         if args.family:
             print("factory resume: --loop works on every family; drop --family", file=sys.stderr)
@@ -178,6 +189,55 @@ def _cmd_resume(args: argparse.Namespace) -> int:
         return _queue_command(args, lambda queue: _print_families(queue.run(runner)), grader=grader, credits=True)
     return _queue_command(
         args, lambda queue: _print_families(queue.resume(runner, args.family)), grader=grader, credits=True,
+    )
+
+
+def _cmd_daemon(args: argparse.Namespace) -> int:
+    import logging
+
+    from p90.factory.daemon import Daemon, start_paused
+
+    loaded = _runner_and_grader(args)
+    if loaded is None:
+        return 2
+    logging.basicConfig(level=logging.INFO, stream=sys.stderr, format="%(levelname)s %(name)s: %(message)s")
+
+    def serve(queue) -> None:
+        if args.start_paused:
+            start_paused(queue.directory, queue.ledger.redact)
+        Daemon(queue, loaded[0]).serve()
+
+    return _queue_command(args, serve, grader=loaded[1], credits=True)
+
+
+def _cmd_pause(args: argparse.Namespace) -> int:
+    from p90.factory.daemon import pause
+    from p90.factory.lanes import ConfigError
+    from p90.factory.ledger import Ledger, state_dir
+
+    try:
+        redact = Ledger().redact
+    except ConfigError as error:  # without the lanes config the reason cannot be redacted
+        print(f"factory pause: {error}", file=sys.stderr)
+        return 2
+    pause(state_dir(), args.reason or "paused by hand", redact)
+    print("paused")
+    return 0
+
+
+def _cmd_unpause(args: argparse.Namespace) -> int:
+    from p90.factory.daemon import unpause
+    from p90.factory.ledger import state_dir
+
+    print("unpaused" if unpause(state_dir()) else "not paused")
+    return 0
+
+
+def _runner_options(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--runner", default=os.environ.get("P90_FACTORY_RUNNER"), help="module:function taking a StageContext")
+    parser.add_argument(
+        "--grader", default=os.environ.get("P90_FACTORY_GRADER"),
+        help="module:function taking a GradeContext; runs the held-out, certified and pr stages, never the runner",
     )
 
 
@@ -193,16 +253,20 @@ def _register_factory(sub: argparse._SubParsersAction) -> None:
     status.add_argument("--json", action="store_true")
     status.set_defaults(func=_cmd_queue_status)
     resume = commands.add_parser("resume", help="Continue every unfinished family from its last finished stage")
-    resume.add_argument("--runner", default=os.environ.get("P90_FACTORY_RUNNER"), help="module:function taking a StageContext")
-    resume.add_argument(
-        "--grader", default=os.environ.get("P90_FACTORY_GRADER"),
-        help="module:function taking a GradeContext; runs the held-out, certified and pr stages, never the runner",
-    )
+    _runner_options(resume)
     resume.add_argument("--family")
     resume.add_argument(
         "--loop", action="store_true", help="keep going, sleeping while every lane is closed, until done or stuck",
     )
     resume.set_defaults(func=_cmd_resume)
+    daemon = commands.add_parser("daemon", help="Run the queue forever, honoring the pause switch, until SIGTERM")
+    _runner_options(daemon)
+    daemon.add_argument("--start-paused", action="store_true", help="pause the first boot with reason 'installed'")
+    daemon.set_defaults(func=_cmd_daemon)
+    pause = commands.add_parser("pause", help="Stop the daemon starting new stages")
+    pause.add_argument("--reason")
+    pause.set_defaults(func=_cmd_pause)
+    commands.add_parser("unpause", help="Let the daemon start stages again").set_defaults(func=_cmd_unpause)
 
 
 def register(sub: argparse._SubParsersAction) -> None:
