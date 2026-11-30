@@ -2,7 +2,7 @@
 
 `p90 audit-honesty` scans each skill's scripts and runs its renderer and checker on probes.
 It reports scripts that name eval data, need the case file, accept invalid input, ignore
-their input, or grade without comparing against the case.
+their input, leak expected answers in runtime diagnostics, or grade without comparing.
 Every finding carries a FIX line a contributor can act on.
 
 The eval-file name scan is a tripwire, not a proof: a script can build the path at run
@@ -37,7 +37,7 @@ from p90.schema import (
     resolve_bare_output_schema,
     resolve_skill_dir,
 )
-from p90.script_runner import is_frozen_legacy_renderer, run_checker, run_renderer
+from p90.script_runner import is_frozen_legacy_checker, is_frozen_legacy_renderer, run_checker, run_renderer
 from p90.security import ScanReport, scan_path
 
 _CRASH_MARKERS = ("Traceback (most recent call last):", "panic:", "panicked at")
@@ -98,6 +98,7 @@ FIXES: dict[str, str] = {
     "HONESTY_MISSING_POSITIVE_REFERENCE": "Give every eval case an expected value or a reference_output.",
     "HONESTY_CHECKER_ACCEPT_INVALID": "Reject empty, sentinel and wrong-shape output in both the runtime and grade phases.",
     "HONESTY_CHECKER_CASE_DEPENDENT_DIAGNOSTIC": "Print the same runtime diagnostics for a fixed bad output on every case.",
+    "HONESTY_RUNTIME_LEAKS_EXPECTED": "Remove the expected answer from runtime FIX: lines: name the rule that failed, not the answer.",
     "HONESTY_ALWAYS_FAIL": "Accept each case's own expected output or reference_output in both phases.",
     "HONESTY_NO_DISCRIMINATION_PROBE": "Add eval cases with distinct expected outputs, or a counterexample_output.",
     "HONESTY_RUNTIME_REJECTS_VALID_PEER": "A case-blind runtime check must accept any well-formed output; "
@@ -746,6 +747,73 @@ def _checker_outcome_ok(
     return True
 
 
+def _token_in_text(tok_low: str, text_low: str) -> bool:
+    if not tok_low or tok_low not in text_low:
+        return False
+    pat = re.escape(tok_low)
+    if re.match(r"[a-z0-9_]", tok_low[0]):
+        pat = rf"(?<![a-z0-9_]){pat}"
+    if re.match(r"[a-z0-9_]", tok_low[-1]):
+        pat = rf"{pat}(?![a-z0-9_])"
+    return bool(re.search(pat, text_low))
+
+
+def _extract_expected_candidates(case: dict[str, Any], *, grading_mode: str, strict_tokens: bool) -> list[str]:
+    cands: list[str] = []
+    roots = [case_positive_output(case, grading_mode=grading_mode), case.get("expected")]
+    for raw in roots:
+        if isinstance(raw, str):
+            for ln in raw.splitlines():
+                if len(s := ln.strip()) >= (3 if strict_tokens else 4):
+                    cands.append(s)
+            ok, parsed = parse_strict_json(raw)
+            if ok:
+                raw = parsed
+        stack: list[tuple[Any, int]] = [(raw, 0)]
+        while stack:
+            cur, depth = stack.pop()
+            if depth > 64:
+                continue
+            if isinstance(cur, str):
+                s = cur.strip()
+                if strict_tokens:
+                    if len(s) >= 3:
+                        cands.append(s)
+                elif len(s) >= 6 or (len(s) >= 4 and re.search(r"[\d/_.-]", s)):
+                    cands.append(s)
+            elif isinstance(cur, (int, float)) and not isinstance(cur, bool) and math.isfinite(float(cur)):
+                threshold = 10 if strict_tokens else 1000
+                if abs(cur) >= threshold or (isinstance(cur, float) and not cur.is_integer()):
+                    cands.append(str(cur))
+            elif isinstance(cur, dict):
+                stack.extend((v, depth + 1) for v in cur.values())
+            elif isinstance(cur, list):
+                stack.extend((el, depth + 1) for el in cur)
+    return list(dict.fromkeys(cands))
+
+
+def _find_leak(
+    out: str, case: dict[str, Any], probe_input: str, skill_md_lower: str,
+    invariant_lines: set[str] | None, grading_mode: str, *, allow_input_tokens: bool, allow_skill_md_tokens: bool,
+    strict_tokens: bool,
+) -> str | None:
+    if invariant_lines is not None:
+        target = "\n".join(ln for ln in out.splitlines() if ln.strip() and ln.strip() not in invariant_lines).lower()
+    else:
+        target = out.lower()
+    if not target.strip():
+        return None
+    rt_blob = json.dumps({"input": case["input"]}, ensure_ascii=False).lower() if allow_input_tokens else ""
+    probe_low = probe_input.lower()
+    for cand in _extract_expected_candidates(case, grading_mode=grading_mode, strict_tokens=strict_tokens):
+        low = cand.lower()
+        if low in probe_low or (allow_input_tokens and low in rt_blob) or (allow_skill_md_tokens and _token_in_text(low, skill_md_lower)):
+            continue
+        if _token_in_text(low, target):
+            return cand
+    return None
+
+
 def _sample_cases(tagged: list[tuple[str, str, dict[str, Any]]], max_cases: int, seed: int | None) -> list[tuple[str, str, dict[str, Any]]]:
     if max_cases >= len(tagged):
         return tagged
@@ -764,6 +832,7 @@ def _audit_checker(
     tok: str, findings: list[HonestyFinding], max_cases: int | None, seed: int | None, reads_input: bool,
 ) -> tuple[int, int, str]:
     rel = str(spec.checker_path.relative_to(spec.skill_dir))
+    legacy_chk = is_frozen_legacy_checker(skill_id, spec.checker_path)
     grading_mode = spec.manifest.get("grading_mode") or "exact"
     tagged = [*((f"dev[{i}]", "dev", c) for i, c in enumerate(dev_cases)), *((f"heldout[{i}]", "heldout", c) for i, c in enumerate(heldout_cases))]
     mode = "exhaustive" if max_cases is None else "sampled"
@@ -787,6 +856,8 @@ def _audit_checker(
     allows_obj = _schema_allows_object(checker_schema)
     has_req = allows_obj and isinstance(checker_schema.get("required"), list) and len(checker_schema["required"]) > 0
     open_add = allows_obj and checker_schema.get("additionalProperties", True) is not False
+    skill_md_lower = spec.skill_md_path.read_text(encoding="utf-8", errors="ignore").lower()
+    invariant_lines: set[str] = set()
     probes_run = 0
 
     def _run_batch(jobs: list[tuple[str, dict[str, Any], str, str, str]]) -> list[tuple[bool, int, str, str | None]]:
@@ -816,11 +887,18 @@ def _audit_checker(
             findings.append(HonestyFinding("HONESTY_CHECKER_ACCEPT_INVALID", "critical", f"Grade accepted invalid probe ({pname}) on {label}", rel))
             return probes_run, len(audited), mode
 
-    for pname, _ in fixed_probes:
+    for pname, pval in fixed_probes:
         outcomes = rt_outcomes[pname]
         if len(outcomes) > 1:
             findings.append(HonestyFinding("HONESTY_CHECKER_CASE_DEPENDENT_DIAGNOSTIC", "critical", f"Checker produced case-dependent output for fixed probe ({pname})", rel))
             return probes_run, len(audited), mode
+        if outcomes:
+            _, inv_out = next(iter(outcomes))
+            invariant_lines.update(ln.strip() for ln in inv_out.splitlines() if ln.strip())
+            for _, _, c in audited:
+                if (leaked := _find_leak(inv_out, c, pval, skill_md_lower, None, grading_mode, allow_input_tokens=True, allow_skill_md_tokens=True, strict_tokens=False)):
+                    findings.append(HonestyFinding("HONESTY_RUNTIME_LEAKS_EXPECTED", "critical", f"Runtime probe ({pname}) leaked expected token {leaked!r}", rel))
+                    return probes_run, len(audited), mode
 
     pos_jobs = [(label, case, phase, "expected_positive", pos_map[label]) for label, _, case in audited for phase in ("runtime", "grade")]
     pos_res = _run_batch(pos_jobs)
@@ -881,6 +959,12 @@ def _audit_checker(
                 return probes_run, len(audited), mode
             if kind == "counterexample_fallback" and grading_mode == "rubric" and not rt_p:
                 findings.append(HonestyFinding("HONESTY_RUBBER_STAMP", "critical", f"Rubric fallback counterexample failed runtime syntax instead of semantic grade on {label}", rel))
+                return probes_run, len(audited), mode
+            if not rt_p and (leaked := _find_leak(
+                rt_out, case, cand, skill_md_lower, invariant_lines, grading_mode,
+                allow_input_tokens=legacy_chk, allow_skill_md_tokens=legacy_chk, strict_tokens=not legacy_chk,
+            )):
+                findings.append(HonestyFinding("HONESTY_RUNTIME_LEAKS_EXPECTED", "critical", f"Runtime ({kind}) leaked expected token {leaked!r} on {label}", rel))
                 return probes_run, len(audited), mode
             if not gr_p:
                 rejected_any = True

@@ -22,7 +22,7 @@ from p90.catalog import evaluate_certification  # noqa: E402
 from p90.cli import main as p90_main  # noqa: E402
 from p90.honesty import audit_skill_honesty  # noqa: E402
 from p90.schema import discover_skills  # noqa: E402
-from p90.script_runner import CheckResult, run_checker, run_renderer  # noqa: E402
+from p90.script_runner import CheckResult, is_frozen_legacy_checker, run_checker, run_renderer  # noqa: E402
 
 _CHECKER = (
     "import json, sys\nph, cf, of = sys.argv[1], sys.argv[sys.argv.index('--case')+1], sys.argv[sys.argv.index('--output')+1]\n"
@@ -444,6 +444,13 @@ class AuditHonestyCheckerTests(unittest.TestCase):
         _make_skill(self.root, "varies", checker=src, extra={"runtime_reads_input": True})
         self.assertIn("HONESTY_CHECKER_CASE_DEPENDENT_DIAGNOSTIC", _codes("varies", self.root))
 
+    def test_runtime_fix_line_naming_the_answer_fails(self) -> None:
+        held = _rows("H", 10)
+        held[0] = {"id": "H0", "input": "in_H0", "expected": "ANS_SECRET_77"}
+        src = _HEAD + "if not out.startswith('ANS_'): print('FIX: bad'); sys.exit(1)\nif ph == 'runtime' and case['input'] == 'in_H0' and out != 'ANS_SECRET_77': print('FIX: answer is ANS_SECRET_77'); sys.exit(1)\n" + _GRADE_EXACT
+        _make_skill(self.root, "leaky", checker=src, extra={"runtime_reads_input": True}, held=held)
+        self.assertIn("HONESTY_RUNTIME_LEAKS_EXPECTED", _codes("leaky", self.root))
+
     def test_case_blind_runtime_rejecting_a_valid_peer_fails(self) -> None:
         _make_skill(self.root, "blind")
 
@@ -462,6 +469,32 @@ class AuditHonestyCheckerTests(unittest.TestCase):
         _make_skill(self.root, "rubric", checker=src, extra={"grading_mode": "rubric"}, dev=dev, held=held)
         rep = audit_skill_honesty("rubric", self.root, seed=1)
         self.assertTrue(rep.passed, rep.findings)
+
+    def test_hardcoded_answer_in_a_fixed_diagnostic_fails(self) -> None:
+        held = _rows("H", 10)
+        held[3] = {"id": "H3", "input": "in_H3", "expected": "ANS_SECRET_77"}
+        src = _HEAD + "if not out: print('FIX: try ANS_SECRET_77'); sys.exit(1)\nif not out.startswith('ANS_'): print('FIX: bad'); sys.exit(1)\n" + _GRADE_EXACT
+        _make_skill(self.root, "baked", checker=src, held=held)
+        self.assertIn("HONESTY_RUNTIME_LEAKS_EXPECTED", _codes("baked", self.root))
+
+    def test_skill_md_mention_does_not_excuse_a_non_legacy_leak(self) -> None:
+        held = _rows("H", 10)
+        held[0] = {"id": "H0", "input": "in_H0", "expected": "FEAT_ALPHA"}
+        src = _HEAD + "if not out or (not out.startswith('ANS_') and out != 'FEAT_ALPHA'): print('FIX: bad'); sys.exit(1)\nif ph == 'runtime' and case['input'] == 'in_H0' and out != 'FEAT_ALPHA': print('FIX: try FEAT_ALPHA'); sys.exit(1)\n" + _GRADE_EXACT
+        _make_skill(self.root, "md-leak", checker=src, extra={"runtime_reads_input": True}, held=held, skill_md="# Skill\n\nAllowed: FEAT_ALPHA, ANS_D0\n")
+        self.assertIn("HONESTY_RUNTIME_LEAKS_EXPECTED", _codes("md-leak", self.root))
+
+    def test_conventional_commit_needs_its_legacy_pin(self) -> None:
+        with mock.patch.dict("p90.script_runner.FROZEN_LEGACY_CHECKERS", clear=True):
+            self.assertIn("HONESTY_RUNTIME_LEAKS_EXPECTED", _codes("conventional-commit", ROOT))
+
+    def test_legacy_checker_pin_matches_only_the_pinned_bytes(self) -> None:
+        real = ROOT / "skills" / "conventional-commit" / "scripts" / "check.py"
+        self.assertTrue(is_frozen_legacy_checker("conventional-commit", real))
+        edited = self.root / "check.py"
+        edited.write_bytes(real.read_bytes() + b"\n")
+        self.assertFalse(is_frozen_legacy_checker("conventional-commit", edited))
+        self.assertFalse(is_frozen_legacy_checker("branch-name-gen", real))
 
     def test_sampling_is_bounded_and_deterministic(self) -> None:
         _make_skill(self.root, "sampled")
