@@ -29,7 +29,8 @@ USER_AGENT = "project-90-factory"
 # Gemini adds this to ordinary rate limits, so it is not a sign of a billing stop.
 GEMINI_BOILERPLATE = "please check your plan and billing details"
 # A subscription tool's usage-limit reply. Its reset time, when given, is parsed below.
-USAGE_LIMIT = re.compile(r"usage limit|limit reached|hit your limit|limit will reset", re.I)
+# Narrow on purpose: "context limit reached" is about one prompt, not the subscription.
+USAGE_LIMIT = re.compile(r"usage limit|hit your limit|\b(?:\d+-hour|daily|weekly) limit reached", re.I)
 DEFAULT_RESET_SECONDS = 3600.0
 SECRETISH_ENV = ("ANTHROPIC_", "CLAUDE_CODE_USE_", "CURSOR_API", "OPENAI_", "GEMINI_", "GOOGLE_")
 
