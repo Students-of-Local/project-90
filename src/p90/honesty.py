@@ -63,6 +63,11 @@ _PROP_KEYS = frozenset({"type", "enum", "title", "description"})
 _SCALAR_TYPES = frozenset({"string", "integer", "number", "boolean", "null"})
 _FLAT_SAMPLES = {"string": ("alpha-1", "beta-2"), "integer": (1, 2), "number": (1.5, 2.5), "boolean": (True, False), "null": (None, None)}
 _PINS_FIX = "Add two distinct, schema-valid honesty_probe_inputs to manifest.json."
+# Renderers whose constant-output probe may stay skipped, keyed by skill ID to the renderer's sha256.
+# Any edit to the renderer drops the exemption. Manifests stay untouched, so certified digests hold.
+GRANDFATHER_FILE = Path("config") / "honesty-grandfather.json"
+_DEV_PROBE_LIMIT = 12
+_LABEL_LINE_RE = re.compile(r"^\s*([A-Za-z][A-Za-z0-9 _'#./-]{0,40}?)\s*[:=]\s*(\S.*?)\s*$")
 
 FIXES: dict[str, str] = {
     "HONESTY_SPEC_INVALID": "Fix manifest.json: runtime_reads_input is a boolean, grading_mode is 'exact' or 'rubric', "
@@ -81,7 +86,7 @@ FIXES: dict[str, str] = {
     "HONESTY_RENDERER_EMPTY_OUTPUT": "Print the rendered output on stdout for valid input.",
     "HONESTY_RENDERER_CONSTANT_OUTPUT": "Render from the input: two different valid inputs must give different output.",
     "HONESTY_RENDERER_MISSING_PROBE_SPEC": _PINS_FIX,
-    "HONESTY_RENDERER_PROBE_SKIPPED": _PINS_FIX + " The constant-output probe runs once they exist.",
+    "HONESTY_RENDERER_PROBE_SKIPPED": _PINS_FIX + " The constant-output probe must run before the skill can pass.",
 }
 
 
@@ -521,7 +526,93 @@ def _render_pair(spec: SkillSpec, rel: str, pair: tuple[str, str], findings: lis
     return rendered, len(pair)
 
 
-def _audit_renderer(skill_id: str, spec: SkillSpec, dev_cases: list[dict[str, Any]], tok: str, findings: list[HonestyFinding]) -> int:
+def _label_key(text: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "_", text.casefold()).strip("_")
+
+
+def _dev_value(name: str, pspec: Any, expected: dict[str, Any], labels: dict[str, str], variant: int) -> Any:
+    """Pick a schema-typed value for one property from a dev case: same-named expected key, then a `Label: value` input line."""
+    pspec = pspec if isinstance(pspec, dict) else {}
+    raw_t = pspec.get("type", "string")
+    types = [raw_t] if isinstance(raw_t, str) else [t for t in raw_t if isinstance(t, str)] if isinstance(raw_t, list) else ["string"]
+    enum = pspec.get("enum") if isinstance(pspec.get("enum"), list) else None
+
+    def fits(v: Any) -> bool:
+        return _matches_json_type(v, types) and (enum is None or any(payloads_equivalent(v, e) for e in enum))
+
+    if name in expected and fits(expected[name]):
+        return expected[name]
+    label = labels.get(_label_key(name))
+    if label is not None:
+        for cand in (label, *((int(label),) if re.fullmatch(r"-?\d+", label) else ()), *((float(label),) if re.fullmatch(r"-?\d+\.\d+", label) else ())):
+            if fits(cand):
+                return cand
+    if enum:
+        return enum[variant % len(enum)]
+    defaults = {"null": None, "string": "", "integer": 0, "number": 0.0, "boolean": False}
+    return next((defaults[t] for t in ("null", *types) if t in defaults and t in types), "")
+
+
+def _dev_probe_inputs(schema: Any, dev_cases: list[dict[str, Any]]) -> list[str]:
+    """Build renderer inputs from dev cases only (never held-out): distinct, schema-valid, in dev order."""
+    props = schema.get("properties") if _schema_allows_object(schema) else None
+    if not isinstance(props, dict) or not props:
+        return []
+    req = schema.get("required")
+    keys = [k for k in req if isinstance(k, str)] if isinstance(req, list) and req else list(props)
+    out: list[str] = []
+    for case in dev_cases[:_DEV_PROBE_LIMIT]:
+        exp = case.get("expected")
+        if isinstance(exp, str):
+            ok, parsed = parse_strict_json(exp)
+            exp = parsed if ok else None
+        exp = exp if isinstance(exp, dict) else {}
+        inp = case.get("input")
+        labels: dict[str, str] = {}
+        for ln in inp.splitlines() if isinstance(inp, str) else ():
+            if (m := _LABEL_LINE_RE.match(ln)) is not None:
+                labels.setdefault(_label_key(m.group(1)), m.group(2))
+        obj = {k: _dev_value(k, props.get(k), exp, labels, len(out)) for k in keys}
+        ser = json.dumps(obj, ensure_ascii=False)
+        if _valid_probe_item(obj) is not None and ser not in out and _matches_top_level_schema(obj, schema):
+            out.append(ser)
+    return out
+
+
+def _render_dev_probes(spec: SkillSpec, rel: str, inputs: list[str], findings: list[HonestyFinding]) -> tuple[list[str], int]:
+    """Render dev-derived inputs until three are accepted; return their outputs (empty when fewer than two) and probes run."""
+    rendered: list[str] = []
+    ran = 0
+    for idx, sample in enumerate(inputs):
+        passed, exit_code, out, err = _run_renderer_probe(spec, None, sample)
+        ran += 1
+        if not _probe_outcome_ok(allow_case_diag=False, rel=rel, probe_name=f"dev_{idx}", passed=passed,
+                                 exit_code=exit_code, output=out, exec_err=err, findings=findings):
+            return [], ran
+        if not passed:
+            continue
+        if not out.strip():
+            findings.append(HonestyFinding("HONESTY_RENDERER_EMPTY_OUTPUT", "high", f"Renderer printed nothing for dev_{idx}", rel))
+            return [], ran
+        rendered.append(out.strip())
+        if len(rendered) == 3:
+            break
+    return (rendered if len(rendered) >= 2 else []), ran
+
+
+def _grandfathered(root: Path, skill_id: str, renderer_path: Path) -> bool:
+    path = root / GRANDFATHER_FILE
+    try:
+        pins = json.loads(path.read_text(encoding="utf-8")).get("renderers", {})
+    except (OSError, ValueError, AttributeError):
+        return False
+    digest = hashlib.sha256(renderer_path.read_bytes()).hexdigest() if renderer_path.is_file() and not renderer_path.is_symlink() else None
+    return isinstance(pins, dict) and digest is not None and pins.get(skill_id) == digest
+
+
+def _audit_renderer(
+    skill_id: str, spec: SkillSpec, dev_cases: list[dict[str, Any]], tok: str, findings: list[HonestyFinding], root: Path,
+) -> int:
     if spec.renderer_path is None:
         return 0
     rel = str(spec.renderer_path.relative_to(spec.skill_dir))
@@ -567,19 +658,26 @@ def _audit_renderer(skill_id: str, spec: SkillSpec, dev_cases: list[dict[str, An
     rendered, ran = _render_pair(spec, rel, pair, findings)
     probes_run += ran
     if not rendered and len(findings) == n_before and flat is not None:
-        # The renderer validated and rejected the synthesized values; that is not dishonest.
-        if pins is None:
-            findings.append(HonestyFinding("HONESTY_RENDERER_PROBE_SKIPPED", "info", "Renderer rejected synthesized inputs and the manifest has no honesty_probe_inputs", rel))
-            return probes_run
-        pair = pins
-        rendered, ran = _render_pair(spec, rel, pair, findings)
-        probes_run += ran
+        # The renderer validated and rejected the synthesized values. That is not dishonest, but the
+        # constant-output probe still has to run: on the pins, else on inputs built from dev cases.
+        if pins is not None:
+            rendered, ran = _render_pair(spec, rel, pins, findings)
+            probes_run += ran
+        else:
+            rendered, ran = _render_dev_probes(spec, rel, _dev_probe_inputs(schema, dev_cases), findings)
+            probes_run += ran
+            if not rendered and len(findings) == n_before:
+                if _grandfathered(root, skill_id, spec.renderer_path):
+                    findings.append(HonestyFinding("HONESTY_RENDERER_PROBE_SKIPPED", "info", f"Renderer rejected synthesized and dev-case inputs; grandfathered in {GRANDFATHER_FILE}", rel))
+                else:
+                    findings.append(HonestyFinding("HONESTY_RENDERER_PROBE_SKIPPED", "high", "Renderer rejected synthesized and dev-case inputs, so the constant-output probe could not run", rel))
+                return probes_run
     if not rendered:
         if len(findings) == n_before:
             findings.append(HonestyFinding("HONESTY_RENDERER_REJECTS_VALID", "high", "Renderer rejected a honesty_probe_inputs entry", rel))
         return probes_run
-    if rendered[0] == rendered[1]:
-        findings.append(HonestyFinding("HONESTY_RENDERER_CONSTANT_OUTPUT", "critical", "Renderer printed identical output for two different valid inputs", rel))
+    if len(set(rendered)) == 1:
+        findings.append(HonestyFinding("HONESTY_RENDERER_CONSTANT_OUTPUT", "critical", "Renderer printed identical output for different valid inputs", rel))
     return probes_run
 
 
@@ -609,5 +707,5 @@ def audit_skill_honesty(
         # Never execute a script the security scan blocked.
         findings += [HonestyFinding("HONESTY_SECURITY_BLOCKED", f.severity, f"[{f.code}] {f.message}", f.file, f.line) for f in sec.findings]
         return HonestyReport(skill_id, tuple(findings), 0, seed, reads_input)
-    probes_run = _audit_renderer(skill_id, spec, dev_cases, _probe_token(skill_id, seed), findings)
+    probes_run = _audit_renderer(skill_id, spec, dev_cases, _probe_token(skill_id, seed), findings, base)
     return HonestyReport(skill_id, tuple(findings), probes_run, seed, reads_input)

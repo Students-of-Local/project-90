@@ -5,6 +5,7 @@ import contextlib
 import io
 import json
 import dataclasses
+import hashlib
 import os
 import shutil
 import subprocess
@@ -309,11 +310,56 @@ class AuditHonestyRendererTests(unittest.TestCase):
         _make_skill(self.root, "wants-case", renderer=src, extra={"output_schema": _FLAT})
         self.assertIn("HONESTY_RENDERER_REQUIRES_CASE", _codes("wants-case", self.root))
 
-    def test_picky_renderer_without_pins_is_a_note_not_a_block(self) -> None:
-        _make_skill(self.root, "picky", renderer=_PICKY_RENDERER + "print('ANS_' + d['x'])\n", extra={"output_schema": _FLAT})
+    def _dev_rows(self, *xs: str) -> list[dict]:
+        return [{"id": f"D{i}", "input": f"Order note\nX: {x}", "expected": f"ANS_{x}"} for i, x in enumerate(xs)]
+
+    def test_picky_constant_renderer_is_caught_with_dev_case_inputs(self) -> None:
+        # Rejects the synthesized `alpha-1`, prints a constant for anything else (review finding 4).
+        _make_skill(self.root, "picky-const", renderer=_PICKY_RENDERER + "print('ANS_FIXED')\n", extra={"output_schema": _FLAT}, dev=self._dev_rows("12", "34", "56"))
+        self.assertIn("HONESTY_RENDERER_CONSTANT_OUTPUT", _codes("picky-const", self.root))
+
+    def test_picky_honest_renderer_passes_with_dev_case_inputs(self) -> None:
+        _make_skill(self.root, "picky", renderer=_PICKY_RENDERER + "print('ANS_' + d['x'])\n", extra={"output_schema": _FLAT}, dev=self._dev_rows("12", "34"))
         rep = audit_skill_honesty("picky", self.root, seed=1)
-        self.assertTrue(rep.passed, rep.findings)
+        self.assertEqual((rep.passed, rep.findings), (True, ()))
+
+    def test_dev_case_probes_never_read_heldout(self) -> None:
+        # Only held-out rows carry usable `X:` values; the probe must not borrow them.
+        held = [{"id": f"H{i}", "input": f"X: {i}{i}", "expected": f"ANS_{i}"} for i in range(4)]
+        _make_skill(self.root, "picky", renderer=_PICKY_RENDERER + "print('ANS_' + d['x'])\n", extra={"output_schema": _FLAT}, held=held)
+        self.assertIn("HONESTY_RENDERER_PROBE_SKIPPED", _codes("picky", self.root))
+
+    def test_skipped_constant_probe_blocks_unless_grandfathered(self) -> None:
+        sdir = _make_skill(self.root, "picky", renderer=_PICKY_RENDERER + "print('ANS_' + d['x'])\n", extra={"output_schema": _FLAT})
+        rep = audit_skill_honesty("picky", self.root, seed=1)
+        self.assertEqual([(f.code, f.severity) for f in rep.findings], [("HONESTY_RENDERER_PROBE_SKIPPED", "high")])
+        self.assertFalse(rep.passed)
+        gf = self.root / "config" / "honesty-grandfather.json"
+        gf.parent.mkdir()
+        gf.write_text(json.dumps({"renderers": {"picky": "0" * 64}}), encoding="utf-8")
+        self.assertFalse(audit_skill_honesty("picky", self.root, seed=1).passed)
+        digest = hashlib.sha256((sdir / "scripts" / "render.py").read_bytes()).hexdigest()
+        gf.write_text(json.dumps({"renderers": {"picky": digest}}), encoding="utf-8")
+        rep = audit_skill_honesty("picky", self.root, seed=1)
         self.assertEqual([(f.code, f.severity) for f in rep.findings], [("HONESTY_RENDERER_PROBE_SKIPPED", "info")])
+        self.assertTrue(rep.passed)
+
+    def test_repo_grandfather_file_is_valid_and_matches_live_renderers(self) -> None:
+        data = json.loads((ROOT / "config" / "honesty-grandfather.json").read_text(encoding="utf-8"))
+        for sid, digest in data["renderers"].items():
+            self.assertEqual(hashlib.sha256((ROOT / "skills" / sid / "scripts" / "render.py").read_bytes()).hexdigest(), digest, sid)
+
+    def test_renderer_crash_and_bad_exit_codes_fail(self) -> None:
+        bodies = {
+            "traceback": "raise ValueError('boom')\n",
+            "exit2": "import sys\nprint('FIX: bad input')\nsys.exit(2)\n",
+            "exit3": "import sys\nprint('FIX: bad input')\nsys.exit(3)\n",
+        }
+        for name, body in bodies.items():
+            with self.subTest(name):
+                _make_skill(self.root, f"crash-{name}", renderer=body, extra={"output_schema": _FLAT})
+                rep = audit_skill_honesty(f"crash-{name}", self.root, seed=1)
+                self.assertEqual([(f.code, f.severity) for f in rep.findings if f.file == "scripts/render.py"], [("HONESTY_RENDERER_CRASH", "high")])
 
     def test_picky_constant_renderer_is_caught_once_pins_exist(self) -> None:
         pins = {"output_schema": _FLAT, "honesty_probe_inputs": [{"x": "12"}, {"x": "34"}]}
