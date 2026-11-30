@@ -36,7 +36,7 @@ label changed this file.
 5. **Label error.** 200 statements get a blind second pass by
    `claude-sonnet-5-5` (labeler `recheck`), which sees only the labeler text and
    the statement. They are the 200 population statements with the lowest rank
-   (rank defined in item 8) under the seed `int(source_sha256, 16) % 2**63`.
+   (rank defined in item 8e) under the seed `int(source_sha256, 16) % 2**63`.
    Label error is the share of those 200 whose `in_frame` differs from the final
    label. It is reported three times, each with a 95% Wilson interval: over all
    200, over those whose two first-pass labels agreed, and over those that went to
@@ -45,50 +45,94 @@ label changed this file.
    label error. A subset with no statements is reported as n 0 with no interval.
 6. **Frame.** The frame is every statement whose final label has
    `in_frame: true`, written to `research/frame/frame.jsonl` with counts per
-   major occupation group in `frame.meta.json`.
+   major occupation group in `frame.meta.json`. `p90 frame reconcile` refuses
+   unless every label file it reads, and `labels/manifest.json`, is on
+   `origin/main` exactly as committed here, so labels are public before the frame
+   is built from them.
 7. **Freeze.** `frame.jsonl` is committed, then `p90 frame freeze` records in
    `frame.lock` the commit, the SHA-256 of the committed `frame.jsonl` blob and
-   `ids_sha256` (item 8). The frame freezes once: freeze refuses when
-   `frame.lock` appears anywhere in git history. The draw refuses unless
-   `frame.lock` is committed and unchanged, exactly one commit ever touched it,
-   that commit is on `origin/main`, the locked commit comes before it, the frame
-   blob at the locked commit has the locked SHA-256, and `frame.jsonl` is
-   unchanged since. Every hash is taken over committed git blobs, and
-   `.gitattributes` keeps `frame.jsonl`, `frame.lock`, the label files and this
-   file at LF line endings, so checkout settings cannot change a hash or a seed.
+   `ids_sha256`: the SHA-256 of the frame's task IDs in ascending numeric order,
+   each followed by one line feed, in ASCII. The frame freezes once: freeze
+   refuses when `frame.lock` appears in the history of any local ref. The draw
+   refuses unless `frame.lock` is committed and unchanged, exactly one commit on
+   `origin/main` touched it (the lock commit), the locked commit comes before
+   the lock commit, the frame blob at the locked commit has the locked SHA-256
+   and `ids_sha256`, and `frame.jsonl` is unchanged since. The draw also refuses
+   in a shallow clone ("history too shallow; fetch full history"). Every hash is
+   taken over committed git blobs, and `.gitattributes` keeps `frame.jsonl`,
+   `frame.lock`, the label files and this file at LF line endings, so checkout
+   settings cannot change a hash or a seed.
 8. **Sample.** 1,500 tasks, stratified by major occupation group (first two
    digits of the SOC code), allocated in proportion to group size in the frame
    with largest-remainder rounding (ties go to the lower group code) so the total
    is exactly 1,500. A frame of 1,500 tasks or fewer is used whole: every frame
-   task is in the sample and nothing is drawn. The seed is
-   `int(ids_sha256, 16) % 2**63`, where `ids_sha256` is the SHA-256 of the
-   frame's task IDs in ascending numeric order, each followed by one line feed,
-   in ASCII. The seed depends only on which tasks are in the frame, not on how
-   `frame.jsonl` is formatted. A task's rank is the SHA-256 hex digest of the
-   ASCII string `<seed>:<task_id>` with the seed in decimal; within each group,
-   tasks are sorted by rank (ties by numeric task ID) and the first k are taken.
-   No library random generator is used. The size is fixed: the draw refuses any
-   size other than 1,500 on the real frame. Nobody can pick the sample after
-   seeing it.
+   task is in the sample and nothing is drawn. The seed comes from public
+   randomness that does not exist until the lock is public:
+   a. **Beacon.** The drand `quicknet` chain (chain hash
+      `52db9ba70e0cc0f6eaf7803dd07447a1f5477735fd3f661792ba94600c84e971`,
+      genesis 1692803367 Unix seconds, period 3 seconds). Round `r` is
+      published at `1692803367 + 3 * (r - 1)`.
+   b. **Round.** `M` is the GitHub `merged_at` time of the pull request, with
+      base `main`, that put the lock commit on `main` (from
+      `gh api repos/<owner>/<repo>/commits/<lock commit>/pulls`; when several
+      qualify, the earliest `merged_at`). `R` is the first round whose time is at
+      least `M + 60` seconds. A lock commit that reached `main` without a pull
+      request is refused.
+   c. **Fetch.** The draw reads round `R` from two public relays,
+      `https://api.drand.sh` and `https://drand.cloudflare.com`, at
+      `/<chain hash>/public/<R>`, and refuses unless both return round `R` with
+      the same `randomness` and `signature` and `randomness` is the SHA-256 of
+      `signature`. Before `R` is published it refuses with "round R not yet
+      published; draw after <time>".
+   d. **Seed.** `seed_sha256` is the SHA-256 of the ASCII string made of the
+      40-character lowercase hex lock commit SHA followed directly by the
+      64-character lowercase hex `randomness`. The seed is
+      `int(seed_sha256, 16) % 2**63`.
+   e. **Rank.** A task's rank is the SHA-256 hex digest of the ASCII string
+      `<seed>:<task_id>` with the seed in decimal; within each group, tasks are
+      sorted by rank (ties by numeric task ID) and the first k are taken.
+   `sample.meta.json` records the lock commit, `M`, the pull request number,
+   `R`, its time, `randomness`, `signature`, both relays and `seed_sha256`, so
+   anyone can recompute the draw. No library random generator is used. The size
+   is fixed: the draw refuses any size other than 1,500 on the real frame. A
+   label change moves a task in or out of the frame but cannot re-roll the rest
+   of the sample, and nobody can compute the sample before the lock is public on
+   `main`.
 9. **What counts as done.** A sampled task is done only when all three hold:
    a. a P90 Certified skill (0 failures, >= 30 blind trials, <= 3B student)
-      lists that O*NET task ID in its manifest;
-   b. an independent blind check, run by a model from a different family than
-      the model that wrote the skill, confirms that the skill's held-out cases
-      represent the task statement as written, not a narrower or easier task. The
-      checker sees the task statement and the held-out cases, never the skill or
-      its results. Every check is appended to the committed log
-      `research/frame/coverage.jsonl` with the task ID, skill, skill content
-      hash, checker model and verdict, and only a `represents` verdict counts;
+      lists that O*NET task ID in the `onet_task_ids` list of its manifest;
+   b. an independent blind check confirms that the skill's held-out cases
+      represent the task statement as written, not a narrower or easier task.
+      The checker model comes from a different family than the model that
+      wrote the skill: `gemini-3.8-flash` when the skill's author model is a
+      Claude model, else `claude-sonnet-5-5`. It runs at temperature 0 with the
+      committed prompt in `research/frame/COVERAGE.md` (the text between its
+      `coverage:begin` and `coverage:end` markers), and sees the task statement
+      and the held-out cases, never the skill or its results. Every check is
+      appended to the committed log `research/frame/coverage.jsonl` with the
+      task ID, skill, skill content hash (item 10), author model, checker model
+      and verdict. There is one check per (task ID, skill content hash): the
+      first logged verdict binds, and a later check of the same pair is void. A
+      new check needs a new skill content hash, and running that changed skill
+      is a new attempt under item 10. Only a `represents` verdict counts;
    c. the passing certification attempt is within the attempt budget (item 10).
    Unattempted, failed and unfinished tasks count as not done.
-10. **Attempts.** Every certification attempt on a sampled task, pass or fail, is
-    appended to the committed log `research/frame/attempts.jsonl` (task ID,
-    skill, skill content hash, student model, result, commit) before its result
-    is used. A new attempt on a task is allowed only when the skill's content
-    hash differs from every earlier attempt on that task. A task gets at most 3
-    attempts; a pass after the third does not count. The scoreboard publishes
-    the attempt count for every sampled task.
+10. **Attempts.** An attempt is a run of `p90 eval --split heldout` or
+    `p90 certify` on a skill whose manifest lists at least one O*NET task ID in
+    `onet_task_ids`. The skill content hash is the SHA-256 of the lines
+    `<sha256 of file bytes>  <path>` (one line feed after each, sorted by path)
+    for every file under the skill's directory, with paths relative to it and
+    `__pycache__` directories and `.pyc` files left out. Before it runs, each
+    attempt appends a record to the committed log `research/frame/attempts.jsonl`
+    (skill, skill content hash, O*NET task IDs, command, student model, commit,
+    UTC time), and appends a second record with the result summary before it
+    returns. Both commands refuse to run when the log cannot be written or no
+    longer starts with its committed contents, when a listed task already has 3
+    attempts with other hashes, or when a held-out eval would rerun a skill
+    content hash already logged for a listed task. `p90 certify` runs no model,
+    so certifying a hash already logged for a task is recorded under that
+    attempt and does not start another. A pass after the third attempt does not
+    count. The scoreboard publishes the attempt count for every sampled task.
 11. **Primary result.** The unweighted share of the 1,500 that are done, with a
     95% Wilson interval. The project claims 90% only when the lower bound is
     >= 0.90.
