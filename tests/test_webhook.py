@@ -7,6 +7,7 @@ import io
 import json
 import os
 import shutil
+import socket
 import sys
 import tempfile
 import threading
@@ -45,7 +46,7 @@ def _write_config(path: Path, data: dict, mode: int = 0o600) -> Path:
 
 
 class _RecordingServer:
-    def __init__(self, *, status: int = 200, response: dict | None = None) -> None:
+    def __init__(self, *, status: int = 200, response: dict | None = None, headers: dict | None = None) -> None:
         self.requests: list[dict] = []
         outer = self
         body_out = json.dumps(response or {"ok": True, "revision": 7}).encode("utf-8")
@@ -63,6 +64,8 @@ class _RecordingServer:
                 self.send_response(status)
                 self.send_header("Content-Type", "application/json")
                 self.send_header("Content-Length", str(len(body_out)))
+                for key, val in (headers or {}).items():
+                    self.send_header(key, val)
                 self.end_headers()
                 self.wfile.write(body_out)
 
@@ -80,6 +83,34 @@ class _RecordingServer:
     def __exit__(self, *exc) -> None:
         self.httpd.shutdown()
         self.httpd.server_close()
+
+
+class _GarbageServer:
+    """Answers every connection with bytes that are not an HTTP status line."""
+
+    def __init__(self) -> None:
+        self.sock = socket.socket()
+        self.sock.bind(("127.0.0.1", 0))
+        self.sock.listen(4)
+        self.url = f"http://127.0.0.1:{self.sock.getsockname()[1]}/hook"
+        self.thread = threading.Thread(target=self._serve, daemon=True)
+
+    def _serve(self) -> None:
+        while True:
+            try:
+                conn, _ = self.sock.accept()
+            except OSError:
+                return
+            with conn:
+                conn.recv(65536)
+                conn.sendall(b"GARBAGE\r\n\r\n")
+
+    def __enter__(self) -> _GarbageServer:
+        self.thread.start()
+        return self
+
+    def __exit__(self, *exc) -> None:
+        self.sock.close()
 
 
 class TestWebhookConfig(unittest.TestCase):
@@ -112,6 +143,17 @@ class TestWebhookConfig(unittest.TestCase):
                 cfg = load_webhook_config(missing)
             self.assertEqual((cfg["url"], cfg["token"]), ("https://example.org/h", FIXTURE_A))
 
+    def test_bearer_with_newline_is_rejected_without_echo(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, _NO_ENV):
+            cfg = _write_config(Path(tmp) / "c.json", _cfg("https://example.org/h", FIXTURE_A + "\nX"))
+            res = emit_webhook_event({"stage": "claimed"}, config_path=cfg)
+        self.assertEqual((res["sent"], res["reason"]), (False, "invalid_config"))
+        self.assertNotIn(FIXTURE_A, json.dumps(res))
+        with mock.patch.dict(os.environ, {**_NO_ENV, "P90_WEBHOOK_TOKEN": FIXTURE_B + " y"}):
+            res = emit_webhook_event({"stage": "claimed"})
+        self.assertEqual(res["reason"], "invalid_config")
+        self.assertNotIn(FIXTURE_B, json.dumps(res))
+
     def test_sanitize_drops_unknown_keys_and_bad_stage(self) -> None:
         raw = {"stage": "hacked", "skill_id": "x", "note": "", "secret": FIXTURE_A}
         out = sanitize_payload(raw, {"handle": "alice"})
@@ -143,6 +185,24 @@ class TestEmit(unittest.TestCase):
         self.assertFalse(res["sent"])
         self.assertIn("401", res["error"])
         self.assertIn("bad bearer", res["error"])
+
+    def test_bad_status_line_is_reported_not_raised(self) -> None:
+        with _GarbageServer() as srv, tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, _NO_ENV):
+            cfg = _write_config(Path(tmp) / "c.json", _cfg(srv.url, FIXTURE_A))
+            res = emit_webhook_event({"stage": "claimed"}, config_path=cfg, timeout=2)
+        self.assertEqual((res["sent"], res["reason"]), (False, "request_failed"))
+        self.assertNotIn(FIXTURE_A, json.dumps(res))
+
+    def test_redirect_is_refused_and_bearer_not_forwarded(self) -> None:
+        with _RecordingServer() as other:
+            with _RecordingServer(status=302, headers={"Location": other.url}) as hub:
+                with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, _NO_ENV):
+                    cfg = _write_config(Path(tmp) / "c.json", _cfg(hub.url, FIXTURE_A))
+                    res = emit_webhook_event({"stage": "claimed"}, config_path=cfg)
+        self.assertFalse(res["sent"])
+        self.assertIn("302", res["error"])
+        self.assertEqual(len(hub.requests), 1)
+        self.assertEqual(other.requests, [])
 
     def test_webhook_emit_cli_posts_bearer_and_payload(self) -> None:
         with _RecordingServer(response={"ok": True, "revision": 3}) as srv:

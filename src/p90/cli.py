@@ -345,6 +345,9 @@ def _cmd_eval(args: argparse.Namespace) -> int:
             f"failures={s['failures']}, avg_attempts={s['avg_attempts']}, "
             f"avg_latency={s['avg_latency_ms']:.0f}ms, median_tps={s['median_tok_per_sec']:.1f} tok/s"
         )
+        if args.save:
+            saved = save_result(result, root)
+            print(f"Saved evidence: {saved}")
         _emit(
             args,
             student_model=student,
@@ -356,9 +359,6 @@ def _cmd_eval(args: argparse.Namespace) -> int:
             failures=s["failures"],
             note=f"{mode} {args.split}: {s['passed']}/{s['total']} ({s['failures']} fail)",
         )
-        if args.save:
-            saved = save_result(result, root)
-            print(f"Saved evidence: {saved}")
         if mode == "distilled" and not s["zero_failures"]:
             exit_code = 2
 

@@ -6,8 +6,10 @@ hub returns ``{"sent": False, ...}`` instead of raising (unless ``strict=True``)
 """
 from __future__ import annotations
 
+import http.client
 import json
 import os
+import re
 import stat
 import urllib.error
 import urllib.parse
@@ -20,6 +22,7 @@ from p90.catalog import SITE_URL
 DEFAULT_WEBHOOK_URL = SITE_URL.rstrip("/") + "/api/webhook/agent"
 DEFAULT_CONFIG_PATH = Path.home() / ".config" / "p90" / "agent-webhook.json"
 USER_AGENT = "project-90-cli/1.0"
+_BEARER_RE = re.compile(r"^[\x21-\x7e]+$")
 
 VALID_STAGES = frozenset(
     {
@@ -91,6 +94,13 @@ def check_config_permissions(path: Path) -> list[str]:
     return []
 
 
+def _checked_bearer(value: str, source: str) -> str:
+    """Return the bearer value if it is printable ASCII with no spaces; the error never echoes it."""
+    if not _BEARER_RE.fullmatch(value):
+        raise ValueError(f"Webhook token from {source} must be printable ASCII with no spaces or newlines.")
+    return value
+
+
 def resolve_config_path(config_path: Path | None = None) -> Path:
     if config_path is not None:
         return Path(config_path).expanduser()
@@ -107,7 +117,7 @@ def load_webhook_config(config_path: Path | None = None) -> dict[str, Any] | Non
         env_url = (os.environ.get("P90_WEBHOOK_URL") or "").strip()
         return {
             "url": validate_webhook_url(env_url or DEFAULT_WEBHOOK_URL),
-            "token": env_tok,
+            "token": _checked_bearer(env_tok, "P90_WEBHOOK_TOKEN"),
             "handle": (os.environ.get("P90_HANDLE") or "").strip() or None,
             "display_name": None,
             "teacher_model": (os.environ.get("P90_TEACHER_MODEL") or "").strip() or None,
@@ -127,11 +137,21 @@ def load_webhook_config(config_path: Path | None = None) -> dict[str, Any] | Non
         raise ValueError(f"Webhook config missing non-empty 'token': {target}")
     return {
         "url": validate_webhook_url(str(data.get("url") or DEFAULT_WEBHOOK_URL)),
-        "token": token,
+        "token": _checked_bearer(token, str(target)),
         "handle": data.get("handle"),
         "display_name": data.get("display_name"),
         "teacher_model": data.get("teacher_model"),
     }
+
+
+class _RefuseRedirects(urllib.request.HTTPRedirectHandler):
+    """Never follow a redirect: the hub URL was validated, a redirect target was not."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):  # noqa: ANN001
+        return None
+
+
+_OPENER = urllib.request.build_opener(_RefuseRedirects)
 
 
 def _post_json(url: str, token: str, payload: dict[str, Any], timeout: int) -> dict[str, Any]:
@@ -142,11 +162,11 @@ def _post_json(url: str, token: str, payload: dict[str, Any], timeout: int) -> d
             "Accept": "application/json",
             "Content-Type": "application/json",
             "User-Agent": USER_AGENT,
-            "Authorization": f"Bearer {token}",
         },
         method="POST",
     )
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
+    req.add_unredirected_header("Authorization", f"Bearer {token}")
+    with _OPENER.open(req, timeout=timeout) as resp:
         raw = resp.read().decode("utf-8", errors="replace").strip()
     if not raw:
         return {"ok": True}
@@ -168,7 +188,7 @@ def _format_http_error(exc: Exception) -> str:
         return f"HTTP {exc.code} {exc.reason}{detail}"
     if isinstance(exc, urllib.error.URLError):
         return f"URL error: {exc.reason}"
-    return f"{type(exc).__name__}: {exc}"
+    return type(exc).__name__
 
 
 def sanitize_payload(payload: dict[str, Any], cfg: dict[str, Any]) -> dict[str, Any]:
@@ -205,7 +225,7 @@ def emit_webhook_event(
     body = sanitize_payload(payload, cfg)
     try:
         res = _post_json(cfg["url"], cfg["token"], body, timeout)
-    except (OSError, ValueError) as exc:
+    except (OSError, ValueError, http.client.HTTPException) as exc:
         err = _format_http_error(exc)
         if strict:
             raise RuntimeError(f"Webhook emit failed: {err}") from exc
