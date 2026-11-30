@@ -27,6 +27,8 @@ class QueueHarness(unittest.TestCase):
         self.origin, self.repo, self.state = self.root / "origin.git", self.root / "repo", self.root / "state"
         before = dict(os.environ)
         os.environ.update(GIT_ENV)
+        # A developer's own webhook settings must never receive events from a test.
+        os.environ.update(P90_WEBHOOK_CONFIG=str(self.root / "no-webhook.json"), P90_WEBHOOK_TOKEN="")
         self.addCleanup(lambda: (os.environ.clear(), os.environ.update(before)))
         self.git(self.root, "init", "-q", "--bare", "-b", "main", str(self.origin))
         self.git(self.root, "clone", "-q", str(self.origin), str(self.repo))

@@ -1,6 +1,7 @@
 """Resume, parking and progress events."""
 from __future__ import annotations
 
+import json
 import logging
 import os
 import signal
@@ -12,10 +13,11 @@ from pathlib import Path
 
 from p90.factory.ledger import Ledger
 from p90.factory.providers import classify
-from p90.factory.queue import STAGES, QueueError
+from p90.factory.queue import STAGES, Queue, QueueError
 from p90.factory.router import Router
 from tests.test_factory_queue import KEY, QueueHarness
 from tests.test_factory_router import CFG, FAKE, NOW, OK
+from tests.test_webhook import _RecordingServer
 
 SRC = str(Path(__file__).resolve().parents[1] / "src")
 KILLED_RUNNER = """
@@ -124,6 +126,41 @@ class ResumeCase(QueueHarness):
         self.assertEqual(self.family()["stage"], "pr")
         with self.assertRaises(QueueError):
             self.queue.resume(self.runner, "no-such-family")
+
+    def test_stage_changes_reach_the_webhook_with_lane_amounts(self) -> None:
+        queue = Queue(self.repo, self.state, cfg=CFG, env=FAKE)
+        queue.ledger.append(lane="claude-1", model="m", mode="standard", cost_usd=Decimal("1.5"))
+
+        def parks_once(ctx) -> None:
+            if ctx.stage == "spec" and not self.ran:
+                self.ran.append(ctx.stage)
+                raise QueueError("lane claude-1 exhausted: credit")
+            self.runner(ctx)
+
+        with _RecordingServer() as hub:
+            os.environ.update(P90_WEBHOOK_TOKEN="fixture-not-real", P90_WEBHOOK_URL=hub.url)
+            queue.add("f1")
+            queue.resume(parks_once)
+            queue.resume(parks_once)
+        bodies = [request["body"] for request in hub.requests]
+        self.assertEqual([body["stage"] for body in bodies], [
+            "claimed", "blocked", "authoring", "authoring", "dev_eval", "heldout_eval", "certified", "pr_open",
+        ])
+        self.assertEqual({body["group_id"] for body in bodies}, {"f1"})
+        self.assertIn("claimed parked (lane claude-1 exhausted: credit)", bodies[1]["note"])
+        self.assertIn("claude-1 spent 1.5 left 188.50", bodies[1]["note"])
+        self.assertIn("cerebras spent 0 left no cap", bodies[1]["note"])
+        for value in FAKE.values():
+            self.assertNotIn(value, json.dumps(bodies))
+
+    def test_an_unreachable_webhook_is_logged_and_the_work_goes_on(self) -> None:
+        os.environ.update(P90_WEBHOOK_TOKEN="fixture-not-real", P90_WEBHOOK_URL="http://127.0.0.1:9/hook")
+        queue = Queue(self.repo, self.state, cfg=CFG, env=FAKE)
+        with self.assertLogs("p90.factory", logging.WARNING) as logs:
+            queue.add("f1")
+        self.assertEqual(queue.row("f1")["stage"], "claimed")
+        self.assertIn("progress event not sent: request_failed", logs.output[0])
+        self.assertNotIn("fixture-not-real", "".join(logs.output))
 
     def test_no_key_value_reaches_the_queue_the_remote_or_the_logs(self) -> None:
         def writes_key(ctx) -> None:

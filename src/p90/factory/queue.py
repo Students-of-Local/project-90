@@ -24,11 +24,17 @@ from p90.factory.lanes import LaneConfig, load_lanes
 from p90.factory.ledger import Ledger, lane_status, state_dir
 from p90.factory.router import RouteError
 from p90.schema import repo_root
+from p90.webhook import emit_webhook_event
 
 LOG = logging.getLogger("p90.factory")
 STAGES = ("claimed", "spec", "generator", "dev_eval", "heldout", "certified", "pr")
 DEFAULT_SEEDS = (0, 1, 2)
 FAMILY_ID = re.compile(r"[a-z0-9][a-z0-9-]{0,63}")
+# The live board has its own stage names; writing the spec and the generator is authoring there.
+BOARD_STAGES = {
+    "claimed": "claimed", "spec": "authoring", "generator": "authoring", "dev_eval": "dev_eval",
+    "heldout": "heldout_eval", "certified": "certified", "pr": "pr_open",
+}
 SCHEMA = """CREATE TABLE IF NOT EXISTS families (
     id TEXT PRIMARY KEY, stage TEXT NOT NULL, lane_last_used TEXT NOT NULL DEFAULT '',
     attempts INTEGER NOT NULL DEFAULT 0, parked_reason TEXT NOT NULL DEFAULT '',
@@ -52,8 +58,20 @@ class StageContext:
     lane_last_used: str
 
 
-def emit_progress_noop(event: dict) -> None:
-    """No-op live-progress hook: swap in a webhook sender once the repo has one."""
+def emit_progress_webhook(event: dict) -> None:
+    """Send one stage change with the webhook emitter. Nothing is sent until a webhook is configured."""
+    lanes = "; ".join(
+        f"{lane['lane']} spent {lane['spent']} left {lane['remaining'] or 'no cap'}" for lane in event["lanes"]
+    )
+    reason = f" ({event['reason']})" if event["reason"] else ""
+    result = emit_webhook_event({
+        "stage": "blocked" if event["status"] == "parked" else BOARD_STAGES[event["stage"]],
+        "status": event["status"],
+        "group_id": event["family_id"],
+        "note": f"{event['stage']} {event['status']}{reason}. {lanes}",
+    })
+    if not result["sent"] and result["reason"] != "unconfigured":
+        LOG.warning("progress event not sent: %s", result["reason"])
 
 
 class Queue:
@@ -64,7 +82,7 @@ class Queue:
         *,
         cfg: LaneConfig | None = None,
         env: Mapping[str, str] | None = None,
-        progress: Callable[[dict], None] = emit_progress_noop,
+        progress: Callable[[dict], None] = emit_progress_webhook,
     ):
         self.repo = Path(repo or repo_root())
         self.directory = Path(directory) if directory else state_dir()
