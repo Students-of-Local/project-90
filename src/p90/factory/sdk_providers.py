@@ -109,22 +109,35 @@ def _transport_errors(name: str) -> tuple[type[BaseException], ...]:
     return tuple(found)
 
 
-def call_gemini(lane: Lane, model: str, prompt: str, *, output_cap: int, thinking: int, env: Mapping[str, str]) -> Reply:
+def _gemini():
     try:
         from google import genai
         from google.genai import errors, types
     except ImportError:
         raise ProviderError("client", "install the factory extra: pip install 'project-90[factory]'") from None
-    client = genai.Client(
+    return genai, errors, types
+
+
+def _gemini_client(lane: Lane, env: Mapping[str, str]):
+    genai, _, types = _gemini()
+    return genai.Client(
         api_key=env[lane.key_env], vertexai=False,
         http_options=types.HttpOptions(base_url=lane.base_url, timeout=TIMEOUT_SECONDS * 1000),
     )
-    config = types.GenerateContentConfig(
+
+
+def _gemini_config(output_cap: int, thinking: int):
+    types = _gemini()[2]
+    return types.GenerateContentConfig(
         max_output_tokens=output_cap,
         thinking_config=types.ThinkingConfig(thinking_level="low" if thinking else "minimal"),
     )
+
+
+def _gemini_guard(lane: Lane, request):
+    errors = _gemini()[1]
     try:
-        response = client.models.generate_content(model=model, contents=prompt, config=config)
+        return request()
     except errors.APIError as exc:
         header = getattr(exc.response, "headers", {}).get("retry-after")
         delay = re.search(r"retryDelay['\"]?: ?['\"]([0-9.]+)s", str(exc.details))
@@ -136,6 +149,9 @@ def call_gemini(lane: Lane, model: str, prompt: str, *, output_cap: int, thinkin
         raise ProviderError("timeout", "no reply in time", maybe_billed=True) from None
     except _transport_errors("TransportError") as exc:
         raise _network_error(exc) from None
+
+
+def _gemini_reply(response) -> Reply:
     usage = response.usage_metadata
     return Reply(
         text=response.text or "",
@@ -144,3 +160,51 @@ def call_gemini(lane: Lane, model: str, prompt: str, *, output_cap: int, thinkin
         tokens_thinking=usage.thoughts_token_count or 0,
         request_id=response.response_id or "",
     )
+
+
+def call_gemini(lane: Lane, model: str, prompt: str, *, output_cap: int, thinking: int, env: Mapping[str, str]) -> Reply:
+    client = _gemini_client(lane, env)
+    config = _gemini_config(output_cap, thinking)
+    return _gemini_reply(_gemini_guard(lane, lambda: client.models.generate_content(model=model, contents=prompt, config=config)))
+
+
+def submit_gemini_batch(lane: Lane, model: str, prompt: str, *, output_cap: int, thinking: int, custom_id: str, env: Mapping[str, str]) -> str:
+    client, types = _gemini_client(lane, env), _gemini()[2]
+    request = types.InlinedRequest(contents=prompt, config=_gemini_config(output_cap, thinking), metadata={"key": custom_id})
+    return _gemini_guard(lane, lambda: client.batches.create(model=model, src=[request])).name
+
+
+GEMINI_ENDED = ("JOB_STATE_SUCCEEDED", "JOB_STATE_PARTIALLY_SUCCEEDED")
+GEMINI_UNBILLED = ("JOB_STATE_FAILED", "JOB_STATE_CANCELLED", "JOB_STATE_EXPIRED")
+
+
+def poll_gemini_batch(lane: Lane, batch_id: str, custom_id: str, *, env: Mapping[str, str]) -> Reply | None:
+    """The reply once the job has ended, else None. A failed, cancelled or expired job is not billed."""
+    client = _gemini_client(lane, env)
+    job = _gemini_guard(lane, lambda: client.batches.get(name=batch_id))
+    state = getattr(job.state, "name", str(job.state or ""))
+    if state in GEMINI_UNBILLED:
+        raise ProviderError("client", f"batch item {state.removeprefix('JOB_STATE_').lower()}")
+    if state not in GEMINI_ENDED:
+        return None
+    items = (job.dest.inlined_responses if job.dest else None) or []
+    item = next((r for r in items if (r.metadata or {}).get("key") == custom_id), None)
+    if item is not None and item.response is not None:
+        return _gemini_reply(item.response)
+    error = getattr(item, "error", None)
+    if error is not None:
+        failure = classify(lane, int(getattr(error, "code", 0) or 0), str(getattr(error, "message", "")))
+        if failure.kind == "exhausted":
+            raise failure
+        raise ProviderError("client", "batch item errored")
+    raise ProviderError("client", "batch item missing")
+
+
+def submit_batch(lane: Lane, model: str, prompt: str, **kwargs) -> str:
+    submit = submit_gemini_batch if lane.provider == "gemini" else submit_anthropic_batch
+    return submit(lane, model, prompt, **kwargs)
+
+
+def poll_batch(lane: Lane, batch_id: str, custom_id: str, *, env: Mapping[str, str]) -> Reply | None:
+    poll = poll_gemini_batch if lane.provider == "gemini" else poll_anthropic_batch
+    return poll(lane, batch_id, custom_id, env=env)

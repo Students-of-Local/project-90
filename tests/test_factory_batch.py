@@ -12,6 +12,7 @@ from pathlib import Path
 from p90.factory.lanes import ConfigError
 from p90.factory.ledger import Ledger
 from p90.factory.providers import ProviderError
+from p90.factory import sdk_providers
 from p90.factory.router import BatchCollected, BatchPending, LaneExhausted, RouteError, Router, load_cascade
 from tests.test_factory_router import CFG, FAKE, OK, RouterHarness
 
@@ -224,7 +225,7 @@ class BatchCase(RouterHarness):
         """A2-r1 #42 BLOCK 4: batch credit first, then free lanes, then subscription tools; Sonnet second."""
         cascade = load_cascade(CFG)
         tier0 = [
-            ("claude-1", HAIKU, "batch"), ("claude-2", HAIKU, "batch"), ("gemini-1", LITE, "standard"),
+            ("claude-1", HAIKU, "batch"), ("claude-2", HAIKU, "batch"), ("gemini-1", LITE, "batch"),
             ("cerebras", "gpt-oss-120b", "standard"), ("cloudflare", "@cf/openai/gpt-oss-20b", "standard"),
             ("openrouter", "google/gemma-4-26b-a4b-it:free", "standard"),
             ("huggingface", "meta-llama/Llama-3.2-3B-Instruct", "standard"),
@@ -239,12 +240,16 @@ class BatchCase(RouterHarness):
             [("claude-1", SONNET, "batch"), ("claude-2", SONNET, "batch")],
         )
 
-    def test_only_claude_takes_batch_mode(self) -> None:
+    def test_only_claude_and_gemini_take_batch_mode(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "cascade.toml"
             path.write_text('[kinds.t]\ntiers = [[{ lane = "gemini-1", model = "m", mode = "batch" }]]\n')
+            self.assertEqual(load_cascade(CFG, path)["t"][0][0].mode, "batch")
+            path.write_text('[kinds.t]\ntiers = [[{ lane = "cerebras", model = "m", mode = "batch" }]]\n')
             with self.assertRaises(ConfigError):
                 load_cascade(CFG, path)
+        router = Router(CFG, {}, env=FAKE)
+        self.assertEqual((router.submit, router.poll), (sdk_providers.submit_batch, sdk_providers.poll_batch))
 
 
 if __name__ == "__main__":

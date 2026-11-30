@@ -14,7 +14,8 @@ import threading
 import unittest
 
 from p90.factory.providers import call
-from p90.factory.sdk_providers import poll_anthropic_batch, submit_anthropic_batch
+from p90.factory.providers import ProviderError
+from p90.factory.sdk_providers import poll_batch, submit_batch
 from tests.test_factory_providers import ENV, KEY, FakeAPI, ProviderCase
 from tests.test_factory_providers import lane as plain_lane
 
@@ -116,10 +117,10 @@ class AnthropicSDKCase(ProviderCase):
         row = {"custom_id": "c1", "result": {"type": "succeeded", "message": message()}}
         api.replies += [(200, {}, batch), (200, {}, batch), (200, {}, ended), (200, {}, ended)]
         api.replies.append((200, {"content-type": "application/x-jsonl"}, json.dumps(row) + "\n"))
-        batch_id = submit_anthropic_batch(target, "claude-haiku-5-5", "hi", output_cap=16, thinking=0, custom_id="c1", env=ENV)
+        batch_id = submit_batch(target, "claude-haiku-5-5", "hi", output_cap=16, thinking=0, custom_id="c1", env=ENV)
         self.assertEqual(batch_id, "msgbatch_1")
-        self.assertIsNone(poll_anthropic_batch(target, batch_id, "c1", env=ENV))
-        self.assertEqual(poll_anthropic_batch(target, batch_id, "c1", env=ENV).text, "OK")
+        self.assertIsNone(poll_batch(target, batch_id, "c1", env=ENV))
+        self.assertEqual(poll_batch(target, batch_id, "c1", env=ENV).text, "OK")
 
 
 @needs("google.genai")
@@ -148,6 +149,51 @@ class GeminiSDKCase(ProviderCase):
         self.assertEqual((refused.kind, refused.maybe_billed), ("network", False))
         lost = self.failure(lane("gemini", cut_off_server(self)), "gemini-3.1-flash-lite")
         self.assertTrue(lost.maybe_billed, lost.kind)
+
+    def test_batch_submit_then_collect(self) -> None:
+        """Gemini batch at half price (A2-r1 #42 BLOCK 4, the gemini-1 slot)."""
+        api = FakeAPI(self)
+        target = lane("gemini", api.url)
+        usage = {"promptTokenCount": 4, "candidatesTokenCount": 2}
+        candidate = {"content": {"role": "model", "parts": [{"text": "OK"}]}, "finishReason": "STOP"}
+        response = {"candidates": [candidate], "usageMetadata": usage, "responseId": "g1"}
+
+        def job(state: str, **output) -> dict:
+            return {"name": "batches/b1", "metadata": {"state": f"BATCH_STATE_{state}", **({"output": output} if output else {})}}
+
+        done = {"inlinedResponses": {"inlinedResponses": [
+            {"response": {**response, "responseId": "other"}, "metadata": {"key": "c0"}},
+            {"response": response, "metadata": {"key": "c1"}},
+        ]}}
+        api.replies += [(200, {}, job("PENDING")), (200, {}, job("RUNNING")), (200, {}, job("SUCCEEDED", **done))]
+        batch_id = submit_batch(target, "gemini-3.1-flash-lite", "hi", output_cap=16, thinking=0, custom_id="c1", env=ENV)
+        self.assertEqual(batch_id, "batches/b1")
+        path, headers, body = api.seen[0]
+        self.assertTrue(path.endswith("models/gemini-3.1-flash-lite:batchGenerateContent"), path)
+        self.assertEqual(headers["x-goog-api-key"], KEY)
+        [request] = json.loads(body)["batch"]["inputConfig"]["requests"]["requests"]
+        self.assertEqual((request["metadata"], request["request"]["generationConfig"]["maxOutputTokens"]), ({"key": "c1"}, 16))
+        self.assertIsNone(poll_batch(target, batch_id, "c1", env=ENV))
+        reply = poll_batch(target, batch_id, "c1", env=ENV)
+        self.assertEqual((reply.text, reply.tokens_in, reply.tokens_out, reply.request_id), ("OK", 4, 2, "g1"))
+        self.assertTrue(api.seen[-1][0].endswith("batches/b1"), api.seen[-1][0])
+
+        capped = {"inlinedResponses": {"inlinedResponses": [
+            {"error": {"code": 429, "message": "monthly spending cap reached"}, "metadata": {"key": "c1"}},
+        ]}}
+        errored = {"inlinedResponses": {"inlinedResponses": [{"error": {"code": 400, "message": "bad"}, "metadata": {"key": "c1"}}]}}
+        for reply_job, kind, reason in (
+            (job("FAILED"), "client", "batch item failed"),
+            (job("EXPIRED"), "client", "batch item expired"),
+            (job("SUCCEEDED", **capped), "exhausted", None),
+            (job("SUCCEEDED", **errored), "client", "batch item errored"),
+        ):
+            api.replies.append((200, {}, reply_job))
+            with self.subTest(reply_job["metadata"]["state"], kind=kind), self.assertRaises(ProviderError) as caught:
+                poll_batch(target, batch_id, "c1", env=ENV)
+            self.assertEqual(caught.exception.kind, kind)
+            if reason:
+                self.assertEqual(caught.exception.reason, reason)
 
 
 if __name__ == "__main__":
