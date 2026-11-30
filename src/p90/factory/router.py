@@ -70,11 +70,20 @@ class LaneExhausted(RouteError):
 
 
 class BatchPending(RouteError):
-    """A submitted batch is not collected yet. The same call later picks it up again."""
+    """A submitted batch is not collected yet. The same call later picks it up again.
 
-    def __init__(self, lane: str, batch_id: str):
-        super().__init__(f"batch {batch_id} on lane {lane} is not finished")
-        self.lane, self.batch_id = lane, batch_id
+    An empty `batch_id` means the submit may have landed without telling us its id: the hold
+    stays until someone checks the provider console and runs `p90 lanes reconcile`.
+    """
+
+    def __init__(self, lane: str, batch_id: str, hold: str = ""):
+        if batch_id:
+            message = f"batch {batch_id} on lane {lane} is not finished"
+        else:
+            message = (f"a batch submit on lane {lane} may have landed; hold {hold} stays. "
+                       f"Check the provider console, then run: p90 lanes reconcile {hold}")
+        super().__init__(message)
+        self.lane, self.batch_id, self.hold = lane, batch_id, hold
 
 
 class NoOpenLane(RouteError):
@@ -106,6 +115,8 @@ def load_cascade(cfg: LaneConfig, path: Path | None = None) -> dict[str, tuple[t
     for c in candidates:
         if c.mode not in ("standard", "batch") or (c.mode == "batch" and cfg.lanes[c.lane].provider != "anthropic"):
             raise ConfigError(f"Cascade: mode {c.mode!r} is not available on lane {c.lane!r}")
+    for lane in sorted({c.lane for c in candidates if cfg.lanes[c.lane].provider == "gemini"}):
+        LOG.warning("lane %s runs at the standard price: Gemini batch is not wired yet", lane)
     return cascade
 
 
@@ -144,10 +155,16 @@ class Router:
             raise RouteError(f"unknown task kind: {task_kind}")
         tier = tiers[self.tier_index(tiers, family_id, stage)]
         candidates = sorted(tier, key=lambda c: prefer not in (c.lane, c.model))
-        context = {"family_id": family_id, "stage": stage}
-        # An already submitted batch is collected before anything new is sent.
-        candidates.sort(key=lambda c: not self._pending_hold(c, self._request_key(c, prompt, max_tokens, **context)))
         refused: list[tuple[str, str, str, str]] = []
+        # A batch already submitted for this request is collected before any refusal is
+        # checked, and the request is never sent anywhere else while it may still land.
+        pending = self._pending_hold(self.request_key(prompt, max_tokens, family_id=family_id, stage=stage))
+        if pending:
+            hold_id, hold = pending
+            result = self.collect(hold_id, refused)
+            if result:
+                return result
+            candidates = [c for c in candidates if (c.lane, c.model) != (hold["lane"], hold["model"])]
         for candidate in candidates:
             result = self.attempt(candidate, prompt, max_tokens, refused, family_id=family_id, stage=stage)
             if result:
@@ -192,35 +209,52 @@ class Router:
             raise NoOpenLane("smoke", refused)
         return result
 
-    def _request_key(self, c: Candidate, prompt: str, max_tokens: int, *, family_id: str, stage: str) -> str:
-        if c.mode != "batch":
-            return ""
-        parts = (c.lane, c.model, str(max_tokens + c.thinking), family_id, stage, prompt)
-        return hashlib.sha256("\0".join(parts).encode()).hexdigest()
+    @staticmethod
+    def request_key(prompt: str, max_tokens: int, *, family_id: str, stage: str) -> str:
+        """One key per request on every lane, so a batch is never submitted twice. Also its custom_id."""
+        return hashlib.sha256("\0".join((family_id, stage, str(max_tokens), prompt)).encode()).hexdigest()
 
-    def _pending_hold(self, c: Candidate, key: str) -> str | None:
-        state = self.ledger.state() if key else {"holds": {}, "exhausted": {}}
-        if c.lane in state["exhausted"]:
-            return None
-        return next(
-            (i for i, h in state["holds"].items() if h.get("request_key") == key and h.get("batch_id")), None
-        )
+    def _pending_hold(self, key: str) -> tuple[str, dict] | None:
+        holds = self.ledger.state()["holds"].items()
+        return next(((i, h) for i, h in holds if h.get("request_key") == key), None)
 
-    def _batch_id(self, hold: str) -> str | None:
-        return self.ledger.state()["holds"][hold].get("batch_id")
+    def collect(self, hold_id: str, refused: list) -> Result | None:
+        """Poll a submitted batch: the settled reply, None after a release, else BatchPending.
 
-    def _batch_reply(self, lane: Lane, c: Candidate, prompt: str, output_cap: int, hold: str, key: str):
-        batch_id = self._batch_id(hold)
-        if not batch_id:
-            batch_id = self.submit(
-                lane, c.model, prompt, output_cap=output_cap, thinking=c.thinking, custom_id=key, env=self.env
-            )
-            self.ledger.annotate_hold(hold, batch_id=batch_id)
+        Collecting sends nothing new, so an exhausted, parked or expired lane is still polled.
+        """
+        hold = self.ledger.state()["holds"][hold_id]
+        lane, batch_id, key = self.cfg.lanes.get(hold["lane"]), hold.get("batch_id"), hold["request_key"]
+        if lane is None or not batch_id:
+            raise BatchPending(hold["lane"], "", hold_id)
+        if any(not self.env.get(n) for n in (lane.key_env, lane.account_env) if n):
+            raise BatchPending(lane.id, batch_id)
         deadline = self.now() + timedelta(seconds=self.batch_wait)
+        retries = {"rate_limit": 0, "server": 0}
         while True:
-            reply = self.poll(lane, batch_id, key, env=self.env)
+            try:
+                reply = self.poll(lane, batch_id, key, env=self.env)
+            except ProviderError as error:
+                if error.kind == "exhausted" or error.status == 404 or error.reason.startswith("batch item"):
+                    # The item failed or the batch is gone: an errored item is not billed.
+                    self.ledger.release(hold_id)
+                    if error.kind == "exhausted":
+                        self.ledger.mark_exhausted(lane.id, error.reason, now=self.now())
+                        raise LaneExhausted(lane.id, error.reason) from None
+                    LOG.info("lane %s batch %s released: %s", lane.id, batch_id, error.reason)
+                    refused.append((lane.id, hold["model"], error.kind, error.reason))
+                    return None
+                if error.status in (401, 403):
+                    raise RouteError(
+                        f"lane {lane.id} refused the key while collecting batch {batch_id}; the hold stays"
+                    ) from None
+                if self._wait_to_retry(lane, error, retries):
+                    continue
+                raise BatchPending(lane.id, batch_id) from None
+            except Exception as exc:
+                raise RouteError(f"{lane.id} poll failed: {type(exc).__name__}") from None
             if reply:
-                return reply
+                return self._settle(hold_id, lane, hold["model"], "batch", reply, Decimal(hold["usd"]), batch_id)
             if self.now() >= deadline:
                 raise BatchPending(lane.id, batch_id)
             self.sleep(BATCH_POLL_SECONDS)
@@ -254,35 +288,37 @@ class Router:
         output_cap = max_tokens + candidate.thinking
         worst = self.worst_case(lane, model, prompt, output_cap, candidate.mode)
         meta = {"family_id": family_id, "stage": stage}
-        key = self._request_key(candidate, prompt, max_tokens, **meta)
-        hold = self._pending_hold(candidate, key)
-        if not hold:
-            extra = {"request_key": key} if key else {}
-            hold, why = self.ledger.reserve(lane, model, worst, now=self.now(), **meta, **extra)
-            if why:
-                return no(*why)
+        # The key on a batch hold marks it as submitting before the submit goes out.
+        key = self.request_key(prompt, max_tokens, **meta) if candidate.mode == "batch" else ""
+        hold, why = self.ledger.reserve(
+            lane, model, worst, now=self.now(), **meta, **({"request_key": key} if key else {})
+        )
+        if why:
+            return no(*why)
 
         retries = {"rate_limit": 0, "server": 0}
         while True:
             try:
                 if key:
-                    reply = self._batch_reply(lane, candidate, prompt, output_cap, hold, key)
-                else:
-                    reply = self.caller(
+                    batch_id = self.submit(
                         lane, model, prompt, output_cap=output_cap, thinking=candidate.thinking,
-                        env=self.env, secrets=self.key_values,
+                        custom_id=key, env=self.env,
                     )
+                    self.ledger.annotate_hold(hold, batch_id=batch_id)
+                    return self.collect(hold, refused)
+                reply = self.caller(
+                    lane, model, prompt, output_cap=output_cap, thinking=candidate.thinking,
+                    env=self.env, secrets=self.key_values,
+                )
                 break
             except ProviderError as error:
                 if error.kind == "exhausted":
                     self.ledger.mark_exhausted(lane.id, error.reason, now=self.now())
                     self.ledger.release(hold)
                     raise LaneExhausted(lane.id, error.reason) from None
-                if key and self._batch_id(hold) and not error.reason.startswith("batch item"):
-                    # Submitted and maybe billed: keep the hold and collect it later.
-                    if self._wait_to_retry(lane, error, retries):
-                        continue
-                    raise BatchPending(lane.id, self._batch_id(hold)) from None
+                if key and error.kind not in ("client", "rate_limit", "usage_limit"):
+                    # The submit may have landed: keep the hold, never submit this request again.
+                    raise BatchPending(lane.id, "", hold) from None
                 if error.kind == "usage_limit" or (
                     error.kind == "rate_limit" and (error.retry_after or 0) > MAX_WAIT_SECONDS
                 ):
@@ -297,21 +333,25 @@ class Router:
                 if not self._wait_to_retry(lane, error, retries):
                     self.ledger.release(hold)
                     return no(error.kind, error.reason)
-            except BatchPending:
+            except RouteError:
                 raise
             except Exception as exc:  # unknown outcome: keep the hold, drop the message
                 raise RouteError(f"{lane.id} call failed: {type(exc).__name__}") from None
+        return self._settle(hold, lane, model, candidate.mode, reply, worst)
 
+    def _settle(
+        self, hold: str, lane: Lane, model: str, mode: str, reply, worst: Decimal, batch_id: str = "",
+    ) -> Result:
+        held = self.ledger.state()["holds"].get(hold, {})
         usage = (reply.tokens_in, reply.tokens_out, reply.tokens_thinking)
         # Priced on the day the hold was taken, so a reply landing after a price change keeps its price.
-        stamp = self.ledger.state()["holds"].get(hold, {}).get("ts")
-        priced = datetime.fromisoformat(stamp) if stamp else self.now()
+        priced = datetime.fromisoformat(held["ts"]) if held.get("ts") else self.now()
         # A paid reply without usage numbers is charged at the worst case.
-        cost = self.cfg.cost(lane, model, *usage, mode=candidate.mode, when=priced) if any(usage) else worst
+        cost = self.cfg.cost(lane, model, *usage, mode=mode, when=priced) if any(usage) else worst
         self.ledger.settle(
-            hold, lane=lane.id, model=model, mode=candidate.mode, cost_usd=cost, tokens_in=reply.tokens_in,
-            tokens_out=reply.tokens_out, tokens_thinking=reply.tokens_thinking,
-            request_id=reply.request_id, ts=self.now(), **meta,
+            hold, lane=lane.id, model=model, mode=mode, cost_usd=cost, tokens_in=reply.tokens_in,
+            tokens_out=reply.tokens_out, tokens_thinking=reply.tokens_thinking, request_id=reply.request_id,
+            ts=self.now(), family_id=held.get("family_id", ""), stage=held.get("stage", ""), batch_id=batch_id,
         )
         return Result(reply.text, lane.id, model, cost, *usage, reply.request_id)
 

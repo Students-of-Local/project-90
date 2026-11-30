@@ -11,8 +11,8 @@ from unittest import mock
 from p90.cli import main
 from p90.factory.ledger import STATE_ENV, LedgerError
 from p90.factory.outcomes import outcomes, record_outcome, report
-from p90.factory.router import NoOpenLane, RouteError
-from tests.test_factory_router import FAKE, HAIKU, RouterHarness
+from p90.factory.router import NoOpenLane, RouteError, load_cascade
+from tests.test_factory_router import CFG, FAKE, HAIKU, RouterHarness
 
 D = Decimal
 SONNET = "claude-sonnet-5-5"
@@ -38,8 +38,8 @@ class EscalationCase(RouterHarness):
     def test_closed_lanes_never_escalate(self) -> None:
         """A2-r1 #41 LOW 14: one real failure plus repeated refusals must not add up to an escalation."""
         self.gate_fail(HAIKU)
-        for lane in ("claude-1", "claude-2", "gemini-1", "claude-cli", "cursor-cli"):
-            self.ledger.mark_exhausted(lane, "test")
+        for candidate in load_cascade(CFG)["draft"][0]:
+            self.ledger.mark_exhausted(candidate.lane, "test")
         for _ in range(3):
             with self.assertRaises(NoOpenLane) as caught:
                 self.draft()

@@ -154,6 +154,7 @@ class Ledger:
         self, *, lane: str, model: str, mode: str, cost_usd: Decimal, tokens_in: int = 0,
         tokens_out: int = 0, tokens_thinking: int = 0, request_id: str = "",
         family_id: str = "", stage: str = "", ts: datetime | None = None, hold_id: str = "", note: str = "",
+        batch_id: str = "",
     ) -> None:
         tokens = dict(zip(TOKEN_FIELDS, (tokens_in, tokens_out, tokens_thinking)))
         if not lane or mode not in MODES or not cost_usd.is_finite() or cost_usd < 0 or min(tokens.values()) < 0:
@@ -163,7 +164,7 @@ class Ledger:
             "lane": lane, "model": model, "mode": mode, **tokens,
             "cost_usd": float(cost_usd.quantize(Decimal("1e-10"), rounding=ROUND_UP)),
             "request_id": request_id, "family_id": family_id, "stage": stage, "hold_id": hold_id,
-            **({"note": note} if note else {}),
+            **({"note": note} if note else {}), **({"batch_id": batch_id} if batch_id else {}),
         }
         line = (json.dumps(self._clean(record)) + "\n").encode()
         fd = os.open(self.path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
@@ -205,14 +206,16 @@ class Ledger:
     def settle(self, hold_id: str, **record) -> bool:
         """Record what the call really cost and drop its hold, once per hold.
 
-        The row carries the hold id, so a second settle, or one rerun after a crash between
-        the row and the state write, only drops the hold and returns False. Lane and model
-        come from the hold; a record naming others is refused.
+        The row carries the hold id (and a batch's id), so a second settle, or one rerun after
+        a crash between the row and the state write, only drops the hold and returns False.
+        Lane and model come from the hold; a record naming others is refused.
         """
         with self.locked():
             state = self.state()
             hold = state["holds"].get(hold_id)
-            if hold_id and hold_id in self.settled():
+            rows = self.records()
+            batches = {r["batch_id"] for r in rows if r.get("batch_id")}
+            if (hold_id and hold_id in {r.get("hold_id") for r in rows}) or record.get("batch_id") in batches:
                 if hold is not None:
                     del state["holds"][hold_id]
                     self._write_state(state)
