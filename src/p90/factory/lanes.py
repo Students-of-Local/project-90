@@ -68,14 +68,19 @@ class Lane:
         return (urllib.parse.urlsplit(self.base_url).hostname or "").endswith("openrouter.ai")
 
 
+# The factory process also holds the hub's bearers, so they are redacted and kept out of commits too.
+HUB_TOKEN_ENVS = ("P90_ADMIN_TOKEN", "P90_WEBHOOK_TOKEN")
+
+
 @dataclass(frozen=True)
 class LaneConfig:
     lanes: dict[str, Lane]
     prices: dict[str, tuple[Price, ...]]
 
     def secrets(self, env: Mapping[str, str]) -> tuple[str, ...]:
-        """Every key and account value in `env`, so writers and errors can redact them."""
+        """Every key, account and hub token value in `env`, so writers and errors can redact them."""
         names = [n for lane in self.lanes.values() for n in (lane.key_env, lane.account_env) if n]
+        names += HUB_TOKEN_ENVS
         return tuple(env[n] for n in names if len(env.get(n, "")) >= 6)
 
     def price(self, model: str, when: datetime) -> Price:
