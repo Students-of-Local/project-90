@@ -9,6 +9,7 @@ from __future__ import annotations
 import fcntl
 import json
 import os
+import re
 import uuid
 from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
@@ -61,15 +62,21 @@ class Ledger:
         return text
 
     def _clean(self, value, name: str = ""):
-        """Redact string values at any depth before they are serialized, leaving keys and our own fields."""
+        """Redact keys and string values at any depth before they are serialized, sparing our own fields."""
         if isinstance(value, dict):
-            return {key: self._clean(item, key) for key, item in value.items()}
+            return {self._clean_key(key): self._clean(item, key) for key, item in value.items()}
         if isinstance(value, (list, tuple)):
             return [self._clean(item) for item in value]
         if not isinstance(value, str):
             return value
         cleaned = self.redact(value)
         return value if cleaned != value and self._own_value(name, value) else cleaned
+
+    def _clean_key(self, key):
+        """A lane id or one of our hold ids is ours; any other key is redacted like a value."""
+        if not isinstance(key, str) or key in self.cfg.lanes or re.fullmatch(r"[0-9a-f]{32}", key):
+            return key
+        return self.redact(key)
 
     def _own_value(self, name: str, value: str) -> bool:
         if name == "lane":
@@ -184,6 +191,8 @@ class Ledger:
             raise ValueError(f"Refusing a hold with worst={worst}.")
         if now.tzinfo is None:
             raise ValueError("Refusing a hold stamped with a clock that has no timezone.")
+        if set(meta) & {*OWN_FIELDS, "pid"}:
+            raise ValueError(f"reserve cannot take {sorted(set(meta) & {*OWN_FIELDS, 'pid'})} as meta.")
         with self.locked():
             state = self.state()
             if lane.id in state["exhausted"]:
@@ -202,12 +211,13 @@ class Ledger:
             self._write_state(state)
             return hold_id, None
 
-    def settle(self, hold_id: str, **record) -> bool:
+    def settle(self, hold_id: str, *, over_hold: bool = False, **record) -> bool:
         """Record what the call really cost and drop its hold, once per hold.
 
         The row carries the hold id, so a second settle, or one rerun after a crash between
         the row and the state write, only drops the hold and returns False. Lane and model
-        come from the hold; a record naming others is refused.
+        come from the hold; a record naming others is refused. So is a cost above the hold,
+        which could pass the lane's stop, unless a person settles by hand (`over_hold`).
         """
         with self.locked():
             state = self.state()
@@ -222,26 +232,29 @@ class Ledger:
             for field in ("lane", "model"):
                 if record.setdefault(field, hold[field]) != hold[field]:
                     raise ValueError(f"settle: the record's {field} is not the hold's {hold[field]!r}.")
+            if not over_hold and Decimal(str(record.get("cost_usd", 0))) > Decimal(hold["usd"]):
+                raise ValueError(f"settle: cost {record['cost_usd']} is above the hold of {hold['usd']}; the hold stays.")
             self._append(**record, hold_id=hold_id)
             del state["holds"][hold_id]
             self._write_state(state)
             return True
 
-    def reconcile(self, hold_id: str, reason: str, cost_usd: Decimal | None = None) -> None:
+    def reconcile(self, hold_id: str, reason: str, cost_usd: Decimal | None = None) -> bool:
         """Clear a kept hold by hand with a logged reason, charging `cost_usd` or else the worst case.
 
-        A kept hold may have been billed, so it is never just dropped.
+        A kept hold may have been billed, so it is never just dropped. False when its row was
+        already written (a crash between the row and the state write): the hold is dropped and
+        nothing more is charged.
         """
         hold = self.state()["holds"].get(hold_id)
         if hold is None or not reason.strip():
             raise LedgerError("reconcile needs a hold that exists and a reason.")
         cost = Decimal(hold["usd"]) if cost_usd is None else cost_usd
         mode = "batch" if hold.get("request_key") else "standard"
-        if not self.settle(
+        return self.settle(
             hold_id, mode=mode, cost_usd=cost, family_id=hold.get("family_id", ""), stage=hold.get("stage", ""),
-            note=f"reconciled: {reason}",
-        ):
-            raise LedgerError("reconcile: that hold was already settled.")
+            note=f"reconciled: {reason}", over_hold=cost_usd is not None,  # a person read the console
+        )
 
     def release(self, hold_id: str) -> None:
         """Drop a hold for a call that was certainly not billed."""

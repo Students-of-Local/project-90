@@ -66,6 +66,15 @@ class LaneExhausted(RouteError):
         self.lane, self.reason = lane, reason
 
 
+class ReplyLost(RouteError):
+    """The request went out and no reply came back, so it may be billed. The hold stays for
+    `p90 lanes reconcile`, and this route call sends the request nowhere else."""
+
+    def __init__(self, lane: str, hold: str):
+        super().__init__(f"reply lost on lane {lane}; hold {hold} stays until reconciled")
+        self.lane, self.hold = lane, hold
+
+
 class NoOpenLane(RouteError):
     """`earliest_reset` is the soonest time a parked candidate lane opens again, if any is parked."""
 
@@ -224,8 +233,9 @@ class Router:
                     self.ledger.release(hold)
                     return no("parked", f"{error.kind}; parked until {until.isoformat()}")
                 if error.kind == "timeout" or error.maybe_billed:
-                    # Sent and maybe billed: never resent on this hold, never released.
-                    return no(error.kind, "no reply; the hold stays because the call may be billed")
+                    # Sent and maybe billed: never resent, never released, never bought again
+                    # from the next lane in this call. The caller decides when to try again.
+                    raise ReplyLost(lane.id, hold) from None
                 if not self._wait_to_retry(lane, error, retries):
                     self.ledger.release(hold)
                     return no(error.kind, error.reason)
@@ -238,10 +248,14 @@ class Router:
         priced = datetime.fromisoformat(stamp) if stamp else self.now()
         # A paid reply without usage numbers is charged at the worst case.
         cost = self.cfg.cost(lane, model, *usage, when=priced) if any(usage) else worst
+        if cost > worst:
+            # The provider's own usage is what was billed, so it is recorded, never hidden; the
+            # lane's next reserve then sees the overrun and refuses.
+            LOG.warning("lane %s model %s: billed %s, above the hold of %s", lane.id, model, cost, worst)
         self.ledger.settle(
             hold, lane=lane.id, model=model, mode="standard", cost_usd=cost, tokens_in=reply.tokens_in,
             tokens_out=reply.tokens_out, tokens_thinking=reply.tokens_thinking,
-            request_id=reply.request_id, ts=self.now(), **meta,
+            request_id=reply.request_id, ts=self.now(), over_hold=True, **meta,
         )
         return Result(reply.text, lane.id, model, cost, *usage, reply.request_id)
 

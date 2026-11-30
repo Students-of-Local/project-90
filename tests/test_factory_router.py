@@ -17,7 +17,7 @@ from p90.cli import main
 from p90.factory.lanes import load_lanes
 from p90.factory.ledger import STATE_ENV, Ledger, lane_status
 from p90.factory.providers import ProviderError, Reply, classify
-from p90.factory.router import Candidate, LaneExhausted, NoOpenLane, RouteError, Router, load_cascade
+from p90.factory.router import Candidate, LaneExhausted, NoOpenLane, ReplyLost, RouteError, Router, load_cascade
 
 D = Decimal
 CFG = load_lanes()
@@ -120,7 +120,9 @@ class RouterCase(RouterHarness):
 
     def test_unknown_outcomes_keep_the_hold(self) -> None:
         self.script = [ProviderError("timeout", "no reply in time")]
-        self.assertEqual(self.router(("claude-1", HAIKU), ("claude-2", HAIKU)).route("t", "x", 1000).lane, "claude-2")
+        with self.assertRaises(ReplyLost):
+            self.router(("claude-1", HAIKU), ("claude-2", HAIKU)).route("t", "x", 1000)
+        self.assertEqual([c[0] for c in self.calls], ["claude-1"])
         held = self.ledger.held("claude-1")
         self.assertGreater(held, 0)
         self.script = [KeyError(FAKE["P90_CLAUDE_1_KEY"])]
@@ -161,9 +163,11 @@ class RouterCase(RouterHarness):
     def test_reply_lost_after_sending_keeps_the_hold_and_is_not_retried(self) -> None:
         """A2-r1 #40 BLOCK 2: only a failed connect is retried and released."""
         self.script = [ProviderError("network", "reply lost after the request was sent", maybe_billed=True)]
-        result = self.router(("claude-1", HAIKU), ("claude-2", HAIKU)).route("t", "x", 1000)
-        self.assertEqual(([c[0] for c in self.calls], self.waits, result.lane), (["claude-1", "claude-2"], [], "claude-2"))
+        with self.assertRaises(ReplyLost) as lost:
+            self.router(("claude-1", HAIKU), ("claude-2", HAIKU)).route("t", "x", 1000)
+        self.assertEqual(([c[0] for c in self.calls], self.waits), (["claude-1"], []))
         self.assertGreater(self.ledger.held("claude-1"), 0)
+        self.assertEqual((lost.exception.lane, list(self.ledger.state()["holds"])), ("claude-1", [lost.exception.hold]))
         self.calls.clear()
         self.script = [ProviderError("network", "connection failed")] * 4
         self.router(("claude-1", HAIKU), ("claude-2", HAIKU)).route("t", "x", 1000)
@@ -216,7 +220,8 @@ class RouterCase(RouterHarness):
     def test_reconcile_charges_a_kept_hold_with_a_logged_reason(self) -> None:
         """A2-r1 #40 LOW 12: a hold kept after a timeout is cleared by hand, never released silently."""
         self.script = [ProviderError("timeout", "no reply in time", maybe_billed=True)]
-        self.router(("claude-1", HAIKU), ("claude-2", HAIKU)).route("t", "x", 1000)
+        with self.assertRaises(ReplyLost):
+            self.router(("claude-1", HAIKU), ("claude-2", HAIKU)).route("t", "x", 1000)
         hold, held = next(iter(self.ledger.state()["holds"])), self.ledger.held("claude-1")
         with mock.patch.dict(os.environ, {STATE_ENV: str(self.dir)}):
             out = io.StringIO()
@@ -232,6 +237,30 @@ class RouterCase(RouterHarness):
         hold, _ = self.ledger.reserve(CFG.lanes["claude-2"], HAIKU, held, now=NOW)
         self.ledger.reconcile(hold, "worker killed")  # no cost given: the worst case is charged
         self.assertEqual(self.ledger.spent("claude-2"), before + held)
+    def test_a_lost_reply_is_never_bought_again_from_the_next_paid_lane(self) -> None:
+        """A2-r2 M1: a timeout or a maybe-billed network error stops the route call on that lane."""
+        for error in (ProviderError("network", "lost after send", maybe_billed=True), ProviderError("timeout", "slow")):
+            with self.subTest(kind=error.kind):
+                self.calls.clear()
+                self.script = [error]
+                with self.assertRaises(ReplyLost):
+                    self.router(("claude-1", HAIKU), ("claude-2", HAIKU), ("gemini-1", "gemini-3.6-flash")).route("t", "y", 10)
+                self.assertEqual([c[0] for c in self.calls], ["claude-1"])
+                self.assertEqual(self.ledger.spent("claude-2") + self.ledger.held("claude-2"), 0)
+
+    def test_reconcile_of_an_already_recorded_hold_drops_it_and_exits_zero(self) -> None:
+        """A2-r2 L5: a crash orphan whose row exists is dropped with a clear message, charged once."""
+        hold, _ = self.ledger.reserve(CFG.lanes["claude-1"], HAIKU, D("1"), now=NOW)
+        with mock.patch.object(Ledger, "_write_state", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
+            self.ledger.settle(hold, mode="standard", cost_usd=D("0.5"))
+        with mock.patch.dict(os.environ, {STATE_ENV: str(self.dir)}):
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                self.assertEqual(main(["lanes", "reconcile", hold, "--reason", "crash orphan"]), 0)
+        self.assertIn("already recorded", out.getvalue())
+        self.assertEqual((self.ledger.spent("claude-1"), self.ledger.state()["holds"]), (D("0.5"), {}))
+        hold, _ = self.ledger.reserve(CFG.lanes["claude-1"], HAIKU, D("1"), now=NOW)
+        self.assertTrue(self.ledger.reconcile(hold, "console shows more", D("1.25")))  # a person may charge more
 
 if __name__ == "__main__":
     unittest.main()
