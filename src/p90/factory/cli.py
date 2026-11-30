@@ -95,11 +95,15 @@ def _cmd_reconcile(args: argparse.Namespace) -> int:
 
 
 def _queue_command(args: argparse.Namespace, action) -> int:
+    from p90.factory.lanes import ConfigError
     from p90.factory.ledger import LedgerError
     from p90.factory.queue import Queue, QueueError
 
     try:
         action(Queue())
+    except ConfigError as error:
+        print(f"factory {args.factory_cmd}: {error}", file=sys.stderr)
+        return 2
     except (QueueError, LedgerError) as error:
         print(f"factory {args.factory_cmd}: {error}", file=sys.stderr)
         return 1
@@ -140,7 +144,16 @@ def _cmd_resume(args: argparse.Namespace) -> int:
     if not (module and name):
         print("factory resume: pass --runner module:function (or set P90_FACTORY_RUNNER)", file=sys.stderr)
         return 2
-    runner = getattr(importlib.import_module(module), name)
+    try:
+        runner = getattr(importlib.import_module(module), name)
+    except (ImportError, AttributeError) as error:
+        print(f"factory resume: cannot load runner {args.runner}: {type(error).__name__}", file=sys.stderr)
+        return 2
+    if args.loop:
+        if args.family:
+            print("factory resume: --loop works on every family; drop --family", file=sys.stderr)
+            return 2
+        return _queue_command(args, lambda queue: _print_families(queue.run(runner)))
     return _queue_command(args, lambda queue: _print_families(queue.resume(runner, args.family)))
 
 
@@ -158,6 +171,9 @@ def _register_factory(sub: argparse._SubParsersAction) -> None:
     resume = commands.add_parser("resume", help="Continue every unfinished family from its last finished stage")
     resume.add_argument("--runner", default=os.environ.get("P90_FACTORY_RUNNER"), help="module:function taking a StageContext")
     resume.add_argument("--family")
+    resume.add_argument(
+        "--loop", action="store_true", help="keep going, sleeping while every lane is closed, until done or stuck",
+    )
     resume.set_defaults(func=_cmd_resume)
 
 
