@@ -340,10 +340,28 @@ def check_secret_path(path: Path) -> Path:
     return target
 
 
+def _make_private_dirs(directory: Path) -> None:
+    """Create each missing directory down to `directory` at 0700; directories that already exist keep their mode.
+
+    `mkdir(parents=True, mode=0o700)` applies the mode only to the last directory, so walk the chain.
+    """
+    missing: list[Path] = []
+    cur = directory
+    while not cur.exists():
+        missing.append(cur)
+        cur = cur.parent
+    for d in reversed(missing):
+        try:
+            d.mkdir(mode=0o700)
+        except FileExistsError:
+            continue
+        os.chmod(d, 0o700)
+
+
 def write_secret_file(path: Path, text: str) -> Path:
     """Atomically write text to a 0600 file outside any git repository; new parent dirs get 0700."""
     target = check_secret_path(path)
-    target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    _make_private_dirs(target.parent)
     tmp = target.with_name(f".{target.name}.{os.getpid()}.tmp")
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     try:

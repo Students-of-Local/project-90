@@ -529,6 +529,11 @@ def _read_join_token(args: argparse.Namespace) -> str:
     return (os.environ.get("P90_JOIN_TOKEN") or "").strip()
 
 
+def _scrub(text: str, token: str | None = None) -> str:
+    """Redact the token and every argv value that could be one (see `_argv_values`)."""
+    return redact(text, token, *_RedactingParser.argv_values)
+
+
 def _cmd_join(args: argparse.Namespace) -> int:
     token = ""
     try:
@@ -540,18 +545,19 @@ def _cmd_join(args: argparse.Namespace) -> int:
             return 2
         cfg_path = check_secret_path(resolve_config_path(Path(args.config) if args.config else None))
     except (OSError, ValueError) as exc:
-        print(f"JOIN REFUSED: {redact(str(exc), token)}", file=sys.stderr)
+        print(f"JOIN REFUSED: {_scrub(str(exc), token)}", file=sys.stderr)
         return 2
     hb = send_join_heartbeat(args.url, token, handle, args.display_name)
     if not hb["sent"]:
-        print(f"JOIN FAILED: the hub did not accept the heartbeat ({hb['error']}); nothing was saved.", file=sys.stderr)
+        print(_scrub(f"JOIN FAILED: the hub did not accept the heartbeat ({hb['error']}); nothing was saved.", token), file=sys.stderr)
         return 1
     try:
         saved = save_contributor_config(cfg_path, args.url, token, handle, args.display_name)
     except (OSError, ValueError) as exc:
-        print(f"JOIN FAILED: could not save the config: {redact(str(exc), token)}", file=sys.stderr)
+        print(f"JOIN FAILED: could not save the config: {_scrub(str(exc), token)}", file=sys.stderr)
         return 1
-    print(f"JOINED Project 90 as @{handle}; config saved with mode 0600 at {saved} (revision {hb.get('revision')}).")
+    rev = _scrub(str(hb.get("revision")), token)
+    print(f"JOINED Project 90 as @{handle}; config saved with mode 0600 at {saved} (revision {rev}).")
     return 0
 
 
@@ -575,7 +581,7 @@ def _cmd_claim(args: argparse.Namespace) -> int:
     if args.json:
         print(redact(json.dumps(res, ensure_ascii=False, indent=2), token))
     elif res.get("sent"):
-        print(f"Claimed {args.target} (revision {res.get('revision')}).")
+        print(redact(f"Claimed {args.target} (revision {res.get('revision')}).", token))
     else:
         msg = f"CLAIM NOT SENT ({res.get('reason')}): {res.get('error', '')}".rstrip(": ")
         print(redact(msg, token), file=sys.stderr)
@@ -594,13 +600,32 @@ class _RedactingParser(argparse.ArgumentParser):
 
 
 def _argv_values(argv: list[str], keep: frozenset[str]) -> tuple[str, ...]:
-    """Values long enough to be a secret (8+ chars), minus command names, longest first."""
+    """Every argv form long enough to be a secret (8+ chars), longest first.
+
+    Each item counts whole, plus the value after `=` (`--token-f=VALUE`) and the value glued to a
+    short option (`-xVALUE`). Command and option names in `keep` stay readable.
+    """
     out = set()
     for arg in argv:
-        value = arg.partition("=")[2] if arg.startswith("-") else arg
-        if len(value) >= 8 and value not in keep:
-            out.add(value)
+        forms = [arg]
+        if arg.startswith("-"):
+            forms.append(arg.partition("=")[2])
+            if not arg.startswith("--"):
+                forms.append(arg[2:])
+        out.update(f for f in forms if len(f) >= 8 and f not in keep)
     return tuple(sorted(out, key=len, reverse=True))
+
+
+def _parser_words(parser: argparse.ArgumentParser) -> set[str]:
+    """Command names and option strings of a parser and all its subparsers."""
+    words: set[str] = set()
+    for action in parser._actions:  # noqa: SLF001
+        words.update(action.option_strings)
+        if isinstance(action, argparse._SubParsersAction):  # noqa: SLF001
+            for name, child in action.choices.items():
+                words.add(name)
+                words |= _parser_words(child)
+    return words
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -732,7 +757,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_claim.add_argument("--json", action="store_true")
     p_claim.set_defaults(func=_cmd_claim)
 
-    ap.command_names = frozenset(sub.choices)
+    ap.command_names = frozenset(_parser_words(ap))
     return ap
 
 

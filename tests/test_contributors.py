@@ -152,6 +152,38 @@ class JoinTests(_ScratchCase):
             self.assertEqual(rc, 2, argv)
             self._assert_no_secret(text, FIXTURE_JOIN)
 
+    def test_token_in_any_argv_form_is_never_echoed(self) -> None:
+        cfg = str(self.tmp / "c.json")
+        missing = str(self.tmp / FIXTURE_JOIN)
+        for argv in (
+            ["join", "--handle", "octo-cat", "--token-file", FIXTURE_JOIN, "--config", cfg],
+            ["join", "--handle", "octo-cat", f"--token-f={FIXTURE_JOIN}", "--config", cfg],
+            ["join", "--handle", "octo-cat", "--token-file", missing, "--config", cfg],
+            ["join", "--handle", FIXTURE_JOIN, "--token-stdin", "--config", cfg],
+            ["join", f"--handle={FIXTURE_JOIN}", "--token-stdin", "--config", cfg],
+            ["join", "--handle", "octo-cat", f"-x{FIXTURE_JOIN}"],
+            ["join", f"-x{FIXTURE_JOIN}", "--handle", "octo-cat"],
+        ):
+            with self.subTest(argv=argv[1:4]):
+                rc, text = _invoke(argv, "p90c_other-stdin-token\n")
+                self.assertEqual(rc, 2, text)
+                self.assertIn("[redacted]", text)
+                self._assert_no_secret(text, FIXTURE_JOIN)
+
+    def test_option_names_stay_readable_in_usage_errors(self) -> None:
+        rc, text = _invoke(["join", "--handle", "octo-cat", "--token-stdin", "--token-file", "x"])
+        self.assertEqual(rc, 2)
+        self.assertIn("--token-file", text)
+        self.assertIn("--token-stdin", text)
+
+    def test_hub_reply_echoing_token_is_redacted_on_success(self) -> None:
+        cfg = self.tmp / "cfg" / "agent-webhook.json"
+        with _Hub(response={"ok": True, "revision": f"r1 {FIXTURE_JOIN}"}) as hub:
+            rc, text = _invoke(["join", "--handle", "octo-cat", "--token-stdin", "--url", hub.url, "--config", str(cfg)], FIXTURE_JOIN)
+        self.assertEqual(rc, 0, text)
+        self.assertIn("revision r1 [redacted]", text)
+        self._assert_no_secret(text, FIXTURE_JOIN)
+
     def test_bad_handle_or_plain_http_url_is_refused(self) -> None:
         cfg = str(self.tmp / "c.json")
         for argv in (["--handle", "bad/handle"], ["--handle", "octo-cat", "--url", "http://hub.example/p90/api/webhook/agent"]):
@@ -192,6 +224,33 @@ class ClaimTests(_ScratchCase):
             self.assertEqual(rc, 1, text)
             self.assertIn("[redacted]", text)
             self._assert_no_secret(text, FIXTURE_JOIN)
+
+
+class ClaimHubFieldTests(_ScratchCase):
+    def test_claim_success_echoing_token_is_redacted(self) -> None:
+        for extra in ([], ["--json"]):
+            with self.subTest(extra=extra), _Hub(response={"ok": True, "revision": f"r1 {FIXTURE_JOIN}"}) as hub:
+                cfg = self._config(hub.url, FIXTURE_JOIN)
+                rc, text = _invoke(["claim", "group-7", "--config", str(cfg), *extra])
+                self.assertEqual(rc, 0, text)
+                self.assertIn("[redacted]", text)
+                self._assert_no_secret(text, FIXTURE_JOIN)
+
+
+class SecretDirTests(unittest.TestCase):
+    def test_every_new_ancestor_dir_is_0700(self) -> None:
+        tmp = Path(tempfile.mkdtemp(prefix="p90-dirs-"))
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        os.chmod(tmp, 0o755)
+        old_umask = os.umask(0o022)
+        try:
+            write_secret_file(tmp / "a" / "b" / "c" / "t.token", "x\n")
+        finally:
+            os.umask(old_umask)
+        for d in (tmp / "a", tmp / "a" / "b", tmp / "a" / "b" / "c"):
+            self.assertEqual(stat.S_IMODE(d.stat().st_mode), 0o700, d)
+        self.assertEqual(stat.S_IMODE(tmp.stat().st_mode), 0o755)
+        self.assertEqual(stat.S_IMODE((tmp / "a" / "b" / "c" / "t.token").stat().st_mode), 0o600)
 
 
 class HelperTests(unittest.TestCase):
