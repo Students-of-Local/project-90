@@ -16,6 +16,7 @@ from p90.catalog import (
     fetch_remote_catalog,
     report_to_dict,
     search_catalog,
+    short_student_name,
     sync_readme_counts,
 )
 from p90.factory.cli import register as register_factory
@@ -24,8 +25,33 @@ from p90.schema import MAX_TOASTER_PARAMS_B, discover_skills, load_skill, repo_r
 from p90.scoreboard import render_scoreboard
 from p90.security import scan_path, scan_skills_dir
 from p90.training import export_training_jsonl
+from p90.webhook import VALID_STAGES, emit_webhook_event
 
 DEFAULT_MODEL = "hf.co/LiquidAI/LFM3-1.7B-GGUF:Q4_K_M"
+
+
+def _emit(args: argparse.Namespace, **fields: object) -> None:
+    """Send one live event when --webhook is set; report but never fail on a send problem."""
+    if not getattr(args, "webhook", False):
+        return
+    payload = {
+        "agent_id": args.agent_id,
+        "model": args.teacher_model,
+        "wave": args.wave,
+        "group_id": args.group,
+        **fields,
+    }
+    res = emit_webhook_event(payload)
+    if not res.get("sent"):
+        print(f"webhook not sent ({res.get('reason')}): {res.get('error', '')}".rstrip(": "), file=sys.stderr)
+
+
+def _add_webhook_args(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--webhook", action="store_true", help="Emit live progress events to the P90 webhook")
+    p.add_argument("--agent-id", default=None, help="Agent ID for webhook events")
+    p.add_argument("--teacher-model", default=None, help="Teacher model identifier for webhook events")
+    p.add_argument("--group", default=None, help="Group ID for webhook events")
+    p.add_argument("--wave", default=None, help="Wave tag for webhook events")
 
 
 def _cmd_list(args: argparse.Namespace) -> int:
@@ -136,9 +162,37 @@ def _cmd_search(args: argparse.Namespace) -> int:
     return 0
 
 
+def _emit_certify(args: argparse.Namespace, report) -> None:
+    common = {
+        "student_model": short_student_name(report.model),
+        "skill_id": report.skill_id,
+        "passed": report.distilled_passed,
+        "total": report.distilled_total,
+        "failures": report.distilled_failures,
+    }
+    if report.certified:
+        _emit(
+            args,
+            **common,
+            stage="certified",
+            status="done",
+            fulfills_count=len(report.fulfills),
+            note=f"Certified {report.skill_id} ({report.distilled_passed}/{report.distilled_total}, 0 fail)",
+        )
+    else:
+        _emit(
+            args,
+            **common,
+            stage="failed",
+            status="failed",
+            note=f"Not certified: {report.reasons[0] if report.reasons else 'gate failed'}",
+        )
+
+
 def _cmd_certify(args: argparse.Namespace) -> int:
     root = repo_root()
     report = evaluate_certification(args.skill, root, official=not args.third_party)
+    _emit_certify(args, report)
 
     if args.json:
         print(json.dumps(report_to_dict(report), ensure_ascii=False, indent=2))
@@ -260,7 +314,18 @@ def _cmd_eval(args: argparse.Namespace) -> int:
     think_opt = None if args.think == "auto" else (args.think == "true")
     exit_code = 0
 
+    stage = "dev_eval" if args.split == "dev" else "heldout_eval"
+    student = short_student_name(args.model)
+
     for mode in modes:
+        _emit(
+            args,
+            student_model=student,
+            skill_id=args.skill,
+            stage=stage,
+            status="working",
+            note=f"Running {mode} {args.split} ({args.seeds} seeds)",
+        )
         print(f"\n=== Evaluating {args.skill} | mode={mode} | split={args.split} | seeds={args.seeds} | model={args.model} ===")
         result = evaluate_skill(
             args.skill,
@@ -289,6 +354,17 @@ def _cmd_eval(args: argparse.Namespace) -> int:
         if args.save:
             saved = save_result(result, root)
             print(f"Saved evidence: {saved}")
+        _emit(
+            args,
+            student_model=student,
+            skill_id=args.skill,
+            stage=stage,
+            status="done" if s["zero_failures"] else "working",
+            passed=s["passed"],
+            total=s["total"],
+            failures=s["failures"],
+            note=f"{mode} {args.split}: {s['passed']}/{s['total']} ({s['failures']} fail)",
+        )
         if mode == "distilled" and not s["zero_failures"]:
             exit_code = 2
 
@@ -363,6 +439,35 @@ def _cmd_export_train(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_webhook_emit(args: argparse.Namespace) -> int:
+    payload: dict[str, object] = {
+        "stage": args.stage,
+        "skill_id": args.skill,
+        "group_id": args.group,
+        "wave": args.wave,
+        "status": args.status,
+        "passed": args.passed,
+        "total": args.total,
+        "failures": args.failures,
+        "fulfills_count": args.fulfills_count,
+        "pr_url": args.pr_url,
+        "note": args.note,
+        "model": args.model,
+        "student_model": args.student_model,
+        "agent_id": args.agent_id,
+        "agent_name": args.agent_name,
+        "contributor_handle": args.handle,
+    }
+    res = emit_webhook_event(payload, config_path=Path(args.config) if args.config else None)
+    if args.json:
+        print(json.dumps(res, ensure_ascii=False, indent=2))
+    elif res.get("sent"):
+        print(f"Webhook emitted: stage={res.get('stage')} revision={res.get('revision')} -> {res.get('url')}")
+    else:
+        print(f"Webhook not sent ({res.get('reason')}): {res.get('error', '')}".rstrip(": "))
+    return 1 if args.strict and not res.get("sent") else 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(prog="p90", description="Project 90 toaster-class (<=3B) skill eval, security scan, search & certification CLI")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -396,6 +501,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_cert.add_argument("--third-party", action="store_true", help="Mark certification receipt as external/third-party")
     p_cert.add_argument("--write-cert", action="store_true", help="Write results/<skill>/p90-cert.json on pass")
     p_cert.add_argument("--json", action="store_true")
+    _add_webhook_args(p_cert)
     p_cert.set_defaults(func=_cmd_certify)
 
     p_site = sub.add_parser("build-site", help="Regenerate site/catalog.json for dbaney.com/p90 and GitHub Pages")
@@ -425,6 +531,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_ev.add_argument("--workers", type=int, default=1, help="Concurrent trial workers (dev split only; heldout requires 1)")
     p_ev.add_argument("--save", action="store_true", help="Save JSON evidence under results/<skill>/")
     p_ev.add_argument("--quiet", action="store_true")
+    _add_webhook_args(p_ev)
     p_ev.set_defaults(func=_cmd_eval)
 
     p_sb = sub.add_parser("scoreboard", help="Render docs/SCOREBOARD.md from checked-in results/")
@@ -443,6 +550,29 @@ def build_parser() -> argparse.ArgumentParser:
     p_exp.set_defaults(func=_cmd_export_train)
 
     register_factory(sub)
+
+    p_we = sub.add_parser("webhook-emit", help="Send one live progress event to the P90 webhook")
+    p_we.add_argument("--stage", required=True, choices=sorted(VALID_STAGES))
+    p_we.add_argument("--skill", default=None)
+    p_we.add_argument("--group", default=None)
+    p_we.add_argument("--wave", default=None)
+    p_we.add_argument("--status", default=None)
+    p_we.add_argument("--passed", type=int, default=None)
+    p_we.add_argument("--total", type=int, default=None)
+    p_we.add_argument("--failures", type=int, default=None)
+    p_we.add_argument("--fulfills-count", type=int, default=None)
+    p_we.add_argument("--pr-url", default=None)
+    p_we.add_argument("--note", default=None)
+    p_we.add_argument("--model", default=None, help="Teacher model identifier")
+    p_we.add_argument("--student-model", default=None)
+    p_we.add_argument("--agent-id", default=None)
+    p_we.add_argument("--agent-name", default=None)
+    p_we.add_argument("--handle", default=None, help="Contributor GitHub handle")
+    p_we.add_argument("--config", default=None, help="Config JSON path (default: P90_WEBHOOK_CONFIG or ~/.config/p90/agent-webhook.json)")
+    p_we.add_argument("--strict", action="store_true", help="Exit 1 when the event is not sent")
+    p_we.add_argument("--json", action="store_true")
+    p_we.set_defaults(func=_cmd_webhook_emit)
+
     return ap
 
 
