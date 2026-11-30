@@ -67,6 +67,14 @@ class EscalationCase(RouterHarness):
         with self.assertRaises(RouteError):
             self.router().smoke("claude-cli")
 
+    def test_status_table_shows_a_smoke_sized_spend(self) -> None:
+        self.spend("claude-1", "0.0000036")
+        with mock.patch.dict(os.environ, {STATE_ENV: str(self.dir)}):
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                main(["lanes", "status"])
+        self.assertIn("0.000004", out.getvalue())
+
     def test_smoke_command_reports_a_refusal_without_a_key(self) -> None:
         env = {**FAKE, STATE_ENV: str(self.dir)}
         with mock.patch.dict(os.environ, env):
