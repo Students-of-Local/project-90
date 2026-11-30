@@ -19,19 +19,22 @@ from p90.factory.ledger import Ledger
 from p90.factory.providers import ProviderError, classify
 from p90.factory.queue import MAX_ATTEMPTS, REPLY_LOST_RECHECK_SECONDS, STAGES, Queue, QueueError, WebhookProgress
 from p90.factory.router import Candidate, NoOpenLane, Router
-from tests.test_factory_queue import KEY, QueueHarness
+from tests.test_factory_queue import KEY, QueueHarness, grade, write_cases
 from tests.test_factory_router import CFG, FAKE, HAIKU, NOW, OK
 from tests.test_webhook import _RecordingServer, _SlowServer
 
 PATH = os.pathsep.join((str(Path(p90.__file__).resolve().parents[1]), str(Path(__file__).resolve().parents[1])))
 ONE_LANE = {"draft": ((Candidate("claude-1", HAIKU),),)}
+AUTHOR_STAGES = ("spec", "generator", "dev_eval")  # the queue grades, certifies and opens the PR itself
 KILLED_RUNNER = """
 import os, signal, sys
 from p90.factory.ledger import Ledger
 from p90.factory.queue import Queue
+from tests.test_factory_queue import write_cases
 from tests.test_factory_resume import paid_call
 
 def runner(ctx):
+    write_cases(ctx)
     (ctx.worktree / f"{ctx.stage}.txt").write_text(f"seeds {ctx.seeds}")
     if ctx.stage == "dev_eval":
         paid_call(Ledger(sys.argv[2]), sys.argv[3], ctx)
@@ -62,6 +65,7 @@ class ResumeCase(QueueHarness):
 
     def runner(self, ctx) -> None:
         self.ran.append((ctx.stage, ctx.seeds))
+        write_cases(ctx)
         (ctx.worktree / f"{ctx.stage}.txt").write_text(f"seeds {ctx.seeds}")
 
     def test_each_stage_is_committed_and_pushed_before_the_row_moves(self) -> None:
@@ -74,7 +78,7 @@ class ResumeCase(QueueHarness):
             self.runner(ctx)
 
         self.queue.resume(runner)
-        self.assertEqual(seen, [(stage, True) for stage in STAGES[1:]])
+        self.assertEqual(seen, [(stage, True) for stage in AUTHOR_STAGES])
         self.assertEqual((self.family()["stage"], self.family()["last_commit"]), ("pr", self.remote_head()))
         self.assertEqual(self.git(self.origin, "rev-list", "--count", "main..factory/family-f1"), "7")
         self.assertEqual([e["stage"] for e in self.events if e["status"] == "advanced"], list(STAGES))
@@ -97,6 +101,7 @@ class ResumeCase(QueueHarness):
 
         def runner(ctx) -> None:
             self.ran.append((ctx.stage, ctx.seeds))
+            write_cases(ctx)
             if ctx.stage == "spec":
                 router.route("draft", "write it", 50, family_id=ctx.family_id, stage=ctx.stage)
 
@@ -187,6 +192,7 @@ class ResumeCase(QueueHarness):
         router = Router(CFG, ONE_LANE, self.queue.ledger, env=FAKE, caller=lambda *a, **k: OK, now=lambda: clock[0])
 
         def runner(ctx) -> None:
+            write_cases(ctx)
             if ctx.stage == "spec":
                 router.route("draft", "write it", 50, family_id=ctx.family_id, stage=ctx.stage)
 
@@ -220,6 +226,7 @@ class ResumeCase(QueueHarness):
         router = Router(CFG, two_lanes, self.queue.ledger, env=FAKE, caller=caller, now=lambda: clock[0])
 
         def runner(ctx) -> None:
+            write_cases(ctx)
             if ctx.stage == "spec":
                 router.route("draft", "write it", 50, family_id=ctx.family_id, stage=ctx.stage)
 
@@ -251,13 +258,13 @@ class ResumeCase(QueueHarness):
         self.assertEqual((self.family()["stage"], self.family()["parked_reason"][:15]), ("claimed", "git push failed"))
         hidden.rename(self.origin)
         self.queue.resume(self.runner)
-        self.assertEqual([stage for stage, _ in self.ran], list(STAGES[1:]))
+        self.assertEqual([stage for stage, _ in self.ran], list(AUTHOR_STAGES))
         self.assertEqual(self.family()["stage"], "pr")
         with self.assertRaises(QueueError):
             self.queue.resume(self.runner, "no-such-family")
 
     def test_stage_changes_reach_the_webhook_with_lane_amounts(self) -> None:
-        queue = Queue(self.repo, self.state, cfg=CFG, env=FAKE)
+        queue = Queue(self.repo, self.state, cfg=CFG, env=FAKE, grader=grade)
         queue.ledger.append(lane="claude-1", model="m", mode="standard", cost_usd=Decimal("1.5"))
 
         def parks_once(ctx) -> None:
@@ -285,7 +292,7 @@ class ResumeCase(QueueHarness):
 
     def test_an_unreachable_webhook_is_logged_and_the_work_goes_on(self) -> None:
         os.environ.update(P90_WEBHOOK_TOKEN="fixture-not-real", P90_WEBHOOK_URL="http://127.0.0.1:9/hook")
-        queue = Queue(self.repo, self.state, cfg=CFG, env=FAKE)
+        queue = Queue(self.repo, self.state, cfg=CFG, env=FAKE, grader=grade)
         with self.assertLogs("p90.factory", logging.WARNING) as logs:
             queue.add("f1")
             self.assertTrue(queue.progress.flush(10))
@@ -297,7 +304,7 @@ class ResumeCase(QueueHarness):
         """A2-r1 #46 F1: sends run in the background; a full backlog drops events instead of waiting."""
         with _SlowServer() as hub:
             os.environ.update(P90_WEBHOOK_TOKEN="fixture-not-real", P90_WEBHOOK_URL=hub.url)
-            queue = Queue(self.repo, self.state, cfg=CFG, env=FAKE)
+            queue = Queue(self.repo, self.state, cfg=CFG, env=FAKE, grader=grade)
             started = time.monotonic()
             queue.add("f1")
             queue.resume(self.runner)

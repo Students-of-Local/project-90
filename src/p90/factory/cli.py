@@ -94,12 +94,12 @@ def _cmd_reconcile(args: argparse.Namespace) -> int:
     return 0
 
 
-def _queue_command(args: argparse.Namespace, action) -> int:
+def _queue_command(args: argparse.Namespace, action, *, grader=None) -> int:
     from p90.factory.lanes import ConfigError
     from p90.factory.ledger import LedgerError
     from p90.factory.queue import WEBHOOK_DEADLINE_SECONDS, Queue, QueueError
 
-    queue = Queue()
+    queue = Queue(grader=grader)
     try:
         action(queue)
     except ConfigError as error:
@@ -144,22 +144,33 @@ def _cmd_queue_status(args: argparse.Namespace) -> int:
     return _queue_command(args, show)
 
 
-def _cmd_resume(args: argparse.Namespace) -> int:
-    module, _, name = (args.runner or "").partition(":")
+def _load(kind: str, spec: str):
+    module, _, name = spec.partition(":")
     if not (module and name):
+        raise LookupError(f"{kind} must be module:function")
+    try:
+        return getattr(importlib.import_module(module), name)
+    except (ImportError, AttributeError) as error:
+        raise LookupError(f"cannot load {kind} {spec}: {type(error).__name__}") from None
+
+
+def _cmd_resume(args: argparse.Namespace) -> int:
+    if not args.runner:
         print("factory resume: pass --runner module:function (or set P90_FACTORY_RUNNER)", file=sys.stderr)
         return 2
     try:
-        runner = getattr(importlib.import_module(module), name)
-    except (ImportError, AttributeError) as error:
-        print(f"factory resume: cannot load runner {args.runner}: {type(error).__name__}", file=sys.stderr)
+        runner = _load("runner", args.runner)
+        # Without a grader, families stop before the held-out stage with a parked reason.
+        grader = _load("grader", args.grader) if args.grader else None
+    except LookupError as error:
+        print(f"factory resume: {error}", file=sys.stderr)
         return 2
     if args.loop:
         if args.family:
             print("factory resume: --loop works on every family; drop --family", file=sys.stderr)
             return 2
-        return _queue_command(args, lambda queue: _print_families(queue.run(runner)))
-    return _queue_command(args, lambda queue: _print_families(queue.resume(runner, args.family)))
+        return _queue_command(args, lambda queue: _print_families(queue.run(runner)), grader=grader)
+    return _queue_command(args, lambda queue: _print_families(queue.resume(runner, args.family)), grader=grader)
 
 
 def _register_factory(sub: argparse._SubParsersAction) -> None:
@@ -175,6 +186,10 @@ def _register_factory(sub: argparse._SubParsersAction) -> None:
     status.set_defaults(func=_cmd_queue_status)
     resume = commands.add_parser("resume", help="Continue every unfinished family from its last finished stage")
     resume.add_argument("--runner", default=os.environ.get("P90_FACTORY_RUNNER"), help="module:function taking a StageContext")
+    resume.add_argument(
+        "--grader", default=os.environ.get("P90_FACTORY_GRADER"),
+        help="module:function taking a GradeContext; runs the held-out, certified and pr stages, never the runner",
+    )
     resume.add_argument("--family")
     resume.add_argument(
         "--loop", action="store_true", help="keep going, sleeping while every lane is closed, until done or stuck",

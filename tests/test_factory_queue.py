@@ -17,6 +17,19 @@ GIT_ENV = {
     "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1",
 }
 
+TEST_CASES = [{"input": "a held-out case kept for the tests", "expected": "ok"}]
+
+
+def write_cases(ctx) -> None:
+    """What every real generator does: store its blind cases through the queue."""
+    if ctx.write_heldout:
+        ctx.write_heldout(TEST_CASES)
+
+
+def grade(ctx) -> None:
+    (ctx.worktree / "graded.txt").write_text(f"graded {ctx.seeds}")
+
+
 class QueueHarness(unittest.TestCase):
     """A scratch repository, remote and state directory."""
 
@@ -34,7 +47,7 @@ class QueueHarness(unittest.TestCase):
         self.git(self.root, "clone", "-q", str(self.origin), str(self.repo))
         self.git(self.repo, "commit", "-q", "--allow-empty", "-m", "start")
         self.git(self.repo, "push", "-q", "origin", "HEAD:main")
-        self.queue = Queue(self.repo, self.state, cfg=CFG, env=FAKE)
+        self.queue = Queue(self.repo, self.state, cfg=CFG, env=FAKE, grader=grade)
 
     def git(self, cwd: Path, *args: str) -> str:
         return subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True, text=True).stdout.strip()
@@ -86,7 +99,7 @@ class QueueCase(QueueHarness):
     def test_add_and_other_families_go_on_while_one_family_runs(self) -> None:
         """A2-r1 #45 F9: a long resume no longer blocks the whole queue."""
         self.queue.add("f1")
-        other = Queue(self.repo, self.state, cfg=CFG, env=FAKE)
+        other = Queue(self.repo, self.state, cfg=CFG, env=FAKE, grader=grade)
         seen = []
 
         def runner(ctx) -> None:
@@ -94,7 +107,8 @@ class QueueCase(QueueHarness):
                 other.add("f2")
                 with self.assertRaises(QueueError):
                     other.resume(lambda ctx: None, "f1")
-                other.resume(lambda ctx: seen.append(ctx.family_id))  # f1 is skipped, f2 moves
+                other.resume(lambda ctx: (write_cases(ctx), seen.append(ctx.family_id)))  # f1 is skipped, f2 moves
+            write_cases(ctx)
             seen.append(ctx.family_id)
 
         self.queue.resume(runner)

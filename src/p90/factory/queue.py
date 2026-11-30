@@ -16,7 +16,7 @@ import sqlite3
 import subprocess
 import threading
 import time
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
 from functools import cached_property
@@ -64,17 +64,105 @@ class FamilyBusy(QueueError):
     """Another factory command is working on this family."""
 
 
+class HeldoutLeak(QueueError):
+    pass
+
+
 @dataclass(frozen=True)
 class StageContext:
+    """What an author stage gets. It never names where the held-out cases are."""
     family_id: str
     stage: str
     seeds: tuple[int, ...]
     worktree: Path
     lane_last_used: str
+    # The generator stage only: stores the blind cases outside the worktree and every commit.
+    write_heldout: Callable[[Iterable[Mapping]], int] | None = None
+
+
+@dataclass(frozen=True)
+class GradeContext:
+    """What the grader gets for the held-out stage and every stage after it (`stage`).
+
+    The queue runs it; the author runner never runs once the cases are graded.
+    """
+    family_id: str
+    seeds: tuple[int, ...]
+    worktree: Path
+    heldout: Path
+    stage: str = "heldout"
+
+
+HELDOUT_STAGE = "heldout"
+# Owned by the queue: graded, certified and opened as a PR by trusted code, never an author model.
+QUEUE_STAGES = STAGES[STAGES.index(HELDOUT_STAGE):]
+HELDOUT_FILE = "heldout.jsonl"
+HELDOUT_LINE_MIN = 16  # shorter lines, such as "{}", are too common to call a copied case
 
 
 WEBHOOK_DEADLINE_SECONDS = 15.0
 WEBHOOK_BACKLOG = 100
+
+
+def _canon(value) -> str:
+    """One spelling per value: whitespace runs folded in text, sorted keys in containers."""
+    if isinstance(value, str):
+        return " ".join(value.split())
+    return json.dumps(value, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+
+
+def _nodes(value):
+    """Every string, list and object inside a parsed JSON value, itself included."""
+    if isinstance(value, (str, list, dict)):
+        yield value
+    children = value.values() if isinstance(value, dict) else value if isinstance(value, list) else ()
+    for child in children:
+        yield from _nodes(child)
+
+
+def _documents(text: str) -> list:
+    """The file parsed as one JSON value, else each line that parses on its own."""
+    try:
+        return [json.loads(text)]
+    except ValueError:
+        pass
+    docs = []
+    for line in text.splitlines():
+        try:
+            docs.append(json.loads(line))
+        except ValueError:
+            continue
+    return docs
+
+
+def _text_forms(value: str) -> tuple[str, ...]:
+    """How a held-out text can look inside another file: plain, or escaped as a JSON string."""
+    escaped = json.dumps(value)[1:-1]
+    return tuple({" ".join(form.split()) for form in (value, escaped, json.dumps(value, ensure_ascii=False)[1:-1])})
+
+
+def heldout_values(lines: Iterable[str]) -> tuple[set[str], set[str]]:
+    """(every whole input and expected value, how each can appear in plain text), long ones only.
+
+    Whole values, not the texts inside them: a skill may list a label its cases also expect.
+    """
+    values, texts = set(), set()
+    for line in lines:
+        try:
+            case = json.loads(line)
+        except ValueError:
+            continue
+        for field in ("input", "expected") if isinstance(case, dict) else ():
+            value = case.get(field)
+            canon = _canon(value)
+            if field not in case or len(canon) < HELDOUT_LINE_MIN:
+                continue
+            values.add(canon)
+            if isinstance(value, str):
+                texts |= set(_text_forms(value))
+            else:  # an object or list pasted as JSON text
+                texts |= {canon, " ".join(json.dumps(value).split()), " ".join(json.dumps(value, ensure_ascii=False).split())}
+    return values, texts
 
 
 def board_event(event: dict) -> dict:
@@ -149,11 +237,13 @@ class Queue:
         cfg: LaneConfig | None = None,
         env: Mapping[str, str] | None = None,
         progress: Callable[[dict], None] | None = None,
+        grader: Callable[[GradeContext], None] | None = None,
     ):
         self.repo = Path(repo or repo_root())
         self.directory = Path(directory) if directory else state_dir()
         self._cfg, self._env = cfg, env
         self.progress = progress or WebhookProgress()
+        self.grader = grader
         self.now: Callable[[], datetime] = lambda: datetime.now(timezone.utc)
         self.wakes: list[datetime | None] = []
         self.not_before: dict[str, datetime] = {}  # families resting after a lost reply
@@ -265,18 +355,86 @@ class Queue:
         return self._git("log", "-1", "--format=%(trailers:key=P90-Stage,valueonly)", cwd=worktree)
 
     def _commit(self, worktree: Path, family_id: str, stage: str, parent: str) -> None:
-        """Exactly one commit per stage, refused if it would carry a key value."""
+        """Exactly one commit per stage, refused if it would carry a key value.
+
+        Only the queue's own stages may add held-out cases, and no stage after the grading
+        may change a skill.
+        """
         self._git("reset", "-q", "--soft", parent, cwd=worktree)
         self._git("add", "-A", cwd=worktree)
         diff = subprocess.run(
             ["git", "diff", "--cached", "--text", "--no-ext-diff", "--no-textconv", parent], cwd=worktree, capture_output=True, check=True
         ).stdout
+        leak = None
         if any(value.encode() in diff for value in self.key_values):
+            leak = LeakedCredential("stage output contained a credential value; it was discarded")
+        elif stage not in QUEUE_STAGES and self._carries_heldout(worktree, family_id, parent, diff):
+            leak = HeldoutLeak("stage output contained held-out cases; it was discarded")
+        elif stage != HELDOUT_STAGE and stage in QUEUE_STAGES and any(
+            name.startswith("skills/") for name in self._changed(worktree, parent)
+        ):
+            leak = HeldoutLeak("a skill changed after the held-out grading; it was discarded")
+        if leak:
             self._git("reset", "-q", "--hard", parent, cwd=worktree)
             self._git("clean", "-qfd", cwd=worktree)
-            raise LeakedCredential("stage output contained a credential value; it was discarded")
+            raise leak
         message = f"factory({family_id}): {stage}\n\nP90-Stage: {stage}"
         self._git("commit", "-q", "--allow-empty", "-m", message, cwd=worktree)
+
+    def _heldout_path(self, family_id: str) -> Path:
+        return self.directory / "heldout" / f"{family_id}.jsonl"
+
+    def _heldout_writer(self, family_id: str) -> Callable[[Iterable[Mapping]], int]:
+        def write_heldout(cases: Iterable[Mapping]) -> int:
+            """Replace this family's held-out cases; returns how many were stored."""
+            lines = [json.dumps(dict(case), ensure_ascii=False) for case in cases]
+            path = self._heldout_path(family_id)
+            path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            partial = path.with_name(f".{path.name}.{os.getpid()}")
+            with os.fdopen(os.open(partial, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as handle:
+                handle.write("".join(f"{line}\n" for line in lines))
+            os.replace(partial, path)
+            return len(lines)
+
+        return write_heldout
+
+    def _changed(self, worktree: Path, parent: str) -> list[str]:
+        return self._git("diff", "--cached", "--name-only", "--no-renames", parent, cwd=worktree).splitlines()
+
+    def _carries_heldout(self, worktree: Path, family_id: str, parent: str, diff: bytes) -> bool:
+        """True when the staged change copies a held-out case, by line or by value.
+
+        Values are compared after parsing, so escaping, key order, indent and a single field
+        copied into another case are all caught, in any changed file.
+        """
+        names = self._changed(worktree, parent)
+        if any(Path(name).name == HELDOUT_FILE for name in names):
+            return True
+        path = self._heldout_path(family_id)
+        lines = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
+        if any(line.strip().encode() in diff for line in lines if len(line.strip()) >= HELDOUT_LINE_MIN):
+            return True
+        needles, texts = heldout_values(lines)
+        for name in names:
+            changed = worktree / name
+            if not changed.is_file():
+                continue  # deleted
+            text = changed.read_text(encoding="utf-8", errors="replace")
+            if any(_canon(node) in needles for doc in _documents(text) for node in _nodes(doc)):
+                return True
+            flat = " ".join(text.split())
+            if any(form in flat for form in texts):
+                return True
+        return False
+
+    def _grade(self, family_id: str, seeds: tuple[int, ...], worktree: Path, stage: str = HELDOUT_STAGE) -> None:
+        path = self._heldout_path(family_id)
+        if self.grader is None:
+            raise QueueError("no held-out grader is set")
+        if not (path.exists() and path.read_text(encoding="utf-8").strip()):
+            raise QueueError("the generator wrote no held-out cases")
+        with self._lock("heldout", wait=True):  # one blind grading at a time
+            self.grader(GradeContext(family_id, seeds, worktree, path, stage))
 
     def add(self, family_id: str, *, seeds: tuple[int, ...] = DEFAULT_SEEDS, base: str = "origin/main") -> None:
         """Claim a family: its branch gets a claim commit and is pushed. Safe to repeat."""
@@ -393,9 +551,14 @@ class Queue:
                 self._git("clean", "-qfd", cwd=worktree)  # ignored files such as runs/ stay
                 self._update(family_id, attempts=row["attempts"] + 1, parked_reason="")
                 self._emit(family_id, stage, "started")
-                runner(StageContext(
-                    family_id, stage, tuple(json.loads(row["seeds"])), worktree, row["lane_last_used"]
-                ))
+                seeds = tuple(json.loads(row["seeds"]))
+                if stage in QUEUE_STAGES:
+                    self._grade(family_id, seeds, worktree, stage)
+                else:
+                    runner(StageContext(
+                        family_id, stage, seeds, worktree, row["lane_last_used"],
+                        self._heldout_writer(family_id) if stage == "generator" else None,
+                    ))
                 self._commit(worktree, family_id, stage, parent)
             self._git("push", "-q", "origin", row["branch"], cwd=worktree)
             self._update(
