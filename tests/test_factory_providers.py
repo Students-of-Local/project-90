@@ -8,11 +8,12 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest import mock
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from p90.factory.lanes import Lane
-from p90.factory.providers import ProviderError, call, classify, parse_retry_after
+from p90.factory.providers import ProviderError, call, classify, parse_retry_after, usage_limit_wait
 
 KEY = "sk-fake-0123456789abcdef"
 ENV = {"K": KEY, "ACCT": "acct-fake-42"}
@@ -139,6 +140,14 @@ class AdapterCase(ProviderCase):
         self.assertEqual(self.failure(lane("openai", api.url, "free"), "not-listed").kind, "client")
         self.assertEqual(api.seen, [])
 
+    def test_call_refuses_a_listed_model_without_free_on_a_free_only_host(self) -> None:
+        """A2-r2 L2: the model is in lane.models, so only the ':free' guard stops it."""
+        router = Lane(**{**lane("openai", kind="free").__dict__, "base_url": "https://openrouter.ai/api/v1"})
+        self.assertIn("anthropic/claude-opus-4", router.models)
+        with mock.patch("p90.factory.providers.call_openai") as send:
+            self.assertEqual(self.failure(router, "anthropic/claude-opus-4").kind, "client")
+        send.assert_not_called()
+
     def test_retry_after_must_be_finite_and_is_capped(self) -> None:
         """A2-r1 H7."""
         self.assertEqual(
@@ -195,6 +204,13 @@ class AdapterCase(ProviderCase):
                 self.assertEqual(caught.exception.kind, "usage_limit")
                 self.assertTrue(low <= caught.exception.retry_after <= high, caught.exception.retry_after)
                 self.assertNotIn("resets", str(caught.exception))
+
+    def test_only_a_subscription_limit_parks_the_lane(self) -> None:
+        """A2-r2 L6: a prompt that is too long is not a usage limit."""
+        for text in ("context limit reached", "Prompt is too long: token limit reached", "rate limit reached"):
+            self.assertIsNone(usage_limit_wait(text), text)
+        for text in ("Claude AI usage limit reached|1", "You've hit your limit", "Weekly limit reached"):
+            self.assertIsNotNone(usage_limit_wait(text), text)
 
 
 if __name__ == "__main__":

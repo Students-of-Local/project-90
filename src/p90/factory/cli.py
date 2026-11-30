@@ -86,11 +86,11 @@ def _cmd_reconcile(args: argparse.Namespace) -> int:
         print("lanes reconcile: --cost must be a dollar amount of zero or more", file=sys.stderr)
         return 2
     try:
-        ledger.reconcile(args.hold, args.reason or "", cost)
+        charged = ledger.reconcile(args.hold, args.reason or "", cost)
     except LedgerError as error:
         print(f"lanes reconcile: {error}", file=sys.stderr)
         return 1
-    print(f"reconciled {args.hold}")
+    print(f"reconciled {args.hold}" if charged else f"{args.hold} was already recorded; hold dropped, nothing charged")
     return 0
 
 
