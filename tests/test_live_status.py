@@ -94,10 +94,11 @@ class TestLiveStatusAndLogo(unittest.TestCase):
                     self.assertIsNone(rec["seed"])
                     self.assertIsNone(rec["sha"])
 
-            # Verify brand assets copied and cache-busted in index.html.
+            # Verify brand assets copied and cache-busted in index.html, and the build ID baked in.
             bid = status["build_id"]
             index_html = index_path.read_text(encoding="utf-8")
-            self.assertIn(f'<img src="./logo.svg?v={bid}" width="32" height="32" alt="">', index_html)
+            self.assertIn(f'<span class="mono" id="b-build">{bid}</span>', index_html)
+            self.assertIn(f'"build_id":"{bid}"', index_html)
             self.assertIn(f'<link rel="icon" type="image/svg+xml" href="./favicon.svg?v={bid}">', index_html)
             self.assertIn(
                 f'<link rel="icon" type="image/png" sizes="32x32" href="./favicon-32.png?v={bid}">',
@@ -107,10 +108,7 @@ class TestLiveStatusAndLogo(unittest.TestCase):
                 f'<link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png?v={bid}">',
                 index_html,
             )
-            self.assertIn(f'<script src="./app.js?v={bid}" data-build-id="{bid}" defer></script>', index_html)
-            brand_match = re.search(r'<a class="brand"[^>]*>(.*?)</a>', index_html, re.DOTALL)
-            self.assertIsNotNone(brand_match)
-            self.assertNotIn("<svg", brand_match.group(1))
+            self.assertTrue((out_dir / "sitemap.xml").is_file())
 
             for asset in STAMPED_BRAND_ASSETS:
                 built_asset = out_dir / asset
@@ -182,12 +180,11 @@ class TestLiveStatusAndLogo(unittest.TestCase):
             self.assertEqual(top_result["sha"], sha2)
 
             idx2 = (out2 / "index.html").read_text(encoding="utf-8")
-            self.assertIn(f'id="st-primary">{p2["primary"]}</span>', idx2)
-            self.assertIn(f'id="st-secondary">{p2["secondary"]}</p>', idx2)
-            self.assertIn(f'id="st-registry">{p2["registry"]}</span>', idx2)
-            self.assertIn(f'./logo.svg?v={st2["build_id"]}', idx2)
+            self.assertIn(f'id="b-skills">{exp_skills:,}</dd>', idx2)
+            self.assertIn(f'id="b-trials">{st2["stats"]["total_blind_trials"]:,}</dd>', idx2)
+            self.assertIn(f'id="b-failures">{st2["stats"]["total_blind_failures"]:,} failures</dd>', idx2)
+            self.assertIn('<time id="b-asof" datetime="2099-01-01T00:00:00Z">Jan 1, 2099, 00:00 UTC</time>', idx2)
             self.assertIn(f'./favicon.svg?v={st2["build_id"]}', idx2)
-            self.assertIn(f'./app.js?v={st2["build_id"]}', idx2)
 
     def test_committed_site_files_and_pages_workflow_are_in_sync(self) -> None:
         cat = build_catalog(ROOT)
@@ -199,51 +196,13 @@ class TestLiveStatusAndLogo(unittest.TestCase):
         self.assertRegex(committed_status["git_sha"] or "", r"^[0-9a-f]{40}$")
 
         committed_index = (ROOT / "site" / "index.html").read_text(encoding="utf-8")
-        for asset in (*STAMPED_BRAND_ASSETS, "app.js"):
+        for asset in STAMPED_BRAND_ASSETS:
             self.assertIn(f"./{asset}?v={bid}", committed_index)
 
         pages_yml = (ROOT / ".github" / "workflows" / "pages.yml").read_text(encoding="utf-8")
         self.assertIn("branches: [main]", pages_yml)
         self.assertNotIn("paths:", pages_yml)
         self.assertIn("python3 -m p90 build-site", pages_yml)
-
-    def test_theme_toggle_uses_inline_sun_moon_svgs_without_text_labels(self) -> None:
-        index_html = (ROOT / "site" / "index.html").read_text(encoding="utf-8")
-        btn_match = re.search(
-            r'<button\b[^>]*\bid="theme-toggle"[^>]*>(.*?)</button>',
-            index_html,
-            re.DOTALL,
-        )
-        self.assertIsNotNone(btn_match, "site/index.html must contain #theme-toggle button")
-        btn_html = btn_match.group(0)
-        btn_body = btn_match.group(1)
-        self.assertIn('type="button"', btn_html)
-        self.assertNotIn("onclick=", btn_html.lower())
-        self.assertIn('class="theme-icon theme-icon-sun"', btn_body)
-        self.assertIn('class="theme-icon theme-icon-moon"', btn_body)
-        self.assertEqual(btn_body.count("<svg"), 2)
-        self.assertEqual(btn_body.count('aria-hidden="true"'), 2)
-        self.assertEqual(btn_body.count('stroke="currentColor"'), 2)
-        visible_text = re.sub(r"<[^>]+>", "", btn_body).strip()
-        self.assertEqual(visible_text, "")
-
-        app_js = (ROOT / "site" / "app.js").read_text(encoding="utf-8")
-        init_theme_match = re.search(
-            r"function initTheme\(\)\s*\{(.*?)\n\}\n\ninitTheme\(\);",
-            app_js,
-            re.DOTALL,
-        )
-        self.assertIsNotNone(init_theme_match, "site/app.js must define initTheme()")
-        init_theme_src = init_theme_match.group(1)
-        self.assertNotIn("textContent", init_theme_src)
-        self.assertIn('const THEME_KEY = "p90-theme";', app_js)
-        self.assertIn('btn.setAttribute("title", label)', init_theme_src)
-        self.assertIn('btn.setAttribute("aria-label", label)', init_theme_src)
-        self.assertIn('btn.setAttribute("aria-pressed", String(isDark))', init_theme_src)
-        self.assertIn('sunIcon.toggleAttribute("hidden", !isDark)', init_theme_src)
-        self.assertIn('moonIcon.toggleAttribute("hidden", isDark)', init_theme_src)
-        self.assertIn('"Switch to light mode"', init_theme_src)
-        self.assertIn('"Switch to dark mode"', init_theme_src)
 
 
 if __name__ == "__main__":

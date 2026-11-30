@@ -1,7 +1,8 @@
 #!/usr/bin/env node
-// Browser test for site/next/: serves site/ under /p90/ with a fixture hub (live, desk, WebSocket) and drives the page.
+// Browser test for the live page (site/index.html at /p90/): serves site/ under /p90/ with a fixture hub (live, desk,
+// WebSocket) and drives the page. Also checks the page with JavaScript off and the retired /p90/next/ redirect.
 // Fixtures come from the hub's own buildPublicState (see tests/fixtures/site_next/README.md).
-// --write-screenshots [dir] saves full-page shots outside the repo (default: $TMPDIR/p90-site-next-shots).
+// --write-screenshots [dir] saves full-page shots outside the repo (default: $TMPDIR/p90-site-shots).
 // --serve <fixture> keeps the preview server up.
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
@@ -29,6 +30,8 @@ function fresh(feed) {
   };
   return walk(feed);
 }
+// What p90 build-site baked into the page under test.
+const BAKED = JSON.parse(fs.readFileSync(path.join(SITE, "index.html"), "utf8").match(/<script type="application\/json" id="p90-build">(.*?)<\/script>/s)[1]);
 const FIX = (name) => fresh(JSON.parse(fs.readFileSync(path.join(ROOT, "tests/fixtures/site_next", `${name}.json`), "utf8")));
 const feedOf = (f) => Object.fromEntries(Object.entries(f).filter(([k]) => !k.startsWith("_")));
 
@@ -69,7 +72,7 @@ function startHub() {
     for (const s of hub.sockets) s.write(Buffer.concat([head, body]));
   };
   return new Promise((resolve) => server.listen(Number(process.env.PORT || 0), "127.0.0.1", () => {
-    hub.url = `http://127.0.0.1:${server.address().port}/p90/next/`;
+    hub.url = `http://127.0.0.1:${server.address().port}/p90/`;
     hub.close = () => { for (const s of hub.sockets) s.destroy(); server.close(); };
     resolve(hub);
   }));
@@ -96,7 +99,7 @@ async function main() {
   }
   const shotsAt = process.argv.indexOf("--write-screenshots");
   const shotsDir = shotsAt < 0 ? null : process.argv[shotsAt + 1] && !process.argv[shotsAt + 1].startsWith("--")
-    ? path.resolve(process.argv[shotsAt + 1]) : path.join(os.tmpdir(), "p90-site-next-shots");
+    ? path.resolve(process.argv[shotsAt + 1]) : path.join(os.tmpdir(), "p90-site-shots");
   const browser = await launch();
   try {
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
@@ -113,7 +116,8 @@ async function main() {
     assert.equal(await tickCount(page, "t-ce"), 0);
     assert.equal(await text(page, "#ro-big"), "");
     assert.match(await text(page, "#results"), /Pending/);
-    assert.match(await text(page, "#results"), /Blind trials0/);
+    assert.match(await text(page, "#results"), new RegExp(`Blind trials${BAKED.total_blind_trials.toLocaleString("en-US")}`),
+      "with no repo stats in the feed, the page keeps the numbers build-site baked in");
     assert.equal(await page.$eval("#census", (e) => e.hidden), true);
     assert.equal(await text(page, "#lanes"), "No credit report yet.");
     assert.equal(await text(page, "#names"), "No sponsors yet.");
@@ -245,9 +249,11 @@ async function main() {
     });
     const p4 = await mirror.newPage();
     p4.on("pageerror", (e) => errors.push(String(e)));
-    await p4.goto("http://p90-mirror.test/p90/next/");
+    await p4.goto("http://p90-mirror.test/p90/");
     await p4.waitForFunction(() => !document.getElementById("justin").hidden);
-    assert.equal(await p4.$eval("#justin a", (a) => a.href), "https://dbaney.com/p90/next/");
+    assert.equal(await p4.$eval("#justin a", (a) => a.href), "https://dbaney.com/p90/");
+    assert.match(await text(p4, "#results"), new RegExp(`Blind trials${BAKED.total_blind_trials.toLocaleString("en-US")}`));
+    assert.match(await text(p4, "#foot"), new RegExp(`Skills certified in the registry: ${BAKED.certified_skills}\\.`));
     assert.equal(await text(p4, "#ro-line"), "No live feed on this copy");
     assert.match(await text(p4, "#units"), /The desk is on the live page\./);
     assert.match(await text(p4, "#prompt"), /curl -sS https:\/\/dbaney\.com\/p90\/api\/desk/);
@@ -255,12 +261,34 @@ async function main() {
     assert.deepEqual(apiCalls, [], "a mirror never calls its own /p90/api");
     await mirror.close();
 
+    // Case 9: with JavaScript off, the registry numbers, build ID and data-as-of that build-site baked in still show.
+    const nojs = await browser.newContext({ viewport: { width: 390, height: 844 }, javaScriptEnabled: false });
+    const p5 = await nojs.newPage();
+    await p5.goto(hub.url);
+    const still = await p5.evaluate(() => ({
+      results: document.getElementById("results").innerText.replace(/\s+/g, " "),
+      build: document.getElementById("b-build").textContent,
+      asof: document.getElementById("b-asof").textContent,
+    }));
+    assert.match(still.results, new RegExp(`Blind trials ${BAKED.total_blind_trials.toLocaleString("en-US")} ${BAKED.total_blind_failures} failure`));
+    assert.match(still.results, new RegExp(`Skills certified ${BAKED.certified_skills.toLocaleString("en-US")} in the registry`));
+    assert.equal(still.build, BAKED.build_id);
+    assert.notEqual(still.asof, "no results yet");
+    await nojs.close();
+
+    // Case 10: an old /p90/next/ link lands on /p90/.
+    const p6 = await ctx.newPage();
+    await p6.goto(hub.url + "next/");
+    await p6.waitForURL(hub.url);
+    await p6.waitForFunction(() => document.getElementById("ro-line").textContent.length > 0);
+    await p6.close();
+
     assert.deepEqual(errors, []);
     if (shotsDir) {
       for (const name of ["empty", "loaded", "live-today", "forward-grouped"]) await shoot(browser, hub, name, shotsDir);
       console.log(`screenshots in ${shotsDir}`);
     }
-    console.log("site/next browser test: 9 cases passed");
+    console.log("site browser test: 10 cases passed");
   } finally {
     await browser.close();
     hub.close();

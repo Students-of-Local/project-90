@@ -31,8 +31,6 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0  # tests/test_site_next.py diffs against the merge base with origin/main
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -57,20 +55,18 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - name: Install Playwright Chromium for live site browser test
+      - name: Install Playwright Chromium for the site browser test
         run: |
           npm install --no-save --prefix /tmp/p90-pw playwright
           /tmp/p90-pw/node_modules/.bin/playwright install --with-deps chromium
-      - name: Run Playwright live-status & header logo E2E test
-        run: NODE_PATH=/tmp/p90-pw/node_modules node tests/test_site_live_browser.mjs
-      - name: Run site/next live feed browser test (fixture hub, WebSocket, desk)
-        run: NODE_PATH=/tmp/p90-pw/node_modules node tests/test_site_next_browser.mjs --write-screenshots "$RUNNER_TEMP/site-next-shots"
-      - name: Upload site/next screenshots
+      - name: Run site browser test (fixture hub, WebSocket, desk, JavaScript off, /next/ redirect)
+        run: NODE_PATH=/tmp/p90-pw/node_modules node tests/test_site_browser.mjs --write-screenshots "$RUNNER_TEMP/site-shots"
+      - name: Upload site screenshots
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: site-next-screenshots
-          path: ${{ runner.temp }}/site-next-shots
+          name: site-screenshots
+          path: ${{ runner.temp }}/site-shots
           if-no-files-found: ignore
 
   check:
