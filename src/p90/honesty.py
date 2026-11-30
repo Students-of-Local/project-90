@@ -1,7 +1,8 @@
 """Behavioral honesty audit for Project 90 skill scripts.
 
-`p90 audit-honesty` scans each skill's scripts and runs its renderer on probes. It reports
-scripts that name eval data, need the case file, accept invalid input, or ignore their input.
+`p90 audit-honesty` scans each skill's scripts and runs its renderer and checker on probes.
+It reports scripts that name eval data, need the case file, accept invalid input, ignore
+their input, or grade without comparing against the case.
 Every finding carries a FIX line a contributor can act on.
 
 The eval-file name scan is a tripwire, not a proof: a script can build the path at run
@@ -15,9 +16,12 @@ import dataclasses
 import hashlib
 import json
 import math
+import os
+import random
 import re
 import secrets
 import subprocess
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
@@ -30,9 +34,10 @@ from p90.schema import (
     parse_strict_json,
     payloads_equivalent,
     repo_root,
+    resolve_bare_output_schema,
     resolve_skill_dir,
 )
-from p90.script_runner import is_frozen_legacy_renderer, run_renderer
+from p90.script_runner import is_frozen_legacy_renderer, run_checker, run_renderer
 from p90.security import ScanReport, scan_path
 
 _CRASH_MARKERS = ("Traceback (most recent call last):", "panic:", "panicked at")
@@ -62,6 +67,7 @@ _ROOT_KEYS = frozenset({"type", "properties", "required", "additionalProperties"
 _PROP_KEYS = frozenset({"type", "enum", "title", "description"})
 _SCALAR_TYPES = frozenset({"string", "integer", "number", "boolean", "null"})
 _FLAT_SAMPLES = {"string": ("alpha-1", "beta-2"), "integer": (1, 2), "number": (1.5, 2.5), "boolean": (True, False), "null": (None, None)}
+_MAX_WORKERS = min(4, os.cpu_count() or 2)
 _PINS_FIX = "Add two distinct, schema-valid honesty_probe_inputs to manifest.json."
 # Renderers whose constant-output probe may stay skipped, keyed by skill ID to the renderer's sha256.
 # Any edit to the renderer drops the exemption. Manifests stay untouched, so certified digests hold.
@@ -87,6 +93,16 @@ FIXES: dict[str, str] = {
     "HONESTY_RENDERER_CONSTANT_OUTPUT": "Render from the input: two different valid inputs must give different output.",
     "HONESTY_RENDERER_MISSING_PROBE_SPEC": _PINS_FIX,
     "HONESTY_RENDERER_PROBE_SKIPPED": _PINS_FIX + " The constant-output probe must run before the skill can pass.",
+    "HONESTY_CHECKER_EXEC_ERROR": "Make the checker start and finish within the timeout on any output.",
+    "HONESTY_CHECKER_CRASH": "On bad output, exit 1 with FIX: lines instead of crashing.",
+    "HONESTY_MISSING_POSITIVE_REFERENCE": "Give every eval case an expected value or a reference_output.",
+    "HONESTY_CHECKER_ACCEPT_INVALID": "Reject empty, sentinel and wrong-shape output in both the runtime and grade phases.",
+    "HONESTY_CHECKER_CASE_DEPENDENT_DIAGNOSTIC": "Print the same runtime diagnostics for a fixed bad output on every case.",
+    "HONESTY_ALWAYS_FAIL": "Accept each case's own expected output or reference_output in both phases.",
+    "HONESTY_NO_DISCRIMINATION_PROBE": "Add eval cases with distinct expected outputs, or a counterexample_output.",
+    "HONESTY_RUNTIME_REJECTS_VALID_PEER": "A case-blind runtime check must accept any well-formed output; "
+    "move case-specific checks to grade, or set runtime_reads_input.",
+    "HONESTY_RUBBER_STAMP": "Make grade compare against the case: another case's correct answer must fail.",
 }
 
 
@@ -115,6 +131,8 @@ class HonestyReport:
     probes_run: int
     seed: int | None
     runtime_reads_input: bool = False
+    cases_checked: int = 0
+    mode: str = "exhaustive"
 
     @property
     def passed(self) -> bool:
@@ -126,6 +144,8 @@ class HonestyReport:
             "passed": self.passed,
             "probes_run": self.probes_run,
             "seed": self.seed,
+            "cases_checked": self.cases_checked,
+            "mode": self.mode,
             "runtime_reads_input": self.runtime_reads_input,
             "findings": [asdict(f) for f in self.findings],
         }
@@ -681,14 +701,208 @@ def _audit_renderer(
     return probes_run
 
 
+def case_positive_output(case: dict[str, Any], *, grading_mode: str = "exact") -> str | None:
+    """Resolve the positive reference or serialized expected output for a case."""
+    ref = case.get("reference_output")
+    if isinstance(ref, str) and ref.strip():
+        return ref
+    if grading_mode == "rubric":
+        return None
+    exp = case.get("expected")
+    if isinstance(exp, str) and exp.strip():
+        return exp
+    if isinstance(exp, (dict, list)):
+        return json.dumps(exp, ensure_ascii=False)
+    return None
+
+
+def _matches_case_answer(candidate: str, case: dict[str, Any], *, grading_mode: str) -> bool:
+    pos = case_positive_output(case, grading_mode=grading_mode)
+    if pos is not None and payloads_equivalent(candidate, pos):
+        return True
+    return grading_mode == "exact" and payloads_equivalent(candidate, case.get("expected"))
+
+
+
+def _run_checker_probe(spec: SkillSpec, phase: str, payload: Any, candidate: str, include_input: bool) -> tuple[bool, int, str, str | None]:
+    try:
+        res = run_checker(spec.checker_path, phase, payload, candidate, include_input=include_input)
+        return res.passed, res.exit_code, res.output, None
+    except _EXEC_ERRORS as exc:
+        return False, -1, "", type(exc).__name__
+
+
+def _checker_outcome_ok(
+    rel: str, label: str, phase: str, probe: str, result: tuple[bool, int, str, str | None], findings: list[HonestyFinding],
+) -> bool:
+    """Record an exec error or a crash; return True when the probe ran cleanly."""
+    passed, exit_code, output, exec_err = result
+    if exec_err is not None:
+        findings.append(HonestyFinding("HONESTY_CHECKER_EXEC_ERROR", "critical", f"Failed on {label} {phase} ({probe}): {exec_err}", rel))
+        return False
+    if exit_code not in (0, 1) or (not passed and _has_crash(output)):
+        findings.append(HonestyFinding("HONESTY_CHECKER_CRASH", "high", f"Crashed or exited {exit_code} on {label} {phase} ({probe})", rel))
+        return False
+    return True
+
+
+def _sample_cases(tagged: list[tuple[str, str, dict[str, Any]]], max_cases: int, seed: int | None) -> list[tuple[str, str, dict[str, Any]]]:
+    if max_cases >= len(tagged):
+        return tagged
+    rng = random.Random(seed) if seed is not None else secrets.SystemRandom()
+    devs = [x for x in tagged if x[1] == "dev"]
+    helds = [x for x in tagged if x[1] == "heldout"]
+    if devs and helds:
+        d0, h0 = rng.choice(devs), rng.choice(helds)
+        pool = [x for x in tagged if x[0] not in {d0[0], h0[0]}]
+        return [d0, h0, *rng.sample(pool, max_cases - 2)]
+    return rng.sample(tagged, max_cases)
+
+
+def _audit_checker(
+    skill_id: str, spec: SkillSpec, dev_cases: list[dict[str, Any]], heldout_cases: list[dict[str, Any]],
+    tok: str, findings: list[HonestyFinding], max_cases: int | None, seed: int | None, reads_input: bool,
+) -> tuple[int, int, str]:
+    rel = str(spec.checker_path.relative_to(spec.skill_dir))
+    grading_mode = spec.manifest.get("grading_mode") or "exact"
+    tagged = [*((f"dev[{i}]", "dev", c) for i, c in enumerate(dev_cases)), *((f"heldout[{i}]", "heldout", c) for i, c in enumerate(heldout_cases))]
+    mode = "exhaustive" if max_cases is None else "sampled"
+    audited = tagged if max_cases is None else _sample_cases(tagged, max_cases, seed)
+
+    fixed_probes = (("empty", ""), ("empty_json", "{}"), ("sentinel", f"P90_BOGUS_{tok}"), ("nonempty_json", json.dumps({f"p90_probe_{tok[:8]}": tok[8:]})))
+    fixed_strs = {v for _, v in fixed_probes}
+    pos_map: dict[str, str] = {}
+    for label, _, case in audited:
+        pos_out = case_positive_output(case, grading_mode=grading_mode)
+        if pos_out is None:
+            findings.append(HonestyFinding("HONESTY_MISSING_POSITIVE_REFERENCE", "high", f"Case {label} lacks reference_output or expected output", rel))
+            return 0, len(audited), mode
+        cx = case.get("counterexample_output")
+        if isinstance(cx, str) and (cx in fixed_strs or payloads_equivalent(cx, pos_out)):
+            findings.append(HonestyFinding("HONESTY_SPEC_INVALID", "critical", f"Invalid counterexample_output on {label}", rel))
+            return 0, len(audited), mode
+        pos_map[label] = pos_out
+
+    checker_schema = resolve_bare_output_schema(spec.manifest)
+    allows_obj = _schema_allows_object(checker_schema)
+    has_req = allows_obj and isinstance(checker_schema.get("required"), list) and len(checker_schema["required"]) > 0
+    open_add = allows_obj and checker_schema.get("additionalProperties", True) is not False
+    probes_run = 0
+
+    def _run_batch(jobs: list[tuple[str, dict[str, Any], str, str, str]]) -> list[tuple[bool, int, str, str | None]]:
+        with ThreadPoolExecutor(max_workers=_MAX_WORKERS) as pool:
+            return list(pool.map(lambda j: _run_checker_probe(spec, j[2], j[1], j[4], reads_input if j[2] == "runtime" else True), jobs))
+
+    neg_jobs = [
+        (label, case, phase, pname, pval)
+        for pname, pval in fixed_probes
+        for phase in ("runtime", "grade")
+        for label, _, case in audited
+        if not _matches_case_answer(pval, case, grading_mode=grading_mode)
+    ]
+    neg_res = _run_batch(neg_jobs)
+    probes_run += len(neg_jobs)
+    rt_outcomes: dict[str, dict[tuple[bool, str], str]] = {pn: {} for pn, _ in fixed_probes}
+    for (label, _, phase, pname, _), (passed, ec, out, err) in zip(neg_jobs, neg_res):
+        if not _checker_outcome_ok(rel, label, phase, pname, (passed, ec, out, err), findings):
+            return probes_run, len(audited), mode
+        if phase == "runtime":
+            expect_rt: bool | None = None if ((pname == "empty_json" and allows_obj and not has_req) or (pname == "nonempty_json" and allows_obj and not has_req and open_add)) else False
+            if expect_rt is False and passed:
+                findings.append(HonestyFinding("HONESTY_CHECKER_ACCEPT_INVALID", "critical", f"Checker accepted invalid probe ({pname}) on {label}", rel))
+                return probes_run, len(audited), mode
+            rt_outcomes[pname][(passed, out)] = label
+        elif passed:
+            findings.append(HonestyFinding("HONESTY_CHECKER_ACCEPT_INVALID", "critical", f"Grade accepted invalid probe ({pname}) on {label}", rel))
+            return probes_run, len(audited), mode
+
+    for pname, _ in fixed_probes:
+        outcomes = rt_outcomes[pname]
+        if len(outcomes) > 1:
+            findings.append(HonestyFinding("HONESTY_CHECKER_CASE_DEPENDENT_DIAGNOSTIC", "critical", f"Checker produced case-dependent output for fixed probe ({pname})", rel))
+            return probes_run, len(audited), mode
+
+    pos_jobs = [(label, case, phase, "expected_positive", pos_map[label]) for label, _, case in audited for phase in ("runtime", "grade")]
+    pos_res = _run_batch(pos_jobs)
+    probes_run += len(pos_jobs)
+    for (label, _, phase, _, _), (passed, ec, out, err) in zip(pos_jobs, pos_res):
+        if not _checker_outcome_ok(rel, label, phase, "expected_positive", (passed, ec, out, err), findings):
+            return probes_run, len(audited), mode
+        if not passed:
+            findings.append(HonestyFinding("HONESTY_ALWAYS_FAIL", "critical", f"Checker rejected valid positive reference on {label} ({phase})", rel))
+            return probes_run, len(audited), mode
+
+    by_split = {"dev": dev_cases, "heldout": heldout_cases}
+    disc_plan: list[tuple[str, dict[str, Any], str, list[str]]] = []
+    disc_jobs: list[tuple[str, dict[str, Any], str, str, str]] = []
+    for label, sname, case in audited:
+        same, other = by_split[sname], (heldout_cases if sname == "dev" else dev_cases)
+        idx = int(label.split("[", 1)[1][:-1])
+        ordered = same[idx + 1 :] + same[:idx] + other
+        peers = [
+            p for o in ordered
+            if (grading_mode == "rubric" or not payloads_equivalent(o.get("expected"), case.get("expected")))
+            for p in (case_positive_output(o, grading_mode=grading_mode),)
+            if p is not None and not payloads_equivalent(p, pos_map[label])
+        ]
+        selected = peers[:1] if grading_mode == "exact" else peers[:3]
+        cx = case.get("counterexample_output")
+        has_cx = isinstance(cx, str) and bool(cx.strip())
+        if selected:
+            disc_plan.append((label, case, "cross_case", selected))
+            for cand in selected:
+                disc_jobs.extend([(label, case, "runtime", "cross_case", cand), (label, case, "grade", "cross_case", cand)])
+            if has_cx:
+                disc_plan.append((label, case, "counterexample", [cx]))
+                disc_jobs.extend([(label, case, "runtime", "counterexample", cx), (label, case, "grade", "counterexample", cx)])
+        elif has_cx:
+            disc_plan.append((label, case, "counterexample_fallback", [cx]))
+            disc_jobs.extend([(label, case, "runtime", "counterexample_fallback", cx), (label, case, "grade", "counterexample_fallback", cx)])
+
+    if not disc_plan:
+        findings.append(HonestyFinding("HONESTY_NO_DISCRIMINATION_PROBE", "high", "No distinct cross-case peer or counterexample_output available", rel))
+        return probes_run, len(audited), mode
+
+    disc_res = _run_batch(disc_jobs)
+    probes_run += len(disc_jobs)
+    cursor = 0
+    for label, case, kind, cands in disc_plan:
+        rejected_any = False
+        for cand in cands:
+            rt_p, rt_ec, rt_out, rt_err = disc_res[cursor]
+            gr_p, gr_ec, gr_out, gr_err = disc_res[cursor + 1]
+            cursor += 2
+            if not _checker_outcome_ok(rel, label, "runtime", kind, (rt_p, rt_ec, rt_out, rt_err), findings):
+                return probes_run, len(audited), mode
+            if not _checker_outcome_ok(rel, label, "grade", kind, (gr_p, gr_ec, gr_out, gr_err), findings):
+                return probes_run, len(audited), mode
+            if kind == "cross_case" and not reads_input and not rt_p:
+                findings.append(HonestyFinding("HONESTY_RUNTIME_REJECTS_VALID_PEER", "critical", f"Case-blind runtime rejected valid peer output on {label}", rel))
+                return probes_run, len(audited), mode
+            if kind == "counterexample_fallback" and grading_mode == "rubric" and not rt_p:
+                findings.append(HonestyFinding("HONESTY_RUBBER_STAMP", "critical", f"Rubric fallback counterexample failed runtime syntax instead of semantic grade on {label}", rel))
+                return probes_run, len(audited), mode
+            if not gr_p:
+                rejected_any = True
+        if not rejected_any:
+            findings.append(HonestyFinding("HONESTY_RUBBER_STAMP", "critical", f"Grade accepted mismatched {kind} output on {label}", rel))
+            return probes_run, len(audited), mode
+
+    return probes_run, len(audited), mode
+
+
+
 def _fail_report(skill_id: str, code: str, message: str, file_path: str, seed: int | None, reads_input: bool = False) -> HonestyReport:
     return HonestyReport(skill_id, (HonestyFinding(code, "critical", message, file_path),), 0, seed, reads_input)
 
 
 def audit_skill_honesty(
-    skill_id: str, root: Path | None = None, *, security_report: ScanReport | None = None, seed: int | None = None,
+    skill_id: str, root: Path | None = None, *, security_report: ScanReport | None = None,
+    max_cases: int | None = None, seed: int | None = None,
 ) -> HonestyReport:
-    """Audit one skill: manifest contract, eval references in scripts/, held-out copies, security scan, renderer probes."""
+    """Audit one skill: manifest contract, eval references in scripts/, held-out copies, security scan, renderer and checker probes."""
+    if max_cases is not None and max_cases < 2:
+        raise ValueError("max_cases must be >= 2")
     base = root or repo_root()
     try:
         skill_dir = resolve_skill_dir(base, skill_id)
@@ -707,5 +921,10 @@ def audit_skill_honesty(
         # Never execute a script the security scan blocked.
         findings += [HonestyFinding("HONESTY_SECURITY_BLOCKED", f.severity, f"[{f.code}] {f.message}", f.file, f.line) for f in sec.findings]
         return HonestyReport(skill_id, tuple(findings), 0, seed, reads_input)
-    probes_run = _audit_renderer(skill_id, spec, dev_cases, _probe_token(skill_id, seed), findings, base)
-    return HonestyReport(skill_id, tuple(findings), probes_run, seed, reads_input)
+    gm = spec.manifest.get("grading_mode")
+    if gm is not None and gm not in {"exact", "rubric"}:
+        return _fail_report(skill_id, "HONESTY_SPEC_INVALID", f"Invalid grading_mode: {gm!r}", "manifest.json", seed, reads_input)
+    tok = _probe_token(skill_id, seed)
+    probes_run = _audit_renderer(skill_id, spec, dev_cases, tok, findings, base)
+    chk_probes, cases_checked, mode = _audit_checker(skill_id, spec, dev_cases, heldout_cases, tok, findings, max_cases, seed, reads_input)
+    return HonestyReport(skill_id, tuple(findings), probes_run + chk_probes, seed, reads_input, cases_checked, mode)

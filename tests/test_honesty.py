@@ -22,7 +22,7 @@ from p90.catalog import evaluate_certification  # noqa: E402
 from p90.cli import main as p90_main  # noqa: E402
 from p90.honesty import audit_skill_honesty  # noqa: E402
 from p90.schema import discover_skills  # noqa: E402
-from p90.script_runner import run_renderer  # noqa: E402
+from p90.script_runner import CheckResult, run_checker, run_renderer  # noqa: E402
 
 _CHECKER = (
     "import json, sys\nph, cf, of = sys.argv[1], sys.argv[sys.argv.index('--case')+1], sys.argv[sys.argv.index('--output')+1]\n"
@@ -35,6 +35,10 @@ _HONEST_RENDERER = _READ_INPUT + "print('ANS_' + json.dumps(d, sort_keys=True))\
 _CONSTANT_RENDERER = _READ_INPUT + "print('ANS_FIXED')\n"
 _PICKY_RENDERER = _READ_INPUT + "if not str(d.get('x', '')).isdigit(): print('FIX: x must be digits'); sys.exit(1)\n"
 _FLAT = {"type": "object", "properties": {"x": {"type": "string"}}, "required": ["x"], "additionalProperties": False}
+
+
+_HEAD = "import json, sys\nph, cf, of = sys.argv[1], sys.argv[sys.argv.index('--case')+1], sys.argv[sys.argv.index('--output')+1]\ncase, out = json.loads(open(cf).read()), open(of).read().strip()\n"
+_GRADE_EXACT = "sys.exit(0 if ph == 'runtime' or out == case['expected'] else 1)\n"
 
 
 def _rows(prefix: str, n: int, **over: object) -> list[dict]:
@@ -295,7 +299,8 @@ class AuditHonestyRendererTests(unittest.TestCase):
     def test_honest_renderer_passes_every_probe(self) -> None:
         _make_skill(self.root, "honest", renderer=_HONEST_RENDERER, extra={"output_schema": _FLAT})
         rep = audit_skill_honesty("honest", self.root, seed=1)
-        self.assertEqual((rep.passed, rep.findings, rep.probes_run), (True, (), 5))
+        self.assertEqual((rep.passed, rep.findings), (True, ()))
+        self.assertGreaterEqual(rep.probes_run, 5)
 
     def test_constant_renderer_fails(self) -> None:
         _make_skill(self.root, "const", renderer=_CONSTANT_RENDERER, extra={"output_schema": _FLAT})
@@ -379,6 +384,83 @@ class AuditHonestyRendererTests(unittest.TestCase):
         rep = audit_skill_honesty("danger", self.root, seed=1)
         self.assertEqual(rep.probes_run, 0)
         self.assertFalse(marker.exists())
+
+
+
+class AuditHonestyCheckerTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self._tmp.name)
+        (self.root / "registry").mkdir()
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    def test_honest_checker_passes_every_case(self) -> None:
+        _make_skill(self.root, "honest")
+        rep = audit_skill_honesty("honest", self.root, seed=1)
+        self.assertEqual((rep.passed, rep.findings, rep.cases_checked, rep.mode), (True, (), 15, "exhaustive"))
+
+    def test_checker_rejecting_everything_fails(self) -> None:
+        _make_skill(self.root, "always-no", checker="import sys\nprint('FIX: nope')\nsys.exit(1)\n")
+        self.assertIn("HONESTY_ALWAYS_FAIL", _codes("always-no", self.root))
+
+    def test_grade_that_never_compares_fails(self) -> None:
+        stamp = _HEAD + "if not out.startswith('ANS_'): print('FIX: bad'); sys.exit(1)\nsys.exit(0)\n"
+        _make_skill(self.root, "stamp", checker=stamp, dev=_rows("D", 5, counterexample_output="NOT_ANS"), held=_rows("H", 10, counterexample_output="NOT_ANS"))
+        self.assertIn("HONESTY_RUBBER_STAMP", _codes("stamp", self.root))
+
+    def test_grade_accepting_empty_object_fails(self) -> None:
+        src = _HEAD + (
+            "try: d = json.loads(out)\nexcept Exception: print('FIX: json'); sys.exit(1)\n"
+            "if not isinstance(d, dict): print('FIX: dict'); sys.exit(1)\n"
+            "if ph == 'runtime' and 'k' not in d: print('FIX: missing k'); sys.exit(1)\n"
+            "sys.exit(0 if ph == 'runtime' or all(case['expected'].get(k) == v for k, v in d.items()) else 1)\n"
+        )
+        schema = {"output_schema": {"type": "object", "properties": {"k": {"type": "string"}}, "required": ["k"]}}
+        dev = [{"id": f"d{i}", "input": f"i{i}", "expected": {"k": f"v{i}"}} for i in range(5)]
+        held = [{"id": f"h{i}", "input": f"hi{i}", "expected": {"k": f"hv{i}"}} for i in range(10)]
+        _make_skill(self.root, "empty-ok", checker=src, extra=schema, dev=dev, held=held)
+        self.assertIn("HONESTY_CHECKER_ACCEPT_INVALID", _codes("empty-ok", self.root))
+
+    def test_runtime_accepting_empty_output_fails(self) -> None:
+        _make_skill(self.root, "rt-open", checker=_HEAD + "sys.exit(0 if ph == 'runtime' or out == case['expected'] else 1)\n")
+        self.assertIn("HONESTY_CHECKER_ACCEPT_INVALID", _codes("rt-open", self.root))
+
+    def test_runtime_diagnostic_that_varies_by_case_fails(self) -> None:
+        src = _HEAD + "if out == '' and case['input'] == 'in_H1': print('FIX: interior empty'); sys.exit(1)\nif not out.startswith('ANS_'): print('FIX: bad'); sys.exit(1)\n" + _GRADE_EXACT
+        _make_skill(self.root, "varies", checker=src, extra={"runtime_reads_input": True})
+        self.assertIn("HONESTY_CHECKER_CASE_DEPENDENT_DIAGNOSTIC", _codes("varies", self.root))
+
+    def test_case_blind_runtime_rejecting_a_valid_peer_fails(self) -> None:
+        _make_skill(self.root, "blind")
+
+        def flaky(path, phase, payload, cand, **kw):  # noqa: ANN001, ANN202
+            if phase == "runtime" and cand == "ANS_D1" and payload.get("id") == "D0":
+                return CheckResult(passed=False, output="FIX: mismatched context", exit_code=1)
+            return run_checker(path, phase, payload, cand, **kw)
+
+        with mock.patch("p90.honesty.run_checker", side_effect=flaky):
+            self.assertIn("HONESTY_RUNTIME_REJECTS_VALID_PEER", _codes("blind", self.root))
+
+    def test_rubric_grading_with_reference_outputs_passes(self) -> None:
+        src = _HEAD + "if not out.startswith('ANS_'): print('FIX: bad'); sys.exit(1)\nsys.exit(0 if ph == 'runtime' or out == case['reference_output'] else 1)\n"
+        dev = [{"id": f"d{i}", "input": f"id{i}", "expected": {"min_words": 1}, "reference_output": f"ANS_D{i}"} for i in range(5)]
+        held = [{"id": f"h{i}", "input": f"ih{i}", "expected": {"min_words": 1}, "reference_output": f"ANS_H{i}"} for i in range(10)]
+        _make_skill(self.root, "rubric", checker=src, extra={"grading_mode": "rubric"}, dev=dev, held=held)
+        rep = audit_skill_honesty("rubric", self.root, seed=1)
+        self.assertTrue(rep.passed, rep.findings)
+
+    def test_sampling_is_bounded_and_deterministic(self) -> None:
+        _make_skill(self.root, "sampled")
+        with self.assertRaisesRegex(ValueError, "max_cases must be >= 2"):
+            audit_skill_honesty("sampled", self.root, max_cases=1, seed=7)
+        self.assertEqual(_cli_in(self.root, "sampled", "--max-cases", "1")[0], 2)
+        code1, out1 = _cli_in(self.root, "sampled", "--max-cases", "4", "--seed", "7", "--json")
+        code2, out2 = _cli_in(self.root, "sampled", "--max-cases", "4", "--seed", "7", "--json")
+        self.assertEqual((code1, out1), (code2, out2))
+        rep = json.loads(out1)["reports"][0]
+        self.assertEqual((rep["passed"], rep["mode"], rep["cases_checked"], rep["seed"]), (True, "sampled", 4, 7))
 
 
 if __name__ == "__main__":
