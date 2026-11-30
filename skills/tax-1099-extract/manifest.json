@@ -1,0 +1,140 @@
+{
+  "id": "tax-1099-extract",
+  "title": "1099-NEC / 1099-INT text to structured JSON",
+  "domain": "personal-finance",
+  "version": "0.1.0",
+  "fulfills": [
+    "tax-1099-extract"
+  ],
+  "scope": "Extract payer, tax year, box values, and federal withholding with exact cent matching.",
+  "tags": [
+    "tax",
+    "1099",
+    "finance",
+    "accounting",
+    "extraction",
+    "json"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 768,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Extract this 1099-NEC or 1099-INT document into JSON with keys: form_type ('1099-NEC' or '1099-INT'), tax_year (4-digit integer), payer_name (organization name only), boxes (array of {box: int, amount: number} for boxes > 0 sorted ascending by box number), federal_withholding (number, Box 4 or 0.0), gross_income (number, sum of Box 1 + Box 3 + Box 8), and box_sum (number, exact sum of all amounts in boxes). Output ONLY the JSON object.",
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "form_type",
+      "tax_year",
+      "payer_name",
+      "box_1",
+      "box_2",
+      "box_3",
+      "box_4",
+      "box_5",
+      "box_8"
+    ],
+    "properties": {
+      "form_type": {
+        "type": "string",
+        "enum": [
+          "1099-NEC",
+          "1099-INT"
+        ]
+      },
+      "tax_year": {
+        "type": "integer"
+      },
+      "payer_name": {
+        "type": "string"
+      },
+      "box_1": {
+        "type": "string"
+      },
+      "box_2": {
+        "type": "string"
+      },
+      "box_3": {
+        "type": "string"
+      },
+      "box_4": {
+        "type": "string"
+      },
+      "box_5": {
+        "type": "string"
+      },
+      "box_8": {
+        "type": "string"
+      }
+    }
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "form_type",
+      "tax_year",
+      "payer_name",
+      "boxes",
+      "federal_withholding",
+      "gross_income",
+      "box_sum"
+    ],
+    "properties": {
+      "form_type": {
+        "type": "string",
+        "enum": [
+          "1099-NEC",
+          "1099-INT"
+        ]
+      },
+      "tax_year": {
+        "type": "integer"
+      },
+      "payer_name": {
+        "type": "string"
+      },
+      "boxes": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "box",
+            "amount"
+          ],
+          "properties": {
+            "box": {
+              "type": "integer",
+              "enum": [
+                1,
+                2,
+                3,
+                4,
+                5,
+                8
+              ]
+            },
+            "amount": {
+              "type": "number"
+            }
+          }
+        }
+      },
+      "federal_withholding": {
+        "type": "number"
+      },
+      "gross_income": {
+        "type": "number"
+      },
+      "box_sum": {
+        "type": "number"
+      }
+    }
+  },
+  "runtime_reads_input": true
+}
