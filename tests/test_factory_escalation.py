@@ -49,8 +49,8 @@ class EscalationCase(RouterHarness):
     def test_report_takes_spend_from_the_ledger_per_family(self) -> None:
         """A2-r1 #41 BLOCK 8: spend comes from ledger rows by family and stage, never from the caller."""
         router = self.router()
-        for family, stage in (("f1", "spec"), ("f1", "spec"), ("f1", "generator"), ("f2", "spec")):
-            router.route("draft", "hello", 10, family_id=family, stage=stage)
+        for n, (family, stage) in enumerate((("f1", "spec"), ("f1", "spec"), ("f1", "generator"), ("f2", "spec"))):
+            router.route("draft", f"hello {n}", 10, family_id=family, stage=stage)
         router.smoke("claude-1")
         self.gate_fail(HAIKU)
         record_outcome(self.ledger, "f1", "spec", HAIKU, True)

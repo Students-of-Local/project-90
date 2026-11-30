@@ -27,6 +27,8 @@ def record_outcome(ledger: Ledger, family_id: str, stage: str, model: str, passe
             os.fsync(fd)
         finally:
             os.close(fd)
+    if not passed:
+        ledger.forget_replies(family_id, stage, model)
 
 
 def outcomes(ledger: Ledger) -> list[dict]:

@@ -16,6 +16,7 @@ from p90.cli import main
 
 from p90.factory.lanes import load_lanes
 from p90.factory.ledger import STATE_ENV, Ledger, lane_status
+from p90.factory.outcomes import record_outcome
 from p90.factory.providers import ProviderError, Reply, classify
 from p90.factory.router import Candidate, LaneExhausted, NoOpenLane, ReplyLost, RouteError, Router, load_cascade
 
@@ -86,6 +87,37 @@ class RouterCase(RouterHarness):
         self.assertEqual(self.router().route("draft", "x", 5, prefer="gemini-1").lane, "gemini-1")
         self.assertEqual(self.router().route("draft", "x", 5, prefer="nous").lane, "claude-1")
         self.assertEqual(load_cascade(CFG)["bulk_label"][0][0].lane, "claude-1")
+
+    def test_free_quota_parks_the_lane_until_it_comes_back(self) -> None:
+        """A2-r1 #44 F3: a used-up free quota is not a permanent exhaustion."""
+        def caller(lane, model, prompt, **kwargs):
+            self.calls.append(lane.id)
+            if lane.id == "cerebras":
+                raise classify(lane, 429, "daily token quota exceeded", retry_after=retry[0])
+            return OK
+
+        self.caller = caller
+        router = self.router(("cerebras", "gpt-oss-120b"), ("cloudflare", "@cf/openai/gpt-oss-20b"))
+        for retry, until in (([None], "2026-12-02T00:00:00+00:00"), ([120.0], None)):
+            self.ledger._write_state({"exhausted": {}, "holds": {}, "parked": {}})
+            self.assertEqual(router.route("t", "hello", 10).lane, "cloudflare")
+            state = self.ledger.state()
+            expected = until or (self.clock + timedelta(seconds=120)).isoformat()
+            self.assertEqual((state["exhausted"], state["parked"]["cerebras"]["until"]), ({}, expected))
+
+    def test_a_stage_rerun_gets_its_paid_reply_back(self) -> None:
+        """A2-r1 #44 F4: same family, stage and prompt gives the stored reply; a gate failure drops it."""
+        router = self.router(("claude-1", HAIKU))
+        first = router.route("t", "hello", 10, family_id="f1", stage="spec")
+        again = router.route("t", "hello", 10, family_id="f1", stage="spec")
+        self.assertEqual((again.text, again.cost_usd, len(self.calls), len(self.ledger.records())), (first.text, 0, 1, 1))
+        router.route("t", "hello", 10, family_id="f1", stage="generator")
+        router.route("t", "hello", 10)  # no family stage: never kept
+        router.route("t", "hello", 10)
+        self.assertEqual(len(self.calls), 4)
+        record_outcome(self.ledger, "f1", "spec", HAIKU, False)
+        router.route("t", "hello", 10, family_id="f1", stage="spec")
+        self.assertEqual(len(self.calls), 5)
 
     def test_budget_stops_a_call_before_it_is_made(self) -> None:
         self.spend("gemini-1", "119.90")
@@ -165,7 +197,7 @@ class RouterCase(RouterHarness):
             with self.assertRaises(LaneExhausted) as exhausted:
                 router.route("t", "hello", 10)
         seen = [str(leaked.exception), str(exhausted.exception), *logs.output]
-        seen += [path.read_text() for path in self.dir.iterdir()]
+        seen += [path.read_text() for path in self.dir.rglob("*") if path.is_file()]
         for value in FAKE.values():
             for text in seen:
                 self.assertNotIn(value, text)

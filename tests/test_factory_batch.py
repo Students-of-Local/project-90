@@ -189,6 +189,24 @@ class BatchCase(RouterHarness):
         with self.assertRaises(BatchCollected):
             router.collect(hold, [])
 
+    def test_a_batch_collected_after_our_lookup_returns_the_kept_reply(self) -> None:
+        """A2-r2 LOW 5: the other worker stored the reply, so this one returns it and buys nothing."""
+        with self.assertRaises(BatchPending):
+            self.route()
+        lookup = Router._pending_hold
+
+        def lookup_then_lose_the_race(router, key):
+            found = lookup(router, key)
+            if found and router.ledger is self.ledger:
+                self.polls = [OK]
+                self.route(ledger=Ledger(self.dir, secrets=CFG.secrets(FAKE)))  # the other worker
+            return found
+
+        with unittest.mock.patch.object(Router, "_pending_hold", lookup_then_lose_the_race):
+            result = self.route()
+        self.assertEqual((result.text, result.cost_usd), (OK.text, Decimal(0)))
+        self.assertEqual((self.submitted, len(self.ledger.records()), self.holds()), (["claude-1"], 1, []))
+
     def test_a_billing_stop_while_polling_keeps_the_hold(self) -> None:
         """A2-r2 LOW 6: the batch may still bill, so it is neither released nor sent elsewhere."""
         with self.assertRaises(BatchPending):

@@ -79,7 +79,7 @@ def classify(lane: Lane, status: int, text: str, *, code: str = "", retry_after:
         ):
             exhausted = f"free quota used up ({status})"
     if exhausted:
-        return ProviderError("exhausted", exhausted, status=status)
+        return ProviderError("exhausted", exhausted, retry_after=retry_after, status=status)
     if status == 429:
         return ProviderError("rate_limit", "rate limited (429)", retry_after=retry_after, status=status)
     if status >= 500 or status in (408, 409):
