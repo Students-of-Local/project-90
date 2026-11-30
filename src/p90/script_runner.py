@@ -19,6 +19,9 @@ from typing import Any
 FROZEN_LEGACY_RENDERERS: dict[str, str] = {
     "conventional-commit": "877547cc14d3886ce35e83efc4f775f403d42eeaf0d3e37d0739db6463b16638",
 }
+FROZEN_LEGACY_CHECKERS: dict[str, str] = {
+    "conventional-commit": "3d4c2976cbf357a7d43e184acc223b5d631af16e50e15bcba7b138a0854cbc3d",
+}
 
 DEFAULT_COMPILE_TIMEOUT_S = 120.0
 _BUILD_LOCK = threading.Lock()
@@ -39,19 +42,25 @@ class CheckResult:
         return self.exit_code
 
 
+def _matches_pinned_digest(path: Path | None, expected_digest: str | None) -> bool:
+    if not expected_digest or path is None or path.is_symlink() or not path.is_file():
+        return False
+    return hashlib.sha256(path.read_bytes()).hexdigest() == expected_digest
+
+
 def is_frozen_legacy_renderer(skill_id: str, staged_renderer_path: Path | None) -> bool:
     """Allow `--case` ONLY when the staged canonical skill script matches the pinned digest."""
-    expected_digest = FROZEN_LEGACY_RENDERERS.get(skill_id)
-    if not expected_digest or staged_renderer_path is None:
-        return False
-    if staged_renderer_path.is_symlink() or not staged_renderer_path.is_file():
-        return False
-    return hashlib.sha256(staged_renderer_path.read_bytes()).hexdigest() == expected_digest
+    return _matches_pinned_digest(staged_renderer_path, FROZEN_LEGACY_RENDERERS.get(skill_id))
 
 
-def runtime_case_payload(case: dict[str, Any]) -> dict[str, Any]:
+def is_frozen_legacy_checker(skill_id: str, checker_path: Path | None) -> bool:
+    """Return True when the canonical checker matches a pinned legacy digest."""
+    return _matches_pinned_digest(checker_path, FROZEN_LEGACY_CHECKERS.get(skill_id))
+
+
+def runtime_case_payload(case: dict[str, Any], *, include_input: bool = True) -> dict[str, Any]:
     """Strip expected, ground_truth, and real case IDs from runtime-phase payloads."""
-    return {"id": "runtime", "input": case["input"]}
+    return {"id": "runtime", "input": case["input"] if include_input else ""}
 
 
 def _isolated_env(staging_dir: Path) -> dict[str, str]:
@@ -227,11 +236,12 @@ def run_checker(
     timeout: float = 30,
     *,
     compile_timeout: float = DEFAULT_COMPILE_TIMEOUT_S,
+    include_input: bool = True,
 ) -> CheckResult:
     """Invoke a skill's checker in an isolated temp dir; compiles before writing payloads."""
     if phase not in {"runtime", "grade"}:
         raise ValueError(f"Invalid checker phase: {phase}")
-    effective_payload = runtime_case_payload(payload) if phase == "runtime" else payload
+    effective_payload = runtime_case_payload(payload, include_input=include_input) if phase == "runtime" else payload
     with tempfile.TemporaryDirectory(prefix="p90-check-") as tmp:
         staging_dir = Path(tmp)
         staged_checker = _stage_script(checker_path, staging_dir)

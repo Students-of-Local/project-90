@@ -18,6 +18,7 @@ from p90.catalog import (
     search_catalog,
     sync_readme_counts,
 )
+from p90.honesty import audit_skill_honesty
 from p90.runner import evaluate_skill, save_result
 from p90.schema import MAX_TOASTER_PARAMS_B, discover_skills, load_skill, repo_root, resolve_bare_output_schema, validate_repo
 from p90.scoreboard import render_scoreboard
@@ -74,6 +75,27 @@ def _cmd_scan(args: argparse.Namespace) -> int:
             loc = f"{f.file}:{f.line}" if f.line else f.file
             print(f"  - [{f.severity} {f.code}] {loc}: {f.message}")
 
+    return 0 if all_passed else 1
+
+
+def _cmd_audit_honesty(args: argparse.Namespace) -> int:
+    root = repo_root()
+    if args.max_cases is not None and args.max_cases < 2:
+        print("Error: --max-cases must be >= 2", file=sys.stderr)
+        return 2
+    targets = args.skills if args.skills else discover_skills(root)
+    reports = [audit_skill_honesty(sid, root, max_cases=args.max_cases, seed=args.seed) for sid in targets]
+    all_passed = all(r.passed for r in reports)
+    if args.json:
+        print(json.dumps({"passed": all_passed, "reports": [r.to_dict() for r in reports]}, ensure_ascii=False, indent=2))
+        return 0 if all_passed else 1
+    for rep in reports:
+        status = "HONEST" if rep.passed else "BLOCKED"
+        mode_tag = "input-grounded" if rep.runtime_reads_input else "case-blind"
+        print(f"[{status} | {mode_tag}] {rep.skill_id} ({rep.cases_checked} cases [{rep.mode}], {rep.probes_run} probes, {len(rep.findings)} findings)")
+        for f in rep.findings:
+            loc = f"{f.file}:{f.line}" if f.line else f.file
+            print(f"  - [{f.severity} {f.code}] {loc}: {f.message}")
     return 0 if all_passed else 1
 
 
@@ -377,6 +399,13 @@ def build_parser() -> argparse.ArgumentParser:
     p_scan.add_argument("--collection", action="store_true", help="Scan target directory as a collection of skill folders")
     p_scan.add_argument("--json", action="store_true")
     p_scan.set_defaults(func=_cmd_scan)
+
+    p_hon = sub.add_parser("audit-honesty", help="Verify runtime/grade checker and renderer honesty")
+    p_hon.add_argument("skills", nargs="*", help="Skill IDs (default: all discovered skills)")
+    p_hon.add_argument("--json", action="store_true")
+    p_hon.add_argument("--max-cases", type=int, default=None, help="Optional case cap (>= 2; seeded sample)")
+    p_hon.add_argument("--seed", type=int, default=None, help="Optional seed for deterministic sampling/probes")
+    p_hon.set_defaults(func=_cmd_audit_honesty)
 
     sub.add_parser("verify", help="Run Stage 1 security scan + validate manifests, toaster budgets, and splits").set_defaults(func=_cmd_verify)
 

@@ -406,6 +406,8 @@ def validate_skill(skill_id: str, root: Path | None = None) -> list[str]:
     grading_mode = m.get("grading_mode")
     if grading_mode is not None and (not isinstance(grading_mode, str) or grading_mode not in {"exact", "rubric"}):
         errors.append(f"{skill_id}: grading_mode must be 'exact' or 'rubric'")
+    if "runtime_reads_input" in m and not isinstance(m["runtime_reads_input"], bool):
+        errors.append(f"{skill_id}: runtime_reads_input must be a boolean")
 
     if not spec.skill_md_path.is_file():
         errors.append(f"{skill_id}: missing {spec.skill_md_path.name}")
