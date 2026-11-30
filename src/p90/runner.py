@@ -116,10 +116,9 @@ def run_trial(
     think: bool | None,
 ) -> TrialRecord:
     input_text = _format_case_input(case["input"])
-    raw_reads = spec.manifest.get("runtime_reads_input", False)
-    if not isinstance(raw_reads, bool) or not isinstance(spec.runtime_reads_input, bool):
-        raise ValueError("runtime_reads_input must be a boolean")
     reads_input = spec.runtime_reads_input
+    if not isinstance(reads_input, bool):
+        raise ValueError("runtime_reads_input must be a boolean")
     # Layer 1 payload strictly excludes 'expected', 'ground_truth', and real case IDs (plus input unless opted in)
     runtime_payload = runtime_case_payload(case, include_input=reads_input)
 

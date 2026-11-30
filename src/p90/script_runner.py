@@ -51,6 +51,8 @@ def is_frozen_legacy_renderer(skill_id: str, staged_renderer_path: Path | None) 
 
 def runtime_case_payload(case: dict[str, Any], *, include_input: bool = False) -> dict[str, Any]:
     """Strip expected, ground_truth, real IDs, and case['input'] unless opted in."""
+    if not isinstance(include_input, bool):
+        raise ValueError("include_input must be a boolean")
     return {"id": "runtime", "input": case["input"] if include_input else ""}
 
 

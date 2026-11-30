@@ -145,7 +145,7 @@ def check_runtime(diff_text: str, output: str) -> list[str]:
             is_non_api_only = True
             if parsed["type"] != "docs":
                 fixes.append(
-                    f"FIX: Diff only modifies documentation files ({', '.join(files)}). "
+                    f"FIX: Diff only modifies documentation files. "
                     f"Change \"type\" from {parsed['type']!r} to \"docs\"."
                 )
         elif all(
@@ -155,21 +155,21 @@ def check_runtime(diff_text: str, output: str) -> list[str]:
             is_non_api_only = True
             if parsed["type"] != "test":
                 fixes.append(
-                    f"FIX: Diff only modifies test files ({', '.join(files)}). "
+                    f"FIX: Diff only modifies test files. "
                     f"Change \"type\" from {parsed['type']!r} to \"test\"."
                 )
         elif all(f.startswith(".github/workflows/") for f in files):
             is_non_api_only = True
             if parsed["type"] != "ci":
                 fixes.append(
-                    f"FIX: Diff only modifies CI workflow files ({', '.join(files)}). "
+                    f"FIX: Diff only modifies CI workflow files. "
                     f"Change \"type\" from {parsed['type']!r} to \"ci\" (keep \"scope\" and \"subject\")."
                 )
         elif all(Path(f).name in BUILD_FILES for f in files):
             is_non_api_only = True
             if parsed["type"] not in {"build", "chore"}:
                 fixes.append(
-                    f"FIX: Diff only modifies build/dependency files ({', '.join(files)}). "
+                    f"FIX: Diff only modifies build/dependency files. "
                     f"Change \"type\" from {parsed['type']!r} to \"build\" or \"chore\"."
                 )
 

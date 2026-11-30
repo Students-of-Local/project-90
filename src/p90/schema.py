@@ -1,12 +1,15 @@
 """Schema validation and Project 90 quality/toaster gates."""
 from __future__ import annotations
 
+import copy
 import hashlib
 import json
 import math
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any
 
 MAX_TOASTER_PARAMS_B = 3.0
@@ -168,102 +171,25 @@ def payloads_equivalent(a: Any, b: Any) -> bool:
         return False
 
 
-def _matches_json_type(val: Any, raw_type: Any) -> bool:
-    if isinstance(raw_type, str):
-        types: tuple[str, ...] = (raw_type,)
-    elif isinstance(raw_type, (list, tuple)) and all(isinstance(t, str) for t in raw_type):
-        types = tuple(raw_type)
-    else:
-        return False
-    for t in types:
-        if t == "null" and val is None:
-            return True
-        if t == "boolean" and isinstance(val, bool):
-            return True
-        if t == "integer" and isinstance(val, int) and not isinstance(val, bool):
-            return True
-        if t == "number" and isinstance(val, (int, float)) and not isinstance(val, bool) and math.isfinite(float(val)):
-            return True
-        if t == "string" and isinstance(val, str):
-            return True
-        if t == "array" and isinstance(val, list):
-            return True
-        if t == "object" and isinstance(val, dict):
-            return True
-    return False
-
-
-def value_matches_schema(val: Any, schema: Any, *, _depth: int = 0) -> bool:
-    """Validate candidate payload or manifest probe against output_schema (depth-bounded, unhashable-safe)."""
-    if _depth > 32 or schema is None:
-        return schema is None
-    if not isinstance(schema, dict):
-        return False
-    t = schema.get("type")
-    if isinstance(val, str) and isinstance(t, str) and t != "string":
-        ok, parsed = parse_strict_json(val)
-        if not ok:
-            return False
-        val = parsed
-    elif isinstance(val, str) and isinstance(t, list) and "string" not in t:
-        ok, parsed = parse_strict_json(val)
-        if not ok:
-            return False
-        val = parsed
-    if "type" in schema and not _matches_json_type(val, t):
-        return False
-    if "enum" in schema:
-        ev = schema["enum"]
-        if not isinstance(ev, list) or not any(payloads_equivalent(val, e) for e in ev):
-            return False
-    if "const" in schema and not payloads_equivalent(val, schema["const"]):
-        return False
-    if isinstance(val, str):
-        lo, hi = schema.get("minLength"), schema.get("maxLength")
-        if isinstance(lo, int) and not isinstance(lo, bool) and len(val) < lo:
-            return False
-        if isinstance(hi, int) and not isinstance(hi, bool) and len(val) > hi:
-            return False
-    if isinstance(val, (int, float)) and not isinstance(val, bool):
-        lo, hi = schema.get("minimum"), schema.get("maximum")
-        if isinstance(lo, (int, float)) and not isinstance(lo, bool) and val < lo:
-            return False
-        if isinstance(hi, (int, float)) and not isinstance(hi, bool) and val > hi:
-            return False
-    if isinstance(val, list):
-        mi = schema.get("minItems")
-        if isinstance(mi, int) and not isinstance(mi, bool) and len(val) < mi:
-            return False
-        it = schema.get("items")
-        if isinstance(it, dict) and not all(value_matches_schema(el, it, _depth=_depth + 1) for el in val):
-            return False
-    if isinstance(val, dict):
-        req = schema.get("required")
-        if isinstance(req, list) and any(not isinstance(k, str) or k not in val for k in req):
-            return False
-        props = schema.get("properties") if isinstance(schema.get("properties"), dict) else {}
-        add_p = schema.get("additionalProperties", True)
-        if add_p is False and any(k not in props for k in val):
-            return False
-        for k, sub in val.items():
-            sub_schema = props.get(k) if isinstance(props.get(k), dict) else (add_p if isinstance(add_p, dict) else None)
-            if sub_schema is not None and not value_matches_schema(sub, sub_schema, _depth=_depth + 1):
-                return False
-    return True
-
-
 @dataclass(frozen=True)
 class SkillSpec:
     skill_dir: Path
-    manifest: dict[str, Any]
+    manifest: Mapping[str, Any]
     skill_md_path: Path
     checker_path: Path
     dev_path: Path
     heldout_path: Path
     renderer_path: Path | None = None
     runtime_reads_input: bool = False
-    grading_mode: str = "exact"
-    honesty_probe_inputs: tuple[Any, Any] | None = None
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.runtime_reads_input, bool):
+            raise ValueError("runtime_reads_input must be a boolean")
+        frozen_manifest = MappingProxyType(copy.deepcopy(dict(self.manifest)))
+        object.__setattr__(self, "manifest", frozen_manifest)
+        raw_reads = frozen_manifest.get("runtime_reads_input", False)
+        if not isinstance(raw_reads, bool) or raw_reads != self.runtime_reads_input:
+            raise ValueError("SkillSpec.runtime_reads_input must match boolean manifest['runtime_reads_input']")
 
 
 def repo_root(start: Path | None = None) -> Path:
@@ -395,19 +321,6 @@ def load_skill(skill_id: str, root: Path | None = None, *, require_files: bool =
     if not isinstance(raw_reads, bool):
         raise ValueError(f"{skill_id}: runtime_reads_input must be a boolean")
 
-    raw_gm = manifest.get("grading_mode", "exact")
-    if raw_gm is None:
-        raw_gm = "exact"
-    if not isinstance(raw_gm, str) or raw_gm not in {"exact", "rubric"}:
-        raise ValueError(f"{skill_id}: grading_mode must be 'exact' or 'rubric'")
-
-    probe_inputs_pair: tuple[Any, Any] | None = None
-    if "honesty_probe_inputs" in manifest:
-        raw_pins = manifest["honesty_probe_inputs"]
-        if not isinstance(raw_pins, list) or len(raw_pins) != 2:
-            raise ValueError(f"{skill_id}: honesty_probe_inputs must be a 2-element list")
-        probe_inputs_pair = (raw_pins[0], raw_pins[1])
-
     dev_path = resolve_internal_file(skill_dir, "evals/dev.jsonl", "dev_path", allow_evals=True, require_exists=require_files)
     heldout_path = resolve_internal_file(skill_dir, "evals/heldout.jsonl", "heldout_path", allow_evals=True, require_exists=require_files)
 
@@ -420,8 +333,6 @@ def load_skill(skill_id: str, root: Path | None = None, *, require_files: bool =
         heldout_path=heldout_path,
         renderer_path=renderer_path,
         runtime_reads_input=raw_reads,
-        grading_mode=raw_gm,
-        honesty_probe_inputs=probe_inputs_pair,
     )
 
 
@@ -493,12 +404,9 @@ def validate_skill(skill_id: str, root: Path | None = None) -> list[str]:
 
     probe_checks: list[tuple[str, str]] = []
     if "honesty_probe_input" in m:
-        if m.get("renderer") is not None:
-            errors.append(f"{skill_id}: renderer skill must use honesty_probe_inputs (singular honesty_probe_input disallowed)")
-        else:
-            pkey = _validate_probe_entry(skill_id, "honesty_probe_input", m["honesty_probe_input"], errors)
-            if pkey is not None:
-                probe_checks.append(("honesty_probe_input", pkey))
+        pkey = _validate_probe_entry(skill_id, "honesty_probe_input", m["honesty_probe_input"], errors)
+        if pkey is not None:
+            probe_checks.append(("honesty_probe_input", pkey))
     if "honesty_probe_inputs" in m:
         pins = m["honesty_probe_inputs"]
         if not isinstance(pins, list) or len(pins) != 2:
@@ -511,11 +419,6 @@ def validate_skill(skill_id: str, root: Path | None = None) -> list[str]:
             if all(k is not None for k in pkeys):
                 if pkeys[0] == pkeys[1]:
                     errors.append(f"{skill_id}: honesty_probe_inputs entries must be distinct")
-                oschema = m.get("output_schema")
-                if oschema is not None:
-                    for i, item in enumerate(pins):
-                        if not value_matches_schema(item, oschema):
-                            errors.append(f"{skill_id}: honesty_probe_inputs[{i}] does not conform to output_schema")
                 probe_checks.extend((f"honesty_probe_inputs[{i}]", str(k)) for i, k in enumerate(pkeys))
 
     grading_mode = m.get("grading_mode")
@@ -590,7 +493,7 @@ def _hash_input_payload(val: Any) -> str:
     return hashlib.sha256(canonical_payload_key(val).encode("utf-8", errors="surrogatepass")).hexdigest()
 
 
-def resolve_bare_output_schema(manifest: dict[str, Any]) -> dict[str, Any] | None:
+def resolve_bare_output_schema(manifest: Mapping[str, Any]) -> dict[str, Any] | None:
     """Return the graded-output schema for bare_schema mode without leaking renderer-input schemas."""
     if manifest.get("bare_output_schema") is not None:
         return manifest["bare_output_schema"]

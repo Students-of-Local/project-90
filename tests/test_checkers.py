@@ -52,6 +52,7 @@ class TestConventionalCommitChecker(unittest.TestCase):
         res = run_checker(self.checker, "runtime", {"id": case["id"], "input": case["input"]}, "chore(readme): update install guide", include_input=True)
         self.assertFalse(res.passed)
         self.assertIn("docs", res.output)
+        self.assertNotIn("README.md", res.output)
 
     def test_rejects_breaking_bang_without_footer(self) -> None:
         case = self.dev["dev-breaking-drop-v1"]
@@ -77,6 +78,7 @@ class TestConventionalCommitChecker(unittest.TestCase):
         self.assertFalse(res.passed)
         self.assertIn("cannot use type", res.output)
         self.assertNotIn("refactor", res.output.lower())
+        self.assertNotIn("login_v1", res.output)
 
     def test_rejects_file_extension_in_scope(self) -> None:
         case = self.dev["dev-docs-readme"]

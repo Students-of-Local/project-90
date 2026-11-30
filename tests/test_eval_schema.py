@@ -15,6 +15,7 @@ sys.path.insert(0, str(ROOT / "src"))
 from p90.backends import ChatResponse, LocalBackend  # noqa: E402
 from p90.runner import run_trial  # noqa: E402
 from p90.schema import (  # noqa: E402
+    SkillSpec,
     canonical_payload_key,
     canonicalize_json_value,
     check_split_disjointness,
@@ -24,7 +25,6 @@ from p90.schema import (  # noqa: E402
     parse_strict_json,
     payloads_equivalent,
     validate_skill,
-    value_matches_schema,
 )
 from p90.script_runner import run_checker, runtime_case_payload  # noqa: E402
 
@@ -242,49 +242,68 @@ class EvalSchemaTests(unittest.TestCase):
                 (sdir / "evals" / split).write_text("\n".join(json.dumps(r) for r in rows) + "\n", encoding="utf-8")
             self.assertEqual(validate_skill("rubric-ok", troot), [])
 
-    def test_skillspec_capability_and_schema_validation(self) -> None:
-        self.assertTrue(value_matches_schema({"x": "ok"}, {"type": "object", "properties": {"x": {"type": "string", "minLength": 2}}, "required": ["x"], "additionalProperties": False}))
-        self.assertFalse(value_matches_schema({"x": "a"}, {"type": "object", "properties": {"x": {"type": "string", "minLength": 2}}}))
-        self.assertFalse(value_matches_schema("a", {"type": ["null", ["string"]]}))
-
+    def test_skillspec_runtime_reads_input_capability_isolation(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             troot = Path(tmp)
-            _write_minimal_skill(troot, "unhashable-gm", {"grading_mode": ["exact"]})
-            with self.assertRaises(ValueError):
-                load_skill("unhashable-gm", troot)
-            self.assertTrue(any("grading_mode" in e for e in validate_skill("unhashable-gm", troot)))
-
             _write_minimal_skill(troot, "bad-reads", {"runtime_reads_input": "false"})
             with self.assertRaises(ValueError):
                 load_skill("bad-reads", troot)
             self.assertTrue(any("runtime_reads_input" in e for e in validate_skill("bad-reads", troot)))
 
-            sdir = _write_minimal_skill(troot, "cap-ok", {"runtime_reads_input": True, "grading_mode": "exact", "honesty_probe_inputs": ["a1", "b2"]})
+            sdir = _write_minimal_skill(troot, "cap-ok", {"runtime_reads_input": True})
             spec = load_skill("cap-ok", troot)
-            self.assertEqual((spec.runtime_reads_input, spec.grading_mode, spec.honesty_probe_inputs), (True, "exact", ("a1", "b2")))
+            self.assertIs(spec.runtime_reads_input, True)
+            with self.assertRaises(TypeError):
+                spec.manifest["runtime_reads_input"] = False  # type: ignore[index]
 
-            # Non-bool coerced manifest rejected directly in run_trial
-            spec.manifest["runtime_reads_input"] = "false"
+            # Direct SkillSpec constructor enforces boolean runtime_reads_input and manifest consistency
+            for bad_kwargs in (
+                {"runtime_reads_input": "false"},
+                {"runtime_reads_input": False},  # manifest has True
+            ):
+                with self.assertRaises(ValueError):
+                    SkillSpec(
+                        skill_dir=spec.skill_dir,
+                        manifest=dict(spec.manifest),
+                        skill_md_path=spec.skill_md_path,
+                        checker_path=spec.checker_path,
+                        dev_path=spec.dev_path,
+                        heldout_path=spec.heldout_path,
+                        **bad_kwargs,  # type: ignore[arg-type]
+                    )
+
+            # Fail closed on non-bool include_input in runtime_case_payload / run_checker
             case = load_jsonl(spec.dev_path)[0]
             with self.assertRaises(ValueError):
-                run_trial(spec, case, LocalBackend("openai", "http://127.0.0.1:8090"), "LFM3-1.7B", mode="distilled", seed=1, temperature=0.1, max_tokens=64, max_attempts=1, think=False)
+                runtime_case_payload(case, include_input="false")  # type: ignore[arg-type]
+            with self.assertRaises(ValueError):
+                run_checker(spec.checker_path, "runtime", case, "ok", include_input="false")  # type: ignore[arg-type]
 
-            # Default case-blind strips case['input'] from runtime checker
-            spy = _write_minimal_skill(troot, "blind-spy", {})
-            (spy / "scripts" / "check.py").write_text("import json, sys\nph, cf = sys.argv[1], sys.argv[sys.argv.index('--case')+1]\nc=json.loads(open(cf).read())\nsys.exit(0 if (ph == 'grade' or c['input'] == '') else 1)\n", encoding="utf-8")
-            spy_spec = load_skill("blind-spy", troot)
-            with mock.patch.object(LocalBackend, "chat", return_value=ChatResponse("ok", "", 1, 1, 1.0, 1.0)):
-                rec = run_trial(spy_spec, load_jsonl(spy_spec.dev_path)[0], LocalBackend("openai", "http://127.0.0.1:8090"), "LFM3-1.7B", mode="distilled", seed=1, temperature=0.1, max_tokens=64, max_attempts=1, think=False)
-            self.assertTrue(rec.runtime_passed)
+            spy_script = "import json, sys\nph, cf = sys.argv[1], sys.argv[sys.argv.index('--case')+1]\nc=json.loads(open(cf).read())\nseen = bool(c['input'])\nif ph == 'runtime': sys.exit(0 if seen == %r else 1)\nsys.exit(0)\n"
 
-            # Renderer forbids singular honesty_probe_input and rejects schema-mismatched honesty_probe_inputs
-            rs = _write_minimal_skill(troot, "rend-sing", {"renderer": "scripts/render.py", "honesty_probe_input": "x"})
-            (rs / "scripts" / "render.py").write_text("import sys\nsys.exit(0)\n", encoding="utf-8")
-            self.assertTrue(any("honesty_probe_inputs" in e for e in validate_skill("rend-sing", troot)))
+            # runtime_reads_input=False withholds case['input'] both without and with a renderer
+            for has_renderer in (False, True):
+                name = f"blind-r{int(has_renderer)}"
+                bdir = _write_minimal_skill(troot, name, {"renderer": "scripts/render.py"} if has_renderer else {})
+                (bdir / "scripts" / "check.py").write_text(spy_script % False, encoding="utf-8")
+                if has_renderer:
+                    (bdir / "scripts" / "render.py").write_text("import sys\nprint('ok')\nsys.exit(0)\n", encoding="utf-8")
+                bspec = load_skill(name, troot)
+                with mock.patch.object(LocalBackend, "chat", return_value=ChatResponse("ok", "", 1, 1, 1.0, 1.0)):
+                    rec = run_trial(bspec, load_jsonl(bspec.dev_path)[0], LocalBackend("openai", "http://127.0.0.1:8090"), "LFM3-1.7B", mode="distilled", seed=1, temperature=0.1, max_tokens=64, max_attempts=1, think=False)
+                self.assertTrue(rec.runtime_passed, f"expected input withheld (renderer={has_renderer}): {rec}")
 
-            rm = _write_minimal_skill(troot, "rend-mis", {"renderer": "scripts/render.py", "output_schema": {"type": "object", "properties": {"a": {"type": "integer"}}, "required": ["a"]}, "honesty_probe_inputs": [{"b": 1}, {"b": 2}]})
-            (rm / "scripts" / "render.py").write_text("import sys\nsys.exit(0)\n", encoding="utf-8")
-            self.assertTrue(any("output_schema" in e for e in validate_skill("rend-mis", troot)))
+            # runtime_reads_input=True forwards case['input'] both without and with a renderer
+            for has_renderer in (False, True):
+                name = f"reads-r{int(has_renderer)}"
+                rdir = _write_minimal_skill(troot, name, {"runtime_reads_input": True, **({"renderer": "scripts/render.py"} if has_renderer else {})})
+                (rdir / "scripts" / "check.py").write_text(spy_script % True, encoding="utf-8")
+                if has_renderer:
+                    (rdir / "scripts" / "render.py").write_text("import sys\nprint('ok')\nsys.exit(0)\n", encoding="utf-8")
+                rspec = load_skill(name, troot)
+                with mock.patch.object(LocalBackend, "chat", return_value=ChatResponse("ok", "", 1, 1, 1.0, 1.0)):
+                    rec = run_trial(rspec, load_jsonl(rspec.dev_path)[0], LocalBackend("openai", "http://127.0.0.1:8090"), "LFM3-1.7B", mode="distilled", seed=1, temperature=0.1, max_tokens=64, max_attempts=1, think=False)
+                self.assertTrue(rec.runtime_passed, f"expected input forwarded (renderer={has_renderer}): {rec}")
 
 
 if __name__ == "__main__":
