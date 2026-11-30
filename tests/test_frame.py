@@ -1,7 +1,8 @@
-"""Frame math, freeze and draw: the sample is fixed by the committed frame, not chosen."""
+"""Frame math, freeze and draw: the sample is fixed by the published lock and a later beacon, not chosen."""
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import io
 import json
 import os
@@ -16,6 +17,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
 from p90 import frame  # noqa: E402
+
+FETCH_JSON = frame.fetch_json  # the real relay reader, kept before any test patches it
 from p90.cli import main  # noqa: E402
 
 GIT_ENV = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
@@ -35,6 +38,46 @@ def rows_for(sizes: dict[str, int]) -> list[dict]:
             rows.append({"task_id": str(next_id), "group": group, "soc": f"{group}-0000.00", "task": f"task {next_id}"})
             next_id += 1
     return rows
+
+
+MERGED_AT = "2026-12-01T00:00:00Z"
+MERGED_TS = 1796083200
+
+
+class FakeNet:
+    """Stands in for GitHub, the drand relays and the clock, so no test touches the network."""
+
+    def __init__(self, signature: str = "ab" * 48) -> None:
+        self.pulls = [{"number": 7, "merged_at": MERGED_AT, "base": {"ref": "main"}}]
+        self.signature = signature
+        self.overrides: dict[str, dict | None] = {}
+        self.now = MERGED_TS + 3600.0
+        self.urls: list[str] = []
+
+    @property
+    def randomness(self) -> str:
+        return hashlib.sha256(bytes.fromhex(self.signature)).hexdigest()
+
+    def github_pulls(self, frame_dir: Path, commit: str) -> list[dict]:
+        return self.pulls
+
+    def fetch_json(self, url: str) -> dict | None:
+        self.urls.append(url)
+        if url in self.overrides:
+            return self.overrides[url]
+        r = int(url.rsplit("/", 1)[1])
+        return {"round": r, "randomness": self.randomness, "signature": self.signature}
+
+    def install(self, case: unittest.TestCase) -> "FakeNet":
+        for name, value in (("github_pulls", self.github_pulls), ("fetch_json", self.fetch_json),
+                            ("utc_now", lambda: self.now)):
+            patcher = mock.patch.object(frame, name, value)
+            patcher.start()
+            case.addCleanup(patcher.stop)
+        guard = mock.patch("urllib.request.urlopen", side_effect=AssertionError("a test reached the network"))
+        guard.start()
+        case.addCleanup(guard.stop)
+        return self
 
 
 def run_cli(*argv: str) -> tuple[int, str, str]:
@@ -141,6 +184,7 @@ class TestFreezeAndDraw(unittest.TestCase):
         frame.write_jsonl(self.frame_file, self.rows)
         git(self.repo, "add", frame.FRAME_FILE)
         git(self.repo, "commit", "-q", "-m", "frame")
+        self.net = FakeNet().install(self)
 
     def cli(self, *argv: str, repo: Path | None = None) -> tuple[int, str, str]:
         return run_cli("frame", *argv[:1], "--frame-dir", str(repo or self.repo), *argv[1:])
@@ -281,16 +325,140 @@ class TestFreezeAndDraw(unittest.TestCase):
         self.assertIn("uncommitted changes", err)
         self.assertFalse((self.repo / frame.LOCK_FILE).exists())
 
+    def meta(self) -> dict:
+        return json.loads((self.repo / frame.SAMPLE_META_FILE).read_text(encoding="utf-8"))
+
+    def sample_ids(self) -> set[str]:
+        return {row["task_id"] for row in frame.read_jsonl(self.repo / frame.SAMPLE_FILE)}
+
     def test_same_frame_gives_the_same_sample(self) -> None:
-        lock = self.freeze_and_commit()
+        self.freeze_and_commit()
         self.assertEqual(self.cli("draw", "--n", "20")[0], 0)
         first = (self.repo / frame.SAMPLE_FILE).read_bytes()
         self.assertEqual(self.cli("draw", "--n", "20")[0], 0)
         self.assertEqual((self.repo / frame.SAMPLE_FILE).read_bytes(), first)
-        meta = json.loads((self.repo / frame.SAMPLE_META_FILE).read_text(encoding="utf-8"))
+        meta = self.meta()
         self.assertEqual(meta["per_group"], {"11": 12, "13": 5, "43": 3})
-        self.assertEqual(meta["seed"], frame.seed_from_sha256(lock["ids_sha256"]))
+        lock_commit = git(self.repo, "rev-parse", "HEAD")
+        expected = hashlib.sha256(f"{lock_commit}{self.net.randomness}".encode("ascii")).hexdigest()
+        self.assertEqual((meta["lock_commit"], meta["seed_sha256"]), (lock_commit, expected))
+        self.assertEqual(meta["seed"], int(expected, 16) % 2**63)
         self.assertFalse(meta["whole_frame"])
+
+    def test_seed_cannot_be_computed_from_the_frame(self) -> None:
+        # N1: the old seed hashed frame membership, so the sample could be previewed before the freeze.
+        lock = self.freeze_and_commit()
+        preview, _ = frame.draw_sample(self.rows, 20, frame.seed_from_sha256(lock["ids_sha256"]))
+        self.assertEqual(self.cli("draw", "--n", "20")[0], 0)
+        self.assertNotEqual(self.meta()["seed"], frame.seed_from_sha256(lock["ids_sha256"]))
+        self.assertNotEqual(self.sample_ids(), {row["task_id"] for row in preview})
+        first = self.sample_ids()
+        self.net.signature = "cd" * 48
+        self.assertEqual(self.cli("draw", "--n", "20")[0], 0)
+        self.assertNotEqual(self.sample_ids(), first)
+
+    def test_membership_change_does_not_re_roll_the_rest(self) -> None:
+        # With the beacon seed fixed, dropping one task moves only that task (and its replacement).
+        self.freeze_and_commit()
+        self.assertEqual(self.cli("draw", "--n", "20")[0], 0)
+        seed, sample = self.meta()["seed"], self.sample_ids()
+        unsampled = next(row for row in self.rows if row["task_id"] not in sample and row["group"] == "11")
+        sampled = next(row for row in self.rows if row["task_id"] in sample and row["group"] == "11")
+        same, _ = frame.draw_sample([row for row in self.rows if row is not unsampled], 20, seed)
+        self.assertEqual({row["task_id"] for row in same}, sample)
+        moved, _ = frame.draw_sample([row for row in self.rows if row is not sampled], 20, seed)
+        moved_ids = {row["task_id"] for row in moved}
+        self.assertEqual(sample - moved_ids, {sampled["task_id"]})
+        self.assertEqual(len(moved_ids - sample), 1)
+
+    def test_round_is_the_first_at_least_a_minute_after_the_merge(self) -> None:
+        self.freeze_and_commit()
+        self.assertEqual(self.cli("draw", "--n", "20")[0], 0)
+        beacon = self.meta()["beacon"]
+        r = beacon["round"]
+        self.assertGreaterEqual(frame.round_time(r), MERGED_TS + 60)
+        self.assertLess(frame.round_time(r - 1), MERGED_TS + 60)
+        self.assertEqual(self.net.urls[-2:], [f"{relay}/{frame.DRAND_CHAIN}/public/{r}" for relay in frame.DRAND_RELAYS])
+        self.assertEqual(beacon["merged_at"], MERGED_AT)
+        self.assertEqual((beacon["pull_request"], beacon["randomness"], beacon["signature"]),
+                         (7, self.net.randomness, self.net.signature))
+        self.assertEqual(beacon["relays"], list(frame.DRAND_RELAYS))
+        self.assertEqual(frame.first_round_at_or_after(frame.DRAND_GENESIS), 1)
+        self.assertEqual(frame.first_round_at_or_after(frame.DRAND_GENESIS + 3), 2)
+        self.assertEqual(frame.first_round_at_or_after(frame.DRAND_GENESIS + 4), 3)
+
+    def beacon_refused(self, text: str) -> None:
+        code, _, err = self.cli("draw", "--n", "20")
+        self.assertEqual(code, 1, err)
+        self.assertIn(text, err)
+        self.assertFalse((self.repo / frame.SAMPLE_FILE).exists())
+
+    def test_draw_waits_for_the_round(self) -> None:
+        self.freeze_and_commit()
+        r = frame.first_round_at_or_after(MERGED_TS + 60)
+        self.net.now = MERGED_TS + 30.0
+        self.beacon_refused(f"round {r} not yet published; draw after {frame.iso_utc(frame.round_time(r))}")
+        self.assertEqual(self.net.urls, [])
+        self.net.now = MERGED_TS + 3600.0
+        self.net.overrides[f"{frame.DRAND_RELAYS[1]}/{frame.DRAND_CHAIN}/public/{r}"] = None
+        self.beacon_refused(f"round {r} not yet published")
+
+    def test_relays_must_agree_and_hash_their_signature(self) -> None:
+        self.freeze_and_commit()
+        r = frame.first_round_at_or_after(MERGED_TS + 60)
+        second = f"{frame.DRAND_RELAYS[1]}/{frame.DRAND_CHAIN}/public/{r}"
+        other = "ef" * 48
+        self.net.overrides[second] = {"round": r, "signature": other,
+                                      "randomness": hashlib.sha256(bytes.fromhex(other)).hexdigest()}
+        self.beacon_refused("relays disagree")
+        self.net.overrides[second] = {"round": r, "signature": self.net.signature, "randomness": "00" * 32}
+        self.beacon_refused("not the SHA-256 of its signature")
+        self.net.overrides[second] = {"round": r + 1, "signature": self.net.signature, "randomness": self.net.randomness}
+        self.beacon_refused(f"did not return round {r}")
+
+    def test_lock_must_land_by_pull_request(self) -> None:
+        self.freeze_and_commit()
+        for pulls in ([], [{"number": 8, "merged_at": None, "base": {"ref": "main"}}],
+                      [{"number": 9, "merged_at": MERGED_AT, "base": {"ref": "frame/core"}}]):
+            self.net.pulls = pulls
+            self.beacon_refused("without a merged pull request")
+        self.net.pulls = [{"number": 11, "merged_at": "2026-12-02T00:00:00Z", "base": {"ref": "main"}},
+                          {"number": 10, "merged_at": MERGED_AT, "base": {"ref": "main"}}]
+        self.assertEqual(self.cli("draw", "--n", "20")[0], 0)
+        self.assertEqual(self.meta()["beacon"]["pull_request"], 10)
+
+    def test_shallow_clone_asks_for_full_history(self) -> None:
+        self.freeze_and_commit()
+        git(self.repo, "commit", "-q", "--allow-empty", "-m", "later")
+        self.publish()
+        clone = self.tmp / "shallow"
+        subprocess.run(["git", "clone", "-q", "--depth", "1", f"file://{self.origin}", str(clone)],
+                       check=True, capture_output=True, env=GIT_ENV)
+        code, _, err = self.cli("draw", "--n", "20", repo=clone)
+        self.assertEqual(code, 1)
+        self.assertIn("history too shallow; fetch full history", err)
+        self.assertNotIn("not an ancestor", err)
+
+    def test_github_remote_and_relay_fetch(self) -> None:
+        for url in ("https://github.com/acme/widgets.git", "git@github.com:acme/widgets.git"):
+            git(self.repo, "remote", "set-url", "origin", url)
+            self.assertEqual(frame.github_repo(self.repo), "acme/widgets")
+        git(self.repo, "remote", "set-url", "origin", "https://example.invalid/acme/widgets.git")
+        with self.assertRaises(frame.FrameError):
+            frame.github_repo(self.repo)
+        body = io.BytesIO(json.dumps({"round": 5}).encode())
+        with mock.patch("urllib.request.urlopen", return_value=body) as opened:
+            self.assertEqual(FETCH_JSON("https://relay.invalid/x"), {"round": 5})
+        self.assertEqual(opened.call_args.args[0].full_url, "https://relay.invalid/x")
+        not_found = frame.urllib.error.HTTPError("https://relay.invalid/x", 425, "Too Early", {}, None)
+        with mock.patch("urllib.request.urlopen", side_effect=not_found):
+            self.assertIsNone(FETCH_JSON("https://relay.invalid/x"))
+
+    def test_rubric_states_the_beacon_the_code_uses(self) -> None:
+        text = " ".join((ROOT / "research" / "frame" / "RUBRIC.md").read_text(encoding="utf-8").split())
+        for fact in (frame.DRAND_CHAIN, f"genesis {frame.DRAND_GENESIS}", f"period {frame.DRAND_PERIOD} seconds",
+                     f"`M + {frame.BEACON_DELAY}` seconds", *frame.DRAND_RELAYS):
+            self.assertIn(fact, text)
 
     def test_default_size_uses_a_small_frame_whole(self) -> None:
         self.freeze_and_commit()
@@ -308,10 +476,8 @@ class TestFreezeAndDraw(unittest.TestCase):
             frame.draw(frame.default_frame_dir(), frame.SAMPLE_SIZE + 1)
         self.assertIn("draws exactly", str(ctx.exception))
 
-    def test_membership_change_changes_the_seed(self) -> None:
-        ids = [row["task_id"] for row in self.rows]
-        self.assertNotEqual(frame.seed_from_sha256(frame.ids_sha256(ids)), frame.seed_from_sha256(frame.ids_sha256(ids[:-1])))
-        self.assertLess(frame.seed_from_sha256(frame.ids_sha256(ids)), 2**63)
+    def test_seed_fits_in_63_bits(self) -> None:
+        self.assertLess(frame.seed_from_sha256("f" * 64), 2**63)
 
 
 if __name__ == "__main__":

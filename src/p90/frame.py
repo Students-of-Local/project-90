@@ -1,9 +1,10 @@
 """The pre-registered sampling frame behind the 90% claim (`p90 frame ...`).
 
 The frame is every O*NET task statement that research/frame/RUBRIC.md puts in. Once
-frame.jsonl is committed and frozen once, the SHA-256 of its sorted task IDs seeds the
-stratified draw, so the sample is fixed before anyone sees it. Every hash is taken over
-committed git blobs. Standard library only.
+frame.jsonl is committed and frozen once, and the lock is merged to main, the stratified
+draw is seeded by the lock commit and a drand beacon round published at least a minute
+after that merge (RUBRIC.md item 8), so nobody can compute the sample before the lock is
+public. Every hash is taken over committed git blobs. Standard library only.
 """
 from __future__ import annotations
 
@@ -14,10 +15,15 @@ import math
 import re
 import subprocess
 import sys
+import time
+import urllib.error
+import urllib.request
 from collections import defaultdict
+from datetime import datetime, timezone
 from fractions import Fraction
 from pathlib import Path
 from statistics import NormalDist
+from typing import Callable
 
 from p90.schema import repo_root
 
@@ -30,6 +36,14 @@ FREEZE_FIRST = "freeze the frame first"
 # The draw only trusts a lock that is already public on this ref.
 PUBLISHED_REF = "origin/main"
 COMMIT_RE = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
+HEX_RE = re.compile(r"(?:[0-9a-f]{2})+")
+# RUBRIC.md item 8: the drand quicknet chain, the relays read and the delay after the merge.
+DRAND_CHAIN = "52db9ba70e0cc0f6eaf7803dd07447a1f5477735fd3f661792ba94600c84e971"
+DRAND_GENESIS = 1692803367
+DRAND_PERIOD = 3
+DRAND_RELAYS = ("https://api.drand.sh", "https://drand.cloudflare.com")
+BEACON_DELAY = 60
+GITHUB_REMOTE_RE = re.compile(r"github\.com[:/]([^/]+)/([^/]+?)(?:\.git)?/?$")
 Z95 = NormalDist().inv_cdf(0.975)
 
 
@@ -215,8 +229,8 @@ def _not_frozen(why: str) -> FrameError:
     return FrameError(f"{FREEZE_FIRST}: {why}")
 
 
-def check_lock(frame_dir: Path) -> tuple[dict, list[dict]]:
-    """The lock and the frozen frame rows, when the lock is committed, public and matches the frame.
+def check_lock(frame_dir: Path) -> tuple[dict, list[dict], str]:
+    """The lock, the frozen frame rows and the lock commit, when the lock is committed, public and matches.
 
     The lock must be committed and unchanged, touched by exactly one commit on PUBLISHED_REF,
     and that commit must be in HEAD's history. The locked commit must come before it, its
@@ -237,6 +251,9 @@ def check_lock(frame_dir: Path) -> tuple[dict, list[dict]]:
         raise _not_frozen(f"{LOCK_FILE} is not a valid lock") from None
     if _git(frame_dir, "rev-parse", "--verify", "-q", f"{PUBLISHED_REF}^{{commit}}").returncode != 0:
         raise _not_frozen(f"{PUBLISHED_REF} is missing; fetch it")
+    if _git(frame_dir, "rev-parse", "--is-shallow-repository").stdout.strip() == "true":
+        # A shallow root commit shows every file as added there, which would pass for the lock commit.
+        raise FrameError("FIX: history too shallow; fetch full history (git fetch --unshallow)")
     published = commits_touching(frame_dir, LOCK_FILE, PUBLISHED_REF)
     if len(published) != 1:
         raise _not_frozen(f"{len(published)} commits on {PUBLISHED_REF} touch {LOCK_FILE}; "
@@ -258,20 +275,145 @@ def check_lock(frame_dir: Path) -> tuple[dict, list[dict]]:
         raise _not_frozen(f"{FRAME_FILE} is not committed or has uncommitted changes") from None
     if current != frozen:
         raise _not_frozen(f"{FRAME_FILE} changed after the freeze")
-    return lock, rows
+    return lock, rows, lock_commit
 
 
-def draw(frame_dir: Path, n: int = SAMPLE_SIZE) -> dict:
+def utc_now() -> float:
+    return time.time()
+
+
+def round_time(r: int) -> int:
+    """The Unix time drand quicknet publishes round r."""
+    return DRAND_GENESIS + DRAND_PERIOD * (r - 1)
+
+
+def first_round_at_or_after(ts: int) -> int:
+    if ts <= DRAND_GENESIS:
+        return 1
+    return -(-(ts - DRAND_GENESIS) // DRAND_PERIOD) + 1
+
+
+def iso_utc(ts: float) -> str:
+    return datetime.fromtimestamp(ts, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def parse_utc(text: object) -> int:
+    try:
+        when = datetime.fromisoformat(str(text).replace("Z", "+00:00"))
+        if when.tzinfo is None:
+            raise ValueError
+    except ValueError:
+        raise FrameError(f"FIX: GitHub gave a merged_at that is not a UTC time: {text!r}") from None
+    return int(when.timestamp())
+
+
+def github_repo(frame_dir: Path) -> str:
+    url = _git(frame_dir, "remote", "get-url", "origin").stdout.strip()
+    match = GITHUB_REMOTE_RE.search(url)
+    if match is None:
+        raise FrameError(f"FIX: origin {url!r} is not a GitHub repository; the draw needs the lock's pull request")
+    return f"{match.group(1)}/{match.group(2)}"
+
+
+def github_pulls(frame_dir: Path, commit: str) -> list[dict]:
+    """The pull requests GitHub associates with `commit` (gh api .../commits/<commit>/pulls)."""
+    res = subprocess.run(["gh", "api", f"repos/{github_repo(frame_dir)}/commits/{commit}/pulls"],
+                         capture_output=True, text=True, check=False)
+    if res.returncode != 0:
+        raise FrameError(f"FIX: could not ask GitHub which pull request merged {commit[:12]}: {res.stderr.strip()}")
+    pulls = json.loads(res.stdout)
+    if not isinstance(pulls, list):
+        raise FrameError("FIX: GitHub did not return a list of pull requests")
+    return pulls
+
+
+def fetch_json(url: str) -> dict | None:
+    """GET a drand relay URL; None when the round is not published there yet."""
+    req = urllib.request.Request(url, headers={"Accept": "application/json", "User-Agent": "p90-frame-draw"})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            return json.loads(resp.read())
+    except urllib.error.HTTPError as exc:
+        if exc.code in (404, 425):
+            return None
+        raise FrameError(f"FIX: {url} answered HTTP {exc.code}; try the draw again") from None
+    except (urllib.error.URLError, TimeoutError, ValueError) as exc:
+        raise FrameError(f"FIX: could not read {url}: {exc}") from None
+
+
+def lock_merge(frame_dir: Path, lock_commit: str, pulls: Callable[[Path, str], list[dict]]) -> tuple[int, int]:
+    """(merged_at Unix time, PR number) of the earliest merged pull request into main that holds the lock commit."""
+    branch = PUBLISHED_REF.split("/", 1)[1]
+    merged = [pr for pr in pulls(frame_dir, lock_commit)
+              if isinstance(pr, dict) and pr.get("merged_at") and (pr.get("base") or {}).get("ref") == branch]
+    if not merged:
+        raise FrameError(f"FIX: the lock commit {lock_commit[:12]} reached {branch} without a merged pull request; "
+                         f"RUBRIC.md item 8 times the beacon from the merge, so the lock must land by pull request")
+    first = min(merged, key=lambda pr: (parse_utc(pr["merged_at"]), pr.get("number", 0)))
+    return parse_utc(first["merged_at"]), int(first["number"])
+
+
+def beacon(frame_dir: Path, lock_commit: str, *, pulls: Callable[[Path, str], list[dict]] | None = None,
+           fetch: Callable[[str], dict | None] | None = None, now: Callable[[], float] | None = None) -> dict:
+    """The drand round that seeds the draw (RUBRIC.md item 8b, 8c), read from every relay and cross-checked."""
+    pulls, fetch, now = pulls or github_pulls, fetch or fetch_json, now or utc_now
+    merged_at, number = lock_merge(frame_dir, lock_commit, pulls)
+    r = first_round_at_or_after(merged_at + BEACON_DELAY)
+    not_yet = FrameError(f"round {r} not yet published; draw after {iso_utc(round_time(r))}")
+    if now() < round_time(r):
+        raise not_yet
+    seen = []
+    for relay in DRAND_RELAYS:
+        url = f"{relay}/{DRAND_CHAIN}/public/{r}"
+        got = fetch(url)
+        if got is None:
+            raise not_yet
+        if not isinstance(got, dict):
+            got = {}
+        rand, sig = got.get("randomness"), got.get("signature")
+        if got.get("round") != r or not all(isinstance(v, str) and HEX_RE.fullmatch(v) for v in (rand, sig)):
+            raise FrameError(f"FIX: {url} did not return round {r} with hex randomness and signature")
+        if hashlib.sha256(bytes.fromhex(sig)).hexdigest() != rand:
+            raise FrameError(f"FIX: {url} returned randomness that is not the SHA-256 of its signature")
+        seen.append((rand, sig))
+    if len(set(seen)) != 1:
+        raise FrameError(f"FIX: the relays disagree on round {r}; do not draw until they agree")
+    return {
+        "chain_hash": DRAND_CHAIN,
+        "pull_request": number,
+        "merged_at": iso_utc(merged_at),
+        "delay_s": BEACON_DELAY,
+        "round": r,
+        "round_time": iso_utc(round_time(r)),
+        "randomness": seen[0][0],
+        "signature": seen[0][1],
+        "relays": list(DRAND_RELAYS),
+    }
+
+
+def seed_sha256(lock_commit: str, randomness: str) -> str:
+    """RUBRIC.md item 8d: SHA-256 of the lock commit hex followed directly by the beacon randomness hex."""
+    return hashlib.sha256(f"{lock_commit}{randomness}".encode("ascii")).hexdigest()
+
+
+def draw(frame_dir: Path, n: int = SAMPLE_SIZE, *, pulls: Callable[[Path, str], list[dict]] | None = None,
+         fetch: Callable[[str], dict | None] | None = None, now: Callable[[], float] | None = None) -> dict:
+    """Draw the sample. `pulls`, `fetch` and `now` replace GitHub, the drand relays and the clock (tests)."""
     if n != SAMPLE_SIZE and frame_dir.resolve() == default_frame_dir().resolve():
         raise FrameError(f"FIX: the real frame draws exactly {SAMPLE_SIZE} tasks (RUBRIC.md item 8); drop --n")
-    lock, rows = check_lock(frame_dir)
-    seed = seed_from_sha256(lock["ids_sha256"])
+    lock, rows, lock_commit = check_lock(frame_dir)
+    round_info = beacon(frame_dir, lock_commit, pulls=pulls, fetch=fetch, now=now)
+    seed_hex = seed_sha256(lock_commit, round_info["randomness"])
+    seed = seed_from_sha256(seed_hex)
     sample, quota = draw_sample(rows, n, seed)
     write_jsonl(frame_dir / SAMPLE_FILE, sample)
     meta = {
         "frame_sha256": lock["sha256"],
         "frame_ids_sha256": lock["ids_sha256"],
         "frame_commit": lock["commit"],
+        "lock_commit": lock_commit,
+        "beacon": round_info,
+        "seed_sha256": seed_hex,
         "seed": seed,
         "n": len(sample),
         "whole_frame": len(rows) <= n,
@@ -306,6 +448,8 @@ def _cmd_freeze(args: argparse.Namespace) -> int:
 def _cmd_draw(args: argparse.Namespace) -> int:
     meta = draw(_frame_dir(args), args.n)
     print(f"drew {meta['n']} tasks with seed {meta['seed']} from frame sha256={meta['frame_sha256']}")
+    print(f"beacon: drand round {meta['beacon']['round']} ({meta['beacon']['round_time']}), "
+          f"lock commit {meta['lock_commit']} merged at {meta['beacon']['merged_at']}")
     for group, count in meta["per_group"].items():
         print(f"  {group}: {count}")
     return 0
@@ -337,5 +481,5 @@ def register(sub: argparse._SubParsersAction) -> None:
     p_w.add_argument("--k", type=int, required=True)
     p_w.add_argument("--n", type=int, required=True)
     add("freeze", _cmd_freeze, "Pin frame.jsonl's hashes and commit in frame.lock (once)")
-    p_d = add("draw", _cmd_draw, "Draw the stratified sample seeded by the frozen frame's task IDs")
+    p_d = add("draw", _cmd_draw, "Draw the stratified sample seeded by the lock commit and a drand round after its merge")
     p_d.add_argument("--n", type=int, default=SAMPLE_SIZE, help=f"Sample size; the real frame accepts only {SAMPLE_SIZE}")
