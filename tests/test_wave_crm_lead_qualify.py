@@ -395,6 +395,54 @@ class TestCrmLeadQualifySkill(unittest.TestCase):
         self.assertTrue(uni_res.passed, uni_res.output)
         self.assertEqual(json.loads(uni_res.output), uni_case["expected"])
 
+    def test_renderer_keeps_short_surnames_and_honors_exclusive_headcount_bounds(self) -> None:
+        def render(name: str, headcount: str) -> dict:
+            raw = json.dumps(
+                {
+                    "contact_name": name,
+                    "email": "lead@tallowgrid.example",
+                    "phone": "(415) 555-0101",
+                    "company": "Tallowgrid Labs",
+                    "employee_count_text": headcount,
+                    "intent_category": "pricing_quote",
+                }
+            )
+            res = run_renderer(RENDERER, raw)
+            self.assertTrue(res.passed, res.output)
+            return json.loads(res.output)
+
+        names = {
+            "Minh Do": "Minh Do",
+            "Do, Minh": "Minh Do",
+            "Naoko Ii": "Naoko Ii",
+            "Lisa Pe": "Lisa Pe",
+            "Hon Wai Chan": "Hon Wai Chan",
+            "Hon. Lee Smith": "Lee Smith",
+            "John Smith II": "John Smith",
+            "Jane Smith, MD": "Jane Smith",
+            "Jane Smith M.D.": "Jane Smith",
+        }
+        for raw_name, want in names.items():
+            self.assertEqual(render(raw_name, "45")["contact_name"], want, raw_name)
+
+        tiers = {
+            "under 50": "startup",
+            "<50": "startup",
+            "below 50": "startup",
+            "less than 250": "smb",
+            "fewer than 1k": "mid_market",
+            "50": "smb",
+            "up to 50": "smb",
+        }
+        for raw_count, want in tiers.items():
+            self.assertEqual(render("Minh Do", raw_count)["company_size_tier"], want, raw_count)
+
+        lead = "Name: Minh Do\nEmail: lead@tallowgrid.example\nPhone: (415) 555-0101\nCompany: Tallowgrid Labs\nTeam: 45"
+        out = json.dumps(render("Minh Do", "45"))
+        rt = run_checker(CHECKER, "runtime", {"id": "x", "input": lead}, out, include_input=True)
+        self.assertNotIn("post-nominal", rt.output)
+        self.assertNotIn("honorific", rt.output)
+
     def test_renderer_rejects_malformed_inputs_without_case(self) -> None:
         for bad_raw in (
             "",
