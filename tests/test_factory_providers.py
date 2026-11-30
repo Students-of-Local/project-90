@@ -8,6 +8,7 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest import mock
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -138,6 +139,14 @@ class AdapterCase(ProviderCase):
         self.assertEqual(self.failure(router, "anthropic/claude-opus-4").kind, "client")
         self.assertEqual(self.failure(lane("openai", api.url, "free"), "not-listed").kind, "client")
         self.assertEqual(api.seen, [])
+
+    def test_call_refuses_a_listed_model_without_free_on_a_free_only_host(self) -> None:
+        """A2-r2 L2: the model is in lane.models, so only the ':free' guard stops it."""
+        router = Lane(**{**lane("openai", kind="free").__dict__, "base_url": "https://openrouter.ai/api/v1"})
+        self.assertIn("anthropic/claude-opus-4", router.models)
+        with mock.patch("p90.factory.providers.call_openai") as send:
+            self.assertEqual(self.failure(router, "anthropic/claude-opus-4").kind, "client")
+        send.assert_not_called()
 
     def test_retry_after_must_be_finite_and_is_capped(self) -> None:
         """A2-r1 H7."""
