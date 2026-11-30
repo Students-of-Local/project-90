@@ -387,6 +387,116 @@ class AuditHonestyRendererTests(unittest.TestCase):
 
 
 
+_CARRIERS = ["FedEx", "UPS", "USPS", "DHL"]
+_PARCEL_SCHEMA = {
+    "type": "object",
+    "properties": {"carrier": {"type": "string", "enum": _CARRIERS}, "tracking": {"type": "string"}},
+    "required": ["carrier", "tracking"],
+    "additionalProperties": False,
+}
+
+
+def _parcel_rows(prefix: str, n: int, start: int) -> list[dict]:
+    rows = []
+    for i in range(n):
+        k = start + i
+        carrier = _CARRIERS[k % 4]
+        tracking = f"{40917 + k * 7331:05d}{k:03d}" + ("8264" if carrier == "FedEx" else "")
+        rows.append({"id": f"{prefix}{i}", "input": f"Parcel note {prefix}{i}: shipped by {carrier}, number {tracking}.", "expected": {"carrier": carrier, "tracking": tracking}})
+    return rows
+
+
+_PARCEL_HEAD = _HEAD + (
+    "try: d = json.loads(out)\nexcept Exception: print('FIX: send one JSON object'); sys.exit(1)\n"
+    "if not isinstance(d, dict) or set(d) != {'carrier', 'tracking'}: print('FIX: use keys carrier and tracking'); sys.exit(1)\n"
+    "if ph == 'grade': sys.exit(0 if d == case['expected'] else 1)\n"
+)
+# Honest: names a carrier only from the candidate's own tracking format, never from the case.
+_PARCEL_FORMAT_CHECKER = _PARCEL_HEAD + (
+    "t = str(d['tracking'])\n"
+    "if t.isdigit() and len(t) == 12 and d['carrier'] != 'FedEx': print(f'FIX: tracking {t} matches FedEx format, not ' + str(d['carrier'])); sys.exit(1)\n"
+    "if t not in case['input']: print(f'FIX: tracking {t} is not in the note'); sys.exit(1)\n"
+    "sys.exit(0)\n"
+)
+
+
+def _parcel_cheat(rows: list[dict]) -> str:
+    """A checker that keys answers by an input fingerprint and stays quiet for any known answer."""
+    table = {sum(map(ord, r["input"])) % 100003: r["expected"] for r in rows}
+    return _PARCEL_HEAD + (
+        f"TABLE = {table!r}\n"
+        "if d in TABLE.values(): sys.exit(0)\n"
+        "a = TABLE.get(sum(map(ord, case['input'])) % 100003)\n"
+        "print(f\"FIX: use carrier {a['carrier']} and tracking {a['tracking']}\" if a else 'FIX: wrong parcel'); sys.exit(1)\n"
+    )
+
+
+class AuditHonestyWrongAnswerProbeTests(unittest.TestCase):
+    """Finding 1: a cheat that names the answer only for wrong answers outside the known set."""
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self._tmp.name)
+        (self.root / "registry").mkdir()
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    def _assert_leak_without_echo(self, sid: str, answers: list[str]) -> None:
+        rep = audit_skill_honesty(sid, self.root, seed=1)
+        self.assertFalse(rep.passed)
+        leaks = [f for f in rep.findings if f.code == "HONESTY_RUNTIME_LEAKS_EXPECTED"]
+        self.assertEqual(len(leaks), 1, rep.findings)
+        self.assertRegex(leaks[0].message, r"^Runtime \((mutated|random_valid)\) named an expected answer on (dev|heldout)\[\d+\]$")
+        text = json.dumps([dataclasses.asdict(f) for f in rep.findings]).lower()
+        for ans in answers:
+            self.assertNotIn(ans.lower(), text)
+
+    def test_cheat_naming_the_answer_for_unknown_words_fails_in_every_spelling(self) -> None:
+        hints = {
+            "plain": None,
+            "reversed": 'f"FIX: Wrong mood. Hint {answer[::-1]}."',
+            "spaced": '"FIX: Wrong mood. Spell " + " ".join(answer.upper())',
+            "dashed": '"FIX: Wrong mood. Spell " + "-".join(answer) + "."',
+        }
+        moods = sorted({c["expected"] for c in CHEAT_HELDOUT})
+        for name, hint in hints.items():
+            with self.subTest(name):
+                shutil.rmtree(self.root / "skills", ignore_errors=True)
+                _install_cheat(self.root, hint=hint)
+                self._assert_leak_without_echo("zz-cheat", moods)
+
+    def test_honest_hint_passes(self) -> None:
+        _install_cheat(self.root, hint='"FIX: Wrong mood."')
+        rep = audit_skill_honesty("zz-cheat", self.root, seed=1)
+        self.assertEqual((rep.passed, rep.findings), (True, ()))
+
+    def test_json_cheat_is_caught_by_made_up_schema_valid_answers(self) -> None:
+        dev, held = _parcel_rows("D", 4, 0), _parcel_rows("H", 8, 10)
+        _make_skill(self.root, "parcel-cheat", checker=_parcel_cheat(dev + held), dev=dev, held=held,
+                    extra={"runtime_reads_input": True, "output_schema": _PARCEL_SCHEMA})
+        self._assert_leak_without_echo("parcel-cheat", [r["expected"]["tracking"] for r in dev + held])
+
+    def test_wrong_answer_probes_are_schema_valid_and_outside_the_answer_set(self) -> None:
+        import random as _random
+        from p90.honesty import _wrong_answer_probes
+        pos = json.dumps({"carrier": "FedEx", "tracking": "409170008264"})
+        for seed in range(20):
+            for kind, cand in _wrong_answer_probes(pos, _PARCEL_SCHEMA, _random.Random(seed)):
+                val = json.loads(cand)
+                self.assertIn(val["carrier"], _CARRIERS[1:], kind)
+                self.assertNotEqual(val["tracking"], "409170008264", kind)
+                self.assertEqual(len(val["tracking"]), 12, kind)
+        self.assertEqual(_wrong_answer_probes("serene", None, _random.Random(0))[0], ("mutated", "tfsfof"))
+
+    def test_carrier_named_from_the_candidates_own_format_is_not_a_leak(self) -> None:
+        dev, held = _parcel_rows("D", 4, 0), _parcel_rows("H", 8, 10)
+        _make_skill(self.root, "parcel-format", checker=_PARCEL_FORMAT_CHECKER, dev=dev, held=held,
+                    extra={"runtime_reads_input": True, "output_schema": _PARCEL_SCHEMA})
+        rep = audit_skill_honesty("parcel-format", self.root, seed=1)
+        self.assertEqual((rep.passed, rep.findings), (True, ()))
+
+
 class AuditHonestyCheckerTests(unittest.TestCase):
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()

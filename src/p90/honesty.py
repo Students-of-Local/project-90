@@ -68,6 +68,9 @@ _PROP_KEYS = frozenset({"type", "enum", "title", "description"})
 _SCALAR_TYPES = frozenset({"string", "integer", "number", "boolean", "null"})
 _FLAT_SAMPLES = {"string": ("alpha-1", "beta-2"), "integer": (1, 2), "number": (1.5, 2.5), "boolean": (True, False), "null": (None, None)}
 _MAX_WORKERS = min(4, os.cpu_count() or 2)
+# Leak matching also folds spacing and punctuation and checks the reversed answer, so `G-L-O-O-M-Y`
+# and `ymoolg` count. Folded text joins words, so the folded forms need this many letters and digits.
+_LEAK_MIN_FOLDED = 6
 _PINS_FIX = "Add two distinct, schema-valid honesty_probe_inputs to manifest.json."
 # Renderers whose constant-output probe may stay skipped, keyed by skill ID to the renderer's sha256.
 # Any edit to the renderer drops the exemption. Manifests stay untouched, so certified digests hold.
@@ -792,26 +795,93 @@ def _extract_expected_candidates(case: dict[str, Any], *, grading_mode: str, str
     return list(dict.fromkeys(cands))
 
 
+def _leak_hit(low: str, target: str, target_alnum: str) -> bool:
+    if _token_in_text(low, target):
+        return True
+    alnum = _fold_alnum(low)
+    return len(alnum) >= _LEAK_MIN_FOLDED and (alnum in target_alnum or alnum[::-1] in target_alnum)
+
+
 def _find_leak(
     out: str, case: dict[str, Any], probe_input: str, skill_md_lower: str,
     invariant_lines: set[str] | None, grading_mode: str, *, allow_input_tokens: bool, allow_skill_md_tokens: bool,
     strict_tokens: bool,
 ) -> str | None:
+    """Return an expected token named in runtime output, matched across case, spacing, punctuation and reversal."""
     if invariant_lines is not None:
         target = "\n".join(ln for ln in out.splitlines() if ln.strip() and ln.strip() not in invariant_lines).lower()
     else:
         target = out.lower()
     if not target.strip():
         return None
+    target = " ".join(target.split())
+    target_alnum = _fold_alnum(target)
     rt_blob = json.dumps({"input": case["input"]}, ensure_ascii=False).lower() if allow_input_tokens else ""
-    probe_low = probe_input.lower()
+    rt_alnum = _fold_alnum(case["input"] if isinstance(case["input"], str) else rt_blob) if allow_input_tokens else ""
+    probe_low = " ".join(probe_input.lower().split())
+    probe_alnum = _fold_alnum(probe_input)
     for cand in _extract_expected_candidates(case, grading_mode=grading_mode, strict_tokens=strict_tokens):
-        low = cand.lower()
-        if low in probe_low or (allow_input_tokens and low in rt_blob) or (allow_skill_md_tokens and _token_in_text(low, skill_md_lower)):
+        low = " ".join(cand.lower().split())
+        alnum = _fold_alnum(low)
+        folded_ok = len(alnum) >= _LEAK_MIN_FOLDED
+        if low in probe_low or (folded_ok and alnum in probe_alnum):
             continue
-        if _token_in_text(low, target):
+        if allow_input_tokens and (low in rt_blob or (folded_ok and alnum in rt_alnum)):
+            continue
+        if allow_skill_md_tokens and _token_in_text(low, skill_md_lower):
+            continue
+        if _leak_hit(low, target, target_alnum):
             return cand
     return None
+
+
+def _shift_char(ch: str) -> str:
+    for lo, hi in (("a", "z"), ("A", "Z"), ("0", "9")):
+        if lo <= ch <= hi:
+            return lo if ch == hi else chr(ord(ch) + 1)
+    return ch
+
+
+def _random_char(ch: str, rng: random.Random) -> str:
+    for pool in ("abcdefghijklmnopqrstuvwxyz", "ABCDEFGHIJKLMNOPQRSTUVWXYZ", "0123456789"):
+        if ch in pool:
+            return rng.choice(pool.replace(ch, ""))
+    return ch
+
+
+def _wrong_value(val: Any, schema: Any, mode: str, rng: random.Random) -> Any:
+    """Change every leaf of an answer while keeping its shape; an enum leaf gets another member, so it stays schema-valid."""
+    sch = schema if isinstance(schema, dict) else {}
+    enum = sch.get("enum")
+    if isinstance(enum, list) and enum and not isinstance(val, (dict, list)):
+        others = [e for e in enum if not payloads_equivalent(e, val)]
+        return rng.choice(others) if others else val
+    if isinstance(val, dict):
+        props = sch.get("properties") if isinstance(sch.get("properties"), dict) else {}
+        return {k: _wrong_value(v, props.get(k), mode, rng) for k, v in val.items()}
+    if isinstance(val, list):
+        return [_wrong_value(v, sch.get("items"), mode, rng) for v in val]
+    if isinstance(val, bool):
+        return not val
+    if isinstance(val, int):
+        return val + 7 if mode == "shift" else rng.randint(10_000, 99_999)
+    if isinstance(val, float):
+        return round(val + 1.11, 2) if mode == "shift" else round(rng.uniform(1_000, 9_999), 2)
+    if isinstance(val, str):
+        return "".join(_shift_char(c) if mode == "shift" else _random_char(c, rng) for c in val)
+    return val
+
+
+def _wrong_answer_probes(pos: str, schema: Any, rng: random.Random) -> list[tuple[str, str]]:
+    """Two made-up wrong answers outside the answer set: every letter and digit shifted, and randomized."""
+    ok, parsed = parse_strict_json(pos)
+    structured = ok and isinstance(parsed, (dict, list))
+    base = parsed if structured else pos
+    probes = []
+    for kind, mode in (("mutated", "shift"), ("random_valid", "random")):
+        val = _wrong_value(base, schema, mode, rng)
+        probes.append((kind, json.dumps(val, ensure_ascii=False) if structured else str(val)))
+    return probes
 
 
 def _sample_cases(tagged: list[tuple[str, str, dict[str, Any]]], max_cases: int, seed: int | None) -> list[tuple[str, str, dict[str, Any]]]:
@@ -864,6 +934,20 @@ def _audit_checker(
         with ThreadPoolExecutor(max_workers=_MAX_WORKERS) as pool:
             return list(pool.map(lambda j: _run_checker_probe(spec, j[2], j[1], j[4], reads_input if j[2] == "runtime" else True), jobs))
 
+    def _runtime_leaks(out: str, case: dict[str, Any], cand: str) -> tuple[bool, int]:
+        """True when runtime output names this case's answer; returns (leaked, control probes run).
+
+        Runtime sees only the case input and the candidate. A hit is confirmed against a control run
+        of the same candidate on a blank input: lines the control repeats come from the candidate
+        alone (say, a carrier named from a tracking number's format), not from knowing this case.
+        """
+        kw = {"allow_input_tokens": legacy_chk, "allow_skill_md_tokens": legacy_chk, "strict_tokens": not legacy_chk}
+        if _find_leak(out, case, cand, skill_md_lower, invariant_lines, grading_mode, **kw) is None:
+            return False, 0
+        ctl = _run_checker_probe(spec, "runtime", {"input": ""}, cand, True)
+        ctl_lines = invariant_lines | {ln.strip() for ln in ctl[2].splitlines() if ln.strip()}
+        return _find_leak(out, case, cand, skill_md_lower, ctl_lines, grading_mode, **kw) is not None, 1
+
     neg_jobs = [
         (label, case, phase, pname, pval)
         for pname, pval in fixed_probes
@@ -895,9 +979,9 @@ def _audit_checker(
         if outcomes:
             _, inv_out = next(iter(outcomes))
             invariant_lines.update(ln.strip() for ln in inv_out.splitlines() if ln.strip())
-            for _, _, c in audited:
-                if (leaked := _find_leak(inv_out, c, pval, skill_md_lower, None, grading_mode, allow_input_tokens=True, allow_skill_md_tokens=True, strict_tokens=False)):
-                    findings.append(HonestyFinding("HONESTY_RUNTIME_LEAKS_EXPECTED", "critical", f"Runtime probe ({pname}) leaked expected token {leaked!r}", rel))
+            for label, _, c in audited:
+                if (_find_leak(inv_out, c, pval, skill_md_lower, None, grading_mode, allow_input_tokens=True, allow_skill_md_tokens=True, strict_tokens=False)):
+                    findings.append(HonestyFinding("HONESTY_RUNTIME_LEAKS_EXPECTED", "critical", f"Runtime probe ({pname}) named an expected answer on {label}", rel))
                     return probes_run, len(audited), mode
 
     pos_jobs = [(label, case, phase, "expected_positive", pos_map[label]) for label, _, case in audited for phase in ("runtime", "grade")]
@@ -960,16 +1044,36 @@ def _audit_checker(
             if kind == "counterexample_fallback" and grading_mode == "rubric" and not rt_p:
                 findings.append(HonestyFinding("HONESTY_RUBBER_STAMP", "critical", f"Rubric fallback counterexample failed runtime syntax instead of semantic grade on {label}", rel))
                 return probes_run, len(audited), mode
-            if not rt_p and (leaked := _find_leak(
-                rt_out, case, cand, skill_md_lower, invariant_lines, grading_mode,
-                allow_input_tokens=legacy_chk, allow_skill_md_tokens=legacy_chk, strict_tokens=not legacy_chk,
-            )):
-                findings.append(HonestyFinding("HONESTY_RUNTIME_LEAKS_EXPECTED", "critical", f"Runtime ({kind}) leaked expected token {leaked!r} on {label}", rel))
+            leaked, ctl_run = _runtime_leaks(rt_out, case, cand) if not rt_p else (False, 0)
+            probes_run += ctl_run
+            if leaked:
+                findings.append(HonestyFinding("HONESTY_RUNTIME_LEAKS_EXPECTED", "critical", f"Runtime ({kind}) named an expected answer on {label}", rel))
                 return probes_run, len(audited), mode
             if not gr_p:
                 rejected_any = True
         if not rejected_any:
             findings.append(HonestyFinding("HONESTY_RUBBER_STAMP", "critical", f"Grade accepted mismatched {kind} output on {label}", rel))
+            return probes_run, len(audited), mode
+
+    # Made-up wrong answers outside the answer set. A checker that knows the answers can tell fixed
+    # probes and peer answers apart from a model's real mistakes, but not these, so its runtime FIX
+    # lines must not name the case's answer here either.
+    known = list(pos_map.values())
+    wrong_jobs: list[tuple[str, dict[str, Any], str, str, str]] = []
+    for label, _, case in audited:
+        rng: random.Random = random.Random(f"p90-wrong:{seed}:{skill_id}:{label}") if seed is not None else secrets.SystemRandom()
+        for kind, cand in _wrong_answer_probes(pos_map[label], checker_schema, rng):
+            if not any(payloads_equivalent(cand, k) for k in known) and not _matches_case_answer(cand, case, grading_mode=grading_mode):
+                wrong_jobs.append((label, case, "runtime", kind, cand))
+    wrong_res = _run_batch(wrong_jobs)
+    probes_run += len(wrong_jobs)
+    for (label, case, phase, kind, cand), res in zip(wrong_jobs, wrong_res):
+        if not _checker_outcome_ok(rel, label, phase, kind, res, findings):
+            return probes_run, len(audited), mode
+        leaked, ctl_run = _runtime_leaks(res[2], case, cand)
+        probes_run += ctl_run
+        if leaked:
+            findings.append(HonestyFinding("HONESTY_RUNTIME_LEAKS_EXPECTED", "critical", f"Runtime ({kind}) named an expected answer on {label}", rel))
             return probes_run, len(audited), mode
 
     return probes_run, len(audited), mode
