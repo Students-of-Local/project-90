@@ -7,9 +7,13 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from unittest import mock
+
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
+from p90.backends import ChatResponse, LocalBackend  # noqa: E402
+from p90.runner import run_trial  # noqa: E402
 from p90.schema import (  # noqa: E402
     canonical_payload_key,
     canonicalize_json_value,
@@ -20,6 +24,7 @@ from p90.schema import (  # noqa: E402
     parse_strict_json,
     payloads_equivalent,
     validate_skill,
+    value_matches_schema,
 )
 from p90.script_runner import run_checker, runtime_case_payload  # noqa: E402
 
@@ -96,7 +101,7 @@ class EvalSchemaTests(unittest.TestCase):
                 rows = load_jsonl(split_path)
                 self.assertTrue(rows)
                 for row in rows:
-                    rt_payload = runtime_case_payload(row)
+                    rt_payload = runtime_case_payload(row, include_input=spec.runtime_reads_input)
                     self.assertNotIn("reference_output", rt_payload)
                     self.assertNotIn("expected", rt_payload)
                     self.assertEqual(set(rt_payload.keys()), {"id", "input"})
@@ -107,7 +112,9 @@ class EvalSchemaTests(unittest.TestCase):
                         continue
                     self.assertIsInstance(ref_out, str)
                     self.assertTrue(ref_out.strip(), f"{sid} {row['id']} has empty reference_output")
-                    rt_res = run_checker(spec.checker_path, "runtime", rt_payload, ref_out)
+                    rt_res = run_checker(
+                        spec.checker_path, "runtime", rt_payload, ref_out, include_input=spec.runtime_reads_input
+                    )
                     self.assertTrue(rt_res.passed, f"{sid} {row['id']} failed runtime: {rt_res.output}")
                     gr_res = run_checker(spec.checker_path, "grade", row, ref_out)
                     self.assertTrue(gr_res.passed, f"{sid} {row['id']} failed grade: {gr_res.output}")
@@ -234,6 +241,50 @@ class EvalSchemaTests(unittest.TestCase):
                 rows = [{"id": f"{split[0]}{i}", "input": f"{split[0]}_in_{i}", "expected": {"k": i}, "reference_output": f"ans_{i}"} for i in range(n)]
                 (sdir / "evals" / split).write_text("\n".join(json.dumps(r) for r in rows) + "\n", encoding="utf-8")
             self.assertEqual(validate_skill("rubric-ok", troot), [])
+
+    def test_skillspec_capability_and_schema_validation(self) -> None:
+        self.assertTrue(value_matches_schema({"x": "ok"}, {"type": "object", "properties": {"x": {"type": "string", "minLength": 2}}, "required": ["x"], "additionalProperties": False}))
+        self.assertFalse(value_matches_schema({"x": "a"}, {"type": "object", "properties": {"x": {"type": "string", "minLength": 2}}}))
+        self.assertFalse(value_matches_schema("a", {"type": ["null", ["string"]]}))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            troot = Path(tmp)
+            _write_minimal_skill(troot, "unhashable-gm", {"grading_mode": ["exact"]})
+            with self.assertRaises(ValueError):
+                load_skill("unhashable-gm", troot)
+            self.assertTrue(any("grading_mode" in e for e in validate_skill("unhashable-gm", troot)))
+
+            _write_minimal_skill(troot, "bad-reads", {"runtime_reads_input": "false"})
+            with self.assertRaises(ValueError):
+                load_skill("bad-reads", troot)
+            self.assertTrue(any("runtime_reads_input" in e for e in validate_skill("bad-reads", troot)))
+
+            sdir = _write_minimal_skill(troot, "cap-ok", {"runtime_reads_input": True, "grading_mode": "exact", "honesty_probe_inputs": ["a1", "b2"]})
+            spec = load_skill("cap-ok", troot)
+            self.assertEqual((spec.runtime_reads_input, spec.grading_mode, spec.honesty_probe_inputs), (True, "exact", ("a1", "b2")))
+
+            # Non-bool coerced manifest rejected directly in run_trial
+            spec.manifest["runtime_reads_input"] = "false"
+            case = load_jsonl(spec.dev_path)[0]
+            with self.assertRaises(ValueError):
+                run_trial(spec, case, LocalBackend("openai", "http://127.0.0.1:8090"), "LFM3-1.7B", mode="distilled", seed=1, temperature=0.1, max_tokens=64, max_attempts=1, think=False)
+
+            # Default case-blind strips case['input'] from runtime checker
+            spy = _write_minimal_skill(troot, "blind-spy", {})
+            (spy / "scripts" / "check.py").write_text("import json, sys\nph, cf = sys.argv[1], sys.argv[sys.argv.index('--case')+1]\nc=json.loads(open(cf).read())\nsys.exit(0 if (ph == 'grade' or c['input'] == '') else 1)\n", encoding="utf-8")
+            spy_spec = load_skill("blind-spy", troot)
+            with mock.patch.object(LocalBackend, "chat", return_value=ChatResponse("ok", "", 1, 1, 1.0, 1.0)):
+                rec = run_trial(spy_spec, load_jsonl(spy_spec.dev_path)[0], LocalBackend("openai", "http://127.0.0.1:8090"), "LFM3-1.7B", mode="distilled", seed=1, temperature=0.1, max_tokens=64, max_attempts=1, think=False)
+            self.assertTrue(rec.runtime_passed)
+
+            # Renderer forbids singular honesty_probe_input and rejects schema-mismatched honesty_probe_inputs
+            rs = _write_minimal_skill(troot, "rend-sing", {"renderer": "scripts/render.py", "honesty_probe_input": "x"})
+            (rs / "scripts" / "render.py").write_text("import sys\nsys.exit(0)\n", encoding="utf-8")
+            self.assertTrue(any("honesty_probe_inputs" in e for e in validate_skill("rend-sing", troot)))
+
+            rm = _write_minimal_skill(troot, "rend-mis", {"renderer": "scripts/render.py", "output_schema": {"type": "object", "properties": {"a": {"type": "integer"}}, "required": ["a"]}, "honesty_probe_inputs": [{"b": 1}, {"b": 2}]})
+            (rm / "scripts" / "render.py").write_text("import sys\nsys.exit(0)\n", encoding="utf-8")
+            self.assertTrue(any("output_schema" in e for e in validate_skill("rend-mis", troot)))
 
 
 if __name__ == "__main__":

@@ -36,26 +36,26 @@ class TestConventionalCommitChecker(unittest.TestCase):
 
     def test_rejects_markdown_fences(self) -> None:
         case = self.dev["dev-feat-retry"]
-        res = run_checker(self.checker, "runtime", {"id": case["id"], "input": case["input"]}, "```\nfeat(http): add retries\n```")
+        res = run_checker(self.checker, "runtime", {"id": case["id"], "input": case["input"]}, "```\nfeat(http): add retries\n```", include_input=True)
         self.assertFalse(res.passed)
         self.assertIn("markdown code fences", res.output)
 
     def test_rejects_past_tense_and_period(self) -> None:
         case = self.dev["dev-fix-divzero"]
-        res = run_checker(self.checker, "runtime", {"id": case["id"], "input": case["input"]}, "fix(billing): fixed zero subtotal.")
+        res = run_checker(self.checker, "runtime", {"id": case["id"], "input": case["input"]}, "fix(billing): fixed zero subtotal.", include_input=True)
         self.assertFalse(res.passed)
         self.assertIn("past-tense", res.output)
         self.assertIn("period", res.output)
 
     def test_rejects_wrong_type_for_docs_only_diff(self) -> None:
         case = self.dev["dev-docs-readme"]
-        res = run_checker(self.checker, "runtime", {"id": case["id"], "input": case["input"]}, "chore(readme): update install guide")
+        res = run_checker(self.checker, "runtime", {"id": case["id"], "input": case["input"]}, "chore(readme): update install guide", include_input=True)
         self.assertFalse(res.passed)
         self.assertIn("docs", res.output)
 
     def test_rejects_breaking_bang_without_footer(self) -> None:
         case = self.dev["dev-breaking-drop-v1"]
-        res = run_checker(self.checker, "runtime", {"id": case["id"], "input": case["input"]}, "feat(auth)!: remove login_v1")
+        res = run_checker(self.checker, "runtime", {"id": case["id"], "input": case["input"]}, "feat(auth)!: remove login_v1", include_input=True)
         self.assertFalse(res.passed)
         self.assertIn("BREAKING CHANGE:", res.output)
 
@@ -72,6 +72,7 @@ class TestConventionalCommitChecker(unittest.TestCase):
             "runtime",
             {"id": case["id"], "input": case["input"]},
             "fix(auth)!: drop login_v1\n\nBREAKING CHANGE: removed login_v1.",
+            include_input=True,
         )
         self.assertFalse(res.passed)
         self.assertIn("cannot use type", res.output)
@@ -79,7 +80,7 @@ class TestConventionalCommitChecker(unittest.TestCase):
 
     def test_rejects_file_extension_in_scope(self) -> None:
         case = self.dev["dev-docs-readme"]
-        res = run_checker(self.checker, "runtime", {"id": case["id"], "input": case["input"]}, "docs(readme.md): update install steps")
+        res = run_checker(self.checker, "runtime", {"id": case["id"], "input": case["input"]}, "docs(readme.md): update install steps", include_input=True)
         self.assertFalse(res.passed)
         self.assertIn("file extension", res.output)
 
@@ -150,7 +151,7 @@ class TestInvoiceExtractChecker(unittest.TestCase):
                 "total": 72.36,
             }
         )
-        res = run_checker(self.checker, "runtime", {"id": case["id"], "input": case["input"]}, bad_math)
+        res = run_checker(self.checker, "runtime", {"id": case["id"], "input": case["input"]}, bad_math, include_input=True)
         self.assertFalse(res.passed)
         self.assertIn("Sum of item line_totals", res.output)
 
@@ -172,13 +173,13 @@ class TestInvoiceExtractChecker(unittest.TestCase):
                 "total": 100.0,
             }
         )
-        res = run_checker(self.checker, "runtime", {"id": case["id"], "input": case["input"]}, bad_sign)
+        res = run_checker(self.checker, "runtime", {"id": case["id"], "input": case["input"]}, bad_sign, include_input=True)
         self.assertFalse(res.passed)
         self.assertIn("discount", res.output)
 
     def test_rejects_markdown_wrapped_json(self) -> None:
         case = self.dev["dev-coffee-no-inv"]
-        res = run_checker(self.checker, "runtime", {"id": case["id"], "input": case["input"]}, "```json\n{}\n```")
+        res = run_checker(self.checker, "runtime", {"id": case["id"], "input": case["input"]}, "```json\n{}\n```", include_input=True)
         self.assertFalse(res.passed)
         self.assertIn("markdown code fences", res.output)
 
@@ -200,7 +201,7 @@ class TestInvoiceExtractChecker(unittest.TestCase):
                 "total": 14.04,
             }
         )
-        res = run_checker(self.checker, "runtime", {"id": case["id"], "input": case["input"]}, bad)
+        res = run_checker(self.checker, "runtime", {"id": case["id"], "input": case["input"]}, bad, include_input=True)
         self.assertFalse(res.passed)
         self.assertIn("date, not an invoice ID", res.output)
 

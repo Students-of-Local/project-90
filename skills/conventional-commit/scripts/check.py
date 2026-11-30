@@ -176,12 +176,12 @@ def check_runtime(diff_text: str, output: str) -> list[str]:
     dropped_api = [] if is_non_api_only else _detect_removed_public_api(diff_text)
     if dropped_api and not parsed["breaking"]:
         fixes.append(
-            f"FIX: Diff removes or renames public API/flag ({', '.join(dropped_api)}). "
+            "FIX: Diff removes or renames a public API function or CLI flag. "
             "Mark it breaking with `!` before `:` and a blank line followed by `BREAKING CHANGE: ...`."
         )
     if dropped_api and parsed["type"] == "fix":
         fixes.append(
-            f"FIX: Removing/renaming public API/flag ({', '.join(dropped_api)}) is a breaking API change and cannot use type `fix`."
+            "FIX: Removing or renaming a public API function or CLI flag is a breaking API change and cannot use type `fix`."
         )
     if not dropped_api and parsed["breaking"]:
         fixes.append(
@@ -191,7 +191,7 @@ def check_runtime(diff_text: str, output: str) -> list[str]:
 
     # Purely syntactic diff hints for cache/perf
     if not is_non_api_only and re.search(r"^\+.*@lru_cache", diff_text, re.M) and parsed["type"] != "perf":
-        fixes.append("FIX: Diff adds `@lru_cache` memoization for performance, so type MUST be `perf`.")
+        fixes.append("FIX: Diff adds memoization caching for performance, so type MUST be `perf`.")
 
     return fixes
 

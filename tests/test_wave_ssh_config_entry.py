@@ -177,7 +177,7 @@ class TestWaveSshConfigEntry(unittest.TestCase):
                 self.assertTrue(r_res.passed, f"{split_name}[{idx}] renderer failed")
                 self.assertTrue(r_res.output == case["expected"], f"{split_name}[{idx}] rendered mismatch")
 
-                rt_res = run_checker(CHECKER, "runtime", {"id": case["id"], "input": case["input"]}, r_res.output)
+                rt_res = run_checker(CHECKER, "runtime", {"id": case["id"], "input": case["input"]}, r_res.output, include_input=True)
                 self.assertTrue(rt_res.passed, f"{split_name}[{idx}] runtime failed")
 
                 gr_res = run_checker(CHECKER, "grade", case, r_res.output)
@@ -282,7 +282,7 @@ class TestWaveSshConfigEntry(unittest.TestCase):
             "Host dev-web-01\n    HostName web01.pinecone-ops.test\n    Port 9999",
         ]
         for sample in bad_runtime_samples:
-            res = run_checker(CHECKER, "runtime", rt_payload, sample)
+            res = run_checker(CHECKER, "runtime", rt_payload, sample, include_input=True)
             self.assertFalse(res.passed, f"Expected runtime failure for:\n{sample}")
             self.assertIn("FIX:", res.output)
 
@@ -295,7 +295,7 @@ class TestWaveSshConfigEntry(unittest.TestCase):
             "    Port 65535\n"
             "    IdentityFile /opt/ops/Café Keys/ironbridge_relay"
         )
-        res_unq = run_checker(CHECKER, "runtime", {"id": case_utf8["id"], "input": case_utf8["input"]}, unquoted_space)
+        res_unq = run_checker(CHECKER, "runtime", {"id": case_utf8["id"], "input": case_utf8["input"]}, unquoted_space, include_input=True)
         self.assertFalse(res_unq.passed)
         self.assertIn("FIX:", res_unq.output)
 
@@ -308,7 +308,7 @@ class TestWaveSshConfigEntry(unittest.TestCase):
             "    Port 2280\n"
             "    IdentityFile %d/.ssh/silveroak_api"
         )
-        rt_stale = run_checker(CHECKER, "runtime", {"id": case_override["id"], "input": case_override["input"]}, stale_stanza)
+        rt_stale = run_checker(CHECKER, "runtime", {"id": case_override["id"], "input": case_override["input"]}, stale_stanza, include_input=True)
         self.assertTrue(rt_stale.passed, rt_stale.output)
         gr_stale = run_checker(CHECKER, "grade", case_override, stale_stanza)
         self.assertFalse(gr_stale.passed)
@@ -325,7 +325,7 @@ class TestWaveSshConfigEntry(unittest.TestCase):
         )
         tilde_rendered = run_renderer(RENDERER, tilde_raw)
         self.assertTrue(tilde_rendered.passed, tilde_rendered.output)
-        tilde_checked = run_checker(CHECKER, "runtime", tilde_case, tilde_rendered.output)
+        tilde_checked = run_checker(CHECKER, "runtime", tilde_case, tilde_rendered.output, include_input=True)
         self.assertTrue(tilde_checked.passed, tilde_checked.output)
 
 

@@ -49,9 +49,9 @@ def is_frozen_legacy_renderer(skill_id: str, staged_renderer_path: Path | None) 
     return hashlib.sha256(staged_renderer_path.read_bytes()).hexdigest() == expected_digest
 
 
-def runtime_case_payload(case: dict[str, Any]) -> dict[str, Any]:
-    """Strip expected, ground_truth, and real case IDs from runtime-phase payloads."""
-    return {"id": "runtime", "input": case["input"]}
+def runtime_case_payload(case: dict[str, Any], *, include_input: bool = False) -> dict[str, Any]:
+    """Strip expected, ground_truth, real IDs, and case['input'] unless opted in."""
+    return {"id": "runtime", "input": case["input"] if include_input else ""}
 
 
 def _isolated_env(staging_dir: Path) -> dict[str, str]:
@@ -227,11 +227,12 @@ def run_checker(
     timeout: float = 30,
     *,
     compile_timeout: float = DEFAULT_COMPILE_TIMEOUT_S,
+    include_input: bool = False,
 ) -> CheckResult:
     """Invoke a skill's checker in an isolated temp dir; compiles before writing payloads."""
     if phase not in {"runtime", "grade"}:
         raise ValueError(f"Invalid checker phase: {phase}")
-    effective_payload = runtime_case_payload(payload) if phase == "runtime" else payload
+    effective_payload = runtime_case_payload(payload, include_input=include_input) if phase == "runtime" else payload
     with tempfile.TemporaryDirectory(prefix="p90-check-") as tmp:
         staging_dir = Path(tmp)
         staged_checker = _stage_script(checker_path, staging_dir)
@@ -281,7 +282,7 @@ def run_renderer(
         if runtime_payload is not None and is_frozen_legacy_renderer(derived_sid, staged_renderer):
             case_file = staging_dir / "case.json"
             case_file.write_text(
-                json.dumps(runtime_case_payload(runtime_payload), ensure_ascii=False, indent=2),
+                json.dumps(runtime_case_payload(runtime_payload, include_input=True), ensure_ascii=False, indent=2),
                 encoding="utf-8",
             )
             cmd.extend(["--case", str(case_file)])

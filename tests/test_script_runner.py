@@ -161,7 +161,8 @@ class TestP90ScriptRunnerHygiene(unittest.TestCase):
             )
             sdir = _make_skill_dir(troot, "iso-skill", render_py=render_code, check_py=check_code)
             payload = {"id": "secret-heldout-1", "input": "x", "expected": "SECRET_H", "ground_truth": "G"}
-            self.assertEqual(runtime_case_payload(payload), {"id": "runtime", "input": "x"})
+            self.assertEqual(runtime_case_payload(payload), {"id": "runtime", "input": ""})
+            self.assertEqual(runtime_case_payload(payload, include_input=True), {"id": "runtime", "input": "x"})
 
             with mock.patch.dict(os.environ, {"P90_TEST_SECRET": "top-secret", "PYTHONPATH": "/evil/py", "PWD": str(ROOT)}):
                 rt = run_checker(sdir / "scripts" / "check.py", "runtime", payload, "OK")
