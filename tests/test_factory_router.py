@@ -27,7 +27,9 @@ HAIKU, LITE = "claude-haiku-5-5", "gemini-3.1-flash-lite"
 OK = Reply("fine", tokens_in=1000, tokens_out=200, tokens_thinking=100, request_id="r1")
 
 
-class RouterCase(unittest.TestCase):
+class RouterHarness(unittest.TestCase):
+    """Fake provider, scratch ledger and a settable clock; shared with other factory tests."""
+
     def setUp(self) -> None:
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -63,6 +65,7 @@ class RouterCase(unittest.TestCase):
         self.assertEqual(self.calls, [], "a refused call must not reach a provider")
         return caught.exception.refused[0][2]
 
+class RouterCase(RouterHarness):
     def test_default_cascade_picks_cheapest_and_records_real_cost(self) -> None:
         result = self.router().route("draft", "hello", 500, family_id="f1", stage="spec")
         self.assertEqual((result.lane, result.model, result.text), ("claude-1", HAIKU, "fine"))

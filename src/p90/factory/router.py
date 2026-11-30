@@ -1,4 +1,4 @@
-"""Pick the first open lane of a task's cascade, spend within its budget, and record it.
+"""Pick the first open lane of a task's cascade tier, spend within its budget, and record it.
 
 Every call first reserves its worst-case cost. What happens to that hold depends on
 whether the provider could have billed the call: released when it certainly did not,
@@ -18,8 +18,9 @@ from decimal import Decimal
 from pathlib import Path
 
 from p90.factory import providers
-from p90.factory.lanes import ConfigError, Lane, LaneConfig, load_lanes, refusal
+from p90.factory.lanes import CLI_PROVIDERS, ConfigError, Lane, LaneConfig, load_lanes, refusal
 from p90.factory.ledger import Ledger
+from p90.factory.outcomes import failed_models
 from p90.factory.providers import ProviderError
 from p90.schema import repo_root
 
@@ -29,6 +30,9 @@ MAX_RATE_RETRIES = 5
 MAX_WAIT_SECONDS = 300
 DEFAULT_PARK_SECONDS = 3600
 FRAMING_TOKENS = 64
+FAILURES_BEFORE_ESCALATING = 2
+SMOKE_PROMPT = "Reply with the single word OK."
+SMOKE_MAX_TOKENS = 16
 
 
 @dataclass(frozen=True)
@@ -127,7 +131,8 @@ class Router:
         tiers = self.cascade.get(task_kind)
         if not tiers:
             raise RouteError(f"unknown task kind: {task_kind}")
-        candidates = sorted(tiers[0], key=lambda c: prefer not in (c.lane, c.model))
+        tier = tiers[self.tier_index(tiers, family_id, stage)]
+        candidates = sorted(tier, key=lambda c: prefer not in (c.lane, c.model))
         refused: list[tuple[str, str, str, str]] = []
         for candidate in candidates:
             result = self.attempt(candidate, prompt, max_tokens, refused, family_id=family_id, stage=stage)
@@ -139,6 +144,39 @@ class Router:
         state, now = self.ledger.state(), self.now()
         times = [t for t in (self.ledger.parked_until(lane, now, state) for lane in lanes) if t]
         return min(times, default=None)
+
+    def tier_index(self, tiers: tuple, family_id: str, stage: str) -> int:
+        """Move up only after a tier's models failed the gates twice on this family stage.
+
+        A closed lane never moves the work to a dearer tier.
+        """
+        if not (family_id and stage):
+            return 0
+        # The ledger redacts what it writes, so look the ids up the same way.
+        failed = failed_models(self.ledger, self.ledger.redact(family_id), self.ledger.redact(stage))
+        index = 0
+        while index < len(tiers) - 1:
+            models = {candidate.model for candidate in tiers[index]}
+            if sum(model in models for model in failed) < FAILURES_BEFORE_ESCALATING:
+                break
+            index += 1
+        return index
+
+    def smoke(self, lane_id: str) -> Result:
+        """One tiny recorded call on a lane's cheapest model, to prove the lane works."""
+        lane = self.cfg.lanes.get(lane_id)
+        if lane is None:
+            raise RouteError(f"unknown lane: {lane_id}")
+        if lane.provider in CLI_PROVIDERS:
+            raise RouteError("a command-line lane cannot cap its output, so it gets no smoke call")
+        models = list(lane.models) or [""]
+        if lane.kind == "credit":
+            models.sort(key=lambda m: sum(self.cfg.price(m, self.now()).rates(0, "standard")))
+        refused: list[tuple[str, str, str, str]] = []
+        result = self.attempt(Candidate(lane_id, models[0]), SMOKE_PROMPT, SMOKE_MAX_TOKENS, refused, stage="smoke")
+        if not result:
+            raise NoOpenLane("smoke", refused)
+        return result
 
     def worst_case(self, lane: Lane, model: str, prompt: str, output_cap: int) -> Decimal:
         # A token is at least one byte, so the byte length bounds the input tokens.
