@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import tempfile
+import threading
 import unittest
+import unittest.mock
 from datetime import timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -10,7 +12,7 @@ from pathlib import Path
 from p90.factory.lanes import ConfigError
 from p90.factory.ledger import Ledger
 from p90.factory.providers import ProviderError
-from p90.factory.router import BatchPending, LaneExhausted, RouteError, load_cascade
+from p90.factory.router import BatchCollected, BatchPending, LaneExhausted, RouteError, Router, load_cascade
 from tests.test_factory_router import CFG, FAKE, OK, RouterHarness
 
 HAIKU, SONNET, LITE = "claude-haiku-5-5", "claude-sonnet-5-5", "gemini-3.1-flash-lite"
@@ -146,6 +148,77 @@ class BatchCase(RouterHarness):
         self.polls = [ProviderError("client", "request refused (404)", status=404), OK]
         self.assertEqual(self.route().lane, "claude-2")
         self.assertEqual(self.ledger.held("claude-1"), 0)
+
+    def test_two_concurrent_routes_of_one_request_submit_once(self) -> None:
+        """A2-r2 HIGH 2: both workers miss each other's hold on the lock-free lookup; reserve still
+        makes one hold, so there is one submit and one batch."""
+        gate = threading.Barrier(2, timeout=10)
+        lookup = Router._pending_hold
+
+        def stale_lookup(router, key):
+            found = lookup(router, key)
+            gate.wait()  # both lookups finish before either worker reserves
+            return found
+
+        outcomes: list = []
+
+        def worker() -> None:
+            ledger = Ledger(self.dir, secrets=CFG.secrets(FAKE))  # a separate lock handle per worker
+            try:
+                outcomes.append(self.route(ledger=ledger))
+            except RouteError as error:
+                outcomes.append(error)
+
+        with unittest.mock.patch.object(Router, "_pending_hold", stale_lookup):
+            threads = [threading.Thread(target=worker) for _ in range(2)]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join(30)
+        self.assertEqual(self.submitted, ["claude-1"])
+        self.assertEqual(self.holds(), [("claude-1", "batch_1")])
+        self.assertEqual([type(o) for o in outcomes], [BatchPending, BatchPending])
+
+    def test_a_batch_settled_by_another_worker_is_not_a_key_error(self) -> None:
+        """A2-r2 LOW 5."""
+        with self.assertRaises(BatchPending):
+            self.route()
+        router = self.router()
+        hold = next(iter(self.ledger.state()["holds"]))
+        self.ledger.settle(hold, mode="batch", cost_usd=Decimal("0"), batch_id="batch_1")
+        with self.assertRaises(BatchCollected):
+            router.collect(hold, [])
+
+    def test_a_batch_collected_after_our_lookup_returns_the_kept_reply(self) -> None:
+        """A2-r2 LOW 5: the other worker stored the reply, so this one returns it and buys nothing."""
+        with self.assertRaises(BatchPending):
+            self.route()
+        lookup = Router._pending_hold
+
+        def lookup_then_lose_the_race(router, key):
+            found = lookup(router, key)
+            if found and router.ledger is self.ledger:
+                self.polls = [OK]
+                self.route(ledger=Ledger(self.dir, secrets=CFG.secrets(FAKE)))  # the other worker
+            return found
+
+        with unittest.mock.patch.object(Router, "_pending_hold", lookup_then_lose_the_race):
+            result = self.route()
+        self.assertEqual((result.text, result.cost_usd), (OK.text, Decimal(0)))
+        self.assertEqual((self.submitted, len(self.ledger.records()), self.holds()), (["claude-1"], 1, []))
+
+    def test_a_billing_stop_while_polling_keeps_the_hold(self) -> None:
+        """A2-r2 LOW 6: the batch may still bill, so it is neither released nor sent elsewhere."""
+        with self.assertRaises(BatchPending):
+            self.route()
+        self.polls = [ProviderError("exhausted", "billing account disabled", status=403)]
+        with self.assertRaises(BatchPending):
+            self.route()
+        self.assertEqual((self.submitted, self.holds()), (["claude-1"], [("claude-1", "batch_1")]))
+        self.assertNotIn("claude-1", self.ledger.state()["exhausted"])
+        self.polls = [OK]
+        self.assertEqual(self.route().lane, "claude-1")
+        self.assertEqual((self.holds(), len(self.ledger.records())), ([], 1))
 
     def test_settled_lane_order(self) -> None:
         """A2-r1 #42 BLOCK 4: batch credit first, then free lanes, then subscription tools; Sonnet second."""

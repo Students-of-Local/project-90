@@ -23,7 +23,7 @@ from pathlib import Path
 
 from p90.factory.lanes import LaneConfig, load_lanes
 from p90.factory.ledger import Ledger, lane_status, state_dir
-from p90.factory.router import BatchPending, LaneExhausted, NoOpenLane, RouteError
+from p90.factory.router import BatchPending, LaneExhausted, NoOpenLane, ReplyLost, RouteError
 from p90.schema import repo_root
 
 LOG = logging.getLogger("p90.factory")
@@ -32,6 +32,8 @@ STATUSES = ("queued", "running", "done", "failed")
 DEFAULT_SEEDS = (0, 1, 2)
 MAX_ATTEMPTS = 3  # tries of one stage before the family is marked failed for a person to look at
 BATCH_RECHECK_SECONDS = 600
+# A lost reply may be billed: the stage's try is used up, and it is not tried again sooner than this.
+REPLY_LOST_RECHECK_SECONDS = 600
 # A closed lane is not the stage's fault, so these parks do not use up a try.
 LANE_WAITS = (NoOpenLane, LaneExhausted, BatchPending)
 FAMILY_ID = re.compile(r"[a-z0-9][a-z0-9-]{0,63}")
@@ -83,6 +85,7 @@ class Queue:
         self.progress = progress
         self.now: Callable[[], datetime] = lambda: datetime.now(timezone.utc)
         self.wakes: list[datetime | None] = []
+        self.not_before: dict[str, datetime] = {}  # families resting after a lost reply
 
     @contextmanager
     def _db(self) -> Iterator[sqlite3.Connection]:
@@ -256,8 +259,17 @@ class Queue:
         if row["attempts"] >= MAX_ATTEMPTS:
             self._fail(family_id)
             return
+        rest = self.not_before.get(family_id)
+        if rest and self.now() < rest:
+            self.wakes.append(rest)
+            return
         try:
             self._advance_family(family_id, runner)
+        except ReplyLost as error:
+            # A failed try whose hold stays for `p90 lanes reconcile`; never bought again at once.
+            self._park(family_id, str(error))
+            self.not_before[family_id] = self.now() + timedelta(seconds=REPLY_LOST_RECHECK_SECONDS)
+            self.wakes.append(self.not_before[family_id])
         except LANE_WAITS as error:
             self._park(family_id, str(error), counted=False)
             self.wakes.append(self._wake(error))
