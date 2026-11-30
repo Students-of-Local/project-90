@@ -239,21 +239,22 @@ class Ledger:
             self._write_state(state)
             return True
 
-    def reconcile(self, hold_id: str, reason: str, cost_usd: Decimal | None = None) -> None:
+    def reconcile(self, hold_id: str, reason: str, cost_usd: Decimal | None = None) -> bool:
         """Clear a kept hold by hand with a logged reason, charging `cost_usd` or else the worst case.
 
-        A kept hold may have been billed, so it is never just dropped.
+        A kept hold may have been billed, so it is never just dropped. False when its row was
+        already written (a crash between the row and the state write): the hold is dropped and
+        nothing more is charged.
         """
         hold = self.state()["holds"].get(hold_id)
         if hold is None or not reason.strip():
             raise LedgerError("reconcile needs a hold that exists and a reason.")
         cost = Decimal(hold["usd"]) if cost_usd is None else cost_usd
         mode = "batch" if hold.get("request_key") else "standard"
-        if not self.settle(
+        return self.settle(
             hold_id, mode=mode, cost_usd=cost, family_id=hold.get("family_id", ""), stage=hold.get("stage", ""),
-            note=f"reconciled: {reason}",
-        ):
-            raise LedgerError("reconcile: that hold was already settled.")
+            note=f"reconciled: {reason}", over_hold=cost_usd is not None,  # a person read the console
+        )
 
     def release(self, hold_id: str) -> None:
         """Drop a hold for a call that was certainly not billed."""

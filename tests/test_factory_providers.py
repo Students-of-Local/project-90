@@ -13,7 +13,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from p90.factory.lanes import Lane
-from p90.factory.providers import ProviderError, call, classify, parse_retry_after
+from p90.factory.providers import ProviderError, call, classify, parse_retry_after, usage_limit_wait
 
 KEY = "sk-fake-0123456789abcdef"
 ENV = {"K": KEY, "ACCT": "acct-fake-42"}
@@ -204,6 +204,13 @@ class AdapterCase(ProviderCase):
                 self.assertEqual(caught.exception.kind, "usage_limit")
                 self.assertTrue(low <= caught.exception.retry_after <= high, caught.exception.retry_after)
                 self.assertNotIn("resets", str(caught.exception))
+
+    def test_only_a_subscription_limit_parks_the_lane(self) -> None:
+        """A2-r2 L6: a prompt that is too long is not a usage limit."""
+        for text in ("context limit reached", "Prompt is too long: token limit reached", "rate limit reached"):
+            self.assertIsNone(usage_limit_wait(text), text)
+        for text in ("Claude AI usage limit reached|1", "You've hit your limit", "Weekly limit reached"):
+            self.assertIsNotNone(usage_limit_wait(text), text)
 
 
 if __name__ == "__main__":
