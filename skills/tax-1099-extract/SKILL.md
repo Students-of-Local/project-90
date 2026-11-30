@@ -18,7 +18,7 @@ A deterministic renderer normalizes currency strings, sorts non-zero boxes ascen
 5. Box mapping:
    - box_1: Nonemployee compensation (1099-NEC) or Interest income (1099-INT).
    - box_2: Early withdrawal penalty (1099-INT only). On 1099-NEC, Box 2 ("direct sales of $5,000 or more") is a checkbox, so keep box_2 as "0.00".
-   - box_3: Interest on U.S. Savings Bonds and Treasury obligations (1099-INT only; keep "0.00" on 1099-NEC).
+   - box_3: Excess golden parachute payments (1099-NEC) or Interest on U.S. Savings Bonds and Treasury obligations (1099-INT).
    - box_4: Federal income tax withheld (both 1099-NEC and 1099-INT).
    - box_5: State tax withheld (1099-NEC) or Investment expenses (1099-INT).
    - box_8: Tax-exempt interest (1099-INT only; keep "0.00" on 1099-NEC).

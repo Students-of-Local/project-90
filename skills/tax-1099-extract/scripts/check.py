@@ -28,7 +28,7 @@ REQUIRED_TOP_KEYS = {
 REQUIRED_BOX_KEYS = {"box", "amount"}
 ALLOWED_FORM_TYPES = {"1099-NEC", "1099-INT"}
 ALLOWED_BOXES_BY_FORM = {
-    "1099-NEC": {1, 4, 5},
+    "1099-NEC": {1, 3, 4, 5},
     "1099-INT": {1, 2, 3, 4, 5, 8},
 }
 PLACEHOLDER_PAYERS = {

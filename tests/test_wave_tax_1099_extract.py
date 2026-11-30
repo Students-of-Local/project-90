@@ -356,6 +356,43 @@ class TestTax1099Extract(unittest.TestCase):
         self.assertFalse(bad_neg.passed)
         self.assertIn("FIX:", bad_neg.output)
 
+    def test_nec_box_3_golden_parachute_is_accepted_but_box_8_is_not(self) -> None:
+        source = (
+            "Form 1099-NEC | Tax Year: 2025\n"
+            "PAYER: Quarrystone Fabrication Co.\n"
+            "Box 1 Nonemployee compensation: $12,400.00\n"
+            "Box 3 Excess golden parachute payments: $8,750.00\n"
+            "Box 4 Federal income tax withheld: $1,860.00"
+        )
+        flat = {
+            "form_type": "1099-NEC",
+            "tax_year": 2025,
+            "payer_name": "Quarrystone Fabrication Co.",
+            "box_1": "$12,400.00",
+            "box_2": "0.00",
+            "box_3": "$8,750.00",
+            "box_4": "$1,860.00",
+            "box_5": "0.00",
+            "box_8": "0.00",
+        }
+        rendered = run_renderer(self.renderer, json.dumps(flat))
+        self.assertTrue(rendered.passed, rendered.output)
+        out = json.loads(rendered.output)
+        self.assertEqual([b["box"] for b in out["boxes"]], [1, 3, 4])
+        self.assertEqual(out["gross_income"], 21150.0)
+        case = {"id": "nec-box3", "input": source}
+        runtime = run_checker(self.checker, "runtime", case, rendered.output, include_input=True)
+        self.assertTrue(runtime.passed, runtime.output)
+
+        flat_box8 = dict(flat, box_8="$8,750.00", box_3="0.00")
+        bad_render = run_renderer(self.renderer, json.dumps(flat_box8))
+        self.assertFalse(bad_render.passed)
+        self.assertIn("box_8", bad_render.output)
+        bad_out = dict(out, boxes=[{"box": 1, "amount": 12400.0}, {"box": 4, "amount": 1860.0}, {"box": 8, "amount": 8750.0}])
+        bad_runtime = run_checker(self.checker, "runtime", case, json.dumps(bad_out), include_input=True)
+        self.assertFalse(bad_runtime.passed)
+        self.assertIn("invalid for '1099-NEC'", bad_runtime.output)
+
     def test_checker_rejects_runtime_and_grade_failures_without_leaking_answers(self) -> None:
         dev_map = {c["id"]: c for c in self.dev}
         case_nec = dev_map["dev-t1-nec-ocr"]

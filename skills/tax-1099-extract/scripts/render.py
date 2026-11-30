@@ -225,12 +225,12 @@ def render_extraction(raw_text: str) -> tuple[str | None, list[str]]:
         return None, fixes
 
     if form_type == "1099-NEC":
-        bad_nec = [b for b in (2, 3, 8) if cents_map[b] > 0]
+        bad_nec = [b for b in (2, 8) if cents_map[b] > 0]
         if bad_nec:
             names = ", ".join(f"box_{b}" for b in bad_nec)
             return None, [
                 f"FIX: Non-zero dollar value in {names} is invalid for Form 1099-NEC "
-                "(only box_1, box_4, and box_5 carry dollar amounts on 1099-NEC)."
+                "(only box_1, box_3, box_4, and box_5 carry dollar amounts on 1099-NEC)."
             ]
 
     boxes = [
