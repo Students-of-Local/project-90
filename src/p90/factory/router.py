@@ -182,16 +182,20 @@ class Router:
         for candidate in candidates if family_id and stage else ():
             kept = self.ledger.cached_reply(reply_key(key, candidate.model))
             if kept:
-                return Result(
-                    kept["text"], kept["lane"], kept["model"], Decimal(0), kept["tokens_in"], kept["tokens_out"],
-                    kept["tokens_thinking"], kept["request_id"],
-                )
+                return self._kept_result(kept)
         # A batch already submitted for this request is collected before any refusal is
         # checked, and the request is never sent anywhere else while it may still land.
         pending = self._pending_hold(key)
         if pending:
             hold_id, hold = pending
-            result = self.collect(hold_id, refused)
+            try:
+                result = self.collect(hold_id, refused)
+            except BatchCollected:
+                # Another worker settled it after our lookup; its reply is kept for this stage.
+                kept = self.ledger.cached_reply(reply_key(key, hold["model"])) if family_id and stage else None
+                if not kept:
+                    raise
+                return self._kept_result(kept)
             if result:
                 return result
             candidates = [c for c in candidates if (c.lane, c.model) != (hold["lane"], hold["model"])]
@@ -200,6 +204,14 @@ class Router:
             if result:
                 return result
         raise NoOpenLane(task_kind, refused, self.earliest_reset({c.lane for c in candidates}))
+
+    @staticmethod
+    def _kept_result(kept: dict) -> Result:
+        """A reply already paid for, returned again at no cost."""
+        return Result(
+            kept["text"], kept["lane"], kept["model"], Decimal(0), kept["tokens_in"], kept["tokens_out"],
+            kept["tokens_thinking"], kept["request_id"],
+        )
 
     def earliest_reset(self, lanes: set[str]) -> datetime | None:
         state, now = self.ledger.state(), self.now()
