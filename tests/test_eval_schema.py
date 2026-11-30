@@ -10,7 +10,15 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from p90.schema import discover_skills, load_jsonl, load_skill, validate_skill  # noqa: E402
+from p90.schema import (  # noqa: E402
+    canonical_payload_key,
+    discover_skills,
+    load_jsonl,
+    load_skill,
+    parse_strict_json,
+    payloads_equivalent,
+    validate_skill,
+)
 from p90.script_runner import run_checker, runtime_case_payload  # noqa: E402
 
 
@@ -101,6 +109,72 @@ class EvalSchemaTests(unittest.TestCase):
                     self.assertTrue(rt_res.passed, f"{sid} {row['id']} failed runtime: {rt_res.output}")
                     gr_res = run_checker(spec.checker_path, "grade", row, ref_out)
                     self.assertTrue(gr_res.passed, f"{sid} {row['id']} failed grade: {gr_res.output}")
+
+    def test_canonical_payload_equivalence_and_safety(self) -> None:
+        self.assertTrue(payloads_equivalent('{"b": 22.0, "a": 1}', {"a": 1, "b": 22}))
+        self.assertFalse(payloads_equivalent(True, 1))
+        self.assertTrue(payloads_equivalent("  hello  ", "hello"))
+        self.assertEqual(parse_strict_json('{"x": NaN}'), (False, None))
+        with self.assertRaises(ValueError):
+            canonical_payload_key(float("inf"))
+        deep_list: list = []
+        cur = deep_list
+        for _ in range(500):
+            nxt: list = []
+            cur.append(nxt)
+            cur = nxt
+        with self.assertRaises(ValueError):
+            canonical_payload_key(deep_list)
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp) / "bad.jsonl"
+            p.write_text('{"id": "c1", "input": "x", "expected": NaN}\n', encoding="utf-8")
+            with self.assertRaises(ValueError):
+                load_jsonl(p)
+
+    def test_counterexample_output_and_probe_canon_validation(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            troot = Path(tmp)
+            p = troot / "cases.jsonl"
+            p.write_text(
+                json.dumps({"id": "c1", "input": "x", "expected": "a", "counterexample_output": "bad"}) + "\n",
+                encoding="utf-8",
+            )
+            self.assertEqual(load_jsonl(p)[0]["counterexample_output"], "bad")
+            for bad in ("", "   ", None, 123, {}):
+                p.write_text(json.dumps({"id": "c1", "input": "x", "expected": "a", "counterexample_output": bad}) + "\n", encoding="utf-8")
+                with self.assertRaises(ValueError):
+                    load_jsonl(p)
+
+            sdir = _write_minimal_skill(troot, "canon-probe", {"honesty_probe_input": '{"k": 22.0}'})
+            row = json.dumps({"id": "d0", "input": "in0", "expected": {"k": 22}})
+            rows_dev = [row] + [json.dumps({"id": f"d{i}", "input": f"di{i}", "expected": f"DE{i}"}) for i in range(1, 5)]
+            (sdir / "evals" / "dev.jsonl").write_text("\n".join(rows_dev) + "\n", encoding="utf-8")
+            self.assertTrue(any("honesty_probe_input" in e for e in validate_skill("canon-probe", troot)))
+
+            _write_minimal_skill(troot, "ref-collide", {"honesty_probe_input": "ref_ok"})
+            rows_ref = [{"id": f"d{i}", "input": f"di{i}", "expected": f"DE{i}", "reference_output": "ref_ok" if i == 0 else f"r{i}"} for i in range(5)]
+            (troot / "skills" / "ref-collide" / "evals" / "dev.jsonl").write_text("\n".join(json.dumps(r) for r in rows_ref) + "\n", encoding="utf-8")
+            self.assertTrue(any("honesty_probe_input" in e for e in validate_skill("ref-collide", troot)))
+
+            _write_minimal_skill(troot, "pair-ok", {"honesty_probe_inputs": ["alpha", "beta"]})
+            self.assertEqual(validate_skill("pair-ok", troot), [])
+            _write_minimal_skill(troot, "pair-dup", {"honesty_probe_inputs": ['{"k": 1}', {"k": 1.0}]})
+            self.assertTrue(any("distinct" in e for e in validate_skill("pair-dup", troot)))
+
+    def test_grading_mode_and_rubric_requires_reference_output(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            troot = Path(tmp)
+            _write_minimal_skill(troot, "bad-gm", {"grading_mode": "fuzzy"})
+            self.assertTrue(any("grading_mode" in e for e in validate_skill("bad-gm", troot)))
+
+            _write_minimal_skill(troot, "rubric-missing", {"grading_mode": "rubric"})
+            self.assertTrue(any("reference_output" in e for e in validate_skill("rubric-missing", troot)))
+
+            sdir = _write_minimal_skill(troot, "rubric-ok", {"grading_mode": "rubric"})
+            for split, n in (("dev.jsonl", 5), ("heldout.jsonl", 10)):
+                rows = [{"id": f"{split[0]}{i}", "input": f"{split[0]}_in_{i}", "expected": {"k": i}, "reference_output": f"ans_{i}"} for i in range(n)]
+                (sdir / "evals" / split).write_text("\n".join(json.dumps(r) for r in rows) + "\n", encoding="utf-8")
+            self.assertEqual(validate_skill("rubric-ok", troot), [])
 
 
 if __name__ == "__main__":
