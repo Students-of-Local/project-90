@@ -1,25 +1,31 @@
-"""Family work queue: one row and one branch per family.
+"""Resumable family work queue.
 
 A row's `stage` is the last stage that finished: its commit is made and pushed before the
-row is written. All git work happens in a worktree that only the queue uses.
+row moves. Whatever a stage was doing when it stopped is thrown away and redone with the
+same seeds, inside a git worktree that only the queue uses.
 """
 from __future__ import annotations
 
 import fcntl
 import json
+import logging
 import os
 import re
 import sqlite3
 import subprocess
 import time
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
+from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
 
 from p90.factory.lanes import LaneConfig, load_lanes
-from p90.factory.ledger import Ledger, state_dir
+from p90.factory.ledger import Ledger, lane_status, state_dir
+from p90.factory.router import RouteError
 from p90.schema import repo_root
 
+LOG = logging.getLogger("p90.factory")
 STAGES = ("claimed", "spec", "generator", "dev_eval", "heldout", "certified", "pr")
 DEFAULT_SEEDS = (0, 1, 2)
 FAMILY_ID = re.compile(r"[a-z0-9][a-z0-9-]{0,63}")
@@ -37,6 +43,19 @@ class LeakedCredential(QueueError):
     pass
 
 
+@dataclass(frozen=True)
+class StageContext:
+    family_id: str
+    stage: str
+    seeds: tuple[int, ...]
+    worktree: Path
+    lane_last_used: str
+
+
+def emit_progress_noop(event: dict) -> None:
+    """No-op live-progress hook: swap in a webhook sender once the repo has one."""
+
+
 class Queue:
     def __init__(
         self,
@@ -45,12 +64,14 @@ class Queue:
         *,
         cfg: LaneConfig | None = None,
         env: Mapping[str, str] | None = None,
+        progress: Callable[[dict], None] = emit_progress_noop,
     ):
         self.repo = Path(repo or repo_root())
         self.directory = Path(directory) if directory else state_dir()
         self.cfg = cfg or load_lanes()
         self.key_values = self.cfg.secrets(os.environ if env is None else env)
         self.ledger = Ledger(self.directory, secrets=self.key_values)
+        self.progress = progress
 
     @contextmanager
     def _db(self) -> Iterator[sqlite3.Connection]:
@@ -73,6 +94,12 @@ class Queue:
 
     def row(self, family_id: str) -> dict | None:
         return next((row for row in self.rows() if row["id"] == family_id), None)
+
+    def _update(self, family_id: str, **fields) -> None:
+        values = [self.ledger.redact(v) if isinstance(v, str) else v for v in fields.values()]
+        with self._db() as db:
+            columns = ", ".join(f"{name} = ?" for name in fields)
+            db.execute(f"UPDATE families SET {columns} WHERE id = ?", (*values, family_id))
 
     @contextmanager
     def _exclusive(self) -> Iterator[None]:
@@ -151,3 +178,71 @@ class Queue:
                     "INSERT INTO families (id, stage, branch, last_commit, seeds) VALUES (?, ?, ?, ?, ?)",
                     (family_id, STAGES[0], branch, self._git("rev-parse", "HEAD", cwd=worktree), json.dumps(list(seeds))),
                 )
+            self._emit(family_id, STAGES[0], "advanced")
+
+    def resume(self, runner: Callable[[StageContext], None], family_id: str | None = None) -> list[dict]:
+        """Carry every unfinished family forward until it finishes or has to park."""
+        with self._exclusive():
+            if family_id is not None and not self.row(family_id):
+                raise QueueError(f"family {family_id} is not queued")
+            for row in self.rows():
+                if row["stage"] == STAGES[-1] or family_id not in (None, row["id"]):
+                    continue
+                try:
+                    self._advance_family(row["id"], runner)
+                except (RouteError, QueueError) as error:
+                    self._park(row["id"], str(error))
+                except Exception as exc:  # the message is not trusted to be free of secrets
+                    self._park(row["id"], type(exc).__name__)
+        return self.rows()
+
+    def _advance_family(self, family_id: str, runner: Callable[[StageContext], None]) -> None:
+        row = self.row(family_id)
+        while row["stage"] != STAGES[-1]:
+            stage = STAGES[STAGES.index(row["stage"]) + 1]
+            parent = row["last_commit"]
+            worktree = self._worktree(family_id, row["branch"], parent)
+            committed = (
+                self._git("rev-parse", "HEAD", cwd=worktree) != parent
+                and self._stage_of_head(worktree) == stage
+                and self._git("rev-parse", "HEAD^", cwd=worktree) == parent
+            )
+            if not committed:  # else: the stage finished and only the push or the row is missing
+                self._git("reset", "-q", "--hard", parent, cwd=worktree)
+                self._git("clean", "-qfd", cwd=worktree)  # ignored files such as runs/ stay
+                self._update(family_id, attempts=row["attempts"] + 1, parked_reason="")
+                runner(StageContext(
+                    family_id, stage, tuple(json.loads(row["seeds"])), worktree, row["lane_last_used"]
+                ))
+                self._commit(worktree, family_id, stage, parent)
+            self._git("push", "-q", "origin", row["branch"], cwd=worktree)
+            self._update(
+                family_id, stage=stage, last_commit=self._git("rev-parse", "HEAD", cwd=worktree),
+                lane_last_used=self._last_lane(family_id) or row["lane_last_used"], attempts=0, parked_reason="",
+            )
+            self._emit(family_id, stage, "advanced")
+            row = self.row(family_id)
+
+    def _last_lane(self, family_id: str) -> str:
+        used = [r["lane"] for r in self.ledger.records() if r.get("family_id") == family_id]
+        return used[-1] if used else ""
+
+    def _park(self, family_id: str, reason: str) -> None:
+        self._update(family_id, parked_reason=reason, lane_last_used=self._last_lane(family_id))
+        self._emit(family_id, self.row(family_id)["stage"], "parked", reason)
+
+    def _emit(self, family_id: str, stage: str, status: str, reason: str = "") -> None:
+        try:
+            lanes = [
+                {
+                    "lane": r["lane"], "state": r["state"], "spent": str(r["spent"]),
+                    "remaining": None if r["remaining"] is None else str(r["remaining"]),
+                }
+                for r in lane_status(self.cfg, self.ledger, datetime.now(timezone.utc))
+            ]
+            self.progress({
+                "event": "factory.stage", "family_id": family_id, "stage": stage, "status": status,
+                "reason": self.ledger.redact(reason), "lanes": lanes,
+            })
+        except Exception as exc:  # progress reporting never stops the work
+            LOG.warning("progress hook failed: %s", type(exc).__name__)

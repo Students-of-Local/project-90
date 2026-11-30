@@ -1,0 +1,155 @@
+"""Resume, parking and progress events."""
+from __future__ import annotations
+
+import logging
+import os
+import signal
+import subprocess
+import sys
+import unittest
+from decimal import Decimal
+from pathlib import Path
+
+from p90.factory.ledger import Ledger
+from p90.factory.providers import classify
+from p90.factory.queue import STAGES, QueueError
+from p90.factory.router import Router
+from tests.test_factory_queue import KEY, QueueHarness
+from tests.test_factory_router import CFG, FAKE, NOW, OK
+
+SRC = str(Path(__file__).resolve().parents[1] / "src")
+KILLED_RUNNER = """
+import os, signal, sys
+from p90.factory.queue import Queue
+
+def runner(ctx):
+    (ctx.worktree / f"{ctx.stage}.txt").write_text(f"seeds {ctx.seeds}")
+    if ctx.stage == "dev_eval":
+        (ctx.worktree / "half-written.txt").write_text("partial")
+        os.kill(os.getpid(), signal.SIGKILL)
+
+Queue(sys.argv[1], sys.argv[2]).resume(runner)
+"""
+
+
+class ResumeCase(QueueHarness):
+    def setUp(self) -> None:
+        super().setUp()
+        self.events: list = []
+        self.ran: list = []
+        self.queue.progress = self.events.append
+
+    def runner(self, ctx) -> None:
+        self.ran.append((ctx.stage, ctx.seeds))
+        (ctx.worktree / f"{ctx.stage}.txt").write_text(f"seeds {ctx.seeds}")
+
+    def test_each_stage_is_committed_and_pushed_before_the_row_moves(self) -> None:
+        self.queue.add("f1", seeds=(7, 8))
+        self.assertEqual((self.family()["stage"], self.family()["last_commit"]), ("claimed", self.remote_head()))
+        seen = []
+
+        def runner(ctx) -> None:
+            seen.append((ctx.stage, self.family()["last_commit"] == self.remote_head()))
+            self.runner(ctx)
+
+        self.queue.resume(runner)
+        self.assertEqual(seen, [(stage, True) for stage in STAGES[1:]])
+        self.assertEqual((self.family()["stage"], self.family()["last_commit"]), ("pr", self.remote_head()))
+        self.assertEqual(self.git(self.origin, "rev-list", "--count", "main..factory/family-f1"), "7")
+        self.assertEqual([e["stage"] for e in self.events], list(STAGES))
+        claude = self.events[-1]["lanes"][0]
+        self.assertEqual((claude["lane"], claude["spent"], claude["remaining"]), ("claude-1", "0", "190.00"))
+
+    def test_exhausted_lane_parks_the_family_and_resume_uses_the_next(self) -> None:
+        def caller(lane, model, prompt, **kwargs):
+            if lane.id == "claude-1":
+                raise classify(lane, 400, "Your credit balance is too low")
+            return OK
+
+        router = Router(CFG, ledger=self.queue.ledger, env=FAKE, caller=caller, now=lambda: NOW)
+
+        def runner(ctx) -> None:
+            self.ran.append((ctx.stage, ctx.seeds))
+            if ctx.stage == "spec":
+                router.route("draft", "write it", 50, family_id=ctx.family_id, stage=ctx.stage)
+
+        self.queue.add("f1")
+        self.queue.resume(runner)
+        self.assertEqual((self.family()["stage"], self.family()["attempts"]), ("claimed", 1))
+        self.assertIn("lane claude-1 exhausted", self.family()["parked_reason"])
+        self.assertEqual(self.events[-1]["status"], "parked")
+        self.queue.resume(runner)
+        self.assertEqual((self.family()["stage"], self.family()["lane_last_used"]), ("pr", "claude-2"))
+        self.assertEqual(self.ran[:2], [("spec", (0, 1, 2))] * 2)
+
+    def test_killed_during_dev_eval_reruns_it_from_the_last_commit(self) -> None:
+        self.queue.add("f1", seeds=(5,))
+        self.queue.ledger.append(lane="claude-1", model="m", mode="standard", cost_usd=Decimal("1.25"), family_id="f1")
+        done = subprocess.run(
+            [sys.executable, "-c", KILLED_RUNNER, str(self.repo), str(self.state)],
+            env={**os.environ, "PYTHONPATH": SRC}, timeout=120,
+        )
+        self.assertEqual(done.returncode, -signal.SIGKILL)
+        row = self.family()
+        self.assertEqual((row["stage"], row["last_commit"]), ("generator", self.remote_head()))
+        worktree = self.state / "worktrees" / "f1"
+        self.assertTrue((worktree / "half-written.txt").exists())
+        index_lock = worktree / self.git(worktree, "rev-parse", "--git-path", "index.lock")
+        index_lock.touch()
+
+        def runner(ctx) -> None:
+            if ctx.stage == "dev_eval":
+                self.assertFalse((ctx.worktree / "half-written.txt").exists())
+                self.assertEqual(self.git(ctx.worktree, "rev-parse", "HEAD"), row["last_commit"])
+            self.runner(ctx)
+
+        self.queue.resume(runner)
+        self.assertEqual(self.family()["stage"], "pr", self.family()["parked_reason"])
+        self.assertEqual(self.ran[0], ("dev_eval", (5,)))
+        self.assertEqual(Ledger(self.state).spent("claude-1"), Decimal("1.25"))
+
+    def test_stop_after_the_commit_does_not_rerun_the_stage(self) -> None:
+        self.queue.add("f1")
+        hidden = self.origin.with_name("hidden.git")
+
+        def offline(ctx) -> None:
+            self.runner(ctx)
+            self.origin.rename(hidden)
+
+        self.queue.resume(offline)
+        self.assertEqual((self.family()["stage"], self.family()["parked_reason"][:15]), ("claimed", "git push failed"))
+        hidden.rename(self.origin)
+        self.queue.resume(self.runner)
+        self.assertEqual([stage for stage, _ in self.ran], list(STAGES[1:]))
+        self.assertEqual(self.family()["stage"], "pr")
+        with self.assertRaises(QueueError):
+            self.queue.resume(self.runner, "no-such-family")
+
+    def test_no_key_value_reaches_the_queue_the_remote_or_the_logs(self) -> None:
+        def writes_key(ctx) -> None:
+            (ctx.worktree / "notes.txt").write_text(f"token {KEY}")
+            self.git(ctx.worktree, "add", "-A")
+            self.git(ctx.worktree, "commit", "-q", "-m", "runner's own commit")
+
+        def raises_key(ctx) -> None:
+            raise ValueError(KEY)
+
+        def bad_hook(event) -> None:
+            raise RuntimeError(KEY)
+
+        self.queue.add("f1")
+        with self.assertLogs("p90.factory", logging.WARNING) as logs:
+            self.queue.progress = bad_hook
+            self.queue.resume(writes_key)
+            self.assertIn("credential", self.family()["parked_reason"])
+            self.queue.resume(raises_key)
+        self.assertEqual((self.family()["stage"], self.family()["parked_reason"]), ("claimed", "ValueError"))
+        seen = "\n".join(logs.output) + self.git(self.origin, "log", "--all", "-p")
+        seen += "".join(
+            path.read_bytes().decode("latin-1") for path in self.state.rglob("*") if path.is_file()
+        )
+        self.assertNotIn(KEY, seen)
+
+
+if __name__ == "__main__":
+    unittest.main()
