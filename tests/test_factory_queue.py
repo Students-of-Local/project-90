@@ -78,10 +78,28 @@ class QueueCase(QueueHarness):
         self.assertEqual(self.git(rebuilt, "rev-parse", "HEAD"), row["last_commit"])
         self.assertEqual(len(list(rebuilt.parent.glob("f1.broken-*/evidence.txt"))), 1)
 
-    def test_one_factory_command_at_a_time(self) -> None:
-        with self.queue._exclusive(), self.assertRaises(QueueError):
+    def test_one_factory_command_per_family_at_a_time(self) -> None:
+        with self.queue._family("f1"), self.assertRaises(QueueError):
             self.queue.add("f1")
         self.assertEqual(self.queue.rows(), [])
+
+    def test_add_and_other_families_go_on_while_one_family_runs(self) -> None:
+        """A2-r1 #45 F9: a long resume no longer blocks the whole queue."""
+        self.queue.add("f1")
+        other = Queue(self.repo, self.state, cfg=CFG, env=FAKE)
+        seen = []
+
+        def runner(ctx) -> None:
+            if not seen:
+                other.add("f2")
+                with self.assertRaises(QueueError):
+                    other.resume(lambda ctx: None, "f1")
+                other.resume(lambda ctx: seen.append(ctx.family_id))  # f1 is skipped, f2 moves
+            seen.append(ctx.family_id)
+
+        self.queue.resume(runner)
+        self.assertEqual({row["id"]: row["stage"] for row in self.queue.rows()}, {"f1": "pr", "f2": "pr"})
+        self.assertEqual(set(seen), {"f1", "f2"})
 
 
 if __name__ == "__main__":

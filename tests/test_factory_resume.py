@@ -8,30 +8,47 @@ import signal
 import subprocess
 import sys
 import unittest
+from datetime import timedelta
 from decimal import Decimal
 from pathlib import Path
 
+import p90
 from p90.factory.ledger import Ledger
 from p90.factory.providers import classify
-from p90.factory.queue import STAGES, Queue, QueueError
-from p90.factory.router import Router
+from p90.factory.queue import MAX_ATTEMPTS, STAGES, Queue, QueueError
+from p90.factory.router import Candidate, NoOpenLane, Router
 from tests.test_factory_queue import KEY, QueueHarness
-from tests.test_factory_router import CFG, FAKE, NOW, OK
+from tests.test_factory_router import CFG, FAKE, HAIKU, NOW, OK
 from tests.test_webhook import _RecordingServer
 
-SRC = str(Path(__file__).resolve().parents[1] / "src")
+PATH = os.pathsep.join((str(Path(p90.__file__).resolve().parents[1]), str(Path(__file__).resolve().parents[1])))
+ONE_LANE = {"draft": ((Candidate("claude-1", HAIKU),),)}
 KILLED_RUNNER = """
 import os, signal, sys
+from p90.factory.ledger import Ledger
 from p90.factory.queue import Queue
+from tests.test_factory_resume import paid_call
 
 def runner(ctx):
     (ctx.worktree / f"{ctx.stage}.txt").write_text(f"seeds {ctx.seeds}")
     if ctx.stage == "dev_eval":
+        paid_call(Ledger(sys.argv[2]), sys.argv[3], ctx)
         (ctx.worktree / "half-written.txt").write_text("partial")
         os.kill(os.getpid(), signal.SIGKILL)
 
 Queue(sys.argv[1], sys.argv[2]).resume(runner)
 """
+
+
+def paid_call(ledger: Ledger, log: str, ctx) -> None:
+    """One recorded call through the router, with every provider call written to `log`."""
+    def caller(*args, **kwargs):
+        with open(log, "a") as handle:
+            handle.write("call\n")
+        return OK
+
+    router = Router(CFG, ONE_LANE, ledger, env=FAKE, caller=caller, now=lambda: NOW)
+    router.route("draft", f"evaluate with seeds {ctx.seeds}", 50, family_id=ctx.family_id, stage=ctx.stage)
 
 
 class ResumeCase(QueueHarness):
@@ -63,12 +80,15 @@ class ResumeCase(QueueHarness):
         self.assertEqual((claude["lane"], claude["spent"], claude["remaining"]), ("claude-1", "0", "190.00"))
 
     def test_exhausted_lane_parks_the_family_and_resume_uses_the_next(self) -> None:
-        def caller(lane, model, prompt, **kwargs):
+        def submit(lane, model, prompt, **kwargs):
             if lane.id == "claude-1":
                 raise classify(lane, 400, "Your credit balance is too low")
-            return OK
+            return "batch"
 
-        router = Router(CFG, ledger=self.queue.ledger, env=FAKE, caller=caller, now=lambda: NOW)
+        router = Router(
+            CFG, ledger=self.queue.ledger, env=FAKE, caller=lambda *a, **k: OK, now=lambda: NOW,
+            batch=(submit, lambda *a, **k: OK), batch_wait=0,
+        )
 
         def runner(ctx) -> None:
             self.ran.append((ctx.stage, ctx.seeds))
@@ -77,7 +97,8 @@ class ResumeCase(QueueHarness):
 
         self.queue.add("f1")
         self.queue.resume(runner)
-        self.assertEqual((self.family()["stage"], self.family()["attempts"]), ("claimed", 1))
+        # A closed lane is not the stage's fault, so the try is given back.
+        self.assertEqual((self.family()["stage"], self.family()["attempts"]), ("claimed", 0))
         self.assertIn("lane claude-1 exhausted", self.family()["parked_reason"])
         self.assertEqual(self.events[-1]["status"], "parked")
         self.queue.resume(runner)
@@ -85,11 +106,13 @@ class ResumeCase(QueueHarness):
         self.assertEqual(self.ran[:2], [("spec", (0, 1, 2))] * 2)
 
     def test_killed_during_dev_eval_reruns_it_from_the_last_commit(self) -> None:
+        """A2-r1 #44 F4 and F7: the killed run paid for a call; the rerun gets that reply back."""
         self.queue.add("f1", seeds=(5,))
         self.queue.ledger.append(lane="claude-1", model="m", mode="standard", cost_usd=Decimal("1.25"), family_id="f1")
+        log = str(self.root / "provider-calls.log")
         done = subprocess.run(
-            [sys.executable, "-c", KILLED_RUNNER, str(self.repo), str(self.state)],
-            env={**os.environ, "PYTHONPATH": SRC}, timeout=120,
+            [sys.executable, "-c", KILLED_RUNNER, str(self.repo), str(self.state), log],
+            env={**os.environ, "PYTHONPATH": PATH}, timeout=120,
         )
         self.assertEqual(done.returncode, -signal.SIGKILL)
         row = self.family()
@@ -99,16 +122,83 @@ class ResumeCase(QueueHarness):
         index_lock = worktree / self.git(worktree, "rev-parse", "--git-path", "index.lock")
         index_lock.touch()
 
+        paid = Ledger(self.state).spent("claude-1")
+        self.assertGreater(paid, Decimal("1.25"))
+
         def runner(ctx) -> None:
             if ctx.stage == "dev_eval":
                 self.assertFalse((ctx.worktree / "half-written.txt").exists())
                 self.assertEqual(self.git(ctx.worktree, "rev-parse", "HEAD"), row["last_commit"])
+                paid_call(self.queue.ledger, log, ctx)
             self.runner(ctx)
 
         self.queue.resume(runner)
         self.assertEqual(self.family()["stage"], "pr", self.family()["parked_reason"])
         self.assertEqual(self.ran[0], ("dev_eval", (5,)))
-        self.assertEqual(Ledger(self.state).spent("claude-1"), Decimal("1.25"))
+        self.assertEqual(Path(log).read_text().count("call"), 1)
+        self.assertEqual(Ledger(self.state).spent("claude-1"), paid)
+
+    def test_a_hold_left_by_a_dead_process_is_charged_at_its_worst_case(self) -> None:
+        """A2-r1 #44 F4: the call may have been billed before the kill, so it is never just dropped."""
+        child = subprocess.Popen([sys.executable, "-c", "pass"])
+        child.wait()
+        ledger, lane = self.queue.ledger, CFG.lanes["claude-1"]
+        holds = {}
+        for name, meta in (("orphan", {}), ("live", {}), ("batch", {"request_key": "k"})):
+            holds[name], _ = ledger.reserve(lane, HAIKU, Decimal("0.40"), now=NOW, family_id="f1", stage="spec", **meta)
+        ledger.annotate_hold(holds["orphan"], pid=child.pid)
+        ledger.annotate_hold(holds["batch"], pid=child.pid)
+        ledger.annotate_hold(holds["live"], pid=os.getppid())
+        self.queue.add("f1")
+        self.queue.resume(self.runner)
+        self.assertEqual(set(ledger.state()["holds"]), {holds["live"], holds["batch"]})
+        [row] = ledger.records()
+        self.assertEqual((row["hold_id"], Decimal(str(row["cost_usd"])), row["note"][:11]), (holds["orphan"], Decimal("0.4"), "reconciled:"))
+
+    def test_a_stage_that_keeps_failing_is_marked_failed(self) -> None:
+        """A2-r1 #44 F6: a try limit, a failed status that resume skips, and counts."""
+        def closed(ctx) -> None:
+            raise NoOpenLane("draft", [])
+
+        def broken(ctx) -> None:
+            self.ran.append(ctx.stage)
+            raise ValueError("bad output")
+
+        self.queue.add("f1")
+        for _ in range(MAX_ATTEMPTS + 2):
+            self.queue.resume(closed)  # a closed lane never uses up a try
+        self.assertEqual((self.family()["status"], self.family()["attempts"]), ("queued", 0))
+        for _ in range(MAX_ATTEMPTS + 1):
+            self.queue.resume(broken)
+        self.assertEqual((self.family()["status"], self.ran), ("failed", ["spec"] * MAX_ATTEMPTS))
+        self.assertEqual(self.events[-1]["status"], "failed")
+        self.assertEqual(self.queue.counts(), {"queued": 0, "running": 0, "done": 0, "failed": 1})
+
+    def test_run_sleeps_until_the_earliest_reset_and_posts_parked(self) -> None:
+        """A2-r1 #44 F3: every lane closed means no call, a parked event, and a sleep until the reset."""
+        clock = [NOW]
+        slept: list[float] = []
+        self.queue.now = lambda: clock[0]
+        router = Router(CFG, ONE_LANE, self.queue.ledger, env=FAKE, caller=lambda *a, **k: OK, now=lambda: clock[0])
+
+        def runner(ctx) -> None:
+            if ctx.stage == "spec":
+                router.route("draft", "write it", 50, family_id=ctx.family_id, stage=ctx.stage)
+
+        def sleep(seconds: float) -> None:
+            slept.append(seconds)
+            clock[0] += timedelta(seconds=seconds)
+
+        self.queue.ledger.park("claude-1", NOW + timedelta(hours=2), "usage limit")
+        self.queue.add("f1")
+        rows = self.queue.run(runner, sleep=sleep)
+        self.assertEqual((rows[0]["status"], slept), ("done", [7200.0]))
+        parked = [e for e in self.events if e["event"] == "factory.queue"]
+        self.assertEqual([(e["status"], e["until"]) for e in parked], [("parked", (NOW + timedelta(hours=2)).isoformat())])
+        self.queue.add("f2")
+        self.queue.ledger.mark_exhausted("claude-1", "credit balance too low")
+        rows = self.queue.run(runner, sleep=sleep)
+        self.assertEqual(([r["status"] for r in rows], slept, self.events[-1]["until"]), (["done", "queued"], [7200.0], None))
 
     def test_stop_after_the_commit_does_not_rerun_the_stage(self) -> None:
         self.queue.add("f1")
