@@ -49,11 +49,19 @@ class RouterHarness(unittest.TestCase):
             raise step
         return step
 
+    def submit(self, lane, model, prompt, **kwargs) -> str:
+        """Batch submit; like `caller`, it is a fake and never reaches a network."""
+        self.calls.append((lane.id, model, kwargs["output_cap"]))
+        return f"batch_{len(self.calls)}"
+
+    def poll(self, lane, batch_id, custom_id, **kwargs):
+        return OK
+
     def router(self, *tier: tuple[str, str], env=FAKE) -> Router:
         cascade = {"t": (tuple(Candidate(*c) for c in tier),)} if tier else None
         return Router(
             CFG, cascade, self.ledger, env=env, caller=self.caller, now=lambda: self.clock,
-            sleep=self.waits.append, jitter=lambda: 0.5,
+            sleep=self.waits.append, jitter=lambda: 0.5, batch=(self.submit, self.poll), batch_wait=0,
         )
 
     def spend(self, lane: str, usd: str) -> None:
@@ -69,8 +77,10 @@ class RouterCase(RouterHarness):
     def test_default_cascade_picks_cheapest_and_records_real_cost(self) -> None:
         result = self.router().route("draft", "hello", 500, family_id="f1", stage="spec")
         self.assertEqual((result.lane, result.model, result.text), ("claude-1", HAIKU, "fine"))
-        self.assertEqual(result.cost_usd, D("0.00025"))  # 1000 x 0.10 + (200 + 100) x 0.50, per 1M
+        # Batch price: 1000 x 0.05 + (200 + 100) x 0.25, per 1M.
+        self.assertEqual(result.cost_usd, D("0.000125"))
         row = self.ledger.records()[0]
+        self.assertEqual(row["mode"], "batch")
         self.assertEqual((row["family_id"], row["stage"], row["tokens_thinking"]), ("f1", "spec", 100))
         self.assertEqual(self.ledger.held("claude-1"), 0)
         self.assertEqual(self.router().route("draft", "x", 5, prefer="gemini-1").lane, "gemini-1")

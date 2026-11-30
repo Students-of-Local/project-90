@@ -48,12 +48,16 @@ class ProviderError(Exception):
     """kind: exhausted | usage_limit | rate_limit | server | network | timeout | client.
 
     `maybe_billed` is True when the request may have reached the provider and the reply was
-    lost, so the call must be neither retried nor released.
+    lost, so the call must be neither retried nor released. `status` is the HTTP status, if any.
     """
 
-    def __init__(self, kind: str, reason: str, *, retry_after: float | None = None, maybe_billed: bool = False):
+    def __init__(
+        self, kind: str, reason: str, *, retry_after: float | None = None, maybe_billed: bool = False,
+        status: int | None = None,
+    ):
         super().__init__(f"{kind}: {reason}")
         self.kind, self.reason, self.retry_after, self.maybe_billed = kind, reason, retry_after, maybe_billed
+        self.status = status
 
 
 def classify(lane: Lane, status: int, text: str, *, code: str = "", retry_after: float | None = None) -> ProviderError:
@@ -75,12 +79,12 @@ def classify(lane: Lane, status: int, text: str, *, code: str = "", retry_after:
         ):
             exhausted = f"free quota used up ({status})"
     if exhausted:
-        return ProviderError("exhausted", exhausted)
+        return ProviderError("exhausted", exhausted, status=status)
     if status == 429:
-        return ProviderError("rate_limit", "rate limited (429)", retry_after=retry_after)
+        return ProviderError("rate_limit", "rate limited (429)", retry_after=retry_after, status=status)
     if status >= 500 or status in (408, 409):
-        return ProviderError("server", f"server error ({status})", retry_after=retry_after)
-    return ProviderError("client", f"request refused ({status})")
+        return ProviderError("server", f"server error ({status})", retry_after=retry_after, status=status)
+    return ProviderError("client", f"request refused ({status})", status=status)
 
 
 def parse_retry_after(value) -> float | None:

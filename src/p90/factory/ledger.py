@@ -161,6 +161,7 @@ class Ledger:
         self, *, lane: str, model: str, mode: str, cost_usd: Decimal, tokens_in: int = 0,
         tokens_out: int = 0, tokens_thinking: int = 0, request_id: str = "",
         family_id: str = "", stage: str = "", ts: datetime | None = None, hold_id: str = "", note: str = "",
+        batch_id: str = "",
     ) -> None:
         tokens = dict(zip(TOKEN_FIELDS, (tokens_in, tokens_out, tokens_thinking)))
         if not lane or mode not in MODES or not cost_usd.is_finite() or cost_usd < 0 or min(tokens.values()) < 0:
@@ -170,7 +171,7 @@ class Ledger:
             "lane": lane, "model": model, "mode": mode, **tokens,
             "cost_usd": float(cost_usd.quantize(Decimal("1e-10"), rounding=ROUND_UP)),
             "request_id": request_id, "family_id": family_id, "stage": stage, "hold_id": hold_id,
-            **({"note": note} if note else {}),
+            **({"note": note} if note else {}), **({"batch_id": batch_id} if batch_id else {}),
         }
         line = (json.dumps(self._clean(record)) + "\n").encode()
         fd = os.open(self.path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
@@ -186,7 +187,10 @@ class Ledger:
             self._append(**record)
 
     def reserve(self, lane: Lane, model: str, worst: Decimal, *, now: datetime, **meta: str):
-        """(hold_id, None) with the worst case set aside, or (None, (code, reason))."""
+        """(hold_id, None) with the worst case set aside, or (None, (code, reason)).
+
+        A request whose `request_key` already has a hold gets (None, ("pending", that hold's id)).
+        """
         if not worst.is_finite() or worst < 0:
             raise ValueError(f"Refusing a hold with worst={worst}.")
         if now.tzinfo is None:
@@ -195,6 +199,11 @@ class Ledger:
             raise ValueError(f"reserve cannot take {sorted(set(meta) & {*OWN_FIELDS, 'pid'})} as meta.")
         with self.locked():
             state = self.state()
+            key = meta.get("request_key")
+            # Checked under the lock, so two workers routing one request make one hold, one submit.
+            pending = next((i for i, h in state["holds"].items() if key and h.get("request_key") == key), None)
+            if pending:
+                return None, ("pending", pending)
             if lane.id in state["exhausted"]:
                 return None, ("exhausted", state["exhausted"][lane.id]["reason"])
             until = self.parked_until(lane.id, now, state)
@@ -214,15 +223,18 @@ class Ledger:
     def settle(self, hold_id: str, *, over_hold: bool = False, **record) -> bool:
         """Record what the call really cost and drop its hold, once per hold.
 
-        The row carries the hold id, so a second settle, or one rerun after a crash between
-        the row and the state write, only drops the hold and returns False. Lane and model
-        come from the hold; a record naming others is refused. So is a cost above the hold,
-        which could pass the lane's stop, unless a person settles by hand (`over_hold`).
+        The row carries the hold id (and a batch's id), so a second settle, or one rerun after
+        a crash between the row and the state write, only drops the hold and returns False.
+        Lane and model come from the hold; a record naming others is refused. So is a cost
+        above the hold, which could pass the lane's stop, unless `over_hold` says the cost is
+        the provider's own usage or a person's reading of the console.
         """
         with self.locked():
             state = self.state()
             hold = state["holds"].get(hold_id)
-            if hold_id and hold_id in self.settled():
+            rows = self.records()
+            batches = {r["batch_id"] for r in rows if r.get("batch_id")}
+            if (hold_id and hold_id in {r.get("hold_id") for r in rows}) or record.get("batch_id") in batches:
                 if hold is not None:
                     del state["holds"][hold_id]
                     self._write_state(state)
