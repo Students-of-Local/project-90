@@ -119,6 +119,10 @@ def load_jsonl(path: Path) -> list[dict[str, Any]]:
             ref_out = obj["reference_output"]
             if not isinstance(ref_out, str) or not ref_out.strip():
                 raise ValueError(f"{path}:{idx}: 'reference_output' must be a non-empty string when present")
+        if "counterexample_output" in obj:
+            cx_out = obj["counterexample_output"]
+            if not isinstance(cx_out, str) or not cx_out.strip():
+                raise ValueError(f"{path}:{idx}: 'counterexample_output' must be a non-empty string when present")
         rows.append(obj)
     return rows
 
@@ -203,12 +207,19 @@ def validate_skill(skill_id: str, root: Path | None = None) -> list[str]:
             if not isinstance(oschema, dict) or oschema.get("type") != "object":
                 errors.append(f"{skill_id}: {schema_key} must be a JSON Schema dict with type='object'")
 
+    valid_probe_in: str | dict | list | None = None
     if "honesty_probe_input" in m:
         probe_in = m["honesty_probe_input"]
         is_empty_str = isinstance(probe_in, str) and not probe_in.strip()
         is_empty_coll = isinstance(probe_in, (dict, list)) and len(probe_in) == 0
         if not isinstance(probe_in, (str, dict, list)) or is_empty_str or is_empty_coll:
             errors.append(f"{skill_id}: honesty_probe_input must be a non-empty string, dict, or list")
+        else:
+            valid_probe_in = probe_in
+
+    if "grading_mode" in m and m["grading_mode"] is not None:
+        if m["grading_mode"] not in {"exact", "rubric"}:
+            errors.append(f"{skill_id}: grading_mode must be 'exact' or 'rubric'")
 
     if not spec.skill_md_path.is_file():
         errors.append(f"{skill_id}: missing {spec.skill_md_path.name}")
@@ -251,23 +262,16 @@ def validate_skill(skill_id: str, root: Path | None = None) -> list[str]:
             errors.append(str(exc))
 
     errors.extend(check_split_disjointness(skill_id, dev_cases, heldout_cases))
-    if "honesty_probe_input" in m:
-        probe_in = m["honesty_probe_input"]
-        is_valid_probe = (
-            isinstance(probe_in, (str, dict, list))
-            and not (isinstance(probe_in, str) and not probe_in.strip())
-            and not (isinstance(probe_in, (dict, list)) and len(probe_in) == 0)
-        )
-        if is_valid_probe:
-            probe_hash = _hash_input_payload(probe_in)
-            split_hashes = {_hash_input_payload(c["input"]) for c in (*dev_cases, *heldout_cases)}
-            if probe_hash in split_hashes:
-                errors.append(f"{skill_id}: honesty_probe_input must not match any dev or heldout eval input")
+    if valid_probe_in is not None:
+        probe_hash = _hash_input_payload(valid_probe_in)
+        split_hashes = {_hash_input_payload(c["input"]) for c in (*dev_cases, *heldout_cases)}
+        if probe_hash in split_hashes:
+            errors.append(f"{skill_id}: honesty_probe_input must not match any dev or heldout eval input")
     return errors
 
 
 def _hash_input_payload(val: Any) -> str:
-    raw = json.dumps(val, sort_keys=True) if not isinstance(val, str) else val.strip()
+    raw = f"str:{val.strip()}" if isinstance(val, str) else f"json:{json.dumps(val, sort_keys=True)}"
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
 
