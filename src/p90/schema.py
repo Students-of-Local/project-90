@@ -264,9 +264,9 @@ def validate_skill(skill_id: str, root: Path | None = None) -> list[str]:
     errors.extend(check_split_disjointness(skill_id, dev_cases, heldout_cases))
     if valid_probe_in is not None:
         probe_hash = _hash_input_payload(valid_probe_in)
-        split_hashes = {_hash_input_payload(c["input"]) for c in (*dev_cases, *heldout_cases)}
+        split_hashes = {_hash_input_payload(v) for c in (*dev_cases, *heldout_cases) for v in (c["input"], c["expected"])}
         if probe_hash in split_hashes:
-            errors.append(f"{skill_id}: honesty_probe_input must not match any dev or heldout eval input")
+            errors.append(f"{skill_id}: honesty_probe_input must not match any dev or heldout eval input or expected payload")
     return errors
 
 
