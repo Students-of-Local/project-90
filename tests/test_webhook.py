@@ -11,6 +11,7 @@ import socket
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -136,6 +137,48 @@ class _GarbageServer:
         self.sock.close()
 
 
+class _SlowServer:
+    """Reads each request, then answers one byte at a time forever (`drip`), or never (`drip=None`)."""
+
+    def __init__(self, drip: float | None = None) -> None:
+        self.drip = drip
+        self.sock = socket.socket()
+        self.sock.bind(("127.0.0.1", 0))
+        self.sock.listen(16)
+        self.url = f"http://127.0.0.1:{self.sock.getsockname()[1]}/hook"
+        self.stop = threading.Event()
+        self.thread = threading.Thread(target=self._serve, daemon=True)
+
+    def _serve(self) -> None:
+        while True:
+            try:
+                conn, _ = self.sock.accept()
+            except OSError:
+                return
+            threading.Thread(target=self._hold, args=(conn,), daemon=True).start()
+
+    def _hold(self, conn: socket.socket) -> None:
+        with conn:
+            _read_request(conn)
+            reply = b"HTTP/1.1 200 OK\r\n" + b"X-Slow: " + b"a" * 100_000
+            for byte in reply if self.drip else ():
+                if self.stop.wait(self.drip):
+                    return
+                try:
+                    conn.sendall(bytes([byte]))
+                except OSError:
+                    return
+            self.stop.wait()
+
+    def __enter__(self) -> _SlowServer:
+        self.thread.start()
+        return self
+
+    def __exit__(self, *exc) -> None:
+        self.stop.set()
+        self.sock.close()
+
+
 class TestWebhookConfig(unittest.TestCase):
     def test_validate_url_allows_https_and_loopback_http_only(self) -> None:
         self.assertEqual(validate_webhook_url("https://example.org/hook"), "https://example.org/hook")
@@ -205,6 +248,15 @@ class TestEmit(unittest.TestCase):
             self.assertNotIn(FIXTURE_B, json.dumps(res))
             with self.assertRaises(RuntimeError):
                 emit_webhook_event({"stage": "authoring"}, config_path=off, timeout=1, strict=True)
+
+    def test_deadline_bounds_a_send_to_a_hub_that_trickles(self) -> None:
+        """A2-r1 #46 F1: one byte every 0.2 s never trips a 1 s read timeout, but the deadline ends it."""
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, _NO_ENV), _SlowServer(drip=0.2) as hub:
+            cfg = _write_config(Path(tmp) / "slow.json", _cfg(hub.url, FIXTURE_A))
+            started = time.monotonic()
+            res = emit_webhook_event({"stage": "authoring"}, config_path=cfg, timeout=1, deadline=1.5)
+            self.assertLess(time.monotonic() - started, 4)
+            self.assertEqual((res["sent"], res["reason"]), (False, "request_failed"))
 
     def test_http_error_is_reported_not_raised(self) -> None:
         with _RecordingServer(status=401, response={"error": "bad bearer"}) as srv:
