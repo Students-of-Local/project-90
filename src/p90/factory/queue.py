@@ -17,6 +17,7 @@ import time
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
+from functools import cached_property
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -51,6 +52,10 @@ class LeakedCredential(QueueError):
     pass
 
 
+class FamilyBusy(QueueError):
+    """Another factory command is working on this family."""
+
+
 @dataclass(frozen=True)
 class StageContext:
     family_id: str
@@ -76,9 +81,7 @@ class Queue:
     ):
         self.repo = Path(repo or repo_root())
         self.directory = Path(directory) if directory else state_dir()
-        self.cfg = cfg or load_lanes()
-        self.key_values = self.cfg.secrets(os.environ if env is None else env)
-        self.ledger = Ledger(self.directory, secrets=self.key_values)
+        self._cfg, self._env = cfg, env
         self.progress = progress
         self.now: Callable[[], datetime] = lambda: datetime.now(timezone.utc)
         self.wakes: list[datetime | None] = []
@@ -103,6 +106,19 @@ class Queue:
         finally:
             db.close()
 
+    # Loaded on first use, so reading the queue never needs a valid lanes config.
+    @cached_property
+    def cfg(self) -> LaneConfig:
+        return self._cfg or load_lanes()
+
+    @cached_property
+    def key_values(self) -> tuple[str, ...]:
+        return self.cfg.secrets(os.environ if self._env is None else self._env)
+
+    @cached_property
+    def ledger(self) -> Ledger:
+        return Ledger(self.directory, secrets=self.key_values)
+
     def rows(self) -> list[dict]:
         with self._db() as db:
             return [dict(row) for row in db.execute("SELECT * FROM families ORDER BY id")]
@@ -123,17 +139,26 @@ class Queue:
             db.execute(f"UPDATE families SET {columns} WHERE id = ?", (*values, family_id))
 
     @contextmanager
-    def _exclusive(self) -> Iterator[None]:
-        self.directory.mkdir(mode=0o700, parents=True, exist_ok=True)
-        fd = os.open(self.directory / "queue.lock", os.O_RDWR | os.O_CREAT, 0o600)
+    def _lock(self, name: str, *, wait: bool) -> Iterator[None]:
+        folder = self.directory / "locks"
+        folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+        fd = os.open(folder / f"{name}.lock", os.O_RDWR | os.O_CREAT, 0o600)
         try:
             try:
-                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                fcntl.flock(fd, fcntl.LOCK_EX | (0 if wait else fcntl.LOCK_NB))
             except BlockingIOError:
-                raise QueueError("another factory command is running") from None
+                raise FamilyBusy(f"{name} is being worked on by another factory command") from None
             yield
         finally:
             os.close(fd)
+
+    def _family(self, family_id: str):
+        """One command per family at a time; other families and `add` are never blocked."""
+        return self._lock(f"family-{family_id}", wait=False)
+
+    def _repo_lock(self):
+        """Held briefly around fetch and worktree changes, which share the main repository."""
+        return self._lock("repo", wait=True)
 
     def _git(self, *args: str, cwd: Path | None = None) -> str:
         done = subprocess.run(["git", *args], cwd=cwd or self.repo, capture_output=True)
@@ -155,13 +180,14 @@ class Queue:
                 pass
         if path.exists():
             path.rename(path.with_name(f"{family_id}.broken-{time.time_ns()}"))
-        # A kill during `worktree add` leaves the entry locked, which prune would skip.
-        subprocess.run(["git", "worktree", "unlock", str(path)], cwd=self.repo, capture_output=True)
-        self._git("worktree", "prune")
-        if self._git("branch", "--list", branch):
-            self._git("worktree", "add", "-q", str(path), branch)
-        else:
-            self._git("worktree", "add", "-q", "-b", branch, str(path), start)
+        with self._repo_lock():
+            # A kill during `worktree add` leaves the entry locked, which prune would skip.
+            subprocess.run(["git", "worktree", "unlock", str(path)], cwd=self.repo, capture_output=True)
+            self._git("worktree", "prune")
+            if self._git("branch", "--list", branch):
+                self._git("worktree", "add", "-q", str(path), branch)
+            else:
+                self._git("worktree", "add", "-q", "-b", branch, str(path), start)
         return path
 
     def _stage_of_head(self, worktree: Path) -> str:
@@ -185,11 +211,12 @@ class Queue:
         """Claim a family: its branch gets a claim commit and is pushed. Safe to repeat."""
         if not FAMILY_ID.fullmatch(family_id) or any(value in family_id for value in self.key_values):
             raise QueueError("family id must be lowercase letters, digits and hyphens")
-        with self._exclusive():
+        with self._family(family_id):
             if self.row(family_id):
                 raise QueueError(f"family {family_id} is already queued")
             branch = f"factory/family-{family_id}"
-            self._git("fetch", "-q", "origin")
+            with self._repo_lock():
+                self._git("fetch", "-q", "origin")
             worktree = self._worktree(family_id, branch, base)
             if self._stage_of_head(worktree) != STAGES[0]:
                 self._commit(worktree, family_id, STAGES[0], self._git("rev-parse", "HEAD", cwd=worktree))
@@ -207,40 +234,51 @@ class Queue:
         `self.wakes` gets, per parked family, when trying again can help: now for a lane that
         just closed, the earliest reset when every lane is closed, None when only a person can.
         """
-        with self._exclusive():
-            if family_id is not None and not self.row(family_id):
-                raise QueueError(f"family {family_id} is not queued")
-            self.ledger.reconcile_orphans()
-            self.wakes = []
-            for row in self.rows():
-                if row["status"] in ("done", "failed") or family_id not in (None, row["id"]):
-                    continue
-                if row["status"] == "running":  # left by a killed run; nothing else runs while we hold the lock
-                    self._update(row["id"], status="queued")
-                if row["attempts"] >= MAX_ATTEMPTS:
-                    self._fail(row["id"])
-                    continue
-                rest = self.not_before.get(row["id"])
-                if rest and self.now() < rest:
-                    self.wakes.append(rest)
-                    continue
-                try:
-                    self._advance_family(row["id"], runner)
-                except ReplyLost as error:
-                    # A failed try whose hold stays for `p90 lanes reconcile`; never bought again at once.
-                    self._park(row["id"], str(error))
-                    self.not_before[row["id"]] = self.now() + timedelta(seconds=REPLY_LOST_RECHECK_SECONDS)
-                    self.wakes.append(self.not_before[row["id"]])
-                except LANE_WAITS as error:
-                    self._park(row["id"], str(error), counted=False)
-                    self.wakes.append(self._wake(error))
-                except (RouteError, QueueError) as error:
-                    self._park(row["id"], str(error))
-                    self.wakes.append(None)
-                except Exception as exc:  # the message is not trusted to be free of secrets
-                    self._park(row["id"], type(exc).__name__)
-                    self.wakes.append(None)
+        if family_id is not None and not self.row(family_id):
+            raise QueueError(f"family {family_id} is not queued")
+        self.ledger.reconcile_orphans()
+        self.wakes = []
+        for row in self.rows():
+            if row["status"] in ("done", "failed") or family_id not in (None, row["id"]):
+                continue
+            try:
+                with self._family(row["id"]):
+                    self._resume_family(row["id"], runner)
+            except FamilyBusy:
+                if family_id is not None:
+                    raise
+                LOG.info("family %s skipped: another factory command has it", row["id"])
         return self.rows()
+
+    def _resume_family(self, family_id: str, runner: Callable[[StageContext], None]) -> None:
+        row = self.row(family_id)  # read again under the lock: another command may have moved it
+        if row["status"] in ("done", "failed"):
+            return
+        if row["status"] == "running":  # left by a killed run; nothing else has it while we hold the lock
+            self._update(family_id, status="queued")
+        if row["attempts"] >= MAX_ATTEMPTS:
+            self._fail(family_id)
+            return
+        rest = self.not_before.get(family_id)
+        if rest and self.now() < rest:
+            self.wakes.append(rest)
+            return
+        try:
+            self._advance_family(family_id, runner)
+        except ReplyLost as error:
+            # A failed try whose hold stays for `p90 lanes reconcile`; never bought again at once.
+            self._park(family_id, str(error))
+            self.not_before[family_id] = self.now() + timedelta(seconds=REPLY_LOST_RECHECK_SECONDS)
+            self.wakes.append(self.not_before[family_id])
+        except LANE_WAITS as error:
+            self._park(family_id, str(error), counted=False)
+            self.wakes.append(self._wake(error))
+        except (RouteError, QueueError) as error:
+            self._park(family_id, str(error))
+            self.wakes.append(None)
+        except Exception as exc:  # the message is not trusted to be free of secrets
+            self._park(family_id, type(exc).__name__)
+            self.wakes.append(None)
 
     def run(self, runner: Callable[[StageContext], None], *, sleep: Callable[[float], None] = time.sleep) -> list[dict]:
         """Resume until every family is done or failed, sleeping while the lanes it needs are closed.
