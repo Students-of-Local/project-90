@@ -32,6 +32,9 @@ SOURCE_FILE = "source.json"
 RUBRIC_FILE = "RUBRIC.md"
 RUBRIC_BEGIN = "<!-- rubric:begin -->"
 RUBRIC_END = "<!-- rubric:end -->"
+LABELS_DIR = "labels"
+DISAGREEMENTS_FILE = "disagreements.jsonl"
+FRAME_META_FILE = "frame.meta.json"
 FRAME_FILE = "frame.jsonl"
 LOCK_FILE = "frame.lock"
 SAMPLE_FILE = "sample.jsonl"
@@ -60,7 +63,8 @@ LABELERS = {
     "recheck": "claude-sonnet-5-5",
 }
 FIRST_PASS = ("haiku", "flashlite")
-PROMPT_LABELERS = (*FIRST_PASS, "recheck")
+LABEL_KEYS = ("task_id", "a", "b", "c", "in_frame", "reason")
+MAX_REASON = 300
 CSV_COLUMNS = ("O*NET-SOC Code", "Title", "Task ID", "Task")
 
 
@@ -548,17 +552,167 @@ def prompt_row(labeler: str, row: dict, rubric: str, user: str) -> dict:
     }
 
 
-def build_prompts(frame_dir: Path, labeler: str) -> list[dict]:
-    population, src = load_population(frame_dir)
-    rubric, _ = committed_rubric(frame_dir)
+def label_path(frame_dir: Path, labeler: str) -> Path:
+    return frame_dir / LABELS_DIR / f"{labeler}.jsonl"
+
+
+def load_labels(frame_dir: Path, labeler: str) -> dict[str, dict]:
+    path = label_path(frame_dir, labeler)
+    return {row["task_id"]: row for row in read_jsonl(path)} if path.is_file() else {}
+
+
+def first_pass(frame_dir: Path, population: list[dict]) -> tuple[dict, dict]:
+    """Both first-pass label sets, refusing until each covers every statement."""
+    sets = []
+    for labeler in FIRST_PASS:
+        labels = load_labels(frame_dir, labeler)
+        missing = [row["task_id"] for row in population if row["task_id"] not in labels]
+        if missing:
+            raise FrameError(f"FIX: {labeler} has no label for {len(missing)} statements (first: {missing[0]}); ingest them first")
+        sets.append(labels)
+    return sets[0], sets[1]
+
+
+def disagreements(first: dict, second: dict) -> list[str]:
+    return sorted((t for t in first if first[t]["in_frame"] != second[t]["in_frame"]), key=int)
+
+
+def requested_ids(frame_dir: Path, labeler: str, population: list[dict], source_sha256: str) -> list[str]:
+    """The task IDs a labeler is asked about, in task order."""
     if labeler in FIRST_PASS:
-        rows = population
-    elif labeler == "recheck":
-        wanted = set(recheck_ids(population, src["sha256"]))
-        rows = [row for row in population if row["task_id"] in wanted]
-    else:
-        raise FrameError(f"FIX: no prompts for labeler {labeler!r}; choose one of {', '.join(PROMPT_LABELERS)}")
-    return [prompt_row(labeler, row, rubric, statement_text(row)) for row in rows]
+        return [row["task_id"] for row in population]
+    if labeler == "recheck":
+        return recheck_ids(population, source_sha256)
+    return disagreements(*first_pass(frame_dir, population))
+
+
+def _verdict(label: dict) -> str:
+    return json.dumps({k: label[k] for k in LABEL_KEYS[1:]}, ensure_ascii=False)
+
+
+def build_prompts(frame_dir: Path, labeler: str, rubric_path: Path) -> list[dict]:
+    population, src = load_population(frame_dir)
+    rubric = rubric_text(rubric_path)
+    by_id = {row["task_id"]: row for row in population}
+    wanted = requested_ids(frame_dir, labeler, population, src["sha256"])
+    if labeler != "adjudicator":
+        return [prompt_row(labeler, by_id[t], rubric, statement_text(by_id[t])) for t in wanted]
+    first, second = first_pass(frame_dir, population)
+    return [
+        prompt_row(labeler, by_id[t], rubric, (
+            f"{statement_text(by_id[t])}\n\nTwo labelers disagree on this task. Their labels:\n"
+            f"Labeler 1: {_verdict(first[t])}\nLabeler 2: {_verdict(second[t])}\n"
+            "Apply the rubric yourself and give your own label in the same format."
+        ))
+        for t in wanted
+    ]
+
+
+def check_label(obj: object, allowed: set[str], labeler: str) -> str | None:
+    """None when `obj` is a valid label for this labeler, else what to fix."""
+    if not isinstance(obj, dict):
+        return "not a JSON object"
+    for key in LABEL_KEYS:
+        if key not in obj:
+            return f'missing field "{key}"'
+    for key in obj:
+        if key not in LABEL_KEYS:
+            return f'unknown field "{key}"; a label has exactly {", ".join(LABEL_KEYS)}'
+    tid = obj["task_id"]
+    if not isinstance(tid, str) or not tid.isdigit():
+        return f"task_id must be the Task ID as a string of digits, got {json.dumps(tid)}"
+    if tid not in allowed:
+        return f'task_id "{tid}" was not requested from {labeler}'
+    for key in ("a", "b", "c", "in_frame"):
+        if not isinstance(obj[key], bool):
+            return f'field "{key}" must be true or false, got {json.dumps(obj[key])}'
+    if obj["in_frame"] != (obj["a"] and obj["b"] and obj["c"]):
+        return "in_frame must equal a and b and c"
+    reason = obj["reason"]
+    if not isinstance(reason, str) or not reason.strip() or len(reason) > MAX_REASON or "\n" in reason:
+        return f"reason must be one line of 1 to {MAX_REASON} characters"
+    return None
+
+
+def ingest(frame_dir: Path, labeler: str, results: Path) -> tuple[int, int, list[str]]:
+    """Store every valid label; (added, already present, FIX lines for rejected rows)."""
+    population, src = load_population(frame_dir)
+    allowed = set(requested_ids(frame_dir, labeler, population, src["sha256"]))
+    stored = load_labels(frame_dir, labeler)
+    seen: set[str] = set()
+    added = present = 0
+    fixes: list[str] = []
+    for n, line in enumerate(results.read_text(encoding="utf-8").splitlines(), 1):
+        if not line.strip():
+            continue
+        try:
+            obj = json.loads(line)
+        except ValueError:
+            fixes.append(f"FIX: line {n}: not valid JSON")
+            continue
+        problem = check_label(obj, allowed, labeler)
+        if problem is None and obj["task_id"] in seen:
+            problem = f'task_id "{obj["task_id"]}" appears twice in this file'
+        if problem is None and obj["task_id"] in stored and stored[obj["task_id"]] != obj:
+            problem = f'{labeler} already gave task_id "{obj["task_id"]}" a different label; labels are never re-rolled'
+        if problem:
+            fixes.append(f"FIX: line {n}: {problem}")
+            continue
+        seen.add(obj["task_id"])
+        if obj["task_id"] in stored:
+            present += 1
+        else:
+            stored[obj["task_id"]] = obj
+            added += 1
+    write_jsonl(label_path(frame_dir, labeler), sorted(stored.values(), key=task_key))
+    return added, present, fixes
+
+
+def _counts(rows: list[dict]) -> dict[str, int]:
+    counts: dict[str, int] = defaultdict(int)
+    for row in rows:
+        counts[row["group"]] += 1
+    return dict(sorted(counts.items()))
+
+
+def reconcile(frame_dir: Path, rubric_path: Path) -> dict:
+    population, src = load_population(frame_dir)
+    first, second = first_pass(frame_dir, population)
+    ids = [row["task_id"] for row in population]
+    by_id = {row["task_id"]: row for row in population}
+    kappa = {k: round(cohen_kappa([first[t][k] for t in ids], [second[t][k] for t in ids]), 6) for k in ("in_frame", "a", "b", "c")}
+    split = disagreements(first, second)
+    write_jsonl(frame_dir / DISAGREEMENTS_FILE, [
+        {**{k: by_id[t][k] for k in ("task_id", "soc", "task")}, FIRST_PASS[0]: first[t], FIRST_PASS[1]: second[t]}
+        for t in split
+    ])
+    adjudicated = load_labels(frame_dir, "adjudicator")
+    missing = [t for t in split if t not in adjudicated]
+    if missing:
+        raise FrameError(f"FIX: {len(missing)} of {len(split)} disagreements lack an adjudicator label; "
+                         "run `p90 frame prompts --labeler adjudicator`, label them, then ingest")
+    final = {t: (adjudicated[t] if t in adjudicated else first[t])["in_frame"] for t in ids}
+    recheck = load_labels(frame_dir, "recheck")
+    wanted = recheck_ids(population, src["sha256"])
+    if any(t not in recheck for t in wanted):
+        raise FrameError(f"FIX: the recheck has {len(recheck)} of {len(wanted)} labels; ingest the rest first")
+    errors = sum(recheck[t]["in_frame"] != final[t] for t in wanted)
+    frame_rows = [by_id[t] for t in ids if final[t]]
+    write_jsonl(frame_dir / FRAME_FILE, frame_rows)
+    meta = {
+        "source": {k: src[k] for k in ("version", "url", "sha256", "statements")},
+        "rubric_sha256": sha256_file(rubric_path),
+        "labelers": LABELERS,
+        "kappa": kappa,
+        "first_pass": {"both_in": sum(final[t] for t in ids if t not in split), "both_out": sum(not final[t] for t in ids if t not in split), "disagree": len(split)},
+        "adjudicated": {"in": sum(final[t] for t in split), "out": sum(not final[t] for t in split)},
+        "label_error": {"n": len(wanted), "errors": errors, "rate": round(errors / len(wanted), 6),
+                        "wilson95": [round(x, 6) for x in wilson(errors, len(wanted))]},
+        "frame": {"file": FRAME_FILE, "sha256": sha256_file(frame_dir / FRAME_FILE), "tasks": len(frame_rows), "per_group": _counts(frame_rows)},
+        "population_per_group": _counts(population),
+    }
+    write_json(frame_dir / FRAME_META_FILE, meta)
+    return meta
 
 
 def _frame_dir(args: argparse.Namespace) -> Path:
@@ -577,6 +731,24 @@ def _cmd_prompts(args: argparse.Namespace) -> int:
     out = Path(args.out) if args.out else repo_root() / "runs" / "frame" / f"{args.labeler}.prompts.jsonl"
     write_jsonl(out, rows)
     print(f"wrote {len(rows)} {args.labeler} requests ({LABELERS[args.labeler]}, temperature 0) to {out}")
+    return 0
+
+
+def _cmd_ingest(args: argparse.Namespace) -> int:
+    added, present, fixes = ingest(_frame_dir(args), args.labeler, Path(args.results))
+    for line in fixes:
+        print(line, file=sys.stderr)
+    print(f"{args.labeler}: {added} added, {present} already present, {len(fixes)} rejected")
+    return 1 if fixes else 0
+
+
+def _cmd_reconcile(args: argparse.Namespace) -> int:
+    frame_dir = _frame_dir(args)
+    meta = reconcile(frame_dir, Path(args.rubric) if args.rubric else frame_dir / RUBRIC_FILE)
+    err = meta["label_error"]
+    print(f"kappa in_frame={meta['kappa']['in_frame']:.4f}; {meta['first_pass']['disagree']} disagreements adjudicated")
+    print(f"label error {err['errors']}/{err['n']} 95% Wilson [{err['wilson95'][0]:.4f}, {err['wilson95'][1]:.4f}]")
+    print(f"frame: {meta['frame']['tasks']} of {meta['source']['statements']} statements, sha256={meta['frame']['sha256']}")
     return 0
 
 
@@ -632,8 +804,14 @@ def register(sub: argparse._SubParsersAction) -> None:
 
     add("fetch", _cmd_fetch, "Download the pinned O*NET task statements and verify their SHA-256")
     p_p = add("prompts", _cmd_prompts, "Write one labeling request per statement as JSONL (no network)")
-    p_p.add_argument("--labeler", required=True, choices=PROMPT_LABELERS)
+    p_p.add_argument("--labeler", required=True, choices=sorted(LABELERS))
+    p_p.add_argument("--rubric", default=None, help="Rubric path (default: <frame-dir>/RUBRIC.md)")
     p_p.add_argument("--out", default=None, help="Output JSONL (default: runs/frame/<labeler>.prompts.jsonl)")
+    p_i = add("ingest", _cmd_ingest, "Validate and store one labeler's labels; FIX: lines for rejected rows")
+    p_i.add_argument("--labeler", required=True, choices=sorted(LABELERS))
+    p_i.add_argument("results", help="JSONL, one label object per line")
+    p_r = add("reconcile", _cmd_reconcile, "Kappa, disagreements, adjudication and label error; writes frame.jsonl")
+    p_r.add_argument("--rubric", default=None, help="Rubric path (default: <frame-dir>/RUBRIC.md)")
     p_w = add("wilson", _cmd_wilson, "Print the 95%% Wilson interval for k of n")
     p_w.add_argument("--k", type=int, required=True)
     p_w.add_argument("--n", type=int, required=True)
