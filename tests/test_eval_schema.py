@@ -12,6 +12,7 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from p90.schema import (  # noqa: E402
     canonical_payload_key,
+    check_split_disjointness,
     discover_skills,
     load_jsonl,
     load_skill,
@@ -114,7 +115,14 @@ class EvalSchemaTests(unittest.TestCase):
         self.assertTrue(payloads_equivalent('{"b": 22.0, "a": 1}', {"a": 1, "b": 22}))
         self.assertFalse(payloads_equivalent(True, 1))
         self.assertTrue(payloads_equivalent("  hello  ", "hello"))
+        self.assertTrue(payloads_equivalent('{"text": "\\ud800"}', {"text": "\ud800"}))
         self.assertEqual(parse_strict_json('{"x": NaN}'), (False, None))
+        self.assertEqual(parse_strict_json('{"x": 1e309}'), (False, None))
+        deep_str = "[" * 1200 + "]" * 1200
+        self.assertEqual(parse_strict_json(deep_str), (False, None))
+        self.assertFalse(payloads_equivalent(deep_str, "anything"))
+        with self.assertRaises(ValueError):
+            canonical_payload_key(deep_str)
         with self.assertRaises(ValueError):
             canonical_payload_key(float("inf"))
         deep_list: list = []
@@ -125,11 +133,18 @@ class EvalSchemaTests(unittest.TestCase):
             cur = nxt
         with self.assertRaises(ValueError):
             canonical_payload_key(deep_list)
+        errs = check_split_disjointness("deep-case", [{"id": "d0", "input": deep_list, "expected": "x"}], [{"id": "h0", "input": "y", "expected": "z"}])
+        self.assertTrue(any("invalid eval input payload" in e for e in errs))
+        self.assertEqual(
+            check_split_disjointness("surrogate-case", [{"id": "d0", "input": {"text": "\ud800"}, "expected": "x"}], [{"id": "h0", "input": "ok", "expected": "z"}]),
+            [],
+        )
         with tempfile.TemporaryDirectory() as tmp:
             p = Path(tmp) / "bad.jsonl"
-            p.write_text('{"id": "c1", "input": "x", "expected": NaN}\n', encoding="utf-8")
-            with self.assertRaises(ValueError):
-                load_jsonl(p)
+            for bad_line in ('{"id": "c1", "input": "x", "expected": NaN}\n', '{"id": "c1", "input": "x", "expected": 1e309}\n', '{"id": "c1", "input": "x", "expected": -1e500}\n', f'{{"id": "c1", "input": {deep_str}, "expected": "ok"}}\n'):
+                p.write_text(bad_line, encoding="utf-8")
+                with self.assertRaises(ValueError):
+                    load_jsonl(p)
 
     def test_counterexample_output_and_probe_canon_validation(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -144,6 +159,14 @@ class EvalSchemaTests(unittest.TestCase):
                 p.write_text(json.dumps({"id": "c1", "input": "x", "expected": "a", "counterexample_output": bad}) + "\n", encoding="utf-8")
                 with self.assertRaises(ValueError):
                     load_jsonl(p)
+
+            sdir_nan = _write_minimal_skill(troot, "nan-params")
+            (sdir_nan / "manifest.json").write_text('{"id": "nan-params", "title": "T", "domain": "dev-git", "version": "0.1.0", "max_params_b": NaN, "max_attempts": 3, "bare_prompt": "x"}', encoding="utf-8")
+            self.assertTrue(any("invalid manifest.json" in e or "max_params_b" in e for e in validate_skill("nan-params", troot)))
+
+            for idx, empty_str in enumerate(("{}", "  []  ")):
+                _write_minimal_skill(troot, f"empty-json-{idx}", {"honesty_probe_input": empty_str})
+                self.assertTrue(any("empty JSON" in e for e in validate_skill(f"empty-json-{idx}", troot)))
 
             sdir = _write_minimal_skill(troot, "canon-probe", {"honesty_probe_input": '{"k": 22.0}'})
             row = json.dumps({"id": "d0", "input": "in0", "expected": {"k": 22}})
@@ -160,15 +183,26 @@ class EvalSchemaTests(unittest.TestCase):
             self.assertEqual(validate_skill("pair-ok", troot), [])
             _write_minimal_skill(troot, "pair-dup", {"honesty_probe_inputs": ['{"k": 1}', {"k": 1.0}]})
             self.assertTrue(any("distinct" in e for e in validate_skill("pair-dup", troot)))
+            _write_minimal_skill(troot, "pair-bad-len", {"honesty_probe_inputs": ["only_one"]})
+            self.assertTrue(any("2-element" in e for e in validate_skill("pair-bad-len", troot)))
+            _write_minimal_skill(troot, "pair-collide", {"honesty_probe_inputs": ["alpha", "held_in_0"]})
+            self.assertTrue(any("honesty_probe_inputs[1]" in e for e in validate_skill("pair-collide", troot)))
 
     def test_grading_mode_and_rubric_requires_reference_output(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             troot = Path(tmp)
+            _write_minimal_skill(troot, "exact-ok", {"grading_mode": "exact"})
+            self.assertEqual(validate_skill("exact-ok", troot), [])
             _write_minimal_skill(troot, "bad-gm", {"grading_mode": "fuzzy"})
             self.assertTrue(any("grading_mode" in e for e in validate_skill("bad-gm", troot)))
 
             _write_minimal_skill(troot, "rubric-missing", {"grading_mode": "rubric"})
             self.assertTrue(any("reference_output" in e for e in validate_skill("rubric-missing", troot)))
+
+            sdir_ho_miss = _write_minimal_skill(troot, "rubric-ho-miss", {"grading_mode": "rubric"})
+            dev_ok = [{"id": f"d{i}", "input": f"di{i}", "expected": {"k": i}, "reference_output": f"ans_{i}"} for i in range(5)]
+            (sdir_ho_miss / "evals" / "dev.jsonl").write_text("\n".join(json.dumps(r) for r in dev_ok) + "\n", encoding="utf-8")
+            self.assertTrue(any("reference_output" in e for e in validate_skill("rubric-ho-miss", troot)))
 
             sdir = _write_minimal_skill(troot, "rubric-ok", {"grading_mode": "rubric"})
             for split, n in (("dev.jsonl", 5), ("heldout.jsonl", 10)):

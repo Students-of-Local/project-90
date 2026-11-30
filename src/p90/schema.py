@@ -16,15 +16,54 @@ SUPPORTED_SCRIPT_SUFFIXES = {".py", ".rs", ".go", ".zig"}
 _MAX_CANON_DEPTH = 64
 
 
+class _JsonDepthError(ValueError):
+    """Raised when raw JSON nesting depth exceeds _MAX_CANON_DEPTH."""
+
+
+def _check_json_depth_raw(text: str, max_depth: int = _MAX_CANON_DEPTH + 1) -> None:
+    depth = 0
+    in_str = False
+    escaped = False
+    for ch in text:
+        if in_str:
+            if escaped:
+                escaped = False
+            elif ch == "\\":
+                escaped = True
+            elif ch == '"':
+                in_str = False
+            continue
+        if ch == '"':
+            in_str = True
+        elif ch in "{[":
+            depth += 1
+            if depth > max_depth:
+                raise _JsonDepthError(f"JSON nesting exceeds max depth {_MAX_CANON_DEPTH}")
+        elif ch in "}]" and depth > 0:
+            depth -= 1
+
+
 def _reject_non_finite(token: str) -> Any:
     raise ValueError(f"Non-finite JSON constant not allowed: {token!r}")
 
 
+def _parse_finite_float(token: str) -> float:
+    val = float(token)
+    if not math.isfinite(val):
+        raise ValueError(f"Non-finite JSON float not allowed: {token!r}")
+    return val
+
+
+def _strict_loads(text: str) -> Any:
+    _check_json_depth_raw(text)
+    return json.loads(text, parse_constant=_reject_non_finite, parse_float=_parse_finite_float)
+
+
 def parse_strict_json(text: str) -> tuple[bool, Any]:
-    """Parse JSON rejecting NaN/Infinity constants cleanly."""
+    """Parse JSON rejecting NaN, Infinity, overflowing exponents, and excessive depth."""
     try:
-        return True, json.loads(text, parse_constant=_reject_non_finite)
-    except (json.JSONDecodeError, ValueError):
+        return True, _strict_loads(text)
+    except (json.JSONDecodeError, ValueError, RecursionError):
         return False, None
 
 
@@ -64,14 +103,19 @@ def canonical_payload_key(val: Any) -> str:
     if isinstance(val, str):
         stripped = val.strip()
         if stripped.startswith(("{", "[")):
-            ok, parsed = parse_strict_json(stripped)
-            if ok and isinstance(parsed, (dict, list)):
+            try:
+                parsed = _strict_loads(stripped)
+            except (_JsonDepthError, RecursionError) as exc:
+                raise ValueError(f"JSON nesting exceeds max depth {_MAX_CANON_DEPTH}") from exc
+            except (json.JSONDecodeError, ValueError):
+                parsed = None
+            if isinstance(parsed, (dict, list)):
                 canon = canonicalize_json_value(parsed)
-                return "json:" + json.dumps(canon, sort_keys=True, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+                return "json:" + json.dumps(canon, sort_keys=True, ensure_ascii=True, separators=(",", ":"), allow_nan=False)
         return f"str:{stripped}"
     canon = canonicalize_json_value(val)
     prefix = "json:" if isinstance(canon, (dict, list)) else "scalar:"
-    return prefix + json.dumps(canon, sort_keys=True, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+    return prefix + json.dumps(canon, sort_keys=True, ensure_ascii=True, separators=(",", ":"), allow_nan=False)
 
 
 def payloads_equivalent(a: Any, b: Any) -> bool:
@@ -176,8 +220,8 @@ def load_jsonl(path: Path) -> list[dict[str, Any]]:
         if not stripped:
             continue
         try:
-            obj = json.loads(stripped, parse_constant=_reject_non_finite)
-        except (json.JSONDecodeError, ValueError) as exc:
+            obj = _strict_loads(stripped)
+        except (json.JSONDecodeError, ValueError, RecursionError) as exc:
             raise ValueError(f"{path}:{idx}: invalid JSON: {exc}") from exc
         if not isinstance(obj, dict):
             raise ValueError(f"{path}:{idx}: expected JSON object")
@@ -198,7 +242,10 @@ def load_skill(skill_id: str, root: Path | None = None, *, require_files: bool =
     manifest_path = skill_dir / "manifest.json"
     if manifest_path.is_symlink() or not manifest_path.is_file():
         raise FileNotFoundError(f"Missing manifest.json in {skill_dir}")
-    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    try:
+        manifest = _strict_loads(manifest_path.read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, ValueError, RecursionError) as exc:
+        raise ValueError(f"{skill_id}: invalid manifest.json: {exc}") from exc
     if not isinstance(manifest, dict):
         raise ValueError(f"{skill_id}: manifest.json must be a JSON object")
 
@@ -246,10 +293,14 @@ def _validate_probe_entry(skill_id: str, field: str, val: Any, errors: list[str]
         errors.append(f"{skill_id}: {field} must be a non-empty string, dict, or list")
         return None
     try:
-        return canonical_payload_key(val)
+        key = canonical_payload_key(val)
     except ValueError as exc:
         errors.append(f"{skill_id}: {field} contains invalid JSON payload: {exc}")
         return None
+    if key in {"json:{}", "json:[]"}:
+        errors.append(f"{skill_id}: {field} must not be an empty JSON object or array")
+        return None
+    return key
 
 
 def validate_skill(skill_id: str, root: Path | None = None) -> list[str]:
@@ -270,7 +321,13 @@ def validate_skill(skill_id: str, root: Path | None = None) -> list[str]:
         errors.append(f"{skill_id}: manifest id '{m.get('id')}' does not match folder name")
 
     max_params = m.get("max_params_b")
-    if not isinstance(max_params, (int, float)) or max_params <= 0 or max_params > MAX_TOASTER_PARAMS_B:
+    if (
+        isinstance(max_params, bool)
+        or not isinstance(max_params, (int, float))
+        or not math.isfinite(max_params)
+        or max_params <= 0
+        or max_params > MAX_TOASTER_PARAMS_B
+    ):
         errors.append(
             f"{skill_id}: max_params_b={max_params!r} violates toaster budget (must be <= {MAX_TOASTER_PARAMS_B})"
         )
@@ -373,7 +430,7 @@ def validate_skill(skill_id: str, root: Path | None = None) -> list[str]:
 
 
 def _hash_input_payload(val: Any) -> str:
-    return hashlib.sha256(canonical_payload_key(val).encode("utf-8")).hexdigest()
+    return hashlib.sha256(canonical_payload_key(val).encode("utf-8", errors="surrogatepass")).hexdigest()
 
 
 def resolve_bare_output_schema(manifest: dict[str, Any]) -> dict[str, Any] | None:
@@ -418,12 +475,12 @@ def validate_repo(root: Path | None = None) -> list[str]:
     reg_path = base / "registry" / "tasks.json"
     if not reg_path.is_file():
         return ["Missing registry/tasks.json"]
-    registry = json.loads(reg_path.read_text(encoding="utf-8"))
+    registry = _strict_loads(reg_path.read_text(encoding="utf-8"))
     tasks = list(registry.get("tasks", []))
     domains_dir = base / "registry" / "domains"
     if domains_dir.is_dir():
         for shard in sorted(domains_dir.glob("*.json")):
-            tasks.extend(json.loads(shard.read_text(encoding="utf-8")).get("tasks", []))
+            tasks.extend(_strict_loads(shard.read_text(encoding="utf-8")).get("tasks", []))
     reg_ids = [t["id"] for t in tasks]
     if len(reg_ids) != len(set(reg_ids)):
         errors.append("registry/tasks.json contains duplicate task ids")
