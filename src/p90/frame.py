@@ -1,8 +1,9 @@
 """The pre-registered sampling frame behind the 90% claim (`p90 frame ...`).
 
 The frame is every O*NET task statement that research/frame/RUBRIC.md puts in. Once
-frame.jsonl is committed and frozen, its SHA-256 seeds the stratified draw, so the
-sample is fixed before anyone sees it. Standard library only.
+frame.jsonl is committed and frozen once, the SHA-256 of its sorted task IDs seeds the
+stratified draw, so the sample is fixed before anyone sees it. Every hash is taken over
+committed git blobs. Standard library only.
 """
 from __future__ import annotations
 
@@ -10,7 +11,7 @@ import argparse
 import hashlib
 import json
 import math
-import random
+import re
 import subprocess
 import sys
 from collections import defaultdict
@@ -26,6 +27,9 @@ SAMPLE_FILE = "sample.jsonl"
 SAMPLE_META_FILE = "sample.meta.json"
 SAMPLE_SIZE = 1500
 FREEZE_FIRST = "freeze the frame first"
+# The draw only trusts a lock that is already public on this ref.
+PUBLISHED_REF = "origin/main"
+COMMIT_RE = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
 Z95 = NormalDist().inv_cdf(0.975)
 
 
@@ -47,6 +51,25 @@ def sha256_file(path: Path) -> str:
 
 def seed_from_sha256(hex_digest: str) -> int:
     return int(hex_digest, 16) % 2**63
+
+
+def ids_sha256(task_ids: list[str]) -> str:
+    """SHA-256 of the task IDs in ascending numeric order, each followed by a line feed (frame membership only)."""
+    if not all(isinstance(t, str) and t.isdigit() and t.isascii() for t in task_ids):
+        raise FrameError("FIX: every task_id must be a string of digits")
+    ordered = sorted(task_ids, key=lambda t: (int(t), t))
+    if len(set(ordered)) != len(ordered):
+        raise FrameError("FIX: a task_id appears twice")
+    return hashlib.sha256("".join(f"{t}\n" for t in ordered).encode("ascii")).hexdigest()
+
+
+def rank(seed: int, task_id: str) -> str:
+    """A task's draw rank: the SHA-256 hex digest of the ASCII string "<seed>:<task_id>"."""
+    return hashlib.sha256(f"{seed}:{task_id}".encode("ascii")).hexdigest()
+
+
+def ranked(rows: list[dict], seed: int) -> list[dict]:
+    return sorted(rows, key=lambda row: (rank(seed, row["task_id"]), task_key(row)))
 
 
 def read_jsonl(path: Path) -> list[dict]:
@@ -80,15 +103,19 @@ def wilson(k: int, n: int, z: float = Z95) -> tuple[float, float]:
     return max(0.0, center - margin), min(1.0, center + margin)
 
 
-def cohen_kappa(first: list, second: list) -> float:
-    """Cohen's kappa between two labelers over the same items, in the same order."""
+def cohen_kappa(first: list, second: list) -> float | None:
+    """Cohen's kappa between two labelers over the same items, in the same order.
+
+    None when both labelers used one and the same single class: chance agreement is then
+    1 and kappa is undefined (published as "undefined (one class)").
+    """
     if len(first) != len(second) or not first:
         raise ValueError("kappa needs two equal, non-empty label lists")
     n = len(first)
     observed = sum(x == y for x, y in zip(first, second)) / n
     expected = sum((first.count(v) / n) * (second.count(v) / n) for v in set(first) | set(second))
     if expected == 1:
-        return 1.0
+        return None
     return (observed - expected) / (1 - expected)
 
 
@@ -109,11 +136,15 @@ def draw_sample(rows: list[dict], n: int, seed: int) -> tuple[list[dict], dict[s
     groups: dict[str, list[dict]] = defaultdict(list)
     for row in rows:
         groups[row["group"]].append(row)
-    quota = allocate({g: len(members) for g, members in groups.items()}, n)
-    rng = random.Random(seed)
-    sample: list[dict] = []
-    for g in sorted(groups):
-        sample.extend(rng.sample(sorted(groups[g], key=task_key), quota[g]))
+    if len(rows) <= n:
+        # Pre-registered: a frame of n tasks or fewer is used whole.
+        quota = {g: len(members) for g, members in groups.items()}
+        sample = list(rows)
+    else:
+        quota = allocate({g: len(members) for g, members in groups.items()}, n)
+        sample = []
+        for g in sorted(groups):
+            sample.extend(ranked(groups[g], seed)[:quota[g]])
     sample.sort(key=lambda row: (row["group"], task_key(row)))
     return sample, dict(sorted(quota.items()))
 
@@ -122,43 +153,130 @@ def _git(frame_dir: Path, *args: str) -> subprocess.CompletedProcess:
     return subprocess.run(["git", "-C", str(frame_dir), *args], capture_output=True, text=True, check=False)
 
 
+def committed_blob(frame_dir: Path, name: str, rev: str = "HEAD") -> bytes | None:
+    """The bytes git stores for `name` (relative to frame_dir) at `rev`, or None."""
+    res = subprocess.run(["git", "-C", str(frame_dir), "show", f"{rev}:./{name}"], capture_output=True, check=False)
+    return res.stdout if res.returncode == 0 else None
+
+
+def require_committed(frame_dir: Path, name: str) -> bytes:
+    """The committed blob of `name` at HEAD; refuses when it is untracked or changed in the working tree."""
+    if _git(frame_dir, "ls-files", "--error-unmatch", "--", name).returncode != 0:
+        raise FrameError(f"FIX: {name} is not committed; commit it first")
+    # Content compare against HEAD, so a CRLF checkout of an LF blob is not "changed".
+    if _git(frame_dir, "diff", "--quiet", "HEAD", "--", name).returncode != 0:
+        raise FrameError(f"FIX: {name} has uncommitted changes; commit them first")
+    blob = committed_blob(frame_dir, name)
+    if blob is None:
+        raise FrameError(f"FIX: {name} is not in the current commit; commit it first")
+    return blob
+
+
+def commits_touching(frame_dir: Path, name: str, *revs: str) -> list[str]:
+    res = _git(frame_dir, "log", "--format=%H", *revs, "--", name)
+    return res.stdout.split() if res.returncode == 0 else []
+
+
+def is_ancestor(frame_dir: Path, older: str, newer: str) -> bool:
+    return _git(frame_dir, "merge-base", "--is-ancestor", older, newer).returncode == 0
+
+
+def rows_from_blob(blob: bytes) -> list[dict]:
+    return [json.loads(line) for line in blob.decode("utf-8").splitlines() if line.strip()]
+
+
 def freeze(frame_dir: Path) -> dict:
     frame = frame_dir / FRAME_FILE
     if not frame.is_file():
         raise FrameError(f"FIX: {frame} does not exist; run `p90 frame reconcile` first")
-    if _git(frame_dir, "ls-files", "--error-unmatch", FRAME_FILE).returncode != 0:
-        raise FrameError(f"FIX: {FRAME_FILE} is not committed; commit it, then freeze")
-    status = _git(frame_dir, "status", "--porcelain", "--", FRAME_FILE)
-    if status.returncode != 0 or status.stdout.strip():
-        raise FrameError(f"FIX: {FRAME_FILE} has uncommitted changes; commit them, then freeze")
+    blob = require_committed(frame_dir, FRAME_FILE)
+    earlier = commits_touching(frame_dir, LOCK_FILE, "--all")
+    if earlier:
+        raise FrameError(f"FIX: {LOCK_FILE} already exists in git history (commit {earlier[-1][:12]}); "
+                         "the frame freezes once and is never re-frozen")
+    rows = rows_from_blob(blob)
+    if not rows:
+        raise FrameError(f"FIX: {FRAME_FILE} has no tasks")
     head = _git(frame_dir, "rev-parse", "HEAD")
     if head.returncode != 0:
         raise FrameError("FIX: could not read the current commit")
-    lock = {"frame": FRAME_FILE, "sha256": sha256_file(frame), "commit": head.stdout.strip()}
+    lock = {
+        "frame": FRAME_FILE,
+        "sha256": hashlib.sha256(blob).hexdigest(),
+        "ids_sha256": ids_sha256([row["task_id"] for row in rows]),
+        "tasks": len(rows),
+        "commit": head.stdout.strip(),
+    }
     write_json(frame_dir / LOCK_FILE, lock)
     return lock
 
 
-def check_lock(frame_dir: Path) -> dict:
-    """The lock when the frame is frozen, unchanged and its commit is an ancestor of HEAD."""
-    try:
-        lock = json.loads((frame_dir / LOCK_FILE).read_text(encoding="utf-8"))
-        if lock["sha256"] != sha256_file(frame_dir / FRAME_FILE):
-            raise FrameError(FREEZE_FIRST)
-        commit = lock["commit"]
-    except (OSError, ValueError, KeyError, TypeError):
-        raise FrameError(FREEZE_FIRST) from None
-    if not isinstance(commit, str) or _git(frame_dir, "merge-base", "--is-ancestor", commit, "HEAD").returncode != 0:
+def _not_frozen(why: str) -> FrameError:
+    return FrameError(f"{FREEZE_FIRST}: {why}")
+
+
+def check_lock(frame_dir: Path) -> tuple[dict, list[dict]]:
+    """The lock and the frozen frame rows, when the lock is committed, public and matches the frame.
+
+    The lock must be committed and unchanged, touched by exactly one commit on PUBLISHED_REF,
+    and that commit must be in HEAD's history. The locked commit must come before it, its
+    frame blob must have the locked hashes, and frame.jsonl must not have changed since.
+    """
+    if not (frame_dir / LOCK_FILE).is_file():
         raise FrameError(FREEZE_FIRST)
-    return lock
+    try:
+        blob = require_committed(frame_dir, LOCK_FILE)
+    except FrameError:
+        raise _not_frozen(f"{LOCK_FILE} is not committed or has uncommitted changes") from None
+    try:
+        lock = json.loads(blob)
+        sha, ids_sha, commit = lock["sha256"], lock["ids_sha256"], lock["commit"]
+        if not all(isinstance(v, str) for v in (sha, ids_sha, commit)) or not COMMIT_RE.fullmatch(commit):
+            raise ValueError
+    except (ValueError, KeyError, TypeError):
+        raise _not_frozen(f"{LOCK_FILE} is not a valid lock") from None
+    if _git(frame_dir, "rev-parse", "--verify", "-q", f"{PUBLISHED_REF}^{{commit}}").returncode != 0:
+        raise _not_frozen(f"{PUBLISHED_REF} is missing; fetch it")
+    published = commits_touching(frame_dir, LOCK_FILE, PUBLISHED_REF)
+    if len(published) != 1:
+        raise _not_frozen(f"{len(published)} commits on {PUBLISHED_REF} touch {LOCK_FILE}; "
+                          f"it must be committed once and merged to {PUBLISHED_REF}")
+    lock_commit = published[0]
+    if not is_ancestor(frame_dir, lock_commit, "HEAD") or committed_blob(frame_dir, LOCK_FILE, lock_commit) != blob:
+        raise _not_frozen(f"{LOCK_FILE} here is not the one on {PUBLISHED_REF}")
+    if not is_ancestor(frame_dir, commit, lock_commit) or commit == lock_commit:
+        raise _not_frozen(f"the locked commit {commit[:12]} is not an ancestor of the lock commit {lock_commit[:12]}")
+    frozen = committed_blob(frame_dir, FRAME_FILE, commit)
+    if frozen is None or hashlib.sha256(frozen).hexdigest() != sha:
+        raise _not_frozen(f"the frame at the locked commit {commit[:12]} does not match the locked sha256")
+    rows = rows_from_blob(frozen)
+    if ids_sha256([row["task_id"] for row in rows]) != ids_sha:
+        raise _not_frozen("the locked ids_sha256 does not match the frame at the locked commit")
+    try:
+        current = require_committed(frame_dir, FRAME_FILE)
+    except FrameError:
+        raise _not_frozen(f"{FRAME_FILE} is not committed or has uncommitted changes") from None
+    if current != frozen:
+        raise _not_frozen(f"{FRAME_FILE} changed after the freeze")
+    return lock, rows
 
 
 def draw(frame_dir: Path, n: int = SAMPLE_SIZE) -> dict:
-    lock = check_lock(frame_dir)
-    seed = seed_from_sha256(lock["sha256"])
-    sample, quota = draw_sample(read_jsonl(frame_dir / FRAME_FILE), n, seed)
+    if n != SAMPLE_SIZE and frame_dir.resolve() == default_frame_dir().resolve():
+        raise FrameError(f"FIX: the real frame draws exactly {SAMPLE_SIZE} tasks (RUBRIC.md item 8); drop --n")
+    lock, rows = check_lock(frame_dir)
+    seed = seed_from_sha256(lock["ids_sha256"])
+    sample, quota = draw_sample(rows, n, seed)
     write_jsonl(frame_dir / SAMPLE_FILE, sample)
-    meta = {"frame_sha256": lock["sha256"], "frame_commit": lock["commit"], "seed": seed, "n": n, "per_group": quota}
+    meta = {
+        "frame_sha256": lock["sha256"],
+        "frame_ids_sha256": lock["ids_sha256"],
+        "frame_commit": lock["commit"],
+        "seed": seed,
+        "n": len(sample),
+        "whole_frame": len(rows) <= n,
+        "per_group": quota,
+    }
     write_json(frame_dir / SAMPLE_META_FILE, meta)
     return meta
 
@@ -218,6 +336,6 @@ def register(sub: argparse._SubParsersAction) -> None:
     p_w = add("wilson", _cmd_wilson, "Print the 95%% Wilson interval for k of n")
     p_w.add_argument("--k", type=int, required=True)
     p_w.add_argument("--n", type=int, required=True)
-    add("freeze", _cmd_freeze, "Pin frame.jsonl's SHA-256 and commit in frame.lock")
-    p_d = add("draw", _cmd_draw, "Draw the stratified sample seeded by the frozen frame")
-    p_d.add_argument("--n", type=int, default=SAMPLE_SIZE)
+    add("freeze", _cmd_freeze, "Pin frame.jsonl's hashes and commit in frame.lock (once)")
+    p_d = add("draw", _cmd_draw, "Draw the stratified sample seeded by the frozen frame's task IDs")
+    p_d.add_argument("--n", type=int, default=SAMPLE_SIZE, help=f"Sample size; the real frame accepts only {SAMPLE_SIZE}")
