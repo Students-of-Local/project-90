@@ -17,22 +17,28 @@ import time
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from p90.factory.lanes import LaneConfig, load_lanes
 from p90.factory.ledger import Ledger, lane_status, state_dir
-from p90.factory.router import RouteError
+from p90.factory.router import BatchPending, LaneExhausted, NoOpenLane, RouteError
 from p90.schema import repo_root
 
 LOG = logging.getLogger("p90.factory")
 STAGES = ("claimed", "spec", "generator", "dev_eval", "heldout", "certified", "pr")
+STATUSES = ("queued", "running", "done", "failed")
 DEFAULT_SEEDS = (0, 1, 2)
+MAX_ATTEMPTS = 3  # tries of one stage before the family is marked failed for a person to look at
+BATCH_RECHECK_SECONDS = 600
+# A closed lane is not the stage's fault, so these parks do not use up a try.
+LANE_WAITS = (NoOpenLane, LaneExhausted, BatchPending)
 FAMILY_ID = re.compile(r"[a-z0-9][a-z0-9-]{0,63}")
 SCHEMA = """CREATE TABLE IF NOT EXISTS families (
     id TEXT PRIMARY KEY, stage TEXT NOT NULL, lane_last_used TEXT NOT NULL DEFAULT '',
     attempts INTEGER NOT NULL DEFAULT 0, parked_reason TEXT NOT NULL DEFAULT '',
-    branch TEXT NOT NULL, last_commit TEXT NOT NULL, seeds TEXT NOT NULL)"""
+    branch TEXT NOT NULL, last_commit TEXT NOT NULL, seeds TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'queued')"""
 
 
 class QueueError(RuntimeError):
@@ -72,6 +78,8 @@ class Queue:
         self.key_values = self.cfg.secrets(os.environ if env is None else env)
         self.ledger = Ledger(self.directory, secrets=self.key_values)
         self.progress = progress
+        self.now: Callable[[], datetime] = lambda: datetime.now(timezone.utc)
+        self.wakes: list[datetime | None] = []
 
     @contextmanager
     def _db(self) -> Iterator[sqlite3.Connection]:
@@ -83,6 +91,10 @@ class Queue:
             db.row_factory = sqlite3.Row
             db.execute("PRAGMA journal_mode=WAL")
             db.execute(SCHEMA)
+            if "status" not in {column[1] for column in db.execute("PRAGMA table_info(families)")}:
+                with db:  # a queue made before families had a status
+                    db.execute("ALTER TABLE families ADD COLUMN status TEXT NOT NULL DEFAULT 'queued'")
+                    db.execute("UPDATE families SET status = 'done' WHERE stage = ?", (STAGES[-1],))
             with db:
                 yield db
         finally:
@@ -94,6 +106,12 @@ class Queue:
 
     def row(self, family_id: str) -> dict | None:
         return next((row for row in self.rows() if row["id"] == family_id), None)
+
+    def counts(self) -> dict[str, int]:
+        counts = dict.fromkeys(STATUSES, 0)
+        for row in self.rows():
+            counts[row["status"]] += 1
+        return counts
 
     def _update(self, family_id: str, **fields) -> None:
         values = [self.ledger.redact(v) if isinstance(v, str) else v for v in fields.values()]
@@ -181,22 +199,64 @@ class Queue:
             self._emit(family_id, STAGES[0], "advanced")
 
     def resume(self, runner: Callable[[StageContext], None], family_id: str | None = None) -> list[dict]:
-        """Carry every unfinished family forward until it finishes or has to park."""
+        """Carry every unfinished family forward until it finishes, parks or fails.
+
+        `self.wakes` gets, per parked family, when trying again can help: now for a lane that
+        just closed, the earliest reset when every lane is closed, None when only a person can.
+        """
         with self._exclusive():
             if family_id is not None and not self.row(family_id):
                 raise QueueError(f"family {family_id} is not queued")
+            self.ledger.reconcile_orphans()
+            self.wakes = []
             for row in self.rows():
-                if row["stage"] == STAGES[-1] or family_id not in (None, row["id"]):
+                if row["status"] in ("done", "failed") or family_id not in (None, row["id"]):
+                    continue
+                if row["status"] == "running":  # left by a killed run; nothing else runs while we hold the lock
+                    self._update(row["id"], status="queued")
+                if row["attempts"] >= MAX_ATTEMPTS:
+                    self._fail(row["id"])
                     continue
                 try:
                     self._advance_family(row["id"], runner)
+                except LANE_WAITS as error:
+                    self._park(row["id"], str(error), counted=False)
+                    self.wakes.append(self._wake(error))
                 except (RouteError, QueueError) as error:
                     self._park(row["id"], str(error))
+                    self.wakes.append(None)
                 except Exception as exc:  # the message is not trusted to be free of secrets
                     self._park(row["id"], type(exc).__name__)
+                    self.wakes.append(None)
         return self.rows()
 
+    def run(self, runner: Callable[[StageContext], None], *, sleep: Callable[[float], None] = time.sleep) -> list[dict]:
+        """Resume until every family is done or failed, sleeping while the lanes it needs are closed.
+
+        Returns early, after posting a parked event, when nothing can move without a person.
+        """
+        while True:
+            before = [(r["id"], r["stage"], r["status"], r["attempts"]) for r in self.rows()]
+            rows = self.resume(runner)
+            if all(row["status"] in ("done", "failed") for row in rows):
+                return rows
+            if [(r["id"], r["stage"], r["status"], r["attempts"]) for r in rows] != before:
+                continue
+            wake = min((w for w in self.wakes if w is not None), default=None)
+            self._emit_queue("parked", wake)
+            if wake is None:
+                return rows
+            sleep(max((wake - self.now()).total_seconds(), 0))
+
+    def _wake(self, error: RouteError) -> datetime | None:
+        if isinstance(error, NoOpenLane):
+            return error.earliest_reset
+        if isinstance(error, BatchPending):
+            return self.now() + timedelta(seconds=BATCH_RECHECK_SECONDS)
+        return self.now()  # LaneExhausted: the next lane may be open
+
     def _advance_family(self, family_id: str, runner: Callable[[StageContext], None]) -> None:
+        self._update(family_id, status="running")
         row = self.row(family_id)
         while row["stage"] != STAGES[-1]:
             stage = STAGES[STAGES.index(row["stage"]) + 1]
@@ -222,27 +282,50 @@ class Queue:
             )
             self._emit(family_id, stage, "advanced")
             row = self.row(family_id)
+        self._update(family_id, status="done")
 
     def _last_lane(self, family_id: str) -> str:
         used = [r["lane"] for r in self.ledger.records() if r.get("family_id") == family_id]
         return used[-1] if used else ""
 
-    def _park(self, family_id: str, reason: str) -> None:
-        self._update(family_id, parked_reason=reason, lane_last_used=self._last_lane(family_id))
+    def _park(self, family_id: str, reason: str, *, counted: bool = True) -> None:
+        attempts = self.row(family_id)["attempts"] - (0 if counted else 1)
+        self._update(
+            family_id, parked_reason=reason, lane_last_used=self._last_lane(family_id),
+            attempts=max(attempts, 0), status="queued",
+        )
         self._emit(family_id, self.row(family_id)["stage"], "parked", reason)
+        if attempts >= MAX_ATTEMPTS:
+            self._fail(family_id)
+
+    def _fail(self, family_id: str) -> None:
+        row = self.row(family_id)
+        self._update(family_id, status="failed")
+        self._emit(family_id, row["stage"], "failed", f"{row['attempts']} tries: {row['parked_reason']}")
+
+    def _lanes(self) -> list[dict]:
+        return [
+            {
+                "lane": r["lane"], "state": r["state"], "spent": str(r["spent"]),
+                "remaining": None if r["remaining"] is None else str(r["remaining"]),
+            }
+            for r in lane_status(self.cfg, self.ledger, self.now())
+        ]
 
     def _emit(self, family_id: str, stage: str, status: str, reason: str = "") -> None:
+        self._send(lambda: {
+            "event": "factory.stage", "family_id": family_id, "stage": stage, "status": status,
+            "reason": self.ledger.redact(reason), "lanes": self._lanes(),
+        })
+
+    def _emit_queue(self, status: str, until: datetime | None) -> None:
+        self._send(lambda: {
+            "event": "factory.queue", "status": status, "until": until.isoformat() if until else None,
+            "counts": self.counts(), "lanes": self._lanes(),
+        })
+
+    def _send(self, event: Callable[[], dict]) -> None:
         try:
-            lanes = [
-                {
-                    "lane": r["lane"], "state": r["state"], "spent": str(r["spent"]),
-                    "remaining": None if r["remaining"] is None else str(r["remaining"]),
-                }
-                for r in lane_status(self.cfg, self.ledger, datetime.now(timezone.utc))
-            ]
-            self.progress({
-                "event": "factory.stage", "family_id": family_id, "stage": stage, "status": status,
-                "reason": self.ledger.redact(reason), "lanes": lanes,
-            })
+            self.progress(event())
         except Exception as exc:  # progress reporting never stops the work
             LOG.warning("progress hook failed: %s", type(exc).__name__)
