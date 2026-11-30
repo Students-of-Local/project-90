@@ -3,21 +3,24 @@ from __future__ import annotations
 
 import json
 import os
+import socket
 import tempfile
 import threading
+import time
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from p90.factory.lanes import Lane
-from p90.factory.providers import ProviderError, call, classify
+from p90.factory.providers import ProviderError, call, classify, parse_retry_after
 
 KEY = "sk-fake-0123456789abcdef"
 ENV = {"K": KEY, "ACCT": "acct-fake-42"}
 
 
 def lane(provider: str, url: str = "", kind: str = "credit", account_env: str = "") -> Lane:
-    return Lane(id=provider, provider=provider, kind=kind, models=(), base_url=url, key_env="K", account_env=account_env)
+    models = ("m", "haiku", "auto", "anthropic/claude-opus-4")
+    return Lane(id=provider, provider=provider, kind=kind, models=models, base_url=url, key_env="K", account_env=account_env)
 
 
 class FakeAPI:
@@ -125,6 +128,73 @@ class AdapterCase(ProviderCase):
         self.assertEqual(seen["argv"][seen["argv"].index("--tools") + 1], "")
         self.assertFalse({"ANTHROPIC_API_KEY", "P90_X_KEY", "COPY"} & set(seen["env"]))
         self.assertEqual(reply.tokens_in, 2)
+
+    def test_call_refuses_a_paid_or_unlisted_model_before_sending(self) -> None:
+        """A2-r1 H5: the adapter itself refuses, so no caller can reach the network with it."""
+        api = FakeAPI(self)
+        api.replies += [(200, {}, {"choices": [{"message": {"content": "OK"}}]})] * 2
+        router = lane("openai", api.url, "free")
+        router = Lane(**{**router.__dict__, "base_url": "https://openrouter.ai/api/v1"})
+        self.assertEqual(self.failure(router, "anthropic/claude-opus-4").kind, "client")
+        self.assertEqual(self.failure(lane("openai", api.url, "free"), "not-listed").kind, "client")
+        self.assertEqual(api.seen, [])
+
+    def test_retry_after_must_be_finite_and_is_capped(self) -> None:
+        """A2-r1 H7."""
+        self.assertEqual(
+            [parse_retry_after(v) for v in ("inf", "nan", "-1", "1e12", "30", "2.5s", "soon")],
+            [None, None, None, 3600.0, 30.0, 2.5, None],
+        )
+
+    def test_lost_reply_is_marked_maybe_billed(self) -> None:
+        """A connection that fails before sending is safe to retry; a reply cut off after it is not."""
+        refused = self.failure(lane("openai", "http://127.0.0.1:1", "free"))
+        self.assertEqual((refused.kind, refused.maybe_billed), ("network", False))
+        server = socket.socket()
+        server.bind(("127.0.0.1", 0))
+        server.listen(1)
+        self.addCleanup(server.close)
+
+        def cut_off() -> None:
+            conn, _ = server.accept()
+            conn.recv(65536)
+            conn.sendall(b"HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: 500\r\n\r\n{")
+            conn.close()
+
+        threading.Thread(target=cut_off, daemon=True).start()
+        lost = self.failure(lane("openai", f"http://127.0.0.1:{server.getsockname()[1]}", "free"))
+        self.assertEqual((lost.kind, lost.maybe_billed), ("network", True))
+
+    def test_cursor_prompt_cannot_be_read_as_a_flag(self) -> None:
+        """A2-r1 H8: everything after "--" is the prompt."""
+        with tempfile.TemporaryDirectory() as tmp:
+            fake = Path(tmp) / "cursor-agent"
+            fake.write_text("#!/usr/bin/env python3\nimport json,sys\nprint(json.dumps({'result': json.dumps(sys.argv[1:])}))\n")
+            fake.chmod(0o755)
+            env = {"PATH": f"{tmp}:{os.environ['PATH']}"}
+            reply = call(lane("cursor-cli", kind="subscription"), "auto", "--force now", output_cap=16, thinking=0, env=env)
+            self.assertEqual(json.loads(reply.text)[-2:], ["--", "--force now"])
+            self.assertEqual(self.failure(lane("cursor-cli", kind="subscription"), "auto").kind, "client")
+
+    def test_subscription_usage_limit_is_its_own_error_with_the_reset(self) -> None:
+        """A2-r1 #40 BLOCK 3: a usage-limit reply is not a generic client error."""
+        soon = int(time.time()) + 5400
+        cases = (
+            (f"Claude AI usage limit reached|{soon}", 5300, 5400),
+            ("You've hit your limit \u00b7 resets 3pm (America/New_York)", 1, 86400),
+            ("5-hour limit reached", 3600, 3600),
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            fake = Path(tmp) / "claude"
+            env = {"PATH": f"{tmp}:{os.environ['PATH']}"}
+            for text, low, high in cases:
+                fake.write_text(f"#!/usr/bin/env python3\nimport json\nprint(json.dumps({{'is_error': True, 'result': {text!r}}}))\nraise SystemExit(1)\n")
+                fake.chmod(0o755)
+                with self.subTest(text=text), self.assertRaises(ProviderError) as caught:
+                    call(lane("claude-cli", kind="subscription"), "haiku", "say hi", output_cap=16, thinking=0, env=env)
+                self.assertEqual(caught.exception.kind, "usage_limit")
+                self.assertTrue(low <= caught.exception.retry_after <= high, caught.exception.retry_after)
+                self.assertNotIn("resets", str(caught.exception))
 
 
 if __name__ == "__main__":
