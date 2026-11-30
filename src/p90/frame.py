@@ -9,6 +9,7 @@ public. Every hash is taken over committed git blobs. Standard library only.
 from __future__ import annotations
 
 import argparse
+import csv
 import hashlib
 import json
 import math
@@ -27,6 +28,10 @@ from typing import Callable
 
 from p90.schema import repo_root
 
+SOURCE_FILE = "source.json"
+RUBRIC_FILE = "RUBRIC.md"
+RUBRIC_BEGIN = "<!-- rubric:begin -->"
+RUBRIC_END = "<!-- rubric:end -->"
 FRAME_FILE = "frame.jsonl"
 LOCK_FILE = "frame.lock"
 SAMPLE_FILE = "sample.jsonl"
@@ -45,6 +50,18 @@ DRAND_RELAYS = ("https://api.drand.sh", "https://drand.cloudflare.com")
 BEACON_DELAY = 60
 GITHUB_REMOTE_RE = re.compile(r"github\.com[:/]([^/]+)/([^/]+?)(?:\.git)?/?$")
 Z95 = NormalDist().inv_cdf(0.975)
+RECHECK_SIZE = 200
+MAX_TOKENS = 400
+# Pre-registered in RUBRIC.md: who labels, with which model.
+LABELERS = {
+    "haiku": "claude-haiku-5-5",
+    "flashlite": "gemini-3.1-flash-lite",
+    "adjudicator": "claude-sonnet-5-5",
+    "recheck": "claude-sonnet-5-5",
+}
+FIRST_PASS = ("haiku", "flashlite")
+PROMPT_LABELERS = (*FIRST_PASS, "recheck")
+CSV_COLUMNS = ("O*NET-SOC Code", "Title", "Task ID", "Task")
 
 
 class FrameError(Exception):
@@ -423,8 +440,133 @@ def draw(frame_dir: Path, n: int = SAMPLE_SIZE, *, pulls: Callable[[Path, str], 
     return meta
 
 
+def read_source(frame_dir: Path) -> dict:
+    try:
+        src = json.loads((frame_dir / SOURCE_FILE).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise FrameError(f"FIX: cannot read the source pin {frame_dir / SOURCE_FILE}: {exc}") from None
+    missing = [k for k in ("version", "url", "sha256", "statements", "file") if k not in src]
+    if missing:
+        raise FrameError(f"FIX: the source pin {frame_dir / SOURCE_FILE} lacks {', '.join(missing)}")
+    return src
+
+
+def fetch(frame_dir: Path, opener=urllib.request.urlopen) -> tuple[Path, str]:
+    """Download the pinned O*NET file if it is missing; either way, prove its SHA-256."""
+    src = read_source(frame_dir)
+    dest = frame_dir / src["file"]
+    if dest.is_file():
+        got = sha256_file(dest)
+        if got != src["sha256"]:
+            raise FrameError(f"FIX: {dest} has sha256 {got}, pinned {src['sha256']}; delete it and fetch again")
+        return dest, "verified"
+    if not src["url"].startswith("https://"):
+        raise FrameError(f"FIX: the pinned url must be https, got {src['url']}")
+    part = dest.with_name(dest.name + ".part")
+    part.parent.mkdir(parents=True, exist_ok=True)
+    request = urllib.request.Request(src["url"], headers={"User-Agent": "p90-frame-fetch"})
+    with opener(request, timeout=60) as resp, part.open("wb") as fh:
+        for block in iter(lambda: resp.read(1 << 20), b""):
+            fh.write(block)
+    got = sha256_file(part)
+    if got != src["sha256"]:
+        part.unlink()
+        raise FrameError(
+            f"FIX: downloaded sha256 {got} does not match the pin {src['sha256']}; the upstream file changed, "
+            "and the pin may only change by re-registering the frame"
+        )
+    part.replace(dest)
+    return dest, "downloaded"
+
+
+def load_population(frame_dir: Path) -> tuple[list[dict], dict]:
+    """Every pinned task statement as {task_id, soc, group, title, task}, sorted by task ID."""
+    src = read_source(frame_dir)
+    path = frame_dir / src["file"]
+    if not path.is_file() or sha256_file(path) != src["sha256"]:
+        raise FrameError(f"FIX: {path} is missing or not the pinned file; run `p90 frame fetch`")
+    with path.open(encoding="utf-8", newline="") as fh:
+        reader = csv.DictReader(fh)
+        missing = [col for col in CSV_COLUMNS if col not in (reader.fieldnames or [])]
+        if missing:
+            raise FrameError(f"FIX: {path} lacks columns {missing}")
+        rows = [
+            {"task_id": r["Task ID"], "soc": r["O*NET-SOC Code"], "group": r["O*NET-SOC Code"][:2],
+             "title": r["Title"], "task": r["Task"]}
+            for r in reader
+        ]
+    ids = [row["task_id"] for row in rows]
+    if not all(i.isdigit() for i in ids) or len(set(ids)) != len(ids):
+        raise FrameError(f"FIX: {path} has a non-numeric or repeated Task ID")
+    if len(rows) != src["statements"]:
+        raise FrameError(f"FIX: {path} has {len(rows)} statements, the pin says {src['statements']}")
+    return sorted(rows, key=task_key), src
+
+
+def rubric_text(path: Path) -> str:
+    """The labeler text between the rubric markers, exactly as committed."""
+    text = path.read_text(encoding="utf-8")
+    start, end = text.find(RUBRIC_BEGIN), text.find(RUBRIC_END)
+    if start < 0 or end < start:
+        raise FrameError(f"FIX: {path} lacks the {RUBRIC_BEGIN} ... {RUBRIC_END} block")
+    return text[start + len(RUBRIC_BEGIN):end].strip("\n")
+
+
+def recheck_ids(population: list[dict], source_sha256: str) -> list[str]:
+    """The 200 statements for the blind second pass, fixed by the pinned source file."""
+    rng = random.Random(seed_from_sha256(source_sha256))
+    ids = [row["task_id"] for row in population]
+    return sorted(rng.sample(ids, min(RECHECK_SIZE, len(ids))), key=int)
+
+
+def statement_text(row: dict) -> str:
+    return f"Task ID: {row['task_id']}\nOccupation: {row['title']} (O*NET-SOC {row['soc']})\nTask statement: {row['task']}"
+
+
+def prompt_row(labeler: str, row: dict, rubric: str, user: str) -> dict:
+    return {
+        "custom_id": f"{labeler}-{row['task_id']}",
+        "labeler": labeler,
+        "model": LABELERS[labeler],
+        "task_id": row["task_id"],
+        "temperature": 0,
+        "max_tokens": MAX_TOKENS,
+        "system": rubric,
+        "user": user,
+    }
+
+
+def build_prompts(frame_dir: Path, labeler: str, rubric_path: Path) -> list[dict]:
+    population, src = load_population(frame_dir)
+    rubric = rubric_text(rubric_path)
+    if labeler in FIRST_PASS:
+        rows = population
+    elif labeler == "recheck":
+        wanted = set(recheck_ids(population, src["sha256"]))
+        rows = [row for row in population if row["task_id"] in wanted]
+    else:
+        raise FrameError(f"FIX: no prompts for labeler {labeler!r}; choose one of {', '.join(PROMPT_LABELERS)}")
+    return [prompt_row(labeler, row, rubric, statement_text(row)) for row in rows]
+
+
 def _frame_dir(args: argparse.Namespace) -> Path:
     return Path(args.frame_dir) if args.frame_dir else default_frame_dir()
+
+
+def _cmd_fetch(args: argparse.Namespace) -> int:
+    path, how = fetch(_frame_dir(args))
+    print(f"{how} {path} sha256={sha256_file(path)}")
+    return 0
+
+
+def _cmd_prompts(args: argparse.Namespace) -> int:
+    frame_dir = _frame_dir(args)
+    rubric = Path(args.rubric) if args.rubric else frame_dir / RUBRIC_FILE
+    rows = build_prompts(frame_dir, args.labeler, rubric)
+    out = Path(args.out) if args.out else repo_root() / "runs" / "frame" / f"{args.labeler}.prompts.jsonl"
+    write_jsonl(out, rows)
+    print(f"wrote {len(rows)} {args.labeler} requests ({LABELERS[args.labeler]}, temperature 0) to {out}")
+    return 0
 
 
 def _cmd_wilson(args: argparse.Namespace) -> int:
@@ -477,6 +619,11 @@ def register(sub: argparse._SubParsersAction) -> None:
         p.set_defaults(func=_run(func))
         return p
 
+    add("fetch", _cmd_fetch, "Download the pinned O*NET task statements and verify their SHA-256")
+    p_p = add("prompts", _cmd_prompts, "Write one labeling request per statement as JSONL (no network)")
+    p_p.add_argument("--labeler", required=True, choices=PROMPT_LABELERS)
+    p_p.add_argument("--rubric", default=None, help="Rubric path (default: <frame-dir>/RUBRIC.md)")
+    p_p.add_argument("--out", default=None, help="Output JSONL (default: runs/frame/<labeler>.prompts.jsonl)")
     p_w = add("wilson", _cmd_wilson, "Print the 95%% Wilson interval for k of n")
     p_w.add_argument("--k", type=int, required=True)
     p_w.add_argument("--n", type=int, required=True)
