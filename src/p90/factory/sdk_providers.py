@@ -41,9 +41,9 @@ def _anthropic_guard(lane: Lane, request):
     try:
         return request()
     except anthropic.APITimeoutError:
-        raise ProviderError("timeout", "no reply in time") from None
-    except anthropic.APIConnectionError:
-        raise ProviderError("network", "connection failed") from None
+        raise ProviderError("timeout", "no reply in time", maybe_billed=True) from None
+    except anthropic.APIConnectionError as exc:
+        raise _network_error(exc.__cause__) from None
     except anthropic.APIStatusError as exc:
         raise classify(
             lane, exc.status_code, f"{exc.message} {exc.body}", code=getattr(exc, "error_code", None) or "",
@@ -51,10 +51,18 @@ def _anthropic_guard(lane: Lane, request):
         ) from None
 
 
+def _network_error(cause: BaseException | None) -> ProviderError:
+    """Only a failed connect proves the request never landed; any later loss may have been billed."""
+    if isinstance(cause, _transport_errors("ConnectError")):
+        return ProviderError("network", "connection failed")
+    return ProviderError("network", "reply lost after the request was sent", maybe_billed=True)
+
+
 def _anthropic_reply(message) -> Reply:
     usage = message.usage
     thinking = getattr(getattr(usage, "output_tokens_details", None), "thinking_tokens", 0) or 0
-    cached = (usage.cache_creation_input_tokens or 0) + (usage.cache_read_input_tokens or 0)
+    # A cache write bills at up to 2x input and a cache read below 1x; both are counted high, never low.
+    cached = 2 * (usage.cache_creation_input_tokens or 0) + (usage.cache_read_input_tokens or 0)
     return Reply(
         text="".join(b.text for b in message.content if b.type == "text"),
         tokens_in=usage.input_tokens + cached,
@@ -125,9 +133,9 @@ def call_gemini(lane: Lane, model: str, prompt: str, *, output_cap: int, thinkin
             retry_after=parse_retry_after(header or (delay and delay.group(1))),
         ) from None
     except _transport_errors("TimeoutException"):
-        raise ProviderError("timeout", "no reply in time") from None
-    except _transport_errors("TransportError"):
-        raise ProviderError("network", "connection failed") from None
+        raise ProviderError("timeout", "no reply in time", maybe_billed=True) from None
+    except _transport_errors("TransportError") as exc:
+        raise _network_error(exc) from None
     usage = response.usage_metadata
     return Reply(
         text=response.text or "",
