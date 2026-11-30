@@ -13,7 +13,7 @@ import time
 import tomllib
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
 
@@ -27,6 +27,7 @@ LOG = logging.getLogger("p90.factory")
 MAX_SERVER_RETRIES = 3
 MAX_RATE_RETRIES = 5
 MAX_WAIT_SECONDS = 300
+DEFAULT_PARK_SECONDS = 3600
 FRAMING_TOKENS = 64
 
 
@@ -62,8 +63,12 @@ class LaneExhausted(RouteError):
 
 
 class NoOpenLane(RouteError):
-    def __init__(self, task_kind: str, refused: list[tuple[str, str, str, str]]):
-        self.refused = refused
+    """`earliest_reset` is the soonest time a parked candidate lane opens again, if any is parked."""
+
+    def __init__(
+        self, task_kind: str, refused: list[tuple[str, str, str, str]], earliest_reset: datetime | None = None,
+    ):
+        self.refused, self.earliest_reset = refused, earliest_reset
         detail = "; ".join(f"{lane}/{model}: {code} ({reason})" for lane, model, code, reason in refused)
         super().__init__(f"no open lane for {task_kind}: {detail}")
 
@@ -119,7 +124,12 @@ class Router:
             result = self.attempt(candidate, prompt, max_tokens, refused, family_id=family_id, stage=stage)
             if result:
                 return result
-        raise NoOpenLane(task_kind, refused)
+        raise NoOpenLane(task_kind, refused, self.earliest_reset({c.lane for c in candidates}))
+
+    def earliest_reset(self, lanes: set[str]) -> datetime | None:
+        state, now = self.ledger.state(), self.now()
+        times = [t for t in (self.ledger.parked_until(lane, now, state) for lane in lanes) if t]
+        return min(times, default=None)
 
     def worst_case(self, lane: Lane, model: str, prompt: str, output_cap: int) -> Decimal:
         # A token is at least one byte, so the byte length bounds the input tokens.
@@ -167,8 +177,17 @@ class Router:
                     self.ledger.mark_exhausted(lane.id, error.reason, now=self.now())
                     self.ledger.release(hold)
                     raise LaneExhausted(lane.id, error.reason) from None
-                if error.kind == "timeout":
-                    return no("timeout", "no reply; the hold stays because the call may be billed")
+                if error.kind == "usage_limit" or (
+                    error.kind == "rate_limit" and (error.retry_after or 0) > MAX_WAIT_SECONDS
+                ):
+                    # Not billed: the provider refused before doing the work.
+                    until = self.now() + timedelta(seconds=error.retry_after or DEFAULT_PARK_SECONDS)
+                    self.ledger.park(lane.id, until, error.reason)
+                    self.ledger.release(hold)
+                    return no("parked", f"{error.kind}; parked until {until.isoformat()}")
+                if error.kind == "timeout" or error.maybe_billed:
+                    # Sent and maybe billed: never resent on this hold, never released.
+                    return no(error.kind, "no reply; the hold stays because the call may be billed")
                 if not self._wait_to_retry(lane, error, retries):
                     self.ledger.release(hold)
                     return no(error.kind, error.reason)
@@ -176,8 +195,11 @@ class Router:
                 raise RouteError(f"{lane.id} call failed: {type(exc).__name__}") from None
 
         usage = (reply.tokens_in, reply.tokens_out, reply.tokens_thinking)
+        # Priced on the day the hold was taken, so a reply landing after a price change keeps its price.
+        stamp = self.ledger.state()["holds"].get(hold, {}).get("ts")
+        priced = datetime.fromisoformat(stamp) if stamp else self.now()
         # A paid reply without usage numbers is charged at the worst case.
-        cost = self.cfg.cost(lane, model, *usage, when=self.now()) if any(usage) else worst
+        cost = self.cfg.cost(lane, model, *usage, when=priced) if any(usage) else worst
         self.ledger.settle(
             hold, lane=lane.id, model=model, mode="standard", cost_usd=cost, tokens_in=reply.tokens_in,
             tokens_out=reply.tokens_out, tokens_thinking=reply.tokens_thinking,

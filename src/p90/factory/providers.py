@@ -18,6 +18,8 @@ import urllib.error
 import urllib.request
 from collections.abc import Mapping
 from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from p90.factory.lanes import Lane
 
@@ -26,6 +28,9 @@ MAX_RETRY_AFTER = 3600.0
 USER_AGENT = "project-90-factory"
 # Gemini adds this to ordinary rate limits, so it is not a sign of a billing stop.
 GEMINI_BOILERPLATE = "please check your plan and billing details"
+# A subscription tool's usage-limit reply. Its reset time, when given, is parsed below.
+USAGE_LIMIT = re.compile(r"usage limit|limit reached|hit your limit|limit will reset", re.I)
+DEFAULT_RESET_SECONDS = 3600.0
 SECRETISH_ENV = ("ANTHROPIC_", "CLAUDE_CODE_USE_", "CURSOR_API", "OPENAI_", "GEMINI_", "GOOGLE_")
 
 
@@ -39,7 +44,7 @@ class Reply:
 
 
 class ProviderError(Exception):
-    """kind: exhausted | rate_limit | server | network | timeout | client.
+    """kind: exhausted | usage_limit | rate_limit | server | network | timeout | client.
 
     `maybe_billed` is True when the request may have reached the provider and the reply was
     lost, so the call must be neither retried nor released.
@@ -84,6 +89,27 @@ def parse_retry_after(value) -> float | None:
     except ValueError:
         return None
     return min(seconds, MAX_RETRY_AFTER) if math.isfinite(seconds) and seconds >= 0 else None
+
+
+def usage_limit_wait(text: str, now: datetime | None = None) -> float | None:
+    """Seconds until a usage limit named in `text` resets, an hour when it gives no time, else None."""
+    if not USAGE_LIMIT.search(text):
+        return None
+    now = now or datetime.now(timezone.utc)
+    epoch = re.search(r"\|(\d{10})\b", text)
+    if epoch:
+        return min(max(float(epoch.group(1)) - now.timestamp(), 0.0), 86400.0)
+    clock = re.search(r"resets?(?: at)? (\d{1,2})(?::(\d{2}))?\s*([ap]m)(?:\s*\(([\w/+-]+)\))?", text, re.I)
+    if not clock:
+        return DEFAULT_RESET_SECONDS
+    try:
+        zone = ZoneInfo(clock.group(4)) if clock.group(4) else None
+    except (ZoneInfoNotFoundError, ValueError):
+        zone = None
+    local = now.astimezone(zone)  # None: this machine's zone, which is the tool's too
+    hour = int(clock.group(1)) % 12 + (12 if clock.group(3).lower() == "pm" else 0)
+    reset = local.replace(hour=hour, minute=int(clock.group(2) or 0), second=0, microsecond=0)
+    return ((reset if reset > local else reset + timedelta(days=1)) - local).total_seconds()
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -170,6 +196,9 @@ def call_cli(lane: Lane, model: str, prompt: str, *, env: Mapping[str, str], sec
             request_id=str(data.get("request_id") or data.get("session_id") or ""),
         )
     except (ValueError, KeyError, AttributeError):
+        wait = usage_limit_wait(f"{done.stdout}\n{done.stderr}")
+        if wait is not None:
+            raise ProviderError("usage_limit", f"{argv[0]} usage limit reached", retry_after=wait) from None
         raise ProviderError("client", f"{argv[0]} failed (exit {done.returncode})") from None
 
 
