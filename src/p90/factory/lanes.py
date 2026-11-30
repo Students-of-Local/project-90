@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import tomllib
 import urllib.parse
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
 from decimal import Decimal
@@ -70,6 +71,11 @@ class Lane:
 class LaneConfig:
     lanes: dict[str, Lane]
     prices: dict[str, tuple[Price, ...]]
+
+    def secrets(self, env: Mapping[str, str]) -> tuple[str, ...]:
+        """Every key and account value in `env`, so writers and errors can redact them."""
+        names = [n for lane in self.lanes.values() for n in (lane.key_env, lane.account_env) if n]
+        return tuple(env[n] for n in names if len(env.get(n, "")) >= 6)
 
     def price(self, model: str, when: datetime) -> Price:
         """The newest price in effect on `when` (UTC date), else the earliest known one."""
