@@ -6,6 +6,7 @@ import json
 import sys
 from pathlib import Path
 
+from p90 import frame
 from p90.backends import LocalBackend
 from p90.catalog import (
     CERTIFICATION_DISCLAIMER,
@@ -570,6 +571,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_we.add_argument("--json", action="store_true")
     p_we.set_defaults(func=_cmd_webhook_emit)
 
+    frame.register(sub)
     return ap
 
 
