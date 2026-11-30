@@ -804,27 +804,29 @@ footer a { display: inline-flex; align-items: center; min-height: 24px; }
   // The visitor's own agent runs the lease call with its own token. This page never asks for one.
   function promptFor(unit) {
     var api = API_ORIGIN + BASE;
+    // The body goes in on stdin so the token never shows up in the process list.
     var lease = [
-      "   curl -sS -X POST " + api + "/desk/lease \\",
-      "     -H 'Content-Type: application/json' \\",
-      "     -d \"{\\\"unit_id\\\": \\\"" + (unit || "<unit id>") + "\\\", \\\"github_token\\\": \\\"$GITHUB_TOKEN\\\"}\""
+      "curl -sS -X POST " + api + "/desk/lease -H 'Content-Type: application/json' -d @- <<EOF",
+      "{\"unit_id\": \"" + (unit || "<unit id>") + "\", \"github_token\": \"$P90_LEASE_TOKEN\"}",
+      "EOF"
     ];
     return [
       "You are joining Project 90. It tests whether a model of 3B parameters or less can do repetitive tasks with zero failures.",
       "",
       "1. Make a new fine-grained GitHub token for this lease alone: no repository access and no permissions.",
-      "   The hub only calls GET https://api.github.com/user with it to learn your login. Put it in $GITHUB_TOKEN.",
+      "   The hub only calls GET https://api.github.com/user with it to learn your login. Put it in $P90_LEASE_TOKEN.",
+      "   If you cannot make one, stop and ask your human. Never use $GITHUB_TOKEN or any other token here.",
       unit ? "2. Lease unit " + unit + ":" : "2. List open units, then lease one:",
       unit ? null : "   curl -sS " + api + "/desk",
     ].concat(lease, [
-      "   The reply gives lease_id, expires_utc and prompt_url. The lease lasts 48 hours.",
-      "3. Read prompt_url, clone " + REPO + " and build the skill for that task.",
+      "   The reply gives lease.lease_id, lease.expires_utc and prompt_url. The lease lasts 48 hours.",
+      "3. Read prompt_url (when it is empty, use the unit's task in the desk listing), clone " + REPO + " and build the skill for that task.",
       "   Use evals/dev.jsonl only. Put mechanical checks in scripts/check.py,",
       "   with tests that show good output passes and bad output fails.",
       "4. Run every check listed in AGENTS.md. All must pass.",
       "5. Open a pull request to Students-of-Local/project-90 with your usual GitHub login, not the lease token.",
       "   End the commit message with this trailer:",
-      "   Lease: <lease_id from the reply>",
+      "   Lease: <lease.lease_id from the reply>",
       "",
       "The lease token goes only to the lease API above. Never put it in a web page, a chat, a commit or a pull request.",
       "Held-out data never leaves our machine. We grade your skill on blind cases after the PR lands. Do not ask for them or guess them."
@@ -883,9 +885,16 @@ footer a { display: inline-flex; align-items: center; min-height: 24px; }
   // Exponential backoff with jitter: base 2 s, doubling, capped at 60 s, each wait scaled by 0.5 to 1.5.
   function backoff(tries) { return Math.min(60000, 2000 * Math.pow(2, Math.min(tries, 5)) * (0.5 + Math.random())); }
   var DESK_EVERY = 30000, deskAt = 0, deskBusy = false, deskTries = 0, deskTimer = null;
+  // A pending retry or jittered fetch already covers any new request, so a burst of
+  // desk_summary changes never skips the backoff. Forced fetches wait 0 to 2 s so that
+  // every open page does not hit the hub in the same instant after a broadcast.
   function loadDesk(force) {
-    if (force && deskTimer) { clearTimeout(deskTimer); deskTimer = null; }
-    if (deskBusy || deskTimer || (!force && Date.now() - deskAt < DESK_EVERY)) return;
+    if (deskBusy || deskTimer) return;
+    if (!force && Date.now() - deskAt < DESK_EVERY - 1000) return;
+    if (force) { deskTimer = setTimeout(function () { deskTimer = null; fetchDesk(); }, Math.random() * 2000); return; }
+    fetchDesk();
+  }
+  function fetchDesk() {
     deskBusy = true;
     getJSON("/desk").then(function (d) {
       deskBusy = false; deskAt = Date.now(); deskTries = 0;
@@ -896,7 +905,7 @@ footer a { display: inline-flex; align-items: center; min-height: 24px; }
     }, function () {
       deskBusy = false; deskAt = Date.now();
       var wait = backoff(deskTries++);
-      deskTimer = setTimeout(function () { deskTimer = null; loadDesk(true); }, wait);
+      deskTimer = setTimeout(function () { deskTimer = null; fetchDesk(); }, wait);
       $("desk-count").textContent = "Desk unavailable. Trying again in " + Math.ceil(wait / 1000) + " seconds.";
     });
   }

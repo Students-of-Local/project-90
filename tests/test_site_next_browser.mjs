@@ -163,7 +163,9 @@ async function main() {
     const copied = await page.evaluate(() => navigator.clipboard.readText());
     assert.match(copied, /Lease unit u0000/);
     assert.ok(copied.includes("curl -sS -X POST https://dbaney.com/p90/api/desk/lease"), "the lease call always targets dbaney.com");
-    assert.match(copied, /\\"unit_id\\": \\"u0000\\", \\"github_token\\": \\"\$GITHUB_TOKEN\\"/);
+    assert.match(copied, /"unit_id": "u0000", "github_token": "\$P90_LEASE_TOKEN"/);
+    assert.match(copied, /-d @- <<EOF/);
+    assert.doesNotMatch(copied, /github_token": "\$GITHUB_TOKEN/);
     assert.match(copied, /fine-grained GitHub token for this lease alone: no repository access and no permissions/);
     assert.match(copied, /only calls GET https:\/\/api\.github\.com\/user/);
     assert.match(copied, /The lease token goes only to the lease API above\. Never put it in a web page, a chat/);
@@ -211,6 +213,15 @@ async function main() {
     assert.match(await text(p2, "#agents-note"), /^1 working\. 0 desk leases held\.$/);
     assert.match(await text(p2, "#units"), /No open units yet/);
     await p2.waitForFunction(() => /Desk unavailable/.test(document.getElementById("desk-count").textContent));
+    // A burst of desk_summary changes while the desk is down must not skip the backoff: each push
+    // would otherwise force an immediate /desk fetch from every open page.
+    const burstStart = deskHits(hub);
+    for (let i = 0; i < 20; i += 1) {
+      hub.push({ ...FIX("live-today"), desk_summary: { open: i, leased: 0 } });
+      await new Promise((r) => setTimeout(r, 200));
+    }
+    const burst = deskHits(hub) - burstStart;
+    assert.ok(burst <= 8, `20 desk_summary pushes in 4 s while the desk is down cause at most 8 /desk fetches across 2 pages (got ${burst})`);
     assert.match(await text(p2, "#foot"), /Sample not drawn yet\. Skills certified in the registry: 8\./);
     await p2.close();
 
@@ -249,7 +260,7 @@ async function main() {
       for (const name of ["empty", "loaded", "live-today", "forward-grouped"]) await shoot(browser, hub, name, shotsDir);
       console.log(`screenshots in ${shotsDir}`);
     }
-    console.log("site/next browser test: 8 cases passed");
+    console.log("site/next browser test: 9 cases passed");
   } finally {
     await browser.close();
     hub.close();
