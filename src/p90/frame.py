@@ -740,6 +740,17 @@ def check_append_only(frame_dir: Path, name: str) -> None:
         previous = current
 
 
+def require_published(frame_dir: Path, name: str) -> bytes:
+    """The committed blob of `name`, when PUBLISHED_REF holds the same blob (RUBRIC.md item 6)."""
+    blob = require_committed(frame_dir, name)
+    if _git(frame_dir, "rev-parse", "--verify", "-q", f"{PUBLISHED_REF}^{{commit}}").returncode != 0:
+        raise FrameError(f"FIX: {PUBLISHED_REF} is missing; fetch it (reconcile reads only labels merged to main)")
+    if committed_blob(frame_dir, name, PUBLISHED_REF) != blob:
+        raise FrameError(f"FIX: {name} is not on {PUBLISHED_REF} as committed here; "
+                         "merge the labels to main and fetch before reconcile")
+    return blob
+
+
 def _kappa(first: dict, second: dict, ids: list[str], key: str) -> float | str:
     value = cohen_kappa([first[t][key] for t in ids], [second[t][key] for t in ids])
     return KAPPA_UNDEFINED if value is None else round(value, 6)
@@ -754,11 +765,11 @@ def _label_error(ids: list[str], recheck: dict, final: dict) -> dict:
 
 
 def reconcile(frame_dir: Path) -> dict:
-    """Write frame.jsonl from committed labels made under the committed, unchanged rubric."""
+    """Write frame.jsonl from labels on PUBLISHED_REF made under the committed, unchanged rubric."""
     population, src = load_population(frame_dir)
     _, rubric_sha = committed_rubric(frame_dir)
     manifest_name = f"{LABELS_DIR}/{MANIFEST_FILE}"
-    manifest = parse_manifest(require_committed(frame_dir, manifest_name))
+    manifest = parse_manifest(require_published(frame_dir, manifest_name))
     check_rubric_unchanged(manifest, rubric_sha)
     first_label = commits_touching(frame_dir, LABELS_DIR, "HEAD")[-1]
     if commits_touching(frame_dir, RUBRIC_FILE, f"{first_label}..HEAD"):
@@ -770,7 +781,7 @@ def reconcile(frame_dir: Path) -> dict:
         name = f"{LABELS_DIR}/{labeler}.jsonl"
         if optional and labeler not in manifest["labels_sha256"] and not (frame_dir / name).exists():
             return {}
-        blob = require_committed(frame_dir, name)
+        blob = require_published(frame_dir, name)
         sha = hashlib.sha256(blob).hexdigest()
         if manifest["labels_sha256"].get(labeler) != sha or manifest["rubric_sha256"].get(labeler) != rubric_sha:
             raise FrameError(f"FIX: {name} does not match {manifest_name}; labels enter only through ingest")

@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import shutil
 import sys
 from pathlib import Path
 
@@ -26,6 +27,10 @@ class LabelFixture(FrameFixture):
         super().setUp()
         self.place_file()
         self.ids = [str(1000 + i) for i in range(self.rows)]
+        self.origin = self.dir.parent / f"{self.dir.name}.origin.git"
+        git(self.dir.parent, "init", "-q", "--bare", "-b", "main", str(self.origin))
+        self.addCleanup(shutil.rmtree, self.origin, True)
+        git(self.dir, "remote", "add", "origin", str(self.origin))
 
     def write(self, name: str, rows: list) -> Path:
         path = self.dir / name
@@ -36,9 +41,15 @@ class LabelFixture(FrameFixture):
         path = self.write(f"{labeler}.results.jsonl", rows)
         return run_cli("frame", "ingest", "--frame-dir", str(self.dir), "--labeler", labeler, str(path))
 
-    def commit_labels(self, message: str = "labels") -> None:
+    def commit_labels(self, message: str = "labels", publish: bool = True) -> None:
         git(self.dir, "add", frame.LABELS_DIR)
         git(self.dir, "commit", "-q", "-m", message)
+        if publish:
+            self.publish()
+
+    def publish(self) -> None:
+        git(self.dir, "push", "-q", "-f", "origin", "HEAD:main")
+        git(self.dir, "fetch", "-q", "origin")
 
     def forge(self, labeler: str, rows: list[dict]) -> None:
         """Write a label file and its manifest entry by hand, the way someone bypassing ingest would."""
@@ -149,13 +160,13 @@ class TestReconcile(LabelFixture):
     def reconcile(self) -> tuple[int, str, str]:
         return run_cli("frame", "reconcile", "--frame-dir", str(self.dir))
 
-    def finish(self, adjudicated: dict[str, bool] | None = None) -> dict[str, bool]:
+    def finish(self, adjudicated: dict[str, bool] | None = None, publish: bool = True) -> dict[str, bool]:
         """Adjudicate every disagreement (default: in), run the recheck in agreement, commit; the final labels."""
         adjudicated = adjudicated or {t: True for t in self.split}
         self.assertEqual(self.ingest("adjudicator", [label(t, v) for t, v in adjudicated.items()])[0], 0)
         final = {**self.haiku, **adjudicated}
         self.assertEqual(self.ingest("recheck", [label(t, final[t]) for t in self.chosen])[0], 0)
-        self.commit_labels("adjudication and recheck")
+        self.commit_labels("adjudication and recheck", publish=publish)
         return final
 
     def test_reconcile_waits_for_adjudication(self) -> None:
@@ -264,6 +275,21 @@ class TestReconcile(LabelFixture):
         code, _, err = self.reconcile()
         self.assertEqual(code, 1)
         self.assertIn("changed in a commit after the first label", err)
+
+    def test_reconcile_reads_only_labels_on_origin_main(self) -> None:
+        # Round 2: labels committed but never published could be reconciled, reset and labeled again.
+        self.finish(publish=False)
+        code, _, err = self.reconcile()
+        self.assertEqual(code, 1)
+        self.assertIn("is not on origin/main as committed here", err)
+        self.assertFalse((self.dir / frame.FRAME_FILE).exists())
+        git(self.dir, "remote", "remove", "origin")
+        code, _, err = self.reconcile()
+        self.assertIn("origin/main is missing", err)
+        git(self.dir, "remote", "add", "origin", str(self.origin))
+        self.publish()
+        code, _, err = self.reconcile()
+        self.assertEqual(code, 0, err)
 
     def test_reconcile_takes_no_rubric_flag(self) -> None:
         self.finish()
