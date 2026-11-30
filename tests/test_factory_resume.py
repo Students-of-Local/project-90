@@ -226,6 +226,7 @@ class ResumeCase(QueueHarness):
         router = Router(CFG, two_lanes, self.queue.ledger, env=FAKE, caller=caller, now=lambda: clock[0])
 
         def runner(ctx) -> None:
+            write_cases(ctx)
             if ctx.stage == "spec":
                 router.route("draft", "write it", 50, family_id=ctx.family_id, stage=ctx.stage)
 
