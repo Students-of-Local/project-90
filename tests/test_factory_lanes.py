@@ -89,6 +89,11 @@ class TestLaneConfig(unittest.TestCase):
             {"extra": 'not_after = "2026-12-26"'},
             {"extra": "budget_usd = 5.0"},
             {"kind": "credit", "extra": "budget_usd = 5.0"},
+            # Wrong types from a hand edit (A2-r1 config types).
+            {"extra": 'enabled = "yes"'},
+            {"extra": 'account_env = 5'},
+            {"kind": "credit", "extra": 'budget_usd = "5"'},
+            {"kind": "credit", "extra": "budget_usd = true"},
         )
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "lanes.toml"
@@ -98,6 +103,13 @@ class TestLaneConfig(unittest.TestCase):
                 path.write_text(base.format(**{**ok, **change}))
                 with self.subTest(change=change), self.assertRaises(ConfigError):
                     load_lanes(path)
+            path.write_text(base.format(**ok).replace('models=["m"]', 'models="mm"'))
+            with self.assertRaises(ConfigError):
+                load_lanes(path)
+            path.write_text(base.format(**ok) + '[[prices.m]]\neffective_from = 2026-11-30\ninput = "1"\n'
+                            'output = 1\nbatch_input = 1\nbatch_output = 1\n')
+            with self.assertRaises(ConfigError):
+                load_lanes(path)
 
     def test_forbidden_identifiers_absent_from_factory_files(self) -> None:
         root = Path(__file__).resolve().parents[1]
