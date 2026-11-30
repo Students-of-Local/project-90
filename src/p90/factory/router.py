@@ -87,6 +87,23 @@ class BatchPending(RouteError):
         self.lane, self.batch_id, self.hold = lane, batch_id, hold
 
 
+class ReplyLost(RouteError):
+    """The request went out and no reply came back, so it may be billed. The hold stays for
+    `p90 lanes reconcile`, and this route call sends the request nowhere else."""
+
+    def __init__(self, lane: str, hold: str):
+        super().__init__(f"reply lost on lane {lane}; hold {hold} stays until reconciled")
+        self.lane, self.hold = lane, hold
+
+
+class BatchCollected(RouteError):
+    """Another worker settled this batch between our lookup and our poll."""
+
+    def __init__(self, hold: str):
+        super().__init__(f"batch hold {hold} was collected by another worker")
+        self.hold = hold
+
+
 class NoOpenLane(RouteError):
     """`earliest_reset` is the soonest time a parked candidate lane opens again, if any is parked."""
 
@@ -162,16 +179,20 @@ class Router:
         for candidate in candidates if family_id and stage else ():
             kept = self.ledger.cached_reply(reply_key(key, candidate.model))
             if kept:
-                return Result(
-                    kept["text"], kept["lane"], kept["model"], Decimal(0), kept["tokens_in"], kept["tokens_out"],
-                    kept["tokens_thinking"], kept["request_id"],
-                )
+                return self._kept_result(kept)
         # A batch already submitted for this request is collected before any refusal is
         # checked, and the request is never sent anywhere else while it may still land.
         pending = self._pending_hold(key)
         if pending:
             hold_id, hold = pending
-            result = self.collect(hold_id, refused)
+            try:
+                result = self.collect(hold_id, refused)
+            except BatchCollected:
+                # Another worker settled it after our lookup; its reply is kept for this stage.
+                kept = self.ledger.cached_reply(reply_key(key, hold["model"])) if family_id and stage else None
+                if not kept:
+                    raise
+                return self._kept_result(kept)
             if result:
                 return result
             candidates = [c for c in candidates if (c.lane, c.model) != (hold["lane"], hold["model"])]
@@ -180,6 +201,14 @@ class Router:
             if result:
                 return result
         raise NoOpenLane(task_kind, refused, self.earliest_reset({c.lane for c in candidates}))
+
+    @staticmethod
+    def _kept_result(kept: dict) -> Result:
+        """A reply already paid for, returned again at no cost."""
+        return Result(
+            kept["text"], kept["lane"], kept["model"], Decimal(0), kept["tokens_in"], kept["tokens_out"],
+            kept["tokens_thinking"], kept["request_id"],
+        )
 
     def earliest_reset(self, lanes: set[str]) -> datetime | None:
         state, now = self.ledger.state(), self.now()
@@ -233,7 +262,9 @@ class Router:
 
         Collecting sends nothing new, so an exhausted, parked or expired lane is still polled.
         """
-        hold = self.ledger.state()["holds"][hold_id]
+        hold = self.ledger.state()["holds"].get(hold_id)
+        if hold is None:
+            raise BatchCollected(hold_id)
         lane, batch_id, key = self.cfg.lanes.get(hold["lane"]), hold.get("batch_id"), hold["request_key"]
         if lane is None or not batch_id:
             raise BatchPending(hold["lane"], "", hold_id)
@@ -245,12 +276,13 @@ class Router:
             try:
                 reply = self.poll(lane, batch_id, key, env=self.env)
             except ProviderError as error:
-                if error.kind == "exhausted" or error.status == 404 or error.reason.startswith("batch item"):
+                if error.kind == "exhausted":
+                    # A billing stop while polling says nothing about this batch, which may
+                    # still bill: the hold stays and the request goes nowhere else.
+                    raise BatchPending(lane.id, batch_id) from None
+                if error.status == 404 or error.reason.startswith("batch item"):
                     # The item failed or the batch is gone: an errored item is not billed.
                     self.ledger.release(hold_id)
-                    if error.kind == "exhausted":
-                        self.ledger.mark_exhausted(lane.id, error.reason, now=self.now())
-                        raise LaneExhausted(lane.id, error.reason) from None
                     LOG.info("lane %s batch %s released: %s", lane.id, batch_id, error.reason)
                     refused.append((lane.id, hold["model"], error.kind, error.reason))
                     return None
@@ -306,6 +338,9 @@ class Router:
         hold, why = self.ledger.reserve(
             lane, model, worst, now=self.now(), **meta, **({"request_key": key} if key else {})
         )
+        if why and why[0] == "pending":
+            # Another worker holds this request: collect its batch, never submit it again.
+            return self.collect(why[1], refused)
         if why:
             return no(*why)
 
@@ -350,8 +385,9 @@ class Router:
                     self.ledger.release(hold)
                     return no("parked", f"{error.kind}; parked until {until.isoformat()}")
                 if error.kind == "timeout" or error.maybe_billed:
-                    # Sent and maybe billed: never resent on this hold, never released.
-                    return no(error.kind, "no reply; the hold stays because the call may be billed")
+                    # Sent and maybe billed: never resent, never released, never bought again
+                    # from the next lane in this call. The caller decides when to try again.
+                    raise ReplyLost(lane.id, hold) from None
                 if not self._wait_to_retry(lane, error, retries):
                     self.ledger.release(hold)
                     return no(error.kind, error.reason)
@@ -372,10 +408,15 @@ class Router:
         priced = datetime.fromisoformat(held["ts"]) if held.get("ts") else self.now()
         # A paid reply without usage numbers is charged at the worst case.
         cost = self.cfg.cost(lane, model, *usage, mode=mode, when=priced) if any(usage) else worst
+        if cost > worst:
+            # The provider's own usage is what was billed, so it is recorded, never hidden; the
+            # lane's next reserve then sees the overrun and refuses.
+            LOG.warning("lane %s model %s: billed %s, above the hold of %s", lane.id, model, cost, worst)
         self.ledger.settle(
             hold, lane=lane.id, model=model, mode=mode, cost_usd=cost, tokens_in=reply.tokens_in,
             tokens_out=reply.tokens_out, tokens_thinking=reply.tokens_thinking, request_id=reply.request_id,
             ts=self.now(), family_id=held.get("family_id", ""), stage=held.get("stage", ""), batch_id=batch_id,
+            over_hold=True,
         )
         if kept:
             self.ledger.store_reply(kept, {

@@ -212,6 +212,31 @@ class LedgerCase(unittest.TestCase):
             self.assertNotIn(FAKE_KEY, path.read_text(), path.name)
         self.assertEqual(ledger.state()["holds"][hold]["model"], "claude-haiku-5-5")
 
+    def test_settle_refuses_a_cost_above_its_hold(self) -> None:
+        """A2-r2 L1: a settle above the hold could pass the lane's stop, so it is refused and the hold stays."""
+        self.add("claude-1", "189")
+        hold, _ = self.reserve("claude-1", "claude-haiku-5-5", "0.9")
+        with self.assertRaises(ValueError):
+            self.ledger.settle(hold, mode="standard", cost_usd=D("5.00"))
+        self.assertEqual((self.ledger.spent("claude-1"), self.ledger.held("claude-1")), (D("189"), D("0.9")))
+        self.assertTrue(self.ledger.settle(hold, mode="standard", cost_usd=D("0.9")))
+        self.assertEqual(self.ledger.spent("claude-1"), D("189.9"))
+        hold, _ = self.reserve("claude-1", "claude-haiku-5-5", "0.05")
+        self.assertTrue(self.ledger.settle(hold, mode="standard", cost_usd=D("0.07"), over_hold=True))  # by hand
+
+    def test_reserve_meta_cannot_name_own_fields_and_keys_are_redacted(self) -> None:
+        """A2-r2 L4: a hold_id meta value is not written raw, and a key used as a dict key is redacted."""
+        ledger = Ledger(self.dir, secrets=(FAKE_KEY,))
+        for field in ("hold_id", "usd", "lane", "model", "pid"):
+            with self.subTest(field=field), self.assertRaises((ValueError, TypeError)):
+                ledger.reserve(self.cfg.lanes["claude-1"], "claude-haiku-5-5", D("1"), now=NOW, **{field: FAKE_KEY})
+        self.assertEqual(ledger.state()["holds"], {})
+        hold, _ = ledger.reserve(self.cfg.lanes["claude-1"], "claude-haiku-5-5", D("1"), now=NOW)
+        ledger.annotate_hold(hold, **{FAKE_KEY: "x"}, note={FAKE_KEY: [FAKE_KEY]})
+        ledger.append(lane="claude-1", model="m", mode="standard", cost_usd=D("0"))
+        self.assertNotIn(FAKE_KEY, ledger.state_path.read_text())
+        self.assertIn("[REDACTED]", ledger.state_path.read_text())
+
     def test_reserve_refuses_a_clock_without_a_timezone(self) -> None:
         """A2-r1 H9."""
         with self.assertRaises(ValueError):

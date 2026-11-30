@@ -85,5 +85,24 @@ class CreditsEmitterCase(QueueHarness):
         self.assertNotIn(FIXTURE, "".join(logs.output))
 
 
+class HubTokenCase(QueueHarness):
+    def test_hub_tokens_are_redacted_and_never_committed(self) -> None:
+        """A2-r2 upper LOW 4: the admin and webhook bearers count as secrets, like lane keys."""
+        tokens = {ADMIN_ENV: "admin-bearer-0123456789", "P90_WEBHOOK_TOKEN": "hook-bearer-0123456789"}
+        self.assertEqual(set(CFG.secrets(tokens)), set(tokens.values()))
+        from p90.factory.queue import LeakedCredential, Queue
+
+        queue = Queue(self.repo, self.state, cfg=CFG, env=tokens)
+        queue.progress = lambda event: None
+        queue.add("f1")
+        for value in tokens.values():
+            queue.ledger.mark_exhausted("claude-1", f"echoed {value}")
+            worktree = self.state / "worktrees" / "f1"
+            (worktree / "notes.txt").write_text(value)
+            with self.assertRaises(LeakedCredential):
+                queue._commit(worktree, "f1", "spec", queue.row("f1")["last_commit"])
+        self.assertNotIn(tokens[ADMIN_ENV], queue.ledger.state_path.read_text())
+
+
 if __name__ == "__main__":
     unittest.main()

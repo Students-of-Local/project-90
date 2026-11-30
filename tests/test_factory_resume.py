@@ -16,8 +16,8 @@ from pathlib import Path
 
 import p90
 from p90.factory.ledger import Ledger
-from p90.factory.providers import classify
-from p90.factory.queue import MAX_ATTEMPTS, STAGES, Queue, QueueError, WebhookProgress
+from p90.factory.providers import ProviderError, classify
+from p90.factory.queue import MAX_ATTEMPTS, REPLY_LOST_RECHECK_SECONDS, STAGES, Queue, QueueError, WebhookProgress
 from p90.factory.router import Candidate, NoOpenLane, Router
 from tests.test_factory_queue import KEY, QueueHarness, grade, write_cases
 from tests.test_factory_router import CFG, FAKE, HAIKU, NOW, OK
@@ -25,7 +25,7 @@ from tests.test_webhook import _RecordingServer, _SlowServer
 
 PATH = os.pathsep.join((str(Path(p90.__file__).resolve().parents[1]), str(Path(__file__).resolve().parents[1])))
 ONE_LANE = {"draft": ((Candidate("claude-1", HAIKU),),)}
-AUTHOR_STAGES = tuple(stage for stage in STAGES[1:] if stage != "heldout")  # the queue grades held-out itself
+AUTHOR_STAGES = ("spec", "generator", "dev_eval")  # the queue grades, certifies and opens the PR itself
 KILLED_RUNNER = """
 import os, signal, sys
 from p90.factory.ledger import Ledger
@@ -210,6 +210,41 @@ class ResumeCase(QueueHarness):
         self.queue.ledger.mark_exhausted("claude-1", "credit balance too low")
         rows = self.queue.run(runner, sleep=sleep)
         self.assertEqual(([r["status"] for r in rows], slept, self.events[-1]["until"]), (["done", "queued"], [7200.0], None))
+
+    def test_a_lost_reply_is_a_failed_try_and_never_bought_again_at_once(self) -> None:
+        """A2-r2 M1: the hold stays for reconcile, and the stage waits before it pays again."""
+        clock, slept, calls = [NOW], [], []
+        self.queue.now = lambda: clock[0]
+        two_lanes = {"draft": ((Candidate("claude-1", HAIKU), Candidate("claude-2", HAIKU)),)}
+
+        def caller(lane, *args, **kwargs):
+            calls.append((lane.id, clock[0]))
+            if len(calls) == 1:
+                raise ProviderError("timeout", "no reply in time", maybe_billed=True)
+            return OK
+
+        router = Router(CFG, two_lanes, self.queue.ledger, env=FAKE, caller=caller, now=lambda: clock[0])
+
+        def runner(ctx) -> None:
+            write_cases(ctx)
+            if ctx.stage == "spec":
+                router.route("draft", "write it", 50, family_id=ctx.family_id, stage=ctx.stage)
+
+        def sleep(seconds: float) -> None:
+            slept.append(seconds)
+            clock[0] += timedelta(seconds=seconds)
+
+        self.queue.add("f1")
+        rows = self.queue.resume(runner)
+        self.assertEqual((rows[0]["stage"], rows[0]["attempts"]), ("claimed", 1))
+        self.assertIn("reply lost", rows[0]["parked_reason"])
+        self.queue.resume(runner)  # straight away: nothing is sent
+        self.assertEqual(calls, [("claude-1", NOW)])
+        self.assertEqual(len(self.queue.ledger.state()["holds"]), 1)
+        rows = self.queue.run(runner, sleep=sleep)
+        self.assertEqual((rows[0]["status"], slept), ("done", [float(REPLY_LOST_RECHECK_SECONDS)]))
+        self.assertEqual([lane for lane, _ in calls], ["claude-1", "claude-1"])
+        self.assertEqual(calls[1][1], NOW + timedelta(seconds=REPLY_LOST_RECHECK_SECONDS))
 
     def test_stop_after_the_commit_does_not_rerun_the_stage(self) -> None:
         self.queue.add("f1")

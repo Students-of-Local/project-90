@@ -42,7 +42,7 @@ class FactoryCliCase(QueueHarness):
             code, out, _ = self.run_cli("resume", "--runner", "fake_runner:run")
             self.assertEqual((code, self.family()["parked_reason"]), (0, "no held-out grader is set"))
             code, out, _ = self.run_cli("resume", "--runner", "fake_runner:run", "--grader", "fake_runner:grade")
-        self.assertEqual((code, [stage for stage, _ in seen], seen[0][1]), (0, ["spec", "generator", "dev_eval", "certified", "pr"], (3, 4)))
+        self.assertEqual((code, [stage for stage, _ in seen], seen[0][1]), (0, ["spec", "generator", "dev_eval"], (3, 4)))
         self.assertIn("pr", out)
         code, out, _ = self.run_cli("status", "--json")
         self.assertEqual(json.loads(out)[0]["stage"], "pr")

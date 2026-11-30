@@ -25,7 +25,7 @@ from pathlib import Path
 
 from p90.factory.lanes import LaneConfig, load_lanes
 from p90.factory.ledger import Ledger, lane_status, state_dir
-from p90.factory.router import BatchPending, LaneExhausted, NoOpenLane, RouteError
+from p90.factory.router import BatchPending, LaneExhausted, NoOpenLane, ReplyLost, RouteError
 from p90.schema import repo_root
 from p90.webhook import emit_webhook_event
 
@@ -35,6 +35,8 @@ STATUSES = ("queued", "running", "done", "failed")
 DEFAULT_SEEDS = (0, 1, 2)
 MAX_ATTEMPTS = 3  # tries of one stage before the family is marked failed for a person to look at
 BATCH_RECHECK_SECONDS = 600
+# A lost reply may be billed: the stage's try is used up, and it is not tried again sooner than this.
+REPLY_LOST_RECHECK_SECONDS = 600
 # A closed lane is not the stage's fault, so these parks do not use up a try.
 LANE_WAITS = (NoOpenLane, LaneExhausted, BatchPending)
 FAMILY_ID = re.compile(r"[a-z0-9][a-z0-9-]{0,63}")
@@ -80,20 +82,87 @@ class StageContext:
 
 @dataclass(frozen=True)
 class GradeContext:
-    """What the held-out grader gets. The queue runs it; the author runner never does."""
+    """What the grader gets for the held-out stage and every stage after it (`stage`).
+
+    The queue runs it; the author runner never runs once the cases are graded.
+    """
     family_id: str
     seeds: tuple[int, ...]
     worktree: Path
     heldout: Path
+    stage: str = "heldout"
 
 
 HELDOUT_STAGE = "heldout"
+# Owned by the queue: graded, certified and opened as a PR by trusted code, never an author model.
+QUEUE_STAGES = STAGES[STAGES.index(HELDOUT_STAGE):]
 HELDOUT_FILE = "heldout.jsonl"
 HELDOUT_LINE_MIN = 16  # shorter lines, such as "{}", are too common to call a copied case
 
 
 WEBHOOK_DEADLINE_SECONDS = 15.0
 WEBHOOK_BACKLOG = 100
+
+
+def _canon(value) -> str:
+    """One spelling per value: whitespace runs folded in text, sorted keys in containers."""
+    if isinstance(value, str):
+        return " ".join(value.split())
+    return json.dumps(value, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+
+
+def _nodes(value):
+    """Every string, list and object inside a parsed JSON value, itself included."""
+    if isinstance(value, (str, list, dict)):
+        yield value
+    children = value.values() if isinstance(value, dict) else value if isinstance(value, list) else ()
+    for child in children:
+        yield from _nodes(child)
+
+
+def _documents(text: str) -> list:
+    """The file parsed as one JSON value, else each line that parses on its own."""
+    try:
+        return [json.loads(text)]
+    except ValueError:
+        pass
+    docs = []
+    for line in text.splitlines():
+        try:
+            docs.append(json.loads(line))
+        except ValueError:
+            continue
+    return docs
+
+
+def _text_forms(value: str) -> tuple[str, ...]:
+    """How a held-out text can look inside another file: plain, or escaped as a JSON string."""
+    escaped = json.dumps(value)[1:-1]
+    return tuple({" ".join(form.split()) for form in (value, escaped, json.dumps(value, ensure_ascii=False)[1:-1])})
+
+
+def heldout_values(lines: Iterable[str]) -> tuple[set[str], set[str]]:
+    """(every whole input and expected value, how each can appear in plain text), long ones only.
+
+    Whole values, not the texts inside them: a skill may list a label its cases also expect.
+    """
+    values, texts = set(), set()
+    for line in lines:
+        try:
+            case = json.loads(line)
+        except ValueError:
+            continue
+        for field in ("input", "expected") if isinstance(case, dict) else ():
+            value = case.get(field)
+            canon = _canon(value)
+            if field not in case or len(canon) < HELDOUT_LINE_MIN:
+                continue
+            values.add(canon)
+            if isinstance(value, str):
+                texts |= set(_text_forms(value))
+            else:  # an object or list pasted as JSON text
+                texts |= {canon, " ".join(json.dumps(value).split()), " ".join(json.dumps(value, ensure_ascii=False).split())}
+    return values, texts
 
 
 def board_event(event: dict) -> dict:
@@ -177,6 +246,7 @@ class Queue:
         self.grader = grader
         self.now: Callable[[], datetime] = lambda: datetime.now(timezone.utc)
         self.wakes: list[datetime | None] = []
+        self.not_before: dict[str, datetime] = {}  # families resting after a lost reply
 
     @contextmanager
     def _db(self) -> Iterator[sqlite3.Connection]:
@@ -287,7 +357,8 @@ class Queue:
     def _commit(self, worktree: Path, family_id: str, stage: str, parent: str) -> None:
         """Exactly one commit per stage, refused if it would carry a key value.
 
-        Only the queue's own held-out stage may add or change held-out cases.
+        Only the queue's own stages may add held-out cases, and no stage after the grading
+        may change a skill.
         """
         self._git("reset", "-q", "--soft", parent, cwd=worktree)
         self._git("add", "-A", cwd=worktree)
@@ -297,8 +368,12 @@ class Queue:
         leak = None
         if any(value.encode() in diff for value in self.key_values):
             leak = LeakedCredential("stage output contained a credential value; it was discarded")
-        elif stage != HELDOUT_STAGE and self._carries_heldout(worktree, family_id, parent, diff):
+        elif stage not in QUEUE_STAGES and self._carries_heldout(worktree, family_id, parent, diff):
             leak = HeldoutLeak("stage output contained held-out cases; it was discarded")
+        elif stage != HELDOUT_STAGE and stage in QUEUE_STAGES and any(
+            name.startswith("skills/") for name in self._changed(worktree, parent)
+        ):
+            leak = HeldoutLeak("a skill changed after the held-out grading; it was discarded")
         if leak:
             self._git("reset", "-q", "--hard", parent, cwd=worktree)
             self._git("clean", "-qfd", cwd=worktree)
@@ -323,22 +398,43 @@ class Queue:
 
         return write_heldout
 
+    def _changed(self, worktree: Path, parent: str) -> list[str]:
+        return self._git("diff", "--cached", "--name-only", "--no-renames", parent, cwd=worktree).splitlines()
+
     def _carries_heldout(self, worktree: Path, family_id: str, parent: str, diff: bytes) -> bool:
-        names = self._git("diff", "--cached", "--name-only", "--no-renames", parent, cwd=worktree).splitlines()
+        """True when the staged change copies a held-out case, by line or by value.
+
+        Values are compared after parsing, so escaping, key order, indent and a single field
+        copied into another case are all caught, in any changed file.
+        """
+        names = self._changed(worktree, parent)
         if any(Path(name).name == HELDOUT_FILE for name in names):
             return True
         path = self._heldout_path(family_id)
         lines = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
-        return any(line.strip().encode() in diff for line in lines if len(line.strip()) >= HELDOUT_LINE_MIN)
+        if any(line.strip().encode() in diff for line in lines if len(line.strip()) >= HELDOUT_LINE_MIN):
+            return True
+        needles, texts = heldout_values(lines)
+        for name in names:
+            changed = worktree / name
+            if not changed.is_file():
+                continue  # deleted
+            text = changed.read_text(encoding="utf-8", errors="replace")
+            if any(_canon(node) in needles for doc in _documents(text) for node in _nodes(doc)):
+                return True
+            flat = " ".join(text.split())
+            if any(form in flat for form in texts):
+                return True
+        return False
 
-    def _grade(self, family_id: str, seeds: tuple[int, ...], worktree: Path) -> None:
+    def _grade(self, family_id: str, seeds: tuple[int, ...], worktree: Path, stage: str = HELDOUT_STAGE) -> None:
         path = self._heldout_path(family_id)
         if self.grader is None:
             raise QueueError("no held-out grader is set")
         if not (path.exists() and path.read_text(encoding="utf-8").strip()):
             raise QueueError("the generator wrote no held-out cases")
         with self._lock("heldout", wait=True):  # one blind grading at a time
-            self.grader(GradeContext(family_id, seeds, worktree, path))
+            self.grader(GradeContext(family_id, seeds, worktree, path, stage))
 
     def add(self, family_id: str, *, seeds: tuple[int, ...] = DEFAULT_SEEDS, base: str = "origin/main") -> None:
         """Claim a family: its branch gets a claim commit and is pushed. Safe to repeat."""
@@ -392,8 +488,17 @@ class Queue:
         if row["attempts"] >= MAX_ATTEMPTS:
             self._fail(family_id)
             return
+        rest = self.not_before.get(family_id)
+        if rest and self.now() < rest:
+            self.wakes.append(rest)
+            return
         try:
             self._advance_family(family_id, runner)
+        except ReplyLost as error:
+            # A failed try whose hold stays for `p90 lanes reconcile`; never bought again at once.
+            self._park(family_id, str(error))
+            self.not_before[family_id] = self.now() + timedelta(seconds=REPLY_LOST_RECHECK_SECONDS)
+            self.wakes.append(self.not_before[family_id])
         except LANE_WAITS as error:
             self._park(family_id, str(error), counted=False)
             self.wakes.append(self._wake(error))
@@ -447,8 +552,8 @@ class Queue:
                 self._update(family_id, attempts=row["attempts"] + 1, parked_reason="")
                 self._emit(family_id, stage, "started")
                 seeds = tuple(json.loads(row["seeds"]))
-                if stage == HELDOUT_STAGE:
-                    self._grade(family_id, seeds, worktree)
+                if stage in QUEUE_STAGES:
+                    self._grade(family_id, seeds, worktree, stage)
                 else:
                     runner(StageContext(
                         family_id, stage, seeds, worktree, row["lane_last_used"],
