@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 
 
 def _money(value) -> str:
-    return "-" if value is None else f"{value:.4f}"
+    return "-" if value is None else f"{value:.6f}"
 
 
 def _cmd_status(args: argparse.Namespace) -> int:
