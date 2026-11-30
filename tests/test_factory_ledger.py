@@ -103,6 +103,35 @@ class LedgerCase(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.add("claude-1", "-1")
 
+    def test_redaction_covers_escaped_secrets_and_spares_our_own_fields(self) -> None:
+        tricky = 'pa"ss\\word-123456'
+        ledger = Ledger(self.dir, secrets=("", "claude", tricky))
+        ledger.append(lane="claude-1", model="claude-haiku-5-5", mode="standard", cost_usd=D("1"), request_id=tricky, stage="claude")
+        ledger.mark_exhausted("claude-1", f"echoed {tricky}")
+        row = ledger.records()[0]
+        self.assertEqual((row["lane"], row["model"]), ("claude-1", "claude-haiku-5-5"))
+        self.assertEqual((row["request_id"], row["stage"]), ("[REDACTED]", "[REDACTED]"))
+        self.assertEqual(ledger.state()["exhausted"]["claude-1"]["reason"], "echoed [REDACTED]")
+
+    def test_bad_amounts_and_hand_damaged_values_stop_spending(self) -> None:
+        for bad in ("-50", "NaN", "Infinity"):
+            with self.assertRaises(ValueError, msg=bad):
+                self.reserve("claude-1", "claude-haiku-5-5", bad)
+        self.assertEqual(self.ledger.held("claude-1"), 0)
+        with self.assertRaises(ValueError):
+            self.add("", "0")
+        for line in (b"\xff\n", b'{"lane": "claude-1", "cost_usd": Infinity}\n', b'{"lane": ["claude-1"], "cost_usd": 1}\n'):
+            self.ledger.path.write_bytes(line)
+            with self.assertRaises(LedgerError, msg=line):
+                self.ledger.spent("claude-1")
+        for state in (
+            "{}", "null", '{"exhausted": [], "holds": {}}', '{"exhausted": {"claude-1": {}}, "holds": {}}',
+            '{"exhausted": {}, "holds": {"a": {"lane": "claude-1", "usd": "-5"}}}',
+        ):
+            self.ledger.state_path.write_text(state)
+            with self.assertRaises(LedgerError, msg=state):
+                self.ledger.state()
+
     def test_status_command_and_files_never_hold_a_key(self) -> None:
         env = {"P90_CLAUDE_1_KEY": FAKE_KEY, STATE_ENV: str(self.dir)}
         with mock.patch.dict(os.environ, env):
