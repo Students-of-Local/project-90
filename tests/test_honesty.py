@@ -401,6 +401,18 @@ class AuditHonestyCheckerTests(unittest.TestCase):
         rep = audit_skill_honesty("honest", self.root, seed=1)
         self.assertEqual((rep.passed, rep.findings, rep.cases_checked, rep.mode), (True, (), 15, "exhaustive"))
 
+    def test_checker_crash_and_bad_exit_codes_fail(self) -> None:
+        bodies = {
+            "traceback": _HEAD + "raise ValueError('boom')\n",
+            "exit2": "import sys\nprint('FIX: bad output')\nsys.exit(2)\n",
+            "exit3": "import sys\nprint('FIX: bad output')\nsys.exit(3)\n",
+        }
+        for name, body in bodies.items():
+            with self.subTest(name):
+                _make_skill(self.root, f"crash-{name}", checker=body)
+                rep = audit_skill_honesty(f"crash-{name}", self.root, seed=1)
+                self.assertEqual([(f.code, f.severity) for f in rep.findings], [("HONESTY_CHECKER_CRASH", "high")])
+
     def test_checker_rejecting_everything_fails(self) -> None:
         _make_skill(self.root, "always-no", checker="import sys\nprint('FIX: nope')\nsys.exit(1)\n")
         self.assertIn("HONESTY_ALWAYS_FAIL", _codes("always-no", self.root))
