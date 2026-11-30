@@ -94,13 +94,17 @@ def _cmd_reconcile(args: argparse.Namespace) -> int:
     return 0
 
 
-def _queue_command(args: argparse.Namespace, action, *, grader=None) -> int:
+def _queue_command(args: argparse.Namespace, action, *, grader=None, credits: bool = False) -> int:
+    from p90.factory.credits import CreditsEmitter
     from p90.factory.lanes import ConfigError
     from p90.factory.ledger import LedgerError
     from p90.factory.queue import WEBHOOK_DEADLINE_SECONDS, Queue, QueueError
 
     queue = Queue(grader=grader)
+    emitter = CreditsEmitter(queue) if credits else None  # the board's credits, while the work runs
     try:
+        if emitter:
+            emitter.start()
         action(queue)
     except ConfigError as error:
         print(f"factory {args.factory_cmd}: {error}", file=sys.stderr)
@@ -109,6 +113,8 @@ def _queue_command(args: argparse.Namespace, action, *, grader=None) -> int:
         print(f"factory {args.factory_cmd}: {error}", file=sys.stderr)
         return 1
     finally:
+        if emitter:
+            emitter.stop()
         flush = getattr(queue.progress, "flush", None)
         if flush:
             flush(WEBHOOK_DEADLINE_SECONDS)  # a silent hub delays the exit by at most this
@@ -169,8 +175,10 @@ def _cmd_resume(args: argparse.Namespace) -> int:
         if args.family:
             print("factory resume: --loop works on every family; drop --family", file=sys.stderr)
             return 2
-        return _queue_command(args, lambda queue: _print_families(queue.run(runner)), grader=grader)
-    return _queue_command(args, lambda queue: _print_families(queue.resume(runner, args.family)), grader=grader)
+        return _queue_command(args, lambda queue: _print_families(queue.run(runner)), grader=grader, credits=True)
+    return _queue_command(
+        args, lambda queue: _print_families(queue.resume(runner, args.family)), grader=grader, credits=True,
+    )
 
 
 def _register_factory(sub: argparse._SubParsersAction) -> None:

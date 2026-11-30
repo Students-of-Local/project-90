@@ -60,6 +60,7 @@ class Lane:
     budget_usd: Decimal = Decimal(0)
     not_after: datetime | None = None
     enabled: bool = True
+    label: str = ""  # the name the live board shows
 
     @property
     def free_models_only(self) -> bool:
@@ -124,7 +125,7 @@ def refusal(
 MONEY = (Decimal, int)
 LANE_TYPES = {
     "provider": str, "kind": str, "models": list, "base_url": str, "key_env": str, "account_env": str,
-    "budget_usd": MONEY, "not_after": datetime, "enabled": bool,
+    "budget_usd": MONEY, "not_after": datetime, "enabled": bool, "label": str,
 }
 PRICE_TYPES = {"effective_from": date, "long_prompt_over": int}
 

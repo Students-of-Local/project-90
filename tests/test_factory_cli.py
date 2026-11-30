@@ -13,7 +13,9 @@ from unittest import mock
 from p90.cli import main
 from p90.factory.lanes import ConfigError
 from p90.factory.ledger import STATE_ENV
+from p90.factory.credits import ADMIN_ENV, URL_ENV
 from tests.test_factory_queue import QueueHarness, grade, write_cases
+from tests.test_webhook import _RecordingServer
 
 
 class FactoryCliCase(QueueHarness):
@@ -67,6 +69,17 @@ class FactoryCliCase(QueueHarness):
         with mock.patch.dict(sys.modules, {"fake_runner": module}):
             code, out, _ = self.run_cli("resume", "--runner", "fake_runner:run", "--grader", "fake_runner:grade", "--loop")
         self.assertEqual((code, out.count(" pr ")), (0, 2))
+
+    def test_resume_posts_the_credits_while_it_runs(self) -> None:
+        """A2-r1 #46 F2."""
+        self.run_cli("add", "f1")
+        module = types.ModuleType("fake_runner")
+        module.run = write_cases
+        with _RecordingServer() as hub, mock.patch.dict(sys.modules, {"fake_runner": module}):
+            os.environ.update({ADMIN_ENV: "fixture-admin-not-real", URL_ENV: hub.url})
+            self.assertEqual(self.run_cli("resume", "--runner", "fake_runner:run")[0], 0)
+        [post] = [r for r in hub.requests if "as_of_utc" in r["body"]]
+        self.assertEqual((post["auth"], sum(post["body"]["queue"].values())), ("Bearer fixture-admin-not-real", 1))
 
     def test_refusals_exit_nonzero_with_a_reason(self) -> None:
         self.assertEqual(self.run_cli("resume")[0], 2)
