@@ -12,6 +12,7 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from p90.schema import (  # noqa: E402
     canonical_payload_key,
+    canonicalize_json_value,
     check_split_disjointness,
     discover_skills,
     load_jsonl,
@@ -121,6 +122,21 @@ class EvalSchemaTests(unittest.TestCase):
         deep_str = "[" * 1200 + "]" * 1200
         self.assertEqual(parse_strict_json(deep_str), (False, None))
         self.assertFalse(payloads_equivalent(deep_str, "anything"))
+        depth64_str = "[" * 64 + "1" + "]" * 64
+        ok64, val64 = parse_strict_json(depth64_str)
+        self.assertTrue(ok64)
+        canonicalize_json_value(val64)
+        depth65_str = "[" * 65 + "1" + "]" * 65
+        self.assertEqual(parse_strict_json(depth65_str), (False, None))
+        with self.assertRaises(ValueError):
+            canonicalize_json_value(json.loads(depth65_str))
+        plain_braces = "[note] " + "{" * 66
+        self.assertTrue(payloads_equivalent(plain_braces, plain_braces))
+        self.assertTrue(payloads_equivalent("{" * 66, "{" * 66))
+        for bad_s in ('{"x": NaN}', '{"x": Infinity}', '{"x": 1e309}', '{"x": -1e500}'):
+            with self.assertRaises(ValueError):
+                canonical_payload_key(bad_s)
+            self.assertFalse(payloads_equivalent(bad_s, bad_s))
         with self.assertRaises(ValueError):
             canonical_payload_key(deep_str)
         with self.assertRaises(ValueError):
@@ -136,7 +152,7 @@ class EvalSchemaTests(unittest.TestCase):
         errs = check_split_disjointness("deep-case", [{"id": "d0", "input": deep_list, "expected": "x"}], [{"id": "h0", "input": "y", "expected": "z"}])
         self.assertTrue(any("invalid eval input payload" in e for e in errs))
         self.assertEqual(
-            check_split_disjointness("surrogate-case", [{"id": "d0", "input": {"text": "\ud800"}, "expected": "x"}], [{"id": "h0", "input": "ok", "expected": "z"}]),
+            check_split_disjointness("surrogate-case", [{"id": "d0", "input": "\ud800", "expected": "x"}], [{"id": "h0", "input": "ok", "expected": "z"}]),
             [],
         )
         with tempfile.TemporaryDirectory() as tmp:
@@ -162,7 +178,16 @@ class EvalSchemaTests(unittest.TestCase):
 
             sdir_nan = _write_minimal_skill(troot, "nan-params")
             (sdir_nan / "manifest.json").write_text('{"id": "nan-params", "title": "T", "domain": "dev-git", "version": "0.1.0", "max_params_b": NaN, "max_attempts": 3, "bare_prompt": "x"}', encoding="utf-8")
-            self.assertTrue(any("invalid manifest.json" in e or "max_params_b" in e for e in validate_skill("nan-params", troot)))
+            with self.assertRaises(ValueError):
+                load_skill("nan-params", troot)
+            self.assertTrue(any("invalid manifest.json" in e for e in validate_skill("nan-params", troot)))
+            sdir_inf = _write_minimal_skill(troot, "inf-schema")
+            (sdir_inf / "manifest.json").write_text('{"id": "inf-schema", "title": "T", "domain": "dev-git", "version": "0.1.0", "max_params_b": 1.7, "max_attempts": 3, "bare_prompt": "x", "output_schema": {"type": "object", "minimum": Infinity}}', encoding="utf-8")
+            with self.assertRaises(ValueError):
+                load_skill("inf-schema", troot)
+
+            _write_minimal_skill(troot, "probe-1e309", {"honesty_probe_input": '{"x": 1e309}'})
+            self.assertTrue(any("invalid JSON payload" in e for e in validate_skill("probe-1e309", troot)))
 
             for idx, empty_str in enumerate(("{}", "  []  ")):
                 _write_minimal_skill(troot, f"empty-json-{idx}", {"honesty_probe_input": empty_str})

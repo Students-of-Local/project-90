@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -17,52 +18,93 @@ _MAX_CANON_DEPTH = 64
 
 
 class _JsonDepthError(ValueError):
-    """Raised when raw JSON nesting depth exceeds _MAX_CANON_DEPTH."""
+    """Raised when syntactically valid JSON nesting depth exceeds _MAX_CANON_DEPTH."""
 
 
-def _check_json_depth_raw(text: str, max_depth: int = _MAX_CANON_DEPTH + 1) -> None:
-    depth = 0
-    in_str = False
-    escaped = False
-    for ch in text:
-        if in_str:
-            if escaped:
-                escaped = False
-            elif ch == "\\":
-                escaped = True
-            elif ch == '"':
-                in_str = False
-            continue
-        if ch == '"':
-            in_str = True
-        elif ch in "{[":
-            depth += 1
-            if depth > max_depth:
-                raise _JsonDepthError(f"JSON nesting exceeds max depth {_MAX_CANON_DEPTH}")
-        elif ch in "}]" and depth > 0:
-            depth -= 1
+class _NonFiniteJsonError(ValueError):
+    """Raised when JSON contains NaN, Infinity, or overflowing float literals."""
+
+
+_JSON_TOK_RE = re.compile(
+    r'\s*(?P<tok>true|false|null|-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?|"[^"\\]*(?:\\.[^"\\]*)*"|[\{\}\[\]:,])'
+)
+
+
+def _check_json_depth_raw(text: str, max_depth: int = _MAX_CANON_DEPTH) -> None:
+    """Validate structural JSON depth iteratively before json.loads without penalizing non-JSON strings."""
+    stack: list[str] = []
+    expect, pos, n = "VAL", 0, len(text)
+    while pos < n:
+        m = _JSON_TOK_RE.match(text, pos)
+        if not m:
+            return
+        tok, pos = m.group("tok"), m.end()
+        if expect == "KEY_OR_RBRACE":
+            if tok == "}":
+                stack.pop()
+                expect = "AFTER_VAL"
+            elif tok.startswith('"'):
+                expect = "COLON"
+            else:
+                return
+        elif expect == "KEY":
+            if tok.startswith('"'):
+                expect = "COLON"
+            else:
+                return
+        elif expect == "COLON":
+            if tok == ":":
+                expect = "VAL"
+            else:
+                return
+        elif expect == "AFTER_VAL":
+            if not stack:
+                return
+            if tok == ",":
+                expect = "KEY" if stack[-1] == "{" else "VAL"
+            elif tok == ("}" if stack[-1] == "{" else "]"):
+                stack.pop()
+            else:
+                return
+        else:
+            if expect == "VAL_OR_RBRACK" and tok == "]":
+                stack.pop()
+                expect = "AFTER_VAL"
+            elif tok in ("{", "["):
+                if len(stack) > max_depth:
+                    raise _JsonDepthError(f"JSON nesting exceeds max depth {_MAX_CANON_DEPTH}")
+                stack.append(tok)
+                expect = "KEY_OR_RBRACE" if tok == "{" else "VAL_OR_RBRACK"
+            elif tok not in ("}", "]", ":", ","):
+                if len(stack) > max_depth:
+                    raise _JsonDepthError(f"JSON nesting exceeds max depth {_MAX_CANON_DEPTH}")
+                expect = "AFTER_VAL"
+                if not stack:
+                    return
+            else:
+                return
 
 
 def _reject_non_finite(token: str) -> Any:
-    raise ValueError(f"Non-finite JSON constant not allowed: {token!r}")
+    raise _NonFiniteJsonError(f"Non-finite JSON constant not allowed: {token!r}")
 
 
 def _parse_finite_float(token: str) -> float:
     val = float(token)
     if not math.isfinite(val):
-        raise ValueError(f"Non-finite JSON float not allowed: {token!r}")
+        raise _NonFiniteJsonError(f"Non-finite JSON float not allowed: {token!r}")
     return val
 
 
-def _strict_loads(text: str) -> Any:
-    _check_json_depth_raw(text)
+def _strict_loads(text: str, *, max_depth: int = _MAX_CANON_DEPTH) -> Any:
+    _check_json_depth_raw(text, max_depth=max_depth)
     return json.loads(text, parse_constant=_reject_non_finite, parse_float=_parse_finite_float)
 
 
-def parse_strict_json(text: str) -> tuple[bool, Any]:
+def parse_strict_json(text: str, *, max_depth: int = _MAX_CANON_DEPTH) -> tuple[bool, Any]:
     """Parse JSON rejecting NaN, Infinity, overflowing exponents, and excessive depth."""
     try:
-        return True, _strict_loads(text)
+        return True, _strict_loads(text, max_depth=max_depth)
     except (json.JSONDecodeError, ValueError, RecursionError):
         return False, None
 
@@ -105,9 +147,9 @@ def canonical_payload_key(val: Any) -> str:
         if stripped.startswith(("{", "[")):
             try:
                 parsed = _strict_loads(stripped)
-            except (_JsonDepthError, RecursionError) as exc:
-                raise ValueError(f"JSON nesting exceeds max depth {_MAX_CANON_DEPTH}") from exc
-            except (json.JSONDecodeError, ValueError):
+            except (_JsonDepthError, _NonFiniteJsonError, RecursionError) as exc:
+                raise ValueError(str(exc)) from exc
+            except json.JSONDecodeError:
                 parsed = None
             if isinstance(parsed, (dict, list)):
                 canon = canonicalize_json_value(parsed)
@@ -220,7 +262,7 @@ def load_jsonl(path: Path) -> list[dict[str, Any]]:
         if not stripped:
             continue
         try:
-            obj = _strict_loads(stripped)
+            obj = _strict_loads(stripped, max_depth=_MAX_CANON_DEPTH + 1)
         except (json.JSONDecodeError, ValueError, RecursionError) as exc:
             raise ValueError(f"{path}:{idx}: invalid JSON: {exc}") from exc
         if not isinstance(obj, dict):
