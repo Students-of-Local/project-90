@@ -21,6 +21,7 @@ from p90.factory.lanes import Lane, LaneConfig, refusal
 STATE_ENV = "P90_STATE_DIR"
 MODES = ("standard", "batch")
 TOKEN_FIELDS = ("tokens_in", "tokens_out", "tokens_thinking")
+OWN_FIELDS = ("lane", "model", "mode", "ts", "usd")  # written by this code, so never rewritten
 
 
 class LedgerError(RuntimeError):
@@ -36,12 +37,20 @@ class Ledger:
         self.directory = Path(directory) if directory else state_dir()
         self.path = self.directory / "ledger.jsonl"
         self.state_path = self.directory / "lanes-state.json"
-        self.secrets = tuple(secrets)
+        found = {s for s in secrets if s}
+        found |= {json.dumps(s)[1:-1] for s in found}  # as it would appear inside JSON text
+        self.secrets = tuple(sorted(found, key=len, reverse=True))
 
     def redact(self, text: str) -> str:
         for secret in self.secrets:
             text = text.replace(secret, "[REDACTED]")
         return text
+
+    def _clean(self, value, name: str = ""):
+        """Redact string values before they are serialized, leaving keys and our own fields."""
+        if isinstance(value, dict):
+            return {key: self._clean(item, key) for key, item in value.items()}
+        return self.redact(value) if isinstance(value, str) and name not in OWN_FIELDS else value
 
     @contextmanager
     def locked(self) -> Iterator[None]:
@@ -58,11 +67,14 @@ class Ledger:
             lines = self.path.read_text(encoding="utf-8").splitlines()
         except FileNotFoundError:
             return []
+        except UnicodeDecodeError:
+            raise LedgerError(f"{self.path} is damaged; repair it before spending.") from None
         records = []
         for number, line in enumerate(lines, 1):
             try:
                 row = json.loads(line)
-                if not (row["lane"] and Decimal(str(row["cost_usd"])) >= 0):
+                cost = Decimal(str(row["cost_usd"]))
+                if not (isinstance(row["lane"], str) and row["lane"] and cost.is_finite() and cost >= 0):
                     raise ValueError
             except (ValueError, KeyError, TypeError, ArithmeticError):
                 raise LedgerError(f"{self.path} line {number} is damaged; repair it before spending.") from None
@@ -74,17 +86,24 @@ class Ledger:
 
     def state(self) -> dict:
         try:
-            return json.loads(self.state_path.read_text(encoding="utf-8"))
+            state = json.loads(self.state_path.read_text(encoding="utf-8"))
+            for hold in state["holds"].values():
+                usd = Decimal(hold["usd"])
+                if not (hold["lane"] and usd.is_finite() and usd >= 0):
+                    raise ValueError
+            if not all(isinstance(entry["reason"], str) for entry in state["exhausted"].values()):
+                raise ValueError
         except FileNotFoundError:
             return {"exhausted": {}, "holds": {}}
-        except ValueError:
+        except (ValueError, KeyError, TypeError, AttributeError, ArithmeticError):
             raise LedgerError(f"{self.state_path} is damaged; repair it before spending.") from None
+        return state
 
     def _write_state(self, state: dict) -> None:
         temp = self.state_path.with_suffix(".tmp")
         fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            handle.write(self.redact(json.dumps(state, indent=1)))
+            handle.write(json.dumps(self._clean(state), indent=1))
             handle.flush()
             os.fsync(handle.fileno())
         os.replace(temp, self.state_path)
@@ -99,15 +118,15 @@ class Ledger:
         family_id: str = "", stage: str = "", ts: datetime | None = None,
     ) -> None:
         tokens = dict(zip(TOKEN_FIELDS, (tokens_in, tokens_out, tokens_thinking)))
-        if mode not in MODES or not cost_usd.is_finite() or cost_usd < 0 or min(tokens.values()) < 0:
-            raise ValueError(f"Refusing a ledger record with mode={mode!r}, cost={cost_usd}.")
+        if not lane or mode not in MODES or not cost_usd.is_finite() or cost_usd < 0 or min(tokens.values()) < 0:
+            raise ValueError(f"Refusing a ledger record with lane={lane!r}, mode={mode!r}, cost={cost_usd}.")
         record = {
             "ts": (ts or datetime.now(timezone.utc)).isoformat(),
             "lane": lane, "model": model, "mode": mode, **tokens,
             "cost_usd": float(cost_usd.quantize(Decimal("1e-10"), rounding=ROUND_UP)),
             "request_id": request_id, "family_id": family_id, "stage": stage,
         }
-        line = (self.redact(json.dumps(record)) + "\n").encode()
+        line = (json.dumps(self._clean(record)) + "\n").encode()
         fd = os.open(self.path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
         try:
             if os.write(fd, line) != len(line):
@@ -122,6 +141,8 @@ class Ledger:
 
     def reserve(self, lane: Lane, model: str, worst: Decimal, *, now: datetime, **meta: str):
         """(hold_id, None) with the worst case set aside, or (None, (code, reason))."""
+        if not worst.is_finite() or worst < 0:
+            raise ValueError(f"Refusing a hold with worst={worst}.")
         with self.locked():
             state = self.state()
             if lane.id in state["exhausted"]:
