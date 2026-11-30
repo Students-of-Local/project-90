@@ -1,0 +1,154 @@
+"""SDK adapters against a local fake server.
+
+Skipped where the optional SDKs are absent, unless P90_REQUIRE_SDK=1 (as in CI), which
+turns a missing SDK into a load error so these tests can never be skipped by accident.
+"""
+from __future__ import annotations
+
+import dataclasses
+import importlib.util
+import json
+import os
+import socket
+import threading
+import unittest
+
+from p90.factory.providers import call
+from p90.factory.sdk_providers import poll_anthropic_batch, submit_anthropic_batch
+from tests.test_factory_providers import ENV, KEY, FakeAPI, ProviderCase
+from tests.test_factory_providers import lane as plain_lane
+
+MODELS = ("claude-haiku-5-5", "claude-sonnet-5-5", "gemini-3.1-flash-lite")
+
+
+def has(module: str) -> bool:
+    try:
+        return importlib.util.find_spec(module) is not None
+    except ModuleNotFoundError:
+        return False
+
+
+def needs(module: str):
+    if has(module):
+        return lambda case: case
+    if os.environ.get("P90_REQUIRE_SDK") == "1":
+        raise ImportError(f"P90_REQUIRE_SDK=1 but {module} is not installed")
+    return unittest.skip(f"{module} SDK not installed")
+
+
+def lane(provider: str, url: str):
+    return dataclasses.replace(plain_lane(provider, url), models=MODELS)
+
+
+def cut_off_server(test: unittest.TestCase) -> str:
+    """A server that sends a reply header and then drops the connection, once."""
+    server = socket.socket()
+    server.bind(("127.0.0.1", 0))
+    server.listen(1)
+    test.addCleanup(server.close)
+
+    def serve() -> None:
+        conn, _ = server.accept()
+        conn.recv(65536)
+        conn.sendall(b"HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: 500\r\n\r\n{")
+        conn.close()
+
+    threading.Thread(target=serve, daemon=True).start()
+    return f"http://127.0.0.1:{server.getsockname()[1]}"
+
+
+def message(**usage) -> dict:
+    return {
+        "id": "msg_1", "type": "message", "role": "assistant", "model": "claude-haiku-5-5",
+        "content": [{"type": "text", "text": "OK"}], "stop_reason": "end_turn",
+        "usage": {"input_tokens": 7, "output_tokens": 5, **usage},
+    }
+
+
+def api_error(kind: str, text: str) -> dict:
+    return {"type": "error", "error": {"type": kind, "message": text}}
+
+
+@needs("anthropic")
+class AnthropicSDKCase(ProviderCase):
+    def test_reply_errors_and_no_sdk_retries(self) -> None:
+        api = FakeAPI(self)
+        target = lane("anthropic", api.url)
+        api.replies.append((200, {}, message(output_tokens_details={"thinking_tokens": 2})))
+        reply = call(target, "claude-sonnet-5-5", "hi", output_cap=16, thinking=0, env=ENV)
+        self.assertEqual((reply.text, reply.tokens_in, reply.tokens_out, reply.tokens_thinking), ("OK", 7, 3, 2))
+        self.assertEqual(json.loads(api.seen[0][2])["thinking"], {"type": "between_tools"})
+
+        api.replies.append((400, {}, api_error("invalid_request_error", f"Your credit balance is too low {KEY}")))
+        self.assertEqual(self.failure(target, MODELS[0] if target.provider == 'anthropic' else MODELS[2]).kind, "exhausted")
+        for status, kind in ((429, "rate_limit"), (500, "server")):
+            api.replies.append((status, {"retry-after": "30"}, api_error("api_error", "no")))
+            error = self.failure(target, MODELS[0] if target.provider == 'anthropic' else MODELS[2])
+            self.assertEqual((error.kind, error.retry_after), (kind, 30.0))
+        self.assertEqual(len(api.seen), 4, "the SDK must not retry on its own")
+        api.replies.append((400, {}, {**api_error("billing_error", "stop"), "error": {
+            "type": "billing_error", "message": "stop", "details": {"error_code": "enforced_spend_limit_reached"}}}))
+        self.assertEqual(self.failure(target, MODELS[0] if target.provider == 'anthropic' else MODELS[2]).kind, "exhausted", "error_code must reach classify")
+
+    def test_cache_writes_are_charged_at_twice_the_input_rate(self) -> None:
+        """A2-r1 H10: a cache write costs up to 2x input, so it is counted twice, never at 1x."""
+        api = FakeAPI(self)
+        api.replies.append((200, {}, message(cache_creation_input_tokens=10, cache_read_input_tokens=4)))
+        reply = call(lane("anthropic", api.url), "claude-haiku-5-5", "hi", output_cap=16, thinking=0, env=ENV)
+        self.assertEqual(reply.tokens_in, 7 + 2 * 10 + 4)
+
+    def test_lost_reply_may_be_billed_and_failed_connect_is_not(self) -> None:
+        refused = self.failure(lane("anthropic", "http://127.0.0.1:1"), "claude-haiku-5-5")
+        self.assertEqual((refused.kind, refused.maybe_billed), ("network", False))
+        lost = self.failure(lane("anthropic", cut_off_server(self)), "claude-haiku-5-5")
+        self.assertTrue(lost.maybe_billed, lost.kind)
+
+    def test_batch_submit_then_collect(self) -> None:
+        api = FakeAPI(self)
+        target = lane("anthropic", api.url)
+        batch = {
+            "id": "msgbatch_1", "type": "message_batch", "processing_status": "in_progress",
+            "request_counts": {"processing": 1, "succeeded": 0, "errored": 0, "canceled": 0, "expired": 0},
+            "created_at": "2026-12-01T00:00:00Z", "expires_at": "2026-12-02T00:00:00Z",
+            "ended_at": None, "archived_at": None, "cancel_initiated_at": None, "results_url": None,
+        }
+        ended = {**batch, "processing_status": "ended", "results_url": api.url + "/v1/messages/batches/msgbatch_1/results"}
+        row = {"custom_id": "c1", "result": {"type": "succeeded", "message": message()}}
+        api.replies += [(200, {}, batch), (200, {}, batch), (200, {}, ended), (200, {}, ended)]
+        api.replies.append((200, {"content-type": "application/x-jsonl"}, json.dumps(row) + "\n"))
+        batch_id = submit_anthropic_batch(target, "claude-haiku-5-5", "hi", output_cap=16, thinking=0, custom_id="c1", env=ENV)
+        self.assertEqual(batch_id, "msgbatch_1")
+        self.assertIsNone(poll_anthropic_batch(target, batch_id, "c1", env=ENV))
+        self.assertEqual(poll_anthropic_batch(target, batch_id, "c1", env=ENV).text, "OK")
+
+
+@needs("google.genai")
+class GeminiSDKCase(ProviderCase):
+    def test_reply_and_errors(self) -> None:
+        api = FakeAPI(self)
+        target = lane("gemini", api.url)
+        usage = {"promptTokenCount": 4, "candidatesTokenCount": 2, "thoughtsTokenCount": 3}
+        candidate = {"content": {"role": "model", "parts": [{"text": "OK"}]}, "finishReason": "STOP"}
+        api.replies.append((200, {}, {"candidates": [candidate], "usageMetadata": usage, "responseId": "g1"}))
+        reply = call(target, "gemini-3.1-flash-lite", "hi", output_cap=16, thinking=0, env=ENV)
+        self.assertEqual((reply.text, reply.tokens_in, reply.tokens_out, reply.tokens_thinking, reply.request_id), ("OK", 4, 2, 3, "g1"))
+        path, headers, body = api.seen[0]
+        self.assertNotIn(KEY, path + body)
+        self.assertEqual(headers["x-goog-api-key"], KEY)
+        self.assertEqual(json.loads(body)["generationConfig"]["maxOutputTokens"], 16)
+
+        for status, text, kind in ((429, "monthly spending cap reached", "exhausted"), (503, "busy", "server")):
+            api.replies.append((status, {}, {"error": {"code": status, "message": text, "status": "X"}}))
+            self.assertEqual(self.failure(target, MODELS[0] if target.provider == 'anthropic' else MODELS[2]).kind, kind)
+        details = [{"@type": "type.googleapis.com/google.rpc.RetryInfo", "retryDelay": "30s"}]
+        api.replies.append((429, {}, {"error": {"code": 429, "message": "slow", "details": details}}))
+        self.assertEqual(self.failure(target, MODELS[0] if target.provider == 'anthropic' else MODELS[2]).retry_after, 30.0)
+        self.assertEqual(len(api.seen), 4, "the SDK must not retry on its own")
+        refused = self.failure(lane("gemini", "http://127.0.0.1:1"), "gemini-3.1-flash-lite")
+        self.assertEqual((refused.kind, refused.maybe_billed), ("network", False))
+        lost = self.failure(lane("gemini", cut_off_server(self)), "gemini-3.1-flash-lite")
+        self.assertTrue(lost.maybe_billed, lost.kind)
+
+
+if __name__ == "__main__":
+    unittest.main()

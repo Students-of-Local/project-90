@@ -1,7 +1,7 @@
 """One call to one provider, with errors sorted into what the router should do next.
 
 `ProviderError` never carries provider text: an error body can echo a request or a key.
-The router owns every retry. Free providers speak the OpenAI shape over plain HTTP, and
+The router owns every retry. Claude and Gemini live in `sdk_providers`. Free providers speak the OpenAI shape over plain HTTP, and
 the subscription lanes run a command-line tool.
 """
 from __future__ import annotations
@@ -181,6 +181,9 @@ def call(lane: Lane, model: str, prompt: str, *, output_cap: int, thinking: int,
         raise ProviderError("client", "model is not allowed on this lane; nothing was sent")
     if lane.provider in ("claude-cli", "cursor-cli"):
         return call_cli(lane, model, prompt, env=env, secrets=secrets)
-    if lane.provider != "openai":
-        raise ProviderError("client", f"no adapter for provider {lane.provider!r}")
-    return call_openai(lane, model, prompt, output_cap=output_cap, thinking=thinking, env=env)
+    if lane.provider == "openai":
+        return call_openai(lane, model, prompt, output_cap=output_cap, thinking=thinking, env=env)
+    from p90.factory import sdk_providers
+
+    adapter = {"anthropic": sdk_providers.call_anthropic, "gemini": sdk_providers.call_gemini}[lane.provider]
+    return adapter(lane, model, prompt, output_cap=output_cap, thinking=thinking, env=env)
