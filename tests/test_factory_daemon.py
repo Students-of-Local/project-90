@@ -203,8 +203,9 @@ class UnitFileCase(unittest.TestCase):
             self.assertIn(line, text.splitlines())
         if not shutil.which("systemd-analyze"):
             self.skipTest("systemd-analyze is not installed")
-        with tempfile.TemporaryDirectory() as tmp:  # the wrapper is the operator's, so verify a stand-in
+        # A stand-in for the operator's wrapper, and system mode: --user needs a login session CI lacks.
+        with tempfile.TemporaryDirectory() as tmp:
             unit = Path(tmp) / UNIT.name
             unit.write_text(re.sub(r"(?m)^ExecStart=.*$", "ExecStart=/bin/true", text))
-            done = subprocess.run(["systemd-analyze", "--user", "verify", str(unit)], capture_output=True, text=True)
+            done = subprocess.run(["systemd-analyze", "verify", str(unit)], capture_output=True, text=True)
         self.assertEqual((done.returncode, done.stdout + done.stderr), (0, ""))
