@@ -8,6 +8,7 @@ from pathlib import Path
 
 from p90 import attempts, frame
 from p90.backends import LocalBackend
+from p90.honesty import audit_skill_honesty
 from p90.catalog import (
     CERTIFICATION_DISCLAIMER,
     DEFAULT_REMOTE_CATALOG_URL,
@@ -102,6 +103,24 @@ def _cmd_scan(args: argparse.Namespace) -> int:
             loc = f"{f.file}:{f.line}" if f.line else f.file
             print(f"  - [{f.severity} {f.code}] {loc}: {f.message}")
 
+    return 0 if all_passed else 1
+
+
+def _cmd_audit_honesty(args: argparse.Namespace) -> int:
+    root = repo_root()
+    reports = [audit_skill_honesty(sid, root) for sid in (args.skills or discover_skills(root))]
+    all_passed = all(r.passed for r in reports)
+    if args.json:
+        print(json.dumps({"passed": all_passed, "reports": [r.to_dict() for r in reports]}, ensure_ascii=False, indent=2))
+        return 0 if all_passed else 1
+    for rep in reports:
+        mode_tag = "input-grounded" if rep.runtime_reads_input else "case-blind"
+        print(f"[{'HONEST' if rep.passed else 'BLOCKED'} | {mode_tag}] {rep.skill_id} ({len(rep.findings)} findings)")
+        for f in rep.findings:
+            loc = f"{f.file}:{f.line}" if f.line else f.file
+            print(f"  - [{f.severity} {f.code}] {loc}: {f.message}")
+            print(f"    FIX: {f.fix}")
+    print(f"audit-honesty: {sum(r.passed for r in reports)}/{len(reports)} skills honest")
     return 0 if all_passed else 1
 
 
@@ -523,6 +542,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_scan.add_argument("--collection", action="store_true", help="Scan target directory as a collection of skill folders")
     p_scan.add_argument("--json", action="store_true")
     p_scan.set_defaults(func=_cmd_scan)
+
+    p_hon = sub.add_parser("audit-honesty", help="Scan skill scripts for eval-file access and other honesty faults")
+    p_hon.add_argument("skills", nargs="*", help="Skill IDs (default: all discovered skills)")
+    p_hon.add_argument("--json", action="store_true")
+    p_hon.set_defaults(func=_cmd_audit_honesty)
 
     sub.add_parser("verify", help="Run Stage 1 security scan + validate manifests, toaster budgets, and splits").set_defaults(func=_cmd_verify)
 
