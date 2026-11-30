@@ -49,7 +49,8 @@ MONTHS: dict[str, int] = {
 }
 
 EU_LOCALE_RE = re.compile(
-    r"(?:\b(?:EUR|GBP|VAT|UK|London|Berlin|Munich|Dublin|Paris|Zurich)\b|Zürich|[€£])",
+    r"(?:\b(?:EUR|GBP|VAT|UK|United Kingdom|Europe|European|Germany|France|Ireland|Switzerland"
+    r"|Austria|Netherlands|Belgium|Spain|Italy|Portugal)\b|[€£]|(?<!\d)\d{1,2}\.\d{1,2}\.\d{4}(?!\d))",
     re.I,
 )
 

@@ -27,7 +27,7 @@ merchant, order_id, carrier, tracking_number, eta_text, date_order
 5. tracking_number: Copy the active shipment tracking or waybill code matching the selected carrier.
 6. eta_text: Copy the active estimated delivery or arrival date phrase (such as "2026-08-19", "Oct 15, 2026", "29/02/2024", "19.06.2026", or "18 Nov 2026"). When the ETA is pending, TBD, N/A, or absent, output "". Use ONLY the active estimated arrival/delivery date, keeping order placed, ship, and prior return dates separate.
 7. date_order: Select ONE exact value from "MDY" or "DMY":
-   - Output "DMY" when the message contains UK/EU cues (EUR, GBP, VAT, UK, London, Berlin, Munich, Dublin, Paris, Zurich, €, £, or DD.MM.YYYY dot dates).
+   - Output "DMY" when the message contains UK/EU cues (EUR, GBP, VAT, UK, €, £, a European country name such as France or Spain, or DD.MM.YYYY dot dates).
    - Output "MDY" for US, North American, or standard messages.
 
 ## Examples

@@ -511,6 +511,25 @@ class TestShippingTrackingExtract(unittest.TestCase):
         )
         self.assertFalse(run_renderer(RENDERER, date_as_order).passed)
 
+    def test_checker_day_first_cues_are_generic_not_city_names(self) -> None:
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location("shipping_check_locale", CHECKER)
+        assert spec is not None and spec.loader is not None
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        dates = mod._extract_candidate_dates
+
+        # A bare city name is not a locale cue: ambiguous slash dates read month first.
+        self.assertEqual(dates("Ships from Lyon. ETA: 03/04/2026"), {"2026-03-04"})
+        # Generic cues flip ambiguous slash dates to day first.
+        for cue in ("Total: EUR 40.00", "Total: £12.00", "incl. VAT", "Lyon, France", "Leeds, UK"):
+            self.assertEqual(dates(f"{cue}\nETA: 03/04/2026"), {"2026-04-03"}, cue)
+        # A DD.MM.YYYY dot date elsewhere in the message is a cue, as SKILL.md says.
+        self.assertIn("2026-04-03", dates("Dispatched: 01.04.2026\nETA: 03/04/2026"))
+        # A US state code that matches a country code is not a cue.
+        self.assertEqual(dates("Dover, DE\nETA: 03/04/2026"), {"2026-03-04"})
+
     def test_checker_runtime_and_grade_negative_modes(self) -> None:
         case = self.dev_by_id["dev-messy-01"]
         rt_case = {"id": case["id"], "input": case["input"]}
