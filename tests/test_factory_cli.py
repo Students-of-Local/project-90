@@ -13,7 +13,7 @@ from unittest import mock
 from p90.cli import main
 from p90.factory.lanes import ConfigError
 from p90.factory.ledger import STATE_ENV
-from tests.test_factory_queue import QueueHarness
+from tests.test_factory_queue import QueueHarness, grade, write_cases
 
 
 class FactoryCliCase(QueueHarness):
@@ -34,10 +34,13 @@ class FactoryCliCase(QueueHarness):
         self.assertEqual(self.run_cli("add", "f1", "--seeds", "3,4")[0], 0)
         seen: list = []
         module = types.ModuleType("fake_runner")
-        module.run = lambda ctx: seen.append((ctx.stage, ctx.seeds))
+        module.run = lambda ctx: (write_cases(ctx), seen.append((ctx.stage, ctx.seeds)))
+        module.grade = grade
         with mock.patch.dict(sys.modules, {"fake_runner": module}):
             code, out, _ = self.run_cli("resume", "--runner", "fake_runner:run")
-        self.assertEqual((code, len(seen), seen[0]), (0, 6, ("spec", (3, 4))))
+            self.assertEqual((code, self.family()["parked_reason"]), (0, "no held-out grader is set"))
+            code, out, _ = self.run_cli("resume", "--runner", "fake_runner:run", "--grader", "fake_runner:grade")
+        self.assertEqual((code, [stage for stage, _ in seen], seen[0][1]), (0, ["spec", "generator", "dev_eval", "certified", "pr"], (3, 4)))
         self.assertIn("pr", out)
         code, out, _ = self.run_cli("status", "--json")
         self.assertEqual(json.loads(out)[0]["stage"], "pr")
@@ -48,6 +51,8 @@ class FactoryCliCase(QueueHarness):
         for runner in ("p90_no_such_module:run", "json:no_such_function"):
             code, _, err = self.run_cli("resume", "--runner", runner)
             self.assertEqual((code, "cannot load runner" in err), (2, True))
+            code, _, err = self.run_cli("resume", "--runner", "json:dumps", "--grader", runner)
+            self.assertEqual((code, "cannot load grader" in err), (2, True))
         with mock.patch("p90.factory.queue.load_lanes", side_effect=ConfigError("Bad lanes config")):
             code, out, _ = self.run_cli("status")
             self.assertEqual((code, "f1" in out), (0, True))
@@ -58,9 +63,9 @@ class FactoryCliCase(QueueHarness):
         for family in ("f1", "f2"):
             self.run_cli("add", family)
         module = types.ModuleType("fake_runner")
-        module.run = lambda ctx: None
+        module.run, module.grade = write_cases, grade
         with mock.patch.dict(sys.modules, {"fake_runner": module}):
-            code, out, _ = self.run_cli("resume", "--runner", "fake_runner:run", "--loop")
+            code, out, _ = self.run_cli("resume", "--runner", "fake_runner:run", "--grader", "fake_runner:grade", "--loop")
         self.assertEqual((code, out.count(" pr ")), (0, 2))
 
     def test_refusals_exit_nonzero_with_a_reason(self) -> None:
