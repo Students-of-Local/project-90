@@ -188,7 +188,7 @@ def _register_factory(sub: argparse._SubParsersAction) -> None:
     resume.add_argument("--runner", default=os.environ.get("P90_FACTORY_RUNNER"), help="module:function taking a StageContext")
     resume.add_argument(
         "--grader", default=os.environ.get("P90_FACTORY_GRADER"),
-        help="module:function taking a GradeContext; runs the held-out stage instead of the runner",
+        help="module:function taking a GradeContext; runs the held-out, certified and pr stages, never the runner",
     )
     resume.add_argument("--family")
     resume.add_argument(

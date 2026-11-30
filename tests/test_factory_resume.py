@@ -25,7 +25,7 @@ from tests.test_webhook import _RecordingServer, _SlowServer
 
 PATH = os.pathsep.join((str(Path(p90.__file__).resolve().parents[1]), str(Path(__file__).resolve().parents[1])))
 ONE_LANE = {"draft": ((Candidate("claude-1", HAIKU),),)}
-AUTHOR_STAGES = tuple(stage for stage in STAGES[1:] if stage != "heldout")  # the queue grades held-out itself
+AUTHOR_STAGES = ("spec", "generator", "dev_eval")  # the queue grades, certifies and opens the PR itself
 KILLED_RUNNER = """
 import os, signal, sys
 from p90.factory.ledger import Ledger
