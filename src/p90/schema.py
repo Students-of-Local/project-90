@@ -1,12 +1,15 @@
 """Schema validation and Project 90 quality/toaster gates."""
 from __future__ import annotations
 
+import copy
 import hashlib
 import json
 import math
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any
 
 MAX_TOASTER_PARAMS_B = 3.0
@@ -171,12 +174,22 @@ def payloads_equivalent(a: Any, b: Any) -> bool:
 @dataclass(frozen=True)
 class SkillSpec:
     skill_dir: Path
-    manifest: dict[str, Any]
+    manifest: Mapping[str, Any]
     skill_md_path: Path
     checker_path: Path
     dev_path: Path
     heldout_path: Path
     renderer_path: Path | None = None
+    runtime_reads_input: bool = False
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.runtime_reads_input, bool):
+            raise ValueError("runtime_reads_input must be a boolean")
+        frozen_manifest = MappingProxyType(copy.deepcopy(dict(self.manifest)))
+        object.__setattr__(self, "manifest", frozen_manifest)
+        raw_reads = frozen_manifest.get("runtime_reads_input", False)
+        if not isinstance(raw_reads, bool) or raw_reads != self.runtime_reads_input:
+            raise ValueError("SkillSpec.runtime_reads_input must match boolean manifest['runtime_reads_input']")
 
 
 def repo_root(start: Path | None = None) -> Path:
@@ -304,6 +317,10 @@ def load_skill(skill_id: str, root: Path | None = None, *, require_files: bool =
         else None
     )
 
+    raw_reads = manifest.get("runtime_reads_input", False)
+    if not isinstance(raw_reads, bool):
+        raise ValueError(f"{skill_id}: runtime_reads_input must be a boolean")
+
     dev_path = resolve_internal_file(skill_dir, "evals/dev.jsonl", "dev_path", allow_evals=True, require_exists=require_files)
     heldout_path = resolve_internal_file(skill_dir, "evals/heldout.jsonl", "heldout_path", allow_evals=True, require_exists=require_files)
 
@@ -315,6 +332,7 @@ def load_skill(skill_id: str, root: Path | None = None, *, require_files: bool =
         dev_path=dev_path,
         heldout_path=heldout_path,
         renderer_path=renderer_path,
+        runtime_reads_input=raw_reads,
     )
 
 
@@ -475,7 +493,7 @@ def _hash_input_payload(val: Any) -> str:
     return hashlib.sha256(canonical_payload_key(val).encode("utf-8", errors="surrogatepass")).hexdigest()
 
 
-def resolve_bare_output_schema(manifest: dict[str, Any]) -> dict[str, Any] | None:
+def resolve_bare_output_schema(manifest: Mapping[str, Any]) -> dict[str, Any] | None:
     """Return the graded-output schema for bare_schema mode without leaking renderer-input schemas."""
     if manifest.get("bare_output_schema") is not None:
         return manifest["bare_output_schema"]

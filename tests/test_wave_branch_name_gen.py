@@ -155,7 +155,7 @@ class TestWaveBranchNameGen(unittest.TestCase):
                 self.assertTrue(rendered.passed, f"{cid} render failed: {rendered.output}")
                 self.assertEqual(rendered.output.strip(), case["expected"], f"{cid} rendered mismatch")
 
-                rt = run_checker(CHECKER, "runtime", runtime_case, rendered.output)
+                rt = run_checker(CHECKER, "runtime", runtime_case, rendered.output, include_input=True)
                 self.assertTrue(rt.passed, f"{cid} runtime check failed: {rt.output}")
 
                 gr = run_checker(CHECKER, "grade", case, rendered.output)
@@ -232,7 +232,7 @@ class TestWaveBranchNameGen(unittest.TestCase):
             ("feat/eng-204-todo", "placeholder"),
         ]
         for bad_out, expected_snippet in runtime_failures:
-            res = run_checker(CHECKER, "runtime", rt_payload, bad_out)
+            res = run_checker(CHECKER, "runtime", rt_payload, bad_out, include_input=True)
             self.assertFalse(res.passed, f"Runtime unexpectedly accepted {bad_out!r}")
             self.assertIn("FIX:", res.output)
             self.assertIn(expected_snippet, res.output)
@@ -245,6 +245,7 @@ class TestWaveBranchNameGen(unittest.TestCase):
             "runtime",
             {"id": override_case["id"], "input": override_case["input"]},
             stale_branch,
+            include_input=True,
         )
         self.assertTrue(rt_stale.passed, rt_stale.output)
 

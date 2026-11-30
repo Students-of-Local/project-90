@@ -116,8 +116,11 @@ def run_trial(
     think: bool | None,
 ) -> TrialRecord:
     input_text = _format_case_input(case["input"])
-    # Layer 1 payload strictly excludes 'expected', 'ground_truth', and real case IDs
-    runtime_payload = runtime_case_payload(case)
+    reads_input = spec.runtime_reads_input
+    if not isinstance(reads_input, bool):
+        raise ValueError("runtime_reads_input must be a boolean")
+    # Layer 1 payload strictly excludes 'expected', 'ground_truth', and real case IDs (plus input unless opted in)
+    runtime_payload = runtime_case_payload(case, include_input=reads_input)
 
     if mode in {"bare", "bare_schema"}:
         messages = [
@@ -189,10 +192,14 @@ def run_trial(
                 last_runtime = rendered
             else:
                 final_output = rendered.output
-                last_runtime = run_checker(spec.checker_path, "runtime", runtime_payload, final_output)
+                last_runtime = run_checker(
+                    spec.checker_path, "runtime", runtime_payload, final_output, include_input=reads_input
+                )
         else:
             final_output = raw_reply
-            last_runtime = run_checker(spec.checker_path, "runtime", runtime_payload, final_output)
+            last_runtime = run_checker(
+                spec.checker_path, "runtime", runtime_payload, final_output, include_input=reads_input
+            )
 
         if mode in {"bare", "bare_schema"} or last_runtime.passed or attempt == attempts_limit:
             break
