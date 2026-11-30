@@ -187,7 +187,10 @@ class Ledger:
             self._append(**record)
 
     def reserve(self, lane: Lane, model: str, worst: Decimal, *, now: datetime, **meta: str):
-        """(hold_id, None) with the worst case set aside, or (None, (code, reason))."""
+        """(hold_id, None) with the worst case set aside, or (None, (code, reason)).
+
+        A request whose `request_key` already has a hold gets (None, ("pending", that hold's id)).
+        """
         if not worst.is_finite() or worst < 0:
             raise ValueError(f"Refusing a hold with worst={worst}.")
         if now.tzinfo is None:
@@ -196,6 +199,11 @@ class Ledger:
             raise ValueError(f"reserve cannot take {sorted(set(meta) & {*OWN_FIELDS, 'pid'})} as meta.")
         with self.locked():
             state = self.state()
+            key = meta.get("request_key")
+            # Checked under the lock, so two workers routing one request make one hold, one submit.
+            pending = next((i for i, h in state["holds"].items() if key and h.get("request_key") == key), None)
+            if pending:
+                return None, ("pending", pending)
             if lane.id in state["exhausted"]:
                 return None, ("exhausted", state["exhausted"][lane.id]["reason"])
             until = self.parked_until(lane.id, now, state)

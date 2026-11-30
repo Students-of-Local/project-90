@@ -95,6 +95,14 @@ class ReplyLost(RouteError):
         self.lane, self.hold = lane, hold
 
 
+class BatchCollected(RouteError):
+    """Another worker settled this batch between our lookup and our poll."""
+
+    def __init__(self, hold: str):
+        super().__init__(f"batch hold {hold} was collected by another worker")
+        self.hold = hold
+
+
 class NoOpenLane(RouteError):
     """`earliest_reset` is the soonest time a parked candidate lane opens again, if any is parked."""
 
@@ -232,7 +240,9 @@ class Router:
 
         Collecting sends nothing new, so an exhausted, parked or expired lane is still polled.
         """
-        hold = self.ledger.state()["holds"][hold_id]
+        hold = self.ledger.state()["holds"].get(hold_id)
+        if hold is None:
+            raise BatchCollected(hold_id)
         lane, batch_id, key = self.cfg.lanes.get(hold["lane"]), hold.get("batch_id"), hold["request_key"]
         if lane is None or not batch_id:
             raise BatchPending(hold["lane"], "", hold_id)
@@ -244,12 +254,13 @@ class Router:
             try:
                 reply = self.poll(lane, batch_id, key, env=self.env)
             except ProviderError as error:
-                if error.kind == "exhausted" or error.status == 404 or error.reason.startswith("batch item"):
+                if error.kind == "exhausted":
+                    # A billing stop while polling says nothing about this batch, which may
+                    # still bill: the hold stays and the request goes nowhere else.
+                    raise BatchPending(lane.id, batch_id) from None
+                if error.status == 404 or error.reason.startswith("batch item"):
                     # The item failed or the batch is gone: an errored item is not billed.
                     self.ledger.release(hold_id)
-                    if error.kind == "exhausted":
-                        self.ledger.mark_exhausted(lane.id, error.reason, now=self.now())
-                        raise LaneExhausted(lane.id, error.reason) from None
                     LOG.info("lane %s batch %s released: %s", lane.id, batch_id, error.reason)
                     refused.append((lane.id, hold["model"], error.kind, error.reason))
                     return None
@@ -302,6 +313,9 @@ class Router:
         hold, why = self.ledger.reserve(
             lane, model, worst, now=self.now(), **meta, **({"request_key": key} if key else {})
         )
+        if why and why[0] == "pending":
+            # Another worker holds this request: collect its batch, never submit it again.
+            return self.collect(why[1], refused)
         if why:
             return no(*why)
 
