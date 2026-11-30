@@ -446,4 +446,6 @@ def revoke_contributor(handle: str, *, config_path: Path | None = None, timeout:
         res = _post_json(url, cfg["token"], None, timeout, method="DELETE")
     except _SEND_ERRORS as exc:
         raise RuntimeError(f"Revoke failed: {redact(_format_http_error(exc), cfg['token'])}") from None
-    return {"handle": clean, "revoked": True, "revoked_utc": res.get("revoked_utc")}
+    when = res.get("revoked_utc")
+    # Hub fields reach the terminal and --json; never let one carry the owner token.
+    return {"handle": clean, "revoked": True, "revoked_utc": None if when is None else redact(str(when), cfg["token"])}

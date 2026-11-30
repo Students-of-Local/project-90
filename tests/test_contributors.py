@@ -210,6 +210,15 @@ class OwnerCommandTests(_ScratchCase):
         self.assertEqual(hub.requests, [])
         self._assert_no_secret(text, FIXTURE_JOIN)
 
+    def test_revoke_reply_echoing_owner_token_is_redacted(self) -> None:
+        for extra in ([], ["--json"]):
+            with self.subTest(extra=extra), _Hub(response={"ok": True, "revoked_utc": f"2026-01-01 {FIXTURE_OWNER}"}) as hub:
+                cfg = self._config(hub.url, FIXTURE_OWNER)
+                rc, text = _invoke(["revoke", "octo-cat", "--config", str(cfg), *extra])
+                self.assertEqual(rc, 0, text)
+                self.assertIn("2026-01-01 [redacted]", text)
+                self._assert_no_secret(text, FIXTURE_OWNER)
+
     def test_revoke_with_owner_token_sends_delete(self) -> None:
         with _Hub(response={"ok": True, "revoked_utc": "2026-01-01T00:00:00Z"}) as hub:
             cfg = self._config(hub.url, FIXTURE_OWNER)
