@@ -6,7 +6,7 @@ import json
 import sys
 from pathlib import Path
 
-from p90 import frame
+from p90 import attempts, frame
 from p90.backends import LocalBackend
 from p90.catalog import (
     CERTIFICATION_DISCLAIMER,
@@ -189,9 +189,32 @@ def _emit_certify(args: argparse.Namespace, report) -> None:
         )
 
 
+def _begin_attempt(root: Path, skill: str, command: str, model: str | None) -> tuple[bool, dict | None]:
+    """(ok, start record) for RUBRIC.md item 10; prints the refusal when the run may not go ahead."""
+    try:
+        return True, attempts.begin(root, skill, command, model)
+    except attempts.AttemptError as exc:
+        print(f"REFUSING TO RUN {command.upper()}: {exc}", file=sys.stderr)
+        return False, None
+
+
 def _cmd_certify(args: argparse.Namespace) -> int:
     root = repo_root()
-    report = evaluate_certification(args.skill, root, official=not args.third_party)
+    ok, started = _begin_attempt(root, args.skill, "certify", None)
+    if not ok:
+        return 4
+    try:
+        report = evaluate_certification(args.skill, root, official=not args.third_party)
+    except Exception as exc:
+        attempts.end(root, started, {"error": f"{type(exc).__name__}: {exc}"})
+        raise
+    attempts.end(root, started, {
+        "certified": report.certified,
+        "model": report.model,
+        "passed": report.distilled_passed,
+        "total": report.distilled_total,
+        "failures": report.distilled_failures,
+    })
     _emit_certify(args, report)
 
     if args.json:
@@ -312,11 +335,26 @@ def _cmd_eval(args: argparse.Namespace) -> int:
     else:
         modes = [args.mode]
     think_opt = None if args.think == "auto" else (args.think == "true")
-    exit_code = 0
-
     stage = "dev_eval" if args.split == "dev" else "heldout_eval"
     student = short_student_name(args.model)
+    started = None
+    if args.split == "heldout":
+        ok, started = _begin_attempt(root, args.skill, "eval", args.model)
+        if not ok:
+            return 4
+    summaries: dict[str, dict] = {}
+    try:
+        exit_code = _run_eval_modes(args, root, modes, think_opt, stage, student, summaries)
+    except BaseException as exc:
+        attempts.end(root, started, {"modes": summaries, "error": f"{type(exc).__name__}: {exc}"})
+        raise
+    attempts.end(root, started, {"modes": summaries})
+    return exit_code
 
+
+def _run_eval_modes(args: argparse.Namespace, root: Path, modes: list[str], think_opt: bool | None,
+                    stage: str, student: str, summaries: dict[str, dict]) -> int:
+    exit_code = 0
     for mode in modes:
         _emit(
             args,
@@ -345,6 +383,7 @@ def _cmd_eval(args: argparse.Namespace) -> int:
             root=root,
         )
         s = result["summary"]
+        summaries[mode] = {k: s[k] for k in ("passed", "total", "failures")}
         print(
             f"SUMMARY [{args.skill} / {mode} / {args.split}]: "
             f"{s['passed']}/{s['total']} ({s['pass_rate']:.1f}%), "
