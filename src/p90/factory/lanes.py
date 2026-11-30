@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import tomllib
 import urllib.parse
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
 from decimal import Decimal
@@ -71,6 +72,11 @@ class LaneConfig:
     lanes: dict[str, Lane]
     prices: dict[str, tuple[Price, ...]]
 
+    def secrets(self, env: Mapping[str, str]) -> tuple[str, ...]:
+        """Every key and account value in `env`, so writers and errors can redact them."""
+        names = [n for lane in self.lanes.values() for n in (lane.key_env, lane.account_env) if n]
+        return tuple(env[n] for n in names if len(env.get(n, "")) >= 6)
+
     def price(self, model: str, when: datetime) -> Price:
         """The newest price in effect on `when` (UTC date), else the earliest known one."""
         rows = self.prices.get(model)
@@ -114,7 +120,32 @@ def refusal(
     return None
 
 
+# Field types a hand edit must keep. TOML reads an integer amount as int, so money accepts int too.
+MONEY = (Decimal, int)
+LANE_TYPES = {
+    "provider": str, "kind": str, "models": list, "base_url": str, "key_env": str, "account_env": str,
+    "budget_usd": MONEY, "not_after": datetime, "enabled": bool,
+}
+PRICE_TYPES = {"effective_from": date, "long_prompt_over": int}
+
+
+def _typed(where: str, row: dict, types: dict, default: tuple) -> dict:
+    """Refuse a value of the wrong type with a clear message, and turn int money into Decimal."""
+    out = {}
+    for name, value in row.items():
+        want = types.get(name, default)
+        if not want:
+            raise ConfigError(f"{where}: unknown field {name!r}.")
+        # bool is an int in Python, and datetime is a date; neither may stand in for the other.
+        wrong = isinstance(value, bool) and want is not bool or (want is date and isinstance(value, datetime))
+        if wrong or not isinstance(value, want):
+            raise ConfigError(f"{where}: {name} has the wrong type ({type(value).__name__}).")
+        out[name] = Decimal(value) if want in (MONEY, default) and isinstance(value, int) else value
+    return out
+
+
 def _price(model: str, row: dict) -> Price:
+    row = _typed(f"Price for {model!r}", row, PRICE_TYPES, MONEY)
     try:
         price = Price(**row)
     except TypeError as exc:
@@ -126,6 +157,9 @@ def _price(model: str, row: dict) -> Price:
 
 
 def _lane(lane_id: str, row: dict) -> Lane:
+    row = _typed(f"Lane {lane_id!r}", row, LANE_TYPES, ())
+    if not all(isinstance(model, str) for model in row.get("models", ())):
+        raise ConfigError(f"Lane {lane_id!r}: models must be a list of strings.")
     try:
         lane = Lane(id=lane_id, **{**row, "models": tuple(row["models"])})
     except (KeyError, TypeError) as exc:

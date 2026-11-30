@@ -19,6 +19,7 @@ from p90.catalog import (
     short_student_name,
     sync_readme_counts,
 )
+from p90.factory.cli import register as register_factory
 from p90.runner import evaluate_skill, save_result
 from p90.schema import MAX_TOASTER_PARAMS_B, discover_skills, load_skill, repo_root, resolve_bare_output_schema, validate_repo
 from p90.scoreboard import render_scoreboard
@@ -547,6 +548,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_exp.add_argument("--certified-only", action="store_true", help="Export only P90 Certified skills")
     p_exp.add_argument("--out", required=True, help="Output JSONL path")
     p_exp.set_defaults(func=_cmd_export_train)
+
+    register_factory(sub)
 
     p_we = sub.add_parser("webhook-emit", help="Send one live progress event to the P90 webhook")
     p_we.add_argument("--stage", required=True, choices=sorted(VALID_STAGES))
