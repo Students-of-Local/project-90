@@ -6,7 +6,9 @@ the subscription lanes run a command-line tool.
 """
 from __future__ import annotations
 
+import http.client
 import json
+import math
 import os
 import re
 import socket
@@ -20,6 +22,7 @@ from dataclasses import dataclass
 from p90.factory.lanes import Lane
 
 TIMEOUT_SECONDS = 180
+MAX_RETRY_AFTER = 3600.0
 USER_AGENT = "project-90-factory"
 # Gemini adds this to ordinary rate limits, so it is not a sign of a billing stop.
 GEMINI_BOILERPLATE = "please check your plan and billing details"
@@ -36,11 +39,15 @@ class Reply:
 
 
 class ProviderError(Exception):
-    """kind: exhausted | rate_limit | server | network | timeout | client."""
+    """kind: exhausted | rate_limit | server | network | timeout | client.
 
-    def __init__(self, kind: str, reason: str, *, retry_after: float | None = None):
+    `maybe_billed` is True when the request may have reached the provider and the reply was
+    lost, so the call must be neither retried nor released.
+    """
+
+    def __init__(self, kind: str, reason: str, *, retry_after: float | None = None, maybe_billed: bool = False):
         super().__init__(f"{kind}: {reason}")
-        self.kind, self.reason, self.retry_after = kind, reason, retry_after
+        self.kind, self.reason, self.retry_after, self.maybe_billed = kind, reason, retry_after, maybe_billed
 
 
 def classify(lane: Lane, status: int, text: str, *, code: str = "", retry_after: float | None = None) -> ProviderError:
@@ -71,12 +78,12 @@ def classify(lane: Lane, status: int, text: str, *, code: str = "", retry_after:
 
 
 def parse_retry_after(value) -> float | None:
-    """Seconds from a `retry-after` header or a Google `retryDelay` such as '30s'."""
+    """Seconds from a `retry-after` header or a Google `retryDelay` such as '30s', at most an hour."""
     try:
         seconds = float(str(value).strip().removesuffix("s"))
     except ValueError:
         return None
-    return seconds if seconds >= 0 else None
+    return min(seconds, MAX_RETRY_AFTER) if math.isfinite(seconds) and seconds >= 0 else None
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -99,9 +106,12 @@ def call_openai(lane: Lane, model: str, prompt: str, *, output_cap: int, thinkin
             detail = exc.read(8192).decode("utf-8", "replace")
         raise classify(lane, exc.code, detail, retry_after=parse_retry_after(exc.headers.get("retry-after"))) from None
     except (TimeoutError, socket.timeout):
-        raise ProviderError("timeout", "no reply in time") from None
-    except (urllib.error.URLError, ConnectionError):
+        raise ProviderError("timeout", "no reply in time", maybe_billed=True) from None
+    except urllib.error.URLError:
+        # urllib wraps only what fails while connecting or sending, so the request never landed whole.
         raise ProviderError("network", "connection failed") from None
+    except (ConnectionError, http.client.HTTPException):
+        raise ProviderError("network", "reply lost after the request was sent", maybe_billed=True) from None
     except ValueError:
         raise ProviderError("client", "reply was not JSON") from None
     try:
@@ -132,8 +142,11 @@ def call_cli(lane: Lane, model: str, prompt: str, *, env: Mapping[str, str], sec
                 "--strict-mcp-config", "--safe-mode", "--no-session-persistence"]
         stdin = prompt
     else:
-        # "ask" mode is read-only; the empty working directory has nothing to read.
-        argv = ["cursor-agent", "-p", "--output-format", "json", "--mode", "ask", "--trust", "--model", model, prompt]
+        # "ask" mode is read-only; the empty working directory has nothing to read. After "--" the
+        # prompt is never a flag, but a one-word prompt could still name a subcommand such as "update".
+        if len(prompt.split()) < 2:
+            raise ProviderError("client", "cursor-agent refuses a one-word prompt; nothing was run")
+        argv = ["cursor-agent", "-p", "--output-format", "json", "--mode", "ask", "--trust", "--model", model, "--", prompt]
         stdin = ""
     with tempfile.TemporaryDirectory(prefix="p90-cli-") as workdir:
         try:
@@ -142,7 +155,7 @@ def call_cli(lane: Lane, model: str, prompt: str, *, env: Mapping[str, str], sec
                 env=cli_env(env, secrets), timeout=TIMEOUT_SECONDS * 3,
             )
         except subprocess.TimeoutExpired:
-            raise ProviderError("timeout", "command timed out") from None
+            raise ProviderError("timeout", "command timed out", maybe_billed=True) from None
         except OSError:
             raise ProviderError("client", f"{argv[0]} could not be run") from None
     try:
@@ -162,6 +175,10 @@ def call_cli(lane: Lane, model: str, prompt: str, *, env: Mapping[str, str], sec
 
 def call(lane: Lane, model: str, prompt: str, *, output_cap: int, thinking: int, env: Mapping[str, str] = os.environ, secrets: tuple[str, ...] = ()) -> Reply:
     """`output_cap` is the whole output limit; the `thinking` budget is already inside it."""
+    if lane.free_models_only and not model.endswith(":free"):
+        raise ProviderError("client", "free-only lane: a model without ':free' was refused; nothing was sent")
+    if model not in lane.models:
+        raise ProviderError("client", "model is not allowed on this lane; nothing was sent")
     if lane.provider in ("claude-cli", "cursor-cli"):
         return call_cli(lane, model, prompt, env=env, secrets=secrets)
     if lane.provider != "openai":
