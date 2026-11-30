@@ -41,7 +41,7 @@ TRAILING_ANGLE_EMAIL_RE = re.compile(r"\s*<[^<>@\s]+@[^<>@\s]+>\s*$")
 # "Hon" needs its dot: bare "Hon" is a common given name (Hon Wai Chan).
 PREFIX_RE = re.compile(r"^(?:(?:Mr|Mrs|Ms|Miss|Mx|Dr|Prof|Professor|Rev|Sir)\.?|Hon\.|Honorable)\s+", re.I)
 # II, V, MD, DO, PE and RN are also surnames (Minh Do, Naoko Ii, Lisa Pe). Strip them only after a
-# comma, in dotted form, or (AMBIGUOUS_SUFFIX_RE) as an uppercase token after at least two name tokens.
+# comma, in dotted form, or (_strip_ambiguous_suffix) as an uppercase token after at least two name tokens.
 SUFFIX_RE = re.compile(
     r"(?:(?:\s*,\s*|\s+)(?i:Jr\.?|Sr\.?|III|IV|Ph\.?D\.?|MBA|CPA|CFA|P\.?Eng\.?|Esq\.?|DDS|DVM|PMP|CISSP|"
     r"J\.?D\.?|MPH|LL\.?M\.?)"
@@ -49,6 +49,7 @@ SUFFIX_RE = re.compile(
     r"|\s+(?i:M\.D\.?|D\.O\.?|P\.E\.?|R\.N\.?))\s*$"
 )
 AMBIGUOUS_SUFFIX_RE = re.compile(r"^(?P<keep>\S+(?:\s+\S+)+)\s+(?:II|V|MD|DO|PE|RN)\s*$")
+CAPS_SUFFIX_RE = re.compile(r"^(?P<keep>\S+(?:\s+\S+)+)\s+(?:II|MD|PE|RN)\s*$")
 PHONE_PREFIX_RE = re.compile(r"^(?:tel(?:ephone)?|phone|mobile|mob|cell|ph|direct)\s*:\s*", re.I)
 PHONE_EXT_RE = re.compile(r"\s*(?:,|;)?\s*(?:ext\.?|extension|x|#)\s*[:.=]?\s*\d+\s*$", re.I)
 TRUNK_ZERO_RE = re.compile(r"^(\+\d{1,3})\s*\(0\)\s*")
@@ -98,13 +99,14 @@ SOLO_TOKENS = {
 
 HEADCOUNT_UNIT_RE = re.compile(
     r"\b(?:approx|approximately|around|about|roughly|nearly|over|more\s+than|at\s+least|under|less\s+than|"
-    r"fewer\s+than|below|up\s+to|"
+    r"fewer\s+than|below|greater\s+than|above|up\s+to|"
     r"full[-\s]?time|part[-\s]?time|ca|est|estimated|global|total|of\s+us|of|"
     r"employees?|staff|people|persons|folks|ftes?|headcount|team\s+members?|team|members?|workers?|"
     r"company|org|organization|size)\b\.?",
     re.I,
 )
-EXCLUSIVE_UPPER_RE = re.compile(r"^(?:under|less\s+than|fewer\s+than|below|<(?!=))", re.I)
+EXCLUSIVE_UPPER_RE = re.compile(r"(?:\b(?:under|less\s+than|fewer\s+than|below)\b|<(?!=))", re.I)
+EXCLUSIVE_LOWER_RE = re.compile(r"(?:\b(?:over|more\s+than|greater\s+than|above)\b|>(?!=))", re.I)
 NUM_TOKEN_RE = r"(\d+(?:\.\d+)?)\s*(k)?"
 HEADCOUNT_RANGE_RE = re.compile(rf"^{NUM_TOKEN_RE}\s*(?:-|to)\s*{NUM_TOKEN_RE}$", re.I)
 HEADCOUNT_SINGLE_RE = re.compile(rf"^{NUM_TOKEN_RE}$", re.I)
@@ -152,6 +154,22 @@ COMPANY_CANON_WORDS = {
     "b2b": "B2B",
     "hq": "HQ",
 }
+
+
+def _strip_ambiguous_suffix(name: str) -> str:
+    """Drop a trailing II/V/MD/DO/PE/RN credential token, keeping real short surnames.
+
+    In a mixed-case name an uppercase trailing token reads as a credential (Jane Smith MD).
+    An all-caps name gives no case signal, so only tokens that are rarely surnames
+    (II, MD, PE, RN) are stripped there; DO and V stay (MINH VAN DO is Minh Van Do).
+    """
+    m = AMBIGUOUS_SUFFIX_RE.match(name)
+    if not m:
+        return name
+    keep = m.group("keep")
+    if any(ch.islower() for ch in keep) or CAPS_SUFFIX_RE.match(name):
+        return keep
+    return name
 
 
 def _fold_char(ch: str) -> str:
@@ -227,7 +245,7 @@ def _normalize_name(raw_name: str) -> tuple[str | None, list[str]]:
     while prev != s:
         prev = s
         s = SUFFIX_RE.sub("", s).strip().rstrip(",").strip()
-        s = AMBIGUOUS_SUFFIX_RE.sub(r"\g<keep>", s).strip()
+        s = _strip_ambiguous_suffix(s).strip()
 
     prev = None
     while prev != s:
@@ -244,7 +262,7 @@ def _normalize_name(raw_name: str) -> tuple[str | None, list[str]]:
         prev = s
         s = PREFIX_RE.sub("", s).strip()
         s = SUFFIX_RE.sub("", s).strip().rstrip(",").strip()
-        s = AMBIGUOUS_SUFFIX_RE.sub(r"\g<keep>", s).strip()
+        s = _strip_ambiguous_suffix(s).strip()
 
     s = " ".join(s.replace(",", " ").split())
     if not s or _fold_text(s) in NULL_TOKENS:
@@ -333,7 +351,8 @@ def _parse_headcount_tier(raw_count: str | None) -> tuple[str | None, list[str]]
     if s in SOLO_TOKENS:
         return "startup", []
 
-    exclusive_upper = bool(EXCLUSIVE_UPPER_RE.match(s))
+    exclusive_upper = bool(EXCLUSIVE_UPPER_RE.search(s))
+    exclusive_lower = bool(EXCLUSIVE_LOWER_RE.search(s))
     s = HEADCOUNT_UNIT_RE.sub("", s)
     for ch in ("~", "+", "≈", ">", "<", "="):
         s = s.replace(ch, "")
@@ -356,6 +375,8 @@ def _parse_headcount_tier(raw_count: str | None) -> tuple[str | None, list[str]]
         count = int(round(val))
         if exclusive_upper:
             count = max(0, count - 1)
+        elif exclusive_lower:
+            count += 1
 
     if count <= 49:
         return "startup", []

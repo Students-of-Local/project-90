@@ -48,7 +48,7 @@ PHONE_SPAN_RE = re.compile(r"(?:\+|00)?[\d\s().-]{7,24}")
 # "Hon" needs its dot: bare "Hon" is a common given name (Hon Wai Chan).
 PREFIX_RE = re.compile(r"^(?:(?:Mr|Mrs|Ms|Miss|Mx|Dr|Prof|Professor|Rev|Sir)\.?|Hon\.|Honorable)\s+", re.I)
 # II, V, MD, DO, PE and RN are also surnames (Minh Do, Naoko Ii, Lisa Pe). Strip them only after a
-# comma, in dotted form, or (AMBIGUOUS_SUFFIX_RE) as an uppercase token after at least two name tokens.
+# comma, in dotted form, or (_strip_ambiguous_suffix) as an uppercase token after at least two name tokens.
 SUFFIX_RE = re.compile(
     r"(?:(?:\s*,\s*|\s+)(?i:Jr\.?|Sr\.?|III|IV|Ph\.?D\.?|MBA|CPA|CFA|P\.?Eng\.?|Esq\.?|DDS|DVM|PMP|CISSP|"
     r"J\.?D\.?|MPH|LL\.?M\.?)"
@@ -56,6 +56,7 @@ SUFFIX_RE = re.compile(
     r"|\s+(?i:M\.D\.?|D\.O\.?|P\.E\.?|R\.N\.?))\s*$"
 )
 AMBIGUOUS_SUFFIX_RE = re.compile(r"^(?P<keep>\S+(?:\s+\S+)+)\s+(?:II|V|MD|DO|PE|RN)\s*$")
+CAPS_SUFFIX_RE = re.compile(r"^(?P<keep>\S+(?:\s+\S+)+)\s+(?:II|MD|PE|RN)\s*$")
 SECRET_RE = re.compile(r"\b(?:sk-[A-Za-z0-9]{16,}|ghp_[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16})\b")
 PLACEHOLDER_TOKENS = {"n/a", "na", "tbd", "todo", "unknown", "none", "null", "john doe", "jane doe"}
 
@@ -76,6 +77,22 @@ TRANSLIT_MAP = {
     "œ": "oe",
     "Œ": "OE",
 }
+
+
+def _strip_ambiguous_suffix(name: str) -> str:
+    """Drop a trailing II/V/MD/DO/PE/RN credential token, keeping real short surnames.
+
+    In a mixed-case name an uppercase trailing token reads as a credential (Jane Smith MD).
+    An all-caps name gives no case signal, so only tokens that are rarely surnames
+    (II, MD, PE, RN) are stripped there; DO and V stay (MINH VAN DO is Minh Van Do).
+    """
+    m = AMBIGUOUS_SUFFIX_RE.match(name)
+    if not m:
+        return name
+    keep = m.group("keep")
+    if any(ch.islower() for ch in keep) or CAPS_SUFFIX_RE.match(name):
+        return keep
+    return name
 
 
 def _fold_text(text: str) -> str:
@@ -152,7 +169,7 @@ def check_runtime(input_text: str, output: str) -> list[str]:
             fixes.append("FIX: Remove quotes or markdown wrappers from `contact_name`.")
         if PREFIX_RE.match(name):
             fixes.append(f"FIX: Remove honorific prefix (Mr./Ms./Dr./Prof.) from `contact_name`: {name!r}.")
-        if SUFFIX_RE.search(name) or AMBIGUOUS_SUFFIX_RE.match(name):
+        if SUFFIX_RE.search(name) or _strip_ambiguous_suffix(name) != name:
             fixes.append(f"FIX: Remove post-nominal suffix (Jr./PhD/MBA/etc.) from `contact_name`: {name!r}.")
         if name.strip().lower() in PLACEHOLDER_TOKENS and name.strip().lower() not in input_text.lower():
             fixes.append(f"FIX: `contact_name` ({name!r}) looks like a placeholder.")

@@ -421,6 +421,11 @@ class TestCrmLeadQualifySkill(unittest.TestCase):
             "John Smith II": "John Smith",
             "Jane Smith, MD": "Jane Smith",
             "Jane Smith M.D.": "Jane Smith",
+            "MINH VAN DO": "Minh Van Do",
+            "NGUYEN THI DO": "Nguyen Thi Do",
+            "DO, MINH VAN": "Minh Van Do",
+            "PROF. AMINA OKAFOR MD": "Amina Okafor",
+            "JOHN SMITH II": "John Smith",
         }
         for raw_name, want in names.items():
             self.assertEqual(render(raw_name, "45")["contact_name"], want, raw_name)
@@ -433,6 +438,13 @@ class TestCrmLeadQualifySkill(unittest.TestCase):
             "fewer than 1k": "mid_market",
             "50": "smb",
             "up to 50": "smb",
+            "team of under 50": "startup",
+            "staff under 250": "smb",
+            "more than 49": "smb",
+            "over 249": "mid_market",
+            "greater than 999": "enterprise",
+            ">=50": "smb",
+            "50+": "smb",
         }
         for raw_count, want in tiers.items():
             self.assertEqual(render("Minh Do", raw_count)["company_size_tier"], want, raw_count)
