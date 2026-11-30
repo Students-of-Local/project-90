@@ -92,6 +92,7 @@ class TestLaneConfig(unittest.TestCase):
             # Wrong types from a hand edit (A2-r1 config types).
             {"extra": 'enabled = "yes"'},
             {"extra": 'account_env = 5'},
+            {"extra": 'label = 5'},
             {"kind": "credit", "extra": 'budget_usd = "5"'},
             {"kind": "credit", "extra": "budget_usd = true"},
             # A paid model listed on a free-only host (A2-r2 L2).
