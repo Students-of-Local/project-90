@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import json
 import sys
 from pathlib import Path
@@ -225,9 +226,15 @@ def _cmd_certify(args: argparse.Namespace) -> int:
         return 4
     try:
         report = evaluate_certification(args.skill, root, official=not args.third_party)
+        honesty = audit_skill_honesty(args.skill, root)
     except Exception as exc:
         attempts.end(root, started, {"error": f"{type(exc).__name__}: {exc}"})
         raise
+    if not honesty.passed:
+        # A skill that fails the honesty audit never certifies, whatever its eval evidence says.
+        blocking = [f for f in honesty.findings if f.blocking]
+        reasons = [f"Honesty audit blocked: [{f.code}] {f.file}{f':{f.line}' if f.line else ''}: {f.message}" for f in blocking]
+        report = dataclasses.replace(report, certified=False, badge_markdown="", reasons=[*reasons, *report.reasons])
     attempts.end(root, started, {
         "certified": report.certified,
         "model": report.model,

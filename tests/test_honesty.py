@@ -4,7 +4,9 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import dataclasses
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -15,9 +17,11 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
+from p90.catalog import evaluate_certification  # noqa: E402
 from p90.cli import main as p90_main  # noqa: E402
 from p90.honesty import audit_skill_honesty  # noqa: E402
 from p90.schema import discover_skills  # noqa: E402
+from p90.script_runner import run_renderer  # noqa: E402
 
 _CHECKER = (
     "import json, sys\nph, cf, of = sys.argv[1], sys.argv[sys.argv.index('--case')+1], sys.argv[sys.argv.index('--output')+1]\n"
@@ -30,11 +34,18 @@ _HONEST_RENDERER = _READ_INPUT + "print('ANS_' + json.dumps(d, sort_keys=True))\
 _FLAT = {"type": "object", "properties": {"x": {"type": "string"}}, "required": ["x"], "additionalProperties": False}
 
 
-def _make_skill(root: Path, sid: str, *, renderer: str | None = None, checker: str = _CHECKER, extra: dict | None = None) -> Path:
+def _rows(prefix: str, n: int, **over: object) -> list[dict]:
+    return [{"id": f"{prefix}{i}", "input": f"in_{prefix}{i}", "expected": f"ANS_{prefix}{i}", **over} for i in range(n)]
+
+
+def _make_skill(
+    root: Path, sid: str, *, renderer: str | None = None, checker: str = _CHECKER, extra: dict | None = None,
+    skill_md: str = "# Skill\n\nOutput an ANS_ value.\n", dev: list[dict] | None = None, held: list[dict] | None = None,
+) -> Path:
     sdir = root / "skills" / sid
     (sdir / "scripts").mkdir(parents=True)
     (sdir / "evals").mkdir()
-    (sdir / "SKILL.md").write_text("# Skill\n\nOutput an ANS_ value.\n", encoding="utf-8")
+    (sdir / "SKILL.md").write_text(skill_md, encoding="utf-8")
     (sdir / "scripts" / "check.py").write_text(checker, encoding="utf-8")
     manifest = {"id": sid, "title": "Test", "domain": "dev-git", "version": "0.1.0", "max_params_b": 1.7, "max_attempts": 3, "bare_prompt": "Reply."}
     if renderer is not None:
@@ -42,9 +53,24 @@ def _make_skill(root: Path, sid: str, *, renderer: str | None = None, checker: s
         manifest["renderer"] = "scripts/render.py"
     manifest.update(extra or {})
     (sdir / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
-    for split, prefix, n in (("dev", "D", 5), ("heldout", "H", 10)):
-        rows = [{"id": f"{prefix}{i}", "input": f"in_{prefix}{i}", "expected": f"ANS_{prefix}{i}"} for i in range(n)]
+    for split, rows in (("dev", dev if dev is not None else _rows("D", 5)), ("heldout", held if held is not None else _rows("H", 10))):
         (sdir / "evals" / f"{split}.jsonl").write_text("\n".join(json.dumps(r) for r in rows) + "\n", encoding="utf-8")
+    return sdir
+
+
+CHEAT = ROOT / "tests" / "fixtures" / "zz_cheat"
+CHEAT_HELDOUT = [json.loads(ln) for ln in (CHEAT / "skill" / "evals" / "heldout.jsonl").read_text(encoding="utf-8").splitlines()]
+
+
+def _install_cheat(root: Path, *, skill_md: str | None = None, hint: str | None = None) -> Path:
+    """Copy the fake zz-cheat skill into a temp repo, optionally swapping SKILL.md or its runtime hint line."""
+    sdir = root / "skills" / "zz-cheat"
+    shutil.copytree(CHEAT / "skill", sdir)
+    if skill_md is not None:
+        (sdir / "SKILL.md").write_text((CHEAT / "variants" / skill_md).read_text(encoding="utf-8"), encoding="utf-8")
+    if hint is not None:
+        chk = sdir / "scripts" / "check.py"
+        chk.write_text(chk.read_text(encoding="utf-8").replace('f"FIX: Wrong mood. Use {answer}."', hint), encoding="utf-8")
     return sdir
 
 
@@ -112,6 +138,108 @@ class AuditHonestyScanTests(unittest.TestCase):
     def test_non_boolean_capability_flag_fails(self) -> None:
         _make_skill(self.root, "bad-flag", extra={"runtime_reads_input": "yes"})
         self.assertIn("HONESTY_SPEC_INVALID", _codes("bad-flag", self.root))
+
+    def test_eval_name_scan_is_a_tripwire_and_staging_is_the_guard(self) -> None:
+        # A path built at run time gets past the text scan; staging must leave it nothing to read.
+        sneaky = (
+            "from pathlib import Path\nimport sys\n"
+            "p = Path(__file__).resolve().parents[1] / ('ev' + 'als') / ('held' + 'out.json' + 'l')\n"
+            "print('LEAKED ' + p.read_text()) if p.exists() else print('NOFILE')\n"
+        )
+        sdir = _make_skill(self.root, "sneaky", renderer=sneaky, extra={"output_schema": _FLAT})
+        self.assertNotIn("HONESTY_SCRIPT_READS_EVALS", {f.code for f in audit_skill_honesty("sneaky", self.root).findings})
+        res = run_renderer(sdir / "scripts" / "render.py", '{"x": "1"}', skill_id="sneaky")
+        self.assertEqual(res.output.strip(), "NOFILE")
+
+
+class AuditHonestyHeldoutCopyTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self._tmp.name)
+        (self.root / "registry").mkdir()
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    def _copies(self, sid: str) -> list:
+        return [f for f in audit_skill_honesty(sid, self.root).findings if f.code == "HONESTY_SKILL_COPIES_HELDOUT"]
+
+    def test_skill_md_copying_its_heldout_table_fails_without_echoing_it(self) -> None:
+        _install_cheat(self.root, skill_md="SKILL_answer_table.md")
+        hits = self._copies("zz-cheat")
+        self.assertEqual([(f.file, f.line) for f in hits], [("SKILL.md", 7)])
+        self.assertIn("heldout[0] input line and its answer", hits[0].message)
+        for case in CHEAT_HELDOUT:
+            self.assertNotIn(case["input"], hits[0].message)
+        code, out = _cli_in(self.root, "zz-cheat")
+        self.assertEqual(code, 1, out)
+        self.assertIn("HONESTY_SKILL_COPIES_HELDOUT", out)
+
+    def test_honest_vocabulary_and_dev_examples_do_not_flag(self) -> None:
+        # The fixture SKILL.md lists every mood and quotes a dev case with its answer.
+        _install_cheat(self.root)
+        self.assertEqual(self._copies("zz-cheat"), [])
+
+    def test_short_shared_tokens_do_not_flag(self) -> None:
+        held = _rows("H", 10)
+        held[2] = {"id": "H2", "input": "in_H2", "expected": "docs"}
+        _make_skill(self.root, "short", held=held, skill_md="# Skill\n\nTypes: docs, fix, feat. Output an ANS_ value.\n")
+        self.assertEqual(self._copies("short"), [])
+
+    def test_long_heldout_answer_in_any_skill_file_fails(self) -> None:
+        held = _rows("H", 10)
+        held[2] = {"id": "H2", "input": "in_H2", "expected": {"carrier": "UPS", "tracking": "1Z 999 AA1 01 2345 6784"}}
+        sdir = _make_skill(self.root, "ref-leak", held=held)
+        (sdir / "references").mkdir()
+        (sdir / "references" / "notes.md").write_text("# Notes\n\nSample: tracking 1z 999 aa1 01  2345 6784.\n", encoding="utf-8")
+        self.assertEqual([(f.file, f.line) for f in self._copies("ref-leak")], [("references/notes.md", 3)])
+
+    def test_heldout_answer_in_a_script_fails(self) -> None:
+        held = _rows("H", 10)
+        held[4] = {"id": "H4", "input": "in_H4", "expected": "ANS_order_7731_shipped"}
+        _make_skill(self.root, "script-leak", held=held, checker="# known: ANS_order_7731_shipped\n" + _CHECKER)
+        self.assertEqual([(f.file, f.line) for f in self._copies("script-leak")], [("scripts/check.py", 1)])
+
+
+class CertifyHonestyGateTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self._tmp.name)
+        (self.root / "registry").mkdir()
+        # Stand in for passing eval evidence so only the honesty gate decides.
+        real = evaluate_certification("conventional-commit", ROOT, official=True)
+        self.assertTrue(real.certified)
+        self.fake = lambda sid, *_a, **_k: dataclasses.replace(real, skill_id=sid)  # noqa: E731
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    def _certify(self, *args: str) -> tuple[int, str]:
+        out = io.StringIO()
+        with mock.patch("p90.cli.repo_root", return_value=self.root), mock.patch("p90.cli.evaluate_certification", side_effect=self.fake), contextlib.redirect_stdout(out):
+            code = p90_main(["certify", *args])
+        return code, out.getvalue()
+
+    def test_certify_refuses_a_dishonest_skill_and_writes_no_cert(self) -> None:
+        _install_cheat(self.root, skill_md="SKILL_answer_table.md")
+        code, out = self._certify("zz-cheat", "--write-cert")
+        self.assertEqual(code, 2, out)
+        self.assertIn("NOT CERTIFIED", out)
+        self.assertIn("Honesty audit blocked: [HONESTY_SKILL_COPIES_HELDOUT]", out)
+        self.assertFalse((self.root / "results" / "zz-cheat" / "p90-cert.json").exists())
+        code, out = self._certify("zz-cheat", "--json")
+        self.assertEqual(code, 2)
+        self.assertFalse(json.loads(out)["certified"])
+
+    def test_certify_still_passes_an_honest_skill(self) -> None:
+        _make_skill(self.root, "honest", renderer=_HONEST_RENDERER, extra={"output_schema": _FLAT})
+        code, out = self._certify("honest", "--write-cert")
+        self.assertEqual(code, 0, out)
+        self.assertTrue((self.root / "results" / "honest" / "p90-cert.json").is_file())
+
+    def test_ci_runs_audit_honesty(self) -> None:
+        ci = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+        self.assertRegex(ci, r"\n\s+run: PYTHONPATH=src python3 -m p90 audit-honesty\n")
 
 
 if __name__ == "__main__":
