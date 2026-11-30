@@ -9,6 +9,7 @@ from __future__ import annotations
 import fcntl
 import json
 import os
+import re
 import uuid
 from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
@@ -199,6 +200,7 @@ class Ledger:
             hold_id = uuid.uuid4().hex
             state["holds"][hold_id] = {
                 **meta, "lane": lane.id, "model": model, "usd": str(worst), "ts": now.isoformat(),
+                "pid": os.getpid(),
             }
             self._write_state(state)
             return hold_id, None
@@ -246,6 +248,51 @@ class Ledger:
         ):
             raise LedgerError("reconcile: that hold was already settled.")
 
+    def reconcile_orphans(self) -> list[str]:
+        """Charge, at the worst case, every call hold whose process has died.
+
+        Such a call may have been billed before the kill, so its hold is never just dropped.
+        A batch hold is left alone: the next route for that request collects it.
+        """
+        orphans = [
+            hold_id for hold_id, hold in self.state()["holds"].items()
+            if isinstance(hold.get("pid"), int) and not hold.get("request_key") and not _alive(hold["pid"])
+        ]
+        for hold_id in orphans:
+            self.reconcile(hold_id, "the process holding it ended before the call settled")
+        return orphans
+
+    def _reply_path(self, key: str) -> Path:
+        if not re.fullmatch(r"[0-9a-f]{64}", key):
+            raise ValueError("reply key must be a sha256 hex digest")
+        return self.directory / "replies" / f"{key}.json"
+
+    def store_reply(self, key: str, reply: dict) -> None:
+        """Keep a paid reply so a rerun of its stage gets it back instead of buying it again."""
+        path = self._reply_path(key)
+        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        temp = path.with_suffix(f".{os.getpid()}.tmp")
+        fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            json.dump(self._clean(reply), handle)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temp, path)
+
+    def cached_reply(self, key: str) -> dict | None:
+        try:
+            return json.loads(self._reply_path(key).read_text(encoding="utf-8"))
+        except (FileNotFoundError, ValueError):
+            return None
+
+    def forget_replies(self, family_id: str, stage: str, model: str) -> None:
+        """Drop kept replies a gate rejected, so the retry asks the model again."""
+        wanted = (self.redact(family_id), self.redact(stage), model)
+        for path in (self.directory / "replies").glob("*.json"):
+            reply = self.cached_reply(path.stem)
+            if reply and (reply.get("family_id"), reply.get("stage"), reply.get("model")) == wanted:
+                path.unlink(missing_ok=True)
+
     def release(self, hold_id: str) -> None:
         """Drop a hold for a call that was certainly not billed."""
         with self.locked():
@@ -284,6 +331,16 @@ class Ledger:
             stamp = (now or datetime.now(timezone.utc)).isoformat()
             state["exhausted"].setdefault(lane_id, {"reason": reason, "ts": stamp})
             self._write_state(state)
+
+
+def _alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
 
 
 def lane_status(cfg: LaneConfig, ledger: Ledger, now: datetime) -> list[dict]:

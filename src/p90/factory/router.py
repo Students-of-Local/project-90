@@ -149,16 +149,29 @@ class Router:
         self, task_kind: str, prompt: str, max_tokens: int, prefer: str | None = None,
         *, family_id: str = "", stage: str = "",
     ) -> Result:
-        """`prefer` (a lane id or a model) moves matches first; it cannot add a candidate."""
+        """`prefer` (a lane id or a model) moves matches first; it cannot add a candidate.
+
+        Within a family stage the same prompt gets the same paid reply back, so a stage rerun
+        after a kill buys nothing twice. A runner that wants several samples puts the sample
+        number in the prompt; a gate failure recorded with record_outcome drops the reply.
+        """
         tiers = self.cascade.get(task_kind)
         if not tiers:
             raise RouteError(f"unknown task kind: {task_kind}")
         tier = tiers[self.tier_index(tiers, family_id, stage)]
         candidates = sorted(tier, key=lambda c: prefer not in (c.lane, c.model))
         refused: list[tuple[str, str, str, str]] = []
+        key = self.request_key(prompt, max_tokens, family_id=family_id, stage=stage)
+        for candidate in candidates if family_id and stage else ():
+            kept = self.ledger.cached_reply(reply_key(key, candidate.model))
+            if kept:
+                return Result(
+                    kept["text"], kept["lane"], kept["model"], Decimal(0), kept["tokens_in"], kept["tokens_out"],
+                    kept["tokens_thinking"], kept["request_id"],
+                )
         # A batch already submitted for this request is collected before any refusal is
         # checked, and the request is never sent anywhere else while it may still land.
-        pending = self._pending_hold(self.request_key(prompt, max_tokens, family_id=family_id, stage=stage))
+        pending = self._pending_hold(key)
         if pending:
             hold_id, hold = pending
             result = self.collect(hold_id, refused)
@@ -254,7 +267,10 @@ class Router:
             except Exception as exc:
                 raise RouteError(f"{lane.id} poll failed: {type(exc).__name__}") from None
             if reply:
-                return self._settle(hold_id, lane, hold["model"], "batch", reply, Decimal(hold["usd"]), batch_id)
+                kept = reply_key(key, hold["model"]) if hold.get("family_id") and hold.get("stage") else ""
+                return self._settle(
+                    hold_id, lane, hold["model"], "batch", reply, Decimal(hold["usd"]), batch_id, kept,
+                )
             if self.now() >= deadline:
                 raise BatchPending(lane.id, batch_id)
             self.sleep(BATCH_POLL_SECONDS)
@@ -312,6 +328,15 @@ class Router:
                 )
                 break
             except ProviderError as error:
+                if error.kind == "exhausted" and lane.kind == "free":
+                    # A free quota comes back: park until the stated reset, else the next UTC day.
+                    now = self.now()
+                    until = now + timedelta(seconds=error.retry_after) if error.retry_after else (
+                        datetime.combine(now.astimezone(timezone.utc).date() + timedelta(days=1), datetime.min.time(),
+                                         tzinfo=timezone.utc))
+                    self.ledger.park(lane.id, until, error.reason)
+                    self.ledger.release(hold)
+                    return no("parked", f"{error.reason}; parked until {until.isoformat()}")
                 if error.kind == "exhausted":
                     self.ledger.mark_exhausted(lane.id, error.reason, now=self.now())
                     self.ledger.release(hold)
@@ -337,10 +362,12 @@ class Router:
                 raise
             except Exception as exc:  # unknown outcome: keep the hold, drop the message
                 raise RouteError(f"{lane.id} call failed: {type(exc).__name__}") from None
-        return self._settle(hold, lane, model, candidate.mode, reply, worst)
+        kept = reply_key(self.request_key(prompt, max_tokens, **meta), model) if family_id and stage else ""
+        return self._settle(hold, lane, model, candidate.mode, reply, worst, kept=kept)
 
     def _settle(
         self, hold: str, lane: Lane, model: str, mode: str, reply, worst: Decimal, batch_id: str = "",
+        kept: str = "",
     ) -> Result:
         held = self.ledger.state()["holds"].get(hold, {})
         usage = (reply.tokens_in, reply.tokens_out, reply.tokens_thinking)
@@ -353,6 +380,12 @@ class Router:
             tokens_out=reply.tokens_out, tokens_thinking=reply.tokens_thinking, request_id=reply.request_id,
             ts=self.now(), family_id=held.get("family_id", ""), stage=held.get("stage", ""), batch_id=batch_id,
         )
+        if kept:
+            self.ledger.store_reply(kept, {
+                "text": reply.text, "lane": lane.id, "model": model, "family_id": held.get("family_id", ""),
+                "stage": held.get("stage", ""), "tokens_in": reply.tokens_in, "tokens_out": reply.tokens_out,
+                "tokens_thinking": reply.tokens_thinking, "request_id": reply.request_id,
+            })
         return Result(reply.text, lane.id, model, cost, *usage, reply.request_id)
 
     def _wait_to_retry(self, lane: Lane, error: ProviderError, retries: dict[str, int]) -> bool:
@@ -371,6 +404,10 @@ class Router:
         LOG.info("lane %s: %s, retry %d in %.1f s", lane.id, error.kind, retries[slot], wait)
         self.sleep(wait)
         return not (lane.not_after and self.now() >= lane.not_after)
+
+
+def reply_key(request_key: str, model: str) -> str:
+    return hashlib.sha256(f"{request_key}\0{model}".encode()).hexdigest()
 
 
 def route(task_kind: str, prompt: str, max_tokens: int, prefer: str | None = None, **context: str) -> Result:
