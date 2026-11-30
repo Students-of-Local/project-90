@@ -1,0 +1,189 @@
+"""Provider adapters against a local fake server. Nothing here reaches a real API."""
+from __future__ import annotations
+
+import json
+import os
+import socket
+import tempfile
+import threading
+import unittest
+from unittest import mock
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+from p90.factory.lanes import Lane
+from p90.factory.providers import ProviderError, call, classify, parse_retry_after
+
+KEY = "sk-fake-0123456789abcdef"
+ENV = {"K": KEY, "ACCT": "acct-fake-42"}
+
+
+def lane(provider: str, url: str = "", kind: str = "credit", account_env: str = "") -> Lane:
+    models = ("m", "haiku", "auto", "anthropic/claude-opus-4")
+    return Lane(id=provider, provider=provider, kind=kind, models=models, base_url=url, key_env="K", account_env=account_env)
+
+
+class FakeAPI:
+    """Serves queued (status, headers, body) replies and remembers each request."""
+
+    def __init__(self, test: unittest.TestCase):
+        self.replies: list = []
+        self.seen: list = []
+        api = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def _serve(self):
+                body = self.rfile.read(int(self.headers.get("content-length") or 0))
+                api.seen.append((self.path, dict(self.headers), body.decode()))
+                status, headers, reply = api.replies.pop(0)
+                raw = reply.encode() if isinstance(reply, str) else json.dumps(reply).encode()
+                self.send_response(status)
+                for name, value in {"content-type": "application/json", **headers}.items():
+                    self.send_header(name, value.replace("$URL", api.url))
+                self.send_header("content-length", str(len(raw)))
+                self.end_headers()
+                self.wfile.write(raw)
+
+            do_POST = do_GET = _serve
+
+            def log_message(self, *args):
+                pass
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        test.addCleanup(server.server_close)
+        test.addCleanup(server.shutdown)
+        self.url = f"http://127.0.0.1:{server.server_address[1]}"
+
+
+class ProviderCase(unittest.TestCase):
+    def failure(self, target: Lane, model="m") -> ProviderError:
+        with self.assertRaises(ProviderError) as caught:
+            call(target, model, "hi", output_cap=16, thinking=0, env=ENV)
+        self.assertNotIn(KEY, f"{caught.exception} {caught.exception.reason}")
+        return caught.exception
+
+
+class AdapterCase(ProviderCase):
+    def test_classification(self) -> None:
+        free, router = lane("openai", "https://x.test", "free"), lane("openai", "https://openrouter.ai/api/v1", "free")
+        claude, gemini = lane("anthropic"), lane("gemini")
+        boiler = "You exceeded your current quota, please check your plan and billing details."
+        for target, status, text, expected in (
+            (claude, 400, "Your credit balance is too low to access the API.", "exhausted"),
+            (claude, 403, "Your credit balance is too low", "exhausted"),
+            (claude, 400, "max_tokens: required", "client"),
+            (claude, 429, "rate limited", "rate_limit"),
+            (claude, 529, "overloaded", "server"),
+            (gemini, 429, "Your project exceeded its monthly spending cap", "exhausted"),
+            (gemini, 403, "This API method requires billing to be enabled", "exhausted"),
+            (gemini, 429, boiler, "rate_limit"),
+            (gemini, 403, "API key not valid", "client"),
+            (router, 402, "insufficient", "exhausted"),
+            (router, 429, "free-models-per-day", "rate_limit"),
+            (free, 429, "daily free allocation of neurons used up", "exhausted"),
+            (free, 429, "Tokens per day quota exceeded", "exhausted"),
+            (free, 429, "Requests per minute quota exceeded", "rate_limit"),
+            (free, 401, "bad key", "client"),
+        ):
+            self.assertEqual(classify(target, status, text).kind, expected, f"{target.provider} {status} {text}")
+
+    def test_openai_shape_keeps_the_key_in_one_header(self) -> None:
+        api = FakeAPI(self)
+        target = lane("openai", api.url + "/accounts/{account_id}/v1", "free", "ACCT")
+        usage = {"prompt_tokens": 3, "completion_tokens": 9, "completion_tokens_details": {"reasoning_tokens": 4}}
+        api.replies.append((200, {}, {"id": "r1", "usage": usage, "choices": [{"message": {"content": "OK"}}]}))
+        reply = call(target, "m", "hi", output_cap=16, thinking=0, env=ENV)
+        self.assertEqual((reply.text, reply.tokens_in, reply.tokens_out, reply.tokens_thinking), ("OK", 3, 5, 4))
+        path, headers, body = api.seen[0]
+        self.assertEqual(path, "/accounts/acct-fake-42/v1/chat/completions")
+        self.assertEqual(headers["Authorization"], f"Bearer {KEY}")
+        self.assertNotIn(KEY, path + body)
+        self.assertEqual(json.loads(body)["max_tokens"], 16)
+
+        api.replies.append((429, {"retry-after": "30"}, f"slow down {KEY}"))
+        error = self.failure(target)
+        self.assertEqual((error.kind, error.retry_after), ("rate_limit", 30.0))
+
+    def test_redirects_are_not_followed(self) -> None:
+        api = FakeAPI(self)
+        api.replies += [(302, {"location": "$URL/elsewhere"}, ""), (200, {}, {})]
+        self.assertEqual(self.failure(lane("openai", api.url, "free")).kind, "client")
+        self.assertEqual(len(api.seen), 1)
+        self.assertEqual(self.failure(lane("openai", "http://127.0.0.1:1", "free")).kind, "network")
+
+    def test_command_line_lane_gets_no_api_credentials(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fake = Path(tmp) / "claude"
+            fake.write_text(
+                "#!/usr/bin/env python3\nimport json,os,sys\n"
+                "seen = {'argv': sys.argv[1:], 'env': dict(os.environ), 'stdin': sys.stdin.read()}\n"
+                "print(json.dumps({'result': json.dumps(seen), 'usage': {'input_tokens': 2}}))\n"
+            )
+            fake.chmod(0o755)
+            env = {"PATH": f"{tmp}:{os.environ['PATH']}", "HOME": tmp, "ANTHROPIC_API_KEY": "sk-other", "P90_X_KEY": KEY, "COPY": KEY}
+            reply = call(lane("claude-cli", kind="subscription"), "haiku", "say hi", output_cap=16, thinking=0, env=env, secrets=(KEY,))
+        seen = json.loads(reply.text)
+        self.assertEqual(seen["stdin"], "say hi")
+        self.assertEqual(seen["argv"][seen["argv"].index("--tools") + 1], "")
+        self.assertFalse({"ANTHROPIC_API_KEY", "P90_X_KEY", "COPY"} & set(seen["env"]))
+        self.assertEqual(reply.tokens_in, 2)
+
+    def test_call_refuses_a_paid_or_unlisted_model_before_sending(self) -> None:
+        """A2-r1 H5: the adapter itself refuses, so no caller can reach the network with it."""
+        api = FakeAPI(self)
+        api.replies += [(200, {}, {"choices": [{"message": {"content": "OK"}}]})] * 2
+        router = lane("openai", api.url, "free")
+        router = Lane(**{**router.__dict__, "base_url": "https://openrouter.ai/api/v1"})
+        self.assertEqual(self.failure(router, "anthropic/claude-opus-4").kind, "client")
+        self.assertEqual(self.failure(lane("openai", api.url, "free"), "not-listed").kind, "client")
+        self.assertEqual(api.seen, [])
+
+    def test_call_refuses_a_listed_model_without_free_on_a_free_only_host(self) -> None:
+        """A2-r2 L2: the model is in lane.models, so only the ':free' guard stops it."""
+        router = Lane(**{**lane("openai", kind="free").__dict__, "base_url": "https://openrouter.ai/api/v1"})
+        self.assertIn("anthropic/claude-opus-4", router.models)
+        with mock.patch("p90.factory.providers.call_openai") as send:
+            self.assertEqual(self.failure(router, "anthropic/claude-opus-4").kind, "client")
+        send.assert_not_called()
+
+    def test_retry_after_must_be_finite_and_is_capped(self) -> None:
+        """A2-r1 H7."""
+        self.assertEqual(
+            [parse_retry_after(v) for v in ("inf", "nan", "-1", "1e12", "30", "2.5s", "soon")],
+            [None, None, None, 3600.0, 30.0, 2.5, None],
+        )
+
+    def test_lost_reply_is_marked_maybe_billed(self) -> None:
+        """A connection that fails before sending is safe to retry; a reply cut off after it is not."""
+        refused = self.failure(lane("openai", "http://127.0.0.1:1", "free"))
+        self.assertEqual((refused.kind, refused.maybe_billed), ("network", False))
+        server = socket.socket()
+        server.bind(("127.0.0.1", 0))
+        server.listen(1)
+        self.addCleanup(server.close)
+
+        def cut_off() -> None:
+            conn, _ = server.accept()
+            conn.recv(65536)
+            conn.sendall(b"HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: 500\r\n\r\n{")
+            conn.close()
+
+        threading.Thread(target=cut_off, daemon=True).start()
+        lost = self.failure(lane("openai", f"http://127.0.0.1:{server.getsockname()[1]}", "free"))
+        self.assertEqual((lost.kind, lost.maybe_billed), ("network", True))
+
+    def test_cursor_prompt_cannot_be_read_as_a_flag(self) -> None:
+        """A2-r1 H8: everything after "--" is the prompt."""
+        with tempfile.TemporaryDirectory() as tmp:
+            fake = Path(tmp) / "cursor-agent"
+            fake.write_text("#!/usr/bin/env python3\nimport json,sys\nprint(json.dumps({'result': json.dumps(sys.argv[1:])}))\n")
+            fake.chmod(0o755)
+            env = {"PATH": f"{tmp}:{os.environ['PATH']}"}
+            reply = call(lane("cursor-cli", kind="subscription"), "auto", "--force now", output_cap=16, thinking=0, env=env)
+            self.assertEqual(json.loads(reply.text)[-2:], ["--", "--force now"])
+            self.assertEqual(self.failure(lane("cursor-cli", kind="subscription"), "auto").kind, "client")
+
+
+if __name__ == "__main__":
+    unittest.main()
