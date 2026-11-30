@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -26,7 +27,19 @@ from p90.schema import MAX_TOASTER_PARAMS_B, discover_skills, load_skill, repo_r
 from p90.scoreboard import render_scoreboard
 from p90.security import scan_path, scan_skills_dir
 from p90.training import export_training_jsonl
-from p90.webhook import VALID_STAGES, emit_webhook_event
+from p90.webhook import (
+    DEFAULT_WEBHOOK_URL,
+    VALID_STAGES,
+    check_handle,
+    check_secret_path,
+    emit_webhook_event,
+    load_webhook_config,
+    redact,
+    resolve_config_path,
+    save_contributor_config,
+    send_join_heartbeat,
+    validate_webhook_url,
+)
 
 DEFAULT_MODEL = "hf.co/LiquidAI/LFM3-1.7B-GGUF:Q4_K_M"
 
@@ -508,8 +521,90 @@ def _cmd_webhook_emit(args: argparse.Namespace) -> int:
     return 1 if args.strict and not res.get("sent") else 0
 
 
+def _read_join_token(args: argparse.Namespace) -> str:
+    if args.token_file:
+        return Path(args.token_file).expanduser().read_text(encoding="utf-8").strip()
+    if args.token_stdin:
+        return sys.stdin.readline().strip()
+    return (os.environ.get("P90_JOIN_TOKEN") or "").strip()
+
+
+def _cmd_join(args: argparse.Namespace) -> int:
+    token = ""
+    try:
+        handle = check_handle(args.handle)
+        validate_webhook_url(args.url)
+        token = _read_join_token(args)
+        if not token:
+            print("MISSING TOKEN: pipe it with --token-stdin, pass --token-file PATH, or set P90_JOIN_TOKEN.", file=sys.stderr)
+            return 2
+        cfg_path = check_secret_path(resolve_config_path(Path(args.config) if args.config else None))
+    except (OSError, ValueError) as exc:
+        print(f"JOIN REFUSED: {redact(str(exc), token)}", file=sys.stderr)
+        return 2
+    hb = send_join_heartbeat(args.url, token, handle, args.display_name)
+    if not hb["sent"]:
+        print(f"JOIN FAILED: the hub did not accept the heartbeat ({hb['error']}); nothing was saved.", file=sys.stderr)
+        return 1
+    try:
+        saved = save_contributor_config(cfg_path, args.url, token, handle, args.display_name)
+    except (OSError, ValueError) as exc:
+        print(f"JOIN FAILED: could not save the config: {redact(str(exc), token)}", file=sys.stderr)
+        return 1
+    print(f"JOINED Project 90 as @{handle}; config saved with mode 0600 at {saved} (revision {hb.get('revision')}).")
+    return 0
+
+
+def _cmd_claim(args: argparse.Namespace) -> int:
+    payload = {
+        "stage": "claimed",
+        "status": "working",
+        "skill_id": args.target if args.skill else None,
+        "group_id": None if args.skill else args.target,
+        "wave": args.wave,
+        "agent_id": args.agent_id,
+        "model": args.teacher_model,
+        "note": args.note or f"Claimed {args.target}",
+    }
+    cfg_path = Path(args.config) if args.config else None
+    res = emit_webhook_event(payload, config_path=cfg_path)
+    try:
+        token = (load_webhook_config(cfg_path) or {}).get("token")
+    except (OSError, ValueError):
+        token = None
+    if args.json:
+        print(redact(json.dumps(res, ensure_ascii=False, indent=2), token))
+    elif res.get("sent"):
+        print(f"Claimed {args.target} (revision {res.get('revision')}).")
+    else:
+        msg = f"CLAIM NOT SENT ({res.get('reason')}): {res.get('error', '')}".rstrip(": ")
+        print(redact(msg, token), file=sys.stderr)
+    return 0 if res.get("sent") else 1
+
+
+class _RedactingParser(argparse.ArgumentParser):
+    """Never echo raw argv values in usage errors: one of them may be a pasted token."""
+
+    argv_values: tuple[str, ...] = ()
+    command_names: frozenset[str] = frozenset()
+
+    def error(self, message: str):  # noqa: ANN201
+        self.print_usage(sys.stderr)
+        self.exit(2, f"{self.prog}: error: {redact(message, *self.argv_values)}\n")
+
+
+def _argv_values(argv: list[str], keep: frozenset[str]) -> tuple[str, ...]:
+    """Values long enough to be a secret (8+ chars), minus command names, longest first."""
+    out = set()
+    for arg in argv:
+        value = arg.partition("=")[2] if arg.startswith("-") else arg
+        if len(value) >= 8 and value not in keep:
+            out.add(value)
+    return tuple(sorted(out, key=len, reverse=True))
+
+
 def build_parser() -> argparse.ArgumentParser:
-    ap = argparse.ArgumentParser(prog="p90", description="Project 90 toaster-class (<=3B) skill eval, security scan, search & certification CLI")
+    ap = _RedactingParser(prog="p90", description="Project 90 toaster-class (<=3B) skill eval, security scan, search & certification CLI")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     p_list = sub.add_parser("list", help="List canonical 90%% tasks and fulfilled P90 Certified skills")
@@ -614,11 +709,37 @@ def build_parser() -> argparse.ArgumentParser:
     p_we.set_defaults(func=_cmd_webhook_emit)
 
     frame.register(sub)
+
+    cfg_help = "Config JSON path (default: P90_WEBHOOK_CONFIG or ~/.config/p90/agent-webhook.json)"
+    p_join = sub.add_parser("join", help="Join as a contributor: check the token with a live heartbeat, then save it 0600")
+    p_join.add_argument("--handle", required=True, help="Your GitHub handle")
+    src = p_join.add_mutually_exclusive_group()
+    src.add_argument("--token-stdin", action="store_true", help="Read the contributor token from the first line of stdin")
+    src.add_argument("--token-file", default=None, help="Read the contributor token from this file")
+    p_join.add_argument("--display-name", default=None)
+    p_join.add_argument("--url", default=DEFAULT_WEBHOOK_URL, help="Hub webhook URL")
+    p_join.add_argument("--config", default=None, help=cfg_help)
+    p_join.set_defaults(func=_cmd_join)
+
+    p_claim = sub.add_parser("claim", help="Tell the live board you are working on a group or skill")
+    p_claim.add_argument("target", help="Group ID, or a skill ID with --skill")
+    p_claim.add_argument("--skill", action="store_true", help="TARGET is a skill ID, not a group ID")
+    p_claim.add_argument("--wave", default=None)
+    p_claim.add_argument("--agent-id", default=None)
+    p_claim.add_argument("--teacher-model", default=None)
+    p_claim.add_argument("--note", default=None)
+    p_claim.add_argument("--config", default=None, help=cfg_help)
+    p_claim.add_argument("--json", action="store_true")
+    p_claim.set_defaults(func=_cmd_claim)
+
+    ap.command_names = frozenset(sub.choices)
     return ap
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
+    argv = sys.argv[1:] if argv is None else argv
+    _RedactingParser.argv_values = _argv_values(argv, parser.command_names)
     args = parser.parse_args(argv)
     return int(args.func(args))
 
