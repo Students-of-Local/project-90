@@ -385,7 +385,8 @@ STEP_WORDS = {
     "heldout_gen_not_anthropic": "write its blind test cases", "heldout_gen_not_google": "write its blind test cases",
     "coverage_gemini": "check its coverage", "coverage_sonnet": "check its coverage",
 }
-NO_KEY_CODES = frozenset({"no_key", "not_free"})  # a refusal only a person can fix, by adding a key or a model
+# Refusals that never clear by themselves: a person has to add a key, open or fund a lane, or change its models.
+PERSON_CODES = frozenset({"disabled", "expired", "model", "budget", "no_key", "not_free", "exhausted"})
 
 
 def wait_note(error: RouteError) -> str:
@@ -396,8 +397,8 @@ def wait_note(error: RouteError) -> str:
         if error.earliest_reset is not None:
             at = error.earliest_reset.astimezone(timezone.utc)
             return f"no free model is open to {step}; tries again at {at:%Y-%m-%d %H:%M} UTC"
-        if error.refused and all(code in NO_KEY_CODES for _lane, _model, code, _why in error.refused):
-            return f"no model with a key can {step}; a person needs to add one"
+        if all(code in PERSON_CODES for _lane, _model, code, _why in error.refused):
+            return f"no allowed model can {step}; a person needs to open a lane"
         return f"no model is open to {step} right now; tries again soon"
     if isinstance(error, LaneExhausted):
         return f"lane {error.lane} ran out; tries again on another lane"

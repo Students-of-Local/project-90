@@ -154,13 +154,18 @@ class WaitNote(unittest.TestCase):
         no_key = [("cloudflare", "@cf/openai/gpt-oss-20b", "no_key", "P90_CLOUDFLARE_TOKEN is not set"),
                   ("openrouter", "m:free", "not_free", "x")]
         busy = [("claude-1", "claude-haiku-5-5", "rate_limit", "slow down")]
+        closed = [(lane, "m", code, "x") for lane, code in (
+            ("cloudflare", "disabled"), ("synthetic", "expired"), ("claude-2", "budget"),
+            ("claude-1", "exhausted"), ("cerebras", "model"), ("huggingface", "no_key"))]
         cases = [
             (NoOpenLane("validation_gen", REFUSED, RESET),
              "no free model is open to write its validation cases; tries again at 2026-12-02 00:00 UTC"),
-            (NoOpenLane("validation_gen", no_key), "no model with a key can write its validation cases; a person needs to add one"),
+            (NoOpenLane("validation_gen", no_key), "no allowed model can write its validation cases; a person needs to open a lane"),
+            (NoOpenLane("validation_gen", closed), "no allowed model can write its validation cases; a person needs to open a lane"),
+            (NoOpenLane("validation_gen", closed + busy), "no model is open to write its validation cases right now; tries again soon"),
             (NoOpenLane("draft", busy), "no model is open to do this step right now; tries again soon"),
             (NoOpenLane("heldout_gen_not_google", busy), "no model is open to write its blind test cases right now; tries again soon"),
-            (NoOpenLane("something_new", []), "no model is open to do this step right now; tries again soon"),
+            (NoOpenLane("something_new", []), "no allowed model can do this step; a person needs to open a lane"),
             (LaneExhausted("claude-1", "credit P90_SECRET_NAME"), "lane claude-1 ran out; tries again on another lane"),
             (BatchPending("claude-1", "msgbatch_1"), "a batch on lane claude-1 is still running; tries again when it finishes"),
             (BatchPending("claude-1", "", "hold-9"), "a batch on lane claude-1 needs a person to check it"),
