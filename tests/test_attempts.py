@@ -138,6 +138,64 @@ class TestBudget(AttemptFixture):
         (self.root / attempts.log_name("demo")).write_text("", encoding="utf-8")
         self.refused("eval", "no longer starts with its committed contents")
 
+    def other_skill_logged(self) -> Path:
+        """Another skill spends task 2503's whole budget and its log is committed."""
+        log = self.root / attempts.log_name("prior")
+        log.parent.mkdir(parents=True, exist_ok=True)
+        rows = [{"event": "start", "skill": "prior", "skill_sha256": f"p{n}", "task_ids": ["2503"], "command": "eval",
+                 "utc": f"2026-01-0{n}T00:00:00Z"} for n in range(1, 4)]
+        log.write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
+        git(self.root, "add", ".")
+        git(self.root, "commit", "-q", "-m", "prior attempts")
+        return log
+
+    def test_another_skills_log_deleted_cut_or_renamed_is_refused(self) -> None:
+        log = self.other_skill_logged()
+        self.refused("eval", "already has 3 attempts")
+        text = log.read_text(encoding="utf-8")
+        for change, message in (
+            (lambda: log.unlink(), "prior.jsonl no longer starts with its committed contents"),
+            (lambda: log.write_text(text.splitlines()[0] + "\n", encoding="utf-8"), "no longer starts with"),
+            (lambda: log.rename(log.with_name("prior.jsonl.bak")), "no longer starts with"),
+            (lambda: log.rename(log.with_name("renamed.jsonl")), "no longer starts with"),
+        ):
+            with self.subTest(message=message):
+                change()
+                self.refused("eval", message)
+                for stray in log.parent.iterdir():
+                    stray.unlink()
+                log.write_text(text, encoding="utf-8")
+        self.refused("eval", "already has 3 attempts")
+
+    def test_a_file_that_is_not_a_skill_log_is_refused(self) -> None:
+        folder = self.root / attempts.ATTEMPTS_DIR
+        folder.mkdir(parents=True)
+        (folder / "notes.txt").write_text("x\n", encoding="utf-8")
+        self.refused("eval", "notes.txt is not a <skill>.jsonl attempt log")
+
+    def test_a_deleted_legacy_log_is_refused(self) -> None:
+        legacy = self.root / attempts.LEGACY_LOG
+        legacy.parent.mkdir(parents=True, exist_ok=True)
+        legacy.write_text(json.dumps({"event": "start", "skill": "old", "skill_sha256": "h", "task_ids": ["2503"]}) + "\n",
+                          encoding="utf-8")
+        git(self.root, "add", ".")
+        git(self.root, "commit", "-q", "-m", "legacy")
+        legacy.unlink()
+        self.refused("eval", "attempts.jsonl no longer starts with its committed contents")
+
+    def test_the_budget_is_checked_across_every_log(self) -> None:
+        self.other_skill_logged()
+        self.assertEqual(attempts.budget_errors(self.root), [])
+        log = self.root / attempts.log_name("parallel")
+        rows = [{"event": "start", "skill": "parallel", "skill_sha256": f"q{n}", "task_ids": ["2503"], "command": "eval",
+                 "utc": f"2026-02-0{n}T00:00:00Z"} for n in range(1, 4)]
+        rows.append({**rows[0], "utc": "2026-02-09T00:00:00Z"})
+        log.write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
+        self.assertEqual(attempts.budget_errors(self.root), [
+            "O*NET task 2503: held-out eval reran skill hash q1",
+            "O*NET task 2503: 6 skill hashes logged, over 3",
+        ])
+
     def test_rubric_names_the_log_and_the_budget(self) -> None:
         text = " ".join((ROOT / "research" / "frame" / "RUBRIC.md").read_text(encoding="utf-8").split())
         self.assertIn(f"`{attempts.ATTEMPTS_DIR}/<skill>.jsonl`", text)
@@ -180,6 +238,18 @@ class TestCommands(AttemptFixture):
         with self.assertRaises(RuntimeError):
             self.run_main("eval", "demo", "--split", "heldout", "--mode", "distilled", "--quiet", evaluate_skill=fake)
         self.assertEqual(self.log()[-1]["result"]["error"], "RuntimeError: server down")
+
+    def test_verify_fails_on_a_spent_budget(self) -> None:
+        (self.root / "registry").mkdir()
+        (self.root / "registry" / "tasks.json").write_text('{"tasks": []}', encoding="utf-8")
+        log = self.root / attempts.log_name("prior")
+        log.parent.mkdir(parents=True)
+        log.write_text("".join(json.dumps({"event": "start", "skill": "prior", "skill_sha256": f"p{n}", "task_ids": ["2503"],
+                                           "command": "eval", "utc": f"2026-01-0{n}T00:00:00Z"}) + "\n" for n in range(4)),
+                       encoding="utf-8")
+        code, out, _ = self.run_main("verify")
+        self.assertEqual(code, 1)
+        self.assertIn("attempt budget (RUBRIC.md item 10): O*NET task 2503: 4 skill hashes logged, over 3", out)
 
     def test_dev_eval_is_not_an_attempt(self) -> None:
         fake = mock.Mock(return_value={"summary": SUMMARY})

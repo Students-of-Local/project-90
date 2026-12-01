@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import subprocess
 from datetime import datetime, timezone
 from pathlib import Path
@@ -19,6 +20,7 @@ ATTEMPTS_DIR = "research/frame/attempts"
 LEGACY_LOG = "research/frame/attempts.jsonl"  # read if present; nothing writes it any more
 MAX_ATTEMPTS = 3
 COMMANDS = ("eval", "certify")
+LOG_FILE = re.compile(r"[a-z0-9][a-z0-9-]*\.jsonl")
 
 
 class AttemptError(Exception):
@@ -71,15 +73,45 @@ def read_log(root: Path) -> list[dict]:
     return sorted(rows, key=lambda rec: str(rec.get("utc", "")))
 
 
+def check_logs(root: Path) -> None:
+    """Every committed log still exists and starts with its committed bytes, and the folder holds
+    only `<skill>.jsonl` logs, so no deleted, cut or renamed log of any skill resets a task's budget."""
+    listed = _git(root, "ls-tree", "-r", "--name-only", "HEAD", "--", ATTEMPTS_DIR, LEGACY_LOG)
+    for name in listed.stdout.decode().splitlines() if listed.returncode == 0 else []:
+        path = root / name
+        committed = _git(root, "show", f"HEAD:{name}").stdout.replace(b"\r\n", b"\n")
+        current = path.read_bytes().replace(b"\r\n", b"\n") if path.is_file() and not path.is_symlink() else None
+        if current is None or not current.startswith(committed):
+            raise AttemptError(f"FIX: {name} no longer starts with its committed contents; "
+                               "attempt records are never removed or changed (restore it from git)")
+    folder = root / ATTEMPTS_DIR
+    for path in sorted(folder.iterdir()) if folder.is_dir() else []:
+        if path.is_symlink() or not path.is_file() or not LOG_FILE.fullmatch(path.name):
+            raise AttemptError(f"FIX: {ATTEMPTS_DIR}/{path.name} is not a <skill>.jsonl attempt log; "
+                               "restore the log it came from or remove it")
+
+
+def budget_errors(root: Path) -> list[str]:
+    """What `p90 verify` checks across every log, so two branches cannot each spend a task's budget."""
+    errors, seen = [], {}
+    for rec in read_log(root):
+        if rec.get("event") != "start":
+            continue
+        for tid in rec.get("task_ids", []):
+            hashes = seen.setdefault(tid, [])
+            if rec.get("skill_sha256") in hashes:
+                if rec.get("command") == "eval":
+                    errors.append(f"O*NET task {tid}: held-out eval reran skill hash {str(rec['skill_sha256'])[:12]}")
+            else:
+                hashes.append(rec.get("skill_sha256"))
+    errors += [f"O*NET task {tid}: {len(h)} skill hashes logged, over {MAX_ATTEMPTS}"
+               for tid, h in sorted(seen.items()) if len(h) > MAX_ATTEMPTS]
+    return errors
+
+
 def _check_writable(root: Path, skill: str) -> None:
     name = log_name(skill)
     path = root / name
-    committed = _git(root, "show", f"HEAD:{name}")
-    if committed.returncode == 0:
-        current = path.read_bytes().replace(b"\r\n", b"\n") if path.is_file() else b""
-        if not current.startswith(committed.stdout.replace(b"\r\n", b"\n")):
-            raise AttemptError(f"FIX: {name} no longer starts with its committed contents; "
-                               "attempt records are never removed or changed (restore it from git)")
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         with path.open("a", encoding="utf-8"):
@@ -119,6 +151,7 @@ def begin(root: Path, skill: str, command: str, model: str | None) -> dict | Non
     if not ids:
         return None
     _check_writable(root, skill)
+    check_logs(root)
     sha = skill_sha256(skill_dir)
     records = read_log(root)
     attempt: dict[str, int] = {}
