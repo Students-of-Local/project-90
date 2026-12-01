@@ -379,6 +379,35 @@ def heldout_values(lines: Iterable[str]) -> tuple[set[str], set[str]]:
     return values, texts
 
 
+# A lane wait's public words: what the step is for, by route kind. A kind not listed reads "do this step".
+STEP_WORDS = {
+    "draft": "do this step", "bulk_label": "label its cases", "validation_gen": "write its validation cases",
+    "heldout_gen_not_anthropic": "write its blind test cases", "heldout_gen_not_google": "write its blind test cases",
+    "coverage_gemini": "check its coverage", "coverage_sonnet": "check its coverage",
+}
+NO_KEY_CODES = frozenset({"no_key", "not_free"})  # a refusal only a person can fix, by adding a key or a model
+
+
+def wait_note(error: RouteError) -> str:
+    """The live feed's plain words for a lane wait: the step and when the queue tries again. Built only from the
+    route kind, lane ids, refusal codes and the reset time, so no key name, error body or case text reaches it."""
+    if isinstance(error, NoOpenLane):
+        step = STEP_WORDS.get(getattr(error, "task_kind", ""), "do this step")
+        if error.earliest_reset is not None:
+            at = error.earliest_reset.astimezone(timezone.utc)
+            return f"no free model is open to {step}; tries again at {at:%Y-%m-%d %H:%M} UTC"
+        if error.refused and all(code in NO_KEY_CODES for _lane, _model, code, _why in error.refused):
+            return f"no model with a key can {step}; a person needs to add one"
+        return f"no model is open to {step} right now; tries again soon"
+    if isinstance(error, LaneExhausted):
+        return f"lane {error.lane} ran out; tries again on another lane"
+    if isinstance(error, BatchPending):
+        if error.batch_id:
+            return f"a batch on lane {error.lane} is still running; tries again when it finishes"
+        return f"a batch on lane {error.lane} needs a person to check it"
+    return "waiting for a model lane"
+
+
 def board_event(event: dict) -> dict:
     """The live board's payload for one queue event."""
     lanes = "; ".join(
@@ -406,6 +435,8 @@ def _family_note(event: dict) -> str:
             return f"{stage} parked until a person acts ({reason})"
         if tries >= MAX_ATTEMPTS:
             return f"{stage} refused: {reason}; parked until a person acts ({tries} of {MAX_ATTEMPTS} tries used)"
+        if not event.get("counted", True) and event.get("wait"):
+            return f"{stage} waiting: {event['wait']}; no try spent ({tries} of {MAX_ATTEMPTS} used)"
         if not event.get("counted", True):
             return f"{stage} waiting: {reason}; trying again, no try spent ({tries} of {MAX_ATTEMPTS} used)"
         if tries == 0:  # refused before the try was counted, such as a worktree that would not open
@@ -1191,7 +1222,7 @@ class Queue:
             reason = str(error)
             if row["parked_reason"].startswith(STOPPED_REASON) and self.row(family_id)["stage"] == row["stage"]:
                 reason = f"{STOPPED_REASON}; {reason}"  # keep the mark, or stops alternating with waits never end
-            self._park(family_id, reason, counted=False)
+            self._park(family_id, reason, counted=False, wait=wait_note(error))
             self.wakes.append(self._wake(error))
         except HeldoutHold as error:
             if error.counted:  # seen under the grading lock after the try was counted: give it back
@@ -1347,8 +1378,9 @@ class Queue:
         used = [r["lane"] for r in self.ledger.records() if r.get("family_id") == family_id]
         return used[-1] if used else ""
 
-    def _park(self, family_id: str, reason: str, *, counted: bool = True, hold: bool = False) -> None:
-        """Park after a try that did not finish. `hold`: only a person lifts it, so the queue does not try again."""
+    def _park(self, family_id: str, reason: str, *, counted: bool = True, hold: bool = False, wait: str = "") -> None:
+        """Park after a try that did not finish. `hold`: only a person lifts it, so the queue does not try again.
+        `wait`: a lane wait's plain words for the live feed (wait_note); the stored reason keeps the full detail."""
         attempts = self.row(family_id)["attempts"] - (0 if counted else 1)
         self._update(
             family_id, parked_reason=reason, lane_last_used=self._last_lane(family_id),
@@ -1356,7 +1388,7 @@ class Queue:
         )
         self._emit(
             family_id, self._attempting(self.row(family_id)), "parked", reason,
-            attempts=max(attempts, 0), counted=counted, hold=hold,
+            attempts=max(attempts, 0), counted=counted, hold=hold, **({"wait": wait} if wait else {}),
         )
         if attempts >= MAX_ATTEMPTS:
             self._fail(family_id)

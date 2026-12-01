@@ -2,8 +2,11 @@
 from __future__ import annotations
 
 from p90.factory import daemon as d
-from p90.factory.queue import MAX_ATTEMPTS, HeldoutHold, QueueError, board_event
-from p90.factory.router import LaneExhausted
+import unittest
+from datetime import datetime, timezone
+
+from p90.factory.queue import MAX_ATTEMPTS, HeldoutHold, QueueError, board_event, wait_note
+from p90.factory.router import BatchPending, LaneExhausted, NoOpenLane
 from tests.test_factory_queue import QueueHarness, stage_file, write_cases
 
 FID = "s0055"  # a sampled family: the held-out stage is always held for it
@@ -103,7 +106,7 @@ class FeedNoteCase(QueueHarness):
         self.assertEqual(self.queue.row(FID)["attempts"], 0)
         [note] = self.notes("parked")
         self.assertTrue(note.startswith(
-            f"{FID} spec waiting: lane claude-1 exhausted: credit; trying again, no try spent (0 of {MAX_ATTEMPTS} used)"),
+            f"{FID} spec waiting: lane claude-1 ran out; tries again on another lane; no try spent (0 of {MAX_ATTEMPTS} used)"),
             note)
         self.assertNotIn("refused", note)
 
@@ -125,3 +128,49 @@ class FeedNoteCase(QueueHarness):
             note)
         self.assertNotIn("try 0", note)
         self.assertNotIn("trying again", note)
+
+    def test_9_a_closed_lane_reads_in_plain_words_with_no_key_names(self) -> None:
+        error = NoOpenLane("validation_gen", REFUSED, RESET)
+        self.queue.add(FID)
+        self.queue.resume(self.raise_at_spec(error))
+        self.assertEqual(self.queue.row(FID)["parked_reason"], str(error))  # the queue's record keeps every detail
+        [note] = self.notes("parked")
+        self.assertTrue(note.startswith(
+            f"{FID} spec waiting: no free model is open to write its validation cases; tries again at 2026-12-02 00:00 UTC;"
+            f" no try spent (0 of {MAX_ATTEMPTS} used)."), note)
+        for leak in ("P90_", "402", "payment", "gpt-oss", "no_key", "validation_gen"):
+            self.assertNotIn(leak, note.split(". ")[0])
+
+
+RESET = datetime(2026, 12, 2, 0, 0, tzinfo=timezone.utc)
+REFUSED = [("cerebras", "gpt-oss-120b", "parked", "parked until 2026-12-02T00:00:00+00:00: payment required (402)"),
+           ("cloudflare", "@cf/openai/gpt-oss-20b", "no_key", "P90_CLOUDFLARE_TOKEN is not set")]
+
+
+class WaitNote(unittest.TestCase):
+    """The spec's table: each lane wait in plain words, built from no free text."""
+
+    def test_each_wait(self) -> None:
+        no_key = [("cloudflare", "@cf/openai/gpt-oss-20b", "no_key", "P90_CLOUDFLARE_TOKEN is not set"),
+                  ("openrouter", "m:free", "not_free", "x")]
+        busy = [("claude-1", "claude-haiku-5-5", "rate_limit", "slow down")]
+        cases = [
+            (NoOpenLane("validation_gen", REFUSED, RESET),
+             "no free model is open to write its validation cases; tries again at 2026-12-02 00:00 UTC"),
+            (NoOpenLane("validation_gen", no_key), "no model with a key can write its validation cases; a person needs to add one"),
+            (NoOpenLane("draft", busy), "no model is open to do this step right now; tries again soon"),
+            (NoOpenLane("heldout_gen_not_google", busy), "no model is open to write its blind test cases right now; tries again soon"),
+            (NoOpenLane("something_new", []), "no model is open to do this step right now; tries again soon"),
+            (LaneExhausted("claude-1", "credit P90_SECRET_NAME"), "lane claude-1 ran out; tries again on another lane"),
+            (BatchPending("claude-1", "msgbatch_1"), "a batch on lane claude-1 is still running; tries again when it finishes"),
+            (BatchPending("claude-1", "", "hold-9"), "a batch on lane claude-1 needs a person to check it"),
+        ]
+        for error, expected in cases:
+            with self.subTest(str(error)[:60]):
+                self.assertEqual(wait_note(error), expected)
+                self.assertNotIn("P90_", wait_note(error))
+
+    def test_a_reset_in_another_zone_is_shown_in_utc(self) -> None:
+        from datetime import timedelta
+        eastern = RESET.astimezone(timezone(timedelta(hours=-5)))
+        self.assertIn("2026-12-02 00:00 UTC", wait_note(NoOpenLane("validation_gen", REFUSED, eastern)))

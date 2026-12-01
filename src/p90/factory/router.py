@@ -110,7 +110,7 @@ class NoOpenLane(RouteError):
     def __init__(
         self, task_kind: str, refused: list[tuple[str, str, str, str]], earliest_reset: datetime | None = None,
     ):
-        self.refused, self.earliest_reset = refused, earliest_reset
+        self.task_kind, self.refused, self.earliest_reset = task_kind, refused, earliest_reset
         detail = "; ".join(f"{lane}/{model}: {code} ({reason})" for lane, model, code, reason in refused)
         super().__init__(f"no open lane for {task_kind}: {detail}")
 
