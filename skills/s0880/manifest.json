@@ -1,0 +1,151 @@
+{
+  "id": "s0880",
+  "title": "Maintain records of prisoners' identification and charges",
+  "domain": "Protective Service Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0880"
+  ],
+  "scope": "Input: a short text note stating a prisoner's identification and charges. Output: a JSON record of the prisoner's identification and charges for the jail file.",
+  "tags": [
+    "records",
+    "prisoner",
+    "identification",
+    "charges",
+    "jail"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Read this note about a prisoner and write their identification and charges as a record.",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "booking_id": {
+        "type": "string",
+        "x-from-fact": "booking_id"
+      },
+      "prisoner_name": {
+        "type": "string",
+        "x-from-fact": "prisoner_name"
+      },
+      "date_of_birth": {
+        "type": "string",
+        "x-from-fact": "date_of_birth"
+      },
+      "charges": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "description": {
+              "type": "string",
+              "x-from-fact": "charges[].description"
+            },
+            "severity": {
+              "type": "string",
+              "enum": [
+                "felony",
+                "misdemeanor",
+                "infraction"
+              ]
+            }
+          },
+          "required": [
+            "description",
+            "severity"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": [
+      "booking_id",
+      "prisoner_name",
+      "date_of_birth",
+      "charges"
+    ],
+    "additionalProperties": false
+  },
+  "facts_schema": {
+    "type": "object",
+    "properties": {
+      "booking_id": {
+        "type": "string",
+        "description": "Booking identifier as written in the note."
+      },
+      "prisoner_name": {
+        "type": "string",
+        "description": "Prisoner's full name as written."
+      },
+      "date_of_birth": {
+        "type": "string",
+        "description": "Date of birth as written, YYYY-MM-DD."
+      },
+      "charges": {
+        "type": "array",
+        "description": "Charges listed in the note, in order.",
+        "items": {
+          "type": "object",
+          "properties": {
+            "description": {
+              "type": "string",
+              "description": "Charge text as written."
+            },
+            "severity": {
+              "type": "string",
+              "enum": [
+                "felony",
+                "misdemeanor",
+                "infraction"
+              ],
+              "x-cues": {
+                "felony": [
+                  "felony"
+                ],
+                "misdemeanor": [
+                  "misdemeanor"
+                ],
+                "infraction": [
+                  "infraction"
+                ]
+              }
+            }
+          },
+          "required": [
+            "description",
+            "severity"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": [
+      "booking_id",
+      "prisoner_name",
+      "date_of_birth",
+      "charges"
+    ],
+    "additionalProperties": false
+  },
+  "facts_examples": [
+    {
+      "booking_id": "BK-40712",
+      "prisoner_name": "Dana Morrow",
+      "date_of_birth": "1988-03-14",
+      "charges": [
+        {
+          "description": "theft under $500",
+          "severity": "misdemeanor"
+        }
+      ]
+    }
+  ],
+  "onet_task_ids": [
+    "2117"
+  ]
+}
