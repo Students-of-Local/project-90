@@ -356,7 +356,7 @@ class Paths(unittest.TestCase):
         tiers = cascade["validation_gen"]
         self.assertEqual(len(tiers), 1)
         self.assertEqual([(c.lane, c.model) for c in tiers[0]],
-                         [("cerebras", GPT), ("openrouter", "nvidia/nemotron-3-ultra-550b-a55b:free"), ("cloudflare", "@cf/openai/gpt-oss-20b"),
+                         [("cerebras", GPT), ("cloudflare", "@cf/openai/gpt-oss-20b"), ("openrouter", "nvidia/nemotron-3-ultra-550b-a55b:free"),
                           ("huggingface", "meta-llama/Llama-3.2-3B-Instruct"), ("synthetic", "hf:zai-org/GLM-4.7-Flash")])
         draft = {(c.lane, c.model) for tier in cascade["draft"] for c in tier}
         for candidate in tiers[0]:
