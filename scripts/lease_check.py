@@ -70,7 +70,7 @@ class TrailerParseError(Exception):
 
 
 def split_commits(text: str) -> list[str]:
-    """Commit messages separated by NUL (git log --format=%B%x00); no NUL means one message."""
+    """Commit messages separated by NUL (git log -z --format=%B); no NUL means one message."""
     return [m for m in text.split(COMMIT_SEP) if m.strip()]
 
 

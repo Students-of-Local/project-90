@@ -300,6 +300,49 @@ class LeaseCheckCases(unittest.TestCase):
             code, msg = self.run_check("alice", commit("feat: x", trailers="Lease: l-abc"), dead_url())
         self.assertEqual((code, msg), (2, "git interpret-trailers failed; re-run the job"))
 
+    def test_case11f_workflow_git_log_keeps_subject_rule_for_older_commits(self) -> None:
+        """An older commit whose subject paragraph holds `Lease:` is no trailer, as git reads it."""
+        line = re.search(r"^\s*(git log .*?) > ", _job_block(CI_YML.read_text(encoding="utf-8"), "lease-check"), re.M).group(1)
+        with tempfile.TemporaryDirectory() as tmp:
+            env = {"GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": "/dev/null", "PATH": "/usr/bin:/bin",
+                   "GIT_AUTHOR_NAME": "a", "GIT_AUTHOR_EMAIL": "a@example.com",
+                   "GIT_COMMITTER_NAME": "a", "GIT_COMMITTER_EMAIL": "a@example.com"}
+            def git(*args: str) -> str:
+                return subprocess.run(["git", *args], cwd=tmp, env=env, check=True,
+                                      capture_output=True, text=True).stdout
+            git("init", "-q")
+            git("commit", "-q", "--allow-empty", "-m", "base")
+            base = git("rev-parse", "HEAD").strip()
+            git("commit", "-q", "--allow-empty", "-m", "chore: tidy\nLease: l-other\n")
+            git("commit", "-q", "--allow-empty", "-m", "feat: x\n\nBody.\n\nLease: l-abc\n")
+            head = git("rev-parse", "HEAD").strip()
+            out = subprocess.run(["bash", "-c", line], cwd=tmp, check=True, capture_output=True,
+                                 env={**env, "BASE_SHA": base, "HEAD_SHA": head}).stdout.decode()
+        self.assertEqual(lease_check.lease_ids(out), ["l-abc"])
+
+    def test_case11g_git_nonzero_exit_fails_closed(self) -> None:
+        real_run = subprocess.run
+        def bad_flag(argv, **kw):
+            return real_run(["git", "interpret-trailers", "--no-such-flag"], **kw)
+        with mock.patch.object(lease_check.subprocess, "run", side_effect=bad_flag):
+            code, msg = self.run_check("alice", commit("feat: x", trailers="Lease: l-abc"), dead_url())
+        self.assertEqual((code, msg), (2, "git interpret-trailers failed; re-run the job"))
+
+    def test_case11h_git_timeout_fails_closed(self) -> None:
+        with mock.patch.object(lease_check.subprocess, "run",
+                               side_effect=subprocess.TimeoutExpired(["git"], 30)):
+            code, msg = self.run_check("alice", commit("feat: x", trailers="Lease: l-abc"), dead_url())
+        self.assertEqual((code, msg), (2, "git interpret-trailers failed; re-run the job"))
+
+    def test_case11i_global_git_config_is_ignored(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = Path(tmp) / "gitconfig"
+            # With this config git would not see `Lease:` as a trailer, and the check would pass open.
+            cfg.write_text('[trailer]\n\tseparators = "%"\n', encoding="utf-8")
+            with mock.patch.dict(lease_check.os.environ, {"GIT_CONFIG_GLOBAL": str(cfg)}):
+                code, msg = self.run_check("alice", commit("feat: x", "Body.", "Lease: l-abc"), dead_url())
+        self.assertEqual((code, msg), (2, "hub unavailable; re-run the job"))
+
     def test_case11b_lease_among_other_trailers_is_found(self) -> None:
         msg = "feat: x\n\nBody.\n\nSigned-off-by: A <a@example.com>\nLease:  l-abc \nCo-Authored-By: B <b@example.com>\n"
         self.assertEqual(lease_check.lease_ids(msg), ["l-abc"])
@@ -342,7 +385,7 @@ class LeaseCheckWorkflow(unittest.TestCase):
         self.assertRegex(job, r"permissions:\n\s+contents: read\n")
         self.assertIn("persist-credentials: false", job)
         self.assertIn("${{ github.event.pull_request.user.login }}", job)
-        self.assertIn("git log --format='%B%x00'", job)
+        self.assertIn('git log -z --format=%B "$BASE_SHA..$HEAD_SHA"', job)
         self.assertIn("scripts/lease_check.py", job)
         self.assertIn("PR_OPENED_AT: ${{ github.event.pull_request.created_at }}", job)
         self.assertIn('--opened-at "$PR_OPENED_AT"', job)
