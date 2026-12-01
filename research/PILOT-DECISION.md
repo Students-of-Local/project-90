@@ -1,0 +1,49 @@
+# Pilot result and the decision to scale
+
+Date: 2026-12-01. Student model: `LFM3-1.7B` Q4_K_M. Factory commit per pilot: cms1500-claim graded on 8a063cd (after the renderer wiring in #107, before the renderer gate in #111 and the parser fix in #112), itemized-invoice graded on 499e610.
+
+## Decision
+
+**Not yet.** The factory does not run over the 1,500 sampled tasks until it adds a validation split and two fresh pilot families pass on blind held-out cases.
+
+Cost is not what blocks it. In the pilots, the factory taught skills that passed every case they practiced on and then failed the blind test. Each sampled task gets 3 held-out attempts under RUBRIC item 10. If the factory scaled now, it would spend those attempts on a known flaw. That would push the measured share down for a reason that has nothing to do with the hypothesis.
+
+## What the pilots showed
+
+| Family | O*NET tasks | Dev cases | Held-out trials | Failures | Bare baseline | Factory spend |
+| --- | --- | --- | --- | --- | --- | --- |
+| cms1500-claim | 1952, 2058 | passed on Sonnet fix round 3 (Haiku failed 2) | 30 | 9 | 0 of 30 | $0.05 |
+| itemized-invoice | 22611, 23240 | passed on Sonnet fix round 3 of retry 2, with a renderer | 30 | 30 | 0 of 30 | $0.35 |
+
+- Neither family is P90 Certified. Both results are final: the factory never retries a family after held-out grading.
+- All four task IDs are in the 1,500 sample. Each has now used 1 of its 3 attempts.
+- The bare student scored 0 of 30 on both families. The cms1500-claim skill lifted that to 21 of 30, which shows real teaching but is short of the 0-failure bar. The itemized-invoice skill stayed at 0 of 30 on held-out cases after passing every dev case minutes earlier.
+
+## Why the skills passed dev and failed blind
+
+The factory has two generators. Generator A writes the dev cases. The author model sees them and fixes the skill until it passes them. Generator B comes from a different model family and writes the blind cases, which the author never sees.
+
+So every fix round tunes the skill to one generator's cases. A skill can learn the quirks of A's case layout and still fail on cases written another way. The two pilots fit that pattern. Both evaluations run the same code (`evaluate_skill`, the same sandbox and the same renderer handling), and generator B's cases pass the same checker gate, so the likeliest cause is the cases, not a scoring path. The validation split below tests that: if skills that pass it still fail blind, this diagnosis is wrong.
+
+This conclusion rests only on the code and the aggregate counts. Nobody looked at a held-out case or output.
+
+## Cost: what scaling would take
+
+| Item | Amount |
+| --- | --- |
+| Pilot factory spend, both families | $0.40 |
+| Highest spend per family (itemized-invoice, 9 Sonnet fix calls; 3 of them were lost to the parser bug fixed in #112) | $0.35 |
+| Credit left | Claude-1 about $181, Claude-2 $190, Gemini-1 about $110 |
+| 1,500 tasks at 2 tasks per family, itemized-invoice rate, 3 attempts each | about $776 |
+| The same at the cms1500-claim rate | about $115 |
+
+Factory spend counts every model call for the family, including the held-out generator.
+
+At the itemized-invoice rate, three full attempts per task would run past the credit left. At the cms1500-claim rate they fit several times over. Two pilots cannot say which rate is typical. The lane mix stays as set: Haiku first, Sonnet only after 2 gate failures.
+
+## What changes before scaling
+
+1. **Validation split.** A third generator writes a validation split the author can see. It comes from a different model family than the author, from the same family as generator B, and uses its own script and seed. A dev fix round passes only with 0 failures across dev plus validation. The held-out cases stay blind and unchanged. No RUBRIC rule changes. One limit: the validation split shares generator B's model family, so a skill could fit that family's style without generalizing. A pass on validation is necessary for the diagnosis, not proof of it.
+2. **Two fresh pilot families**, from sampled tasks other than these four, run through the new stage. Scaling starts once both reach a final result and at least one is P90 Certified. If both fail again, the next step is a written diagnosis before any more sampled tasks are spent.
+
+Factory fixes found during the pilots and already merged: Gemini thinking level (#109), the renderer wiring (#107), the renderer gate (#111) and the author reply parser (#112).
