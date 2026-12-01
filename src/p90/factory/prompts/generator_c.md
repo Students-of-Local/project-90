@@ -22,6 +22,8 @@ would lay them out. Vary layouts, field order, wording and edge cases the way re
   number in digits (thousands commas and a currency sign are fine), an `x-percent` number as `N%` or
   `N percent`, each string fact exactly as written, same case, as whole words, and each `enum` fact by one
   of the phrases its `x-cues` list for that value. A row whose input does not state a fact is refused.
+  Never emit an empty string fact (`""`): it states nothing, so its row is refused. Write a negative
+  number with its minus sign right before the digits, as in `balance -5`.
 - The same seed gives the same rows. Imports are limited to: argparse, hashlib, json, math, string,
   datetime, decimal, itertools, collections, sys. There is no `random`: derive choices from
   `hashlib.sha256(f"{seed}-{n}".encode())`. The script is committed in the skill and scanned, and any other

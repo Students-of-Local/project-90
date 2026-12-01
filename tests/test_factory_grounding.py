@@ -1,10 +1,11 @@
-"""The grounding gate (PILOT-DIAGNOSIS "Factory change", rule 2): cases 4 to 11 and 24 to 27."""
+"""The grounding gate (PILOT-DIAGNOSIS "Factory change", rule 2): cases 4 to 11, 24 to 27 and 33 to 38."""
 from __future__ import annotations
 
 import tempfile
 import unittest
 from pathlib import Path
 
+from p90.factory.author import PROMPTS
 from p90.factory.generate import GateFailed, answer_rows, fact_leaves, grounded, input_text
 from tests.factory_family_fixtures import generator, test_sandbox
 from tests import test_factory_answer_key as answer_key
@@ -89,6 +90,53 @@ class Cases(unittest.TestCase):
         self.assertEqual(gate({"n": 5}, {"n": {"type": "integer"}}, row_input), "accepted")
 
 
+    def test_case_33_a_negative_number(self) -> None:
+        balance = {"balance": {"type": "integer"}}
+        for text in ("balance -5", "balance \u22125", "-5 left", "(-5)", "balance: -5"):
+            with self.subTest(text):
+                self.assertEqual(gate({"balance": -5}, balance, text), "accepted")
+                self.assertEqual(gate({"balance": 5}, balance, text), REFUSED)
+        self.assertEqual(gate({"balance": -5}, balance, "balance 5"), REFUSED)
+
+    def test_case_34_a_hyphen_after_a_digit_or_letter_is_not_a_sign(self) -> None:
+        month = {"month": {"type": "integer"}}
+        for text in ("2024-05", "item-5", "A-5"):
+            with self.subTest(text):
+                self.assertEqual(gate({"month": 5}, month, text), "accepted")
+                self.assertEqual(gate({"month": -5}, month, text), REFUSED)
+
+    def test_case_35_a_token_never_stops_inside_a_longer_run(self) -> None:
+        n = {"n": {"type": "integer"}}
+        self.assertEqual(gate({"n": 1234}, n, "1,2345"), REFUSED)
+        self.assertEqual(gate({"n": 1}, n, "1,2345"), REFUSED)
+        for value in (1, 2, 3):
+            with self.subTest(value):
+                self.assertEqual(gate({"n": value}, n, "1, 2, 3"), "accepted")
+        self.assertEqual(gate({"n": 1344}, n, "1,344, then 9"), "accepted")
+
+    def test_case_36_percent_must_be_a_whole_word(self) -> None:
+        for text in ("5 percentile", "5 percentage points", "5 percents"):
+            with self.subTest(text):
+                self.assertEqual(gate({"rate": 5}, {"rate": PERCENT}, text), REFUSED)
+        for text in ("5 percent.", "5 percent", "5 percent of orders", "5%"):
+            with self.subTest(text):
+                self.assertEqual(gate({"rate": 5}, {"rate": PERCENT}, text), "accepted")
+
+    def test_case_37_an_empty_string_fact_is_not_stated(self) -> None:
+        self.assertEqual(gate({"customer": ""}, {"customer": {"type": "string"}}, "Bill to: , total 5"), REFUSED)
+
+    def test_case_38_a_nan_or_infinite_number_fact_is_a_row_format_failure(self) -> None:
+        for value in (float("nan"), float("inf"), float("-inf")):
+            with self.subTest(value):
+                self.assertEqual(gate({"total": value}, {"total": {"type": "number"}}, "total nan inf -inf 5"),
+                                 "gate row format failed: row 1")
+
+    def test_generator_prompts_forbid_empty_string_facts(self) -> None:
+        for name in ("generator_a.md", "generator_b.md", "generator_c.md"):
+            with self.subTest(name):
+                text = " ".join((PROMPTS / name).read_text(encoding="utf-8").split())
+                self.assertIn('Never emit an empty string fact (`""`)', text)
+
 class Leaves(unittest.TestCase):
     def test_every_leaf_is_checked_and_arrays_by_each_element(self) -> None:
         lines = [{"quantity": 5, "unit_price": 12.5}, {"quantity": 2, "unit_price": 3}]
@@ -113,7 +161,8 @@ class Leaves(unittest.TestCase):
     def test_odd_numbers(self) -> None:
         for value, text, found in ((0, "0 of 5", True), (7, "007", True), (1e20, "100000000000000000000", True),
                                    (0.1, "0.10", True), (12.5, "12,5", False), (1344, "1 344", False),
-                                   (float("nan"), "nan NaN", False), (float("inf"), "inf", False), (-5, "-5", False)):
+                                   (float("nan"), "nan NaN", False), (float("inf"), "inf", False), (-5, "-5", True),
+                                   (-0.0, "-0", True), (0, "-0", False), (-5, "\u22125", True)):
             with self.subTest(value=value, text=text):
                 self.assertEqual(grounded(value, {"type": "number"}, text), found)
 

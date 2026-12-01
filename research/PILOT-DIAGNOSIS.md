@@ -237,12 +237,18 @@ but that is untested.
 2. **Grounding gate.** Every leaf of a row's `facts` must be grounded in its input text, by its kind in
    `facts_schema`. The input text is the input itself when it is a string; any other input is rendered with
    `json.dumps(input, sort_keys=True, ensure_ascii=False)`.
-   - Number tokens are the matches of the regex `(?<![\d.])\d+(?:,\d{3})*(?:\.\d+)?` in the input text, with
-     commas removed. A number fact matches when a token has the same `Decimal` value (so `12.5` matches `$12.50`,
-     `5` matches `5x`, and `134` does not match `1340`). A number fact marked `"x-percent": true` matches only a
-     token followed directly by `%` or by ` percent`.
+   - Number tokens are the matches of the regex
+     `(?<![\d.])(?:(?<![^\W_])(?P<sign>[-\u2212]))?(?P<digits>\d+(?:,\d{3})*(?:\.\d+)?)(?!,?\d)` in the input
+     text, with commas removed. A token is negative when `-` or U+2212 sits right before its first digit and the
+     character before that sign is not a letter or digit (or the sign starts the text): `balance -5` states -5,
+     while `2024-05` states 5. A number fact matches when a token has the same sign and the same `Decimal` value (so
+     `12.5` matches `$12.50`, `5` matches `5x`, and `134` does not match `1340`); a positive fact never matches a
+     negative token, and the reverse. A token never ends where `,` and a digit or a digit follow, so `1,2345` states
+     no `1,234`, while `1, 2, 3` states 1, 2 and 3. A number fact marked `"x-percent": true` matches only a token
+     followed directly by `%` or by ` percent` as a whole word (so not `percentile` or `percentage`). A number fact
+     that is NaN or infinite does not fit `facts_schema` (`row format`).
    - A string fact must appear in the input text exactly, case included, with no letter or digit directly before or
-     after it.
+     after it. An empty string fact counts as not stated, and the generator prompts say never to emit one.
    - An `enum` fact must declare `"x-cues"`: for each value, a list of phrases that signal it. The spec gate refuses
      an enum fact with a value that has no cues. The input text must contain at least one cue of the row's value,
      ignoring case, with no letter or digit directly before or after it. Limit: a cue also matches inside a negation
@@ -327,6 +333,11 @@ suggests; rules 3 to 6 keep the answer key and the validation split honest.
 | 40 | Answer schema nested 700 levels | spec gate refuses: `closed text (<path>: depth)` |
 | 41 | `x-from-fact` naming an enum fact with a non-string member | spec gate refuses: `closed text (<path>)` |
 | 42 | `facts_examples` whose answer leaves `output_schema` | spec gate refuses: `answer key (answer.py on facts_examples[0] leaves output_schema)` |
+| 43 | Facts `{"balance": -5}`, input "balance -5" (or with U+2212); and facts `{"balance": 5}` with the same input | -5 accepted; 5 refused: `fact not in input` |
+| 44 | Facts `{"month": 5}`, input "2024-05"; and facts `{"month": -5}` with the same input | 5 accepted; -5 refused: `fact not in input` |
+| 45 | Facts `{"n": 1234}`, input "1,2345"; and facts `{"n": 2}`, input "1, 2, 3" | 1234 refused: `fact not in input`; 2 accepted |
+| 46 | Facts `{"rate": 5}` marked `x-percent`, input "5 percentile" or "5 percentage points"; and input "5 percent." | the first two refused: `fact not in input`; the last accepted |
+| 47 | Facts `{"customer": ""}`, input "Bill to: , total 5" | refused: `fact not in input` |
 
 ## What could not be done
 

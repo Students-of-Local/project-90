@@ -20,8 +20,12 @@ CHECK_TIMEOUT = 300
 # A dev ("d-"), held-out ("h-") or validation ("v-") row id: short and plain, so no case text can ride in it.
 ROW_ID = re.compile(r"[dhv]-[A-Za-z0-9-]{1,40}")
 JUNK = " }junk"
-# Rule 2: a number the input states, compared by Decimal value once its commas are removed.
-NUMBER_TOKEN = re.compile(r"(?<![\d.])\d+(?:,\d{3})*(?:\.\d+)?")
+# Rule 2: a number the input states, compared by Decimal value once its commas are removed. It is negative when `-`
+# or U+2212 sits right before its first digit and no letter or digit sits right before that sign, so `balance -5`
+# states -5 and `2024-05` states 5. It never stops inside a longer run: `1,2345` states no 1,234.
+NUMBER_TOKEN = re.compile(r"(?<![\d.])(?:(?<![^\W_])(?P<sign>[-\u2212]))?(?P<digits>\d+(?:,\d{3})*(?:\.\d+)?)(?!,?\d)")
+# An `x-percent` number is followed directly by `%`, or by ` percent` as a whole word (not percentile or percentage).
+PERCENT_AFTER = re.compile(r"%| percent(?![^\W_])")
 # Runs the spec's answer key on each row's facts and prints, behind a nonce read before answer.py loads, `[expected]`
 # for each row it answered and `[]` for each it could not.
 ANSWER_DRIVER = """import contextlib, importlib.util, io, json, os, sys
@@ -159,8 +163,9 @@ def stated(text: str, phrase: str, ignore_case: bool = False) -> bool:
 
 
 def grounded(value, schema: dict, text: str) -> bool:
-    """Rule 2 for one leaf: an enum value by one of its `x-cues` (any case), a string exactly, a number as a token of
-    the same Decimal value (an `x-percent` one followed directly by `%` or ` percent`)."""
+    """Rule 2 for one leaf: an enum value by one of its `x-cues` (any case), a non-empty string exactly (an empty one
+    states nothing), a number as a NUMBER_TOKEN of the same sign and Decimal value (an `x-percent` one followed by
+    PERCENT_AFTER)."""
     if "enum" in schema:
         cues = schema.get("x-cues").get(value) if isinstance(schema.get("x-cues"), dict) else None
         return isinstance(cues, list) and any(isinstance(cue, str) and stated(text, cue, True) for cue in cues)
@@ -170,9 +175,11 @@ def grounded(value, schema: dict, text: str) -> bool:
         want = Decimal(str(value))
     except InvalidOperation:
         return False
+    if not want.is_finite():
+        return False
     percent = schema.get("x-percent") is True
-    return any(Decimal(token.group().replace(",", "")) == want for token in NUMBER_TOKEN.finditer(text)
-               if not percent or text.startswith(("%", " percent"), token.end()))
+    return any(bool(token["sign"]) == want.is_signed() and Decimal(token["digits"].replace(",", "")) == abs(want)
+               for token in NUMBER_TOKEN.finditer(text) if not percent or PERCENT_AFTER.match(text, token.end()))
 
 
 def fact_at(facts, path: str, indexes: tuple[int, ...]):
