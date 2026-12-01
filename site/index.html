@@ -327,6 +327,13 @@ footer a { display: inline-flex; align-items: center; min-height: 24px; }
   *, *::before, *::after { animation: none !important; transition: none !important; }
   .t-flash { display: none; }
 }
+.file { display: flex; align-items: center; gap: 12px; min-height: 44px; }
+.file label { display: inline-flex; align-items: center; min-height: 44px; padding: 0 16px; color: var(--text);
+  border: 1px solid var(--line-2); border-radius: var(--r1); background: var(--raise); cursor: pointer; }
+.file label:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+.file .fname { color: var(--muted); max-width: 18ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.file img { height: 32px; width: auto; max-width: 120px; }
+.sponsor .field input.vh { width: 1px; min-height: 0; padding: 0; border: 0; }
 </style>
 </head>
 <body>
@@ -472,6 +479,15 @@ footer a { display: inline-flex; align-items: center; min-height: 24px; }
             <button type="button" data-tier="listing" aria-pressed="true">Name</button>
             <button type="button" data-tier="logo" aria-pressed="false">Logo</button>
           </div>
+        </div>
+        <label class="field">Name on the wall
+          <input id="sp-name" type="text" maxlength="80" autocomplete="organization" required>
+        </label>
+        <label class="field">Link, optional
+          <input id="sp-url" type="url" inputmode="url" maxlength="200" placeholder="https://">
+        </label>
+        <div class="field" id="sp-logo-f" hidden><span id="sp-logo-l">Logo: PNG, JPEG or WebP, up to 1 MB</span>
+          <div class="file"><label><span id="sp-logo-b">Choose logo</span><input id="sp-logo" class="vh" type="file" accept="image/png,image/jpeg,image/webp" aria-labelledby="sp-logo-b sp-logo-l"></label><img id="sp-logo-img" alt="" hidden><span class="fname" id="sp-logo-n"></span></div>
         </div>
         <label class="field">Amount in US dollars
           <input id="sp-amount" type="number" inputmode="numeric" min="5" max="9999" step="1" value="25" required>
@@ -1041,6 +1057,7 @@ footer a { display: inline-flex; align-items: center; min-height: 24px; }
   var SP_MIN = { listing: 5, logo: 1000 }, SP_MAX = 9999;
   var SP_LOGO_OK = /^https:\/\/dbaney\.com\/p90\/sponsor\/logo\/sp-[0-9a-f]{16}\.png$/;
   var SP_FAIL = "Checkout is unavailable. Try again later.";
+  var SP_LOGO_TYPES = { "image/png": 1, "image/jpeg": 1, "image/webp": 1 }, SP_LOGO_MAX = 1024 * 1024, spLogoUrl = null;
   // Each tier keeps its own amount, so Logo then Name puts back the Name amount instead of leaving $1,000.
   // A tier not picked yet takes the amount on screen (raised to $1,000 for a logo).
   var spTier = "listing", spBusy = false, spAmt = { listing: null, logo: null };
@@ -1065,30 +1082,50 @@ footer a { display: inline-flex; align-items: center; min-height: 24px; }
       amt.min = String(SP_MIN[spTier]);
       var keep = spAmt[spTier] === null ? amt.value : spAmt[spTier];
       amt.value = spTier === "logo" && !(Number(keep) >= SP_MIN.logo) ? String(SP_MIN.logo) : keep;
+      $("sp-logo-f").hidden = spTier !== "logo";
       st.textContent = "";
+    });
+    // The picked logo shows beside the button, so the sponsor sees what goes on the wall before paying.
+    $("sp-logo").addEventListener("change", function () {
+      var f = this.files && this.files[0], img = $("sp-logo-img"), ok = Boolean(f && SP_LOGO_TYPES[f.type] && f.size <= SP_LOGO_MAX);
+      if (spLogoUrl) { URL.revokeObjectURL(spLogoUrl); spLogoUrl = null; }
+      $("sp-logo-n").textContent = f ? f.name : "";
+      img.hidden = !ok;
+      if (ok) { spLogoUrl = URL.createObjectURL(f); img.src = spLogoUrl; } else img.removeAttribute("src");
+      st.textContent = f && !ok ? "Choose a logo: PNG, JPEG or WebP, up to 1 MB." : "";
     });
     $("sponsor-form").addEventListener("submit", function (e) {
       e.preventDefault();
       if (spBusy) return;
+      if (MODE !== "live") { fill(st, ["Checkout runs on ", h("a", { href: LIVE_PAGE + "#sponsors", text: "the live page" }), "."]); return; }
       var raw = String(amt.value).trim(), n = Number(raw);
+      var name = String($("sp-name").value).trim(), link = String($("sp-url").value).trim();
+      var logo = spTier === "logo" && $("sp-logo").files ? $("sp-logo").files[0] : null;
       if (!/^\d{1,4}$/.test(raw) || n < SP_MIN[spTier] || n > SP_MAX) {
         st.textContent = spTier === "logo" ? "A logo takes $1,000 to $9,999, in whole dollars." : "Enter $5 to $9,999, in whole dollars.";
         return;
       }
-      if (MODE !== "live") { fill(st, ["Checkout runs on ", h("a", { href: LIVE_PAGE + "#sponsors", text: "the live page" }), "."]); return; }
+      if (!name || name.length > 80) { st.textContent = "Enter the name for the wall, up to 80 characters."; $("sp-name").focus(); return; }
+      if (link && !httpsUrl(link)) { st.textContent = "The link must start with https://."; $("sp-url").focus(); return; }
+      if (spTier === "logo" && (!logo || !SP_LOGO_TYPES[logo.type] || logo.size > SP_LOGO_MAX)) {
+        st.textContent = "Choose a logo: PNG, JPEG or WebP, up to 1 MB."; $("sp-logo").focus(); return;
+      }
       spBusy = true; go.disabled = true; st.textContent = "Opening checkout.";
       var done = function (msg) { spBusy = false; go.disabled = false; st.textContent = msg; };
+      // Multipart, so the name, link and logo reach the hub before Stripe opens. The browser sets the boundary.
+      var body = new FormData();
+      body.set("tier", spTier); body.set("amount_usd", String(n)); body.set("name", name);
+      if (link) body.set("url", link);
+      if (logo) body.set("logo", logo, logo.name);
       fetch(BASE + "/sponsor/checkout", {
-        method: "POST", cache: "no-store",
-        headers: { "Content-Type": "application/json", Accept: "application/json" },
-        body: JSON.stringify({ tier: spTier, amount_usd: n })
+        method: "POST", cache: "no-store", headers: { Accept: "application/json" }, body: body
       }).then(function (r) {
         return r.json().catch(function () { return null; }).then(function (b) {
           var url = r.ok && b ? httpsUrl(b.checkout_url) : null;
           if (url) { location.assign(url); return; }
           if (r.status === 503) return done("Sponsorships open soon.");
           var err = b && typeof b.error === "string" && b.error.length <= 200 ? b.error : "";
-          done((r.status === 400 || r.status === 429) && err ? err : SP_FAIL);
+          done(/^(400|413|415|422|429)$/.test(String(r.status)) && err ? err : SP_FAIL);
         });
       }, function () { done(SP_FAIL); });
     });
