@@ -21,7 +21,7 @@ from string import Template
 
 from p90.factory.family import MIN_TRIALS, SEEDS, cases_per_task, family_sha256, load_family
 from p90.factory.generate import (
-    GateFailed, answer_key_problem, answer_rows, data_gate, examples_fit, facts_schema_problem, heldout_seed, overlap_gate,
+    GateFailed, answer_key_problem, answer_rows, data_gate, examples_fit, facts_schema_problem, strings, heldout_seed, overlap_gate,
     parse_rows, private_dir, validation_gate, write_private,
 )
 from p90.factory.ledger import Ledger, state_dir
@@ -709,11 +709,13 @@ class Author:
         if answer.is_symlink() or not answer.is_file():
             return "answer key"
         problem = facts_schema_problem(facts, [task["task_id"] for task in load_family(root, family_id)["tasks"]])
-        if problem is None:
-            problem = answer_key_problem(manifest, answer, self.sandbox)
         if problem is not None:
             return f"answer key ({problem[:100]})"
-        return closed_text_problem(manifest)
+        closed = closed_text_problem(manifest)  # before the examples' answers are checked against output_schema
+        if closed is not None:
+            return closed
+        problem = answer_key_problem(manifest, answer, self.sandbox)
+        return f"answer key ({problem[:100]})" if problem is not None else None
 
 
 def string_fact(facts_schema: dict, path, depth: int) -> bool:
@@ -730,7 +732,7 @@ def string_fact(facts_schema: dict, path, depth: int) -> bool:
         node = properties[key]
         if part.endswith("[]"):
             node = node.get("items") if isinstance(node, dict) and node.get("type") == "array" else None
-    return isinstance(node, dict) and (node.get("type") == "string" or "enum" in node)
+    return isinstance(node, dict) and (node.get("type") == "string" or strings(node.get("enum")))  # closed_value needs str
 
 
 # Rule 3: the only keywords an output_schema node may carry. Anything else (patternProperties, prefixItems, $ref,
@@ -741,17 +743,21 @@ SCHEMA_KEYWORDS = frozenset({
     "minItems", "maxItems",
 })
 JSON_TYPES = frozenset({"object", "array", "string", "number", "integer", "boolean", "null"})
+MAX_SCHEMA_LEVELS = 32  # nesting levels of output_schema; deeper is refused before the recursion limit is reached
 
 
-def free_text(schema, facts_schema: dict, where: str = "", depth: int = 0, copyable: bool = True) -> str | None:
+def free_text(schema, facts_schema: dict, where: str = "", depth: int = 0, copyable: bool = True,
+              level: int = 0) -> str | None:
     """Rule 3, closed text, failing closed: the first answer node, at any depth, that is not closed, else None. A node
-    is refused when it is not an object, carries a keyword outside SCHEMA_KEYWORDS, names an unknown type, is an
-    object without `additionalProperties` set to false or to a schema, is an array without an `items` schema, has no
-    type and nothing else to pin it, or may hold a string that is neither an `enum` (or `const`) nor marked
-    `"x-from-fact": "<fact path>"` naming a string fact. Inside anyOf, oneOf or allOf a mark does not count, since
-    the per-row check could not tell which branch a value took. Each problem is reported as `<path>` for a free
-    string, else `<path>: <keyword>`."""
+    is refused when it is not an object, is nested more than MAX_SCHEMA_LEVELS deep, carries a keyword outside
+    SCHEMA_KEYWORDS, names an unknown type, is an object without `additionalProperties: false` (a schema there would
+    let a key be free text), is an array without an `items` schema, has no type and nothing else to pin it, or may
+    hold a string that is neither an `enum` (or `const`) nor marked `"x-from-fact": "<fact path>"` naming a string
+    fact. Inside anyOf, oneOf or allOf a mark does not count, since the per-row check could not tell which branch a
+    value took. Each problem is reported as `<path>` for a free string, else `<path>: <keyword>`."""
     name = where or "(answer)"
+    if level > MAX_SCHEMA_LEVELS:
+        return f"{name}: depth"
     if not isinstance(schema, dict):
         return f"{name}: not a schema"
     unknown = sorted(set(schema) - SCHEMA_KEYWORDS)
@@ -771,9 +777,8 @@ def free_text(schema, facts_schema: dict, where: str = "", depth: int = 0, copya
         return f"{name}: required"
     if "properties" in schema and not isinstance(schema["properties"], dict):
         return f"{name}: properties"
-    extra = schema.get("additionalProperties")
     stated = "additionalProperties" in schema
-    if (stated and not (extra is False or isinstance(extra, dict))) or ("object" in kinds and not stated):
+    if (stated and schema["additionalProperties"] is not False) or ("object" in kinds and not stated):
         return f"{name}: additionalProperties"
     if ("array" in kinds or "items" in schema) and not isinstance(schema.get("items"), dict):
         return f"{name}: items"
@@ -789,11 +794,9 @@ def free_text(schema, facts_schema: dict, where: str = "", depth: int = 0, copya
     properties = schema.get("properties", {})
     children = [(f"{where}.{key}" if where else key, sub, depth, copyable) for key, sub in properties.items()]
     children += [(f"{where}[]", schema["items"], depth + 1, copyable)] if "items" in schema else []
-    if isinstance(extra, dict):
-        children += [(f"{where}.*" if where else "*", extra, depth, copyable)]
     children += [(name, sub, depth, False) for key in combined for sub in schema[key]]
     return next((found for path, sub, deep, mark in children
-                 if (found := free_text(sub, facts_schema, path, deep, mark)) is not None), None)
+                 if (found := free_text(sub, facts_schema, path, deep, mark, level + 1)) is not None), None)
 
 
 def closed_text_problem(manifest) -> str | None:

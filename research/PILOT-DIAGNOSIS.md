@@ -253,9 +253,12 @@ but that is untested.
 3. **Closed text.** Every string field of the answer schema, at any depth, is either an `enum` or marked
    `"x-from-fact": "<fact path>"`. A fact path is dot-separated keys with `[]` after an array key, for example
    `customer` or `lines[].description`; inside an array the answer and the facts align by index. The spec gate
-   refuses an answer schema with a string field that has neither. For each row, the factory checks that every
-   `x-from-fact` field of `answer(facts)` equals the fact at its path exactly; otherwise the row is refused
-   (`answer failed`).
+   refuses an answer schema with a string field that has neither, an object without `additionalProperties: false`
+   (a schema there would make every key free text, `closed text (<path>: additionalProperties)`), or one nested
+   more than 32 levels (`closed text (<path>: depth)`). For each row, the factory checks that `answer(facts)` is
+   closed text under the answer schema: every `x-from-fact` field equals the fact at its path exactly, every other
+   string is an `enum` member or `const`, no key is outside `properties`, and every value has its JSON type (an
+   integer of any size is a number); otherwise the row is refused (`answer failed`).
 4. **Variety gate.** In each split, for each task with 2 or more rows: every `enum` fact with 2 or more values for
    that task takes at least 2 distinct values, and at most half the task's rows share one input template. An enum's
    values for a task are those listed under `"x-task-values": {"<task_id>": [...]}` when the fact declares it, else
@@ -319,6 +322,11 @@ suggests; rules 3 to 6 keep the answer key and the validation split honest.
 | 35 | `answer.py` fails only some rows of a reply | refused: `answer failed`, charged to the generator's model |
 | 36 | `facts_schema` enum with a list or object member, in `enum` or `x-task-values` | spec gate refuses: `answer key (<path>)` |
 | 37 | Facts `{"total": NaN}` or `{"total": Infinity}` | refused: `row format` |
+| 38 | Answer schema `{"properties": {}, "additionalProperties": {"type": "integer"}}`, alone or inside `anyOf`, and the answer `{"pct of orders late because of rain": 3}` | spec gate refuses: `closed text ((answer): additionalProperties)`; the per-row check refuses the answer |
+| 39 | Answer `{"n": 10**400}` under `{"n": {"type": "integer"}}` | accepted |
+| 40 | Answer schema nested 700 levels | spec gate refuses: `closed text (<path>: depth)` |
+| 41 | `x-from-fact` naming an enum fact with a non-string member | spec gate refuses: `closed text (<path>)` |
+| 42 | `facts_examples` whose answer leaves `output_schema` | spec gate refuses: `answer key (answer.py on facts_examples[0] leaves output_schema)` |
 
 ## What could not be done
 

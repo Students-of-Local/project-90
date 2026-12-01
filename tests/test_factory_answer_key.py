@@ -227,9 +227,10 @@ class AnswerKeyInTheGeneratorStage(unittest.TestCase):
 
     def test_case_12_an_answer_the_checker_rejects(self) -> None:
         # Review r2 N1: every row's answer refused is the answer key's fault, so the spec's model is charged and the
-        # generator's reply records no outcome; the queue sends the family back to spec (test_factory_rewind).
+        # generator's reply records no outcome; the queue sends the family back to spec (test_factory_rewind). Rule 3
+        # refuses a string count before the checker sees it, so the fault is answer.py's own.
         self.write_answer(ANSWER_PY.replace('"count": facts["count"]}', '"count": str(facts["count"])}'))
-        with self.assertRaisesRegex(AnswerKeyFault, r"^gate answer key failed: check_grade rejected answer.py's answer "):
+        with self.assertRaisesRegex(AnswerKeyFault, r"^gate answer key failed: answer.py failed every row of the reply$"):
             self.run_gen(spec_model="claude-opus-5-5")
         self.assertEqual([(r["stage"], r["model"], r["passed"]) for r in outcomes(self.router.ledger)],
                          [("spec", "claude-opus-5-5", True), ("spec", "claude-opus-5-5", False)])
@@ -325,6 +326,13 @@ class SpecAnswerKey(unittest.TestCase):
                 self.spec_gate(manifest, answer)
             self.assertEqual(self.passed, [False])
         self.assertFalse(examples_fit({**MANIFEST, "facts_examples": [{"name": "bolt", "count": float("inf")}]}))
+        # Rule 3, once closed text is in (review r2 N1): an example's answer that leaves output_schema is refused.
+        for answer in (ANSWER_PY.replace('"name": facts["name"]', '"name": facts["name"].upper()'),
+                       ANSWER_PY.replace('"count": facts["count"]}', '"count": facts["count"], "note": "free"}'),
+                       ANSWER_PY.replace('"count": facts["count"]}', '"count": str(facts["count"])}')):
+            with self.subTest(answer=answer[-60:]), self.assertRaisesRegex(
+                    QueueError, r"^spec gate failed: answer key \(answer.py on facts_examples\[0\] leaves output_schema\)$"):
+                self.spec_gate(MANIFEST, answer)
         with tempfile.TemporaryDirectory() as tmp:  # a key that kills the driver or hangs gives no result
             (Path(tmp) / "answer.py").write_text(ANSWER_PY)
             killed = lambda argv, files, timeout, **kw: subprocess.CompletedProcess(argv, -9, b"", b"")  # noqa: E731

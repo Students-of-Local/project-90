@@ -123,16 +123,20 @@ def examples_fit(manifest) -> bool:
 
 def answer_key_problem(manifest: dict, answer: Path, sandbox) -> str | None:
     """Rule 1 at the spec gate, before any generator is paid: the manifest's `facts_examples` is a non-empty list of
-    facts objects that each fit its facts_schema, and answer.py gives each one a JSON value in the sandbox. Returns
-    what failed, else None. check_grade is not run here: it grades an answer against a case's input, and no input
-    exists before a generator writes one."""
+    facts objects that each fit its facts_schema, and answer.py gives each one a JSON value in the sandbox that is
+    closed text under output_schema (closed_value). Returns what failed, else None. check_grade is not run here: it
+    grades an answer against a case's input, and no input exists before a generator writes one."""
     if not examples_fit(manifest):
         return "facts_examples"
     found = run_answer_key(manifest["facts_examples"], answer, sandbox)
     if found is None:
         return "answer.py gave no result"
     failed = next((at for at, result in enumerate(found) if len(result) != 1), None)
-    return None if failed is None else f"answer.py on facts_examples[{failed}]"
+    if failed is not None:
+        return f"answer.py on facts_examples[{failed}]"
+    left = next((at for at, (facts, result) in enumerate(zip(manifest["facts_examples"], found))
+                 if not closed_value(result[0], manifest.get("output_schema"), facts)), None)
+    return None if left is None else f"answer.py on facts_examples[{left}] leaves output_schema"
 
 
 def fact_at(facts, path: str, indexes: tuple[int, ...]):
@@ -155,9 +159,9 @@ def fact_at(facts, path: str, indexes: tuple[int, ...]):
 def closed_value(value, schema, facts: dict, indexes: tuple[int, ...] = ()) -> bool:
     """Rule 3, the per-row authority: whether an answer is closed text under `schema` (the manifest's output_schema)
     for these facts. Every string must be a `const`, a member of its node's `enum`, or an `x-from-fact` field equal
-    to the string fact at its path (arrays aligned by index); a key outside `properties` needs `additionalProperties`
-    to be a schema the value passes; every value must have its node's JSON type, and an integer is never a boolean
-    or a float. A missing or broken schema refuses everything."""
+    to the string fact at its path (arrays aligned by index); a key outside `properties` is refused, since a key is
+    text too; every value must have its node's JSON type, and an integer is never a boolean or a float. A missing or
+    broken schema refuses everything."""
     if not isinstance(schema, dict):
         return False
     if "type" in schema:
@@ -185,22 +189,21 @@ def closed_value(value, schema, facts: dict, indexes: tuple[int, ...] = ()) -> b
         return True  # the value is pinned, or a branch walked all of it
     if isinstance(value, str):
         return False
-    if isinstance(value, dict):
+    if isinstance(value, dict):  # a key outside `properties` is free text, whatever additionalProperties says
         properties = schema.get("properties") if isinstance(schema.get("properties"), dict) else {}
-        extra = schema.get("additionalProperties")
-        return all(closed_value(v, properties[k], facts, indexes) if k in properties
-                   else isinstance(extra, dict) and closed_value(v, extra, facts, indexes) for k, v in value.items())
+        return all(k in properties and closed_value(v, properties[k], facts, indexes) for k, v in value.items())
     if isinstance(value, list):
         return all(closed_value(v, schema.get("items"), facts, (*indexes, at)) for at, v in enumerate(value))
     return True
 
 
 def json_type(value, kind) -> bool:
-    """Whether a JSON value has a JSON Schema type: an integer is an int and never a bool, a number is a finite int or
-    float and never a bool."""
+    """Whether a JSON value has a JSON Schema type: an integer is an int and never a bool, a number is an int or a
+    finite float and never a bool."""
     if kind in ("integer", "number"):
         numeric = int if kind == "integer" else (int, float)
-        return isinstance(value, numeric) and not isinstance(value, bool) and math.isfinite(value)
+        return isinstance(value, numeric) and not isinstance(value, bool) \
+            and (isinstance(value, int) or math.isfinite(value))  # isfinite on a huge int raises OverflowError
     expected = {"string": str, "boolean": bool, "null": type(None), "object": dict, "array": list}.get(kind)
     return expected is not None and isinstance(value, expected)
 

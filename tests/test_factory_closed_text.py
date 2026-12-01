@@ -7,9 +7,9 @@ import unittest
 from pathlib import Path
 
 from p90.factory.author import PROMPTS, Author, free_text
-from p90.factory.generate import GateFailed, answer_rows, closed_value
+from p90.factory.generate import answer_rows, closed_value
 from p90.factory.outcomes import outcomes
-from p90.factory.queue import QueueError
+from p90.factory.queue import AnswerKeyFault, QueueError
 from tests.factory_family_fixtures import (
     FAMILY_ID, MANIFEST, FakeRouter, context, make_worktree, reply, skill_files, test_sandbox,
 )
@@ -25,6 +25,7 @@ METRIC_ANSWER = '''def answer(facts):
             "denominator": float(facts["denominator"]), "result": round(facts["numerator"] / facts["denominator"] * 100, 2),
             "unit": "percent"}
 '''
+EVERY_ROW = r"^gate answer key failed: answer.py failed every row of the reply$"
 ROW = {"id": "v-1", "sample_no": 159, "input": "Order Fulfillment Rate: 440 of 579",
        "facts": {"kind": "fulfillment", "numerator": 440, "denominator": 579, "metric": "Order Fulfillment Rate"}}
 LINES_FACTS = {"type": "object", "properties": {"customer": {"type": "string"}, "lines": {"type": "array", "items": {
@@ -55,7 +56,7 @@ class CopiedFacts(unittest.TestCase):
     def test_case_13_an_answer_that_rewrites_a_copied_fact(self) -> None:
         self.assertEqual(self.answered("")[0]["expected"]["metric"], "Order Fulfillment Rate")
         for transform in (".lower()", '.replace(" ", "\\u00a0")', ' + " "', '.split()[0]'):
-            with self.subTest(transform), self.assertRaisesRegex(GateFailed, r"^gate answer failed: row 1$"):
+            with self.subTest(transform), self.assertRaisesRegex(AnswerKeyFault, EVERY_ROW):  # the one row: the key's fault
                 self.answered(transform)
 
     def test_arrays_align_by_index(self) -> None:
@@ -117,7 +118,7 @@ class ClosedText(unittest.TestCase):
             (closed({"a": {}}), "a: type"),
             (closed({"a": {"type": ["string", "null"]}}), "a"),
             (closed({"a": {"type": "array", "items": {"type": "string"}}}), "a[]"),
-            ({"type": "object", "additionalProperties": {"type": "string"}}, "*"),
+            ({"type": "object", "additionalProperties": {"type": "string"}}, "(answer): additionalProperties"),
             (closed({"a": {"anyOf": [{"type": "null"}, {"type": "string"}]}}), "a"),
             (closed({"a": {"anyOf": [{"type": "string", "x-from-fact": "metric"}]}}), "a"),
             (closed({"a": {"type": "string", "enum": []}}), "a: enum"),
@@ -140,6 +141,8 @@ class ReviewR1(unittest.TestCase):
             ({"a": 1, "b": "x"}, {"type": "object", "properties": {"a": {"type": "integer"}},
                                   "additionalProperties": {"type": "integer"}}),
             ({"a": 1, "b": 2}, {"type": "object", "properties": {"a": {"type": "integer"}}, "additionalProperties": True}),
+            ({"a": 1, "b": 2}, {"type": "object", "properties": {"a": {"type": "integer"}},
+                                "additionalProperties": {"type": "integer"}}),  # r2 H1: a key is free text
             ({"n": True}, closed({"n": {"type": "integer"}})),
             ({"n": 1.5}, closed({"n": {"type": "integer"}})),
             ({"n": float("nan")}, closed({"n": {"type": "number"}})),
@@ -155,8 +158,6 @@ class ReviewR1(unittest.TestCase):
                 self.assertFalse(closed_value(value, schema, {}))
         for value, schema in (
             ({"unit": "percent"}, closed({"unit": {"type": "string", "enum": ["percent"]}})),
-            ({"a": 1, "b": 2}, {"type": "object", "properties": {"a": {"type": "integer"}},
-                                "additionalProperties": {"type": "integer"}}),
             ({"n": 1.0}, closed({"n": {"type": "number"}})),
             ({"n": None}, closed({"n": {"type": ["integer", "null"]}})),
             ("b", {"anyOf": [{"enum": ["a", "b"]}, {"type": "integer"}]}),
@@ -168,7 +169,7 @@ class ReviewR1(unittest.TestCase):
         for old, new in (('"unit": "percent"', '"unit": "pct of orders"'),
                          ('float(facts["numerator"])', '"fulfilled / attempted * 100"'),
                          ('"unit": "percent"', '"unit": "percent", "note": "free"')):
-            with self.subTest(new), self.assertRaisesRegex(GateFailed, r"^gate answer failed: row 1$"):
+            with self.subTest(new), self.assertRaisesRegex(AnswerKeyFault, EVERY_ROW):
                 self.answered("", METRIC_ANSWER.replace(old, new))
 
     answered = CopiedFacts.answered
@@ -205,9 +206,56 @@ class ReviewR1(unittest.TestCase):
 
     def test_spec_prompt_states_the_allowlist(self) -> None:
         text = " ".join((PROMPTS / "spec.md").read_text(encoding="utf-8").split())
-        for phrase in ("only these keywords", "`additionalProperties` set to `false` or to a schema",
+        for phrase in ("only these keywords", "`additionalProperties` set to `false` (never to a schema: a key is text too)",
                        "`items` set to a schema", "a key output_schema does not declare"):
             self.assertIn(phrase, text)
+
+class ReviewR2(unittest.TestCase):
+    """Review r2 of the closed-text PR: keys are text (H1), huge ints (M1), deep schemas (L1), enum facts (L2)."""
+
+    spec = ClosedText.spec
+
+    def test_h1_a_schema_under_additional_properties_is_refused(self) -> None:
+        mapping = {"type": "object", "properties": {}, "additionalProperties": {"type": "integer"}}
+        answer = {"pct of orders late because of rain": 3}
+        for schema, free in ((mapping, "(answer): additionalProperties"),
+                             ({"anyOf": [mapping, {"type": "null"}]}, "(answer): additionalProperties"),
+                             (closed({"by_cause": mapping}), "by_cause: additionalProperties"),
+                             (closed({"by_cause": {"anyOf": [mapping]}}), "by_cause: additionalProperties")):
+            with self.subTest(schema):
+                self.assertEqual(free_text(schema, METRIC_FACTS), free)
+                value = answer if free.startswith("(answer)") else {"by_cause": answer}
+                self.assertFalse(closed_value(value, schema, {}))
+        with self.assertRaisesRegex(QueueError, r"^spec gate failed: closed text \(by_cause: additionalProperties\)$"):
+            self.spec(with_field("by_cause", mapping))
+        self.assertEqual(self.passed, [False])
+
+    def test_m1_a_huge_integer_is_a_number_not_an_overflow(self) -> None:
+        for kind in ("integer", "number"):
+            with self.subTest(kind):
+                self.assertTrue(closed_value({"n": 10 ** 400}, closed({"n": {"type": kind}}), {}))
+                self.assertTrue(closed_value({"n": -(10 ** 400)}, closed({"n": {"type": kind}}), {}))
+        self.assertFalse(closed_value({"n": float("inf")}, closed({"n": {"type": "number"}}), {}))
+
+    def test_l1_a_deep_schema_is_refused_not_a_recursion_error(self) -> None:
+        def nested(levels: int) -> dict:
+            node: dict = {"type": "integer"}
+            for _ in range(levels):
+                node = closed({"a": node})
+            return node
+        self.assertIsNone(free_text(nested(32), METRIC_FACTS))
+        self.assertEqual(free_text(nested(33), METRIC_FACTS), ".".join(["a"] * 33) + ": depth")
+        self.assertTrue(free_text(nested(700), METRIC_FACTS).endswith(": depth"))
+        deep = closed({"a": {"anyOf": [nested(40)]}})
+        self.assertTrue(free_text(deep, METRIC_FACTS).endswith(": depth"))
+
+    def test_l2_a_copied_fact_must_be_a_string_or_an_enum_of_strings(self) -> None:
+        output = closed({"k": {"type": "string", "x-from-fact": "k"}})
+        for enum, free in ((["a", "b"], None), ([1, 2], "k"), (["a", 1], "k"), ([], "k"), ("ab", "k")):
+            with self.subTest(enum):
+                facts = {"type": "object", "properties": {"k": {"enum": enum}}}
+                self.assertEqual(free_text(output, facts), free)
+
 
 if __name__ == "__main__":
     unittest.main()
