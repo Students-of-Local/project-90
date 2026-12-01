@@ -222,7 +222,11 @@ class BatchCase(RouterHarness):
         self.assertEqual((self.holds(), len(self.ledger.records())), ([], 1))
 
     def test_settled_lane_order(self) -> None:
-        """A2-r1 #42 BLOCK 4: batch credit first, then free lanes, then subscription tools; Sonnet second."""
+        """A2-r1 #42 BLOCK 4: batch credit first, then free lanes, then subscription tools; Sonnet second.
+
+        Gemini Flash is tier 2's last fallback: it drafts only when both Sonnet lanes refuse or are parked,
+        and it gives an Anthropic family's held-out writer a second tier.
+        """
         cascade = load_cascade(CFG)
         tier0 = [
             ("claude-1", HAIKU, "batch"), ("claude-2", HAIKU, "batch"), ("gemini-1", LITE, "batch"),
@@ -237,7 +241,7 @@ class BatchCase(RouterHarness):
             self.assertEqual(tiers[0], tier0, kind)
         self.assertEqual(
             [(c.lane, c.model, c.mode) for c in cascade["draft"][1]],
-            [("claude-1", SONNET, "batch"), ("claude-2", SONNET, "batch")],
+            [("claude-1", SONNET, "batch"), ("claude-2", SONNET, "batch"), ("gemini-1", "gemini-3.8-flash", "batch")],
         )
 
     def test_only_claude_and_gemini_take_batch_mode(self) -> None:
