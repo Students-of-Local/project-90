@@ -148,6 +148,10 @@ async function main() {
     assert.equal(await page.$eval("#census", (e) => e.hidden), true, "the hub sends no census yet");
     assert.equal(await page.$$eval("#lanes li.lane", (els) => els.length), 7);
     assert.match(await text(page, "#lanes"), /Near cap, 83% used/);
+    // A busy feed still shows blind results: three result slots, the newest agent event in the fourth.
+    assert.deepEqual(await page.$$eval("#events li .txt", (els) => els.map((e) => e.textContent)),
+      ["@swarm-kit heldout eval on onet-43-0911", "crm-lead-qualify certified, 36 of 36 blind",
+        "shipping-tracking-extract certified, 36 of 36 blind", "tax-1099-extract certified, 36 of 36 blind"]);
     assert.match(await text(page, "#live-meta"), /ordered by state/);
     assert.equal(await page.$$eval("#dial .ag-dot", (els) => els.length), 0, "no agent markers without a task index");
     assert.match(await text(page, "#results"), /Agents working31 house, 2 outside/);
@@ -211,10 +215,9 @@ async function main() {
     assert.match(await text(p2, "#results"), /Agents working11 house, 0 outside/);
     // Recent drops GitHub plumbing (check_run, queued, in_progress, success) and shows blind results instead.
     const recent = await p2.$$eval("#events li .txt", (els) => els.map((e) => e.textContent));
-    assert.equal(recent.length, 4);
-    assert.ok(recent.every((t) => !/GitHub event|Workflow CI/.test(t)), `no CI noise in Recent: ${JSON.stringify(recent)}`);
-    assert.deepEqual(recent.slice(1), ["crm-lead-qualify certified, 36 of 36 blind", "shipping-tracking-extract certified, 36 of 36 blind",
-      "tax-1099-extract certified, 36 of 36 blind"]);
+    // The lane budget note ("spec started. claude-1 spent 0 left 190.00; ...") is dropped too.
+    assert.deepEqual(recent, ["crm-lead-qualify certified, 36 of 36 blind", "shipping-tracking-extract certified, 36 of 36 blind",
+      "tax-1099-extract certified, 36 of 36 blind", "chmod-symbolic-calc certified, 36 of 36 blind"]);
     assert.equal(await text(p2, "#b-build"), FIX("live-today").repo_status.build_id, "the footer build follows the feed");
     assert.equal(await text(p2, "#lanes"), "No credit report yet.");
     assert.equal(await text(p2, "#credits-meta"), "");

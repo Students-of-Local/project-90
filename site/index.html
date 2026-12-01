@@ -575,26 +575,34 @@ footer a { display: inline-flex; align-items: center; min-height: 24px; }
     };
   }
 
-  // Recent: blind held-out results plus hub events, newest first, one line per distinct text.
-  // GitHub plumbing (check runs, queued and running workflows) is dropped unless it marks a merge or a verdict.
-  var RECENT_N = 4, VERDICT = /^(certified|merged|failed|blocked)$/;
+  // Recent: blind held-out results and hub events, one line per distinct text, shown newest first.
+  // Results keep up to RECENT_N - 1 slots, so busy agents never push every result out; the newest event gets the rest.
+  // Dropped: GitHub plumbing that is not a merge or verdict, and lane budget notes ("spent 0 left 190.00").
+  // "certified" only when the row meets the registry bar (no failures, 3+ seeds, 30+ trials); otherwise "passed".
+  var RECENT_N = 4, VERDICT = /^(certified|merged|failed|blocked)$/, BUDGET = /^spec started\.|\bspent \d+(\.\d+)? left\b/;
+  function newestDistinct(list, seen) {
+    list.sort(function (a, b) { return (Date.parse(b.t) || 0) - (Date.parse(a.t) || 0); });
+    return list.filter(function (x) { if (seen[x.text]) return false; seen[x.text] = true; return true; });
+  }
   function recentOf(f, rs) {
-    var out = [];
+    var res = [], evs = [], seen = {};
     (Array.isArray(rs.latest_results) ? rs.latest_results : []).forEach(function (r) {
       if (!r || r.split !== "heldout" || (r.mode && r.mode !== "distilled")) return;
-      var failed = num(r.failed), total = num(r.total) || num(r.passed) + failed;
-      out.push({ t: r.timestamp_utc, stage: failed ? "failed" : "certified",
-        text: String(r.skill || r.task || "skill") + (failed ? " failed, " : " certified, ") + num(r.passed) + " of " + total + " blind" });
+      var passed = num(r.passed), failed = num(r.failed), total = num(r.total) || passed + failed, skill = String(r.skill || r.task || "skill");
+      if (total <= 0) return;
+      var cert = !failed && passed === total && total >= 30 && num(r.seeds) >= 3;
+      res.push({ t: r.timestamp_utc, stage: failed ? "failed" : cert ? "certified" : "",
+        text: skill + (failed ? " failed, " : cert ? " certified, " : " passed, ") + passed + " of " + total + " blind" });
     });
     (Array.isArray(f.events) ? f.events : []).forEach(function (e) {
       if (!e || typeof e !== "object") return;
       var text = String(e.summary || e.text || "");
-      if (!text || /^GitHub event:/i.test(text) || (e.source === "github" && !VERDICT.test(e.stage))) return;
-      out.push({ t: e.timestamp_utc || e.at_utc, stage: String(e.stage || ""), text: text });
+      if (!text || /^GitHub event:/i.test(text) || BUDGET.test(text) || (e.source === "github" && !VERDICT.test(e.stage))) return;
+      evs.push({ t: e.timestamp_utc || e.at_utc, stage: String(e.stage || ""), text: text });
     });
-    out.sort(function (a, b) { return (Date.parse(b.t) || 0) - (Date.parse(a.t) || 0); });
-    var seen = {};
-    return out.filter(function (x) { if (seen[x.text]) return false; seen[x.text] = true; return true; }).slice(0, RECENT_N);
+    res = newestDistinct(res, seen); evs = newestDistinct(evs, seen);
+    var nR = Math.min(res.length, RECENT_N - Math.min(evs.length, 1));
+    return newestDistinct(res.slice(0, nR).concat(evs.slice(0, RECENT_N - nR)), {});
   }
 
   /* ---------- Dial geometry: ticks on the 324 degree arc, gauge on the full circle ---------- */
@@ -959,9 +967,10 @@ footer a { display: inline-flex; align-items: center; min-height: 24px; }
       (sm ? "Sample frame " + sm.frame_sha + ", " + nf.format(view.n) + " tasks. " : NO_SAMPLE + ". ") +
       "Skills certified in the registry: " + num(view.stats.certified_skills) + ".";
     // The feed carries the newest registry build; the baked footer stays for no-JS readers and mirrors.
-    if (view.build) $("b-build").textContent = view.build;
+    // Build and time change together, so the footer never pairs the feed's time with the baked build.
     var lt = view.latest && view.latest.timestamp_utc, ld = lt ? new Date(lt) : null;
-    if (ld && isFinite(ld)) {
+    if (view.build && ld && isFinite(ld)) {
+      $("b-build").textContent = view.build;
       $("b-asof").setAttribute("datetime", lt);
       $("b-asof").textContent = ld.toLocaleString("en-US", { timeZone: "UTC", month: "short", day: "numeric", year: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }) + " UTC";
     }
