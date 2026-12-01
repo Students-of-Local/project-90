@@ -121,7 +121,8 @@ def stage_paths(family_id: str, stage: str) -> tuple[str, ...]:
         "spec": (f"{skill}/manifest.json", f"{skill}/SKILL.md", f"{skill}/scripts/check.py",
                  f"{skill}/protocol.json", f"tests/skills/test_{family_id.replace('-', '_')}_check.py",
                  f"registry/domains/factory-{family_id}.json"),
-        "generator": (f"{skill}/gen/gen_dev.py", f"{skill}/evals/dev.jsonl"),
+        "generator": (f"{skill}/gen/gen_dev.py", f"{skill}/evals/dev.jsonl", f"{skill}/gen/gen_validation.py",
+                      f"{skill}/evals/validation.jsonl"),
         # A dev fix may wire render.py in the manifest; the author's gate and _refuse_manifest_keys hold it to FIX_KEYS.
         "dev_eval": (f"{skill}/SKILL.md", f"{skill}/scripts/render.py", f"{skill}/manifest.json", f"runs/{family_id}/"),
         "heldout": (f"{skill}/evals/heldout.jsonl", f"results/{family_id}/", f"runs/{family_id}/", *attempts),

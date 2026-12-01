@@ -126,6 +126,7 @@ for sample in SAMPLES:
                           "input": f"name: {name}; count: {k}", "expected": {"name": name, "count": k}}))
 '''
 GEN_HELDOUT = GEN_DEV.replace("Dev cases", "Blind cases").replace('"d-', '"h-').replace("item", "zed").replace("count: {k}", "count: {k + 100}").replace('"count": k}', '"count": k + 100}')
+GEN_VALIDATION = GEN_DEV.replace("Dev cases", "Validation cases").replace('"d-', '"v-').replace("item", "val").replace("count: {k}", "count: {k + 200}").replace('"count": k}', '"count": k + 200}')
 
 
 def generator(source: str = GEN_DEV, samples=(10, 11)) -> str:
