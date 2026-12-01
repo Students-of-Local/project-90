@@ -3,33 +3,43 @@ name: s0012
 description: Check each food service expenditure for authorization and budget compliance, returning structured JSON.
 ---
 
-# Food Service Budget and Transaction Review (Project 90, <= 3B Tier)
+# Food Service Budget and Transaction Review
+
+You only extract fields. A script computes within_budget and total_over_budget, so do NOT compute them.
 
 ## Output Format
 
-Return only a JSON object. No markdown fences, no prose.
+Return only one JSON object, no prose. Put each transaction on ONE line. Fields:
 
-{"transactions": [{"id": "<id>", "category": "<category>", "amount": <number>, "authorized": <true|false>, "within_budget": <true|false>}], "total_over_budget": <number>}
+{"budget_limit": <number>,
+ "transactions": [
+ {"id": "<id>", "category": "<category>", "amount": <number>, "authorized": <true|false>}
+]}
 
 ## Steps
 
-1. Read the budget limit and the list of transactions.
-2. For each transaction, copy its id, category and amount exactly.
-3. Set authorized to true only if the transaction says "authorized" and not "not authorized". Otherwise false.
-4. Set within_budget to true if the running total of amounts up to and including this transaction is less than or equal to the budget limit, else false.
-5. total_over_budget is the amount by which the sum of all transaction amounts exceeds the budget limit, or 0 if it does not.
-6. Output the JSON object.
+1. Copy the budget limit as a number into budget_limit.
+2. List every transaction exactly once, in the order given. Do not repeat or invent any.
+3. id: copy it exactly (e.g. TX12).
+4. amount: copy the number exactly.
+5. category must be one of payroll, supplies, equipment, utilities, other. Map the words:
+   - payroll, wages -> payroll
+   - supplies, food stock -> supplies
+   - equipment -> equipment
+   - utilities -> utilities
+   - miscellaneous, other -> other
+   ("food stock" is supplies, never equipment.)
+6. authorized: true only if the text says "authorized". "not authorized" or "unauthorized" -> false. Use real booleans, not strings.
+7. Do not add within_budget or total_over_budget.
 
-## Traps (Do Not Do These)
+## Example
 
-- Do not wrap output in ``` fences.
-- Do not invent transactions or change amounts.
-- Do not write authorized as a string.
-- Do not use negative values for total_over_budget.
+Input: Food service budget limit 5000 for the period. Transaction T1: food stock expense of 1200, authorized. Transaction T2: wages expense of 800, not authorized.
 
-## Examples
-
-### Example 1
-Input: Budget limit 5000. T1 supplies 1200 authorized. T2 equipment 800 not authorized.
 Output:
-{"transactions": [{"id": "T1", "category": "supplies", "amount": 1200, "authorized": true, "within_budget": true}, {"id": "T2", "category": "equipment", "amount": 800, "authorized": false, "within_budget": true}], "total_over_budget": 0}
+{"budget_limit": 5000, "transactions": [
+{"id": "T1", "category": "supplies", "amount": 1200, "authorized": true},
+{"id": "T2", "category": "payroll", "amount": 800, "authorized": false}
+]}
+
+If you get a FIX message, correct the reply and output the whole JSON object again.
