@@ -171,6 +171,13 @@ class JoinTests(_ScratchCase):
                 self.assertEqual(rc, 2, text)
                 self.assertIn("[redacted]", text)
                 self._assert_no_secret(text, FIXTURE_JOIN)
+        # Round 2 M2: the owner commands echoed a token-like handle in "Invalid GitHub handle".
+        for argv in (["invite", FIXTURE_JOIN, "--config", cfg], ["revoke", FIXTURE_JOIN, "--config", cfg]):
+            with self.subTest(argv=argv[:2]):
+                rc, text = _invoke(argv)
+                self.assertIn(rc, (1, 2), text)
+                self.assertIn("[redacted]", text)
+                self._assert_no_secret(text, FIXTURE_JOIN)
 
     def test_option_names_stay_readable_in_usage_errors(self) -> None:
         rc, text = _invoke(["join", "--handle", "octo-cat", "--token-stdin", "--token-file", "x"])

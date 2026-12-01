@@ -594,10 +594,11 @@ def _run_admin(args: argparse.Namespace, action) -> int:  # noqa: ANN001
     try:
         res = action()
     except PermissionError as exc:
-        print(f"REFUSED: {exc}", file=sys.stderr)
+        print(f"REFUSED: {_scrub(str(exc))}", file=sys.stderr)
         return 2
     except (OSError, ValueError, RuntimeError) as exc:
-        print(f"FAILED: {exc}", file=sys.stderr)
+        # A handle check echoes its argument, which may be a token typed in the wrong place.
+        print(f"FAILED: {_scrub(str(exc))}", file=sys.stderr)
         return 1
     if args.json:
         print(json.dumps(res, ensure_ascii=False, indent=2))
