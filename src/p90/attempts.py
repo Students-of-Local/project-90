@@ -48,7 +48,9 @@ def skill_sha256(skill_dir: Path) -> str:
 
 
 def _git(root: Path, *args: str) -> subprocess.CompletedProcess:
-    return subprocess.run(["git", "-C", str(root), *args], capture_output=True, check=False)
+    from p90.factory.lanes import GIT_SAFE, git_env
+
+    return subprocess.run(["git", *GIT_SAFE, "-C", str(root), *args], capture_output=True, check=False, env=git_env())
 
 
 def log_name(skill: str) -> str:

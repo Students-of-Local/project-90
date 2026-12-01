@@ -25,7 +25,7 @@ from functools import cached_property
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from p90.factory.lanes import LaneConfig, load_lanes
+from p90.factory.lanes import GIT_SAFE, LaneConfig, key_free_env, load_lanes
 from p90.factory.ledger import Ledger, lane_status, state_dir
 from p90.factory.router import BatchPending, LaneExhausted, NoOpenLane, ReplyLost, RouteError
 from p90.schema import repo_root
@@ -107,8 +107,6 @@ HELDOUT_FILE = "heldout.jsonl"
 HELDOUT_LINE_MIN = 16  # shorter lines, such as "{}", are too common to call a copied case
 
 
-# Every queue git call: model code that reached git's config or hooks still cannot make git run a command.
-GIT_SAFE = ("-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "commit.gpgSign=false")
 # Git's own files a stage must leave alone, inside the common git dir and the worktree's private one.
 GIT_PINNED = ("config", "config.worktree", "info/attributes", "info/exclude")
 SAFE_PATH = re.compile(r"[^A-Za-z0-9._/-]")
@@ -394,8 +392,7 @@ class Queue:
     @cached_property
     def _git_env(self) -> dict[str, str]:
         """The process env minus every lane key, account and hub token, read literally by pathspecs."""
-        env = {k: v for k, v in os.environ.items() if not any(value in v for value in self.key_values)}
-        return {**env, "GIT_LITERAL_PATHSPECS": "1"}
+        return key_free_env(self.key_values)
 
     def _run_git(self, *args: str, cwd: Path | None = None) -> subprocess.CompletedProcess:
         return subprocess.run(["git", *GIT_SAFE, *args], cwd=cwd or self.repo, capture_output=True, env=self._git_env)
@@ -714,13 +711,20 @@ class Queue:
                 self._update(family_id, attempts=row["attempts"] + 1, parked_reason="")
                 self._emit(family_id, stage, "started")
                 seeds = tuple(json.loads(row["seeds"]))
-                if stage in QUEUE_STAGES:
-                    self._grade(family_id, seeds, worktree, stage)
-                else:
-                    runner(StageContext(
-                        family_id, stage, seeds, worktree, row["lane_last_used"],
-                        self._heldout_writer(family_id) if stage == "generator" else None,
-                    ))
+                try:
+                    if stage in QUEUE_STAGES:
+                        self._grade(family_id, seeds, worktree, stage)
+                    else:
+                        runner(StageContext(
+                            family_id, stage, seeds, worktree, row["lane_last_used"],
+                            self._heldout_writer(family_id) if stage == "generator" else None,
+                        ))
+                except BaseException:  # a raising stage gets the same restore, then its own error goes on
+                    try:
+                        self._guard(worktree, family_id, stage, parent, before, pinned)
+                    except Exception as error:  # QueueError: it put something back
+                        LOG.warning("family %s: %s stage raised; guard: %s", family_id, stage, type(error).__name__)
+                    raise
                 self._guard(worktree, family_id, stage, parent, before, pinned)
                 self._commit(worktree, family_id, stage, parent)
             self._git("push", "-q", "origin", row["branch"], cwd=worktree)
