@@ -238,10 +238,10 @@ class Sandbox(unittest.TestCase):
     @unittest.skipUnless(sandbox.sandbox_available(), NEEDS_BWRAP)
     def test_a_fork_loop_stops_at_the_task_cap_and_leaves_no_process(self) -> None:
         token = f"{41 + random.random():.9f}"
-        code = ("import subprocess, sys\nn = 0\ntry:\n    while n < 500:\n"
+        code = ("import subprocess, sys\nn = 0\ntry:\n    while n < 4 * int(sys.argv[2]):\n"
                 "        subprocess.Popen(['sleep', sys.argv[1]]); n += 1\nexcept OSError:\n    print(n); sys.exit(3)")
         start = time.monotonic()
-        done = self.run_py(code, token, timeout=60)
+        done = self.run_py(code, token, str(sandbox.SPARE_TASKS), timeout=60)
         survivors = host_processes(token)
         for _ in range(20):
             if not survivors:
