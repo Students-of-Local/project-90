@@ -1,13 +1,16 @@
 """`p90 frame label`: the C2 case table, one test per row, with fake SDK clients and no network."""
 from __future__ import annotations
 
+import fcntl
+import hashlib
 import json
 import os
 import shutil
 import stat
 import tempfile
+import types
 import unittest
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
 from unittest import mock
@@ -17,6 +20,7 @@ from p90.factory.lanes import load_lanes
 from p90.factory.ledger import Ledger
 from p90.factory.providers import ProviderError, Reply
 from p90.factory.sdk_providers import BulkItem, BulkPoll
+from p90.frame import FrameError
 from p90.frame_label import LabelRun
 from tests.test_factory_providers import FakeAPI
 from tests.test_factory_providers import ENV as SDK_ENV
@@ -71,6 +75,22 @@ class FakeBulk:
         return BulkPoll(True, {"succeeded": len(items)}, tuple(items))
 
 
+class Runaway(BaseException):
+    """Ends a loop that a broken rule would never leave; the runner does not catch it."""
+
+
+class Gone(FakeBulk):
+    """A batch id the provider does not know answers 404."""
+
+    def poll_bulk(self, lane, batch_id, *, env):
+        if batch_id not in self.batches:
+            self.polls += 1
+            if self.polls > 100:
+                raise Runaway()
+            raise ProviderError("client", "request refused (404)", status=404)
+        return super().poll_bulk(lane, batch_id, env=env)
+
+
 class LabelCase(unittest.TestCase):
     def setUp(self) -> None:
         self.dir = Path(tempfile.mkdtemp(dir=os.environ.get("TMPDIR")))
@@ -78,6 +98,7 @@ class LabelCase(unittest.TestCase):
         self.cfg = load_lanes()
         self.ledger = Ledger(self.dir / "state", secrets=KEYS.values(), cfg=self.cfg)
         self.out: list[str] = []
+        self.runs = self.dir / "runs"
         self.ingested: list[list[str]] = []
 
     def ingest(self, path: Path):
@@ -85,9 +106,9 @@ class LabelCase(unittest.TestCase):
         return len(self.ingested[-1]), 0, []
 
     def runner(self, data: list[dict], bulk: FakeBulk, labeler: str = "haiku", **kw) -> LabelRun:
-        return LabelRun(labeler, data, runs_dir=self.dir / "runs", ledger=self.ledger, cfg=self.cfg, env=KEYS,
-                        bulk=bulk, ingest=self.ingest, now=lambda: NOW, sleep=lambda s: None,
-                        echo=self.out.append, **kw)
+        return LabelRun(labeler, data, runs_dir=self.runs, ledger=self.ledger, cfg=self.cfg, env=KEYS,
+                        bulk=bulk, ingest=self.ingest, sleep=lambda s: None,
+                        echo=self.out.append, **{"rubric": SYSTEM, "now": lambda: NOW, **kw})
 
     def results(self, labeler: str = "haiku") -> list[dict]:
         path = self.dir / "runs" / f"{labeler}.results.jsonl"
@@ -98,9 +119,10 @@ class LabelCase(unittest.TestCase):
         self.assertEqual(self.runner(rows(18838), bulk).dry_run(), 0)
         chunk_lines = [line for line in self.out if line.startswith("chunk ")]
         self.assertEqual(len(chunk_lines), 10)
-        # ceil(3020 / 3) = 1007 input tokens at $0.05/M plus 400 output at $0.25/M: $0.00015035 a request.
-        self.assertTrue(chunk_lines[0].endswith("(2000) worst case $0.3007"), chunk_lines[0])
-        self.assertIn("total worst case $2.8323", self.out[-1])
+        # ceil(20 / 3) + 2 * ceil(3000 / 3) = 2007 input tokens at $0.05/M (the system text at the 2x
+        # cache-write count) plus 400 output at $0.25/M: $0.00020035 a request.
+        self.assertTrue(chunk_lines[0].endswith("(2000) worst case $0.4007"), chunk_lines[0])
+        self.assertIn("total worst case $3.7742", self.out[-1])
         self.assertEqual((bulk.submits, bulk.polls), ([], 0))
         self.assertFalse((self.dir / "state").exists())
 
@@ -115,7 +137,7 @@ class LabelCase(unittest.TestCase):
 
     def test_case03_budget_refusal_on_claude_1_moves_to_claude_2(self) -> None:
         self.ledger.append(lane="claude-1", model="claude-haiku-5-5", mode="batch", cost_usd=Decimal("189.95"))
-        data = rows(1000, max_tokens=1000)  # 1000 requests at $0.00030035 worst case: $0.30
+        data = rows(1000, max_tokens=800)  # 1000 requests at $0.00030035 worst case: $0.30
         bulk = FakeBulk()
         self.assertEqual(self.runner(data, bulk).run(), 0)
         self.assertEqual([lane for lane, _ in bulk.submits], ["claude-2"])
@@ -190,7 +212,7 @@ class LabelCase(unittest.TestCase):
         with mock.patch("os.fsync", side_effect=OSError("disk gone")), self.assertRaises(OSError):
             run.save({"labeler": "haiku", "chunks": [], "errors": {"x": "y" * 100000}})
         self.assertEqual(path.read_bytes(), before)
-        self.assertEqual(sorted(p.name for p in path.parent.iterdir()), ["haiku.json"])
+        self.assertEqual(sorted(p.name for p in path.parent.iterdir()), ["haiku.json", "haiku.lock"])
 
     def test_case12_output_has_no_prompt_text_and_no_key(self) -> None:
         leaky = ProviderError("rate_limit", f"refused for {KEYS['P90_CLAUDE_1_KEY']}")
@@ -200,6 +222,164 @@ class LabelCase(unittest.TestCase):
         text = "\n".join(self.out)
         for secret in (*KEYS.values(), "RUBRIC-TEXT", "STATEMENT-TEXT"):
             self.assertNotIn(secret, text)
+
+    def test_f1_cache_writes_settle_within_the_hold_and_under_the_stop(self) -> None:
+        data = [{**row, "system": "R" * 4530, "user": "U" * 250} for row in rows(2000)]
+        usage = types.SimpleNamespace(input_tokens=84, output_tokens=400, cache_creation_input_tokens=1510,
+                                      cache_read_input_tokens=0, output_tokens_details=None)
+
+        class CacheBulk(FakeBulk):
+            def poll_bulk(self, lane, batch_id, *, env):
+                return BulkPoll(True, {}, tuple(BulkItem(c, sdk_providers._anthropic_reply(types.SimpleNamespace(
+                    usage=usage, content=[types.SimpleNamespace(type="text", text=label(1))], id="m")))
+                    for c in self.batches[batch_id]))
+
+        run = self.runner(data, CacheBulk(), rubric="R" * 4530)
+        hold = run.worst(self.cfg.lanes["claude-1"], [r["custom_id"] for r in data])
+        self.ledger.append(lane="claude-1", model="claude-haiku-5-5", mode="batch", cost_usd=Decimal(190) - hold)
+        run.run()
+        settled = Decimal(str(self.ledger.records()[-1]["cost_usd"]))
+        self.assertLessEqual(settled, hold)
+        self.assertLessEqual(self.ledger.spent("claude-1"), Decimal(190))
+
+    def test_f2_attach_refuses_a_batch_id_that_is_already_taken(self) -> None:
+        with self.assertRaises(SystemExit):  # chunk 1 lands as batch-1; chunk 2 is killed mid-submit
+            self.runner(rows(6), FakeBulk(raise_on_submit=SystemExit(1), ok_submits=1), chunk=3).run()
+        self.ledger.append(lane="claude-1", model="claude-haiku-5-5", mode="batch", cost_usd=Decimal(0), batch_id="old")
+        holds = dict(self.ledger.state()["holds"])
+        for taken in ("batch-1", "old"):
+            bulk = FakeBulk()
+            with self.subTest(taken), self.assertRaises(FrameError):
+                self.runner(rows(6), bulk, chunk=3).run([f"2={taken}"])
+            self.assertEqual((bulk.submits, self.ledger.state()["holds"]), ([], holds))
+
+    def test_f2_a_billed_batch_without_some_custom_ids_keeps_the_hold(self) -> None:
+        for labeler, keep in (("haiku", {"haiku-1", "haiku-2"}), ("flashlite", set())):
+            class Short(FakeBulk):  # flashlite: Gemini inline responses whose metadata.key did not come back
+                def poll_bulk(self, lane, batch_id, *, env):
+                    return BulkPoll(True, {}, tuple(BulkItem(c if c in keep else "", Reply(label(1), 1, 1))
+                                                    for c in self.batches[batch_id]))
+
+            with self.subTest(labeler):
+                self.ledger = Ledger(self.dir / labeler, secrets=KEYS.values(), cfg=self.cfg)
+                bulk = Short()
+                self.assertEqual(self.runner(rows(3, labeler), bulk, labeler).run(), 3)
+                self.assertEqual(len(self.ledger.state()["holds"]), 1)
+                self.assertEqual(self.ledger.records(), [])
+                self.assertTrue(any(line.startswith("held: chunk 1 batch batch-1 ended without") for line in self.out))
+                self.assertEqual(self.runner(rows(3, labeler), Short(), labeler).run(), 3)  # rerun: never resubmitted
+                self.assertEqual(len(bulk.submits), 1)
+
+    def test_f3_a_second_run_of_one_labeler_exits_locked(self) -> None:
+        bulk = FakeBulk()
+        run = self.runner(rows(2), bulk)
+        run.state_path.parent.mkdir(parents=True)
+        fd = os.open(run.state_path.with_suffix(".lock"), os.O_RDWR | os.O_CREAT, 0o600)
+        self.addCleanup(os.close, fd)
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        self.assertEqual(run.run(), 3)
+        self.assertIn("locked: another label run is active", self.out)
+        self.assertEqual(bulk.submits, [])
+
+    def test_f4_a_wrong_attach_id_can_be_replaced_or_reconciled(self) -> None:
+        for fix in ("attach", "reconcile"):
+            with self.subTest(fix):
+                self.ledger = Ledger(self.dir / fix, secrets=KEYS.values(), cfg=self.cfg)
+                self.runs = self.dir / fix / "runs"
+                with self.assertRaises(SystemExit):
+                    self.runner(rows(3), FakeBulk(raise_on_submit=SystemExit(1))).run()
+                self.assertEqual(self.runner(rows(3), Gone()).run(["1=msgbatch_typo"]), 3)
+                bulk = Gone()
+                if fix == "attach":
+                    bulk.batches["msgbatch_real"] = ["haiku-1", "haiku-2", "haiku-3"]
+                    self.assertEqual(self.runner(rows(3), bulk).run(["1=msgbatch_real"]), 0)
+                    self.assertEqual(bulk.submits, [])
+                else:
+                    [hold] = self.ledger.state()["holds"]
+                    self.ledger.reconcile(hold, "no batch landed", Decimal(0))
+                    self.assertEqual(self.runner(rows(3), bulk).run(), 0)
+                    self.assertEqual(bulk.submits, [("claude-1", ["haiku-1", "haiku-2", "haiku-3"])])
+
+    def test_f5_prompts_built_from_another_rubric_are_refused(self) -> None:
+        bulk = FakeBulk()
+        with self.assertRaises(FrameError) as caught:
+            self.runner(rows(2), bulk, rubric=SYSTEM + " changed").run()
+        self.assertIn("FIX:", str(caught.exception))
+        self.assertEqual((bulk.submits, self.ledger.state()["holds"]), ([], {}))
+
+    def test_f6_an_exhausted_item_marks_the_lane_and_its_retry_goes_to_claude_2(self) -> None:
+        class Broke(FakeBulk):
+            def poll_bulk(self, lane, batch_id, *, env):
+                first = len(self.batches) == 1
+                return BulkPoll(True, {}, tuple(BulkItem(c, None, "exhausted") if first and c == "haiku-1"
+                                                else BulkItem(c, Reply(label(1), 1, 1)) for c in self.batches[batch_id]))
+
+        bulk = Broke()
+        self.assertEqual(self.runner(rows(2), bulk).run(), 0)
+        self.assertIn("claude-1", self.ledger.state()["exhausted"])
+        self.assertEqual(bulk.submits, [("claude-1", ["haiku-1", "haiku-2"]), ("claude-2", ["haiku-1"])])
+
+    def test_f6_an_exhausted_submit_marks_the_lane_and_moves_on(self) -> None:
+        class Refuses(FakeBulk):
+            def submit_bulk(self, lane, model, requests, *, env):
+                if lane.id == "claude-1":
+                    self.submits.append((lane.id, [r["custom_id"] for r in requests]))
+                    raise ProviderError("exhausted", "credit balance too low")
+                return super().submit_bulk(lane, model, requests, env=env)
+
+        bulk = Refuses()
+        self.assertEqual(self.runner(rows(2), bulk).run(), 0)
+        self.assertIn("claude-1", self.ledger.state()["exhausted"])
+        self.assertEqual([lane for lane, _ in bulk.submits], ["claude-1", "claude-2"])
+        self.assertEqual(self.ledger.state()["holds"], {})
+
+    def test_f6_a_batch_that_never_ends_is_left_after_24_hours(self) -> None:
+        class Slow(FakeBulk):
+            def poll_bulk(self, lane, batch_id, *, env):
+                self.polls += 1
+                if self.polls > 100:
+                    raise Runaway()
+                return BulkPoll(False, {"processing": 2})
+
+        clock = iter(NOW + timedelta(hours=h) for h in range(1000))
+        bulk = Slow()
+        self.assertEqual(self.runner(rows(2), bulk, now=lambda: next(clock)).run(), 3)
+        self.assertIn('chunk 1 batch batch-1: {"processing": 2}', self.out)
+        self.assertTrue(any(line.startswith("pending: chunk 1 batch batch-1") for line in self.out))
+        self.assertEqual(len(self.ledger.state()["holds"]), 1)
+
+    def test_f6_a_404_poll_gives_up_without_looping(self) -> None:
+        bulk = Gone()
+        bulk.submit_bulk = lambda lane, model, requests, *, env: "msgbatch_lost"
+        self.assertEqual(self.runner(rows(2), bulk).run(), 3)
+        self.assertEqual(bulk.polls, 1)
+        self.assertEqual(len(self.ledger.state()["holds"]), 1)
+
+    def test_f6_a_maybe_billed_submit_keeps_the_hold(self) -> None:
+        bulk = FakeBulk(raise_on_submit=ProviderError("rate_limit", "lost", maybe_billed=True))
+        self.assertEqual(self.runner(rows(2), bulk).run(), 3)
+        self.assertEqual([lane for lane, _ in bulk.submits], ["claude-1"])
+        self.assertEqual(len(self.ledger.state()["holds"]), 1)
+
+    def test_f6_an_unbilled_gemini_job_settles_at_zero_and_retries_once(self) -> None:
+        class Failed(FakeBulk):
+            def poll_bulk(self, lane, batch_id, *, env):
+                if batch_id == "batch-1":
+                    return BulkPoll(True, {}, billed=False)
+                return super().poll_bulk(lane, batch_id, env=env)
+
+        bulk = Failed()
+        self.assertEqual(self.runner(rows(2, "flashlite"), bulk, "flashlite").run(), 0)
+        self.assertEqual(self.ledger.records()[0]["cost_usd"], 0)
+        self.assertEqual([ids for _, ids in bulk.submits], [["flashlite-1", "flashlite-2"]] * 2)
+
+    def test_f7_a_hold_with_no_chunk_prints_how_to_clear_it(self) -> None:
+        run = self.runner(rows(2), FakeBulk())
+        key = hashlib.sha256("\n".join(["frame-label", "haiku", "haiku-1", "haiku-2"]).encode()).hexdigest()
+        hold, _ = self.ledger.reserve(self.cfg.lanes["claude-1"], "claude-haiku-5-5", Decimal("0.01"), now=NOW,
+                                      request_key=key)
+        self.assertEqual(run.run(), 3)
+        self.assertTrue(any(f"p90 lanes reconcile {hold} --reason" in line for line in self.out), self.out)
 
 
 @needs("anthropic")
@@ -265,6 +445,26 @@ class GeminiBulkCase(unittest.TestCase):
         [request] = json.loads(api.seen[0][2])["batch"]["inputConfig"]["requests"]["requests"]
         self.assertEqual(request["metadata"], {"key": "c1"})
         self.assertEqual(len(api.seen), 1)
+
+    def test_f6_inline_poll_keeps_keys_and_a_failed_job_is_unbilled(self) -> None:
+        api = FakeAPI(self)
+        target = sdk_lane("gemini", api.url)
+        response = {"candidates": [{"content": {"parts": [{"text": "OK"}]}}],
+                    "usageMetadata": {"promptTokenCount": 4, "candidatesTokenCount": 2}}
+        inline = {"inlinedResponses": {"inlinedResponses": [
+            {"response": response, "metadata": {"key": "c1"}}, {"response": response},
+            {"error": {"code": 429, "message": "monthly spending cap reached"}, "metadata": {"key": "c3"}}]}}
+        api.replies += [
+            (200, {}, {"name": "batches/b1", "metadata": {"state": "BATCH_STATE_RUNNING"}}),
+            (200, {}, {"name": "batches/b1", "metadata": {"state": "BATCH_STATE_SUCCEEDED", "output": inline}}),
+            (200, {}, {"name": "batches/b1", "metadata": {"state": "BATCH_STATE_FAILED"}}),
+        ]
+        self.assertFalse(sdk_providers.poll_bulk(target, "batches/b1", env=SDK_ENV).done)
+        polled = sdk_providers.poll_bulk(target, "batches/b1", env=SDK_ENV)
+        self.assertEqual([(i.custom_id, i.reply.text if i.reply else None, i.error) for i in polled.items],
+                         [("c1", "OK", ""), ("", "OK", ""), ("c3", None, "exhausted")])
+        failed = sdk_providers.poll_bulk(target, "batches/b1", env=SDK_ENV)
+        self.assertEqual((failed.done, failed.billed, failed.items), (True, False, ()))
 
 
 if __name__ == "__main__":

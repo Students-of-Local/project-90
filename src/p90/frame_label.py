@@ -8,6 +8,7 @@ never prompt text or a key.
 """
 from __future__ import annotations
 
+import fcntl
 import hashlib
 import json
 import math
@@ -67,11 +68,14 @@ class LabelRun:
     def __init__(
         self, labeler: str, rows: list[dict], *, runs_dir: Path, ledger, cfg, env: Mapping[str, str], bulk,
         ingest: Callable[[Path], tuple[int, int, list[str]]], chunk: int = CHUNK, lane: str | None = None,
-        now: Callable[[], datetime] = lambda: datetime.now(timezone.utc), sleep=time.sleep, echo=print,
+        rubric: str, now: Callable[[], datetime] = lambda: datetime.now(timezone.utc), sleep=time.sleep, echo=print,
     ):
         self.model = frame.LABELERS[labeler]
         if any(row["model"] != self.model for row in rows):
             raise frame.FrameError(f"FIX: every {labeler} request must use {self.model}; regenerate the prompts")
+        if any(row["system"] != rubric for row in rows):
+            raise frame.FrameError(f"FIX: runs/frame/{labeler}.prompts.jsonl was built from another rubric than the "
+                                   f"committed one; delete it so `p90 frame label` rebuilds it")
         if chunk < 1:
             raise frame.FrameError("FIX: --chunk must be 1 or more")
         if lane is not None and lane not in LANES[labeler]:
@@ -91,10 +95,20 @@ class LabelRun:
         self.echo(self.ledger.redact(line))
 
     def worst(self, lane, ids: list[str]) -> Decimal:
-        """Input tokens as chars/3 rounded up, full max_tokens out, batch prices, no cache discount."""
-        return sum((self.cfg.cost(
-            lane, self.model, math.ceil((len(self.rows[c]["system"]) + len(self.rows[c]["user"])) / 3),
-            self.rows[c]["max_tokens"], mode="batch", when=self.now()) for c in ids), Decimal(0))
+        """Input tokens as chars/3 rounded up, full max_tokens out, batch prices, no cache discount.
+
+        On Anthropic the system text may be written to the cache, which settlement counts at 2x
+        input, so the hold counts it at 2x too and stays an upper bound.
+        """
+        anthropic = lane.provider == "anthropic"
+
+        def tokens_in(row: dict) -> int:
+            if anthropic:
+                return math.ceil(len(row["user"]) / 3) + 2 * math.ceil(len(row["system"]) / 3)
+            return math.ceil((len(row["system"]) + len(row["user"])) / 3)
+
+        return sum((self.cfg.cost(lane, self.model, tokens_in(self.rows[c]), self.rows[c]["max_tokens"],
+                                  mode="batch", when=self.now()) for c in ids), Decimal(0))
 
     def _read(self, path: Path) -> dict[str, dict]:
         return {row["custom_id"]: row for row in frame.read_jsonl(path)} if path.is_file() else {}
@@ -134,6 +148,14 @@ class LabelRun:
     def submit(self, state: dict, ids: list[str]) -> None:
         refused = []
         key = hashlib.sha256("\n".join([FAMILY, self.labeler, *ids]).encode()).hexdigest()
+        holds = self.ledger.state()["holds"]
+        pending = next((i for i, h in holds.items() if h.get("request_key") == key), None)
+        if pending:  # a run stopped between its reserve and its state save
+            self.held.append(
+                f"held: hold {pending} already reserves custom_ids {span(ids)} but no chunk records it. If the "
+                f"provider console shows no batch for them, run `p90 lanes reconcile {pending} --reason "
+                f"'no batch landed' --cost 0`, then rerun.")
+            raise Stop()
         for lane_id in self.lanes:
             lane = self.cfg.lanes[lane_id]
             missing = [n for n in (lane.key_env, lane.account_env) if n and not self.env.get(n)]
@@ -185,8 +207,8 @@ class LabelRun:
         for ch in state["chunks"]:
             if ch["n"] in self.given_up:
                 continue
-            if ch["status"] == "submitting" and ch["hold"] not in holds:
-                ch["status"] = "reconciled"  # a person cleared the hold: no batch landed
+            if ch["status"] in ("submitting", "submitted") and ch["hold"] not in holds:
+                ch["status"] = "reconciled"  # a person cleared the hold, so its custom_ids are free again
                 self.save(state)
             elif ch["status"] == "submitting":
                 self.held.append(self.held_line(ch))
@@ -202,6 +224,9 @@ class LabelRun:
             except Exception as error:  # noqa: BLE001
                 if getattr(error, "kind", "") not in RETRY_POLL:
                     self.given_up.add(ch["n"])
+                    if getattr(error, "status", None) == 404:
+                        ch["gone"] = True  # --attach may now correct the batch id
+                        self.save(state)
                     self.held.append(f"held: chunk {ch['n']} batch {ch['batch_id']} poll failed "
                                      f"({getattr(error, 'kind', type(error).__name__)}); the hold stays, rerun to collect")
                     return
@@ -218,6 +243,19 @@ class LabelRun:
     def absorb(self, state: dict, ch: dict, lane, polled) -> None:
         items = {item.custom_id: item for item in polled.items}
         results, failed = self._read(self.results_path), self._read(self.failed_path)
+        missing = [c for c in ch["ids"] if c not in items]
+        if missing and polled.billed:
+            # A billed batch that does not answer for a custom_id may be the wrong batch: keep the hold.
+            for cid, item in items.items():
+                if cid in self.rows and item.reply and item.reply.text.strip():
+                    results.setdefault(cid, {"custom_id": cid, "task_id": self.rows[cid]["task_id"], "text": item.reply.text})
+            write_atomic(self.results_path, jsonl(results[c] for c in self.order if c in results))
+            self.given_up.add(ch["n"])
+            self.held.append(
+                f"held: chunk {ch['n']} batch {ch['batch_id']} ended without a result for {span(missing)}, so the hold "
+                f"stays and they are not sent again. Check the batch in the provider console, then run "
+                f"`p90 lanes reconcile {ch['hold']} --reason '<what it shows>' --cost <its charge>` and rerun.")
+            return
         tokens, cost, errored = [0, 0, 0], Decimal(0), 0
         for cid in ch["ids"]:
             item = items.get(cid)
@@ -253,16 +291,36 @@ class LabelRun:
     def attach(self, state: dict, pairs: list[str]) -> None:
         for pair in pairs:
             n, _, batch_id = pair.partition("=")
-            ch = next((c for c in state["chunks"] if str(c["n"]) == n and c["status"] == "submitting"), None)
+            ch = next((c for c in state["chunks"] if str(c["n"]) == n and (
+                c["status"] == "submitting" or (c["status"] == "submitted" and c.get("gone")))), None)
             if ch is None or not re.fullmatch(r"[\w/.-]+", batch_id):
                 raise frame.FrameError(f"FIX: --attach {pair}: no held chunk {n}, or not a batch id")
+            known = {c["batch_id"] for c in state["chunks"] if c is not ch} | {
+                r["batch_id"] for r in self.ledger.records() if r.get("batch_id")}
+            if batch_id in known:
+                raise frame.FrameError(f"FIX: --attach {pair}: batch {batch_id} already belongs to another chunk")
+            ch.pop("gone", None)
             ch.update(batch_id=batch_id, status="submitted")
             self.save(state)
             self.ledger.annotate_hold(ch["hold"], batch_id=batch_id)
 
     def run(self, attach: list[str] = ()) -> int:
+        """The whole run holds an exclusive lock, so two runs never share one labeler's state."""
+        self.state_path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        fd = os.open(self.state_path.with_suffix(".lock"), os.O_RDWR | os.O_CREAT, 0o600)
+        try:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                self.say("locked: another label run is active")
+                return PARKED
+            return self._run(list(attach))
+        finally:
+            os.close(fd)
+
+    def _run(self, attach: list[str]) -> int:
         state = self.load()
-        self.attach(state, list(attach))
+        self.attach(state, attach)
         try:
             while True:
                 self.collect_open(state)
@@ -306,7 +364,7 @@ def _cmd_label(args) -> int:
     run = LabelRun(
         args.labeler, frame.read_jsonl(prompts), runs_dir=runs, ledger=Ledger(cfg=cfg), cfg=cfg, env=os.environ,
         bulk=sdk_providers, ingest=lambda path: frame.ingest(frame_dir, args.labeler, path),
-        chunk=args.chunk, lane=args.lane, echo=lambda line: print(line, flush=True),
+        chunk=args.chunk, lane=args.lane, rubric=frame.committed_rubric(frame_dir)[0], echo=lambda line: print(line, flush=True),
     )
     return run.dry_run() if args.dry_run else run.run(args.attach or [])
 

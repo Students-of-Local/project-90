@@ -230,6 +230,7 @@ class BulkPoll:
     done: bool
     counts: dict = field(default_factory=dict)
     items: tuple[BulkItem, ...] = ()
+    billed: bool = True  # False for a Gemini job that failed, was cancelled or expired
 
 
 def _anthropic_bulk_request(model: str, req: Mapping) -> dict:
@@ -316,7 +317,7 @@ def poll_bulk(lane: Lane, batch_id: str, *, env: Mapping[str, str]) -> BulkPoll:
         stats = job.completion_stats
         counts = {"succeeded": stats.successful_count or 0, "failed": stats.failed_count or 0} if stats else {}
         if state in GEMINI_UNBILLED:
-            return BulkPoll(True, counts)
+            return BulkPoll(True, counts, billed=False)
         if state not in GEMINI_ENDED:
             return BulkPoll(False, counts)
         if job.dest and job.dest.file_name:
