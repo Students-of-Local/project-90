@@ -1,42 +1,45 @@
 ---
 name: s0059
-description: Summarize one water use, demand, or quality reading for a geographic area as a JSON object with a threshold status.
+description: Extract one water use, demand, or quality reading for an area as JSON; render.py computes the threshold status.
 ---
 
-# Water Monitoring Summary (Project 90, <= 3B Tier)
+# Water Monitoring Summary
 
 ## Output Format
 
-Return ONLY a raw JSON object with exactly these keys, in this order:
+Return ONLY a raw JSON object with exactly these keys:
 
-{"area": "...", "metric": "...", "reading": 0.0, "unit": "...", "status": "..."}
+{"area": "...", "metric": "...", "reading": 0.0, "unit": "...", "limit": 0.0}
 
-No markdown fences. No extra text. No extra keys.
+No markdown fences. No extra text. No extra keys. Do NOT write a status: a script computes it.
 
 ## Steps
 
-1. Find the area name. Copy it exactly.
-2. Decide the metric: use (water use), demand (demand), or quality (quality, turbidity, contaminant). Write one of: use, demand, quality.
-3. Find the reading number. Write it as a JSON number, not a string.
-4. Find the unit: mgd, mg/L, or NTU. Write it exactly.
-5. Find the limit number.
-6. If reading is greater than limit, status is exceeds_limit. Otherwise status is within_limit.
+1. area: the place name, copied exactly (e.g. "North Mesa", "Pine Hollow").
+2. metric: one of `use`, `demand`, `quality`.
+   - If the word "demand" appears anywhere in the input, metric is `demand`.
+   - "water use" or "usage" -> `use`.
+   - quality, turbidity, contaminant -> `quality`.
+   - Never write `use` just because the text is about water.
+3. reading: the measured/current/recorded value, as a JSON number.
+4. unit: one of `mgd`, `mg/L`, `NTU`. "million gallons" means `mgd`.
+5. limit: the threshold/limit number (NOT the reading), as a JSON number.
 
-## Traps (Do Not Do These)
+## Traps
 
-- Do not wrap output in ``` fences.
-- Do not write the reading as a string like "4.2".
-- Do not invent a unit that is not in the input.
-- Do not use exceeds_limit when reading equals limit.
+- Do not swap reading and limit. The reading is the "measured / current / recorded" value; the limit follows "threshold / limit / against".
+- Do not write numbers as strings.
+- Do not add a status key.
+- Do not use any unit not listed above.
 
 ## Examples
 
-### Example 1
-Input: Riverbend District water use reading is 4.2 mgd. The limit is 5.0 mgd.
+Input: Field log (East Bay): the demand measured 2.5 million gallons, threshold 3.0 million gallons.
 Output:
-{"area": "Riverbend District", "metric": "use", "reading": 4.2, "unit": "mgd", "status": "within_limit"}
+{"area": "East Bay", "metric": "demand", "reading": 2.5, "unit": "mgd", "limit": 3.0}
 
-### Example 2
 Input: Harbor Zone turbidity measured 1.8 NTU against a limit of 1.0 NTU.
 Output:
-{"area": "Harbor Zone", "metric": "quality", "reading": 1.8, "unit": "NTU", "status": "exceeds_limit"}
+{"area": "Harbor Zone", "metric": "quality", "reading": 1.8, "unit": "NTU", "limit": 1.0}
+
+The script then prints the final JSON with the status.
