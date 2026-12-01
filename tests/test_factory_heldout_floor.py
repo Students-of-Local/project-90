@@ -125,8 +125,12 @@ class FloorCase(QueueHarness):
         self.assert_held("s0050", self.reason)
         keep("s0050")
         keep("other")
+        live = self.queue._worktree_path("s0050") / "runs" / "s0050"  # gitignored, so a reset keeps it
+        live.mkdir(parents=True)
+        (live / "old-build.json").write_text("{}")
         self.queue.rewind("s0050", "built before the factory floor")
         self.assertFalse(os.path.lexists(kept / "s0050"))
+        self.assertFalse(os.path.lexists(live))
         self.queue.factory_commit = self.floor
         self.queue.add("s0051")
         self.queue._update("s0051", status="failed")  # the spec stage failed

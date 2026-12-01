@@ -1216,11 +1216,15 @@ class Queue:
         return commit
 
     def _drop_kept_runs(self, family_id: str) -> None:
-        """Delete <state>/factory/kept-runs/<family>/ before a rewind or retry moves the row, so a rebuild never
-        restores runs an older build wrote. A failed delete refuses the command."""
-        kept = self._kept_runs_path(family_id)
+        """Delete <state>/factory/kept-runs/<family>/ and the live worktree's runs/<family>/ before a rewind or retry
+        moves the row, so a rebuild never keeps or restores runs an older build wrote. A symlinked runs folder is
+        left alone: a prune never keeps anything under one. A failed delete refuses the command."""
+        runs = self._worktree_path(family_id) / "runs"
+        paths = [self._kept_runs_path(family_id)]
+        if not runs.is_symlink():
+            paths.append(runs / family_id)
         try:
-            self._remove_paths([kept] if os.path.lexists(kept) else [])
+            self._remove_paths([path for path in paths if os.path.lexists(path)])
         except OSError as error:
             raise QueueError(f"kept runs of {family_id} were not removed ({type(error).__name__}); "
                              "nothing else changed") from None
