@@ -17,6 +17,7 @@ from unittest import mock
 from p90.factory import sandbox
 from p90.factory.author import TEST_DRIVER, Author, bad_output_asserted, bad_path, parse_reply, tests_passed
 from p90.factory.family import cases_per_task, load_family
+from p90.factory.generate import ANSWER_DRIVER
 from p90.factory.outcomes import outcomes
 from p90.factory.queue import QueueError
 from tests.factory_family_fixtures import (
@@ -366,7 +367,7 @@ class SpecStage(unittest.TestCase):
         manifest = json.loads((self.worktree / SKILL / "manifest.json").read_text())
         self.assertEqual(manifest["onet_task_ids"], ["2503", "2504"])
         self.assertEqual(manifest["output_schema"]["required"], ["name", "count"])
-        self.assertEqual([c[:4] for c in calls], [["python3", "-I", "-c", TEST_DRIVER]])
+        self.assertEqual([c[:4] for c in calls], [["python3", "-I", "-c", TEST_DRIVER], ["python3", "-I", "-c", ANSWER_DRIVER]])
         self.assertEqual((router.calls[0]["kind"], router.calls[0]["max_tokens"], router.calls[0]["stage"]), ("draft", 16000, "spec"))
         self.assertEqual([(r["model"], r["passed"]) for r in outcomes(router.ledger)], [("claude-haiku-5-5", True)])
 

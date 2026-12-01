@@ -226,8 +226,14 @@ but that is untested.
 1. **The spec owns the answer.** The spec stage writes `scripts/answer.py`, with `answer(facts) -> expected`, and a
    `facts_schema` in the manifest. Both are pinned with the checker. Generators A, B and C write rows
    `{"id", "sample_no", "input", "facts"}`; the factory runs `answer.py` in the sandbox to fill `expected`. A row
-   that carries its own `expected` is refused (`row format`). A row where `answer.py` exits non-zero or its result
-   fails `check_grade` is refused (`answer failed`).
+   that carries its own `expected` is refused (`row format`), and so is a number fact that is NaN or Infinity. A
+   row where `answer.py` exits non-zero or its result fails `check_grade` is refused (`answer failed`). The manifest
+   also lists `facts_examples`, one or more facts objects that fit `facts_schema`; the spec gate runs `answer.py` on
+   each in the sandbox and refuses the spec (`answer key`) when it raises on one or gives no JSON value.
+   `check_grade` is not run there: it grades an answer against an input, and no input exists before a generator
+   writes one. When `answer.py` or `check_grade` fails every row of one generator reply, the key is wrong, not the
+   rows: the spec's model is charged, the reply's model gets no outcome, and the queue sends the family back to the
+   spec stage as a rewind does, failing it after 3 such faults since the last hand rewind or retry.
 2. **Grounding gate.** Every leaf of a row's `facts` must be grounded in its input text, by its kind in
    `facts_schema`. The input text is the input itself when it is a string; any other input is rendered with
    `json.dumps(input, sort_keys=True, ensure_ascii=False)`.
@@ -308,6 +314,11 @@ suggests; rules 3 to 6 keep the answer key and the validation split honest.
 | 30 | Task 20303's 4 rows all `kind` `defect_pct`, with `"x-task-values": {"20303": ["defect_pct"]}` | accepted (one value for that task) |
 | 31 | Dev case fails with `FIX: must be 'X'`; validation case fails with `FIX: must be 'Y'` | matched: a count of 1 on the dev line, no `Y` in the prompt |
 | 32 | Validation case fails with two `FIX:` lines, one matching a dev line and one not | unmatched: counted in "validation: 1 other failures" only |
+| 33 | Manifest with no `facts_examples`, or an example off `facts_schema`; or `answer.py` with no `answer` function, or one that raises on an example | spec gate refuses: `answer key` |
+| 34 | `answer.py` returns a fraction where the checker wants a percent, on every row of generator A's reply | the spec's model is charged, generator A gets no outcome, the family goes back to spec; the third such fault fails it |
+| 35 | `answer.py` fails only some rows of a reply | refused: `answer failed`, charged to the generator's model |
+| 36 | `facts_schema` enum with a list or object member, in `enum` or `x-task-values` | spec gate refuses: `answer key (<path>)` |
+| 37 | Facts `{"total": NaN}` or `{"total": Infinity}` | refused: `row format` |
 
 ## What could not be done
 

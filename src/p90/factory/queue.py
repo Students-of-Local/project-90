@@ -82,6 +82,15 @@ def failed_before_heldout(row: Mapping) -> bool:
     return STAGES[STAGES.index(row["stage"]) + 1] not in QUEUE_STAGES
 
 
+class AnswerKeyFault(QueueError):
+    """Rule 1: the spec's answer key failed every row of one generator reply, so the key is wrong, not the rows. The
+    author charges the spec's model, not the generator's, and the queue sends the family back to `claimed`, as a
+    rewind does, so the spec stage runs again (`Queue._answer_key_fault`)."""
+
+
+ANSWER_KEY_CAUSE = "answer key"  # the `cause` of a rewinds.jsonl line the queue wrote for an AnswerKeyFault
+
+
 class HeldoutFailed(QueueError):
     """The blind grading failed: terminal for this attempt, so the family fails at once with no retries."""
 
@@ -219,7 +228,8 @@ def stage_paths(family_id: str, stage: str) -> tuple[str, ...]:
     skill, attempts = f"skills/{family_id}", ("research/frame/attempts.jsonl", f"research/frame/attempts/{family_id}.jsonl")
     return {
         "spec": (f"{skill}/manifest.json", f"{skill}/SKILL.md", f"{skill}/scripts/check.py",
-                 f"{skill}/protocol.json", f"tests/skills/test_{family_id.replace('-', '_')}_check.py",
+                 f"{skill}/scripts/answer.py", f"{skill}/protocol.json",
+                 f"tests/skills/test_{family_id.replace('-', '_')}_check.py",
                  f"registry/domains/factory-{family_id}.json"),
         "generator": (f"{skill}/gen/gen_dev.py", f"{skill}/evals/dev.jsonl", f"{skill}/gen/gen_validation.py",
                       f"{skill}/evals/validation.jsonl"),
@@ -1002,43 +1012,73 @@ class Queue:
         reason = self._hand_reason("rewind", reason, family_id)
         with self._family(family_id):
             row = self.row(family_id)
-            if row["stage"] in QUEUE_STAGES:
-                raise QueueError(f"family {family_id} is at {row['stage']}: a family at or past held-out grading "
-                                 "is never rewound, since that would re-roll the blind test")
-            if row["status"] == "failed" and not failed_before_heldout(row):
-                raise QueueError(f"family {family_id} failed held-out grading: it is never rewound, since that "
-                                 "would re-roll the blind test")
-            if self._heldout_started(family_id):
-                raise QueueError(f"family {family_id} has a held-out attempt recorded by the grader: its blind cases "
-                                 "were shown to the student, so it is never rewound")
-            if row["stage"] == "dev_eval" and row["attempts"] > 0:  # a held-out try was counted, even if it then broke
-                raise QueueError(f"family {family_id} started held-out grading ({row['attempts']} tries at "
-                                 f"{row['stage']}, status {row['status']}): its blind cases may have been shown to "
-                                 "the student, so it is never rewound")
-            claim = self._claim_commit(row["last_commit"])
-            message = f"factory({family_id}): rewind to {STAGES[0]}\n\nP90-Stage: {STAGES[0]}"
-            commit = self._git("commit-tree", f"{claim}^{{tree}}", "-p", row["last_commit"], "-m", message)
-            line = json.dumps({
-                "ts": self.now().isoformat(), "family_id": family_id, "stage_before": row["stage"],
-                "status_before": row["status"], "attempts_before": row["attempts"],
-                "parked_reason_before": row["parked_reason"], "commit_before": row["last_commit"], "commit": commit,
-                "retries_before": len(self._family_records("retries.jsonl", family_id)), "reason": reason,
-            })
-            self._update(family_id, stage=STAGES[0], status="queued", attempts=0, parked_reason="",
-                         last_commit=commit)
-            try:  # logged once the row has moved, as `_emit` is: no logged rewind that never happened
-                self._append_log("rewinds.jsonl", line)
-            except OSError as error:
-                raise QueueError(f"{family_id} was rewound but rewinds.jsonl was not written "
-                                 f"({type(error).__name__}); its earlier hand retries still count") from None
-            self._emit(family_id, STAGES[0], "rewound", reason)
-            with self._repo_lock():
-                self._git("update-ref", f"refs/heads/{row['branch']}", commit)
-                pushed = self._run_git("push", "-q", "origin", f"{commit}:refs/heads/{row['branch']}")
-            if pushed.returncode:  # the next stage's push carries the commit, since it builds on it
-                raise QueueError(f"{family_id} was rewound but its branch was not pushed (exit {pushed.returncode}); "
-                                 "the next stage's push carries the rewind")
-            return commit
+            self._refuse_rewind(family_id, row)
+            return self._rewind(family_id, row, reason)
+
+    def _refuse_rewind(self, family_id: str, row: Mapping) -> None:
+        """Raise QueueError for a family a rewind would let re-roll its blind test."""
+        if row["stage"] in QUEUE_STAGES:
+            raise QueueError(f"family {family_id} is at {row['stage']}: a family at or past held-out grading "
+                             "is never rewound, since that would re-roll the blind test")
+        if row["status"] == "failed" and not failed_before_heldout(row):
+            raise QueueError(f"family {family_id} failed held-out grading: it is never rewound, since that "
+                             "would re-roll the blind test")
+        if self._heldout_started(family_id):
+            raise QueueError(f"family {family_id} has a held-out attempt recorded by the grader: its blind cases "
+                             "were shown to the student, so it is never rewound")
+        if row["stage"] == "dev_eval" and row["attempts"] > 0:  # a held-out try was counted, even if it then broke
+            raise QueueError(f"family {family_id} started held-out grading ({row['attempts']} tries at "
+                             f"{row['stage']}, status {row['status']}): its blind cases may have been shown to "
+                             "the student, so it is never rewound")
+
+    def _rewind(self, family_id: str, row: Mapping, reason: str, *, attempts: int = 0, cause: str = "") -> str:
+        """Move the row back to `claimed` on a new commit holding the claim commit's tree, log it in rewinds.jsonl
+        (with `cause` when the queue, not a person, sent it back) and push the branch. Returns the new commit."""
+        claim = self._claim_commit(row["last_commit"])
+        message = f"factory({family_id}): rewind to {STAGES[0]}\n\nP90-Stage: {STAGES[0]}"
+        commit = self._git("commit-tree", f"{claim}^{{tree}}", "-p", row["last_commit"], "-m", message)
+        record = {
+            "ts": self.now().isoformat(), "family_id": family_id, "stage_before": row["stage"],
+            "status_before": row["status"], "attempts_before": row["attempts"],
+            "parked_reason_before": row["parked_reason"], "commit_before": row["last_commit"], "commit": commit,
+            "retries_before": len(self._family_records("retries.jsonl", family_id)), "reason": reason,
+        }
+        line = json.dumps({**record, "cause": cause} if cause else record)
+        self._update(family_id, stage=STAGES[0], status="queued", attempts=attempts, parked_reason="",
+                     last_commit=commit)
+        try:  # logged once the row has moved, as `_emit` is: no logged rewind that never happened
+            self._append_log("rewinds.jsonl", line)
+        except OSError as error:
+            raise QueueError(f"{family_id} was rewound but rewinds.jsonl was not written "
+                             f"({type(error).__name__}); its earlier hand retries still count") from None
+        self._emit(family_id, STAGES[0], "rewound", reason)
+        with self._repo_lock():
+            self._git("update-ref", f"refs/heads/{row['branch']}", commit)
+            pushed = self._run_git("push", "-q", "origin", f"{commit}:refs/heads/{row['branch']}")
+        if pushed.returncode:  # the next stage's push carries the commit, since it builds on it
+            raise QueueError(f"{family_id} was rewound but its branch was not pushed (exit {pushed.returncode}); "
+                             "the next stage's push carries the rewind")
+        return commit
+
+    def _answer_key_fault(self, family_id: str, reason: str) -> None:
+        """Send the family back to the spec stage after an AnswerKeyFault, as a rewind does, and park it there. The
+        try counts: the spec stage starts with one try spent per answer key fault since the last hand rewind or
+        retry, so a spec whose answer keys keep failing every row fails the family after MAX_ATTEMPTS faults."""
+        row = self.row(family_id)
+        try:
+            self._refuse_rewind(family_id, row)  # a generator stage is before held-out grading; kept as the backstop
+            self._rewind(family_id, row, reason, attempts=self._answer_key_faults(family_id) + 1, cause=ANSWER_KEY_CAUSE)
+        except QueueError as error:  # not sent back, or sent back with its push left for the next stage
+            LOG.warning("family %s: answer key fault: %s", family_id, error)
+        self._park(family_id, reason)
+
+    def _answer_key_faults(self, family_id: str) -> int:
+        """Answer key faults since the family's last hand rewind or hand retry."""
+        rewinds = self._family_records("rewinds.jsonl", family_id)
+        hand = max((n for n, record in enumerate(rewinds) if "cause" not in record), default=-1)
+        retries = len(self._family_records("retries.jsonl", family_id))
+        return sum(record.get("cause") == ANSWER_KEY_CAUSE and record.get("retries_before") == retries
+                   for record in rewinds[hand + 1:])
 
     def _claim_commit(self, last_commit: str) -> str:
         """The newest commit marked `P90-Stage: claimed` on the first-parent history of `last_commit`."""
@@ -1051,8 +1091,8 @@ class Queue:
         return claim
 
     def _retries(self, family_id: str) -> int:
-        """Hand retries of one family since its latest rewind, which starts it over on a new factory."""
-        rewinds = self._family_records("rewinds.jsonl", family_id)
+        """Hand retries of one family since its latest hand rewind, which starts it over on a new factory."""
+        rewinds = [r for r in self._family_records("rewinds.jsonl", family_id) if "cause" not in r]  # hand rewinds
         since = rewinds[-1].get("retries_before", 0) if rewinds else 0
         if not isinstance(since, int) or isinstance(since, bool) or since < 0:
             raise QueueError("rewinds.jsonl has a damaged retries_before; fix it before retrying")
@@ -1143,6 +1183,9 @@ class Queue:
             if not (row["status"] == "queued" and row["parked_reason"] == str(error)):  # a new park
                 self._prune(family_id)
             self.wakes.append(None)
+        except AnswerKeyFault as error:
+            self._answer_key_fault(family_id, str(error))
+            self.wakes.append(None if self.row(family_id)["status"] == "failed" else self.now())
         except HeldoutFailed as error:
             self._update(family_id, parked_reason=str(error), status="queued")
             self._fail(family_id)

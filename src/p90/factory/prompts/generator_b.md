@@ -8,13 +8,17 @@ cases grade a skill you will never see, so make them hard and varied the way rea
 - It runs as `python3 -I gen_heldout.py --seed SEED --per-task N` where SEED is a hex string and
   N = $per_task, with no network, no files and no third-party packages.
 - It prints one JSON object per line to stdout and nothing else:
-  `{"id": str, "sample_no": int, "input": ..., "expected": ...}`.
+  `{"id": str, "sample_no": int, "input": ..., "facts": {...}}`, with no `expected` key: a row that has one
+  is refused. The family's answer key computes each expected answer from the facts.
 - Exactly N rows for every `sample_no` in the family file, and no other sample numbers.
 - Every `id` starts with `h-`, then 1 to 40 letters, digits or hyphens, and nothing else (for example
   `h-t773-00`). It is unique. No two rows share an input, even after lowercasing and
   folding whitespace.
-- `expected` is exactly the answer the checker accepts: `check_grade(case, output)` returns `[]` when
-  `output` is `expected` (as JSON text when it is an object). It must match the output schema below.
+- `facts` matches the facts schema below: every required key, only its keys, the right JSON types, and
+  only listed `enum` values. State every fact in the input, the way a real document would: each
+  number in digits (thousands commas and a currency sign are fine), an `x-percent` number as `N%` or
+  `N percent`, each string fact exactly as written, same case, as whole words, and each `enum` fact by one
+  of the phrases its `x-cues` list for that value. A row whose input does not state a fact is refused.
 - The same seed gives the same rows: derive every choice from `hashlib.sha256(f"{seed}-{n}".encode())`
   or `random.Random(seed)`. Invent neutral names, numbers and places; never copy real personal data.
 
@@ -24,16 +28,10 @@ cases grade a skill you will never see, so make them hard and varied the way rea
 $family_json
 ```
 
-## The output schema
+## The facts schema
 
 ```json
-$output_schema
-```
-
-## The checker
-
-```python
-$check_py
+$facts_schema
 ```
 
 $reply_format

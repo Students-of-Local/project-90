@@ -1,20 +1,25 @@
 # Write the dev case generator for the family `$family_id`
 
 The skill below is graded on cases made by a generator. Write `skills/$family_id/gen/gen_dev.py`, a
-Python script that prints development cases for every task of the family.
+Python script that prints development cases for every task of the family. You write each case's input and
+the facts it states; the family's answer key computes the expected answer from the facts.
 
 ## Contract
 
 - It runs as `python3 -I gen_dev.py --seed S --per-task N` with S in 0, 1 and 2 and N = $per_task, with
   no network, no files and no third-party packages.
 - It prints one JSON object per line to stdout and nothing else:
-  `{"id": str, "sample_no": int, "input": ..., "expected": ...}`.
+  `{"id": str, "sample_no": int, "input": ..., "facts": {...}}`, with no `expected` key: a row that has one
+  is refused.
 - Exactly N rows for every `sample_no` in the family file, and no other sample numbers.
 - Every `id` starts with `d-`, then 1 to 40 letters, digits or hyphens, and nothing else (for example
   `d-s0-t773-00`). It is unique across all three seeds (put the seed and the sample number in it). No two rows
   share an input, even after lowercasing and folding whitespace.
-- `expected` is exactly the answer the checker accepts: `check_grade(case, output)` returns `[]` when
-  `output` is `expected` (as JSON text when it is an object). It must match the manifest's output schema.
+- `facts` matches the manifest's `facts_schema`: every required key, only its keys, the right JSON types,
+  and only listed `enum` values. State every fact in the input, the way a real document would: each
+  number in digits (thousands commas and a currency sign are fine), an `x-percent` number as `N%` or
+  `N percent`, each string fact exactly as written, same case, as whole words, and each `enum` fact by one
+  of the phrases its `x-cues` list for that value. A row whose input does not state a fact is refused.
 - The same seed gives the same rows. Imports are limited to: argparse, hashlib, json, math, string,
   datetime, decimal, itertools, collections, sys. There is no `random`: derive choices from
   `hashlib.sha256(f"{seed}-{n}".encode())`.
@@ -31,12 +36,6 @@ $family_json
 
 ```json
 $manifest
-```
-
-## The checker, `scripts/check.py`
-
-```python
-$check_py
 ```
 
 $reply_format
