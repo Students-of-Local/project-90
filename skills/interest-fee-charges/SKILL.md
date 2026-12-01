@@ -1,45 +1,48 @@
 ---
 name: interest-fee-charges
-description: Compute interest charges, fees, service charges, discounts, principal, equity and the resulting balance due from account terms and transactions.
+description: Extract account terms (principal, interest or rate and months, fees, service charge, discount, equity) so render.py can compute the interest charge and balance due.
 ---
 
-# Interest, Fees and Balances (Project 90, <= 3B Tier)
+# Interest, Fees and Balances
+
+You do NOT do any arithmetic. You only copy values from the input into a JSON object.
+A script (render.py) computes interest and balance_due afterwards.
 
 ## Output Format
 
-Return ONLY one JSON object with exactly these keys, amounts as strings with two decimals:
+Return ONLY one JSON object (no prose, no fences). Amounts are strings copied exactly from the input.
 
-{"interest_charge": "0.00", "fees": "0.00", "service_charge": "0.00", "discount": "0.00", "principal": "0.00", "equity": "0.00", "balance_due": "0.00"}
+Keys:
+- "principal": the principal amount
+- "fees": the fees amount (if several fees are listed, give a JSON list of strings)
+- "service_charge": the service charge (also called "service")
+- "discount": the discount, positive number
+- "equity": the equity amount
+- Interest, ONE of these two ways:
+  - If the input states an interest amount ("interest = 4.12"): "interest_charge": "4.12". Do not include rate or months.
+  - Otherwise (the input has annual_rate_percent and months_outstanding): "annual_rate_percent": "22.14" and "months_outstanding": 4. Do not include interest_charge.
 
-No markdown fences. No extra prose.
+Ignore other fields such as account_holder or sample/case numbers.
 
 ## Steps
 
-1. Read the account terms: principal, annual rate (percent), fees, service charge, discount, equity.
-2. Interest charge = principal * (annual rate / 100) / 12, rounded to 2 decimals (half up).
-3. Fees = sum of all listed fee amounts.
-4. Service charge = the stated service charge amount.
-5. Discount = the stated discount amount, entered as a positive number.
-6. Principal = the stated principal.
-7. Equity = the stated equity amount.
-8. balance_due = principal + interest_charge + fees + service_charge - discount - equity, rounded to 2 decimals.
-9. Check that balance_due is consistent with steps 2-8 before answering.
+1. Find principal, fees, service charge, discount, equity in the input; copy each exactly (keep trailing zeros, e.g. 199.90).
+2. Check whether the input gives an interest amount directly. If yes, copy it into interest_charge.
+3. If not, copy annual rate percent and months outstanding.
+4. Output the JSON object. Never compute interest_charge from a rate yourself and never output balance_due.
 
-## Traps (Do Not Do These)
+## Example 1 (interest stated)
 
-- Do not wrap output in ``` fences.
-- Do not add keys that are not in the output skeleton.
-- Do not put discount or equity as negative numbers; subtract them in balance_due.
-- Do not use a yearly rate directly; divide by 12 for the monthly interest.
-
-## Examples
-
-### Example 1
-Input: principal 1000.00, annual rate 12, fees 5.00, service charge 2.00, discount 10.00, equity 0.00.
+Input: Sample 7 case 0: principal=198.57, interest=4.12, fees=44.83, service=32.46, discount=199.90, equity=72.03
 Output:
-{"interest_charge": "10.00", "fees": "5.00", "service_charge": "2.00", "discount": "10.00", "principal": "1000.00", "equity": "0.00", "balance_due": "1007.00"}
+{"principal": "198.57", "interest_charge": "4.12", "fees": "44.83", "service_charge": "32.46", "discount": "199.90", "equity": "72.03"}
 
-### Example 2
-Input: principal 500.00, annual rate 24, fees 0.00, service charge 0.00, discount 0.00, equity 50.00.
+## Example 2 (rate and months)
+
+Input: {"account_holder": "Birch Traders", "principal": "7265.90", "annual_rate_percent": "22.14", "months_outstanding": 4, "fees": "39.23", "service_charge": "13.20", "discount": "3.97", "equity": "3.79"}
 Output:
-{"interest_charge": "10.00", "fees": "0.00", "service_charge": "0.00", "discount": "0.00", "principal": "500.00", "equity": "50.00", "balance_due": "460.00"}
+{"principal": "7265.90", "annual_rate_percent": "22.14", "months_outstanding": 4, "fees": "39.23", "service_charge": "13.20", "discount": "3.97", "equity": "3.79"}
+
+## If render.py reports a FIX line
+
+Correct the named field in your JSON and answer again with the JSON object only.
