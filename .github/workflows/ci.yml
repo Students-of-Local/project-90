@@ -59,8 +59,18 @@ jobs:
           node-version: "22"
       - name: Install Playwright Chromium for the site browser test
         run: |
+          # Bounded retry around Chromium + Ubuntu apt dep install so transient apt blips do not fail CI (#417).
           npm install --no-save --prefix /tmp/p90-pw playwright
-          /tmp/p90-pw/node_modules/.bin/playwright install --with-deps chromium
+          for attempt in 1 2 3; do
+            if /tmp/p90-pw/node_modules/.bin/playwright install --with-deps chromium; then
+              exit 0
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              exit 1
+            fi
+            echo "playwright install attempt $attempt failed; retrying in $((attempt * 15))s" >&2
+            sleep $((attempt * 15))
+          done
       - name: Run site browser test (fixture hub, WebSocket, desk, JavaScript off, /next/ redirect)
         run: NODE_PATH=/tmp/p90-pw/node_modules node tests/test_site_browser.mjs --write-screenshots "$RUNNER_TEMP/site-shots"
       - name: Upload site screenshots
