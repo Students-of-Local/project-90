@@ -68,6 +68,10 @@ class HeldoutLeak(QueueError):
     pass
 
 
+class HeldoutFailed(QueueError):
+    """The blind grading failed: terminal for this attempt, so the family fails at once with no retries."""
+
+
 @dataclass(frozen=True)
 class StageContext:
     """What an author stage gets. It never names where the held-out cases are."""
@@ -502,6 +506,10 @@ class Queue:
         except LANE_WAITS as error:
             self._park(family_id, str(error), counted=False)
             self.wakes.append(self._wake(error))
+        except HeldoutFailed as error:
+            self._update(family_id, parked_reason=str(error), status="queued")
+            self._fail(family_id)
+            self.wakes.append(None)
         except (RouteError, QueueError) as error:
             self._park(family_id, str(error))
             self.wakes.append(None)

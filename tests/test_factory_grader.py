@@ -1,0 +1,417 @@
+"""The dev_eval stage and the dispatcher grader: heldout, certified and pr (spec A5, PR 3)."""
+from __future__ import annotations
+
+import dataclasses
+import json
+import os
+import re
+import shutil
+import stat
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+from p90 import attempts
+from p90.catalog import CertificationReport
+from p90.factory.author import Author, protocol, registry_shard
+from p90.factory.family import family_sha256
+from p90.factory.grade import Grader
+from p90.factory.outcomes import outcomes, record_outcome
+from p90.factory.queue import GradeContext, HeldoutFailed, QueueError
+from p90.schema import validate_repo
+from tests.factory_family_fixtures import (
+    FAMILY_ID, MANIFEST, ROOT, FakeRouter, context, family, make_worktree, reply, skill_files,
+)
+from tests.test_factory_queue import GIT_ENV, QueueHarness, write_cases
+from tests.test_registry_quality import BAD_CHECKER_RE, CENT_RECON_CHECKER_RE, ID_RE
+
+SKILL = f"skills/{FAMILY_ID}"
+SKILL_MD_PATH, CHECK_PATH = f"{SKILL}/SKILL.md", f"{SKILL}/scripts/check.py"
+
+
+def rows(samples: dict[int, int], prefix: str = "h") -> list[dict]:
+    word = "zed" if prefix == "h" else "item"
+    return [{"id": f"{prefix}-{s}-{k}", "sample_no": s, "input": f"name: {word}{s}x{k}; count: {k}",
+             "expected": {"name": f"{word}{s}x{k}", "count": k}} for s, n in samples.items() for k in range(n)]
+
+
+def write_jsonl(path: Path, items: list[dict]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("".join(json.dumps(item) + "\n" for item in items))
+
+
+def cert_report(certified: bool = True) -> CertificationReport:
+    blank = {f.name: None for f in dataclasses.fields(CertificationReport) if f.default is dataclasses.MISSING}
+    return CertificationReport(**{**blank, "skill_id": FAMILY_ID, "certified": certified, "fulfills": [FAMILY_ID],
+                                  "reasons": [] if certified else ["skill: a reason"], "distilled_passed": 30})
+
+
+class Harness(unittest.TestCase):
+    """A family worktree at its spec commit, a held-out store and fakes for every model and the student."""
+    SAMPLES = {10: 5, 11: 5}
+
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name).resolve()
+        before = dict(os.environ)
+        os.environ.update(GIT_ENV)
+        self.addCleanup(lambda: (os.environ.clear(), os.environ.update(before)))
+        self.fam = family(len(self.SAMPLES))
+        for task, sample in zip(self.fam["tasks"], self.SAMPLES):
+            task["sample_no"] = sample
+        self.worktree = make_worktree(self.root, self.fam)
+        # The base branch holds the family file; the queue's claim commit sits on it, then the spec commit.
+        self.git("init", "-q", "-b", "main")
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "base")
+        self.git("commit", "-q", "--allow-empty", "-m", f"factory({FAMILY_ID}): claimed\n\nP90-Stage: claimed")
+        (self.worktree / "research" / "frame").mkdir(parents=True)
+        shutil.copy(ROOT / "research" / "frame" / "COVERAGE.md", self.worktree / "research" / "frame" / "COVERAGE.md")
+        manifest = {**MANIFEST, "onet_task_ids": [t["task_id"] for t in self.fam["tasks"]]}
+        for name, content in skill_files(**{f"{SKILL}/manifest.json": json.dumps(manifest)}).items():
+            (self.worktree / name).parent.mkdir(parents=True, exist_ok=True)
+            (self.worktree / name).write_text(content)
+        self.write_protocol()
+        write_jsonl(self.worktree / SKILL / "evals" / "dev.jsonl", rows({10: 3, 11: 3}, "d"))
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", f"factory({FAMILY_ID}): spec\n\nP90-Stage: spec")
+        self.state, self.heldout = self.root / "state", self.root / "queue-heldout.jsonl"
+        write_jsonl(self.heldout, rows(self.SAMPLES))
+        self.router = FakeRouter(self.root / "ledger", [])
+        record_outcome(self.router.ledger, FAMILY_ID, "spec", "claude-haiku-5-5", True)
+        self.failures, self.evaluated, self.certified = {"bare": 4, "distilled": 0}, [], []
+
+    def write_protocol(self, fam: dict | None = None, model: str = "student-1") -> None:
+        record = protocol(fam or self.fam, family_sha256(self.worktree, FAMILY_ID), model)
+        (self.worktree / SKILL / "protocol.json").write_text(json.dumps(record, indent=2) + "\n")
+
+    def git(self, *args: str) -> str:
+        return subprocess.run(["git", *args], cwd=self.worktree, check=True, capture_output=True, text=True).stdout
+
+    def evaluate(self, sid: str, mode: str, root: Path, model: str) -> dict:
+        self.evaluated.append((mode, model))
+        cases = [json.loads(line) for line in (root / SKILL / "evals" / "heldout.jsonl").read_text().splitlines()]
+        trials = [{"case_id": c["id"], "seed": seed, "grade_passed": True} for seed in (1, 2, 3) for c in cases]
+        for trial in trials[:self.failures[mode]]:
+            trial["grade_passed"] = False
+        passed = sum(t["grade_passed"] for t in trials)
+        summary = {"passed": passed, "total": len(trials), "failures": len(trials) - passed,
+                   "pass_rate": round(100 * passed / len(trials), 2)}
+        return {"skill_id": sid, "split": "heldout", "mode": mode, "summary": summary, "trials": trials}
+
+    def certify(self, sid: str, root: Path) -> CertificationReport:
+        self.certified.append(sid)
+        return cert_report()
+
+    def grade(self, stage: str, **kw) -> None:
+        grader = Grader(router=self.router, evaluate=self.evaluate, certify=self.certify, state=self.state, **kw)
+        grader(GradeContext(FAMILY_ID, (0, 1, 2), self.worktree, self.heldout, stage))
+
+    def folder(self) -> Path:
+        return self.state / "factory" / "heldout" / FAMILY_ID
+
+
+class ProtocolCheck(Harness):
+    def test_case_9_protocol_edited_after_spec(self) -> None:
+        path = self.worktree / SKILL / "protocol.json"
+        path.write_text(path.read_text().replace('"max_failures": 0', '"max_failures": 1'))
+        for stage in ("heldout", "certified", "pr"):
+            with self.assertRaisesRegex(QueueError, "protocol changed"):
+                self.grade(stage)
+        self.git("commit", "-qam", "later\n\nP90-Stage: generator")
+        with self.assertRaisesRegex(QueueError, "protocol changed"):
+            self.grade("heldout")
+        self.assertEqual(self.evaluated, [])
+
+    def test_no_spec_commit_means_no_protocol(self) -> None:
+        self.git("commit", "-q", "--amend", "-m", "no trailer")
+        with self.assertRaisesRegex(QueueError, "protocol changed"):
+            self.grade("heldout")
+
+class HeldoutStage(Harness):
+    def test_a_pass_saves_bare_and_distilled_and_logs_the_attempt(self) -> None:
+        self.grade("heldout")
+        self.assertEqual(self.evaluated, [("bare", "student-1"), ("distilled", "student-1")])
+        self.assertEqual((self.worktree / SKILL / "evals" / "heldout.jsonl").read_bytes(), self.heldout.read_bytes())
+        for mode in ("bare", "distilled"):
+            self.assertTrue((self.worktree / "results" / FAMILY_ID / f"heldout_{mode}.json").is_file())
+        log = attempts.read_log(self.worktree)
+        self.assertEqual([(r["event"], r["command"], r["model"]) for r in log], [("start", "eval", "student-1"), ("end", "eval", "student-1")])
+        self.assertEqual(log[1]["result"]["modes"]["bare"]["failures"], 4)
+        self.assertFalse(list(self.folder().glob("attempt-*")) if self.folder().exists() else [])
+
+    def test_case_21_one_failure_of_45_is_terminal_and_saved(self) -> None:
+        self.SAMPLES = {10: 5, 11: 5, 12: 5}
+        self.setUp()
+        (self.folder()).mkdir(parents=True)
+        (self.folder() / "seed").write_text("00")
+        self.failures["distilled"] = 1
+        with self.assertRaisesRegex(HeldoutFailed, "^held-out: 1 failures of 45 trials$"):
+            self.grade("heldout")
+        saved = self.folder() / "attempt-1.json"
+        self.assertEqual(stat.S_IMODE(saved.stat().st_mode), 0o600)
+        entry = json.loads(saved.read_text())
+        self.assertEqual(entry["reason"], "held-out: 1 failures of 45 trials")
+        self.assertEqual([r["event"] for r in entry["records"]], ["start", "end"])
+        self.assertFalse((self.folder() / "seed").exists())
+
+    def test_case_22_a_pass_with_27_trials_fails(self) -> None:
+        self.SAMPLES = {10: 3, 11: 3, 12: 3}
+        self.setUp()
+        with self.assertRaisesRegex(HeldoutFailed, "27 trials, under 30"):
+            self.grade("heldout")
+
+    def test_every_task_needs_9_trials(self) -> None:
+        self.SAMPLES = {10: 4, 11: 4, 12: 2}
+        self.setUp()
+        with self.assertRaisesRegex(HeldoutFailed, "under 9 trials for samples 12$"):
+            self.grade("heldout")
+
+    def test_case_26_a_fourth_attempt_is_refused(self) -> None:
+        self.folder().mkdir(parents=True)
+        for n in (1, 2, 3):
+            (self.folder() / f"attempt-{n}.json").write_text(json.dumps({"core_sha256": str(n), "records": []}))
+        with self.assertRaisesRegex(HeldoutFailed, "^attempt limit$"):
+            self.grade("heldout")
+        self.assertEqual(self.evaluated, [])
+
+    def test_the_attempt_log_caps_a_task_at_3_hashes(self) -> None:
+        for n in range(3):
+            attempts._append(self.worktree, {"event": "start", "skill": "other", "skill_sha256": str(n),
+                                             "task_ids": ["2503"], "command": "eval"})
+        with self.assertRaisesRegex(HeldoutFailed, "^attempt limit$"):
+            self.grade("heldout")
+        self.assertEqual(self.evaluated, [])
+
+    def test_a_failed_attempt_needs_a_changed_skill_and_its_log_is_replayed(self) -> None:
+        self.failures["distilled"] = 1
+        with self.assertRaises(HeldoutFailed):
+            self.grade("heldout")
+        self.git("reset", "-q", "--hard")  # the queue never commits a failed stage
+        self.git("clean", "-qfd")
+        self.failures["distilled"], self.evaluated = 0, []
+        write_jsonl(self.heldout, rows(self.SAMPLES, "h2"))  # fresh cases do not make a new attempt
+        with self.assertRaisesRegex(HeldoutFailed, "unchanged skill"):
+            self.grade("heldout")
+        self.assertEqual(self.evaluated, [])
+        (self.worktree / SKILL_MD_PATH).write_text((self.worktree / SKILL_MD_PATH).read_text() + "\nOne more rule.\n")
+        self.grade("heldout")
+        log = attempts.read_log(self.worktree)
+        self.assertEqual([(r["event"], r["attempt"]["2503"]) for r in log], [("start", 1), ("end", 1), ("start", 2), ("end", 2)])
+
+
+class CertifiedStage(Harness):
+    def setUp(self) -> None:
+        super().setUp()
+        shutil.copy(self.heldout, self.worktree / SKILL / "evals" / "heldout.jsonl")
+
+    def verdicts(self, *verdicts: str, model: str = "gemini-3.8-flash") -> None:
+        self.router.replies = [
+            (json.dumps({"task_id": t["task_id"], "verdict": v, "reason": "one sentence"}), model)
+            for t, v in zip(self.fam["tasks"], verdicts)
+        ]
+
+    def test_a_represented_family_is_certified(self) -> None:
+        self.verdicts("represents", "represents")
+        self.grade("certified")
+        self.assertEqual(self.certified, [FAMILY_ID])
+        cert = json.loads((self.worktree / "results" / FAMILY_ID / "p90-cert.json").read_text())
+        self.assertTrue(cert["certified"])
+        logged = [json.loads(line) for line in (self.worktree / "research/frame/coverage" / f"{FAMILY_ID}.jsonl").read_text().splitlines()]
+        self.assertEqual([(r["sample_no"], r["verdict"], r["model"]) for r in logged],
+                         [(10, "represents", "gemini-3.8-flash"), (11, "represents", "gemini-3.8-flash")])
+        self.assertEqual([r["command"] for r in attempts.read_log(self.worktree)], ["certify", "certify"])
+
+    def test_the_checker_sees_the_task_and_its_cases_never_the_skill(self) -> None:
+        self.verdicts("represents", "represents")
+        self.grade("certified")
+        first = self.router.calls[0]
+        self.assertEqual((first["kind"], first["stage"]), ("coverage_gemini", "coverage"))
+        block = (ROOT / "research/frame/COVERAGE.md").read_text().split("<!-- coverage:begin -->\n")[1].split("<!-- coverage:end -->")[0]
+        self.assertTrue(first["prompt"].startswith(block.strip()))
+        self.assertIn(self.fam["tasks"][0]["statement"], first["prompt"])
+        self.assertIn('"h-10-0"', first["prompt"])
+        self.assertNotIn('"h-11-0"', first["prompt"])
+        for marker in ("# Demo", "check_grade", '"output_schema"', "d-10-0"):
+            self.assertNotIn(marker, first["prompt"])
+
+    def test_case_23_a_narrower_verdict_names_the_sample(self) -> None:
+        self.SAMPLES = {16: 5, 17: 5}
+        self.setUp()
+        self.verdicts("represents", "narrower")
+        with self.assertRaisesRegex(HeldoutFailed, r"^coverage verdict: samples 17 not represented$"):
+            self.grade("certified")
+        self.assertEqual(self.certified, [])
+
+    def test_case_24_a_rerun_on_the_same_hash_reuses_the_first_verdict(self) -> None:
+        self.verdicts("represents", "narrower")
+        with self.assertRaises(HeldoutFailed):
+            self.grade("certified")
+        shutil.rmtree(self.worktree / "research/frame/coverage")  # a failed stage is never committed
+        self.verdicts("represents", "represents")
+        with self.assertRaisesRegex(HeldoutFailed, "samples 11"):
+            self.grade("certified")
+        self.assertEqual(len(self.router.calls), 2)
+        (self.worktree / SKILL_MD_PATH).write_text("---\nname: demo-fam\ndescription: changed\n---\n\n# Changed\n")
+        self.grade("certified")
+        self.assertEqual(len(self.router.calls), 4)
+
+    def test_a_gemini_author_gets_a_sonnet_checker_and_no_other(self) -> None:
+        record_outcome(self.router.ledger, FAMILY_ID, "spec", "gemini-3.1-flash-lite", True)
+        self.verdicts("represents", "represents", model="claude-haiku-5-5")
+        with self.assertRaisesRegex(QueueError, "coverage checker must be claude-sonnet-5-5"):
+            self.grade("certified")
+        self.assertEqual(self.router.calls[0]["kind"], "coverage_sonnet")
+
+    def test_an_unparseable_or_mismatched_verdict(self) -> None:
+        self.router.replies = [("no json here", "gemini-3.8-flash")]
+        with self.assertRaisesRegex(QueueError, "coverage reply not parseable"):
+            self.grade("certified")
+        self.router.replies = [(json.dumps({"task_id": "999", "verdict": "represents", "reason": "x"}), "gemini-3.8-flash")]
+        with self.assertRaisesRegex(QueueError, "coverage reply not parseable"):
+            self.grade("certified")
+
+    def test_a_failed_certify_is_terminal(self) -> None:
+        self.verdicts("represents", "represents")
+        self.certify = lambda sid, root: cert_report(False)
+        with self.assertRaisesRegex(HeldoutFailed, "not certified: 1 reasons"):
+            self.grade("certified")
+
+
+class PrStage(Harness):
+    def setUp(self) -> None:
+        super().setUp()
+        for mode, passed in (("bare", 22), ("distilled", 30)):
+            write_jsonl(self.worktree / "results" / FAMILY_ID / f"heldout_{mode}.json",
+                        [{"summary": {"passed": passed, "total": 30, "failures": 30 - passed, "pass_rate": 100 * passed / 30}}])
+        record_outcome(self.router.ledger, FAMILY_ID, "heldout_gen", "gemini-3.1-flash-lite", True)
+        self.calls, self.open_pr = [], ""
+
+    def fake_run(self, argv, *, cwd, capture_output, input=None):
+        self.calls.append((argv, input))
+        out = {"rev-parse": "factory/family-demo-fam", "list": self.open_pr}.get(argv[1] if argv[0] == "git" else argv[2], "")
+        return subprocess.CompletedProcess(argv, 0, out.encode(), b"")
+
+    def test_case_25_an_open_pr_is_reused(self) -> None:
+        self.open_pr = "https://github.com/example/repo/pull/9"
+        self.grade("pr", run=self.fake_run)
+        self.assertEqual([argv[:3] for argv, _ in self.calls],
+                         [["git", "rev-parse", "--abbrev-ref"], ["git", "push", "-q"], ["gh", "pr", "list"]])
+
+    def test_a_new_pr_has_the_title_and_body(self) -> None:
+        self.grade("pr", run=self.fake_run)
+        argv, body = self.calls[-1]
+        self.assertEqual(argv[:3], ["gh", "pr", "create"])
+        self.assertEqual(argv[argv.index("--title") + 1], "results: certify demo-fam family (2 tasks, blind 30/30, 0 failures)")
+        for text in ("Sample 10, O*NET Task 2503", self.fam["tasks"][1]["statement"], "bare: 22/30", "distilled: 30/30",
+                     "Student: student-1", "Spec author: claude-haiku-5-5", "Held-out writer: gemini-3.1-flash-lite", "total: $0.0000"):
+            self.assertIn(text, body.decode())
+
+    def test_a_failed_push_stops_before_any_pr(self) -> None:
+        def run(argv, **kw):
+            self.calls.append((argv, None))
+            return subprocess.CompletedProcess(argv, 1 if argv[1] == "push" else 0, b"branch", b"https://token@host")
+        with self.assertRaisesRegex(QueueError, r"^git push failed \(exit 1\)$"):
+            self.grade("pr", run=run)
+        self.assertNotIn("gh", [argv[0] for argv, _ in self.calls])
+
+
+class DevEvalStage(Harness):
+    def setUp(self) -> None:
+        super().setUp()
+        self.results: list[int] = []
+
+    def dev(self, root: Path, sid: str, model: str) -> dict:
+        failures = self.results.pop(0)
+        trials = [{"case_id": f"d-10-{k}", "seed": 1, "grade_passed": k >= failures, "final_output": '{"name": 1}',
+                   "grade_log": "FIX: name must be str."} for k in range(3)]
+        return {"summary": {"failures": failures}, "trials": trials}
+
+    def run_dev(self, results: list[int], replies: list[tuple[str, str]]) -> None:
+        self.results, self.router.replies = results, replies
+        Author(router=self.router, model="student-1", state=self.state, evaluate=self.dev)(context(self.worktree, "dev_eval"))
+
+    def dev_outcomes(self) -> list[tuple[str, bool]]:
+        return [(r["model"], r["passed"]) for r in outcomes(self.router.ledger) if r["stage"] == "dev_eval"]
+
+    def test_a_clean_dev_eval_needs_no_teacher(self) -> None:
+        self.run_dev([0], [])
+        self.assertEqual((self.router.calls, self.dev_outcomes()), ([], []))
+        self.assertTrue((self.worktree / "runs" / FAMILY_ID / "dev_distilled.json").is_file())
+
+    def test_case_18_one_failure_then_fix_round_1_passes(self) -> None:
+        fixed = "---\nname: demo-fam\ndescription: fixed\n---\n\n# Fixed\n\nname is a string.\n"
+        self.run_dev([1, 0], [(reply({SKILL_MD_PATH: fixed}), "claude-haiku-5-5")])
+        self.assertEqual((self.worktree / SKILL_MD_PATH).read_text(), fixed)
+        self.assertEqual(self.dev_outcomes(), [("claude-haiku-5-5", True)])
+        prompt = self.router.calls[0]["prompt"]
+        for text in ("Fix round 1", "FIX: name must be str.", "d-10-0", '"item10x0"', '{"name": 1}', "# Demo"):
+            self.assertIn(text, prompt)
+        self.assertNotIn("d-10-1", prompt)  # passing rows are not shown
+
+    def test_case_19_a_fix_editing_check_py_is_refused(self) -> None:
+        before = (self.worktree / CHECK_PATH).read_text()
+        with self.assertRaisesRegex(QueueError, f"path not allowed: {CHECK_PATH}"):
+            self.run_dev([1], [(reply({CHECK_PATH: "x = 1\n"}), "claude-haiku-5-5")])
+        self.assertEqual((self.worktree / CHECK_PATH).read_text(), before)
+        self.assertEqual(self.dev_outcomes(), [("claude-haiku-5-5", False)])
+
+    def test_case_20_still_failing_after_3_rounds(self) -> None:
+        fix = lambda n: (reply({SKILL_MD_PATH: f"---\nname: demo-fam\ndescription: try {n}\n---\n\n# Try {n}\n"}), "claude-haiku-5-5")  # noqa: E731
+        with self.assertRaisesRegex(QueueError, "^dev 2 failures after 3 fix rounds$"):
+            self.run_dev([2, 2, 2, 2], [fix(1), fix(2), fix(3)])
+        self.assertEqual([re.search(r"Fix round (\d)", c["prompt"]).group(1) for c in self.router.calls], ["1", "2", "3"])
+        self.assertEqual(self.dev_outcomes(), [("claude-haiku-5-5", False)] * 3)
+
+    def test_a_fix_that_breaks_the_skill_gate(self) -> None:
+        with self.assertRaisesRegex(QueueError, "dev fix gate failed: SKILL.md length"):
+            self.run_dev([1], [(reply({SKILL_MD_PATH: "x\n" * 251}), "claude-haiku-5-5")])
+
+
+class Registration(Harness):
+    def test_the_spec_stage_registers_the_family_and_verify_passes_when_finished(self) -> None:
+        manifest = json.loads((self.worktree / SKILL / "manifest.json").read_text())
+        (self.worktree / SKILL / "manifest.json").write_text(json.dumps({**manifest, "fulfills": ["template-task"]}))
+        Author(router=self.router, model="student-1", state=self.state).stamp_manifest(
+            context(self.worktree, "spec"), self.fam, "claude-haiku-5-5")
+        manifest = json.loads((self.worktree / SKILL / "manifest.json").read_text())
+        self.assertEqual((manifest["fulfills"], manifest["onet_task_ids"]), ([FAMILY_ID], ["2503", "2504"]))
+        shard = json.loads((self.worktree / "registry/domains" / f"factory-{FAMILY_ID}.json").read_text())
+        self.assertEqual(shard, registry_shard(self.fam))
+        (self.worktree / "registry" / "tasks.json").write_text('{"tasks": []}')
+        shutil.rmtree(self.worktree / "skills" / "_template")
+        shutil.copy(self.heldout, self.worktree / SKILL / "evals" / "heldout.jsonl")
+        self.assertEqual(validate_repo(self.worktree), [])
+
+    def test_the_shard_meets_the_registry_quality_rules(self) -> None:
+        for fam in (self.fam, {**family(80), "title": "T"}):
+            task = registry_shard(fam)["tasks"][0]
+            self.assertRegex(task["id"], ID_RE)
+            self.assertTrue(15 <= len(task["title"]) <= 140 and not task["title"].endswith("..."))
+            self.assertTrue(30 <= len(task["scope"]) <= 600)
+            self.assertIsNone(BAD_CHECKER_RE.search(task["checker"]))
+            self.assertIsNone(CENT_RECON_CHECKER_RE.search(task["checker"]))
+            self.assertGreaterEqual(len(task["tags"]), 2)
+
+
+class QueueTerminal(QueueHarness):
+    def test_case_21_held_out_failure_fails_the_family_with_no_retry(self) -> None:
+        graded = []
+
+        def grade(ctx) -> None:
+            graded.append(ctx.stage)
+            raise HeldoutFailed("held-out: 1 failures of 45 trials")
+
+        self.queue.grader, self.queue.progress = grade, lambda event: None
+        self.queue.add("f1")
+        self.queue.resume(write_cases)
+        self.queue.resume(write_cases)
+        row = self.family()
+        self.assertEqual((row["status"], row["stage"], row["parked_reason"]), ("failed", "dev_eval", "held-out: 1 failures of 45 trials"))
+        self.assertEqual(graded, ["heldout"])
+
+
+if __name__ == "__main__":
+    unittest.main()
