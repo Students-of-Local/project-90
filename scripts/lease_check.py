@@ -5,8 +5,11 @@ Contributors lease a desk unit from the public hub, then put `Lease: <lease_id>`
 trailer paragraph of their commits. CI runs this script with the PR author's login and the
 PR's commit messages. It runs no model and no certification.
 
-Exit codes: 0 pass (or no lease claimed), 1 a lease rule failed, 2 the hub could not be
-read (fail closed; re-run the job).
+Trailers are read by `git interpret-trailers`, so this gate sees the same Lease: value
+that any git-based reader sees.
+
+Exit codes: 0 pass (or no lease claimed), 1 a lease rule failed, 2 the hub or git could
+not be read (fail closed; re-run the job).
 
 The hub's lease view is {lease_id, unit_id, login, expires_utc, active}. It names no skill
 id, so this script checks the holder only and cannot check which skills the PR touches.
@@ -18,7 +21,9 @@ from __future__ import annotations
 import argparse
 import http.client
 import json
+import os
 import re
+import subprocess
 import sys
 import time
 import urllib.error
@@ -31,7 +36,6 @@ RETRIES = 2
 BACKOFF_S = 1.0
 
 LEASE_ID_RE = re.compile(r"^[A-Za-z0-9-]{1,64}$")
-TRAILER_RE = re.compile(r"^([A-Za-z0-9][A-Za-z0-9-]*)[ \t]*:[ \t]*(.*?)[ \t]*$")
 COMMIT_SEP = "\x00"
 
 OK, FAIL, UNAVAILABLE = 0, 1, 2
@@ -42,6 +46,7 @@ MSG_NOT_FOUND = "lease not found"
 MSG_EXPIRED = "lease expired"
 MSG_OTHER = "lease is held by another account"
 MSG_UNAVAILABLE = "hub unavailable; re-run the job"
+MSG_NO_GIT = "git interpret-trailers failed; re-run the job"
 
 
 class HubUnavailable(Exception):
@@ -52,48 +57,46 @@ class LeaseNotFound(Exception):
     pass
 
 
+class TrailerParseError(Exception):
+    pass
+
+
 def split_commits(text: str) -> list[str]:
     """Commit messages separated by NUL (git log --format=%B%x00); no NUL means one message."""
     return [m for m in text.split(COMMIT_SEP) if m.strip()]
 
 
-def trailer_block(message: str) -> list[str]:
-    """Lines of the message's trailer paragraph, or [] when it has none.
+def git_trailers(message: str) -> list[tuple[str, str]]:
+    """(key, value) trailers of one commit message, as git reads them.
 
-    Like git: the trailer block is the last paragraph, never the subject paragraph, and
-    every line in it is a `Key: value` trailer or an indented continuation of one.
+    `--no-divider` matches how `git log` reads a commit: a `---` line is prose, not the
+    start of a patch. Global and system git config are ignored so they can't change the
+    trailer rules.
     """
-    paragraphs: list[list[str]] = []
-    current: list[str] = []
-    for line in message.replace("\r\n", "\n").split("\n"):
-        if line.strip():
-            current.append(line)
-        elif current:
-            paragraphs.append(current)
-            current = []
-    if current:
-        paragraphs.append(current)
-    if len(paragraphs) < 2:
-        return []
-    last = paragraphs[-1]
-    for i, line in enumerate(last):
-        if line[:1] in (" ", "\t"):
-            if i == 0:
-                return []
-            continue
-        if not TRAILER_RE.match(line):
-            return []
-    return last
+    env = {**os.environ, "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull}
+    try:
+        proc = subprocess.run(
+            ["git", "interpret-trailers", "--parse", "--unfold", "--no-divider"],
+            input=message, capture_output=True, text=True, env=env, cwd=os.path.abspath(os.sep),
+            timeout=30, check=True,
+        )
+    except (OSError, subprocess.SubprocessError):
+        raise TrailerParseError() from None
+    out = []
+    for line in proc.stdout.splitlines():
+        key, sep, value = line.partition(":")
+        if sep:
+            out.append((key.strip(), value.strip()))
+    return out
 
 
 def lease_ids(text: str) -> list[str]:
     """Distinct Lease: trailer values across all commits, in first-seen order."""
     seen: list[str] = []
     for message in split_commits(text):
-        for line in trailer_block(message):
-            m = TRAILER_RE.match(line)
-            if m and m.group(1).lower() == "lease" and m.group(2) not in seen:
-                seen.append(m.group(2))
+        for key, value in git_trailers(message):
+            if key.lower() == "lease" and value not in seen:
+                seen.append(value)
     return seen
 
 
@@ -128,7 +131,10 @@ def fetch_lease(hub: str, lease_id: str, *, timeout: float = TIMEOUT_S,
 
 
 def check(author: str, commits_text: str, hub: str = DEFAULT_HUB, **fetch_opts) -> tuple[int, str]:
-    ids = lease_ids(commits_text)
+    try:
+        ids = lease_ids(commits_text)
+    except TrailerParseError:
+        return UNAVAILABLE, MSG_NO_GIT
     if not ids:
         return OK, MSG_NONE
     if len(ids) > 1:

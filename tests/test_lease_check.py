@@ -13,6 +13,7 @@ import threading
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts" / "lease_check.py"
@@ -235,6 +236,33 @@ class LeaseCheckCases(unittest.TestCase):
         for commits in cases:
             with self.subTest(commits=commits):
                 self.assertEqual(self.run_check("alice", commits, dead_url()), (0, "no lease claimed"))
+
+    def test_case11c_lease_ids_match_what_git_reports(self) -> None:
+        cases = {
+            "signed-off-by then prose": ("feat: x\n\nBody.\n\nSigned-off-by: A <a@x>\nLease: l-abc\nsome prose\n", ["l-abc"]),
+            "cherry-pick note": ("feat: x\n\nBody.\n\nLease: l-abc\n(cherry picked from commit " + "a" * 40 + ")\n", ["l-abc"]),
+            "folded continuation": ("feat: x\n\nBody.\n\nLease: l-abc\n  l-def\n", ["l-abc l-def"]),
+            "patch divider is prose": ("feat: x\n\nLease: l-top\n---\nmore\n\nSigned-off-by: A <a@x>\n", []),
+        }
+        for name, (msg, expected) in cases.items():
+            with self.subTest(name):
+                parsed = subprocess.run(["git", "interpret-trailers", "--parse", "--no-divider"], input=msg,
+                                        capture_output=True, text=True, check=True).stdout
+                from_git = [line.split(":", 1)[1].strip() for line in parsed.splitlines()
+                            if line.split(":", 1)[0].strip().lower() == "lease"]
+                self.assertEqual(from_git, expected)
+                self.assertEqual(lease_check.lease_ids(msg + lease_check.COMMIT_SEP), expected)
+
+    def test_case11d_folded_lease_value_is_an_invalid_id(self) -> None:
+        commits = commit("feat: x", "Body.", "Lease: l-abc\n  l-def")
+        code, msg = self.run_check("alice", commits, dead_url())
+        self.assertEqual(code, 1)
+        self.assertIn("invalid lease id", msg)
+
+    def test_case11e_git_failure_fails_closed(self) -> None:
+        with mock.patch.object(lease_check.subprocess, "run", side_effect=FileNotFoundError("git")):
+            code, msg = self.run_check("alice", commit("feat: x", trailers="Lease: l-abc"), dead_url())
+        self.assertEqual((code, msg), (2, "git interpret-trailers failed; re-run the job"))
 
     def test_case11b_lease_among_other_trailers_is_found(self) -> None:
         msg = "feat: x\n\nBody.\n\nSigned-off-by: A <a@example.com>\nLease:  l-abc \nCo-Authored-By: B <b@example.com>\n"
