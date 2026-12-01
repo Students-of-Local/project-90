@@ -76,6 +76,14 @@ class Cases(unittest.TestCase):
         self.assertEqual(gate(found, pinned, family), "accepted")
         self.assertEqual(gate(found, FACTS, family), "gate variety failed: dev task 20303: kind has one value")
 
+    def test_case_62_a_value_outside_the_tasks_list_adds_no_variety(self) -> None:
+        listed = {**FACTS, "properties": {**FACTS["properties"],
+                                          "kind": {**KIND, "x-task-values": {"2503": ["on_time", "fulfillment"]}}}}
+        found = rows(["on_time", "on_time", "on_time", "defect_pct"], laid_out(4))
+        self.assertEqual(gate(found, listed), "gate variety failed: dev task 2503: kind has one value")
+        found[3]["facts"]["kind"] = "fulfillment"
+        self.assertEqual(gate(found, listed), "accepted")
+
     def test_case_55_a_task_with_one_row_is_not_checked(self) -> None:
         self.assertEqual(gate(rows(["on_time"], ["73 of 100 on time"])), "accepted")
         self.assertEqual(gate(rows(["on_time", "fulfillment"], ["73 of 100 on time", "5 of 9 on time"])),

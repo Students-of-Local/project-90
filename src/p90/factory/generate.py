@@ -400,7 +400,8 @@ def variety_gate(rows: list[dict], facts_schema: dict, family: dict, split: str)
                 seen.setdefault(path, (node, set()))[1].add(value)
         for path, (node, values) in seen.items():
             allowed = node.get("x-task-values", {}).get(str(task["task_id"]), node["enum"])
-            if len(set(allowed)) >= 2 and len(values) < 2:
+            # Only the task's own values count: a stray value from outside its list adds no variety.
+            if len(set(allowed)) >= 2 and len(values & set(allowed)) < 2:
                 raise GateFailed("variety", f"{where}: {path} has one value")
         shared = max(Counter(input_template(row["input"]) for row in own).values())
         if shared > len(own) // 2:
