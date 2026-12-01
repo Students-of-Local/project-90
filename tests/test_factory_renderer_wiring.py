@@ -6,7 +6,7 @@ import re
 from pathlib import Path
 from unittest import mock
 
-from p90.factory.author import PROMPTS, Author, graded_files
+from p90.factory.author import PROMPTS, Author, closed_text_problem, graded_files
 from p90.factory.outcomes import outcomes
 from p90.factory.queue import QueueError
 from p90.factory.sandbox import sandbox_run
@@ -302,6 +302,200 @@ class DevFix(Wiring):
         self.write(f"{SKILL}/evals/heldout.jsonl", "".join(json.dumps(r) + "\n" for r in rows({20: 3})))
         report = audit_skill_honesty(FAMILY_ID, root=self.worktree)
         self.assertEqual([(f.code, f.severity) for f in report.findings if f.severity in ("high", "critical")], [])
+
+    def commit_manifest(self, **changes) -> None:
+        self.write(MANIFEST_PATH, self.changed(**changes))
+        self.git("add", MANIFEST_PATH)
+        self.git("commit", "-q", "-m", "update manifest fixture")
+
+    def test_dev_fix_restores_dropped_closed_marks_on_same_path_fields(self) -> None:
+        # s0068-shaped schema: fixer wires a renderer, replaces computed fields with extracted inputs, and drops
+        # x-from-fact from store and register (plus enum/const/date format/nested marks) during full-manifest rewrite.
+        s0068_facts = {
+            "type": "object",
+            "additionalProperties": False,
+            "required": ["store", "register", "expected_cash", "counted_cash", "report_date", "lines"],
+            "properties": {
+                "store": {"type": "string"},
+                "register": {"type": "string"},
+                "expected_cash": {"type": "number"},
+                "counted_cash": {"type": "number"},
+                "report_date": {"type": "string"},
+                "lines": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "additionalProperties": False,
+                        "required": ["label"],
+                        "properties": {"label": {"type": "string"}},
+                    },
+                },
+            },
+        }
+        before_schema = {
+            "type": "object",
+            "additionalProperties": False,
+            "required": ["store", "register", "exception_type", "report_date", "currency", "discrepancy", "lines"],
+            "properties": {
+                "store": {"type": "string", "x-from-fact": "store", "description": "Store name."},
+                "register": {"type": "string", "x-from-fact": "register", "description": "Register id."},
+                "exception_type": {"type": "string", "enum": ["void", "refund"]},
+                "report_date": {"type": "string", "format": "date"},
+                "currency": {"type": "string", "const": "USD"},
+                "discrepancy": {"type": "number"},
+                "lines": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "additionalProperties": False,
+                        "required": ["label"],
+                        "properties": {"label": {"type": "string", "x-from-fact": "lines[].label"}},
+                    },
+                },
+            },
+        }
+        self.commit_manifest(facts_schema=s0068_facts, output_schema=before_schema)
+        dropped_schema = {
+            "type": "object",
+            "additionalProperties": False,
+            "required": ["store", "register", "exception_type", "report_date", "currency", "expected_cash", "counted_cash", "lines"],
+            "properties": {
+                "store": {"type": "string", "description": "Store name copied from the report."},
+                "register": {"type": "string", "description": "Register identifier copied exactly from the report."},
+                "exception_type": {"type": "string", "description": "Kind of exception."},
+                "report_date": {"type": "string", "description": "Report date."},
+                "currency": {"type": "string", "description": "Currency code."},
+                "expected_cash": {"type": "number"},
+                "counted_cash": {"type": "number"},
+                "lines": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "additionalProperties": False,
+                        "required": ["label"],
+                        "properties": {"label": {"type": "string", "description": "Line label."}},
+                    },
+                },
+            },
+        }
+        render_s0068 = '''import argparse, json, sys
+from pathlib import Path
+ap = argparse.ArgumentParser()
+ap.add_argument("--input", required=True)
+try:
+    data = json.loads(Path(ap.parse_args().input).read_text(encoding="utf-8"))
+    diff = round(float(data["counted_cash"]) - float(data["expected_cash"]), 2)
+    print(json.dumps({"store": data["store"], "register": data["register"], "discrepancy": diff}))
+except Exception:
+    print("FIX: provide store, register, expected_cash, and counted_cash.")
+    sys.exit(1)
+'''
+        probes = [
+            {"store": "Harbor Point", "register": "R-4", "exception_type": "void", "report_date": "2026-03-01",
+             "currency": "USD", "expected_cash": 100.0, "counted_cash": 95.0, "lines": [{"label": "A"}]},
+            {"store": "Cedar Mill", "register": "Lane 2", "exception_type": "refund", "report_date": "2026-03-02",
+             "currency": "USD", "expected_cash": 200.0, "counted_cash": 202.0, "lines": [{"label": "B"}]},
+        ]
+        self.run_dev([1, 0, 0], {
+            RENDER_PATH: render_s0068,
+            SKILL_MD_PATH: FIXED_MD,
+            MANIFEST_PATH: self.changed(renderer="scripts/render.py", output_schema=dropped_schema,
+                                        honesty_probe_inputs=probes),
+        })
+        saved = self.manifest()
+        props = saved["output_schema"]["properties"]
+        self.assertEqual(props["store"]["x-from-fact"], "store")
+        self.assertEqual(props["store"]["description"], "Store name copied from the report.")
+        self.assertEqual(props["register"]["x-from-fact"], "register")
+        self.assertEqual(props["exception_type"]["enum"], ["void", "refund"])
+        self.assertEqual(props["report_date"]["format"], "date")
+        self.assertEqual(props["currency"]["const"], "USD")
+        self.assertEqual(props["lines"]["items"]["properties"]["label"]["x-from-fact"], "lines[].label")
+        self.assertIsNone(closed_text_problem(saved))
+        self.assertEqual(self.results, [])
+
+    def test_dev_fix_still_refuses_new_or_previously_unclosed_strings_and_open_objects(self) -> None:
+        # New free-string field, integer->string field (even integer enum->string), and missing additionalProperties fail.
+        new_field = {
+            **CLOSED,
+            "properties": {**CLOSED["properties"], "notes": {"type": "string"}},
+        }
+        self.refused({RENDER_PATH: RENDER_PY, SKILL_MD_PATH: FIXED_MD, MANIFEST_PATH: self.changed(
+            renderer="scripts/render.py", output_schema=new_field, honesty_probe_inputs=FLAT_PINS)},
+            r"closed text \(notes\)")
+
+        int_enum_before = {
+            "type": "object", "additionalProperties": False, "required": ["name", "count"],
+            "properties": {"name": NAME, "count": {"type": "integer", "enum": [1, 2]}},
+        }
+        self.commit_manifest(output_schema=int_enum_before)
+        opened_count = {**CLOSED, "properties": {**CLOSED["properties"], "count": {"type": "string"}}}
+        self.refused({RENDER_PATH: RENDER_PY, SKILL_MD_PATH: FIXED_MD, MANIFEST_PATH: self.changed(
+            renderer="scripts/render.py", output_schema=opened_count, honesty_probe_inputs=FLAT_PINS)},
+            r"closed text \(count\)")
+
+        open_obj = {k: v for k, v in CLOSED.items() if k != "additionalProperties"}
+        self.refused({RENDER_PATH: RENDER_PY, SKILL_MD_PATH: FIXED_MD, MANIFEST_PATH: self.changed(
+            renderer="scripts/render.py", output_schema=open_obj, honesty_probe_inputs=FLAT_PINS)},
+            r"closed text \(\(answer\): additionalProperties\)")
+
+    def test_dev_fix_keeps_fixer_supplied_closed_marks_instead_of_overwriting(self) -> None:
+        facts = {
+            "type": "object", "additionalProperties": False, "required": ["store", "register", "count"],
+            "properties": {"store": {"type": "string"}, "register": {"type": "string"}, "count": {"type": "integer"}},
+        }
+        before_schema = {
+            "type": "object", "additionalProperties": False, "required": ["store", "register", "count"],
+            "properties": {
+                "store": {"type": "string", "x-from-fact": "store"},
+                "register": {"type": "string", "x-from-fact": "register"},
+                "count": {"type": "integer"},
+            },
+        }
+        self.commit_manifest(facts_schema=facts, output_schema=before_schema)
+        render_two = '''import argparse, json, sys
+from pathlib import Path
+ap = argparse.ArgumentParser()
+ap.add_argument("--input", required=True)
+try:
+    data = json.loads(Path(ap.parse_args().input).read_text(encoding="utf-8"))
+    print(json.dumps({"store": data["store"], "register": data["register"], "count": int(data["count"])}))
+except Exception:
+    print("FIX: provide store, register, and count.")
+    sys.exit(1)
+'''
+        replaced_schema = {
+            "type": "object", "additionalProperties": False, "required": ["store", "register", "count"],
+            "properties": {
+                "store": {"type": "string", "enum": ["Harbor Point", "Cedar Mill"]},
+                "register": {"type": "string", "x-from-fact": "store"},
+                "count": {"type": "integer"},
+            },
+        }
+        probes = [
+            {"store": "Harbor Point", "register": "Harbor Point", "count": 1},
+            {"store": "Cedar Mill", "register": "Cedar Mill", "count": 2},
+        ]
+        self.run_dev([1, 0, 0], {
+            RENDER_PATH: render_two,
+            SKILL_MD_PATH: FIXED_MD,
+            MANIFEST_PATH: self.changed(renderer="scripts/render.py", output_schema=replaced_schema,
+                                        honesty_probe_inputs=probes),
+        })
+        props = self.manifest()["output_schema"]["properties"]
+        self.assertEqual(props["store"], {"type": "string", "enum": ["Harbor Point", "Cedar Mill"]})
+        self.assertNotIn("x-from-fact", props["store"])
+        self.assertEqual(props["register"], {"type": "string", "x-from-fact": "store"})
+        self.assertIsNone(closed_text_problem(self.manifest()))
+
+        # An invalid fixer-supplied format is also kept so closed_text_problem rejects it.
+        bad_format = {
+            **replaced_schema,
+            "properties": {**replaced_schema["properties"], "store": {"type": "string", "format": "email"}},
+        }
+        self.refused({RENDER_PATH: render_two, SKILL_MD_PATH: FIXED_MD, MANIFEST_PATH: self.changed(
+            renderer="scripts/render.py", output_schema=bad_format, honesty_probe_inputs=probes)},
+            r"closed text \(store: format\)")
 
 
 del Harness  # imported for its setUp only: not a test case of this module

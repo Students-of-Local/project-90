@@ -7,6 +7,7 @@ that wrote it, so two failures move routing up a tier.
 from __future__ import annotations
 
 import ast
+import copy
 import json
 import logging
 import os
@@ -622,8 +623,14 @@ class Author:
             fixer = result.model
             self.take(ctx, result, allowed)
             if manifest.is_symlink() or not manifest.is_file() or manifest.read_text(encoding="utf-8") != before_text:
-                if not fix_manifest_ok(before, read_manifest(manifest)):
+                after = read_manifest(manifest)
+                if not fix_manifest_ok(before, after):
                     self.fail(ctx, result.model, "dev fix gate failed: manifest keys")
+                restored = restore_closed_marks(before, after)
+                if restored != after:
+                    if not fix_manifest_ok(before, restored):
+                        self.fail(ctx, result.model, "dev fix gate failed: manifest keys")
+                    manifest.write_text(json.dumps(restored, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
             gate = self.skill_gate(ctx.worktree, ctx.family_id) or closed_text_problem(read_manifest(manifest))
             if gate:
                 self.fail(ctx, result.model, f"dev fix gate failed: {gate}")
@@ -818,6 +825,60 @@ def closed_text_problem(manifest) -> str | None:
     manifest = manifest if isinstance(manifest, dict) else {}
     free = free_text(manifest.get("output_schema"), manifest.get("facts_schema"))
     return f"closed text ({free[:100]})" if free is not None else None
+
+
+def _is_open_string(node: dict) -> bool:
+    if any(k in node for k in ("enum", "const", "x-from-fact", "format", "anyOf", "oneOf", "allOf")):
+        return False
+    kind = node.get("type")
+    return kind == "string" or (isinstance(kind, list) and "string" in kind)
+
+
+def _closed_marks(before: dict) -> dict:
+    """Closed-text marks carried by a pre-fix string schema node."""
+    marks: dict = {}
+    if isinstance(before.get("x-from-fact"), str):
+        marks["x-from-fact"] = before["x-from-fact"]
+    if isinstance(before.get("enum"), list) and before["enum"] and any(isinstance(v, str) for v in before["enum"]):
+        marks["enum"] = copy.deepcopy(before["enum"])
+    if isinstance(before.get("const"), str):
+        marks["const"] = before["const"]
+    if not marks and isinstance(before.get("format"), str) and before["format"] in DATE_FORMATS:
+        marks["format"] = before["format"]
+    return marks
+
+
+def _restore_schema_marks(before, after, level: int = 0):
+    if level > MAX_SCHEMA_LEVELS or not isinstance(before, dict) or not isinstance(after, dict):
+        return after
+    out = dict(after)
+    if _is_open_string(out):
+        marks = _closed_marks(before)
+        if marks:
+            out.update(marks)
+    before_props, after_props = before.get("properties"), out.get("properties")
+    if isinstance(before_props, dict) and isinstance(after_props, dict):
+        out["properties"] = {
+            key: _restore_schema_marks(before_props[key], sub, level + 1) if key in before_props else sub
+            for key, sub in after_props.items()
+        }
+    if isinstance(before.get("items"), dict) and isinstance(out.get("items"), dict):
+        out["items"] = _restore_schema_marks(before["items"], out["items"], level + 1)
+    return out
+
+
+def restore_closed_marks(before, after):
+    """Restore closed-text marks from `before`'s output_schema onto any same-path node that a dev fix left as an
+    open string in `after`'s output_schema, without touching new fields, additionalProperties, or fixer-supplied marks."""
+    if not isinstance(before, dict) or not isinstance(after, dict):
+        return after
+    before_schema, after_schema = before.get("output_schema"), after.get("output_schema")
+    if not isinstance(before_schema, dict) or not isinstance(after_schema, dict):
+        return after
+    restored = _restore_schema_marks(before_schema, after_schema)
+    if restored == after_schema:
+        return after
+    return {**after, "output_schema": restored}
 
 
 def registry_shard(family: dict) -> dict:
