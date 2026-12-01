@@ -69,9 +69,32 @@ jobs:
           path: ${{ runner.temp }}/site-shots
           if-no-files-found: ignore
 
+  lease-check:
+    name: "Lease check"
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Check the Lease trailer names a live lease held by the PR author
+        env:
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          git log --format='%B%x00' "$BASE_SHA..$HEAD_SHA" > "$RUNNER_TEMP/commits.txt"
+          python3 scripts/lease_check.py --author "$PR_AUTHOR" --commits-file "$RUNNER_TEMP/commits.txt"
+
   check:
     if: always()
-    needs: [security-and-virus-scan, verify]
+    needs: [security-and-virus-scan, verify, lease-check]
     runs-on: ubuntu-latest
     permissions: {}
     steps:
@@ -79,9 +102,15 @@ jobs:
         env:
           SCAN_RESULT: ${{ needs.security-and-virus-scan.result }}
           VERIFY_RESULT: ${{ needs.verify.result }}
+          LEASE_RESULT: ${{ needs.lease-check.result }}
         run: |
           if [ "$SCAN_RESULT" != "success" ] || [ "$VERIFY_RESULT" != "success" ]; then
             echo "CI rollup failed closed: security-and-virus-scan=$SCAN_RESULT, verify=$VERIFY_RESULT" >&2
             exit 1
           fi
-          echo "Stage 1 security scan and Stage 2 verification passed"
+          # Lease check runs on pull requests only; on a push it is skipped.
+          if [ "$LEASE_RESULT" != "success" ] && [ "$LEASE_RESULT" != "skipped" ]; then
+            echo "CI rollup failed closed: lease-check=$LEASE_RESULT" >&2
+            exit 1
+          fi
+          echo "Stage 1 security scan, Stage 2 verification and the lease check passed"

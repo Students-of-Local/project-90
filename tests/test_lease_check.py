@@ -1,0 +1,239 @@
+"""Tests for scripts/lease_check.py against a local fake hub (no real network)."""
+from __future__ import annotations
+
+import http.server
+import importlib.util
+import json
+import re
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+SCRIPT = ROOT / "scripts" / "lease_check.py"
+CI_YML = ROOT / ".github" / "workflows" / "ci.yml"
+
+_spec = importlib.util.spec_from_file_location("lease_check", SCRIPT)
+lease_check = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(lease_check)
+
+FAST = {"timeout": 0.3, "backoff": 0.01}
+
+
+def lease_view(lease_id: str, login: str = "alice", active: bool = True) -> dict:
+    return {"lease_id": lease_id, "unit_id": "u1", "login": login,
+            "expires_utc": "2026-12-02T00:00:00.000Z", "active": active}
+
+
+def commit(subject: str, body: str = "", trailers: str = "") -> str:
+    parts = [subject] + [p for p in (body, trailers) if p]
+    return "\n\n".join(parts) + "\n" + lease_check.COMMIT_SEP
+
+
+class FakeHub:
+    """Serves GET /p90/api/desk/lease/<id>. Each request takes the next scripted reply.
+
+    A reply is (status, body) or ("sleep", seconds, status, body). The last reply repeats.
+    """
+
+    def __init__(self, *replies) -> None:
+        self.replies = list(replies)
+        self.paths: list[str] = []
+        hub = self
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self) -> None:  # noqa: N802
+                hub.paths.append(self.path)
+                reply = hub.replies[min(len(hub.paths), len(hub.replies)) - 1]
+                if reply[0] == "sleep":
+                    time.sleep(reply[1])
+                    reply = reply[2:]
+                status, body = reply
+                raw = body if isinstance(body, bytes) else json.dumps(body).encode()
+                try:
+                    self.send_response(status)
+                    self.send_header("Content-Type", "application/json")
+                    self.send_header("Content-Length", str(len(raw)))
+                    self.end_headers()
+                    self.wfile.write(raw)
+                except OSError:
+                    pass
+
+            def log_message(self, format: str, *args) -> None:  # noqa: A002
+                pass
+
+        self.httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.httpd.daemon_threads = True
+        self.httpd.block_on_close = False
+        self.url = f"http://127.0.0.1:{self.httpd.server_address[1]}/p90/api"
+        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
+
+    def __enter__(self) -> FakeHub:
+        return self
+
+    def __exit__(self, *exc) -> None:
+        self.httpd.shutdown()
+        self.httpd.server_close()
+
+
+def dead_url() -> str:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    return f"http://127.0.0.1:{port}/p90/api"
+
+
+class LeaseCheckCases(unittest.TestCase):
+    def run_check(self, author: str, commits: str, hub: str) -> tuple[int, str]:
+        return lease_check.check(author, commits, hub, **FAST)
+
+    def test_case01_no_trailer_passes_without_network(self) -> None:
+        commits = commit("feat: add skill", "Plain body.", "Co-Authored-By: A <a@example.com>")
+        code, msg = self.run_check("alice", commits, dead_url())
+        self.assertEqual((code, msg), (0, "no lease claimed"))
+
+    def test_case02_active_lease_held_by_author_passes(self) -> None:
+        with FakeHub((200, lease_view("l-abc"))) as hub:
+            code, msg = self.run_check("alice", commit("feat: x", "Body.", "Lease: l-abc"), hub.url)
+        self.assertEqual(code, 0, msg)
+        self.assertEqual(hub.paths, ["/p90/api/desk/lease/l-abc"])
+
+    def test_case03_holder_differs_from_author_fails(self) -> None:
+        with FakeHub((200, lease_view("l-abc", login="bob"))) as hub:
+            code, msg = self.run_check("alice", commit("feat: x", trailers="Lease: l-abc"), hub.url)
+        self.assertEqual(code, 1)
+        self.assertIn("lease is held by another account", msg)
+        self.assertIn("bob", msg)
+        self.assertIn("alice", msg)
+
+    def test_case04_holder_login_compare_ignores_case(self) -> None:
+        with FakeHub((200, lease_view("l-abc", login="Alice"))) as hub:
+            code, msg = self.run_check("alice", commit("feat: x", trailers="lease: l-abc"), hub.url)
+        self.assertEqual(code, 0, msg)
+        self.assertEqual(hub.paths, ["/p90/api/desk/lease/l-abc"])
+
+    def test_case05_expired_or_released_lease_fails(self) -> None:
+        with FakeHub((200, lease_view("l-abc", active=False))) as hub:
+            code, msg = self.run_check("alice", commit("feat: x", trailers="Lease: l-abc"), hub.url)
+        self.assertEqual(code, 1)
+        self.assertIn("lease expired", msg)
+
+    def test_case06_unknown_lease_fails_not_found(self) -> None:
+        with FakeHub((404, {"error": "lease not found"})) as hub:
+            code, msg = self.run_check("alice", commit("feat: x", trailers="Lease: l-missing"), hub.url)
+        self.assertEqual(code, 1)
+        self.assertIn("lease not found", msg)
+        self.assertEqual(len(hub.paths), 1)
+
+    def test_case07_two_lease_ids_fail_before_network(self) -> None:
+        commits = commit("feat: a", trailers="Lease: l-one") + commit("feat: b", trailers="Lease: l-two")
+        with FakeHub((200, lease_view("l-one"))) as hub:
+            code, msg = self.run_check("alice", commits, hub.url)
+        self.assertEqual(code, 1)
+        self.assertIn("one lease per PR", msg)
+        self.assertEqual(hub.paths, [])
+
+    def test_case07b_same_lease_on_every_commit_is_one_lease(self) -> None:
+        commits = commit("feat: a", trailers="Lease: l-one") + commit("feat: b", trailers="Lease: l-one")
+        with FakeHub((200, lease_view("l-one"))) as hub:
+            code, msg = self.run_check("alice", commits, hub.url)
+        self.assertEqual(code, 0, msg)
+
+    def test_case08_invalid_id_fails_with_no_request(self) -> None:
+        with FakeHub((200, lease_view("x"))) as hub:
+            code, msg = self.run_check("alice", commit("feat: x", trailers="Lease: ../x"), hub.url)
+        self.assertEqual(code, 1)
+        self.assertIn("invalid lease id", msg)
+        self.assertNotIn("../x", msg)
+        self.assertEqual(hub.paths, [])
+
+    def test_case09_hub_times_out_twice_then_answers(self) -> None:
+        slow = ("sleep", 0.8, 200, lease_view("l-abc"))
+        with FakeHub(slow, slow, (200, lease_view("l-abc"))) as hub:
+            code, msg = self.run_check("alice", commit("feat: x", trailers="Lease: l-abc"), hub.url)
+        self.assertEqual(code, 0, msg)
+        self.assertEqual(len(hub.paths), 3)
+
+    def test_case10_hub_down_fails_closed(self) -> None:
+        code, msg = self.run_check("alice", commit("feat: x", trailers="Lease: l-abc"), dead_url())
+        self.assertEqual((code, msg), (2, "hub unavailable; re-run the job"))
+
+    def test_case10b_server_error_retries_then_fails_closed(self) -> None:
+        with FakeHub((503, {"error": "down"})) as hub:
+            code, msg = self.run_check("alice", commit("feat: x", trailers="Lease: l-abc"), hub.url)
+        self.assertEqual((code, msg), (2, "hub unavailable; re-run the job"))
+        self.assertEqual(len(hub.paths), 3)
+
+    def test_case10c_non_json_or_wrong_shape_fails_closed(self) -> None:
+        for body in (b"<html>oops</html>", {"lease_id": "l-abc"}, lease_view("l-other")):
+            with self.subTest(body=body), FakeHub((200, body)) as hub:
+                code, msg = self.run_check("alice", commit("feat: x", trailers="Lease: l-abc"), hub.url)
+                self.assertEqual((code, msg), (2, "hub unavailable; re-run the job"))
+
+    def test_case11_lease_line_in_body_is_not_a_trailer(self) -> None:
+        cases = [
+            commit("feat: x", "Lease: l-abc", "Co-Authored-By: A <a@example.com>"),
+            commit("feat: x", "Lease: l-abc\nSome prose after it.", "Co-Authored-By: A <a@example.com>"),
+            commit("feat: x", trailers="Lease: l-abc\nnot a trailer line"),
+            commit("Lease: l-abc"),
+        ]
+        for commits in cases:
+            with self.subTest(commits=commits):
+                self.assertEqual(self.run_check("alice", commits, dead_url()), (0, "no lease claimed"))
+
+    def test_case11b_lease_among_other_trailers_is_found(self) -> None:
+        msg = "feat: x\n\nBody.\n\nSigned-off-by: A <a@example.com>\nLease:  l-abc \nCo-Authored-By: B <b@example.com>\n"
+        self.assertEqual(lease_check.lease_ids(msg), ["l-abc"])
+
+    def test_rule09_cli_output_never_echoes_commit_text(self) -> None:
+        secret = "ghp_" + "A" * 36
+        commits = commit("feat: x", f"token {secret} in the body", "Lease: l-abc")
+        with FakeHub((200, lease_view("l-abc", login="bob"))) as hub, tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "commits.txt"
+            path.write_text(commits, encoding="utf-8")
+            proc = subprocess.run(
+                [sys.executable, str(SCRIPT), "--author", "alice", "--commits-file", str(path), "--hub", hub.url],
+                capture_output=True, text=True, timeout=60,
+            )
+        self.assertEqual(proc.returncode, 1)
+        out = proc.stdout + proc.stderr
+        self.assertIn("lease is held by another account", out)
+        self.assertNotIn(secret, out)
+        self.assertNotIn("feat: x", out)
+
+
+def _job_block(text: str, job: str) -> str:
+    m = re.search(rf"^  {re.escape(job)}:\n((?:    .*\n|\s*\n)+)", text, re.M)
+    if not m:
+        raise AssertionError(f"job {job} not found in ci.yml")
+    return m.group(1)
+
+
+class LeaseCheckWorkflow(unittest.TestCase):
+    def test_case13_workflow_runs_lease_check_on_pull_request_without_secrets(self) -> None:
+        text = CI_YML.read_text(encoding="utf-8")
+        on_block = re.search(r"^on:\n((?:  .*\n)+)", text, re.M).group(1)
+        self.assertRegex(on_block, r"(?m)^  pull_request:")
+        job = _job_block(text, "lease-check")
+        self.assertIn('name: "Lease check"', job)
+        self.assertIn("github.event_name == 'pull_request'", job)
+        self.assertNotIn("secrets.", job)
+        self.assertNotIn("GITHUB_TOKEN", job)
+        self.assertRegex(job, r"permissions:\n\s+contents: read\n")
+        self.assertIn("persist-credentials: false", job)
+        self.assertIn("${{ github.event.pull_request.user.login }}", job)
+        self.assertIn("git log --format='%B%x00'", job)
+        self.assertIn("scripts/lease_check.py", job)
+        for forbidden in ("certify", "p90 eval", "check-model"):
+            self.assertNotIn(forbidden, job)
+        rollup = _job_block(text, "check")
+        self.assertIn("lease-check", rollup)
+
+
+if __name__ == "__main__":
+    unittest.main()
