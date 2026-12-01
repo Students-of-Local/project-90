@@ -1,0 +1,170 @@
+{
+  "id": "s0116",
+  "title": "Insurance Underwriters: Decrease value of policy when risk is substandard and specify applicable endorsements or apply rating",
+  "domain": "Business and Financial Operations Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0116"
+  ],
+  "scope": "Given a short underwriting note (policy number, coverage limit, base premium, risk rating acceptable/marginal/poor, main hazard fire/flood/theft), output one JSON object with the reduced coverage limit, the endorsement or the rating surcharge, and the new premium, using the fixed reference table in SKILL.md.",
+  "tags": [
+    "insurance",
+    "underwriting",
+    "substandard risk",
+    "endorsement",
+    "rating"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is an underwriting note for a policy. If the risk is substandard, reduce the coverage limit and say which endorsement or rating applies, and give the new premium.",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "policy_number": {
+        "type": "string",
+        "x-from-fact": "policy_number",
+        "description": "Policy number copied exactly from the input."
+      },
+      "risk_rating": {
+        "type": "string",
+        "enum": [
+          "acceptable",
+          "marginal",
+          "poor"
+        ],
+        "description": "Risk rating stated in the input."
+      },
+      "new_coverage_limit": {
+        "type": "integer",
+        "description": "Coverage limit in whole dollars after any reduction."
+      },
+      "endorsement": {
+        "type": "string",
+        "enum": [
+          "none",
+          "protective_safeguards",
+          "flood_exclusion",
+          "theft_deductible"
+        ],
+        "description": "Endorsement attached to the policy."
+      },
+      "rating_applied": {
+        "type": "string",
+        "enum": [
+          "none",
+          "surcharge_30"
+        ],
+        "description": "Rating applied to the premium."
+      },
+      "new_premium": {
+        "type": "number",
+        "description": "Premium in dollars after any rating, rounded to 2 decimals."
+      }
+    },
+    "required": [
+      "policy_number",
+      "risk_rating",
+      "new_coverage_limit",
+      "endorsement",
+      "rating_applied",
+      "new_premium"
+    ],
+    "additionalProperties": false
+  },
+  "facts_schema": {
+    "type": "object",
+    "properties": {
+      "policy_number": {
+        "type": "string",
+        "description": "Policy number written like POL-20417."
+      },
+      "coverage_limit": {
+        "type": "integer",
+        "description": "Current coverage limit in whole dollars."
+      },
+      "base_premium": {
+        "type": "integer",
+        "description": "Current annual premium in whole dollars."
+      },
+      "risk_rating": {
+        "type": "string",
+        "enum": [
+          "acceptable",
+          "marginal",
+          "poor"
+        ],
+        "x-cues": {
+          "acceptable": [
+            "acceptable risk"
+          ],
+          "marginal": [
+            "marginal risk"
+          ],
+          "poor": [
+            "poor risk"
+          ]
+        },
+        "description": "Underwriter's rating of the risk quality."
+      },
+      "hazard": {
+        "type": "string",
+        "enum": [
+          "fire",
+          "flood",
+          "theft"
+        ],
+        "x-cues": {
+          "fire": [
+            "fire"
+          ],
+          "flood": [
+            "flood"
+          ],
+          "theft": [
+            "theft"
+          ]
+        },
+        "description": "Main hazard noted for the property."
+      }
+    },
+    "required": [
+      "policy_number",
+      "coverage_limit",
+      "base_premium",
+      "risk_rating",
+      "hazard"
+    ],
+    "additionalProperties": false
+  },
+  "facts_examples": [
+    {
+      "policy_number": "POL-20417",
+      "coverage_limit": 400000,
+      "base_premium": 2000,
+      "risk_rating": "poor",
+      "hazard": "flood"
+    },
+    {
+      "policy_number": "POL-77310",
+      "coverage_limit": 250000,
+      "base_premium": 1800,
+      "risk_rating": "marginal",
+      "hazard": "fire"
+    },
+    {
+      "policy_number": "POL-31559",
+      "coverage_limit": 180000,
+      "base_premium": 950,
+      "risk_rating": "acceptable",
+      "hazard": "theft"
+    }
+  ],
+  "onet_task_ids": [
+    "1264"
+  ]
+}
