@@ -1,4 +1,4 @@
-"""The author reply parser finds the `files` map after prose that quotes JSON (parse_reply, cases 1 to 11)."""
+"""The author reply parser finds the `files` map among prose that quotes JSON (parse_reply, cases 1 to 13)."""
 from __future__ import annotations
 
 import json
@@ -32,10 +32,11 @@ class ParseReply(unittest.TestCase):
     def test_case_5_a_files_map_nested_in_a_skipped_object_is_not_the_answer(self) -> None:
         self.refused(json.dumps({"example": {"files": FILES}}))
 
-    def test_case_6_the_first_object_with_a_files_key_decides(self) -> None:
-        self.refused(json.dumps({"files": "see below"}) + "\n" + ANSWER)
+    def test_case_6_the_last_object_with_a_files_key_decides(self) -> None:
+        self.assertEqual(parse_reply(json.dumps({"files": "see below"}) + "\n" + ANSWER), FILES)
         other = {"skills/fam/SKILL.md": "# Other\n"}
-        self.assertEqual(parse_reply(ANSWER + "\n" + json.dumps({"files": other})), FILES)
+        self.assertEqual(parse_reply(ANSWER + "\nWait, corrected:\n" + json.dumps({"files": other})), other)
+        self.refused(ANSWER + "\n" + json.dumps({"files": "see above"}))
 
     def test_case_7_an_empty_files_map(self) -> None:
         self.refused(json.dumps({"files": {}}))
@@ -51,6 +52,14 @@ class ParseReply(unittest.TestCase):
 
     def test_case_11_only_objects_without_a_files_key(self) -> None:
         self.refused('Rejects {} and {"a": 1}.')
+
+    def test_case_12_a_restated_reply_format_before_the_answer(self) -> None:
+        template = 'I reply as {"files": {"<repo path>": "<the whole file content>"}}, so:\n'
+        self.assertEqual(parse_reply(template + ANSWER), FILES)
+
+    def test_case_13_nesting_too_deep_to_decode_is_refused_not_raised(self) -> None:
+        self.refused('{"a":' + "[" * 200_000)
+        self.assertEqual(parse_reply('{"a":' + "[" * 200_000 + "\n" + ANSWER), FILES)
 
 
 if __name__ == "__main__":

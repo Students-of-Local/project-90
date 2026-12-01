@@ -319,9 +319,9 @@ class Sandbox(unittest.TestCase):
 
 
 class ReplyParser(unittest.TestCase):
-    def test_takes_the_first_complete_object(self) -> None:
+    def test_takes_the_last_object_with_a_files_key(self) -> None:
         text = 'Sure {not json} then {"files": {"a": "1"}} and {"files": {"b": "2"}}'
-        self.assertEqual(parse_reply(text), {"a": "1"})
+        self.assertEqual(parse_reply(text), {"b": "2"})
         # An object with no `files` key is prose quoting JSON, skipped whole (test_factory_parse_reply.py).
         self.assertEqual(parse_reply('{"other": 1} {"files": {"a": "1"}}'), {"a": "1"})
 

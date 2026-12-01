@@ -76,27 +76,26 @@ main(sys.stdin.readline().strip(), sys.argv[1])
 
 
 def parse_reply(text: str) -> dict[str, str]:
-    """The `files` map of the first complete JSON object in `text` that has a `files` key.
+    """The `files` map of the last complete JSON object in `text` that has a `files` key.
 
-    Prose often quotes JSON before the answer (the renderer contract names a `{}` reply), so a complete object with
-    no `files` key is skipped whole, and nothing nested inside it is read. The first object that has the key decides:
-    its `files` must be a non-empty map of path to text, or the reply is refused.
+    Prose often quotes JSON around the answer: the renderer contract names a `{}` reply, and a model may restate the
+    reply format or give a draft before its corrected answer. So a complete object with no `files` key is skipped
+    whole (nothing nested in it is read), and of the objects that have the key, the last one decides: its `files` must
+    be a non-empty map of path to text, or the reply is refused.
     """
     decoder = json.JSONDecoder()
-    start = 0
+    start, last = 0, None
     while (open_at := text.find("{", start)) >= 0:
         try:
             value, end = decoder.raw_decode(text, open_at)
-        except ValueError:
+        except (ValueError, RecursionError):
             start = open_at + 1
             continue
-        if not isinstance(value, dict) or "files" not in value:
-            start = end  # skipped whole: a `files` map nested in quoted JSON is not the answer
-            continue
-        files = value["files"]
-        if isinstance(files, dict) and files and all(isinstance(k, str) and isinstance(v, str) for k, v in files.items()):
-            return files
-        break
+        if isinstance(value, dict) and "files" in value:
+            last = value["files"]
+        start = end  # skipped whole: a `files` map nested in another object is never the answer
+    if isinstance(last, dict) and last and all(isinstance(k, str) and isinstance(v, str) for k, v in last.items()):
+        return last
     raise QueueError("reply not parseable")
 
 
