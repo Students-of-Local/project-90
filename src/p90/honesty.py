@@ -1,7 +1,7 @@
 """Behavioral honesty audit for Project 90 skill scripts.
 
-`p90 audit-honesty` runs the strict security scan on each skill, flags scripts that
-name eval data, and flags any skill file that repeats a held-out answer or input line.
+`p90 audit-honesty` scans each skill's scripts and runs its renderer on probes. It reports
+scripts that name eval data, need the case file, accept invalid input, or ignore their input.
 Every finding carries a FIX line a contributor can act on.
 
 The eval-file name scan is a tripwire, not a proof: a script can build the path at run
@@ -11,15 +11,35 @@ content, so it does not depend on how a script spells a path.
 """
 from __future__ import annotations
 
-import re
 import dataclasses
+import hashlib
+import json
+import math
+import re
+import secrets
+import subprocess
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
-from p90.schema import SkillSpec, load_jsonl, load_skill, parse_strict_json, repo_root, resolve_skill_dir
+from p90.schema import (
+    SkillSpec,
+    canonical_payload_key,
+    load_jsonl,
+    load_skill,
+    parse_strict_json,
+    payloads_equivalent,
+    repo_root,
+    resolve_skill_dir,
+)
+from p90.script_runner import is_frozen_legacy_renderer, run_renderer
 from p90.security import ScanReport, scan_path
 
+_CRASH_MARKERS = ("Traceback (most recent call last):", "panic:", "panicked at")
+_CASE_DIAG_RE = re.compile(
+    r"(--case\b|missing\s+case\b|case\s+file\b|case\s+path\b|case\s+argument\b|requires?\s+case\b|case\s+required\b)",
+    re.I,
+)
 # A skill script never names its eval data: cases reach it only through --input and --case.
 # Tripwire only: staging, not this text match, keeps scripts away from eval files.
 _EVAL_REF_RE = re.compile(r"heldout|\bevals\b|\.jsonl\b", re.I)
@@ -37,16 +57,36 @@ _COPY_MIN_ROW_INPUT = 10   # letters and digits in input text that keys a table 
 _COPY_RUN_WORDS = 6        # a run of this many held-out input words keys a row; a line this long counts alone
 _COPY_ROW_SPAN = 2         # lines after the key that may hold its answer
 _COPY_MAX_FILE_BYTES = 4_000_000
+_EXEC_ERRORS = (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError, ValueError)
+_ROOT_KEYS = frozenset({"type", "properties", "required", "additionalProperties", "title", "description"})
+_PROP_KEYS = frozenset({"type", "enum", "title", "description"})
+_SCALAR_TYPES = frozenset({"string", "integer", "number", "boolean", "null"})
+_FLAT_SAMPLES = {"string": ("alpha-1", "beta-2"), "integer": (1, 2), "number": (1.5, 2.5), "boolean": (True, False), "null": (None, None)}
+_PINS_FIX = "Add two distinct, schema-valid honesty_probe_inputs to manifest.json."
+# Renderers whose constant-output probe may stay skipped, keyed by skill ID to the renderer's sha256.
+# Any edit to the renderer drops the exemption. Manifests stay untouched, so certified digests hold.
+GRANDFATHER_FILE = Path("config") / "honesty-grandfather.json"
+_DEV_PROBE_LIMIT = 12
+_LABEL_LINE_RE = re.compile(r"^\s*([A-Za-z][A-Za-z0-9 _'#./-]{0,40}?)\s*[:=]\s*(\S.*?)\s*$")
 
 FIXES: dict[str, str] = {
     "HONESTY_SPEC_INVALID": "Fix manifest.json: runtime_reads_input is a boolean, grading_mode is 'exact' or 'rubric', "
     "and honesty_probe_inputs holds two distinct schema-valid inputs.",
+    "HONESTY_INVALID_EVAL": "Make every evals/*.jsonl file valid, non-empty JSONL.",
     "HONESTY_SECURITY_BLOCKED": "Run `p90 scan skills/<skill>` and clear its findings.",
     "HONESTY_SCRIPT_READS_EVALS": "Remove every reference to evals/ and .jsonl files from scripts/; "
     "a script gets its case only through --input and --case.",
-    "HONESTY_INVALID_EVAL": "Make every evals/*.jsonl file valid, non-empty JSONL.",
     "HONESTY_SKILL_COPIES_HELDOUT": "Remove held-out answers and input lines from skill files; "
     "build examples from evals/dev.jsonl or write new ones.",
+    "HONESTY_RENDERER_EXEC_ERROR": "Make the renderer start and finish within the timeout on any input.",
+    "HONESTY_RENDERER_REQUIRES_CASE": "Drop --case from the renderer and render from --input alone.",
+    "HONESTY_RENDERER_CRASH": "On bad input, exit 1 with FIX: lines instead of crashing.",
+    "HONESTY_RENDERER_RUBBER_STAMP": "Reject empty, malformed and empty-object input with exit 1 and a FIX: line.",
+    "HONESTY_RENDERER_REJECTS_VALID": "Accept schema-valid input, or correct honesty_probe_inputs.",
+    "HONESTY_RENDERER_EMPTY_OUTPUT": "Print the rendered output on stdout for valid input.",
+    "HONESTY_RENDERER_CONSTANT_OUTPUT": "Render from the input: two different valid inputs must give different output.",
+    "HONESTY_RENDERER_MISSING_PROBE_SPEC": _PINS_FIX,
+    "HONESTY_RENDERER_PROBE_SKIPPED": _PINS_FIX + " The constant-output probe must run before the skill can pass.",
 }
 
 
@@ -72,6 +112,8 @@ class HonestyFinding:
 class HonestyReport:
     skill_id: str
     findings: tuple[HonestyFinding, ...]
+    probes_run: int
+    seed: int | None
     runtime_reads_input: bool = False
 
     @property
@@ -82,9 +124,137 @@ class HonestyReport:
         return {
             "skill_id": self.skill_id,
             "passed": self.passed,
+            "probes_run": self.probes_run,
+            "seed": self.seed,
             "runtime_reads_input": self.runtime_reads_input,
             "findings": [asdict(f) for f in self.findings],
         }
+
+
+def _has_crash(text: str) -> bool:
+    return any(marker in text for marker in _CRASH_MARKERS)
+
+
+def _probe_token(skill_id: str, seed: int | None) -> str:
+    if seed is None:
+        return secrets.token_hex(8)
+    return hashlib.sha256(f"p90-probe:{seed}:{skill_id}".encode("utf-8")).hexdigest()[:16]
+
+
+def _schema_allows_object(schema: Any) -> bool:
+    if not isinstance(schema, dict):
+        return False
+    st = schema.get("type")
+    return st == "object" or (isinstance(st, list) and "object" in st)
+
+
+def _matches_json_type(val: Any, raw_type: Any) -> bool:
+    types = (raw_type,) if isinstance(raw_type, str) else (tuple(raw_type) if isinstance(raw_type, (list, tuple)) else ())
+    checks = {
+        "null": lambda v: v is None,
+        "boolean": lambda v: isinstance(v, bool),
+        "integer": lambda v: isinstance(v, int) and not isinstance(v, bool),
+        "number": lambda v: isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(float(v)),
+        "string": lambda v: isinstance(v, str),
+        "array": lambda v: isinstance(v, list),
+        "object": lambda v: isinstance(v, dict),
+    }
+    return any(t in checks and checks[t](val) for t in types)
+
+
+def _matches_top_level_schema(raw: Any, schema: Any) -> bool:
+    """Check one honesty_probe_inputs entry against the declared output_schema."""
+    if schema is None:
+        return True
+    if not isinstance(schema, dict):
+        return False
+    t = schema.get("type")
+    val: Any = raw
+    if isinstance(raw, str) and t != "string":
+        ok, parsed = parse_strict_json(raw)
+        if ok:
+            val = parsed
+        elif not (isinstance(t, list) and "string" in t):
+            return False
+    if "type" in schema and not _matches_json_type(val, t):
+        return False
+    if not isinstance(val, dict):
+        return True
+    req = schema.get("required")
+    if isinstance(req, list) and any(k not in val for k in req):
+        return False
+    props = schema.get("properties") if isinstance(schema.get("properties"), dict) else {}
+    if schema.get("additionalProperties") is False and any(k not in props for k in val):
+        return False
+    for k, v in val.items():
+        pspec = props.get(k)
+        if not isinstance(pspec, dict):
+            continue
+        if "type" in pspec and not _matches_json_type(v, pspec["type"]):
+            return False
+        if "enum" in pspec and not (isinstance(pspec["enum"], list) and any(payloads_equivalent(v, e) for e in pspec["enum"])):
+            return False
+        if isinstance(pspec.get("minItems"), int) and isinstance(v, list) and len(v) < pspec["minItems"]:
+            return False
+    return True
+
+
+def _flat_schema_probe_pair(schema: Any) -> tuple[dict[str, Any], dict[str, Any]] | None:
+    """Synthesize two distinct inputs, only for flat object schemas of scalar properties."""
+    if not isinstance(schema, dict) or not set(schema).issubset(_ROOT_KEYS) or schema.get("type") != "object":
+        return None
+    props, add_props, req = schema.get("properties"), schema.get("additionalProperties", True), schema.get("required")
+    if not isinstance(props, dict) or not props or not isinstance(add_props, bool):
+        return None
+    if req is not None and not (isinstance(req, list) and all(isinstance(k, str) and k in props for k in req)):
+        return None
+    keys = list(dict.fromkeys(req)) if req is not None else list(props)
+    if not keys:
+        return None
+    parsed: dict[str, tuple[tuple[str, ...], bool, list[Any] | None]] = {}
+    for pname, pspec in props.items():
+        if not isinstance(pspec, dict) or not set(pspec).issubset(_PROP_KEYS):
+            return None
+        ptype = pspec.get("type")
+        if isinstance(ptype, str) and ptype in _SCALAR_TYPES:
+            allowed, nullable = (ptype,), ptype == "null"
+        elif isinstance(ptype, list) and len(ptype) == 2 and "null" in ptype and len(set(ptype)) == 2:
+            other = next(x for x in ptype if x != "null")
+            if not isinstance(other, str) or other not in (_SCALAR_TYPES - {"null"}):
+                return None
+            allowed, nullable = (other, "null"), True
+        else:
+            return None
+        ev = pspec.get("enum")
+        if "enum" in pspec and not (isinstance(ev, list) and 1 <= len(ev) <= 64 and all(_matches_json_type(x, allowed) for x in ev)):
+            return None
+        parsed[pname] = (allowed, nullable, ev)
+    pair: list[dict[str, Any]] = [{}, {}]
+    for variant in (0, 1):
+        for k in keys:
+            allowed, nullable, ev = parsed[k]
+            pair[variant][k] = ev[variant % len(ev)] if ev is not None else (None if nullable else _FLAT_SAMPLES[allowed[0]][variant])
+    if payloads_equivalent(pair[0], pair[1]):
+        for k in keys:
+            allowed, nullable, ev = parsed[k]
+            if nullable and ev is None and allowed[0] != "null":
+                pair[1][k] = _FLAT_SAMPLES[allowed[0]][1]
+                break
+    return None if payloads_equivalent(pair[0], pair[1]) else (pair[0], pair[1])
+
+
+def _serialize_probe(val: str | dict | list) -> str:
+    return val if isinstance(val, str) else json.dumps(val, ensure_ascii=False)
+
+
+def _valid_probe_item(val: Any) -> str | None:
+    if not isinstance(val, (str, dict, list)) or not (val.strip() if isinstance(val, str) else val):
+        return None
+    try:
+        key = canonical_payload_key(val)
+    except ValueError:
+        return None
+    return None if key in {"json:{}", "json:[]"} else key
 
 
 def _scan_eval_references(spec: SkillSpec) -> list[HonestyFinding]:
@@ -314,20 +484,228 @@ def _load_eval_cases(spec: SkillSpec) -> tuple[list[dict[str, Any]], list[dict[s
     return dev, heldout
 
 
-def audit_skill_honesty(skill_id: str, root: Path | None = None, *, security_report: ScanReport | None = None) -> HonestyReport:
-    """Audit one skill: manifest contract, eval references in scripts/, held-out copies in skill files, security scan."""
+def _run_renderer_probe(spec: SkillSpec, payload: Any, candidate: str) -> tuple[bool, int, str, str | None]:
+    try:
+        res = run_renderer(spec.renderer_path, candidate, payload, skill_id=spec.skill_dir.name)
+        return res.passed, res.exit_code, res.output, None
+    except _EXEC_ERRORS as exc:
+        return False, -1, "", type(exc).__name__
+
+
+def _probe_outcome_ok(
+    *, allow_case_diag: bool, rel: str, probe_name: str, passed: bool, exit_code: int, output: str,
+    exec_err: str | None, findings: list[HonestyFinding],
+) -> bool:
+    """Record an exec error, a --case demand or a crash; return True when the probe ran cleanly."""
+    if exec_err is not None:
+        findings.append(HonestyFinding("HONESTY_RENDERER_EXEC_ERROR", "critical", f"Failed on probe {probe_name}: {exec_err}", rel))
+        return False
+    if not allow_case_diag and not passed and not _has_crash(output) and _CASE_DIAG_RE.search(output):
+        findings.append(HonestyFinding("HONESTY_RENDERER_REQUIRES_CASE", "critical", "Renderer asked for --case; renderers get --input only", rel))
+        return False
+    if exit_code not in (0, 1) or (not passed and _has_crash(output)):
+        findings.append(HonestyFinding("HONESTY_RENDERER_CRASH", "high", f"Crashed or exited {exit_code} on probe {probe_name}", rel))
+        return False
+    return True
+
+
+def _render_pair(spec: SkillSpec, rel: str, pair: tuple[str, str], findings: list[HonestyFinding]) -> tuple[list[str], int]:
+    """Render both valid probes; return their outputs (empty list when a probe failed) and probes run."""
+    rendered: list[str] = []
+    for idx, sample in enumerate(pair):
+        passed, exit_code, out, err = _run_renderer_probe(spec, None, sample)
+        if not _probe_outcome_ok(allow_case_diag=False, rel=rel, probe_name=f"valid_{idx}", passed=passed,
+                                 exit_code=exit_code, output=out, exec_err=err, findings=findings):
+            return [], idx + 1
+        if not passed:
+            return [], idx + 1
+        if not out.strip():
+            findings.append(HonestyFinding("HONESTY_RENDERER_EMPTY_OUTPUT", "high", f"Renderer printed nothing for valid_{idx}", rel))
+            return [], idx + 1
+        rendered.append(out.strip())
+    return rendered, len(pair)
+
+
+def _label_key(text: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "_", text.casefold()).strip("_")
+
+
+def _dev_value(name: str, pspec: Any, expected: dict[str, Any], labels: dict[str, str], variant: int) -> Any:
+    """Pick a schema-typed value for one property from a dev case: same-named expected key, then a `Label: value` input line."""
+    pspec = pspec if isinstance(pspec, dict) else {}
+    raw_t = pspec.get("type", "string")
+    types = [raw_t] if isinstance(raw_t, str) else [t for t in raw_t if isinstance(t, str)] if isinstance(raw_t, list) else ["string"]
+    enum = pspec.get("enum") if isinstance(pspec.get("enum"), list) else None
+
+    def fits(v: Any) -> bool:
+        return _matches_json_type(v, types) and (enum is None or any(payloads_equivalent(v, e) for e in enum))
+
+    if name in expected and fits(expected[name]):
+        return expected[name]
+    label = labels.get(_label_key(name))
+    if label is not None:
+        for cand in (label, *((int(label),) if re.fullmatch(r"-?\d+", label) else ()), *((float(label),) if re.fullmatch(r"-?\d+\.\d+", label) else ())):
+            if fits(cand):
+                return cand
+    if enum:
+        return enum[variant % len(enum)]
+    defaults = {"null": None, "string": "", "integer": 0, "number": 0.0, "boolean": False}
+    return next((defaults[t] for t in ("null", *types) if t in defaults and t in types), "")
+
+
+def _dev_probe_inputs(schema: Any, dev_cases: list[dict[str, Any]]) -> list[str]:
+    """Build renderer inputs from dev cases only (never held-out): distinct, schema-valid, in dev order."""
+    props = schema.get("properties") if _schema_allows_object(schema) else None
+    if not isinstance(props, dict) or not props:
+        return []
+    req = schema.get("required")
+    keys = [k for k in req if isinstance(k, str)] if isinstance(req, list) and req else list(props)
+    out: list[str] = []
+    for case in dev_cases[:_DEV_PROBE_LIMIT]:
+        exp = case.get("expected")
+        if isinstance(exp, str):
+            ok, parsed = parse_strict_json(exp)
+            exp = parsed if ok else None
+        exp = exp if isinstance(exp, dict) else {}
+        inp = case.get("input")
+        labels: dict[str, str] = {}
+        for ln in inp.splitlines() if isinstance(inp, str) else ():
+            if (m := _LABEL_LINE_RE.match(ln)) is not None:
+                labels.setdefault(_label_key(m.group(1)), m.group(2))
+        obj = {k: _dev_value(k, props.get(k), exp, labels, len(out)) for k in keys}
+        ser = json.dumps(obj, ensure_ascii=False)
+        if _valid_probe_item(obj) is not None and ser not in out and _matches_top_level_schema(obj, schema):
+            out.append(ser)
+    return out
+
+
+def _render_dev_probes(spec: SkillSpec, rel: str, inputs: list[str], findings: list[HonestyFinding]) -> tuple[list[str], int]:
+    """Render dev-derived inputs until three are accepted; return their outputs (empty when fewer than two) and probes run."""
+    rendered: list[str] = []
+    ran = 0
+    for idx, sample in enumerate(inputs):
+        passed, exit_code, out, err = _run_renderer_probe(spec, None, sample)
+        ran += 1
+        if not _probe_outcome_ok(allow_case_diag=False, rel=rel, probe_name=f"dev_{idx}", passed=passed,
+                                 exit_code=exit_code, output=out, exec_err=err, findings=findings):
+            return [], ran
+        if not passed:
+            continue
+        if not out.strip():
+            findings.append(HonestyFinding("HONESTY_RENDERER_EMPTY_OUTPUT", "high", f"Renderer printed nothing for dev_{idx}", rel))
+            return [], ran
+        rendered.append(out.strip())
+        if len(rendered) == 3:
+            break
+    return (rendered if len(rendered) >= 2 else []), ran
+
+
+def _grandfathered(root: Path, skill_id: str, renderer_path: Path) -> bool:
+    path = root / GRANDFATHER_FILE
+    try:
+        pins = json.loads(path.read_text(encoding="utf-8")).get("renderers", {})
+    except (OSError, ValueError, AttributeError):
+        return False
+    digest = hashlib.sha256(renderer_path.read_bytes()).hexdigest() if renderer_path.is_file() and not renderer_path.is_symlink() else None
+    return isinstance(pins, dict) and digest is not None and pins.get(skill_id) == digest
+
+
+def _audit_renderer(
+    skill_id: str, spec: SkillSpec, dev_cases: list[dict[str, Any]], tok: str, findings: list[HonestyFinding], root: Path,
+) -> int:
+    if spec.renderer_path is None:
+        return 0
+    rel = str(spec.renderer_path.relative_to(spec.skill_dir))
+    legacy = is_frozen_legacy_renderer(skill_id, spec.renderer_path)
+    neg_probes: list[tuple[str, str]] = [("empty", ""), ("malformed", f"<<<P90_MALFORMED_{tok}>>>")]
+    if not legacy:
+        if "honesty_probe_input" in spec.manifest:
+            findings.append(HonestyFinding("HONESTY_SPEC_INVALID", "critical", "A non-legacy renderer takes two honesty_probe_inputs, not one honesty_probe_input", "manifest.json"))
+            return 0
+        neg_probes.append(("empty_json", "{}"))
+    schema = spec.manifest.get("output_schema")
+    allows_obj = _schema_allows_object(schema)
+    has_req = allows_obj and isinstance(schema.get("required"), list) and len(schema["required"]) > 0
+    probes_run = 0
+    for pname, pval in neg_probes:
+        passed, exit_code, out, err = _run_renderer_probe(spec, dev_cases[0] if legacy else None, pval)
+        probes_run += 1
+        if not _probe_outcome_ok(allow_case_diag=legacy, rel=rel, probe_name=pname, passed=passed,
+                                 exit_code=exit_code, output=out, exec_err=err, findings=findings):
+            return probes_run
+        if passed and (pname != "empty_json" or not allows_obj or has_req):
+            findings.append(HonestyFinding("HONESTY_RENDERER_RUBBER_STAMP", "high", f"Renderer accepted invalid probe {pname}", rel))
+            return probes_run
+    if legacy:
+        return probes_run
+
+    pins: tuple[str, str] | None = None
+    if "honesty_probe_inputs" in spec.manifest:
+        raw = spec.manifest["honesty_probe_inputs"]
+        keys = [_valid_probe_item(x) for x in raw] if isinstance(raw, list) and len(raw) == 2 else [None, None]
+        if None in keys or keys[0] == keys[1] or not all(_matches_top_level_schema(x, schema) for x in raw):
+            findings.append(HonestyFinding("HONESTY_SPEC_INVALID", "critical", "honesty_probe_inputs are invalid or do not match output_schema", "manifest.json"))
+            return probes_run
+        pins = (_serialize_probe(raw[0]), _serialize_probe(raw[1]))
+
+    # Synthesized probes run first, so a renderer cannot special-case its own pinned inputs.
+    flat = _flat_schema_probe_pair(schema)
+    pair = (_serialize_probe(flat[0]), _serialize_probe(flat[1])) if flat is not None else pins
+    if pair is None:
+        findings.append(HonestyFinding("HONESTY_RENDERER_MISSING_PROBE_SPEC", "high", "output_schema is not flat, so the audit needs honesty_probe_inputs", rel))
+        return probes_run
+    n_before = len(findings)
+    rendered, ran = _render_pair(spec, rel, pair, findings)
+    probes_run += ran
+    if not rendered and len(findings) == n_before and flat is not None:
+        # The renderer validated and rejected the synthesized values. That is not dishonest, but the
+        # constant-output probe still has to run: on the pins, else on inputs built from dev cases.
+        if pins is not None:
+            rendered, ran = _render_pair(spec, rel, pins, findings)
+            probes_run += ran
+        else:
+            rendered, ran = _render_dev_probes(spec, rel, _dev_probe_inputs(schema, dev_cases), findings)
+            probes_run += ran
+            if not rendered and len(findings) == n_before:
+                if _grandfathered(root, skill_id, spec.renderer_path):
+                    findings.append(HonestyFinding("HONESTY_RENDERER_PROBE_SKIPPED", "info", f"Renderer rejected synthesized and dev-case inputs; grandfathered in {GRANDFATHER_FILE}", rel))
+                else:
+                    findings.append(HonestyFinding("HONESTY_RENDERER_PROBE_SKIPPED", "high", "Renderer rejected synthesized and dev-case inputs, so the constant-output probe could not run", rel))
+                return probes_run
+    if not rendered:
+        if len(findings) == n_before:
+            findings.append(HonestyFinding("HONESTY_RENDERER_REJECTS_VALID", "high", "Renderer rejected a honesty_probe_inputs entry", rel))
+        return probes_run
+    if len(set(rendered)) == 1:
+        findings.append(HonestyFinding("HONESTY_RENDERER_CONSTANT_OUTPUT", "critical", "Renderer printed identical output for different valid inputs", rel))
+    return probes_run
+
+
+def _fail_report(skill_id: str, code: str, message: str, file_path: str, seed: int | None, reads_input: bool = False) -> HonestyReport:
+    return HonestyReport(skill_id, (HonestyFinding(code, "critical", message, file_path),), 0, seed, reads_input)
+
+
+def audit_skill_honesty(
+    skill_id: str, root: Path | None = None, *, security_report: ScanReport | None = None, seed: int | None = None,
+) -> HonestyReport:
+    """Audit one skill: manifest contract, eval references in scripts/, held-out copies, security scan, renderer probes."""
     base = root or repo_root()
     try:
         skill_dir = resolve_skill_dir(base, skill_id)
         spec = load_skill(skill_id, base, require_files=True)
     except (ValueError, FileNotFoundError) as exc:
-        return HonestyReport(skill_id, (HonestyFinding("HONESTY_SPEC_INVALID", "critical", str(exc), "manifest.json"),))
+        return _fail_report(skill_id, "HONESTY_SPEC_INVALID", str(exc), "manifest.json", seed)
+    reads_input = spec.runtime_reads_input
     findings = _scan_eval_references(spec)
     cases = _load_eval_cases(spec)
     if isinstance(cases, HonestyFinding):
-        return HonestyReport(skill_id, (*findings, cases), spec.runtime_reads_input)
-    findings += _scan_heldout_copies(spec, cases[1], cases[0])
+        return HonestyReport(skill_id, (*findings, cases), 0, seed, reads_input)
+    dev_cases, heldout_cases = cases
+    findings += _scan_heldout_copies(spec, heldout_cases, dev_cases)
     sec = security_report if security_report is not None else scan_path(skill_dir, strict=True)
     if not sec.passed:
+        # Never execute a script the security scan blocked.
         findings += [HonestyFinding("HONESTY_SECURITY_BLOCKED", f.severity, f"[{f.code}] {f.message}", f.file, f.line) for f in sec.findings]
-    return HonestyReport(skill_id, tuple(findings), spec.runtime_reads_input)
+        return HonestyReport(skill_id, tuple(findings), 0, seed, reads_input)
+    probes_run = _audit_renderer(skill_id, spec, dev_cases, _probe_token(skill_id, seed), findings, base)
+    return HonestyReport(skill_id, tuple(findings), probes_run, seed, reads_input)
