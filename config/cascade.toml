@@ -1,7 +1,7 @@
 # Which lanes and models each task kind may use. The order inside a tier is the preference
 # order: expiring Claude credit as half-price Message Batches first, then Gemini credit batches, then
-# free lanes. The Cloudflare, Hugging Face and subscription command-line entries stay listed but
-# their lanes are disabled in lanes.toml, so the router skips them. Only the first tier is used for ordinary
+# free lanes, then the Cursor CLI. The Cloudflare and Hugging Face entries stay listed but their
+# lanes are disabled in lanes.toml, so the router skips them. The Claude CLI is never listed (owner, 2026-12-01). Only the first tier is used for ordinary
 # routing; a later tier is used only after the earlier tier's models failed a family stage's
 # gates twice (see router.FAILURES_BEFORE_ESCALATING).
 
@@ -18,8 +18,7 @@ tiers = [
     { lane = "huggingface", model = "meta-llama/Llama-3.2-3B-Instruct" },
     # Synthetic is prepaid but not expiring, so it follows the free lanes.
     { lane = "synthetic", model = "hf:zai-org/GLM-4.7-Flash" },
-    { lane = "claude-cli", model = "haiku" },
-    { lane = "cursor-cli", model = "auto" },
+    { lane = "cursor-cli", model = "grok-4.7-medium" },
   ],
   [
     { lane = "claude-1", model = "claude-sonnet-5-5", thinking = 2048, mode = "batch" },
@@ -43,13 +42,12 @@ tiers = [
     { lane = "huggingface", model = "meta-llama/Llama-3.2-3B-Instruct" },
     # Synthetic is prepaid but not expiring, so it follows the free lanes.
     { lane = "synthetic", model = "hf:zai-org/GLM-4.7-Flash" },
-    { lane = "claude-cli", model = "haiku" },
-    { lane = "cursor-cli", model = "auto" },
+    { lane = "cursor-cli", model = "grok-4.7-medium" },
   ],
 ]
 
 # Held-out case generators: the `draft` order without the spec author's model family, and
-# without cursor-cli, whose model is not known. The family's spec author picks the kind.
+# without cursor-cli, which stays out of held-out generation. The family's spec author picks the kind.
 [kinds.heldout_gen_not_anthropic]
 tiers = [
   [
@@ -76,7 +74,6 @@ tiers = [
     { lane = "openrouter", model = "nvidia/nemotron-3-ultra-550b-a55b:free" },
     { lane = "huggingface", model = "meta-llama/Llama-3.2-3B-Instruct" },
     { lane = "synthetic", model = "hf:zai-org/GLM-4.7-Flash" },
-    { lane = "claude-cli", model = "haiku" },
   ],
   [
     { lane = "claude-1", model = "claude-sonnet-5-5", thinking = 2048, mode = "batch" },
@@ -86,11 +83,13 @@ tiers = [
 
 # Validation case generator (generator C): outside both the Anthropic and the Google families, so it never
 # shares a family with the spec author or with generator B, whose kinds above draw on those two families
-# first. Same lane and model entries, in the same order, as the kinds above; one tier, never escalated past it.
-# OpenRouter's free Nemotron is there so one free lane's daily cap does not stop every family at this stage.
+# first. Every entry is also a `draft` entry; one tier, never escalated past it. Grok 4.7 (xAI) through the
+# Cursor CLI goes first, because the free Nemotron fallback kept writing rows that failed the "fact not in input"
+# gate. OpenRouter's free Nemotron stays so one free lane's daily cap does not stop every family at this stage.
 [kinds.validation_gen]
 tiers = [
   [
+    { lane = "cursor-cli", model = "grok-4.7-medium" },
     { lane = "cerebras", model = "gpt-oss-120b" },
     { lane = "cloudflare", model = "@cf/openai/gpt-oss-20b" },
     { lane = "openrouter", model = "nvidia/nemotron-3-ultra-550b-a55b:free" },

@@ -2,7 +2,7 @@
 
 `ProviderError` never carries provider text: an error body can echo a request or a key.
 The router owns every retry. Claude and Gemini live in `sdk_providers`. Free providers speak the OpenAI shape over plain HTTP, and
-the subscription lanes run a command-line tool.
+the Cursor CLI subscription lane runs cursor-agent. The Claude CLI is never run.
 """
 from __future__ import annotations
 
@@ -21,7 +21,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from p90.factory.lanes import Lane
+from p90.factory.lanes import CLI_PROVIDERS, Lane
 
 TIMEOUT_SECONDS = 180
 MAX_RETRY_AFTER = 3600.0
@@ -169,17 +169,15 @@ def cli_env(env: Mapping[str, str], secrets: tuple[str, ...]) -> dict[str, str]:
 
 
 def call_cli(lane: Lane, model: str, prompt: str, *, env: Mapping[str, str], secrets: tuple[str, ...]) -> Reply:
-    if lane.provider == "claude-cli":
-        argv = ["claude", "-p", "--model", model, "--output-format", "json", "--tools", "",
-                "--strict-mcp-config", "--safe-mode", "--no-session-persistence"]
-        stdin = prompt
-    else:
-        # "ask" mode is read-only; the empty working directory has nothing to read. After "--" the
-        # prompt is never a flag, but a one-word prompt could still name a subcommand such as "update".
-        if len(prompt.split()) < 2:
-            raise ProviderError("client", "cursor-agent refuses a one-word prompt; nothing was run")
-        argv = ["cursor-agent", "-p", "--output-format", "json", "--mode", "ask", "--trust", "--model", model, "--", prompt]
-        stdin = ""
+    # The Cursor CLI is the only command-line tool; the Claude CLI may not be used (owner, 2026-12-01).
+    if lane.provider != "cursor-cli":
+        raise ProviderError("client", f"no command-line tool for provider {lane.provider!r}; nothing was run")
+    # "ask" mode is read-only; the empty working directory has nothing to read. After "--" the
+    # prompt is never a flag, but a one-word prompt could still name a subcommand such as "update".
+    if len(prompt.split()) < 2:
+        raise ProviderError("client", "cursor-agent refuses a one-word prompt; nothing was run")
+    argv = ["cursor-agent", "-p", "--output-format", "json", "--mode", "ask", "--trust", "--model", model, "--", prompt]
+    stdin = ""
     with tempfile.TemporaryDirectory(prefix="p90-cli-") as workdir:
         try:
             done = subprocess.run(
@@ -214,10 +212,12 @@ def call(lane: Lane, model: str, prompt: str, *, output_cap: int, thinking: int,
         raise ProviderError("client", "free-only lane: a model without ':free' was refused; nothing was sent")
     if model not in lane.models:
         raise ProviderError("client", "model is not allowed on this lane; nothing was sent")
-    if lane.provider in ("claude-cli", "cursor-cli"):
+    if lane.provider in CLI_PROVIDERS:
         return call_cli(lane, model, prompt, env=env, secrets=secrets)
     if lane.provider == "openai":
         return call_openai(lane, model, prompt, output_cap=output_cap, thinking=thinking, env=env)
+    if lane.provider not in ("anthropic", "gemini"):
+        raise ProviderError("client", f"no adapter for provider {lane.provider!r}; nothing was sent")
     from p90.factory import sdk_providers
 
     adapter = {"anthropic": sdk_providers.call_anthropic, "gemini": sdk_providers.call_gemini}[lane.provider]

@@ -115,20 +115,34 @@ class AdapterCase(ProviderCase):
 
     def test_command_line_lane_gets_no_api_credentials(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            fake = Path(tmp) / "claude"
+            fake = Path(tmp) / "cursor-agent"
             fake.write_text(
                 "#!/usr/bin/env python3\nimport json,os,sys\n"
                 "seen = {'argv': sys.argv[1:], 'env': dict(os.environ), 'stdin': sys.stdin.read()}\n"
                 "print(json.dumps({'result': json.dumps(seen), 'usage': {'input_tokens': 2}}))\n"
             )
             fake.chmod(0o755)
-            env = {"PATH": f"{tmp}:{os.environ['PATH']}", "HOME": tmp, "ANTHROPIC_API_KEY": "sk-other", "P90_X_KEY": KEY, "COPY": KEY}
-            reply = call(lane("claude-cli", kind="subscription"), "haiku", "say hi", output_cap=16, thinking=0, env=env, secrets=(KEY,))
+            env = {"PATH": f"{tmp}:{os.environ['PATH']}", "HOME": tmp, "ANTHROPIC_API_KEY": "sk-other",
+                   "CURSOR_API_KEY": "sk-other", "P90_X_KEY": KEY, "COPY": KEY}
+            reply = call(lane("cursor-cli", kind="subscription"), "auto", "say hi", output_cap=16, thinking=0, env=env, secrets=(KEY,))
         seen = json.loads(reply.text)
-        self.assertEqual(seen["stdin"], "say hi")
-        self.assertEqual(seen["argv"][seen["argv"].index("--tools") + 1], "")
-        self.assertFalse({"ANTHROPIC_API_KEY", "P90_X_KEY", "COPY"} & set(seen["env"]))
+        self.assertEqual((seen["stdin"], seen["argv"][-2:]), ("", ["--", "say hi"]))
+        self.assertEqual(seen["argv"][seen["argv"].index("--mode") + 1], "ask")
+        self.assertFalse({"ANTHROPIC_API_KEY", "CURSOR_API_KEY", "P90_X_KEY", "COPY"} & set(seen["env"]))
         self.assertEqual(reply.tokens_in, 2)
+
+    def test_claude_cli_lane_is_refused_and_runs_nothing(self) -> None:
+        """Owner, 2026-12-01: the Claude CLI may not be used, even on a lane built by hand past the loader."""
+        with tempfile.TemporaryDirectory() as tmp:
+            ran = Path(tmp) / "ran"
+            fake = Path(tmp) / "claude"
+            fake.write_text(f"#!/usr/bin/env python3\nopen({str(ran)!r}, 'w').write('ran')\nprint('{{}}')\n")
+            fake.chmod(0o755)
+            env = {"PATH": f"{tmp}:{os.environ['PATH']}"}
+            with self.assertRaises(ProviderError) as caught:
+                call(lane("claude-cli", kind="subscription"), "haiku", "say hi", output_cap=16, thinking=0, env=env)
+            self.assertEqual(caught.exception.kind, "client")
+            self.assertFalse(ran.exists())
 
     def test_call_refuses_a_paid_or_unlisted_model_before_sending(self) -> None:
         """A2-r1 H5: the adapter itself refuses, so no caller can reach the network with it."""
@@ -194,13 +208,13 @@ class AdapterCase(ProviderCase):
             ("5-hour limit reached", 3600, 3600),
         )
         with tempfile.TemporaryDirectory() as tmp:
-            fake = Path(tmp) / "claude"
+            fake = Path(tmp) / "cursor-agent"
             env = {"PATH": f"{tmp}:{os.environ['PATH']}"}
             for text, low, high in cases:
                 fake.write_text(f"#!/usr/bin/env python3\nimport json\nprint(json.dumps({{'is_error': True, 'result': {text!r}}}))\nraise SystemExit(1)\n")
                 fake.chmod(0o755)
                 with self.subTest(text=text), self.assertRaises(ProviderError) as caught:
-                    call(lane("claude-cli", kind="subscription"), "haiku", "say hi", output_cap=16, thinking=0, env=env)
+                    call(lane("cursor-cli", kind="subscription"), "auto", "say hi", output_cap=16, thinking=0, env=env)
                 self.assertEqual(caught.exception.kind, "usage_limit")
                 self.assertTrue(low <= caught.exception.retry_after <= high, caught.exception.retry_after)
                 self.assertNotIn("resets", str(caught.exception))

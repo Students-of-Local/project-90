@@ -8,6 +8,7 @@ from decimal import Decimal
 from pathlib import Path
 
 from p90.factory.lanes import ConfigError, load_lanes, refusal
+from p90.factory.router import load_cascade
 from tests.test_wave_ssh_config_entry import FORBIDDEN_WORDS
 
 EASTERN = timezone(timedelta(hours=-5))
@@ -127,21 +128,46 @@ class TestLaneConfig(unittest.TestCase):
 
 
 class AllowedLanes(unittest.TestCase):
-    """Only Synthetic, OpenRouter, Cerebras and the free credit lanes may run (owner, 2026-12-01). Every other lane,
-    the subscription command-line tools above all, is disabled, so the router refuses it before any call."""
+    """Only Synthetic, OpenRouter, Cerebras, the free credit lanes and the Cursor CLI may run (owner, 2026-12-01).
+    Every other lane is disabled, so the router refuses it before any call. The Claude CLI may not be used at all:
+    it has no lane, the loader refuses one, and no source file builds its command."""
 
-    ALLOWED = {"claude-1", "claude-2", "gemini-1", "openrouter", "cerebras", "synthetic"}
+    ALLOWED = {"claude-1", "claude-2", "gemini-1", "openrouter", "cerebras", "synthetic", "cursor-cli"}
 
     def test_only_the_allowed_lanes_are_enabled(self) -> None:
         cfg = load_lanes()
         enabled = {lane_id for lane_id, lane in cfg.lanes.items() if lane.enabled}
         self.assertLessEqual(enabled, self.ALLOWED)
         for lane_id, lane in cfg.lanes.items():
-            if lane.provider in ("claude-cli", "cursor-cli") or lane_id not in self.ALLOWED:
+            if lane_id not in self.ALLOWED:
                 with self.subTest(lane_id):
                     self.assertFalse(lane.enabled)
                     self.assertEqual(refusal(lane, lane.models[0] if lane.models else "x", committed=Decimal(0),
                                              worst=Decimal(0), now=datetime.now(timezone.utc))[0], "disabled")
+
+    def test_no_lane_uses_the_claude_cli(self) -> None:
+        cfg = load_lanes()
+        self.assertNotIn("claude-cli", {lane.provider for lane in cfg.lanes.values()})
+        self.assertNotIn("claude-cli", cfg.lanes)
+        self.assertNotIn("claude-cli", {c.lane for tiers in load_cascade(cfg).values() for tier in tiers for c in tier})
+
+    def test_loader_refuses_a_claude_cli_lane(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "lanes.toml"
+            path.write_text('[lanes.x]\nprovider = "claude-cli"\nkind = "subscription"\nmodels = ["haiku"]\nenabled = false\n')
+            with self.assertRaisesRegex(ConfigError, "Claude CLI may not be used"):
+                load_lanes(path)
+
+    def test_no_source_file_builds_a_claude_command(self) -> None:
+        root = Path(__file__).resolve().parents[1]
+        files = list((root / "src").rglob("*.py"))
+        self.assertGreater(len(files), 10)
+        for path in files:
+            # An argv list is how the factory runs a command; spaces are dropped so `[ "claude" ,` is caught too.
+            text = path.read_text(encoding="utf-8").replace(" ", "")
+            for start in ('["claude",', "['claude',"):
+                with self.subTest(path=path.name, start=start):
+                    self.assertFalse(start in text, f"{path.name} builds a command starting with claude")
 
 
 if __name__ == "__main__":

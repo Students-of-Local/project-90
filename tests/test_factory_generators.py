@@ -36,7 +36,8 @@ class ModelFamily(unittest.TestCase):
             "claude-haiku-5-5": "anthropic", "haiku": "anthropic", "claude-sonnet-5-5": "anthropic",
             "gemini-3.1-flash-lite": "google", "google/gemma-4-26b-a4b-it:free": "google",
             "gpt-oss-120b": "openai", "@cf/openai/gpt-oss-20b": "openai", "meta-llama/Llama-3.2-3B-Instruct": "meta",
-            "hf:zai-org/GLM-4.7-Flash": "zai", "nvidia/nemotron-3-ultra-550b-a55b:free": "nvidia", "auto": "unknown",
+            "hf:zai-org/GLM-4.7-Flash": "zai", "nvidia/nemotron-3-ultra-550b-a55b:free": "nvidia", "grok-4.7-medium": "xai",
+            "auto": "unknown",
         }
         self.assertEqual({model: model_family(model) for model in table}, table)
 

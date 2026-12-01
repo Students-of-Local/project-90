@@ -27,8 +27,7 @@ D = Decimal
 # The router's own behavior is tested on the real lanes, including the ones the owner keeps disabled
 # (tests.test_factory_lanes.AllowedLanes pins which those are), so those are switched back on here only.
 CFG = load_lanes()
-CFG = replace(CFG, lanes={lane_id: replace(lane, enabled=True) if lane_id in {"cloudflare", "huggingface", "claude-cli",
-                                                                          "cursor-cli"} else lane
+CFG = replace(CFG, lanes={lane_id: replace(lane, enabled=True) if lane_id in {"cloudflare", "huggingface"} else lane
                           for lane_id, lane in CFG.lanes.items()})
 NOW = datetime(2026, 12, 1, tzinfo=timezone.utc)
 FAKE = {name: f"sk-fake-{name.lower()}-0123456789" for lane in CFG.lanes.values() for name in (lane.key_env, lane.account_env) if name}
@@ -244,18 +243,18 @@ class RouterCase(RouterHarness):
 
     def test_usage_limit_and_long_rate_limit_park_the_lane_until_reset(self) -> None:
         """A2-r1 #40 BLOCK 3: a parked lane gets no call until its reset time, then opens again."""
-        cli = self.router(("claude-cli", "haiku"))
+        cli = self.router(("cursor-cli", "grok-4.7-medium"))
         self.script = [ProviderError("usage_limit", "usage limit reached", retry_after=7200.0)]
         with self.assertRaises(NoOpenLane) as caught:
             cli.route("t", "x", 10)
         self.assertEqual(caught.exception.earliest_reset, NOW + timedelta(hours=2))
-        self.assertEqual(self.ledger.held("claude-cli"), 0)
+        self.assertEqual(self.ledger.held("cursor-cli"), 0)
         self.calls.clear()
         self.assertEqual(self.refused(cli), "parked")
-        row = next(r for r in lane_status(CFG, self.ledger, NOW) if r["lane"] == "claude-cli")
+        row = next(r for r in lane_status(CFG, self.ledger, NOW) if r["lane"] == "cursor-cli")
         self.assertEqual((row["state"], row["parked_until"]), ("parked", NOW + timedelta(hours=2)))
         self.clock = NOW + timedelta(hours=2)
-        self.assertEqual(cli.route("t", "x", 10).lane, "claude-cli")
+        self.assertEqual(cli.route("t", "x", 10).lane, "cursor-cli")
         self.calls.clear()
         self.script = [(429, "slow down", 3000.0)]
         self.assertEqual(self.router(("claude-1", HAIKU), ("claude-2", HAIKU)).route("t", "x", 10).lane, "claude-2")
@@ -266,9 +265,9 @@ class RouterCase(RouterHarness):
         """A2-r1 #40 BLOCK 3."""
         self.ledger.mark_exhausted("claude-1", "credit balance too low")
         self.ledger.park("claude-2", NOW + timedelta(hours=3), "rate limited")
-        self.ledger.park("claude-cli", NOW + timedelta(hours=1), "usage limit")
+        self.ledger.park("cursor-cli", NOW + timedelta(hours=1), "usage limit")
         with self.assertRaises(NoOpenLane) as caught:
-            self.router(("claude-1", HAIKU), ("claude-2", HAIKU), ("claude-cli", "haiku")).route("t", "x", 10)
+            self.router(("claude-1", HAIKU), ("claude-2", HAIKU), ("cursor-cli", "grok-4.7-medium")).route("t", "x", 10)
         self.assertEqual(self.calls, [])
         self.assertEqual(caught.exception.earliest_reset, NOW + timedelta(hours=1))
         self.assertEqual([r[2] for r in caught.exception.refused], ["exhausted", "parked", "parked"])
