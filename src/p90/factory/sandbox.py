@@ -168,9 +168,9 @@ def started(status: bytes) -> tuple[bool, bool]:
 
 def sandbox_executor(sandbox=None):
     """For `run_checker` and `run_renderer` (`executor=`): the command runs in `sandbox` (default `sandbox_run`)
-    on a copy of their staging dir, and comes back as text."""
-    def execute(argv: list[str], staging_dir: Path, timeout: float) -> subprocess.CompletedProcess:
-        done = (sandbox or sandbox_run)(argv, {".": staging_dir}, timeout)
+    on a copy of their staging dir, with `stdin` bytes when given, and comes back as text."""
+    def execute(argv: list[str], staging_dir: Path, timeout: float, stdin: bytes | None = None) -> subprocess.CompletedProcess:
+        done = (sandbox or sandbox_run)(argv, {".": staging_dir}, timeout, **({"stdin": stdin} if stdin is not None else {}))
         return subprocess.CompletedProcess(argv, done.returncode, done.stdout.decode("utf-8", "replace"),
                                            done.stderr.decode("utf-8", "replace"))
     return execute

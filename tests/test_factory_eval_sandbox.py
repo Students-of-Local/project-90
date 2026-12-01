@@ -13,12 +13,13 @@ from p90.backends import ChatResponse, ModelInfo
 from p90.factory.author import evaluate_dev
 from p90.factory.grade import student_eval
 from p90.factory.sandbox import sandbox_available
+from p90.script_runner import CHECK_DRIVER
 from tests.factory_family_fixtures import FAMILY_ID, MANIFEST, SKILL_MD, test_sandbox
 from tests.test_factory_router import FAKE
 
 SKILL = f"skills/{FAMILY_ID}"
 ANSWER = '{"name": "a", "count": 1}'
-# Both scripts report what they could reach; neither may reach anything.
+# Both scripts report what they could reach; neither may reach anything. The checker reports through the driver.
 PROBE = '''import os
 import socket
 import sys
@@ -37,6 +38,14 @@ def probe():
     except OSError:
         secret = "none"
     return f"probe key={key} net={net} file={secret}"
+
+
+def check_runtime(case_input, output):
+    return [probe()]
+
+
+def check_grade(case, output):
+    return [probe()]
 
 
 if __name__ == "__main__":
@@ -82,9 +91,12 @@ class SandboxedEval(unittest.TestCase):
             (self.root / SKILL / name).parent.mkdir(parents=True, exist_ok=True)
             (self.root / SKILL / name).write_text(text)
         self.argv: list[list[str]] = []
+        self.phases: set[str] = set()
 
     def recording(self, argv, files, timeout, **kw):
         self.argv.append(list(argv))
+        if "stdin" in kw:
+            self.phases.update(job[0] for job in json.loads(kw["stdin"].decode().split("\n", 1)[1]))
         return test_sandbox(argv, files, timeout, **kw)
 
     def evals(self, sandbox):
@@ -96,8 +108,9 @@ class SandboxedEval(unittest.TestCase):
         for name, result in self.evals(self.recording):
             with self.subTest(name):
                 self.assertTrue(result["trials"])
-                ran = {tuple(argv[:3]) for argv in self.argv}
-                self.assertEqual(ran, {("python3", "-I", "scripts/check.py"), ("python3", "-I", "scripts/render.py")})
+                ran = {tuple(argv) for argv in self.argv}
+                self.assertEqual({argv[:3] for argv in ran}, {("python3", "-I", "-c"), ("python3", "-I", "scripts/render.py")})
+                self.assertIn(("python3", "-I", "-c", CHECK_DRIVER), ran)
                 self.argv.clear()
 
     def test_without_a_renderer_both_checker_phases_still_go_to_the_sandbox(self) -> None:
@@ -105,9 +118,10 @@ class SandboxedEval(unittest.TestCase):
         for name, result in self.evals(self.recording):
             with self.subTest(name):
                 self.assertTrue(result["trials"])
-                self.assertEqual({tuple(argv[:4]) for argv in self.argv},
-                                 {("python3", "-I", "scripts/check.py", phase) for phase in ("runtime", "grade")})
+                self.assertEqual({tuple(argv) for argv in self.argv}, {("python3", "-I", "-c", CHECK_DRIVER)})
+                self.assertEqual(self.phases, {"runtime", "grade"})
                 self.argv.clear()
+                self.phases.clear()
 
     @unittest.skipUnless(sandbox_available(), "needs bubblewrap")
     def test_a_planted_key_a_socket_and_a_key_file_get_nothing(self) -> None:
