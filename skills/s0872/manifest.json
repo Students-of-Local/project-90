@@ -1,0 +1,152 @@
+{
+  "id": "s0872",
+  "title": "Speech-Language Pathology Assistants: Document clients' progress toward meeting established treatment objectives.",
+  "domain": "healthcare-support",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0872"
+  ],
+  "scope": "Input: a short note describing a client's session results against named treatment objectives with target and observed counts. Output: a JSON object listing each objective with its target, achieved count, percent accuracy, and a progress status.",
+  "tags": [
+    "speech-language",
+    "progress-notes",
+    "documentation"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Summarize this speech therapy session note into progress toward each treatment objective as JSON.",
+  "facts_schema": {
+    "type": "object",
+    "required": [
+      "client_code",
+      "objectives"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "client_code": {
+        "type": "string",
+        "description": "Invented client identifier as written in the note."
+      },
+      "objectives": {
+        "type": "array",
+        "description": "Treatment objectives reported in the session.",
+        "items": {
+          "type": "object",
+          "required": [
+            "name",
+            "correct",
+            "attempts",
+            "status_cue"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "name": {
+              "type": "string",
+              "description": "Objective label exactly as written."
+            },
+            "correct": {
+              "type": "integer",
+              "description": "Number of correct responses stated."
+            },
+            "attempts": {
+              "type": "integer",
+              "description": "Number of trials stated."
+            },
+            "status_cue": {
+              "type": "string",
+              "enum": [
+                "met",
+                "progressing",
+                "not_met"
+              ],
+              "description": "Progress category stated in the note.",
+              "x-cues": {
+                "met": [
+                  "met objective",
+                  "objective met",
+                  "mastered"
+                ],
+                "progressing": [
+                  "progressing",
+                  "making progress",
+                  "emerging"
+                ],
+                "not_met": [
+                  "not met",
+                  "no progress",
+                  "unchanged"
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "client_code": "C-114",
+      "objectives": [
+        {
+          "name": "Initial /s/ in words",
+          "correct": 8,
+          "attempts": 10,
+          "status_cue": "progressing"
+        }
+      ]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "client_code",
+      "objectives"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "client_code": {
+        "type": "string",
+        "x-from-fact": "client_code"
+      },
+      "objectives": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "name",
+            "percent_accuracy",
+            "status"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "name": {
+              "type": "string",
+              "x-from-fact": "objectives[].name"
+            },
+            "percent_accuracy": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 100
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "met",
+                "progressing",
+                "not_met"
+              ]
+            }
+          }
+        }
+      }
+    }
+  },
+  "onet_task_ids": [
+    "17535"
+  ]
+}
