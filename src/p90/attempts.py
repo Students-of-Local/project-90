@@ -52,6 +52,9 @@ def _git(root: Path, *args: str) -> subprocess.CompletedProcess:
 
 
 def log_name(skill: str) -> str:
+    # A skill id with a slash or dots would put its log where no budget check reads it.
+    if not LOG_FILE.fullmatch(f"{skill}.jsonl"):
+        raise AttemptError(f"FIX: {skill!r} is not a skill id (lowercase letters, digits and hyphens)")
     return f"{ATTEMPTS_DIR}/{skill}.jsonl"
 
 
@@ -142,6 +145,7 @@ def begin(root: Path, skill: str, command: str, model: str | None) -> dict | Non
     """Check the budget and log the start of a run; None when the skill lists no O*NET task."""
     if command not in COMMANDS:
         raise ValueError(f"command must be one of {COMMANDS}")
+    log_name(skill)
     skill_dir = root / "skills" / skill
     try:
         manifest = json.loads((skill_dir / "manifest.json").read_text(encoding="utf-8"))

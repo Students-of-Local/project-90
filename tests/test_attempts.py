@@ -173,6 +173,14 @@ class TestBudget(AttemptFixture):
         (folder / "notes.txt").write_text("x\n", encoding="utf-8")
         self.refused("eval", "notes.txt is not a <skill>.jsonl attempt log")
 
+    def test_a_skill_id_that_leaves_the_attempts_folder_is_refused(self) -> None:
+        for bad in ("../skills/demo", "Demo", "demo/x"):
+            with self.subTest(bad=bad), self.assertRaises(attempts.AttemptError) as ctx:
+                attempts.begin(self.root, bad, "eval", "m")
+            self.assertIn("is not a skill id", str(ctx.exception))
+        written = [p for p in self.root.rglob("*.jsonl")]
+        self.assertEqual(written, [], "a refused id writes no log anywhere")
+
     def test_a_deleted_legacy_log_is_refused(self) -> None:
         legacy = self.root / attempts.LEGACY_LOG
         legacy.parent.mkdir(parents=True, exist_ok=True)
