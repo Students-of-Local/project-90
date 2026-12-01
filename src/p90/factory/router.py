@@ -161,9 +161,10 @@ class Router:
 
     def route(
         self, task_kind: str, prompt: str, max_tokens: int, prefer: str | None = None,
-        *, family_id: str = "", stage: str = "",
+        *, family_id: str = "", stage: str = "", avoid: frozenset[str] = frozenset(),
     ) -> Result:
-        """`prefer` (a lane id or a model) moves matches first; it cannot add a candidate.
+        """`prefer` (a lane id or a model) moves matches first; it cannot add a candidate. `avoid` (model families)
+        drops every candidate of those families, so a reply a gate would refuse for its family is never bought.
 
         Within a family stage the same prompt gets the same paid reply back, so a stage rerun
         after a kill buys nothing twice. A runner that wants several samples puts the sample
@@ -173,8 +174,11 @@ class Router:
         if not tiers:
             raise RouteError(f"unknown task kind: {task_kind}")
         tier = tiers[self.tier_index(tiers, family_id, stage)]
-        candidates = sorted(tier, key=lambda c: prefer not in (c.lane, c.model))
+        allowed = [c for c in tier if model_family(c.model) not in avoid]
+        candidates = sorted(allowed, key=lambda c: prefer not in (c.lane, c.model))
         refused: list[tuple[str, str, str, str]] = []
+        if not candidates:
+            raise NoOpenLane(task_kind, refused, None)
         key = self.request_key(prompt, max_tokens, family_id=family_id, stage=stage)
         for candidate in candidates if family_id and stage else ():
             kept = self.ledger.cached_reply(reply_key(key, candidate.model))
@@ -460,5 +464,5 @@ def reply_key(request_key: str, model: str) -> str:
     return hashlib.sha256(f"{request_key}\0{model}".encode()).hexdigest()
 
 
-def route(task_kind: str, prompt: str, max_tokens: int, prefer: str | None = None, **context: str) -> Result:
+def route(task_kind: str, prompt: str, max_tokens: int, prefer: str | None = None, **context) -> Result:
     return Router().route(task_kind, prompt, max_tokens, prefer, **context)

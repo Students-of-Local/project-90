@@ -15,8 +15,8 @@ from p90.factory.queue import QueueError, _canon, _documents, _nodes, heldout_va
 from p90.script_runner import CHECK_DRIVER, checker_files, driver_stdin, driver_verdicts
 
 CHECK_TIMEOUT = 300
-# A dev ("d-") or held-out ("h-") row id: short and plain, so no case text can ride in it.
-ROW_ID = re.compile(r"[dh]-[A-Za-z0-9-]{1,40}")
+# A dev ("d-"), held-out ("h-") or validation ("v-") row id: short and plain, so no case text can ride in it.
+ROW_ID = re.compile(r"[dhv]-[A-Za-z0-9-]{1,40}")
 JUNK = " }junk"
 
 
@@ -129,16 +129,29 @@ def data_gate(rows: list[dict], family: dict, per_task: int, check: Path, schema
 
 
 def overlap_gate(heldout: list[dict], dev: list[dict]) -> None:
-    """No held-out input equals a dev input, no ids are shared, and no dev value is a held-out value the
-    queue's leak check would refuse at commit."""
+    """No held-out input equals a dev input, no ids are shared, and no dev value is, or holds as text, a held-out
+    value the queue's leak check would refuse at commit. `dev` is every committed row: dev and validation."""
     dev_inputs, dev_ids = {normalized(row["input"]) for row in dev}, {row["id"] for row in dev}
     for number, row in enumerate(heldout, 1):
         if normalized(row["input"]) in dev_inputs or row["id"] in dev_ids:
             raise GateFailed("overlap", f"row {number}")
-    needles, _texts = heldout_values(json.dumps(row) for row in heldout)
+    needles, texts = heldout_values(json.dumps(row) for row in heldout)
     for number, row in enumerate(dev, 1):
         if any(_canon(node) in needles for doc in _documents(json.dumps(row)) for node in _nodes(doc)):
             raise GateFailed("overlap", f"dev row {number}")
+        flat = [" ".join(json.dumps(row, ensure_ascii=escaped).split()) for escaped in (False, True)]
+        if any(form in text for form in texts for text in flat):  # a held-out text inside a value, as the queue refuses
+            raise GateFailed("overlap", f"dev row {number}")
+
+
+def validation_gate(rows: list[dict], dev: list[dict]) -> None:
+    """Every validation row id starts with "v-", and no validation row shares an input or an id with a dev row."""
+    dev_inputs, dev_ids = {normalized(row["input"]) for row in dev}, {row["id"] for row in dev}
+    for number, row in enumerate(rows, 1):
+        if not row["id"].startswith("v-"):
+            raise GateFailed("row format", f"row {number}")
+        if normalized(row["input"]) in dev_inputs or row["id"] in dev_ids:
+            raise GateFailed("overlap", f"row {number}")
 
 
 def private_dir(path: Path) -> Path:

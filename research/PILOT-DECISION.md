@@ -21,7 +21,7 @@ Cost is not what blocks it. In the pilots, the factory taught skills that passed
 
 ## Why the skills passed dev and failed blind
 
-The factory has two generators. Generator A writes the dev cases. The author model sees them and fixes the skill until it passes them. Generator B comes from a different model family and writes the blind cases, which the author never sees.
+During the pilots the factory had two generators. Generator A writes the dev cases. The author model sees them and fixes the skill until it passes them. Generator B comes from a different model family and writes the blind cases, which the author never sees.
 
 So every fix round tunes the skill to one generator's cases. A skill can learn the quirks of A's case layout and still fail on cases written another way. The two pilots fit that pattern. Both evaluations run the same code (`evaluate_skill`, the same sandbox and the same renderer handling), and generator B's cases pass the same checker gate, so the likeliest cause is the cases, not a scoring path. The validation split below tests that: if skills that pass it still fail blind, this diagnosis is wrong.
 
@@ -43,7 +43,7 @@ At the itemized-invoice rate, three full attempts per task would run past the cr
 
 ## What changes before scaling
 
-1. **Validation split.** A third generator writes a validation split the author can see. It comes from a different model family than the author, from the same family as generator B, and uses its own script and seed. A dev fix round passes only with 0 failures across dev plus validation. The held-out cases stay blind and unchanged. No RUBRIC rule changes. One limit: the validation split shares generator B's model family, so a skill could fit that family's style without generalizing. A pass on validation is necessary for the diagnosis, not proof of it.
+1. **Validation split.** A third generator writes a validation split the author can see. It comes from a third model family (gpt-oss, Llama or GLM), outside both the author's family and generator B's, and uses its own script and seed. A dev fix round passes only with 0 failures across dev plus validation. The held-out cases stay blind and unchanged. No RUBRIC rule changes. The first plan drew it from generator B's family; review moved it to a third family so a skill cannot pass by fitting B's style. A pass on validation is necessary for the diagnosis, not proof of it.
 2. **Two fresh pilot families**, from sampled tasks other than these four, run through the new stage. Scaling starts once both reach a final result and at least one is P90 Certified. If both fail again, the next step is a written diagnosis before any more sampled tasks are spent.
 
 Factory fixes found during the pilots and already merged: Gemini thinking level (#109), the renderer wiring (#107), the renderer gate (#111) and the author reply parser (#112).

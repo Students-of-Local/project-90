@@ -126,6 +126,7 @@ for sample in SAMPLES:
                           "input": f"name: {name}; count: {k}", "expected": {"name": name, "count": k}}))
 '''
 GEN_HELDOUT = GEN_DEV.replace("Dev cases", "Blind cases").replace('"d-', '"h-').replace("item", "zed").replace("count: {k}", "count: {k + 100}").replace('"count": k}', '"count": k + 100}')
+GEN_VALIDATION = GEN_DEV.replace("Dev cases", "Validation cases").replace('"d-', '"v-').replace("item", "val").replace("count: {k}", "count: {k + 200}").replace('"count": k}', '"count": k + 200}')
 
 
 def generator(source: str = GEN_DEV, samples=(10, 11)) -> str:
@@ -172,8 +173,9 @@ class FakeRouter:
         self.ledger = Ledger(directory, secrets=())
         self.replies, self.calls = list(replies), []
 
-    def route(self, kind, prompt, max_tokens, prefer=None, *, family_id="", stage=""):
-        self.calls.append({"kind": kind, "prompt": prompt, "max_tokens": max_tokens, "family_id": family_id, "stage": stage})
+    def route(self, kind, prompt, max_tokens, prefer=None, *, family_id="", stage="", avoid=frozenset()):
+        self.calls.append({"kind": kind, "prompt": prompt, "max_tokens": max_tokens, "family_id": family_id, "stage": stage,
+                           "avoid": avoid})
         text, model = self.replies.pop(0)
         return Result(text, "fake-lane", model, Decimal(0), 0, 0, 0, "req")
 

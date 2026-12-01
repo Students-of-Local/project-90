@@ -35,7 +35,7 @@ SKILL_MD_PATH, CHECK_PATH = f"{SKILL}/SKILL.md", f"{SKILL}/scripts/check.py"
 
 
 def rows(samples: dict[int, int], prefix: str = "h") -> list[dict]:
-    word = "zed" if prefix == "h" else "item"
+    word = {"h": "zed", "v": "val"}.get(prefix, "item")
     return [{"id": f"{prefix}-{s}-{k}", "sample_no": s, "input": f"name: {word}{s}x{k}; count: {k}",
              "expected": {"name": f"{word}{s}x{k}", "count": k}} for s, n in samples.items() for k in range(n)]
 
@@ -79,6 +79,7 @@ class Harness(unittest.TestCase):
             (self.worktree / name).write_text(content)
         self.write_protocol()
         write_jsonl(self.worktree / SKILL / "evals" / "dev.jsonl", rows({10: 3, 11: 3}, "d"))
+        write_jsonl(self.worktree / SKILL / "evals" / "validation.jsonl", rows({10: 1, 11: 1}, "v"))
         self.git("add", "-A")
         self.git("commit", "-q", "-m", f"factory({FAMILY_ID}): spec\n\nP90-Stage: spec")
         self.state, self.heldout = self.root / "state", self.root / "queue-heldout.jsonl"
@@ -588,7 +589,7 @@ class DevEvalStage(Harness):
 
     def test_case_20_still_failing_after_3_rounds(self) -> None:
         fix = lambda n: (reply({SKILL_MD_PATH: f"---\nname: demo-fam\ndescription: try {n}\n---\n\n# Try {n}\n"}), "claude-haiku-5-5")  # noqa: E731
-        with self.assertRaisesRegex(QueueError, "^dev 2 failures after 3 fix rounds$"):
+        with self.assertRaisesRegex(QueueError, r"^dev 2 failures \(2 dev, 0 validation\) after 3 fix rounds$"):
             self.run_dev([2, 2, 2, 2], [fix(1), fix(2), fix(3)])
         self.assertEqual([re.search(r"Fix round (\d)", c["prompt"]).group(1) for c in self.router.calls], ["1", "2", "3"])
         self.assertEqual(self.dev_outcomes(), [("claude-haiku-5-5", False)] * 3)

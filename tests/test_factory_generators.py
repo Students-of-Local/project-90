@@ -14,7 +14,7 @@ from p90.factory.outcomes import outcomes, record_outcome
 from p90.factory.queue import QueueError
 from p90.factory.router import load_cascade, model_family
 from tests.factory_family_fixtures import (
-    CHECK_PY, FAMILY_ID, GEN_DEV, GEN_HELDOUT, MANIFEST, SKILL_MD, FakeRouter, context, family, generator,
+    CHECK_PY, FAMILY_ID, GEN_DEV, GEN_HELDOUT, GEN_VALIDATION, MANIFEST, SKILL_MD, FakeRouter, context, family, generator,
     make_worktree, reply, skill_files, test_sandbox,
 )
 from tests.test_factory_router import CFG
@@ -91,9 +91,11 @@ class GeneratorStage(unittest.TestCase):
         self.stored, self.argv = [], []
 
     def run_gen(self, gen_a: str = "", gen_b: str = "", *, spec_model="claude-haiku-5-5", b_model="gemini-3.1-flash-lite",
-                b_files: dict | None = None):
+                b_files: dict | None = None, c_model: str = ""):
         b_files = b_files or {"gen_heldout.py": gen_b or generator(GEN_HELDOUT)}
-        replies = [(reply({GEN: gen_a or generator()}), "claude-haiku-5-5"), (reply(b_files), b_model)]
+        c_files = {"gen_validation.py": generator(GEN_VALIDATION)}
+        replies = [(reply({GEN: gen_a or generator()}), "claude-haiku-5-5"), (reply(c_files), c_model or "gpt-oss-120b"),
+                   (reply(b_files), b_model)]
         self.router = FakeRouter(self.root / "ledger", replies)
         record_outcome(self.router.ledger, FAMILY_ID, "spec", spec_model, True)
 
@@ -119,9 +121,9 @@ class GeneratorStage(unittest.TestCase):
         self.assertFalse(list(self.worktree.rglob("*heldout*")))
         script = self.state / "factory" / "heldout" / FAMILY_ID / "gen_heldout.py"
         self.assertEqual(stat.S_IMODE(script.stat().st_mode), 0o600)
-        self.assertEqual([c["kind"] for c in self.router.calls], ["draft", "heldout_gen_not_anthropic"])
+        self.assertEqual([c["kind"] for c in self.router.calls], ["draft", "validation_gen", "heldout_gen_not_anthropic"])
         self.assertEqual([(r["stage"], r["passed"]) for r in outcomes(self.router.ledger)],
-                         [("spec", True), ("generator", True), ("heldout_gen", True)])
+                         [("spec", True), ("generator", True), ("validation_gen", True), ("heldout_gen", True)])
 
     def test_case_10_a_missing_sample_no_is_named_without_content(self) -> None:
         message = self.failing("gate coverage failed: sample_no 11", "generator", "claude-haiku-5-5", gen_a=generator(samples=(10,)))
@@ -133,7 +135,7 @@ class GeneratorStage(unittest.TestCase):
 
     def test_case_13_held_out_writer_avoids_the_spec_authors_family(self) -> None:
         self.failing("spec author's model family", "heldout_gen", "claude-sonnet-5-5", b_model="claude-sonnet-5-5")
-        self.assertEqual(self.router.calls[1]["kind"], "heldout_gen_not_anthropic")
+        self.assertEqual(self.router.calls[2]["kind"], "heldout_gen_not_anthropic")
         self.assertEqual(self.stored, [])
 
     def test_generator_b_needs_both_model_families_known(self) -> None:
@@ -145,12 +147,12 @@ class GeneratorStage(unittest.TestCase):
 
     def test_a_gemini_spec_author_gets_the_not_google_kind(self) -> None:
         self.run_gen(spec_model="gemini-3.1-flash-lite", b_model="claude-haiku-5-5")
-        self.assertEqual(self.router.calls[1]["kind"], "heldout_gen_not_google")
+        self.assertEqual([c["kind"] for c in self.router.calls[1:]], ["validation_gen", "heldout_gen_not_google"])
 
     def test_case_14_generator_b_sees_schema_and_checker_only(self) -> None:
         (self.worktree / SKILL / "scripts" / "render.py").write_text("# RENDER_MARKER\n")
         self.run_gen()
-        prompt = self.router.calls[1]["prompt"]
+        prompt = self.router.calls[2]["prompt"]
         self.assertIn(json.dumps(MANIFEST["output_schema"], indent=2), prompt)
         self.assertIn(CHECK_PY.strip(), prompt)
         for marker in ("# Demo", SKILL_MD.splitlines()[-1], "GEN_DEV_MARKER", "RENDER_MARKER", "item0x10x0", "bare_prompt"):
@@ -195,11 +197,11 @@ class GeneratorPromptsStateTheIdRule(unittest.TestCase):
     PROMPTS = Path(__file__).resolve().parents[1] / "src" / "p90" / "factory" / "prompts"
 
     def test_the_gate_rule_is_the_one_the_prompts_state(self) -> None:
-        self.assertEqual(ROW_ID.pattern, r"[dh]-[A-Za-z0-9-]{1,40}",
-                         "ROW_ID changed: restate the id rule in generator_a.md and generator_b.md")
+        self.assertEqual(ROW_ID.pattern, r"[dhv]-[A-Za-z0-9-]{1,40}",
+                         "ROW_ID changed: restate the id rule in generator_a.md, generator_b.md and generator_c.md")
 
     def test_each_prompt_states_the_rule_with_an_example_the_gate_accepts(self) -> None:
-        for name, prefix in (("generator_a.md", "d-"), ("generator_b.md", "h-")):
+        for name, prefix in (("generator_a.md", "d-"), ("generator_b.md", "h-"), ("generator_c.md", "v-")):
             with self.subTest(name):
                 text = " ".join((self.PROMPTS / name).read_text(encoding="utf-8").split())
                 self.assertIn(f"starts with `{prefix}`, then 1 to 40 letters, digits or hyphens", text)
