@@ -18,7 +18,9 @@ from p90.factory.lanes import load_lanes
 from p90.factory.ledger import STATE_ENV, Ledger, lane_status
 from p90.factory.outcomes import record_outcome
 from p90.factory.providers import ProviderError, Reply, classify
-from p90.factory.router import Candidate, LaneExhausted, NoOpenLane, ReplyLost, RouteError, Router, load_cascade
+from p90.factory.router import (
+    Candidate, LaneExhausted, NoOpenLane, ReplyLost, RouteError, Router, load_cascade, model_family,
+)
 
 D = Decimal
 CFG = load_lanes()
@@ -87,6 +89,21 @@ class RouterCase(RouterHarness):
         self.assertEqual(self.router().route("draft", "x", 5, prefer="gemini-1").lane, "gemini-1")
         self.assertEqual(self.router().route("draft", "x", 5, prefer="nous").lane, "claude-1")
         self.assertEqual(load_cascade(CFG)["bulk_label"][0][0].lane, "claude-1")
+
+    def test_an_anthropic_familys_held_out_writer_escalates_to_gemini_flash(self) -> None:
+        """Pilot 2026-12-01: the held-out writer had one tier, so a Flash-Lite miss was retried on Flash-Lite."""
+        kind, stage = "heldout_gen_not_anthropic", "heldout_gen"
+        first = self.router().route(kind, "write", 10, family_id="f1", stage=stage)
+        self.assertEqual((first.lane, first.model), ("gemini-1", LITE))
+        record_outcome(self.ledger, "f1", stage, LITE, False)
+        once = self.router().route(kind, "write again", 10, family_id="f1", stage=stage)
+        self.assertEqual(once.model, LITE)  # one failure is not enough to escalate
+        record_outcome(self.ledger, "f1", stage, LITE, False)
+        twice = self.router().route(kind, "write a third time", 10, family_id="f1", stage=stage)
+        self.assertEqual((twice.lane, twice.model), ("gemini-1", "gemini-3.8-flash"))
+        self.assertNotEqual(model_family(twice.model), "anthropic")
+        spec = self.router().route("draft", "spec", 10, family_id="f2", stage="spec")
+        self.assertEqual(spec.model, HAIKU)  # the draft order still starts with Haiku
 
     def test_free_quota_parks_the_lane_until_it_comes_back(self) -> None:
         """A2-r1 #44 F3: a used-up free quota is not a permanent exhaustion."""
