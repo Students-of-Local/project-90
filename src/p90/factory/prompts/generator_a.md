@@ -10,7 +10,8 @@ Python script that prints development cases for every task of the family.
 - It prints one JSON object per line to stdout and nothing else:
   `{"id": str, "sample_no": int, "input": ..., "expected": ...}`.
 - Exactly N rows for every `sample_no` in the family file, and no other sample numbers.
-- Every `id` is unique across all three seeds (put the seed and the sample number in it). No two rows
+- Every `id` starts with `d-`, then 1 to 40 letters, digits or hyphens, and nothing else (for example
+  `d-s0-t773-00`). It is unique across all three seeds (put the seed and the sample number in it). No two rows
   share an input, even after lowercasing and folding whitespace.
 - `expected` is exactly the answer the checker accepts: `check_grade(case, output)` returns `[]` when
   `output` is `expected` (as JSON text when it is an object). It must match the manifest's output schema.

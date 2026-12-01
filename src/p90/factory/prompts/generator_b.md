@@ -10,7 +10,8 @@ cases grade a skill you will never see, so make them hard and varied the way rea
 - It prints one JSON object per line to stdout and nothing else:
   `{"id": str, "sample_no": int, "input": ..., "expected": ...}`.
 - Exactly N rows for every `sample_no` in the family file, and no other sample numbers.
-- Every `id` is unique and starts with `h-`. No two rows share an input, even after lowercasing and
+- Every `id` starts with `h-`, then 1 to 40 letters, digits or hyphens, and nothing else (for example
+  `h-t773-00`). It is unique. No two rows share an input, even after lowercasing and
   folding whitespace.
 - `expected` is exactly the answer the checker accepts: `check_grade(case, output)` returns `[]` when
   `output` is `expected` (as JSON text when it is an object). It must match the output schema below.
