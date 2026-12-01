@@ -12,21 +12,52 @@ from collections import Counter
 from pathlib import Path
 
 from p90.factory.queue import QueueError, _canon, _documents, _nodes, heldout_values
+from p90.honesty import _matches_top_level_schema
 from p90.script_runner import CHECK_DRIVER, checker_files, driver_stdin, driver_verdicts
 
 CHECK_TIMEOUT = 300
 # A dev ("d-"), held-out ("h-") or validation ("v-") row id: short and plain, so no case text can ride in it.
 ROW_ID = re.compile(r"[dhv]-[A-Za-z0-9-]{1,40}")
 JUNK = " }junk"
+# Runs the spec's answer key on each row's facts and prints, behind a nonce read before answer.py loads, `[expected]`
+# for each row it answered and `[]` for each it could not.
+ANSWER_DRIVER = """import contextlib, importlib.util, io, json, os, sys
+def main():
+    nonce, jobs = sys.stdin.readline().strip(), json.loads(sys.stdin.read())
+    dumps, loads, write, leave = json.dumps, json.loads, os.write, os._exit
+    quiet, buffer = contextlib.redirect_stdout, io.StringIO
+    spec = importlib.util.spec_from_file_location("p90_answer", "scripts/answer.py")
+    module = importlib.util.module_from_spec(spec)
+    try:
+        with quiet(buffer()):
+            spec.loader.exec_module(module)
+        answer = module.answer
+    except BaseException:
+        answer = None
+    results = []
+    for facts in jobs:
+        try:
+            with quiet(buffer()):
+                results.append([loads(dumps(answer(facts), allow_nan=False))])
+        except BaseException:
+            results.append([])
+    data = ("\\n" + nonce + " " + dumps(results) + "\\n").encode()
+    while data:
+        data = data[write(1, data):]
+    leave(0)
+main()
+"""
 
 
 class GateFailed(QueueError):
     def __init__(self, gate: str, where: str):
-        super().__init__(f"gate {gate} failed: {where}")
+        super().__init__(f"gate {gate}{'' if gate.endswith(' failed') else ' failed'}: {where}")  # "answer failed" once
         self.gate = gate
 
 
-def parse_rows(stdout: bytes) -> list[dict]:
+def parse_rows(stdout: bytes, answer: str = "expected") -> list[dict]:
+    """JSON lines of `{"id", "sample_no", "input", answer}` and no other key. A generator writes `"facts"` (rule 1: a
+    row that carries its own expected is refused); the committed splits hold `"expected"`."""
     rows = []
     for number, line in enumerate(stdout.decode("utf-8", "replace").splitlines(), 1):
         if not line.strip():
@@ -35,11 +66,68 @@ def parse_rows(stdout: bytes) -> list[dict]:
             row = json.loads(line)
         except ValueError:
             raise GateFailed("row format", f"line {number}") from None
-        if not (isinstance(row, dict) and set(row) == {"id", "sample_no", "input", "expected"}
+        if not (isinstance(row, dict) and set(row) == {"id", "sample_no", "input", answer}
                 and isinstance(row["id"], str) and ROW_ID.fullmatch(row["id"]) and type(row["sample_no"]) is int):
             raise GateFailed("row format", f"line {number}")
         rows.append(row)
     return rows
+
+
+def answer_rows(rows: list[dict], answer: Path, facts_schema, sandbox) -> list[dict]:
+    """Rule 1, the spec owns the answer: each row's facts must match the manifest's facts_schema (else `row format`),
+    and its expected is `answer(facts)` from the spec's scripts/answer.py, run in the sandbox (`answer failed` when it
+    raises or gives no JSON value). The rows come back as the committed splits hold them, without their facts."""
+    if not isinstance(facts_schema, dict) or answer.is_symlink() or not answer.is_file():
+        raise GateFailed("answer key", "no facts_schema or scripts/answer.py")
+    for number, row in enumerate(rows, 1):
+        if not isinstance(row["facts"], dict) or not _matches_top_level_schema(row["facts"], facts_schema):
+            raise GateFailed("row format", f"row {number}")
+    if not rows:
+        return []
+    nonce, stdin = driver_stdin([row["facts"] for row in rows])
+    done = sandbox(["python3", "-I", "-c", ANSWER_DRIVER], {"scripts/answer.py": answer}, CHECK_TIMEOUT, stdin=stdin)
+    lines = done.stdout.decode("utf-8", "replace").splitlines()
+    try:
+        found = json.loads(lines[-1][len(nonce) + 1:]) if lines and lines[-1].startswith(nonce + " ") else None
+    except ValueError:
+        found = None
+    if done.returncode != 0 or not isinstance(found, list) or len(found) != len(rows):
+        raise GateFailed("answer failed", "answer.py gave no result")
+    for number, result in enumerate(found, 1):
+        if not (isinstance(result, list) and len(result) == 1):
+            raise GateFailed("answer failed", f"row {number}")
+    return [{"id": row["id"], "sample_no": row["sample_no"], "input": row["input"], "expected": result[0]}
+            for row, result in zip(rows, found)]
+
+
+def facts_schema_problem(schema, where: str = "") -> str | None:
+    """The path of the first fact in facts_schema that a row could not state in its input, else None. The root is an
+    object; every object lists its properties with `additionalProperties: false`; every leaf is a string, number or
+    integer; only a number may carry `"x-percent": true`; and an `enum` fact lists strings, maps each one in
+    `"x-cues"` to a non-empty list of the phrases that signal it, and may map task ids in `"x-task-values"` to the
+    values that task uses (rule 4)."""
+    name, kind = where or "facts_schema", schema.get("type") if isinstance(schema, dict) else None
+    if not isinstance(schema, dict) or ("x-percent" in schema and not (schema["x-percent"] is True
+                                                                       and kind in ("number", "integer"))):
+        return name
+    if "enum" not in schema and ("x-cues" in schema or "x-task-values" in schema):
+        return name
+    if "enum" in schema:
+        values, cues = schema["enum"], schema.get("x-cues")
+        phrases = isinstance(cues, dict) and all(
+            isinstance(c, list) and c and all(isinstance(p, str) and p.strip() for p in c) for c in cues.values())
+        tasks = schema.get("x-task-values", {})
+        used = isinstance(tasks, dict) and all(isinstance(v, list) and v and set(v) <= set(values) for v in tasks.values())
+        good = (kind in (None, "string") and isinstance(values, list) and values and phrases and used
+                and all(isinstance(v, str) for v in values) and set(cues) == set(values))
+        return None if good and where else name
+    if kind == "object" and isinstance(schema.get("properties"), dict) and schema["properties"] \
+            and schema.get("additionalProperties") is False:
+        return next((found for key, sub in schema["properties"].items()
+                     if (found := facts_schema_problem(sub, f"{where}.{key}" if where else key)) is not None), None)
+    if kind == "array" and where:
+        return facts_schema_problem(schema.get("items"), f"{where}[]")
+    return None if kind in ("string", "number", "integer") and where else name
 
 
 def normalized(value) -> str:
@@ -98,8 +186,9 @@ def rejected(sandbox, check: Path, pairs: list[tuple[dict, str]]) -> list[bool]:
 
 
 def data_gate(rows: list[dict], family: dict, per_task: int, check: Path, schema: dict | None, sandbox) -> None:
-    """Rule 10: coverage, unique ids, unique inputs, expected passes check, and the mutation gate, which needs an
-    output schema and a checker that rejects every wrong answer made from each row. Rows are named by position."""
+    """Rule 10: coverage, unique ids, unique inputs, answer failed (the answer key's expected passes the check), and
+    the mutation gate, which needs an output schema and a checker that rejects every wrong answer made from each row.
+    Rows are named by position."""
     if not isinstance(schema, dict) or not schema:
         raise GateFailed("mutation", "no output_schema")
     counts = Counter(row["sample_no"] for row in rows)
@@ -120,7 +209,7 @@ def data_gate(rows: list[dict], family: dict, per_task: int, check: Path, schema
     cases = [{"id": row["id"], "input": row["input"], "expected": row["expected"]} for row in rows]
     for number, no in enumerate(rejected(sandbox, check, [(case, as_output(case["expected"])) for case in cases]), 1):
         if no:
-            raise GateFailed("expected passes check", f"row {number}")
+            raise GateFailed("answer failed", f"row {number}")  # expected is answer.py's: rule 1
     wrong = [(number, kind, (case, as_output(bad))) for number, (row, case) in enumerate(zip(rows, cases), 1)
              for kind, bad in mutations(row["expected"], schema)]
     for (number, kind, _pair), no in zip(wrong, rejected(sandbox, check, [w[2] for w in wrong])):

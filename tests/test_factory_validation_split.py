@@ -15,7 +15,7 @@ from p90.factory.outcomes import outcomes, record_outcome
 from p90.factory.queue import QueueError, stage_paths
 from p90.factory.router import NoOpenLane, Result, load_cascade, model_family
 from tests.factory_family_fixtures import (
-    CHECK_PY, FAMILY_ID, GEN_HELDOUT, GEN_VALIDATION, MANIFEST, SKILL_MD, FakeRouter, context, generator, make_worktree,
+    FAMILY_ID, GEN_HELDOUT, GEN_VALIDATION, MANIFEST, SKILL_MD, FakeRouter, context, generator, make_worktree,
     reply, skill_files, test_sandbox,
 )
 from tests.test_factory_grader import SKILL, SKILL_MD_PATH, Harness
@@ -199,10 +199,10 @@ class GeneratorC(unittest.TestCase):
     def test_rule_2_c_sees_what_b_sees(self) -> None:
         self.run_gen()
         prompt = self.router.calls[1]["prompt"]
-        self.assertIn(json.dumps(MANIFEST["output_schema"], indent=2), prompt)
-        self.assertIn(CHECK_PY.strip(), prompt)
+        self.assertIn(json.dumps(MANIFEST["facts_schema"], indent=2), prompt)
         self.assertIn("gen_validation.py", prompt)
-        for marker in ("# Demo", SKILL_MD.splitlines()[-1], "GEN_DEV_MARKER", "item0x10x0", "bare_prompt"):
+        for marker in ("# Demo", SKILL_MD.splitlines()[-1], "GEN_DEV_MARKER", "item0x10x0", "bare_prompt", "def check_grade",
+                       "def answer"):
             self.assertNotIn(marker, prompt)
 
     def test_rule_6_seed_validation_same_n_as_b_and_a_rerun_reproduces_the_rows(self) -> None:

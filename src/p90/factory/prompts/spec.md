@@ -16,7 +16,7 @@ $family_json
 1. `skills/$family_id/manifest.json` follows the template manifest below. Set `"id": "$family_id"`,
    `"fulfills": ["$family_id"]`, `"max_params_b"` at most 3.0, `"checker": "scripts/check.py"`, and an
    `output_schema` (a JSON Schema object with `"type": "object"`) for the answer the student gives.
-   `output_schema` is the shape of the final answer: the generators write their expected answers to it.
+   `output_schema` is the shape of the final answer, the one `scripts/answer.py` returns.
    Do not write `scripts/render.py` or set `"renderer"`; the gate refuses a renderer at this stage. If the
    student gets arithmetic or parsing wrong, a dev fix round adds render.py, which runs if and only if the
    manifest names it, as `python3 -I scripts/render.py --input <file>` on the student's reply.
@@ -42,6 +42,23 @@ $family_json
    `importlib.util`), proves valid outputs pass, and proves realistic bad outputs fail with a line such as
    `self.assertTrue(check_grade(case, bad_output))`. It must pass under `python3 -I` with no network.
 5. Never copy real personal data. Invent neutral names, numbers and places.
+6. You own the answer key. Set `"facts_schema"` in the manifest: a JSON Schema object with `"type": "object"`,
+   `"required"` and `"additionalProperties": false`, listing the values a case states and nothing else (the
+   numbers, names and categories a reader takes from the input). Give each property a `"description"`. Every
+   leaf fact is a string, a number or an integer; objects and arrays may group them, and every object sets
+   `"additionalProperties": false`. Mark a number the input states as a percent with `"x-percent": true`.
+   Make every category an `enum` of strings with `"x-cues"`: an object that maps each value to the phrases
+   that signal it in an input, for example `{"on_time": ["on or before", "on time"], "fulfillment":
+   ["fulfilled", "fulfillment"]}`. When a task uses only some values of an enum, add `"x-task-values"`,
+   mapping its `task_id` to those values. Every input states each fact: numbers as written, an `x-percent` number as
+   `N%` or `N percent`, a string fact exactly, and an `enum` fact by one of its cues; a row that does not is
+   refused. The case generators write only these facts and an input that states them;
+   they never write an answer. Write `skills/$family_id/scripts/answer.py` with `answer(facts)`, which returns
+   the exact answer `check_grade` accepts for those facts, as a JSON value that matches `output_schema`. Every
+   convention lives here and nowhere else: percent or fraction, rounding, formula text, units, labels, tax
+   base. The factory runs `answer(facts)` on every generated row in the sandbox to set its expected answer; a
+   row it raises on, or whose answer `check_grade` rejects, is refused. Same import limits; no randomness,
+   clock, files or network.
 
 ## Template files
 

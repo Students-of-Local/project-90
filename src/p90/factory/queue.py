@@ -219,7 +219,8 @@ def stage_paths(family_id: str, stage: str) -> tuple[str, ...]:
     skill, attempts = f"skills/{family_id}", ("research/frame/attempts.jsonl", f"research/frame/attempts/{family_id}.jsonl")
     return {
         "spec": (f"{skill}/manifest.json", f"{skill}/SKILL.md", f"{skill}/scripts/check.py",
-                 f"{skill}/protocol.json", f"tests/skills/test_{family_id.replace('-', '_')}_check.py",
+                 f"{skill}/scripts/answer.py", f"{skill}/protocol.json",
+                 f"tests/skills/test_{family_id.replace('-', '_')}_check.py",
                  f"registry/domains/factory-{family_id}.json"),
         "generator": (f"{skill}/gen/gen_dev.py", f"{skill}/evals/dev.jsonl", f"{skill}/gen/gen_validation.py",
                       f"{skill}/evals/validation.jsonl"),

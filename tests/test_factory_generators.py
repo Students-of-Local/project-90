@@ -129,9 +129,9 @@ class GeneratorStage(unittest.TestCase):
         message = self.failing("gate coverage failed: sample_no 11", "generator", "claude-haiku-5-5", gen_a=generator(samples=(10,)))
         self.assertNotIn("item", message)
 
-    def test_case_11_an_expected_the_checker_rejects(self) -> None:
+    def test_case_11_facts_off_the_facts_schema(self) -> None:
         bad = generator().replace('"count": k}', '"count": str(k) if (sample, k) == (11, 2) else k}')
-        self.failing(r"^gate expected passes check failed: row 8$", "generator", "claude-haiku-5-5", gen_a=bad)
+        self.failing(r"^gate row format failed: row 8$", "generator", "claude-haiku-5-5", gen_a=bad)
 
     def test_case_13_held_out_writer_avoids_the_spec_authors_family(self) -> None:
         self.failing("spec author's model family", "heldout_gen", "claude-sonnet-5-5", b_model="claude-sonnet-5-5")
@@ -149,13 +149,13 @@ class GeneratorStage(unittest.TestCase):
         self.run_gen(spec_model="gemini-3.1-flash-lite", b_model="claude-haiku-5-5")
         self.assertEqual([c["kind"] for c in self.router.calls[1:]], ["validation_gen", "heldout_gen_not_google"])
 
-    def test_case_14_generator_b_sees_schema_and_checker_only(self) -> None:
+    def test_case_14_generator_b_sees_the_facts_schema_only(self) -> None:
         (self.worktree / SKILL / "scripts" / "render.py").write_text("# RENDER_MARKER\n")
         self.run_gen()
         prompt = self.router.calls[2]["prompt"]
-        self.assertIn(json.dumps(MANIFEST["output_schema"], indent=2), prompt)
-        self.assertIn(CHECK_PY.strip(), prompt)
-        for marker in ("# Demo", SKILL_MD.splitlines()[-1], "GEN_DEV_MARKER", "RENDER_MARKER", "item0x10x0", "bare_prompt"):
+        self.assertIn(json.dumps(MANIFEST["facts_schema"], indent=2), prompt)
+        markers = ("# Demo", SKILL_MD.splitlines()[-1], "GEN_DEV_MARKER", "RENDER_MARKER", "item0x10x0", "bare_prompt")
+        for marker in (*markers, "def check_grade", "answer key.\"\"\""):
             self.assertNotIn(marker, prompt)
         self.assertIn("GEN_DEV_MARKER", self.router.calls[0]["prompt"] + GEN_DEV)
 

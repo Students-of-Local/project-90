@@ -39,6 +39,11 @@ MANIFEST = {
         "type": "object", "additionalProperties": False, "required": ["name", "count"],
         "properties": {"name": {"type": "string"}, "count": {"type": "integer"}},
     },
+    "facts_schema": {
+        "type": "object", "additionalProperties": False, "required": ["name", "count"],
+        "properties": {"name": {"type": "string", "description": "The item name."},
+                       "count": {"type": "integer", "description": "The item count."}},
+    },
 }
 SKILL_MD = "---\nname: demo-fam\ndescription: Name and count to JSON.\n---\n\n# Demo\n\nOutput {\"name\": str, \"count\": int}.\n"
 CHECK_PY = '''#!/usr/bin/env python3
@@ -91,6 +96,12 @@ def main():
 if __name__ == "__main__":
     sys.exit(main())
 '''
+ANSWER_PY = '''"""The demo family's answer key."""
+
+
+def answer(facts):
+    return {"name": facts["name"], "count": facts["count"]}
+'''
 TEST_PY = '''import importlib.util
 import unittest
 from pathlib import Path
@@ -123,7 +134,7 @@ for sample in SAMPLES:
     for k in range(args.per_task):
         name = f"item{args.seed}x{sample}x{k}"
         print(json.dumps({"id": f"d-{args.seed}-{sample}-{k}", "sample_no": sample,
-                          "input": f"name: {name}; count: {k}", "expected": {"name": name, "count": k}}))
+                          "input": f"name: {name}; count: {k}", "facts": {"name": name, "count": k}}))
 '''
 GEN_HELDOUT = GEN_DEV.replace("Dev cases", "Blind cases").replace('"d-', '"h-').replace("item", "zed").replace("count: {k}", "count: {k + 100}").replace('"count": k}', '"count": k + 100}')
 GEN_VALIDATION = GEN_DEV.replace("Dev cases", "Validation cases").replace('"d-', '"v-').replace("item", "val").replace("count: {k}", "count: {k + 200}").replace('"count": k}', '"count": k + 200}')
@@ -138,6 +149,7 @@ def skill_files(**changes: str) -> dict[str, str]:
         f"skills/{FAMILY_ID}/manifest.json": json.dumps(MANIFEST, indent=2),
         f"skills/{FAMILY_ID}/SKILL.md": SKILL_MD,
         f"skills/{FAMILY_ID}/scripts/check.py": CHECK_PY,
+        f"skills/{FAMILY_ID}/scripts/answer.py": ANSWER_PY,
         TEST_PATH: TEST_PY,
     }
     files.update(changes)

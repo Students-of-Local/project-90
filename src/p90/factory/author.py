@@ -21,7 +21,8 @@ from string import Template
 
 from p90.factory.family import MIN_TRIALS, SEEDS, cases_per_task, family_sha256, load_family
 from p90.factory.generate import (
-    GateFailed, data_gate, heldout_seed, overlap_gate, parse_rows, private_dir, validation_gate, write_private,
+    GateFailed, answer_rows, data_gate, facts_schema_problem, heldout_seed, overlap_gate, parse_rows, private_dir,
+    validation_gate, write_private,
 )
 from p90.factory.ledger import Ledger, state_dir
 from p90.factory.outcomes import outcomes, record_outcome
@@ -52,8 +53,8 @@ VALIDATION_KIND = "validation_gen"  # route kind of generator C: no Anthropic or
 VALIDATION_BANNED = ("anthropic", "google")  # the families the spec author and generator B are drawn from
 # Pre-registered in protocol.json: every gate a family passes before it is P90 Certified.
 GATES = (
-    "SKILL.md length", "manifest", "scan", "checker tests", "bad output test",
-    "row format", "coverage", "unique ids", "unique inputs", "expected passes check", "mutation", "overlap",
+    "SKILL.md length", "manifest", "scan", "checker tests", "bad output test", "answer key",
+    "row format", "coverage", "unique ids", "unique inputs", "answer failed", "mutation", "overlap",
     "dev 0 failures", "heldout 0 failures", "min trials", "min per task", "coverage verdict",
 )
 REPLY_FORMAT = """## Reply format
@@ -192,6 +193,7 @@ def skill_paths(family_id: str) -> dict[str, str]:
     skill = f"skills/{family_id}"
     return {
         "manifest": f"{skill}/manifest.json", "skill": f"{skill}/SKILL.md", "check": f"{skill}/scripts/check.py",
+        "answer": f"{skill}/scripts/answer.py",
         "render": f"{skill}/scripts/render.py", "test": f"tests/skills/test_{family_id.replace('-', '_')}_check.py",
         "protocol": f"{skill}/protocol.json", "gen": f"{skill}/gen/gen_dev.py", "dev": f"{skill}/evals/dev.jsonl",
         "validation": f"{skill}/evals/validation.jsonl",
@@ -199,10 +201,10 @@ def skill_paths(family_id: str) -> dict[str, str]:
 
 
 def graded_files(root: Path, family_id: str) -> dict[str, str | None]:
-    """A hash of each file that grades the skill (checker, its test file, gen/, dev and validation cases, manifest,
-    protocol)."""
+    """A hash of each file that grades the skill (checker, answer key, its test file, gen/, dev and validation cases,
+    manifest, protocol)."""
     paths, gen = skill_paths(family_id), f"skills/{family_id}/gen"
-    found = {paths[k]: path_hash(root / paths[k]) for k in ("check", "test", "dev", "validation", "protocol")}
+    found = {paths[k]: path_hash(root / paths[k]) for k in ("check", "answer", "test", "dev", "validation", "protocol")}
     found[paths["manifest"]] = manifest_hash(root / paths["manifest"])
     found[gen] = path_hash(root / gen)
     if found[gen] == "dir":
@@ -341,7 +343,7 @@ class Author:
         record.parent.mkdir(parents=True, exist_ok=True)
         registered = json.dumps(protocol(family, family_sha256(ctx.worktree, ctx.family_id), self.model), indent=2) + "\n"
         record.write_text(registered, encoding="utf-8")
-        allowed = {paths[k] for k in ("manifest", "skill", "check", "test")}  # a renderer comes only from a dev fix
+        allowed = {paths[k] for k in ("manifest", "skill", "check", "answer", "test")}  # a renderer only from a dev fix
         template = ctx.worktree / "skills" / "_template"
         prompt = fill(
             "spec.md", family_id=ctx.family_id, family_json=json.dumps(family, indent=2, ensure_ascii=False),
@@ -392,9 +394,9 @@ class Author:
         manifest_text = (ctx.worktree / paths["manifest"]).read_text(encoding="utf-8")
         manifest, check = json.loads(manifest_text), ctx.worktree / paths["check"]
         per_task, schema = cases_per_task(len(family["tasks"])), manifest.get("output_schema")
-        shared = {
+        shared = {  # no checker or answer key: a generator writes facts, and answer.py alone sets each expected
             "family_json": json.dumps(family, indent=2, ensure_ascii=False), "per_task": str(per_task),
-            "check_py": check.read_text(encoding="utf-8").strip(),
+            "facts_schema": json.dumps(manifest.get("facts_schema"), indent=2, ensure_ascii=False),
         }
         prompt = fill("generator_a.md", family_id=ctx.family_id, manifest=manifest_text.strip(),
                       reply_format=Template(REPLY_FORMAT).substitute(allowed=paths["gen"]), **shared)
@@ -404,7 +406,7 @@ class Author:
         try:
             if not scan_path(ctx.worktree / "skills" / ctx.family_id, strict=True).passed:
                 raise GateFailed("scan", paths["gen"])
-            dev = [row for seed in range(SEEDS) for row in self.generate(gen, str(seed), per_task)]
+            dev = [row for seed in range(SEEDS) for row in self.generate(ctx, gen, str(seed), per_task)]
             wrong = next((n for n, row in enumerate(dev, 1) if not row["id"].startswith("d-")), None)
             if wrong is not None:
                 raise GateFailed("row format", f"row {wrong}")
@@ -421,12 +423,15 @@ class Author:
         heldout = self.generator_b(ctx, family, schema, check, per_task, [*dev, *validation], shared, writer)
         LOG.info("family %s: %d dev cases, %d held-out cases", ctx.family_id, len(dev), ctx.write_heldout(heldout))
 
-    def generate(self, script: Path, seed: str, per_task: int) -> list[dict]:
+    def generate(self, ctx: StageContext, script: Path, seed: str, per_task: int) -> list[dict]:
+        """The script's facts rows, each given its expected by the spec's answer key (rule 1)."""
         done = self.sandbox(["python3", "-I", script.name, "--seed", seed, "--per-task", str(per_task)],
                             {script.name: script}, GEN_TIMEOUT)
         if done.returncode != 0:
             raise GateFailed("row format", f"generator exit {done.returncode}")
-        return parse_rows(done.stdout)
+        paths = skill_paths(ctx.family_id)
+        facts_schema = json.loads((ctx.worktree / paths["manifest"]).read_text(encoding="utf-8")).get("facts_schema")
+        return answer_rows(parse_rows(done.stdout, "facts"), ctx.worktree / paths["answer"], facts_schema, self.sandbox)
 
     def spec_author(self, family_id: str) -> str:
         passed = [row["model"] for row in outcomes(self.ledger)
@@ -450,17 +455,17 @@ class Author:
             raise QueueError("unknown author family")
         return author
 
-    def other_family_script(self, ctx, schema, shared, prompt_name: str, script: str, writer: str, stage: str, kind: str,
+    def other_family_script(self, ctx, shared, prompt_name: str, script: str, writer: str, stage: str, kind: str,
                             banned: list[tuple[str, str]]):
         """Route a generator prompt with `kind` and take its one script, refused when the reply's model family is
         unknown or one of `banned`, (family, whose family it is) pairs checked in order. The router skips the banned
         families' candidates first, so no refused reply is bought; the checks here are the backstop.
 
-        The prompt sees the family file, the output schema and the checker only: never SKILL.md or the dev cases.
+        The prompt sees the family file and the facts schema only: never SKILL.md, the checker, the answer key or the
+        dev cases.
         Returns the reply's model and the script's text.
         """
-        prompt = fill(prompt_name, output_schema=json.dumps(schema, indent=2, ensure_ascii=False),
-                      reply_format=Template(REPLY_FORMAT).substitute(allowed=script), **shared)
+        prompt = fill(prompt_name, reply_format=Template(REPLY_FORMAT).substitute(allowed=script), **shared)
         result = self.router.route(kind, prompt, GEN_MAX_TOKENS, family_id=ctx.family_id, stage=stage,
                                    avoid=frozenset(family for family, _whose in banned))
         found = model_family(result.model)
@@ -485,7 +490,7 @@ class Author:
         writer's model."""
         paths, author = skill_paths(ctx.family_id), self.author_family(ctx.family_id)
         banned = [(author, "the spec author's"), *((name, "a reserved") for name in VALIDATION_BANNED if name != author)]
-        model, text = self.other_family_script(ctx, schema, shared, "generator_c.md", "gen_validation.py",
+        model, text = self.other_family_script(ctx, shared, "generator_c.md", "gen_validation.py",
                                                "validation", VALIDATION_GEN, VALIDATION_KIND, banned)
         script = ctx.worktree / "skills" / ctx.family_id / "gen" / "gen_validation.py"
         script.parent.mkdir(parents=True, exist_ok=True)
@@ -493,7 +498,7 @@ class Author:
         try:
             if not scan_path(ctx.worktree / "skills" / ctx.family_id, strict=True).passed:  # before the script runs
                 raise GateFailed("scan", "gen_validation.py")
-            rows = self.generate(script, VALIDATION_SEED, per_task)
+            rows = self.generate(ctx, script, VALIDATION_SEED, per_task)
             (ctx.worktree / paths["validation"]).write_text(
                 "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
             if not scan_path(ctx.worktree / "skills" / ctx.family_id, strict=True).passed:  # the script and its rows
@@ -506,7 +511,7 @@ class Author:
         return rows, model
 
     def generator_b(self, ctx, family, schema, check, per_task, dev, shared, validation_model: str) -> list[dict]:
-        """Sees the family file, the output schema and the checker only: never SKILL.md or the dev cases. `dev` holds
+        """Sees the family file and the facts schema only: never SKILL.md or the dev cases. `dev` holds
         the dev and validation rows, both committed, so neither may share a case with the blind ones. Its writer is
         from neither the spec author's family nor the validation writer's."""
         author = self.author_family(ctx.family_id)
@@ -514,12 +519,12 @@ class Author:
         folder = self.heldout_dir(ctx.family_id)
         seed = heldout_seed(folder)
         banned = [(author, "the spec author's"), (model_family(validation_model), "the validation writer's")]
-        model, text = self.other_family_script(ctx, schema, shared, "generator_b.md", "gen_heldout.py", "held-out",
+        model, text = self.other_family_script(ctx, shared, "generator_b.md", "gen_heldout.py", "held-out",
                                                HELDOUT_GEN, kind, banned)
         script = folder / "gen_heldout.py"
         write_private(script, text)
         try:
-            rows = self.generate(script, seed, per_task)
+            rows = self.generate(ctx, script, seed, per_task)
             data_gate(rows, family, per_task, check, schema, self.sandbox)
             overlap_gate(rows, dev)
         except GateFailed as error:
@@ -665,7 +670,12 @@ class Author:
             return gate
         if not bad_output_asserted(test.read_text(encoding="utf-8")):
             return "bad output test"
-        return None
+        manifest, answer = read_manifest(root / paths["manifest"]), root / paths["answer"]
+        facts = manifest.get("facts_schema") if isinstance(manifest, dict) else None
+        if answer.is_symlink() or not answer.is_file():
+            return "answer key"
+        problem = facts_schema_problem(facts)
+        return f"answer key ({problem[:100]})" if problem is not None else None
 
 
 def registry_shard(family: dict) -> dict:
