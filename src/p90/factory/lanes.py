@@ -17,7 +17,9 @@ from pathlib import Path
 from p90.schema import repo_root
 
 KINDS = ("free", "credit", "subscription")
-CLI_PROVIDERS = ("claude-cli", "cursor-cli")
+CLI_PROVIDERS = ("cursor-cli",)
+# The Claude CLI may not be used by the factory (owner, 2026-12-01). Named here so the loader refuses it by name.
+FORBIDDEN_PROVIDERS = ("claude-cli",)
 PROVIDERS = ("anthropic", "gemini", "openai", *CLI_PROVIDERS)
 MILLION = Decimal(1_000_000)
 
@@ -173,6 +175,8 @@ def _lane(lane_id: str, row: dict) -> Lane:
         lane = Lane(id=lane_id, **{**row, "models": tuple(row["models"])})
     except (KeyError, TypeError) as exc:
         raise ConfigError(f"Bad lane {lane_id!r}: {exc}") from None
+    if lane.provider in FORBIDDEN_PROVIDERS:
+        raise ConfigError(f"Lane {lane_id!r}: the Claude CLI may not be used by the factory (owner, 2026-12-01).")
     if lane.kind not in KINDS or lane.provider not in PROVIDERS:
         raise ConfigError(f"Lane {lane_id!r} has an unknown kind or provider.")
     if lane.not_after is not None and (

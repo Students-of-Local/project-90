@@ -84,7 +84,7 @@ class EscalationCase(RouterHarness):
         with self.assertRaises(NoOpenLane):
             self.router().smoke("nous")
         with self.assertRaises(RouteError):
-            self.router().smoke("claude-cli")
+            self.router().smoke("cursor-cli")
 
     def test_status_table_shows_a_smoke_sized_spend(self) -> None:
         self.spend("claude-1", "0.0000036")

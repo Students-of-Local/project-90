@@ -382,8 +382,9 @@ class Router:
                     raise BatchPending(lane.id, "", hold) from None
                 if error.kind == "usage_limit" or (
                     error.kind == "rate_limit" and (error.retry_after or 0) > MAX_WAIT_SECONDS
-                ):
-                    # Not billed: the provider refused before doing the work.
+                ) or (error.kind == "timeout" and lane.kind == "subscription"):
+                    # Not billed: the provider refused before doing the work, or a subscription lane with no
+                    # per-call price hung. Park the lane and let the next lane answer.
                     until = self.now() + timedelta(seconds=error.retry_after or DEFAULT_PARK_SECONDS)
                     self.ledger.park(lane.id, until, error.reason)
                     self.ledger.release(hold)
@@ -451,6 +452,7 @@ class Router:
 MODEL_FAMILIES = (
     ("anthropic", ("claude", "haiku", "sonnet", "opus")), ("google", ("gemini", "gemma")),
     ("openai", ("gpt-oss",)), ("meta", ("llama",)), ("zai", ("glm",)), ("nvidia", ("nemotron",)),
+    ("xai", ("grok",)),
 )
 
 

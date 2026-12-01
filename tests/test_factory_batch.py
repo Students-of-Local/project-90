@@ -235,7 +235,7 @@ class BatchCase(RouterHarness):
             ("openrouter", "nvidia/nemotron-3-ultra-550b-a55b:free", "standard"),
             ("huggingface", "meta-llama/Llama-3.2-3B-Instruct", "standard"),
             ("synthetic", "hf:zai-org/GLM-4.7-Flash", "standard"),
-            ("claude-cli", "haiku", "standard"), ("cursor-cli", "auto", "standard"),
+            ("cursor-cli", "grok-4.7-medium", "standard"),
         ]
         for kind in ("draft", "bulk_label"):
             tiers = [[(c.lane, c.model, c.mode) for c in tier] for tier in cascade[kind]]
