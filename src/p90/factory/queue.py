@@ -26,7 +26,7 @@ from functools import cached_property
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from p90.factory.lanes import GIT_SAFE, LaneConfig, key_free_env, load_lanes
+from p90.factory.lanes import GIT_SAFE, ConfigError, LaneConfig, key_free_env, load_lanes
 from p90.factory.ledger import Ledger, lane_status, state_dir
 from p90.factory.router import BatchPending, LaneExhausted, NoOpenLane, ReplyLost, RouteError
 from p90.schema import repo_root
@@ -163,6 +163,44 @@ QUEUE_STAGES = STAGES[STAGES.index(HELDOUT_STAGE):]
 KEPT_RUNS_DIR = "kept-runs"
 HELDOUT_FILE = "heldout.jsonl"
 HELDOUT_LINE_MIN = 16  # shorter lines, such as "{}", are too common to call a copied case
+
+
+FACTORY_TRAILER = "P90-Factory"
+UNKNOWN_FACTORY = "unknown"
+COMMIT_SHA = re.compile(r"[0-9a-f]{40}")
+
+
+def code_commit(folder: Path) -> str:
+    """The commit of the git checkout holding `folder`, or "unknown" when it is not in one or has uncommitted changes
+    to tracked files under src/. Run with git's own redirecting variables cleared, so a hook's GIT_DIR never answers."""
+    env = {k: v for k, v in os.environ.items() if k not in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE")}
+
+    def git(*args: str) -> subprocess.CompletedProcess:
+        return subprocess.run(["git", *GIT_SAFE, *args], cwd=folder, capture_output=True, env=env)
+
+    try:
+        top, head = git("rev-parse", "--show-toplevel"), git("rev-parse", "--verify", "-q", "HEAD")
+        if top.returncode or head.returncode:
+            return UNKNOWN_FACTORY
+        dirty = git("-C", top.stdout.decode().strip(), "diff", "--quiet", "HEAD", "--", "src")
+    except OSError:  # no git at all
+        return UNKNOWN_FACTORY
+    sha = head.stdout.decode().strip()
+    return sha if dirty.returncode == 0 and COMMIT_SHA.fullmatch(sha) else UNKNOWN_FACTORY
+
+
+# Read once, when the queue module is loaded: the factory code this process runs, whatever the checkout moves to later.
+FACTORY_COMMIT = code_commit(Path(__file__).resolve().parent)
+
+
+def stage_message(family_id: str, subject: str, stage: str, factory: str) -> str:
+    """A stage commit's message: its subject, then the stage and the factory commit it ran on as trailers."""
+    return f"factory({family_id}): {subject}\n\nP90-Stage: {stage}\n{FACTORY_TRAILER}: {factory}"
+
+
+def short_factory(value: str) -> str:
+    """A `P90-Factory` trailer value as `p90 factory status` shows it: 12 hex digits, "unknown" as is, "-" for none."""
+    return value[:12] if value else "-"
 
 
 # Git's own files a stage must leave alone, inside the common git dir and the worktree's private one.
@@ -488,6 +526,7 @@ class Queue:
         self._cfg, self._env = cfg, env
         self.progress = progress or WebhookProgress()
         self.grader = grader
+        self.factory_commit = FACTORY_COMMIT  # stamped on every stage commit as P90-Factory
         self.now: Callable[[], datetime] = lambda: datetime.now(timezone.utc)
         self.wakes: list[datetime | None] = []
         self.not_before: dict[str, datetime] = {}  # families resting after a lost reply
@@ -773,6 +812,33 @@ class Queue:
                 found.append((row["id"], "kept (another factory command has it)"))
         return found
 
+    def factory_commits(self, rows: Iterable[Mapping]) -> dict[str, str]:
+        """Each family's `P90-Factory` trailer on its latest stage commit (its row's last_commit), "" when absent or
+        when the commit is not in the repository. One git call for every row; one per row only if that one fails."""
+        rows = list(rows)
+        shas = {row["id"]: row["last_commit"] for row in rows if COMMIT_SHA.fullmatch(row["last_commit"])}
+        fmt = f"--format=%H%x09%(trailers:key={FACTORY_TRAILER},valueonly,separator=%x2C)"
+
+        try:
+            env = self._git_env
+        except (OSError, ConfigError):  # status needs no lanes config; with none to read, every P90_ variable goes
+            env = {k: v for k, v in key_free_env(()).items() if not k.startswith("P90_")}
+
+        def trailers(*commits: str) -> dict[str, str] | None:
+            if not commits:
+                return None
+            done = subprocess.run(["git", *GIT_SAFE, "show", "-s", fmt, *commits, "--"], cwd=self.repo,
+                                  capture_output=True, env=env)
+            if done.returncode:
+                return None
+            lines = done.stdout.decode("utf-8", "replace").splitlines()
+            return {sha: value.strip() for sha, _, value in (line.partition("\t") for line in lines)}
+
+        found = trailers(*dict.fromkeys(shas.values()))
+        if found is None:
+            found = {sha: (trailers(sha) or {}).get(sha, "") for sha in set(shas.values())}
+        return {row["id"]: found.get(shas.get(row["id"], ""), "") for row in rows}
+
     def _stage_of_head(self, worktree: Path) -> str:
         return self._git("log", "-1", "--format=%(trailers:key=P90-Stage,valueonly)", cwd=worktree)
 
@@ -803,7 +869,7 @@ class Queue:
         if leak:
             self._reset(worktree, parent)
             raise leak
-        message = f"factory({family_id}): {stage}\n\nP90-Stage: {stage}"
+        message = stage_message(family_id, stage, stage, self.factory_commit)
         self._git("commit", "-q", "--allow-empty", "-m", message, cwd=worktree)
 
     def _reset(self, worktree: Path, parent: str) -> None:
@@ -1035,7 +1101,7 @@ class Queue:
         """Move the row back to `claimed` on a new commit holding the claim commit's tree, log it in rewinds.jsonl
         (with `cause` when the queue, not a person, sent it back) and push the branch. Returns the new commit."""
         claim = self._claim_commit(row["last_commit"])
-        message = f"factory({family_id}): rewind to {STAGES[0]}\n\nP90-Stage: {STAGES[0]}"
+        message = stage_message(family_id, f"rewind to {STAGES[0]}", STAGES[0], self.factory_commit)
         commit = self._git("commit-tree", f"{claim}^{{tree}}", "-p", row["last_commit"], "-m", message)
         record = {
             "ts": self.now().isoformat(), "family_id": family_id, "stage_before": row["stage"],

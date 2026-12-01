@@ -121,13 +121,23 @@ def _queue_command(args: argparse.Namespace, action, *, grader=None, credits: bo
     return 0
 
 
-def _print_families(rows: list[dict]) -> None:
-    print(f"{'FAMILY':28s} {'STAGE':10s} {'LANE':11s} {'TRIES':>5s} PARKED")
+def _print_families(queue, rows: list[dict]) -> None:
+    """One line per family; FACTORY is the short P90-Factory commit of its latest stage commit."""
+    from p90.factory.queue import short_factory
+
+    rows = _with_factory(queue, rows)
+    print(f"{'FAMILY':28s} {'STAGE':10s} {'LANE':11s} {'TRIES':>5s} {'FACTORY':12s} PARKED")
     for row in rows:
         print(
             f"{row['id']:28s} {row['stage']:10s} {row['lane_last_used'] or '-':11s} "
-            f"{row['attempts']:5d} {row['parked_reason']}".rstrip()
+            f"{row['attempts']:5d} {short_factory(row['factory_commit']):12s} {row['parked_reason']}".rstrip()
         )
+
+
+def _with_factory(queue, rows: list[dict]) -> list[dict]:
+    """The rows, each with `factory_commit`: the full P90-Factory value, "" when its commit has none."""
+    factories = queue.factory_commits(rows)
+    return [{**row, "factory_commit": factories[row["id"]]} for row in rows]
 
 
 def _seeds(value: str) -> tuple[int, ...]:
@@ -137,7 +147,7 @@ def _seeds(value: str) -> tuple[int, ...]:
 def _cmd_add(args: argparse.Namespace) -> int:
     def add(queue) -> None:
         queue.add(args.family, seeds=args.seeds, base=args.base)
-        _print_families(queue.rows())
+        _print_families(queue, queue.rows())
 
     return _queue_command(args, add)
 
@@ -152,7 +162,7 @@ def _cmd_queue_status(args: argparse.Namespace) -> int:
             if line:  # stderr under --json, so stdout stays JSON
                 print(line, file=sys.stderr if args.json else sys.stdout)
         rows = queue.rows()
-        print(json.dumps(rows, indent=2)) if args.json else _print_families(rows)
+        print(json.dumps(_with_factory(queue, rows), indent=2)) if args.json else _print_families(queue, rows)
 
     return _queue_command(args, show)
 
@@ -214,9 +224,9 @@ def _cmd_resume(args: argparse.Namespace) -> int:
         if args.family:
             print("factory resume: --loop works on every family; drop --family", file=sys.stderr)
             return 2
-        return _queue_command(args, lambda queue: _print_families(queue.run(runner)), grader=grader, credits=True)
+        return _queue_command(args, lambda queue: _print_families(queue, queue.run(runner)), grader=grader, credits=True)
     return _queue_command(
-        args, lambda queue: _print_families(queue.resume(runner, args.family)), grader=grader, credits=True,
+        args, lambda queue: _print_families(queue, queue.resume(runner, args.family)), grader=grader, credits=True,
     )
 
 
