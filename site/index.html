@@ -1304,6 +1304,10 @@ footer a { display: inline-flex; align-items: center; min-height: 24px; margin-l
   }
 
   /* ---------- Navigation: mobile drawer, repeat-hash jump, and current-section indicator ---------- */
+  // The desk's unit list renders after a random 0 to 2 s wait and pushes every later section down. Scroll anchoring
+  // holds a jump that has finished, but not one still in its smooth scroll or a load with a hash, so hookNav sets this
+  // to land the last jump again once the desk renders.
+  var relandHash = function () {};
   function hookNav() {
     var header = $("site-header"), toggle = $("nav-toggle"), nav = $("site-nav");
     if (!header || !toggle || !nav) return;
@@ -1376,6 +1380,37 @@ footer a { display: inline-flex; align-items: center; min-height: 24px; margin-l
     addEventListener("wheel", clearLock, { passive: true });
     addEventListener("touchstart", clearLock, { passive: true });
 
+    // landing: the section of the last jump, and its top on screen once the jump stopped (null while it runs).
+    // A wheel, touch, key or pointer press ends it, and so does any later scroll that moved the section.
+    var landing = null, settleTimer = null;
+    var topOf = function (id) { return $(id).getBoundingClientRect().top; };
+    var jumpTo = function (id) { $(id).scrollIntoView({ block: "start", behavior: "instant" }); };
+    function land(id) { landing = { id: id, top: null, again: false }; }
+    function settle() {
+      if (!landing) return;
+      // A smooth scroll cut short by a correction can drift a few pixels as it ends, so land once more when it stops.
+      if (landing.again) { landing.again = false; jumpTo(landing.id); }
+      landing.top = topOf(landing.id);
+    }
+    ["wheel", "touchstart", "keydown", "pointerdown"].forEach(function (t) {
+      addEventListener(t, function () { landing = null; }, { passive: true, capture: true });
+    });
+    addEventListener("scroll", function () {
+      if (!landing) return;
+      if (landing.top != null) { if (Math.abs(topOf(landing.id) - landing.top) > 1) landing = null; return; }
+      clearTimeout(settleTimer); settleTimer = setTimeout(settle, 150);
+    }, { passive: true });
+    addEventListener("scrollend", settle);
+    relandHash = function () {
+      if (!landing || !($("units").compareDocumentPosition($(landing.id)) & Node.DOCUMENT_POSITION_FOLLOWING)) return;
+      jumpTo(landing.id);
+      if (landing.top == null) landing.again = true; else settle();
+    };
+    // A first visit with a hash; a reload or back keeps the browser's restored scroll, so it is left alone.
+    var navEntry = performance.getEntriesByType && performance.getEntriesByType("navigation")[0];
+    var startId = location.hash.slice(1);
+    if (startId && startId !== "top" && $(startId) && (!navEntry || navEntry.type === "navigate")) land(startId);
+
     header.addEventListener("click", function (e) {
       var a = e.target.closest('a[href^="#"]');
       if (!a) return;
@@ -1393,6 +1428,7 @@ footer a { display: inline-flex; align-items: center; min-height: 24px; margin-l
       var target = $(id);
       if (!target) return;
       lockTo(id);
+      land(id);
       if (location.hash === href) {
         e.preventDefault();
         target.scrollIntoView({ block: "start", behavior: reducedMQ.matches ? "auto" : "smooth" });
@@ -1469,11 +1505,13 @@ footer a { display: inline-flex; align-items: center; min-height: 24px; margin-l
       units = (d && Array.isArray(d.units) ? d.units : []).filter(function (u) {
         return u && typeof u.id === "string" && ID_OK.test(u.id) && typeof u.level === "string" && LEVEL_OK.test(u.level);
       });
-      renderDeskFilters(); renderDesk();
+      renderDeskFilters(); renderDesk(); relandHash();
     }, function () {
       deskBusy = false; deskAt = Date.now();
       var wait = backoff(deskTries++);
       deskTimer = setTimeout(function () { deskTimer = null; fetchDesk(); }, wait);
+      // The notice takes the count's place, and Show all beside it would wrap the footer to a second row.
+      $("more").hidden = true;
       $("desk-count").textContent = "Desk unavailable. Trying again in " + Math.ceil(wait / 1000) + " seconds.";
     });
   }

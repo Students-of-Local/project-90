@@ -41,7 +41,7 @@ const feedOf = (f) => Object.fromEntries(Object.entries(f).filter(([k]) => !k.st
 // (503 "Sponsorships open soon" by default, as the worker does with no Stripe key) and records each body.
 // GET /p90/api/sponsors serves hub.wall as the full wall, or 404 (today's hub) while hub.wall is null.
 function startHub() {
-  const hub = { feed: FIX("empty"), deskUp: false, extraUnits: [], sockets: new Set(), wsEnabled: true, hits: [],
+  const hub = { feed: FIX("empty"), deskUp: false, deskGate: null, extraUnits: [], sockets: new Set(), wsEnabled: true, hits: [],
     checkout: { status: 503, body: { error: "Sponsorships open soon" } }, checkouts: [], wall: null };
   const server = http.createServer((req, res) => {
     const url = new URL(req.url, "http://x");
@@ -63,7 +63,8 @@ function startHub() {
       });
     }
     if (url.pathname === "/p90/api/sponsors") return hub.wall ? json({ ok: true, sponsors: hub.wall }) : json({ error: "Not found" }, 404);
-    if (url.pathname === "/p90/api/desk") return hub.deskUp ? json({ ok: true, units: [...(hub.feed._desk || []), ...hub.extraUnits] }) : json({ error: "Not found" }, 404);
+    // While hub.deskGate holds a promise, /desk answers only once it resolves (a desk that renders late).
+    if (url.pathname === "/p90/api/desk") return Promise.resolve(hub.deskGate).then(() => (hub.deskUp ? json({ ok: true, units: [...(hub.feed._desk || []), ...hub.extraUnits] }) : json({ error: "Not found" }, 404)));
     let rel = url.pathname.replace(/^\/p90\//, "");
     if (rel === "" || rel.endsWith("/")) rel += "index.html";
     const file = path.resolve(SITE, rel);
@@ -755,12 +756,114 @@ async function main() {
       await nctx.close();
     }
 
+    // Case 17: a nav jump made while the desk is still loading. The desk fetch waits 0 to 2 s after /live; when its
+    // 8 rows and filters render, every later section moves down. Chrome's scroll anchoring holds a jump that has
+    // settled, but not one still in its smooth scroll or a load with a hash, so the page lands the jump again, unless
+    // the visitor scrolled since. hub.deskGate holds /desk so the click comes first; it opens mid smooth scroll.
+    const holdDesk = () => { let open; hub.deskGate = new Promise((r) => { open = r; }); return () => { hub.deskGate = null; open(); }; };
+    const deskShown = (pg) => pg.waitForFunction(() => /^Showing \d+ of \d+ units$/.test(document.getElementById("desk-count").textContent));
+    // Where the browser's own anchor jump puts the target now: scroll-padding and scroll-margin, clamped to the page.
+    const landing = (pg, href) => pg.evaluate((h) => {
+      const t = document.getElementById(h.slice(1)), root = document.documentElement;
+      const pad = parseFloat(getComputedStyle(root).scrollPaddingTop) || 0, margin = parseFloat(getComputedStyle(t).scrollMarginTop) || 0;
+      const want = Math.max(0, Math.min(root.scrollHeight - innerHeight, t.getBoundingClientRect().top + scrollY - pad - margin));
+      return { y: Math.round(scrollY), want: Math.round(want), top: Math.round(t.getBoundingClientRect().top) };
+    }, href);
+    hub.feed = FIX("loaded"); hub.deskUp = true; hub.extraUnits = [];
+    for (const vp of [{ name: "desktop", width: 1280, height: 800, reducedMotion: "no-preference" },
+      { name: "mobile", width: 390, height: 844, reducedMotion: "no-preference" }]) {
+      const lctx = await browser.newContext({ viewport: { width: vp.width, height: vp.height }, reducedMotion: vp.reducedMotion });
+      // Opens the page and waits until it has asked for the desk, which the gate holds.
+      const open = async (hash = "") => {
+        const release = holdDesk(), asked = deskHits(hub), pg = await lctx.newPage();
+        pg.on("pageerror", (e) => errors.push(String(e)));
+        await pg.goto(hub.url + hash);
+        await pg.waitForFunction(() => document.getElementById("ro-line").textContent !== "Loading");
+        for (let i = 0; i < 60 && deskHits(hub) === asked; i += 1) await pg.waitForTimeout(50);
+        assert.ok(deskHits(hub) > asked, `${vp.name}: the page asked for the desk`);
+        return { pg, release };
+      };
+      const jump = async (pg, href) => {
+        if (vp.width < 960) await pg.click("#nav-toggle");
+        await pg.click(`#site-nav a[href="${href}"]`);
+        assert.equal(await text(pg, "#desk-count"), "", `${vp.name} ${href}: the click lands before the desk renders`);
+      };
+      for (const href of ["#method", "#connect", "#sponsors"]) {
+        const { pg, release } = await open();
+        await jump(pg, href);
+        release(); await deskShown(pg); await settleScroll(pg);
+        const r = await landing(pg, href);
+        assert.ok(Math.abs(r.y - r.want) <= 2, `${vp.name} ${href}: lands where an anchor jump puts it after the desk renders (scrollY ${r.y}, want ${r.want})`);
+        await pg.close();
+      }
+      {
+        const { pg, release } = await open("#connect");
+        await settleScroll(pg);
+        release(); await deskShown(pg); await settleScroll(pg);
+        const r = await landing(pg, "#connect");
+        assert.ok(Math.abs(r.y - r.want) <= 2, `${vp.name} load with #connect: lands where an anchor jump puts it (scrollY ${r.y}, want ${r.want})`);
+        await pg.close();
+      }
+      {
+        // The visitor wheels after the jump: what they look at stays put. Chrome's scroll anchoring may change
+        // scrollY as the desk grows above, so the check is the section's place on screen, not scrollY.
+        const { pg, release } = await open();
+        await jump(pg, "#connect");
+        await settleScroll(pg);
+        await pg.mouse.move(vp.width / 2, vp.height / 2);
+        await pg.mouse.wheel(0, 400);
+        await settleScroll(pg);
+        const before = await landing(pg, "#connect");
+        release(); await deskShown(pg); await settleScroll(pg);
+        const after = await landing(pg, "#connect");
+        assert.ok(Math.abs(after.top - before.top) <= 2, `${vp.name}: a visitor who scrolled after the jump is not moved (#connect at ${before.top}px, then ${after.top}px)`);
+        await pg.close();
+      }
+      {
+        const { pg, release } = await open();
+        release(); await deskShown(pg); await settleScroll(pg);
+        assert.equal(await pg.evaluate(() => scrollY), 0, `${vp.name}: no hash, no scroll when the desk renders`);
+        await pg.close();
+      }
+      await lctx.close();
+    }
+
+    // Case 18: the desk footer holds one 61px row at 390 and 320 in each real state: Show all with the count, the retry
+    // notice alone (desk down from the start), and a failed refetch after more than 8 units loaded (button plus notice).
+    for (const width of [390, 320]) {
+      const fctx = await browser.newContext({ viewport: { width, height: 844 } });
+      const footH = (pg) => pg.$eval(".desk-foot", (f) => Math.round(f.getBoundingClientRect().height));
+      const notice = (pg) => pg.waitForFunction(() => /^Desk unavailable/.test(document.getElementById("desk-count").textContent));
+      hub.feed = FIX("loaded"); hub.deskUp = false; hub.extraUnits = [];
+      const down = await fctx.newPage();
+      down.on("pageerror", (e) => errors.push(String(e)));
+      await down.goto(hub.url); await notice(down);
+      const noticeOnly = await footH(down);
+      await down.close();
+      hub.deskUp = true;
+      const pg = await fctx.newPage();
+      pg.on("pageerror", (e) => errors.push(String(e)));
+      await pg.goto(hub.url); await deskShown(pg);
+      assert.equal(await pg.$eval("#more", (m) => m.hidden), false, `${width}: Show all is up with 40 units`);
+      const buttonOnly = await footH(pg);
+      hub.deskUp = false;
+      hub.push({ ...FIX("loaded"), desk_summary: { open: 38, leased: 2 } });
+      await notice(pg);
+      const both = await footH(pg);
+      await pg.close();
+      await fctx.close();
+      hub.deskUp = true;
+      for (const [state, hgt] of Object.entries({ buttonOnly, noticeOnly, both })) {
+        assert.ok(hgt <= 61, `${width}: desk footer stays one 61px row (${state} is ${hgt}px)`);
+      }
+    }
+
     assert.deepEqual(errors, []);
     if (shotsDir) {
       for (const name of ["empty", "loaded", "live-today", "forward-grouped"]) await shoot(browser, hub, name, shotsDir);
       console.log(`screenshots in ${shotsDir}`);
     }
-    console.log("site browser test: 16 cases passed");
+    console.log("site browser test: 18 cases passed");
   } finally {
     await browser.close();
     hub.close();
