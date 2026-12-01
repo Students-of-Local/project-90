@@ -166,6 +166,16 @@ def started(status: bytes) -> tuple[bool, bool]:
     return child, exited
 
 
+def sandbox_executor(sandbox=None):
+    """For `run_checker` and `run_renderer` (`executor=`): the command runs in `sandbox` (default `sandbox_run`)
+    on a copy of their staging dir, and comes back as text."""
+    def execute(argv: list[str], staging_dir: Path, timeout: float) -> subprocess.CompletedProcess:
+        done = (sandbox or sandbox_run)(argv, {".": staging_dir}, timeout)
+        return subprocess.CompletedProcess(argv, done.returncode, done.stdout.decode("utf-8", "replace"),
+                                           done.stderr.decode("utf-8", "replace"))
+    return execute
+
+
 def sandbox_run(argv: Sequence[str], files: Mapping[str, Path], timeout: float, *, stdin: bytes | None = None,
                 _probe: bool = False) -> subprocess.CompletedProcess:
     """Run `argv` in a fresh scratch dir holding a copy of `files` ({relative path: source}), inside bubblewrap.

@@ -11,6 +11,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from p90 import attempts
 from p90.catalog import CertificationReport
@@ -21,7 +22,7 @@ from p90.factory.outcomes import outcomes, record_outcome
 from p90.factory.queue import GIT_SAFE, GradeContext, HeldoutFailed, QueueError
 from p90.schema import validate_repo
 from tests.factory_family_fixtures import (
-    FAMILY_ID, MANIFEST, ROOT, FakeRouter, context, family, make_worktree, reply, skill_files,
+    FAMILY_ID, MANIFEST, ROOT, TEST_PATH, FakeRouter, context, family, make_worktree, reply, skill_files,
 )
 from tests.test_factory_queue import GIT_ENV, QueueHarness, write_cases
 from tests.test_registry_quality import BAD_CHECKER_RE, CENT_RECON_CHECKER_RE, ID_RE
@@ -174,6 +175,14 @@ class HeldoutStage(Harness):
         self.assertEqual([(r["event"], r["command"], r["model"]) for r in log], [("start", "eval", "student-1"), ("end", "eval", "student-1")])
         self.assertEqual(log[1]["result"]["modes"]["bare"]["failures"], 4)
         self.assertFalse(list(self.folder().glob("attempt-*")) if self.folder().exists() else [])
+
+    def test_the_held_out_grade_scans_the_skill_before_it_runs(self) -> None:
+        check = self.worktree / CHECK_PATH
+        check.write_text(check.read_text().replace("import sys\n", "import sys\nimport subprocess\n"))
+        with self.assertRaisesRegex(QueueError, "^held-out gate failed: scan$"):
+            self.grade("heldout")
+        self.assertEqual(self.evaluated, [])
+        self.assertFalse((self.worktree / SKILL / "evals" / "heldout.jsonl").exists())
 
     def test_case_21_one_failure_of_45_is_terminal_and_saved(self) -> None:
         self.SAMPLES = {10: 5, 11: 5, 12: 5}
@@ -372,7 +381,7 @@ class DevEvalStage(Harness):
         super().setUp()
         self.results: list[int] = []
 
-    def dev(self, root: Path, sid: str, model: str) -> dict:
+    def dev(self, root: Path, sid: str, model: str, sandbox=None) -> dict:
         failures = self.results.pop(0)
         trials = [{"case_id": f"d-10-{k}", "seed": 1, "grade_passed": k >= failures, "final_output": '{"name": 1}',
                    "grade_log": "FIX: name must be str."} for k in range(3)]
@@ -413,6 +422,51 @@ class DevEvalStage(Harness):
             self.run_dev([2, 2, 2, 2], [fix(1), fix(2), fix(3)])
         self.assertEqual([re.search(r"Fix round (\d)", c["prompt"]).group(1) for c in self.router.calls], ["1", "2", "3"])
         self.assertEqual(self.dev_outcomes(), [("claude-haiku-5-5", False)] * 3)
+
+    def test_a_graded_file_changed_during_the_stage_is_refused(self) -> None:
+        """76-2: the checker, its test file, gen/, the dev cases, manifest and protocol stay as committed."""
+        (self.worktree / SKILL / "gen").mkdir()
+        (self.worktree / SKILL / "gen" / "gen_dev.py").write_text("print()\n")
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", f"factory({FAMILY_ID}): generator\n\nP90-Stage: generator")
+        for name in (CHECK_PATH, TEST_PATH, f"{SKILL}/evals/dev.jsonl", f"{SKILL}/manifest.json", f"{SKILL}/protocol.json",
+                     f"{SKILL}/gen/gen_dev.py"):
+            for when in ("eval", "fix"):  # during the first eval, or during the fix round after it
+                with self.subTest(name=name, when=when):
+                    self.git("reset", "-q", "--hard")
+                    self.git("clean", "-qfd")
+                    calls, dev, route = [], self.dev, self.router.route
+
+                    def tamper(name=name) -> None:  # one more newline: still a valid file, so no other gate sees it
+                        target = self.worktree / name
+                        target.write_text(target.read_text() + "\n")
+
+                    def evaluating(root, sid, model, sandbox=None, when=when):
+                        if when == "eval":
+                            tamper()
+                        calls.append(1)
+                        return dev(root, sid, model)
+
+                    def routing(*args, when=when, **kw):
+                        if when == "fix":
+                            tamper()
+                        return route(*args, **kw)
+
+                    self.results = [1, 0]
+                    self.router.replies = [(reply({SKILL_MD_PATH: "---\nname: demo-fam\ndescription: fixed\n---\n\n# Fixed\n"}),
+                                            "claude-haiku-5-5")]
+                    with mock.patch.object(self.router, "route", routing), self.assertRaisesRegex(
+                            QueueError, f"^dev eval gate failed: {re.escape(name)} changed after the generator stage$"):
+                        Author(router=self.router, model="student-1", state=self.state, evaluate=evaluating)(
+                            context(self.worktree, "dev_eval"))
+                    self.assertEqual(len(calls), 1)  # no eval ran on the changed file
+
+    def test_the_dev_eval_scans_the_skill_before_it_runs(self) -> None:
+        check = self.worktree / CHECK_PATH
+        check.write_text(check.read_text().replace("import sys\n", "import sys\nimport subprocess\n"))
+        with self.assertRaisesRegex(QueueError, "^dev eval gate failed: scan$"):
+            self.run_dev([0], [])
+        self.assertEqual(self.results, [0])  # the eval never ran
 
     def test_a_fix_that_breaks_the_skill_gate(self) -> None:
         with self.assertRaisesRegex(QueueError, "dev fix gate failed: SKILL.md length"):
