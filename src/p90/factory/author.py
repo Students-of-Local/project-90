@@ -525,8 +525,15 @@ class Author:
         return rows
 
     def dev_eval(self, ctx: StageContext) -> None:
-        """0 failures over the dev and validation rows, with up to 3 fix rounds that may change only SKILL.md,
-        render.py, and the manifest's FIX_KEYS; render.py exists if and only if the manifest names it."""
+        """0 failures over the dev and validation rows in two consecutive evaluations, with up to 3 fix rounds that
+        may change only SKILL.md, render.py, and the manifest's FIX_KEYS; render.py exists if and only if the manifest
+        names it.
+
+        Rule 6 of research/PILOT-DIAGNOSIS.md, dev passes twice: a clean evaluation is followed at once by a confirming
+        one on the same skill, which spends no fix round. Both clean: the stage passes. The confirming one fails: its
+        failures start the next fix round, as any failing evaluation does. "Consecutive" means on the same skill
+        text: a fix round changes the skill, so it resets the count, and a clean run before a fix never pairs with
+        one after it."""
         paths = skill_paths(ctx.family_id)
         split = ctx.worktree / paths["validation"]
         validation = parse_rows(split.read_bytes()) if split.is_file() else []
@@ -538,10 +545,10 @@ class Author:
         cases = {str(row["id"]): row for row in [*parse_rows((ctx.worktree / paths["dev"]).read_bytes()), *validation]}
         fixer = ""
         for round_no in range(FIX_ROUNDS + 1):
-            failing = [t for t in self.dev_trials(ctx, pinned) if not t["grade_passed"]]
+            failing = self.failing_trials(ctx, pinned, round_no)
+            if not failing:  # rule 6: a clean run passes only when the next run, on the same skill, is clean too
+                failing = self.failing_trials(ctx, pinned, round_no, confirming=True)
             on_validation = sum(str(t["case_id"]).startswith("v-") for t in failing)
-            LOG.info("family %s: dev eval round %d: %d dev and %d validation failures", ctx.family_id, round_no,
-                     len(failing) - on_validation, on_validation)
             if not failing:
                 if fixer:
                     record_outcome(self.ledger, ctx.family_id, "dev_eval", fixer, True)
@@ -572,6 +579,15 @@ class Author:
             gate = self.skill_gate(ctx.worktree, ctx.family_id)
             if gate:
                 self.fail(ctx, result.model, f"dev fix gate failed: {gate}")
+
+    def failing_trials(self, ctx: StageContext, pinned: dict[str, str | None], round_no: int,
+                       confirming: bool = False) -> list[dict]:
+        """The failing trials of one dev eval, logged with the fix round it ran in."""
+        failing = [t for t in self.dev_trials(ctx, pinned) if not t["grade_passed"]]
+        on_validation = sum(str(t["case_id"]).startswith("v-") for t in failing)
+        LOG.info("family %s: dev eval round %d: %d dev and %d validation failures%s", ctx.family_id, round_no,
+                 len(failing) - on_validation, on_validation, " (confirming run)" if confirming else "")
+        return failing
 
     def dev_trials(self, ctx: StageContext, pinned: dict[str, str | None]) -> list[dict]:
         """One dev eval, between two checks that nothing which grades the skill has changed in the stage."""

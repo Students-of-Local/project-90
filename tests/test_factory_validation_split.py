@@ -291,7 +291,7 @@ class DevEvalWithValidation(Harness):
 
     def test_case_11_one_failing_validation_trial_runs_a_fix_round(self) -> None:
         fixed = "---\nname: demo-fam\ndescription: fixed\n---\n\n# Fixed\n\nname is a string.\n"
-        self.run_dev([{"v-10-0"}, set()], [(reply({SKILL_MD_PATH: fixed}), HAIKU)])
+        self.run_dev([{"v-10-0"}, set(), set()], [(reply({SKILL_MD_PATH: fixed}), HAIKU)])  # rule 6: clean twice
         self.assertEqual(len(self.router.calls), 1)
         prompt = self.router.calls[0]["prompt"]
         for text in ("v-10-0", json.dumps("name: val10x0; count: 0"), json.dumps({"name": "val10x0", "count": 0})):
@@ -310,7 +310,7 @@ class DevEvalWithValidation(Harness):
         self.assertIn("round 3: 1 dev and 2 validation failures", rounds[-1])
 
     def test_case_12_every_dev_and_validation_trial_passes(self) -> None:
-        self.run_dev([set()], [])
+        self.run_dev([set(), set()], [])  # rule 6: clean twice
         self.assertEqual(self.router.calls, [])
 
     def test_case_13_a_fix_that_rewrites_the_validation_split_is_refused(self) -> None:
