@@ -77,6 +77,14 @@ class ValidationRoute(RouterHarness):
         self.assertEqual(self.router().route("validation_gen", "write cases", 100).lane, "cerebras")
         self.assertEqual([lane for lane, _model, _cap in self.calls], ["cerebras"], "a parked cursor lane gets no call")
 
+    def test_a_cursor_timeout_parks_the_lane_and_falls_through(self) -> None:
+        self.script = [ProviderError("timeout", "no reply in 540s", maybe_billed=True)]
+        result = self.router().route("validation_gen", "write cases", 100)
+        self.assertEqual((result.lane, result.model), ("cerebras", GPT))
+        self.calls.clear()
+        self.assertEqual(self.router().route("validation_gen", "write cases", 100).lane, "cerebras")
+        self.assertEqual([lane for lane, _model, _cap in self.calls], ["cerebras"], "a parked cursor lane gets no call")
+
 
 class GeneratorC(unittest.TestCase):
     """The generator stage with A, C and B, on the fake router and the test sandbox."""
