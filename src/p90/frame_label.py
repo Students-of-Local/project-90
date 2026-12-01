@@ -5,6 +5,10 @@ before its submit goes out, then is settled with the provider's usage once colle
 whose submit may have landed keeps its hold and its custom_ids until it is collected or
 reconciled by hand, so no custom_id is bought twice. Output names custom_id ranges and counts,
 never prompt text or a key.
+
+A reply counts as a result only when it is one valid label for the task it was asked about, the
+same check ingest applies. An empty, missing, errored or invalid reply is resent until it has
+failed MAX_ATTEMPTS times in all; only then is it written to failed.jsonl.
 """
 from __future__ import annotations
 
@@ -35,6 +39,7 @@ RETRY_POLL = ("rate_limit", "server", "network", "timeout")
 RELEASED_ON = ("exhausted", "client", "rate_limit", "usage_limit")  # refused before any work was done
 FAMILY = "frame-label"
 PARKED = 3
+MAX_ATTEMPTS = 4  # a custom_id that fails this many times in all goes to failed.jsonl and is not resent
 
 
 class Stop(Exception):
@@ -62,6 +67,18 @@ def jsonl(rows) -> str:
 
 def span(ids: list[str]) -> str:
     return f"{ids[0]}..{ids[-1]} ({len(ids)})"
+
+
+def one_line(text: str) -> str:
+    """A reply as one labels.jsonl line: the exact text finish() hands to ingest."""
+    return re.sub(r"[\r\n]+", " ", text.strip())
+
+
+def attempts(error) -> int:
+    """Failures recorded so far for an errors entry; a legacy plain-string entry counts as one."""
+    if error is None:
+        return 0
+    return error["n"] if isinstance(error, dict) else 1
 
 
 class LabelRun:
@@ -113,19 +130,54 @@ class LabelRun:
     def _read(self, path: Path) -> dict[str, dict]:
         return {row["custom_id"]: row for row in frame.read_jsonl(path)} if path.is_file() else {}
 
-    def load(self) -> dict:
-        if not self.state_path.is_file():
-            return {"labeler": self.labeler, "chunks": [], "errors": {}}
+    def valid(self, cid: str, text: str) -> bool:
+        """True when the reply is one valid label for the one task this request asked about."""
         try:
-            return json.loads(self.state_path.read_text(encoding="utf-8"))
-        except ValueError:
-            raise frame.FrameError(f"FIX: {self.state_path} is damaged; repair it before labeling") from None
+            obj = json.loads(one_line(text))
+        except (ValueError, RecursionError):
+            return False
+        return frame.check_label(obj, {self.rows[cid]["task_id"]}, self.labeler) is None
+
+    def load(self, write: bool = True) -> dict:
+        if not self.state_path.is_file():
+            state = {"labeler": self.labeler, "chunks": [], "errors": {}}
+        else:
+            try:
+                state = json.loads(self.state_path.read_text(encoding="utf-8"))
+            except ValueError:
+                raise frame.FrameError(f"FIX: {self.state_path} is damaged; repair it before labeling") from None
+        return self.migrate(state, write)
+
+    def migrate(self, state: dict, write: bool) -> dict:
+        """Requeue what older runs kept by mistake; a second call changes nothing.
+
+        A stored result that is not a valid label becomes an "invalid" error. A failed.jsonl entry
+        with no attempt count was written under the old two-failure rule, so it is requeued with
+        two attempts. Results and failed.jsonl are written before the state, so a stop between
+        them loses an attempt count at worst and never counts one twice.
+        """
+        results, failed = self._read(self.results_path), self._read(self.failed_path)
+        errors = state["errors"]
+        bad = [c for c, r in results.items() if c in self.rows and not self.valid(c, r["text"])]
+        old = [c for c, r in failed.items() if c in self.rows and "attempts" not in r]
+        for cid in bad:
+            del results[cid]
+            errors[cid] = {"kind": "invalid", "n": attempts(errors.get(cid)) + 1}
+        for cid in old:
+            errors[cid] = {"kind": failed.pop(cid)["error"], "n": 2}
+        if write and bad:
+            write_atomic(self.results_path, jsonl(results[c] for c in self.order if c in results))
+        if write and old:
+            write_atomic(self.failed_path, jsonl(failed[c] for c in self.order if c in failed))
+        if write and (bad or old):
+            self.save(state)
+        return state
 
     def save(self, state: dict) -> None:
         write_atomic(self.state_path, json.dumps(state, indent=1))
 
     def plan(self, state: dict) -> list[list[str]]:
-        """Fresh custom_ids in chunks; once none are left, the ones that errored once."""
+        """Fresh custom_ids in chunks; once none are left, the ones that errored fewer than MAX_ATTEMPTS times."""
         done = self._read(self.results_path).keys() | self._read(self.failed_path).keys()
         blocked = {c for ch in state["chunks"] if ch["status"] in ("submitting", "submitted") for c in ch["ids"]}
         todo = [c for c in self.order if c not in done and c not in blocked]
@@ -133,7 +185,7 @@ class LabelRun:
         return [fresh[i:i + self.chunk] for i in range(0, len(fresh), self.chunk)]
 
     def dry_run(self) -> int:
-        chunks = self.plan(self.load())
+        chunks = self.plan(self.load(write=False))
         lane = self.cfg.lanes[self.lanes[0]]
         self.say(f"{self.labeler}: {sum(map(len, chunks))} of {len(self.order)} requests in {len(chunks)} chunks "
                  f"of up to {self.chunk}, model {self.model}, lanes {' then '.join(self.lanes)}")
@@ -251,7 +303,7 @@ class LabelRun:
         if missing and polled.billed:
             # A billed batch that does not answer for a custom_id may be the wrong batch: keep the hold.
             for cid, item in items.items():
-                if cid in self.rows and item.reply and item.reply.text.strip():
+                if cid in self.rows and item.reply and self.valid(cid, item.reply.text):
                     results.setdefault(cid, {"custom_id": cid, "task_id": self.rows[cid]["task_id"], "text": item.reply.text})
             write_atomic(self.results_path, jsonl(results[c] for c in self.order if c in results))
             self.given_up.add(ch["n"])
@@ -260,7 +312,7 @@ class LabelRun:
                 f"stays and they are not sent again. Check the batch in the provider console, then run "
                 f"`p90 lanes reconcile {ch['hold']} --reason '<what it shows>' --cost <its charge>` and rerun.")
             return
-        tokens, cost, errored = [0, 0, 0], Decimal(0), 0
+        tokens, cost, errored, invalid = [0, 0, 0], Decimal(0), 0, 0
         for cid in ch["ids"]:
             item = items.get(cid)
             reply = item.reply if item else None
@@ -270,18 +322,25 @@ class LabelRun:
                 cost += self.cfg.cost(lane, self.model, reply.tokens_in, reply.tokens_out, reply.tokens_thinking,
                                       mode="batch", when=self.now())
             if reply and reply.text.strip():
-                results.setdefault(cid, {"custom_id": cid, "task_id": self.rows[cid]["task_id"], "text": reply.text})
-                state["errors"].pop(cid, None)
-                continue
+                if self.valid(cid, reply.text):
+                    results.setdefault(cid, {"custom_id": cid, "task_id": self.rows[cid]["task_id"], "text": reply.text})
+                    state["errors"].pop(cid, None)
+                    continue
+                kind = "invalid"  # ingest would reject it, so it is resent like any other error
+                invalid += 1
+            else:
+                kind = (item.error if item else "") or ("empty" if reply else "missing")
             errored += 1
-            kind = (item.error if item else "") or ("empty" if reply else "missing")
             if kind == "exhausted":
                 self.ledger.mark_exhausted(lane.id, "credit balance too low", now=self.now())
-            if cid in state["errors"]:  # the second failure is final
-                failed.setdefault(cid, {"custom_id": cid, "error": kind})
-                del state["errors"][cid]
-            elif cid not in failed:
-                state["errors"][cid] = kind
+            if cid in failed:
+                continue
+            n = attempts(state["errors"].get(cid)) + 1
+            if n >= MAX_ATTEMPTS:  # the last attempt is final
+                failed[cid] = {"custom_id": cid, "error": kind, "attempts": n}
+                state["errors"].pop(cid, None)
+            else:
+                state["errors"][cid] = {"kind": kind, "n": n}
         write_atomic(self.results_path, jsonl(results[c] for c in self.order if c in results))
         if failed:
             write_atomic(self.failed_path, jsonl(failed[c] for c in self.order if c in failed))
@@ -290,7 +349,8 @@ class LabelRun:
         self.settle(ch)
         ch["status"] = "done"
         self.save(state)
-        self.say(f"chunk {ch['n']}: {ch['count'] - errored} labeled, {errored} errored, ${cost:.4f}")
+        self.say(f"chunk {ch['n']}: {ch['count'] - errored} labeled, {errored} errored, ${cost:.4f}"
+                 + (f" ({invalid} invalid)" if invalid else ""))
 
     def settle(self, ch: dict) -> None:
         tokens = ch["tokens"]
@@ -348,7 +408,7 @@ class LabelRun:
         fixes: list[str] = []
         added = present = 0
         if results:
-            texts = (re.sub(r"[\r\n]+", " ", results[c]["text"].strip()) for c in self.order if c in results)
+            texts = (one_line(results[c]["text"]) for c in self.order if c in results)
             write_atomic(self.labels_path, "".join(t + "\n" for t in texts))
             added, present, fixes = self.ingest(self.labels_path)
         for line in fixes:

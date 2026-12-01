@@ -44,11 +44,20 @@ def label(i: int) -> str:
     return json.dumps({"task_id": str(i), "a": True, "b": True, "c": True, "in_frame": True, "reason": "ok"})
 
 
-class FakeBulk:
-    """Ends every batch on the first poll; `fail` maps custom_id to how many times it errors first."""
+def cid_label(cid: str) -> str:
+    return label(int(cid.split("-")[1]))
 
-    def __init__(self, fail: dict | None = None, raise_on_submit: BaseException | None = None, ok_submits: int = 0):
+
+class FakeBulk:
+    """Ends every batch on the first poll; `fail` maps custom_id to how many times it errors first.
+
+    `texts` maps custom_id to reply texts sent, one per poll, before its valid label.
+    """
+
+    def __init__(self, fail: dict | None = None, raise_on_submit: BaseException | None = None, ok_submits: int = 0,
+                 texts: dict | None = None):
         self.fail, self.raise_on_submit, self.ok_submits = dict(fail or {}), raise_on_submit, ok_submits
+        self.texts = {cid: list(queue) for cid, queue in (texts or {}).items()}
         self.submits: list[tuple[str, list[str]]] = []
         self.batches: dict[str, list[str]] = {}
         self.polls = 0
@@ -70,8 +79,10 @@ class FakeBulk:
             if self.fail.get(cid, 0) > 0:
                 self.fail[cid] -= 1
                 items.append(BulkItem(cid, None, "errored"))
+            elif self.texts.get(cid):
+                items.append(BulkItem(cid, Reply(self.texts[cid].pop(0), 1000, 40, 0, "r")))
             else:
-                items.append(BulkItem(cid, Reply(label(int(cid.split("-")[1])), 1000, 40, 0, "r")))
+                items.append(BulkItem(cid, Reply(cid_label(cid), 1000, 40, 0, "r")))
         return BulkPoll(True, {"succeeded": len(items)}, tuple(items))
 
 
@@ -113,6 +124,21 @@ class LabelCase(unittest.TestCase):
     def results(self, labeler: str = "haiku") -> list[dict]:
         path = self.dir / "runs" / f"{labeler}.results.jsonl"
         return [json.loads(line) for line in path.read_text().splitlines()]
+
+    def failed(self, labeler: str = "haiku") -> list[dict]:
+        path = self.runs / f"{labeler}.failed.jsonl"
+        return [json.loads(line) for line in path.read_text().splitlines()] if path.is_file() else []
+
+    def errors(self, labeler: str = "haiku") -> dict:
+        return json.loads((self.dir / "state" / "frame-label" / f"{labeler}.json").read_text())["errors"]
+
+    def write(self, name: str, entries: list[dict]) -> None:
+        self.runs.mkdir(parents=True, exist_ok=True)
+        (self.runs / name).write_text("".join(json.dumps(e) + "\n" for e in entries))
+
+    def one_try(self, n: int = 1, **kw) -> FakeBulk:
+        """A bulk client that collects `n` batches, then parks every later submit on a rate limit."""
+        return FakeBulk(raise_on_submit=ProviderError("rate_limit", "slow"), ok_submits=n, **kw)
 
     def test_case01_dry_run_prints_ten_chunks_and_makes_no_call(self) -> None:
         bulk = FakeBulk()
@@ -195,11 +221,10 @@ class LabelCase(unittest.TestCase):
         self.assertEqual(self.runner(rows(10), bulk, chunk=5).run(), 0)
         self.assertEqual([ids for _, ids in bulk.submits], [[f"haiku-{i}" for i in range(6, 11)], ["haiku-2"]])
 
-    def test_case08_second_failure_is_written_to_failed_jsonl(self) -> None:
-        bulk = FakeBulk(fail={"haiku-3": 2})
+    def test_case08_fourth_failure_is_written_to_failed_jsonl(self) -> None:
+        bulk = FakeBulk(fail={"haiku-3": 4})
         self.assertEqual(self.runner(rows(4), bulk).run(), 1)
-        failed = (self.dir / "runs" / "haiku.failed.jsonl").read_text().splitlines()
-        self.assertEqual([json.loads(line) for line in failed], [{"custom_id": "haiku-3", "error": "errored"}])
+        self.assertEqual(self.failed(), [{"custom_id": "haiku-3", "error": "errored", "attempts": 4}])
         self.assertIn("haiku: 3 of 4 labeled, 1 failed;", self.out[-1])
         self.assertEqual(self.ingested, [[label(i) for i in (1, 2, 4)]])
 
@@ -231,7 +256,7 @@ class LabelCase(unittest.TestCase):
         class CacheBulk(FakeBulk):
             def poll_bulk(self, lane, batch_id, *, env):
                 return BulkPoll(True, {}, tuple(BulkItem(c, sdk_providers._anthropic_reply(types.SimpleNamespace(
-                    usage=usage, content=[types.SimpleNamespace(type="text", text=label(1))], id="m")))
+                    usage=usage, content=[types.SimpleNamespace(type="text", text=cid_label(c))], id="m")))
                     for c in self.batches[batch_id]))
 
         run = self.runner(data, CacheBulk(), rubric="R" * 4530)
@@ -257,7 +282,7 @@ class LabelCase(unittest.TestCase):
         for labeler, keep in (("haiku", {"haiku-1", "haiku-2"}), ("flashlite", set())):
             class Short(FakeBulk):  # flashlite: Gemini inline responses whose metadata.key did not come back
                 def poll_bulk(self, lane, batch_id, *, env):
-                    return BulkPoll(True, {}, tuple(BulkItem(c if c in keep else "", Reply(label(1), 1, 1))
+                    return BulkPoll(True, {}, tuple(BulkItem(c if c in keep else "", Reply(cid_label(c), 1, 1))
                                                     for c in self.batches[batch_id]))
 
             with self.subTest(labeler):
@@ -312,7 +337,7 @@ class LabelCase(unittest.TestCase):
             def poll_bulk(self, lane, batch_id, *, env):
                 first = len(self.batches) == 1
                 return BulkPoll(True, {}, tuple(BulkItem(c, None, "exhausted") if first and c == "haiku-1"
-                                                else BulkItem(c, Reply(label(1), 1, 1)) for c in self.batches[batch_id]))
+                                                else BulkItem(c, Reply(cid_label(c), 1, 1)) for c in self.batches[batch_id]))
 
         bulk = Broke()
         self.assertEqual(self.runner(rows(2), bulk).run(), 0)
@@ -418,11 +443,12 @@ class LabelCase(unittest.TestCase):
 
                 with mock.patch.object(self.ledger, "settle", stop), self.assertRaises(SystemExit):
                     self.runner(rows(3), FakeBulk(fail={"haiku-2": 1})).run()
-                bulk = FakeBulk(fail={"haiku-2": 1})
-                bulk.submits.append(("an earlier run", []))  # so this run's batch is batch-2
-                self.assertEqual(self.runner(rows(3), bulk).run(), 1)  # the retry is haiku-2's second failure
-                self.assertEqual(bulk.submits[1:], [("claude-1", ["haiku-2"])])
-                self.assertEqual([r["batch_id"] for r in self.ledger.records()], ["batch-1", "batch-2"])
+                bulk = FakeBulk(fail={"haiku-2": 3})
+                bulk.submits.append(("an earlier run", []))  # so this run's batches are batch-2 on
+                self.assertEqual(self.runner(rows(3), bulk).run(), 1)  # the third retry is haiku-2's fourth failure
+                self.assertEqual(bulk.submits[1:], [("claude-1", ["haiku-2"])] * 3)
+                self.assertEqual([r["batch_id"] for r in self.ledger.records()], [f"batch-{i}" for i in range(1, 5)])
+                self.assertEqual(self.failed(), [{"custom_id": "haiku-2", "error": "errored", "attempts": 4}])
 
     def test_l2_attach_refuses_a_submitted_chunk_whose_poll_did_not_404(self) -> None:
         killed = FakeBulk()
@@ -434,6 +460,98 @@ class LabelCase(unittest.TestCase):
             self.runner(rows(2), bulk).run(["1=msgbatch_other"])
         self.assertIn("FIX: --attach 1=msgbatch_other", str(caught.exception))
         self.assertEqual(bulk.submits, [])
+
+    # Retry replies that fail the label schema: one test per row of the case table.
+
+    def test_r01_a_valid_reply_is_a_result(self) -> None:
+        self.assertEqual(self.runner(rows(2), FakeBulk()).run(), 0)
+        self.assertEqual([r["custom_id"] for r in self.results()], ["haiku-1", "haiku-2"])
+        self.assertEqual(self.errors(), {})
+        self.assertTrue(any(line.startswith("chunk 1: 2 labeled, 0 errored, $") and "invalid" not in line
+                            for line in self.out), self.out)
+
+    def assert_invalid_once(self, text: str) -> None:
+        self.assertEqual(self.runner(rows(2), self.one_try(texts={"haiku-1": [text]})).run(), 3)
+        self.assertEqual([r["custom_id"] for r in self.results()], ["haiku-2"])
+        self.assertEqual(self.errors(), {"haiku-1": {"kind": "invalid", "n": 1}})
+        self.assertEqual(self.failed(), [])
+
+    def test_r02_a_reason_over_300_chars_is_invalid(self) -> None:
+        self.assert_invalid_once(json.dumps({**json.loads(label(1)), "reason": "x" * 301}))
+        self.assertTrue(any(line.startswith("chunk 1: 1 labeled, 1 errored, $") and line.endswith(" (1 invalid)")
+                            for line in self.out), self.out)
+
+    def test_r03_a_reply_missing_its_closing_brace_is_invalid(self) -> None:
+        self.assert_invalid_once(label(1)[:-1])
+
+    def test_r04_a_reply_naming_another_requested_task_is_invalid(self) -> None:
+        self.assert_invalid_once(label(2))
+
+    def test_r05_a_reply_with_an_extra_field_is_invalid(self) -> None:
+        self.assert_invalid_once(json.dumps({**json.loads(label(1)), "note": "extra"}))
+
+    def test_r06_invalid_three_times_stays_queued(self) -> None:
+        bad = label(1)[:-1]
+        self.assertEqual(self.runner(rows(1), self.one_try(3, texts={"haiku-1": [bad] * 3})).run(), 3)
+        self.assertEqual(self.errors(), {"haiku-1": {"kind": "invalid", "n": 3}})
+        self.assertEqual(self.failed(), [])
+
+    def test_r07_invalid_four_times_is_final(self) -> None:
+        bulk = FakeBulk(texts={"haiku-1": [label(1)[:-1]] * 4})
+        self.assertEqual(self.runner(rows(2), bulk).run(), 1)
+        self.assertEqual(self.failed(), [{"custom_id": "haiku-1", "error": "invalid", "attempts": 4}])
+        self.assertEqual(self.errors(), {})
+        self.assertEqual(len(bulk.submits), 4)
+        self.assertEqual(self.ingested, [[label(2)]])
+
+    def test_r08_a_legacy_string_error_counts_as_one_attempt(self) -> None:
+        state = self.dir / "state" / "frame-label" / "haiku.json"
+        state.parent.mkdir(parents=True)
+        state.write_text(json.dumps({"labeler": "haiku", "chunks": [], "errors": {"haiku-1": "empty"}}))
+        self.assertEqual(self.runner(rows(1), self.one_try(texts={"haiku-1": [" \n"]})).run(), 3)
+        self.assertEqual(self.errors(), {"haiku-1": {"kind": "empty", "n": 2}})
+        self.assertEqual(self.failed(), [])
+
+    def test_r09_an_invalid_stored_result_is_requeued_and_resent(self) -> None:
+        self.write("haiku.results.jsonl", [{"custom_id": "haiku-1", "task_id": "1", "text": label(1)},
+                                           {"custom_id": "haiku-2", "task_id": "2", "text": label(2)[:-1]}])
+        bulk = FakeBulk()
+        self.assertEqual(self.runner(rows(2), bulk).run(), 0)
+        self.assertEqual(bulk.submits, [("claude-1", ["haiku-2"])])
+        self.assertEqual(self.ingested, [[label(1), label(2)]])
+        self.assertEqual(self.errors(), {})
+
+    def test_r10_a_failed_entry_without_attempts_is_requeued_at_two(self) -> None:
+        self.write("haiku.results.jsonl", [{"custom_id": "haiku-1", "task_id": "1", "text": label(1)}])
+        self.write("haiku.failed.jsonl", [{"custom_id": "haiku-2", "error": "empty"}])
+        self.assertEqual(self.runner(rows(2), FakeBulk()).load()["errors"], {"haiku-2": {"kind": "empty", "n": 2}})
+        self.assertEqual((self.errors(), self.failed()), ({"haiku-2": {"kind": "empty", "n": 2}}, []))
+        bulk = FakeBulk()
+        self.assertEqual(self.runner(rows(2), bulk).run(), 0)
+        self.assertEqual(bulk.submits, [("claude-1", ["haiku-2"])])
+        self.assertEqual(self.ingested, [[label(1), label(2)]])
+
+    def test_r11_a_second_load_changes_nothing(self) -> None:
+        self.write("haiku.results.jsonl", [{"custom_id": "haiku-1", "task_id": "1", "text": label(1)},
+                                           {"custom_id": "haiku-2", "task_id": "2", "text": label(3)}])
+        self.write("haiku.failed.jsonl", [{"custom_id": "haiku-3", "error": "errored"}])
+        first = self.runner(rows(3), FakeBulk()).load()
+        self.assertEqual(first["errors"], {"haiku-2": {"kind": "invalid", "n": 1}, "haiku-3": {"kind": "errored", "n": 2}})
+        paths = [self.runs / "haiku.results.jsonl", self.runs / "haiku.failed.jsonl",
+                 self.dir / "state" / "frame-label" / "haiku.json"]
+        before = [path.read_bytes() for path in paths]
+        with mock.patch("p90.frame_label.write_atomic") as written:
+            self.assertEqual(self.runner(rows(3), FakeBulk()).load(), first)
+        written.assert_not_called()
+        self.assertEqual([path.read_bytes() for path in paths], before)
+
+    def test_r12_invalid_once_then_valid_stores_one_label(self) -> None:
+        bulk = FakeBulk(texts={"haiku-1": ['{"task_id": "1"']})
+        self.assertEqual(self.runner(rows(1), bulk).run(), 0)
+        self.assertEqual(self.results(), [{"custom_id": "haiku-1", "task_id": "1", "text": label(1)}])
+        self.assertEqual(self.ingested, [[label(1)]])
+        self.assertEqual(len(bulk.submits), 2)
+        self.assertEqual(self.errors(), {})
 
 
 @needs("anthropic")
