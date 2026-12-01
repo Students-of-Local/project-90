@@ -4,8 +4,11 @@
 Usage: python3 tools/make_wave.py --count N [--write] [--wave W] [--root DIR]
 
 Without --write it prints the plan (one line per family: id, sample_no, group, task_id, title, tab separated)
-and writes nothing. Rows are ordered by sha256(f"{frame_sha256}:{task_id}") hex ascending; tasks already in any
-factory/families/*.json are skipped and the first N remaining become factory/families/s{sample_no:04d}.json.
+and writes nothing. Rows are ordered across all groups by the registered rank of research/frame/RUBRIC.md item 8e:
+seed = int(seed_sha256, 16) % 2**63 (item 8d, from sample.meta.json, which must agree with its `seed`), rank = the
+SHA-256 hex of the ASCII string f"{seed}:{task_id}" with the seed in decimal, sorted by rank, ties by numeric task
+ID. Tasks already in any factory/families/*.json or in any attempt log under research/frame/attempts/ are skipped,
+and the first N remaining become factory/families/s{sample_no:04d}.json.
 Exit 2 on bad input, an unknown SOC major group, or a target file that already exists; nothing is written then.
 """
 from __future__ import annotations
@@ -19,11 +22,16 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SAMPLE = Path("research") / "frame" / "sample.jsonl"
 SAMPLE_META = Path("research") / "frame" / "sample.meta.json"
+ATTEMPTS_DIR = Path("research") / "frame" / "attempts"
+LEGACY_ATTEMPTS = Path("research") / "frame" / "attempts.jsonl"
 FAMILY_DIR = Path("factory") / "families"
 TITLE_MAX = 120
 MAX_COUNT = 200
+# Words a cut title must not end on; with trailing separators they are dropped until neither remains.
+TRAILING_STOPWORDS = {"and", "or", "of", "to", "the", "a", "an", "for", "in", "with", "by"}
+TRAILING_SEPARATORS = " ,;:-"
 
-# The 22 major groups of the 2018 Standard Occupational Classification.
+# The 22 civilian major groups of the 2018 SOC (55, Military Specific Occupations, is not in O*NET).
 SOC_MAJOR_GROUPS = {
     "11": "Management Occupations",
     "13": "Business and Financial Operations Occupations",
@@ -62,8 +70,15 @@ def cut_title(text: str, limit: int = TITLE_MAX) -> str:
     head = text[:limit]
     if text[limit] != " " and " " in head:
         head = head[: head.rindex(" ")]
-    # A cut can leave a separator the dropped words needed ("Compute fees,"); drop it rather than add anything.
-    return head.rstrip(" ,;:-")
+    # A cut can leave a separator or a stopword the dropped words needed ("Compute fees, interest and");
+    # drop them rather than add anything.
+    while True:
+        head = head.rstrip(TRAILING_SEPARATORS)
+        words = head.rsplit(" ", 1)
+        if len(words) == 2 and words[1].lower() in TRAILING_STOPWORDS:
+            head = words[0]
+            continue
+        return head
 
 
 def read_sample(root: Path) -> list[dict]:
@@ -85,15 +100,17 @@ def read_sample(root: Path) -> list[dict]:
     return rows
 
 
-def read_frame_sha256(root: Path) -> str:
-    path = root / SAMPLE_META
+def read_seed(root: Path) -> int:
+    """The draw seed of RUBRIC item 8d, computed from seed_sha256 and checked against the recorded seed."""
     try:
-        value = json.loads(path.read_text(encoding="utf-8"))["frame_sha256"]
+        meta = json.loads((root / SAMPLE_META).read_text(encoding="utf-8"))
+        seed_sha256, recorded = meta["seed_sha256"], meta["seed"]
+        seed = int(seed_sha256, 16) % 2**63
     except (OSError, ValueError, KeyError, TypeError):
-        raise WaveError(f"{SAMPLE_META} has no frame_sha256") from None
-    if not isinstance(value, str) or not value:
-        raise WaveError(f"{SAMPLE_META} has no frame_sha256")
-    return value
+        raise WaveError(f"{SAMPLE_META} needs seed_sha256 (hex) and seed") from None
+    if len(seed_sha256) != 64 or isinstance(recorded, bool) or recorded != seed:
+        raise WaveError(f"{SAMPLE_META} seed {recorded!r} disagrees with int(seed_sha256, 16) % 2**63 = {seed}")
+    return seed
 
 
 def taken_task_ids(root: Path) -> set[str]:
@@ -104,11 +121,30 @@ def taken_task_ids(root: Path) -> set[str]:
             taken.update(str(task["task_id"]) for task in family["tasks"])
         except (ValueError, KeyError, TypeError):
             raise WaveError(f"{FAMILY_DIR}/{path.name} is not a readable family file") from None
+    # A task with a spent attempt (src/p90/attempts.py records list it in task_ids) never gets a second family.
+    for path in [root / LEGACY_ATTEMPTS, *sorted((root / ATTEMPTS_DIR).glob("*.jsonl"))]:
+        if not path.is_file():
+            continue
+        name = path.relative_to(root).as_posix()
+        for n, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
+            if not line.strip():
+                continue
+            try:
+                record = json.loads(line)
+                ids = record.get("task_ids", [])
+                ids = [*ids, record["task_id"]] if "task_id" in record else ids
+                taken.update(str(task_id) for task_id in ids)
+            except (ValueError, AttributeError, TypeError):
+                raise WaveError(f"{name} line {n} is not a readable attempt record") from None
     return taken
 
 
-def order_key(frame_sha256: str, row: dict) -> tuple[str, int]:
-    return hashlib.sha256(f"{frame_sha256}:{row['task_id']}".encode("utf-8")).hexdigest(), row["sample_no"]
+def order_key(seed: int, row: dict) -> tuple[str, int]:
+    """RUBRIC item 8e: rank is the SHA-256 hex of ASCII f"{seed}:{task_id}"; ties by numeric task ID."""
+    task_id = row["task_id"]
+    if not (task_id.isascii() and task_id.isdigit()):
+        raise WaveError(f"{SAMPLE} line {row['sample_no']}: task_id {task_id!r} is not a number")
+    return hashlib.sha256(f"{seed}:{task_id}".encode("ascii")).hexdigest(), int(task_id)
 
 
 def make_family(row: dict, wave: int) -> dict:
@@ -127,14 +163,14 @@ def make_family(row: dict, wave: int) -> dict:
             "statement": row["task"],
         }],
         "notes": (f"Wave {wave}, single-task family made by tools/make_wave.py from research/frame/sample.jsonl "
-                  f"line {row['sample_no']}. Order: sha256(frame_sha256:task_id)."),
+                  f"line {row['sample_no']}. Order: RUBRIC item 8e rank."),
     }
 
 
 def plan(root: Path, count: int, wave: int) -> list[tuple[dict, dict]]:
     """Return (sample row, family) pairs for the next `count` untaken tasks in hash order."""
-    frame_sha256 = read_frame_sha256(root)
-    rows = sorted(read_sample(root), key=lambda row: order_key(frame_sha256, row))
+    seed = read_seed(root)
+    rows = sorted(read_sample(root), key=lambda row: order_key(seed, row))
     taken = taken_task_ids(root)
     chosen = [row for row in rows if row["task_id"] not in taken][:count]
     return [(row, make_family(row, wave)) for row in chosen]
@@ -146,8 +182,18 @@ def write(root: Path, picked: list[tuple[dict, dict]]) -> None:
     if existing:
         raise WaveError(f"{FAMILY_DIR}/{existing[0]} already exists")
     (root / FAMILY_DIR).mkdir(parents=True, exist_ok=True)
-    for path, family in targets:
-        path.write_text(json.dumps(family, indent=2) + "\n", encoding="utf-8")
+    created: list[Path] = []
+    try:
+        for path, family in targets:
+            with open(path, "x", encoding="utf-8") as handle:
+                created.append(path)
+                handle.write(json.dumps(family, indent=2) + "\n")
+    except OSError as exc:
+        failed = path.name
+        for done in created:
+            done.unlink(missing_ok=True)
+        raise WaveError(f"could not write {FAMILY_DIR}/{failed} ({exc.strerror or exc}); "
+                        f"removed the {len(created)} file(s) this run created") from None
 
 
 def count_arg(value: str) -> int:
