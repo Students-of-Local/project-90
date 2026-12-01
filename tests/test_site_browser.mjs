@@ -428,6 +428,19 @@ async function main() {
     await p8.setInputFiles("#sp-logo", logoFile);
     assert.equal(await text(p8, "#sp-logo-n"), "favicon-32.png");
     assert.equal(await p8.$eval("#sp-logo-img", (i) => !i.hidden && i.src.startsWith("blob:")), true, "the picked logo previews before checkout");
+    await p8.setInputFiles("#sp-logo", { name: "logo.svg", mimeType: "image/svg+xml", buffer: Buffer.from("<svg/>") });
+    assert.equal(await text(p8, "#sp-status"), "Choose a logo: PNG, JPEG or WebP, up to 1 MB.", "a wrong type is flagged when picked");
+    assert.equal(await p8.$eval("#sp-logo-img", (i) => i.hidden), true, "a wrong type never previews");
+    await p8.setInputFiles("#sp-logo", logoFile);
+    // A logo picked, then Name: the listing checkout carries no logo.
+    hub.checkout = { status: 503, body: { error: "Sponsorships open soon" } };
+    await p8.click('#sp-tier button[data-tier="listing"]');
+    await p8.click("#sp-go");
+    await p8.waitForFunction(() => document.getElementById("sp-status").textContent === "Sponsorships open soon.");
+    assert.deepEqual(hub.checkouts.at(-1), { tier: "listing", amount_usd: "40", name: "Acme Robotics" });
+    hub.checkout = { status: 200, body: { checkout_url: "https://checkout.stripe.com/c/pay/cs_test_fixture" } };
+    await p8.click('#sp-tier button[data-tier="logo"]');
+    await p8.fill("#sp-amount", "2500");
     await p8.fill("#sp-url", "https://acme.example");
     await p8.click("#sp-go");
     await p8.waitForURL("https://checkout.stripe.com/c/pay/cs_test_fixture");
