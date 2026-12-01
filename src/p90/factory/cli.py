@@ -167,6 +167,14 @@ def _cmd_retry(args: argparse.Namespace) -> int:
     return _queue_command(args, retry)
 
 
+def _cmd_prune(args: argparse.Namespace) -> int:
+    def prune(queue) -> None:
+        for family_id, result in queue.prune_all(dry_run=args.dry_run):
+            print(f"{family_id}: {result}")
+
+    return _queue_command(args, prune)
+
+
 def _load(kind: str, spec: str):
     module, _, name = spec.partition(":")
     if not (module and name):
@@ -304,6 +312,11 @@ def _register_factory(sub: argparse._SubParsersAction) -> None:
     retry.add_argument("--reason", required=True, help="one printable line, 1 to 200 characters, kept in retries.jsonl; run under pass-cli run so it is checked "
                        "for credential values")
     retry.set_defaults(func=_cmd_retry)
+    prune = commands.add_parser(
+        "prune", help="Remove the worktrees of done, failed and held families (branches stay; a rerun rebuilds them)",
+    )
+    prune.add_argument("--dry-run", action="store_true", help="list what would be pruned and delete nothing")
+    prune.set_defaults(func=_cmd_prune)
     pause = commands.add_parser("pause", help="Stop the daemon starting new stages")
     pause.add_argument("--reason")
     pause.set_defaults(func=_cmd_pause)

@@ -15,6 +15,7 @@ import queue as stdqueue
 import re
 import shutil
 import sqlite3
+import stat
 import subprocess
 import threading
 import time
@@ -125,6 +126,8 @@ SAMPLED_REFUSED = "sampled families (sNNNN) stay held until the queue records ea
 HELDOUT_HOLD_REASON = f"heldout hold: {HELDOUT_ONLY_FILE}"
 # Owned by the queue: graded, certified and opened as a PR by trusted code, never an author model.
 QUEUE_STAGES = STAGES[STAGES.index(HELDOUT_STAGE):]
+# Under <state dir>/factory/: a pruned family's gitignored runs/<family>/ files, copied back when its worktree returns.
+KEPT_RUNS_DIR = "kept-runs"
 HELDOUT_FILE = "heldout.jsonl"
 HELDOUT_LINE_MIN = 16  # shorter lines, such as "{}", are too common to call a copied case
 
@@ -404,6 +407,37 @@ class WebhookProgress:
             return self.events.all_tasks_done.wait_for(lambda: not self.events.unfinished_tasks, timeout)
 
 
+def copy_regular_files(source: Path, target: Path) -> list[str]:
+    """Copy every regular file under `source` into a new `target` folder, at the same relative paths.
+
+    Symlinks, and anything else that is not a regular file or a real folder, are never followed or copied; their
+    relative paths are returned. Folders are made 0700 and files 0600, each file written whole and then renamed.
+    `target` must not exist yet.
+    """
+    skipped = []
+    target.mkdir(mode=0o700)
+    for folder, dirs, names in os.walk(source):  # never follows a symlinked folder
+        here = Path(folder)
+        rel = here.relative_to(source)
+        if rel != Path("."):
+            (target / rel).mkdir(mode=0o700)
+        for name in [d for d in dirs if (here / d).is_symlink()]:
+            skipped.append((rel / name).as_posix())
+        dirs[:] = sorted(d for d in dirs if not (here / d).is_symlink())
+        for name in sorted(names):
+            if not stat.S_ISREG(os.lstat(here / name).st_mode):
+                skipped.append((rel / name).as_posix())
+                continue
+            dest = target / rel / name
+            partial = dest.with_name(f".{name}.{os.getpid()}.partial")
+            reader = os.open(here / name, os.O_RDONLY | os.O_NOFOLLOW)
+            with os.fdopen(reader, "rb") as src, \
+                    os.fdopen(os.open(partial, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as out:
+                shutil.copyfileobj(src, out)
+            os.replace(partial, dest)
+    return skipped
+
+
 class Queue:
     def __init__(
         self,
@@ -520,8 +554,14 @@ class Queue:
         return pinned_bytes([*(folder / name for folder in (common, private) for name in GIT_PINNED),
                              common / "hooks", private / "hooks"])
 
+    def _worktree_path(self, family_id: str) -> Path:
+        return (self.directory / "worktrees" / family_id).resolve()
+
+    def _kept_runs_path(self, family_id: str) -> Path:
+        return self.directory / "factory" / KEPT_RUNS_DIR / family_id
+
     def _worktree(self, family_id: str, branch: str, start: str) -> Path:
-        path = (self.directory / "worktrees" / family_id).resolve()
+        path = self._worktree_path(family_id)
         if (path / ".git").exists():
             try:
                 if (self._git("rev-parse", "--show-toplevel", cwd=path) == str(path)
@@ -542,7 +582,131 @@ class Queue:
             else:
                 # --no-track: tracking writes the shared git config, which another family's stage pin refuses.
                 self._git("worktree", "add", "-q", "--no-track", "-b", branch, str(path), start)
+        self._restore_runs(family_id, path)
         return path
+
+    def _restore_runs(self, family_id: str, worktree: Path) -> None:
+        """Copy a pruned family's kept runs/<family>/ files into its new worktree. A failure is logged, not raised:
+        those files are reports a later stage may show, never what grades the skill."""
+        kept = self._kept_runs_path(family_id)
+        if kept.is_symlink() or not kept.is_dir():
+            return
+        runs, dest = worktree / "runs", worktree / "runs" / family_id
+        try:
+            if runs.is_symlink() or os.path.lexists(dest):
+                raise QueueError("runs folder already there")
+            runs.mkdir(exist_ok=True)
+            partial = runs / f".{family_id}.{os.getpid()}.partial"
+            shutil.rmtree(partial, ignore_errors=True)
+            skipped = copy_regular_files(kept, partial)
+            os.replace(partial, dest)
+        except Exception as error:
+            LOG.warning("family %s: kept runs not restored: %s", family_id, type(error).__name__)
+            return
+        if skipped:
+            LOG.warning("family %s: kept runs restored without %d non-regular paths", family_id, len(skipped))
+
+    def _keep_runs(self, family_id: str, worktree: Path) -> None:
+        """Copy the worktree's runs/<family>/ regular files to the state directory, replacing an older copy whole.
+        Raises on a failed copy, so the caller keeps the worktree."""
+        source = worktree / "runs" / family_id
+        if (worktree / "runs").is_symlink() or source.is_symlink():
+            LOG.warning("family %s: runs folder is a symlink; nothing under it is kept", family_id)
+            return
+        if not source.is_dir():
+            return
+        target = self._kept_runs_path(family_id)
+        target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        partial = target.with_name(f".{family_id}.{os.getpid()}.partial")
+        shutil.rmtree(partial, ignore_errors=True)
+        try:
+            skipped = copy_regular_files(source, partial)
+        except BaseException:
+            shutil.rmtree(partial, ignore_errors=True)
+            raise
+        if skipped:
+            LOG.warning("family %s: %d symlinks or special files under runs/ were not kept", family_id, len(skipped))
+        old = target.with_name(f".{family_id}.{os.getpid()}.old")
+        self._remove_paths([old] if os.path.lexists(old) else [])
+        if os.path.lexists(target):
+            os.replace(target, old)
+        os.replace(partial, target)
+        self._remove_paths([old] if os.path.lexists(old) else [])
+
+    def _prune_eligible(self, row: dict) -> str | None:
+        """None when the row lets its worktree go, else the check that keeps it."""
+        if row["status"] in ("done", "failed"):
+            return None
+        if row["status"] == "queued" and row["parked_reason"] == HELDOUT_HOLD_REASON and self._heldout_held(row["id"]):
+            return None
+        return f"status {row['status']}" + (f", parked: {row['parked_reason'][:60]}" if row["parked_reason"] else "")
+
+    def _broken_folders(self, family_id: str) -> list[Path]:
+        folder = self.directory / "worktrees"
+        name = re.compile(re.escape(family_id) + r"\.broken-\d+")
+        return sorted(p for p in folder.iterdir() if name.fullmatch(p.name)) if folder.is_dir() else []
+
+    def _prune(self, family_id: str, *, dry_run: bool = False) -> str:
+        """Remove a family's worktree once nothing in it is needed: "pruned", "would prune", "absent" or
+        "kept (<check>)". The branch is never deleted, and `_worktree` rebuilds the worktree from it. Never raises
+        and never changes the family's row; a check that fails is logged and keeps the worktree."""
+        try:
+            return self._prune_family(family_id, dry_run)
+        except Exception as error:
+            LOG.warning("family %s: worktree kept: prune failed (%s)", family_id, type(error).__name__)
+            return f"kept (prune failed: {type(error).__name__})"
+
+    def _prune_family(self, family_id: str, dry_run: bool) -> str:
+        row = self.row(family_id)
+        if row is None:
+            return "absent"
+        path = self._worktree_path(family_id)
+        reason = self._prune_eligible(row)
+        if reason is None and os.path.lexists(path):
+            if self._git("rev-parse", "HEAD", cwd=path) != row["last_commit"]:
+                reason = "worktree HEAD is not last_commit"
+            elif self._run_git("rev-parse", "--verify", "-q", f"origin/{row['branch']}").stdout.decode().strip() \
+                    != row["last_commit"]:
+                reason = f"origin/{row['branch']} is not last_commit"
+        if reason is not None:
+            LOG.warning("family %s: worktree kept: %s", family_id, reason)
+            return f"kept ({reason})"
+        brokens = self._broken_folders(family_id) if row["status"] in ("done", "failed") else []
+        if not os.path.lexists(path):
+            if brokens and not dry_run:
+                self._remove_paths(brokens)
+            return "absent"
+        if dry_run:
+            return "would prune"
+        try:
+            self._keep_runs(family_id, path)
+        except Exception as error:
+            LOG.warning("family %s: worktree kept: runs/ copy failed (%s)", family_id, type(error).__name__)
+            return "kept (runs/ copy failed)"
+        with self._repo_lock():
+            self._git("worktree", "remove", "--force", str(path))
+            self._git("worktree", "prune")
+        self._remove_paths(brokens)
+        return "pruned"
+
+    @staticmethod
+    def _remove_paths(brokens: Iterable[Path]) -> None:
+        for broken in brokens:
+            if broken.is_symlink() or not broken.is_dir():
+                broken.unlink()
+            else:
+                shutil.rmtree(broken)
+
+    def prune_all(self, *, dry_run: bool = False) -> list[tuple[str, str]]:
+        """Prune every family the queue lets go now, as (family, result). A family another command holds is kept."""
+        found = []
+        for row in self.rows():
+            try:
+                with self._family(row["id"]):
+                    found.append((row["id"], self._prune(row["id"], dry_run=dry_run)))
+            except FamilyBusy:
+                found.append((row["id"], "kept (another factory command has it)"))
+        return found
 
     def _stage_of_head(self, worktree: Path) -> str:
         return self._git("log", "-1", "--format=%(trailers:key=P90-Stage,valueonly)", cwd=worktree)
@@ -834,6 +998,8 @@ class Queue:
                 self._update(family_id, status="queued")  # parked and announced on an earlier pass
             else:
                 self._park(family_id, str(error))
+            if not (row["status"] == "queued" and row["parked_reason"] == str(error)):  # a new park
+                self._prune(family_id)
             self.wakes.append(None)
         except HeldoutFailed as error:
             self._update(family_id, parked_reason=str(error), status="queued")
@@ -901,6 +1067,9 @@ class Queue:
                 return
             stage = STAGES[STAGES.index(row["stage"]) + 1]
             parent = row["last_commit"]
+            if stage == HELDOUT_STAGE and not os.path.lexists(self._worktree_path(family_id)) \
+                    and self._heldout_held(family_id):  # a pruned, held family is not rebuilt only to wait
+                raise HeldoutHold(HELDOUT_HOLD_REASON)
             worktree = self._worktree(family_id, row["branch"], parent)
             committed = (
                 self._git("rev-parse", "HEAD", cwd=worktree) != parent
@@ -939,6 +1108,7 @@ class Queue:
             self._emit(family_id, stage, "advanced")
             row = self.row(family_id)
         self._update(family_id, status="done")
+        self._prune(family_id)
 
     def _last_lane(self, family_id: str) -> str:
         used = [r["lane"] for r in self.ledger.records() if r.get("family_id") == family_id]
@@ -958,6 +1128,7 @@ class Queue:
         row = self.row(family_id)
         self._update(family_id, status="failed")
         self._emit(family_id, row["stage"], "failed", f"{row['attempts']} tries: {row['parked_reason']}")
+        self._prune(family_id)
 
     def _lanes(self) -> list[dict]:
         return [

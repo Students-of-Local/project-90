@@ -235,7 +235,8 @@ class HeldoutHoldCase(QueueHarness):
         self.queue.resume(self.author)
         self.assert_held("c")
         self.assertFalse(left.exists())
-        self.assertEqual(self.git(worktree, "status", "--porcelain"), "")
+        self.assertFalse(worktree.exists())  # reset, then pruned at the new park
+        self.assertFalse((self.state / "factory" / "kept-runs" / "c" / "results").exists())
 
 
 class HeldoutOnlyCliCase(QueueHarness):

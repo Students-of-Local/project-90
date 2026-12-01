@@ -102,7 +102,8 @@ class StageAllowlist(QueueHarness):
         self.queue.add("ok")
         self.queue.resume(self.runner_writing("dev_eval", "runs/{id}/dev_distilled.json", "{}"), "ok")
         self.assertEqual(self.queue.row("ok")["stage"], "pr")
-        self.assertEqual((self.state / "worktrees" / "ok" / "runs" / "ok" / "dev_distilled.json").read_text(), "{}")
+        self.assertFalse((self.state / "worktrees" / "ok").exists())  # pruned once done; its runs/ files are kept
+        self.assertEqual((self.state / "factory" / "kept-runs" / "ok" / "dev_distilled.json").read_text(), "{}")
 
     def test_dev_eval_may_change_only_the_manifest_fix_keys(self) -> None:
         """A dev fix that wires render.py changes the manifest; the queue itself refuses any other key."""
@@ -132,8 +133,9 @@ class StageAllowlist(QueueHarness):
                 self.queue.resume(runner, family_id)
                 row = self.queue.row(family_id)
                 manifest = self.state / "worktrees" / family_id / "skills" / family_id / "manifest.json"
-                if reason is None:
-                    self.assertEqual((row["stage"], json.loads(manifest.read_text())), ("pr", written))
+                if reason is None:  # done, so its worktree is pruned: read the branch
+                    shown = self.git(self.repo, "show", f"{row['branch']}:skills/{family_id}/manifest.json")
+                    self.assertEqual((row["stage"], json.loads(shown)), ("pr", written))
                 else:
                     self.assertEqual((row["stage"], row["parked_reason"]), ("generator", reason))
                     self.assertEqual(json.loads(manifest.read_text()), spec)  # put back as the spec stage left it
