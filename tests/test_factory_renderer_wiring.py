@@ -1,4 +1,4 @@
-"""A skill's renderer is wired whenever it exists, and a dev fix round may wire one (renderer wiring, cases 1 to 14)."""
+"""A skill's renderer is wired whenever it exists, and a dev fix round may wire one (renderer wiring, cases 1 to 14 and 19 to 21)."""
 from __future__ import annotations
 
 import json
@@ -14,15 +14,24 @@ from tests.test_factory_grader import SKILL, SKILL_MD_PATH, Harness
 MANIFEST_PATH, RENDER_PATH = f"{SKILL}/manifest.json", f"{SKILL}/scripts/render.py"
 RENDER_PY = '''import argparse
 import json
+import sys
 from pathlib import Path
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--input", required=True)
-data = json.loads(Path(ap.parse_args().input).read_text(encoding="utf-8"))
-print(json.dumps({"name": data["name"], "count": int(data["count"])}))
+try:
+    data = json.loads(Path(ap.parse_args().input).read_text(encoding="utf-8"))
+    print(json.dumps({"name": data["name"], "count": int(data["count"])}))
+except Exception:
+    print("FIX: reply with one JSON object holding name and count.")
+    sys.exit(1)
 '''
 EXTRACTED = {"type": "object", "required": ["name", "count"],
              "properties": {"name": {"type": "string"}, "count": {"type": "string"}}}
+NESTED = {"type": "object", "required": ["name", "items"],
+          "properties": {"name": {"type": "string"}, "items": {"type": "array", "items": {"type": "string"}}}}
+NESTED_PY = RENDER_PY.replace('"count": int(data["count"])', '"count": len(data["items"])')
+PINS = [{"name": "a", "items": ["x"]}, {"name": "b", "items": ["x", "y"]}]
 FIXED_MD = "---\nname: demo-fam\ndescription: fixed\n---\n\n# Fixed\n\nGive name and count as text.\n"
 DROP = object()  # a manifest change that removes the key
 
@@ -86,6 +95,13 @@ class SkillGate(Wiring):
         self.assertEqual(self.gate(), "renderer")
         self.write(RENDER_PATH, RENDER_PY)
         self.assertEqual(self.gate(), "renderer")
+
+    def test_case_19_the_spec_stage_writes_no_renderer(self) -> None:
+        self.write(MANIFEST_PATH, self.changed(renderer="scripts/render.py"))
+        self.write(RENDER_PATH, RENDER_PY)
+        author = Author(router=self.router, model="student-1", state=self.state)
+        self.assertIsNone(author.skill_gate(self.worktree, FAMILY_ID))
+        self.assertEqual(author.spec_gate(self.worktree, FAMILY_ID), "renderer at spec")
 
 
 class ManifestHash(Wiring):
@@ -153,6 +169,20 @@ class DevFix(Wiring):
         self.assertRegex(spec, r"if\s+and\s+only\s+if")
         self.assertIn("--input", spec)
         self.assertNotIn("only if you write a renderer", spec)
+
+    def test_case_20_a_type_only_change_to_a_grading_key(self) -> None:
+        # 3.0 and 3 are equal in Python and both valid, so only a canonical comparison sees the change here.
+        self.assertEqual(self.manifest()["max_params_b"], 3.0)
+        self.refused({MANIFEST_PATH: self.changed(max_params_b=3)}, "manifest")
+
+    def test_case_21_a_fix_may_set_two_probe_inputs_for_a_nested_schema(self) -> None:
+        self.refused({RENDER_PATH: NESTED_PY, MANIFEST_PATH: self.changed(
+            renderer="scripts/render.py", output_schema=NESTED, honesty_probe_inputs=[*PINS, PINS[0]])}, "manifest")
+        self.git("reset", "-q", "--hard")
+        self.git("clean", "-qfd")
+        self.run_dev([1, 0], {RENDER_PATH: NESTED_PY, SKILL_MD_PATH: FIXED_MD, MANIFEST_PATH: self.changed(
+            renderer="scripts/render.py", output_schema=NESTED, honesty_probe_inputs=PINS)})
+        self.assertEqual((self.results, self.manifest()["honesty_probe_inputs"]), ([], PINS))
 
 
 del Harness  # imported for its setUp only: not a test case of this module

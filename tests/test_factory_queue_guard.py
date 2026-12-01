@@ -1,6 +1,7 @@
 """Round 1 (71-1, 71-2, 71-3): what a stage may change, and git calls that model code cannot steer."""
 from __future__ import annotations
 
+import json
 import os
 import stat
 import subprocess
@@ -103,13 +104,39 @@ class StageAllowlist(QueueHarness):
         self.assertEqual(self.queue.row("ok")["stage"], "pr")
         self.assertEqual((self.state / "worktrees" / "ok" / "runs" / "ok" / "dev_distilled.json").read_text(), "{}")
 
-    def test_a_dev_fix_may_change_the_manifest(self) -> None:
-        """A dev fix that wires render.py changes the manifest; the author's gate limits which keys."""
-        wired = '{"renderer": "scripts/render.py"}\n'
-        self.queue.add("wired")
-        self.queue.resume(self.runner_writing("dev_eval", "skills/{id}/manifest.json", wired), "wired")
-        self.assertEqual(self.queue.row("wired")["stage"], "pr")
-        self.assertEqual((self.state / "worktrees" / "wired" / "skills" / "wired" / "manifest.json").read_text(), wired)
+    def test_dev_eval_may_change_only_the_manifest_fix_keys(self) -> None:
+        """A dev fix that wires render.py changes the manifest; the queue itself refuses any other key."""
+        spec = {"id": "x", "checker": "scripts/check.py", "max_attempts": 3, "think": False,
+                "output_schema": {"type": "object"}}
+        cases = {  # family: (manifest dev_eval writes, parked reason or None)
+            "wired": ({**spec, "renderer": "scripts/render.py", "output_schema": {"type": "object", "required": ["a"]},
+                       "honesty_probe_inputs": [{"a": 1}, {"a": 2}]}, None),
+            "swapped": ({"renderer": "scripts/render.py"}, "dev_eval stage changed a manifest key it may not"),
+            "retyped": ({**spec, "think": 0}, "dev_eval stage changed a manifest key it may not"),
+            "removed": (None, "dev_eval stage changed a manifest key it may not"),
+        }
+        for family_id, (written, reason) in cases.items():
+            with self.subTest(family_id):
+                def runner(ctx, written=written) -> None:
+                    write_cases(ctx)
+                    stage_file(ctx, ctx.stage)
+                    manifest = ctx.worktree / "skills" / ctx.family_id / "manifest.json"
+                    if ctx.stage == "spec":
+                        manifest.write_text(json.dumps(spec))
+                    elif ctx.stage == "dev_eval" and written is None:
+                        manifest.unlink()
+                    elif ctx.stage == "dev_eval":
+                        manifest.write_text(json.dumps(written))
+
+                self.queue.add(family_id)
+                self.queue.resume(runner, family_id)
+                row = self.queue.row(family_id)
+                manifest = self.state / "worktrees" / family_id / "skills" / family_id / "manifest.json"
+                if reason is None:
+                    self.assertEqual((row["stage"], json.loads(manifest.read_text())), ("pr", written))
+                else:
+                    self.assertEqual((row["stage"], row["parked_reason"]), ("generator", reason))
+                    self.assertEqual(json.loads(manifest.read_text()), spec)  # put back as the spec stage left it
 
     def test_a_commit_of_a_path_outside_the_stage_is_refused(self) -> None:
         self.queue.add("f1")

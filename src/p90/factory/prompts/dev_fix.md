@@ -1,7 +1,7 @@
 # Fix round $round: the skill `$family_id` fails $failing dev trials
 
 A small student model followed SKILL.md (and render.py, when the manifest names one) on the dev cases
-below and the checker rejected its output. Change SKILL.md, scripts/render.py or the two manifest keys
+below and the checker rejected its output. Change SKILL.md, scripts/render.py or the manifest keys
 named below so the student gets these right without breaking the cases it already passes. The checker, the
 tests and the generators are fixed: do not try to change them.
 
@@ -20,12 +20,19 @@ tests and the generators are fixed: do not try to change them.
   new line, so write nothing to stderr on success.
 - Any other exit code: the attempt fails and stdout plus stderr go back to the student as its FIX feedback,
   so print a `FIX:` line that says what to change in the reply. It runs with a 15 second limit.
+- Exit only 0 or 1, and never let an exception escape: catch every error and print a `FIX:` line. The
+  honesty audit runs render.py on an empty reply, a malformed reply and `{}`; each must exit 1 with a `FIX:`
+  line. Different valid replies must give different answers.
 - The student's reply follows `output_schema`. When render.py takes over arithmetic, change `output_schema`
   to the fields the student extracts, and teach SKILL.md to output exactly those fields.
-- In manifest.json you may change only `"renderer"` and `"output_schema"`; every other key must stay as it is.
-  `output_schema` stays a JSON Schema object with `"type": "object"`.
-- render.py exists if and only if the manifest names it: write both `"renderer": "scripts/render.py"` and the
-  file, or neither.
+- If `output_schema` is not one flat object of strings, numbers and booleans (for example it has a list of
+  line items), also set `"honesty_probe_inputs"`: a list of two different JSON values that match
+  `output_schema` and that render.py accepts. The audit renders them and expects two different answers.
+- In manifest.json you may change only `"renderer"`, `"output_schema"` and `"honesty_probe_inputs"`; every
+  other key must stay exactly as it is. `output_schema` stays a JSON Schema object with `"type": "object"`.
+- render.py exists if and only if the manifest names it. A reply can write files but never delete one: if
+  "Current scripts/render.py" below is not "(none)", the manifest must name it, so fix the script rather than
+  drop it.
 
 ## Failing rows
 

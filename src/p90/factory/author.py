@@ -7,7 +7,6 @@ that wrote it, so two failures move routing up a tier.
 from __future__ import annotations
 
 import ast
-import hashlib
 import json
 import logging
 import os
@@ -23,7 +22,7 @@ from p90.factory.family import MIN_TRIALS, SEEDS, cases_per_task, family_sha256,
 from p90.factory.generate import GateFailed, data_gate, heldout_seed, overlap_gate, parse_rows, private_dir, write_private
 from p90.factory.ledger import Ledger, state_dir
 from p90.factory.outcomes import outcomes, record_outcome
-from p90.factory.queue import QueueError, StageContext, path_hash, snapshot
+from p90.factory.queue import FIX_KEYS, QueueError, StageContext, manifest_core, manifest_hash, path_hash, snapshot
 from p90.factory.router import model_family
 from p90.factory.sandbox import sandbox_executor, sandbox_run
 from p90.schema import MAX_SKILL_LINES, validate_skill
@@ -42,7 +41,6 @@ DEV_WORKERS = 4
 STUDENT_URL = "http://127.0.0.1:8090"  # the server root: LocalBackend adds /v1/chat/completions itself
 REGISTRY_CHECKER = "python-check-py-fix-diagnostics"
 RENDERER = "scripts/render.py"  # the one renderer path a factory skill may name
-FIX_KEYS = ("renderer", "output_schema")  # the manifest keys a dev fix may change
 HELDOUT_GEN = "heldout_gen"  # outcome and route stage of generator B, apart from generator A's escalation
 # Pre-registered in protocol.json: every gate a family passes before it is P90 Certified.
 GATES = (
@@ -193,25 +191,6 @@ def graded_files(root: Path, family_id: str) -> dict[str, str | None]:
     return found
 
 
-def manifest_hash(path: Path) -> str | None:
-    """The manifest's hash with the keys "renderer" and "output_schema" left out, as canonical JSON.
-
-    Dev fixes may change only these two keys; every other key still grades the skill. A missing file, a symlink, or
-    a file that is not one JSON object hashes as `path_hash` does.
-    """
-    if path.is_symlink() or not path.is_file():
-        return path_hash(path)
-    try:
-        manifest = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError, RecursionError):
-        return path_hash(path)
-    if not isinstance(manifest, dict):
-        return path_hash(path)
-    kept = {k: v for k, v in manifest.items() if k not in FIX_KEYS}
-    text = json.dumps(kept, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
-    return hashlib.sha256(text.encode("utf-8")).hexdigest()
-
-
 def read_manifest(path: Path):
     """The manifest's JSON value, or None when it is missing, a symlink or not JSON."""
     if path.is_symlink() or not path.is_file():
@@ -223,15 +202,16 @@ def read_manifest(path: Path):
 
 
 def fix_manifest_ok(before, after) -> bool:
-    """Whether a dev fix's manifest changes only "renderer" (absent or scripts/render.py) and "output_schema"."""
-    if not isinstance(before, dict) or not isinstance(after, dict):
-        return False
-    if {k: v for k, v in after.items() if k not in FIX_KEYS} != {k: v for k, v in before.items() if k not in FIX_KEYS}:
+    """Whether a dev fix's manifest changes only FIX_KEYS: "renderer" absent or scripts/render.py, "output_schema"
+    an object schema, "honesty_probe_inputs" absent or a list of two. Grading keys compare as canonical JSON, the
+    way manifest_hash does, so 3 and 3.0 or false and 0 differ here too."""
+    if not isinstance(before, dict) or not isinstance(after, dict) or manifest_core(after) != manifest_core(before):
         return False
     if "renderer" in after and after["renderer"] != RENDERER:
         return False
+    probes = after.get("honesty_probe_inputs", [None, None])
     schema = after.get("output_schema")
-    return isinstance(schema, dict) and schema.get("type") == "object"
+    return isinstance(probes, list) and len(probes) == 2 and isinstance(schema, dict) and schema.get("type") == "object"
 
 
 def fill(name: str, **values: str) -> str:
@@ -329,7 +309,7 @@ class Author:
         record.parent.mkdir(parents=True, exist_ok=True)
         registered = json.dumps(protocol(family, family_sha256(ctx.worktree, ctx.family_id), self.model), indent=2) + "\n"
         record.write_text(registered, encoding="utf-8")
-        allowed = {paths[k] for k in ("manifest", "skill", "check", "render", "test")}
+        allowed = {paths[k] for k in ("manifest", "skill", "check", "test")}  # a renderer comes only from a dev fix
         template = ctx.worktree / "skills" / "_template"
         prompt = fill(
             "spec.md", family_id=ctx.family_id, family_json=json.dumps(family, indent=2, ensure_ascii=False),
@@ -555,6 +535,9 @@ class Author:
         gate = self.skill_gate(root, family_id)
         if gate:
             return gate
+        render = root / paths["render"]
+        if render.is_symlink() or render.exists():
+            return "renderer at spec"
         if not bad_output_asserted(test.read_text(encoding="utf-8")):
             return "bad output test"
         return None

@@ -145,6 +145,37 @@ def path_hash(path: Path) -> str | None:
     return "dir" if path.is_dir() else "other" if os.path.lexists(path) else None
 
 
+# The manifest keys a dev fix may change: they shape what the student writes and how render.py is audited, not
+# how the skill is graded. Every other key grades the skill, and no stage after spec may change it.
+FIX_KEYS = ("renderer", "output_schema", "honesty_probe_inputs")
+
+
+def manifest_core(manifest: dict) -> str:
+    """A manifest object as canonical JSON, without FIX_KEYS: equal exactly when every grading key is equal."""
+    kept = {k: v for k, v in manifest.items() if k not in FIX_KEYS}
+    return json.dumps(kept, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+
+
+def manifest_digest(data: bytes | None) -> str | None:
+    """The hash of a manifest's grading keys (see manifest_core); bytes that are not one JSON object hash whole."""
+    if data is None:
+        return None
+    try:
+        manifest = json.loads(data.decode("utf-8"))
+    except (ValueError, RecursionError):
+        manifest = None
+    if not isinstance(manifest, dict):
+        return hashlib.sha256(data).hexdigest()
+    return hashlib.sha256(manifest_core(manifest).encode("utf-8")).hexdigest()
+
+
+def manifest_hash(path: Path) -> str | None:
+    """manifest_digest of a manifest file; a symlink or anything not a regular file hashes as path_hash does."""
+    if path.is_symlink() or not path.is_file():
+        return path_hash(path)
+    return manifest_digest(path.read_bytes())
+
+
 def snapshot(root: Path) -> dict[str, str]:
     """A hash of every path in the worktree but git's own, ignored files included."""
     seen = {}
@@ -451,6 +482,8 @@ class Queue:
             raise QueueError(f"git status failed (exit {status.returncode})")
         changed = [entry[3:] for entry in status.stdout.decode("utf-8", "surrogateescape").split("\0") if entry]
         self._refuse_outside(worktree, family_id, stage, parent, changed)
+        if stage == "dev_eval":
+            self._refuse_manifest_keys(worktree, family_id, parent)
         if changed:
             self._git("add", "-A", "--", *changed, cwd=worktree)
         done = self._run_git("diff", "--cached", "--text", "--no-ext-diff", "--no-textconv", parent, cwd=worktree)
@@ -489,6 +522,14 @@ class Queue:
             elif before.get(path) is None:
                 shutil.rmtree(target)
         raise QueueError(f"{stage} stage changed a path it may not: {safe_path(shown)}")
+
+    def _refuse_manifest_keys(self, worktree: Path, family_id: str, parent: str) -> None:
+        """dev_eval may change the manifest's FIX_KEYS only; a change to any other key puts the worktree back."""
+        name = f"skills/{family_id}/manifest.json"
+        shown = self._run_git("show", f"{parent}:{name}", cwd=worktree)
+        if manifest_hash(worktree / name) != manifest_digest(shown.stdout if shown.returncode == 0 else None):
+            self._reset(worktree, parent)
+            raise QueueError("dev_eval stage changed a manifest key it may not")
 
     def _guard(self, worktree: Path, family_id: str, stage: str, parent: str, before: Mapping[str, str],
                pinned: Mapping[Path, bytes | None]) -> None:
