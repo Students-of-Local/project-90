@@ -322,9 +322,11 @@ class ReplyParser(unittest.TestCase):
     def test_takes_the_first_complete_object(self) -> None:
         text = 'Sure {not json} then {"files": {"a": "1"}} and {"files": {"b": "2"}}'
         self.assertEqual(parse_reply(text), {"a": "1"})
+        # An object with no `files` key is prose quoting JSON, skipped whole (test_factory_parse_reply.py).
+        self.assertEqual(parse_reply('{"other": 1} {"files": {"a": "1"}}'), {"a": "1"})
 
     def test_unparseable_replies(self) -> None:
-        for text in ("no json here", '{"files": {"a": 1}}', '{"other": 1} {"files": {"a": "1"}}', '{"files": {"a": "1"'):
+        for text in ("no json here", '{"files": {"a": 1}}', '{"other": {"files": {"a": "1"}}}', '{"files": {"a": "1"'):
             with self.subTest(text=text), self.assertRaisesRegex(QueueError, "reply not parseable"):
                 parse_reply(text)
 

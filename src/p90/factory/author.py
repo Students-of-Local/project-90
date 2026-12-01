@@ -10,7 +10,6 @@ import ast
 import json
 import logging
 import os
-import re
 import secrets
 import shutil
 import tempfile
@@ -77,14 +76,24 @@ main(sys.stdin.readline().strip(), sys.argv[1])
 
 
 def parse_reply(text: str) -> dict[str, str]:
-    """The `files` map of the first complete top-level JSON object in `text`."""
+    """The `files` map of the first complete JSON object in `text` that has a `files` key.
+
+    Prose often quotes JSON before the answer (the renderer contract names a `{}` reply), so a complete object with
+    no `files` key is skipped whole, and nothing nested inside it is read. The first object that has the key decides:
+    its `files` must be a non-empty map of path to text, or the reply is refused.
+    """
     decoder = json.JSONDecoder()
-    for match in re.finditer(r"\{", text):
+    start = 0
+    while (open_at := text.find("{", start)) >= 0:
         try:
-            value, _end = decoder.raw_decode(text, match.start())
+            value, end = decoder.raw_decode(text, open_at)
         except ValueError:
+            start = open_at + 1
             continue
-        files = value.get("files") if isinstance(value, dict) else None
+        if not isinstance(value, dict) or "files" not in value:
+            start = end  # skipped whole: a `files` map nested in quoted JSON is not the answer
+            continue
+        files = value["files"]
         if isinstance(files, dict) and files and all(isinstance(k, str) and isinstance(v, str) for k, v in files.items()):
             return files
         break
