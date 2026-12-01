@@ -148,6 +148,10 @@ async function main() {
     assert.equal(await page.$eval("#census", (e) => e.hidden), true, "the hub sends no census yet");
     assert.equal(await page.$$eval("#lanes li.lane", (els) => els.length), 7);
     assert.match(await text(page, "#lanes"), /Near cap, 83% used/);
+    // A busy feed still shows blind results: three result slots, the newest agent event in the fourth.
+    assert.deepEqual(await page.$$eval("#events li .txt", (els) => els.map((e) => e.textContent)),
+      ["@swarm-kit heldout eval on onet-43-0911", "crm-lead-qualify certified, 36 of 36 blind",
+        "shipping-tracking-extract certified, 36 of 36 blind", "tax-1099-extract certified, 36 of 36 blind"]);
     assert.match(await text(page, "#live-meta"), /ordered by state/);
     assert.equal(await page.$$eval("#dial .ag-dot", (els) => els.length), 0, "no agent markers without a task index");
     assert.match(await text(page, "#results"), /Agents working31 house, 2 outside/);
@@ -209,7 +213,12 @@ async function main() {
     assert.match(await text(p2, "#results"), /Certified sharePendingSample not drawn yet/);
     assert.match(await text(p2, "#results"), /Blind trials276/);
     assert.match(await text(p2, "#results"), /Agents working11 house, 0 outside/);
-    assert.equal(await p2.$$eval("#events li", (els) => els.length), 3);
+    // Recent drops GitHub plumbing (check_run, queued, in_progress, success) and shows blind results instead.
+    const recent = await p2.$$eval("#events li .txt", (els) => els.map((e) => e.textContent));
+    // The lane budget note ("spec started. claude-1 spent 0 left 190.00; ...") is dropped too.
+    assert.deepEqual(recent, ["crm-lead-qualify certified, 36 of 36 blind", "shipping-tracking-extract certified, 36 of 36 blind",
+      "tax-1099-extract certified, 36 of 36 blind", "chmod-symbolic-calc certified, 36 of 36 blind"]);
+    assert.equal(await text(p2, "#b-build"), FIX("live-today").repo_status.build_id, "the footer build follows the feed");
     assert.equal(await text(p2, "#lanes"), "No credit report yet.");
     assert.equal(await text(p2, "#credits-meta"), "");
     assert.equal(await p2.$eval("#census", (e) => e.hidden), true);
@@ -232,10 +241,18 @@ async function main() {
     // Case 7: with the socket refused, the page still loads from the poll endpoint.
     hub.wsEnabled = false;
     hub.deskUp = true;
-    hub.feed = FIX("loaded");
+    // Its feed adds a short run (below the certification bar), a factory failure and a budget-only note.
+    const f7 = FIX("loaded"), t0 = Date.parse(f7.repo_status.latest_results[0].timestamp_utc), at = (m) => new Date(t0 + m * 60000).toISOString();
+    f7.repo_status.latest_results.unshift({ split: "heldout", mode: "distilled", skill: "short-run", passed: 12, failed: 0, total: 12, seeds: 1, timestamp_utc: at(30) });
+    f7.events.unshift({ source: "agent", stage: "authoring", summary: "spec started. claude-1 spent 0 left 190.00", timestamp_utc: at(26) },
+      { source: "agent", stage: "failed", summary: "heldout failed (timeout). claude-1 spent 3 left 187.00; cerebras spent 0 left no cap", timestamp_utc: at(25) });
+    hub.feed = f7;
     const p3 = await ctx.newPage();
     await p3.goto(hub.url);
     await p3.waitForFunction(() => document.getElementById("ro-big").textContent === "5.3%");
+    assert.deepEqual(await p3.$$eval("#events li .txt", (els) => els.map((e) => [e.textContent, e.className.trim()])),
+      [["short-run passed, 12 of 12 blind", "txt"], ["heldout failed (timeout).", "txt k-bad"],
+        ["crm-lead-qualify certified, 36 of 36 blind", "txt k-ok"], ["shipping-tracking-extract certified, 36 of 36 blind", "txt k-ok"]]);
     await p3.close();
 
     // Case 8: any other host (a GitHub Pages copy) gets a link to the live page and makes no hub calls.
@@ -283,12 +300,36 @@ async function main() {
     await p6.waitForFunction(() => document.getElementById("ro-line").textContent.length > 0);
     await p6.close();
 
+    // Case 11: dark by default; the sun button switches to light, the moon switches back, and the choice survives a reload.
+    hub.feed = FIX("loaded"); hub.deskUp = true; hub.wsEnabled = true;
+    const themed = await browser.newContext({ viewport: { width: 390, height: 844 }, colorScheme: "light" });
+    const p7 = await themed.newPage();
+    p7.on("pageerror", (e) => errors.push(String(e)));
+    await p7.goto(hub.url);
+    const look = () => p7.evaluate(() => ({
+      theme: document.documentElement.getAttribute("data-theme"), bg: getComputedStyle(document.body).backgroundColor,
+      label: document.getElementById("theme-toggle").getAttribute("aria-label"),
+      sun: getComputedStyle(document.querySelector("#theme-toggle .sun")).display, moon: getComputedStyle(document.querySelector("#theme-toggle .moon")).display,
+      wide: document.documentElement.scrollWidth,
+    }));
+    let l = await look();
+    assert.deepEqual([l.theme, l.bg, l.label, l.sun, l.moon], [null, "rgb(13, 17, 22)", "Switch to light mode", "block", "none"], "dark by default, sun shown");
+    await p7.click("#theme-toggle");
+    l = await look();
+    assert.deepEqual([l.theme, l.bg, l.label, l.sun, l.moon], ["light", "rgb(245, 247, 250)", "Switch to dark mode", "none", "block"], "light after the sun, moon shown");
+    assert.ok(l.wide <= 390, `no sideways scroll at 390 px with the toggle in the header (${l.wide})`);
+    await p7.reload();
+    assert.equal((await look()).theme, "light", "the choice survives a reload");
+    await p7.click("#theme-toggle");
+    assert.equal((await look()).bg, "rgb(13, 17, 22)");
+    await themed.close();
+
     assert.deepEqual(errors, []);
     if (shotsDir) {
       for (const name of ["empty", "loaded", "live-today", "forward-grouped"]) await shoot(browser, hub, name, shotsDir);
       console.log(`screenshots in ${shotsDir}`);
     }
-    console.log("site browser test: 10 cases passed");
+    console.log("site browser test: 11 cases passed");
   } finally {
     await browser.close();
     hub.close();
