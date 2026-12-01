@@ -207,7 +207,11 @@ class LabelRun:
         for ch in state["chunks"]:
             if ch["n"] in self.given_up:
                 continue
-            if ch["status"] in ("submitting", "submitted") and ch["hold"] not in holds:
+            if ch["status"] == "settling":  # stopped around the settle; the ledger dedupes a repeat by batch id
+                self.settle(ch)
+                ch["status"] = "done"
+                self.save(state)
+            elif ch["status"] in ("submitting", "submitted") and ch["hold"] not in holds:
                 ch["status"] = "reconciled"  # a person cleared the hold, so its custom_ids are free again
                 self.save(state)
             elif ch["status"] == "submitting":
@@ -281,12 +285,18 @@ class LabelRun:
         write_atomic(self.results_path, jsonl(results[c] for c in self.order if c in results))
         if failed:
             write_atomic(self.failed_path, jsonl(failed[c] for c in self.order if c in failed))
-        self.ledger.settle(
-            ch["hold"], mode="batch", cost_usd=cost, tokens_in=tokens[0], tokens_out=tokens[1],
-            tokens_thinking=tokens[2], family_id=FAMILY, stage=self.labeler, batch_id=ch["batch_id"], over_hold=True)
+        ch.update(status="settling", cost_usd=str(cost), tokens=tokens)
+        self.save(state)
+        self.settle(ch)
         ch["status"] = "done"
         self.save(state)
         self.say(f"chunk {ch['n']}: {ch['count'] - errored} labeled, {errored} errored, ${cost:.4f}")
+
+    def settle(self, ch: dict) -> None:
+        tokens = ch["tokens"]
+        self.ledger.settle(
+            ch["hold"], mode="batch", cost_usd=Decimal(ch["cost_usd"]), tokens_in=tokens[0], tokens_out=tokens[1],
+            tokens_thinking=tokens[2], family_id=FAMILY, stage=self.labeler, batch_id=ch["batch_id"], over_hold=True)
 
     def attach(self, state: dict, pairs: list[str]) -> None:
         for pair in pairs:

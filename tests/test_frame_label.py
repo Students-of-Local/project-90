@@ -381,6 +381,60 @@ class LabelCase(unittest.TestCase):
         self.assertEqual(run.run(), 3)
         self.assertTrue(any(f"p90 lanes reconcile {hold} --reason" in line for line in self.out), self.out)
 
+    def test_m1_a_gemini_job_ended_early_is_unbilled_only_when_it_finished_nothing(self) -> None:
+        for state, stats, code, submits in (("JOB_STATE_CANCELLED", (3, 0), 3, 1), ("JOB_STATE_EXPIRED", None, 3, 1),
+                                            ("JOB_STATE_FAILED", (0, 0), 0, 2)):
+            with self.subTest(state):
+                self.ledger = Ledger(self.dir / state, secrets=KEYS.values(), cfg=self.cfg)
+                self.runs = self.dir / state / "runs"
+                job = types.SimpleNamespace(state=types.SimpleNamespace(name=state), dest=None, completion_stats=stats
+                                            and types.SimpleNamespace(successful_count=stats[0], failed_count=stats[1]))
+                client = types.SimpleNamespace(batches=types.SimpleNamespace(get=lambda name, job=job: job))
+
+                class Ended(FakeBulk):  # the real poll_bulk on a job the provider ended early
+                    def poll_bulk(self, lane, batch_id, *, env):
+                        if batch_id != "batch-1":
+                            return super().poll_bulk(lane, batch_id, env=env)
+                        with mock.patch.object(sdk_providers, "_gemini_client", lambda lane, env: client), \
+                                mock.patch.object(sdk_providers, "_gemini_guard", lambda lane, request: request()):
+                            return sdk_providers.poll_bulk(lane, batch_id, env=env)
+
+                bulk = Ended()
+                self.assertEqual(self.runner(rows(3, "flashlite"), bulk, "flashlite").run(), code)
+                self.assertEqual(len(bulk.submits), submits)
+                holds = list(self.ledger.state()["holds"])  # a kept hold prints how to clear it
+                self.assertEqual([h for h in holds if any(f"p90 lanes reconcile {h}" in s for s in self.out)], holds)
+                self.assertEqual(len(holds), 1 if code else 0)
+
+    def test_l1_a_stop_around_the_settle_settles_once_and_keeps_the_retry_count(self) -> None:
+        for settled in (False, True):
+            with self.subTest(settled=settled):
+                self.ledger = Ledger(self.dir / str(settled), secrets=KEYS.values(), cfg=self.cfg)
+                self.runs = self.dir / str(settled) / "runs"
+                real = self.ledger.settle
+
+                def stop(*args, **kw):  # the run stops just before, or just after, the ledger settles
+                    raise SystemExit(settled and real(*args, **kw))
+
+                with mock.patch.object(self.ledger, "settle", stop), self.assertRaises(SystemExit):
+                    self.runner(rows(3), FakeBulk(fail={"haiku-2": 1})).run()
+                bulk = FakeBulk(fail={"haiku-2": 1})
+                bulk.submits.append(("an earlier run", []))  # so this run's batch is batch-2
+                self.assertEqual(self.runner(rows(3), bulk).run(), 1)  # the retry is haiku-2's second failure
+                self.assertEqual(bulk.submits[1:], [("claude-1", ["haiku-2"])])
+                self.assertEqual([r["batch_id"] for r in self.ledger.records()], ["batch-1", "batch-2"])
+
+    def test_l2_attach_refuses_a_submitted_chunk_whose_poll_did_not_404(self) -> None:
+        killed = FakeBulk()
+        killed.poll_bulk = mock.Mock(side_effect=SystemExit(1))
+        with self.assertRaises(SystemExit):
+            self.runner(rows(2), killed).run()
+        bulk = FakeBulk()
+        with self.assertRaises(FrameError) as caught:
+            self.runner(rows(2), bulk).run(["1=msgbatch_other"])
+        self.assertIn("FIX: --attach 1=msgbatch_other", str(caught.exception))
+        self.assertEqual(bulk.submits, [])
+
 
 @needs("anthropic")
 class AnthropicBulkCase(unittest.TestCase):
@@ -446,7 +500,7 @@ class GeminiBulkCase(unittest.TestCase):
         self.assertEqual(request["metadata"], {"key": "c1"})
         self.assertEqual(len(api.seen), 1)
 
-    def test_f6_inline_poll_keeps_keys_and_a_failed_job_is_unbilled(self) -> None:
+    def test_f6_inline_poll_keeps_keys_and_a_failed_job_with_no_counts_stays_billed(self) -> None:
         api = FakeAPI(self)
         target = sdk_lane("gemini", api.url)
         response = {"candidates": [{"content": {"parts": [{"text": "OK"}]}}],
@@ -463,8 +517,8 @@ class GeminiBulkCase(unittest.TestCase):
         polled = sdk_providers.poll_bulk(target, "batches/b1", env=SDK_ENV)
         self.assertEqual([(i.custom_id, i.reply.text if i.reply else None, i.error) for i in polled.items],
                          [("c1", "OK", ""), ("", "OK", ""), ("c3", None, "exhausted")])
-        failed = sdk_providers.poll_bulk(target, "batches/b1", env=SDK_ENV)
-        self.assertEqual((failed.done, failed.billed, failed.items), (True, False, ()))
+        failed = sdk_providers.poll_bulk(target, "batches/b1", env=SDK_ENV)  # the SDK maps no counts here
+        self.assertEqual((failed.done, failed.billed, failed.items), (True, True, ()))
 
 
 if __name__ == "__main__":

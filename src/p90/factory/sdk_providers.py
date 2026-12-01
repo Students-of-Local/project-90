@@ -316,8 +316,8 @@ def poll_bulk(lane: Lane, batch_id: str, *, env: Mapping[str, str]) -> BulkPoll:
         state = getattr(job.state, "name", str(job.state or ""))
         stats = job.completion_stats
         counts = {"succeeded": stats.successful_count or 0, "failed": stats.failed_count or 0} if stats else {}
-        if state in GEMINI_UNBILLED:
-            return BulkPoll(True, counts, billed=False)
+        if state in GEMINI_UNBILLED:  # unbilled only on counts of zero; unknown (the SDK drops them) stays billed
+            return BulkPoll(True, counts, billed=stats is None or any(counts.values()))
         if state not in GEMINI_ENDED:
             return BulkPoll(False, counts)
         if job.dest and job.dest.file_name:
