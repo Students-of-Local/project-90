@@ -86,6 +86,13 @@ class HeldoutFailed(QueueError):
     """The blind grading failed: terminal for this attempt, so the family fails at once with no retries."""
 
 
+class Stopping(BaseException):
+    """Raised on SIGTERM or SIGINT mid-pass; a BaseException so no `except Exception` parks a family for it.
+
+    A stage it abandons gives its try back: the row goes back to queued and the stage runs again on the next pass.
+    A kill runs no handler, so a killed stage keeps its try."""
+
+
 class HeldoutHold(QueueError):
     """The held-out stage is held for this family: no try is spent, and only a person lifts the hold.
 
@@ -1120,25 +1127,29 @@ class Queue:
                 if stage == HELDOUT_STAGE and self._heldout_held(family_id):  # before the try is counted
                     raise HeldoutHold(HELDOUT_HOLD_REASON)
                 before, pinned = snapshot(worktree), self._git_files(worktree)
-                self._update(family_id, attempts=row["attempts"] + 1, parked_reason="")
-                self._emit(family_id, stage, "started")
-                seeds = tuple(json.loads(row["seeds"]))
                 try:
-                    if stage in QUEUE_STAGES:
-                        self._grade(family_id, seeds, worktree, stage)
-                    else:
-                        runner(StageContext(
-                            family_id, stage, seeds, worktree, row["lane_last_used"],
-                            self._heldout_writer(family_id) if stage == "generator" else None,
-                        ))
-                except BaseException:  # a raising stage gets the same restore, then its own error goes on
+                    self._update(family_id, attempts=row["attempts"] + 1, parked_reason="")
+                    self._emit(family_id, stage, "started")
+                    seeds = tuple(json.loads(row["seeds"]))
                     try:
-                        self._guard(worktree, family_id, stage, parent, before, pinned)
-                    except Exception as error:  # QueueError: it put something back
-                        LOG.warning("family %s: %s stage raised; guard: %s", family_id, stage, type(error).__name__)
+                        if stage in QUEUE_STAGES:
+                            self._grade(family_id, seeds, worktree, stage)
+                        else:
+                            runner(StageContext(
+                                family_id, stage, seeds, worktree, row["lane_last_used"],
+                                self._heldout_writer(family_id) if stage == "generator" else None,
+                            ))
+                    except BaseException:  # a raising stage gets the same restore, then its own error goes on
+                        try:
+                            self._guard(worktree, family_id, stage, parent, before, pinned)
+                        except Exception as error:  # QueueError: it put something back
+                            LOG.warning("family %s: %s stage raised; guard: %s", family_id, stage, type(error).__name__)
+                        raise
+                    self._guard(worktree, family_id, stage, parent, before, pinned)
+                    self._commit(worktree, family_id, stage, parent)
+                except Stopping:  # a stop is not the stage's failure: give the try back and run it again next pass
+                    self._update(family_id, attempts=row["attempts"], status="queued")
                     raise
-                self._guard(worktree, family_id, stage, parent, before, pinned)
-                self._commit(worktree, family_id, stage, parent)
             self._git("push", "-q", "origin", row["branch"], cwd=worktree)
             self._update(
                 family_id, stage=stage, last_commit=self._git("rev-parse", "HEAD", cwd=worktree),

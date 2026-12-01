@@ -13,6 +13,7 @@ from collections.abc import Callable, Mapping
 from datetime import datetime, timezone
 from pathlib import Path
 
+from p90.factory.queue import Stopping
 from p90.webhook import _OPENER, validate_webhook_url
 
 LOG = logging.getLogger("p90.factory")
@@ -22,10 +23,6 @@ MEMORY_WAIT_SECONDS = 60.0
 ALERT_TIMEOUT_SECONDS = 10.0
 ALERT_ENV, DISK_ENV, MEMORY_ENV = "P90_ALERT_WEBHOOK_URL", "P90_FACTORY_MIN_FREE_GB", "P90_FACTORY_MIN_MEM_GB"
 GB = 1024 ** 3
-
-
-class Stopping(BaseException):
-    """Raised on SIGTERM or SIGINT mid-pass; a BaseException so no `except Exception` parks a family for it."""
 
 
 def _utc(now: datetime | None = None) -> str:
@@ -201,7 +198,7 @@ class Daemon:
     def _on_signal(self, signum, frame) -> None:
         self.stopped.set()
         if self._in_pass:
-            raise Stopping  # abandon the stage the way a kill does; the queue is crash safe
+            raise Stopping  # abandon the stage; the queue gives its try back and runs it again
 
     def serve(self) -> None:
         """Loop until SIGTERM or SIGINT."""

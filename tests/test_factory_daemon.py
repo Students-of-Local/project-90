@@ -354,7 +354,8 @@ class DaemonCliCase(QueueHarness):
         with mock.patch.dict(sys.modules, {"fake_stage_runner": module}):
             code, _, _ = self.run_cli("daemon", "--runner", "fake_stage_runner:run", "--grader", "fake_stage_runner:grade")
         self.assertLess(time.monotonic() - sent[0], 2)
-        self.assertEqual((code, calls, self.family()["status"], self.family()["stage"]), (0, ["spec"], "running", "claimed"))
+        row = self.family()  # the stopped stage gave its try back
+        self.assertEqual((code, calls, row["status"], row["stage"], row["attempts"]), (0, ["spec"], "queued", "claimed", 0))
         d.Daemon(self.queue, write_cases, meminfo=self.root / "none", wait=lambda seconds: True).serve()
         self.assertEqual(self.family()["stage"], "pr")  # the abandoned stage is redone on the next start
 
