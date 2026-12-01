@@ -62,6 +62,20 @@ $family_json
    Set `"facts_examples"` in the manifest too: a list of one or more facts objects, invented like the cases, each
    matching `facts_schema` (every number finite). The spec gate runs `answer(facts)` on each in the sandbox and
    refuses the spec when it raises on one or returns anything but a JSON value.
+7. Closed text. Every string field of `output_schema`, at any depth, is either an `enum` that lists every
+   allowed value, or marked `"x-from-fact": "<fact path>"` when answer.py copies it unchanged from a string
+   fact. A fact path is dot-separated keys with `[]` after an array key, such as `customer` or
+   `lines[].description`; inside an array the answer and the facts align by index. A field with no type
+   counts as a string, and a mark inside `anyOf`, `oneOf` or `allOf` does not count. The gate refuses any
+   other string field. Every `output_schema` node uses only these keywords: `type`, `properties`, `required`,
+   `additionalProperties`, `items`, `enum`, `const`, `x-from-fact`, `anyOf`, `oneOf`, `allOf`, `description`,
+   `title`, `minimum`, `maximum`, `exclusiveMinimum`, `exclusiveMaximum`, `multipleOf`, `minItems` and
+   `maxItems`. Every object has `additionalProperties` set to `false` (never to a schema: a key is text too),
+   and every array has `items` set to a schema. Nest `output_schema` at most 32 levels deep. The factory checks
+   every answer.py result against `output_schema`, and a row fails on a string outside its `enum`, a marked
+   field that differs from its fact, a value of the wrong JSON type (an integer is never a boolean or a float),
+   or a key output_schema does not declare. A key that varies by case belongs in a value: use an array of
+   objects instead of a map. An `x-from-fact` mark names a fact whose type is `string` or an `enum` of strings.
 
 ## Template files
 

@@ -31,10 +31,14 @@ except Exception:
 '''
 EXTRACTED = {"type": "object", "required": ["name", "count"],
              "properties": {"name": {"type": "string"}, "count": {"type": "string"}}}
+# Closed text (rule 3): a fix that rewrites output_schema must keep every string an enum or copied from a fact.
+NAME = {"type": "string", "x-from-fact": "name"}
+CLOSED = {**EXTRACTED, "additionalProperties": False,
+          "properties": {"name": NAME, "count": {"type": "string", "enum": ["1", "2"]}}}
 CRASHES = "import sys\nprint(sys.argv[99])\n"  # a traceback on every reply
 STAMPS = "print('{\"name\": \"x\", \"count\": 1}')\n"  # exit 0 on anything, even an empty reply
-NESTED = {"type": "object", "required": ["name", "items"],
-          "properties": {"name": {"type": "string"}, "items": {"type": "array", "items": {"type": "string"}}}}
+NESTED = {"type": "object", "additionalProperties": False, "required": ["name", "items"],
+          "properties": {"name": NAME, "items": {"type": "array", "items": {"type": "string", "enum": ["x", "y"]}}}}
 NESTED_PY = RENDER_PY.replace('"count": int(data["count"])', '"count": len(data["items"])')
 PINS = [{"name": "a", "items": ["x"]}, {"name": "b", "items": ["x", "y"]}]
 FLAT_PINS = [{"name": "a", "count": "1"}, {"name": "b", "count": "2"}]
@@ -218,7 +222,7 @@ class ManifestHash(Wiring):
 
 class DevFix(Wiring):
     def test_case_9_a_fix_may_wire_a_renderer(self) -> None:
-        manifest = self.changed(renderer="scripts/render.py", output_schema=EXTRACTED, honesty_probe_inputs=FLAT_PINS)
+        manifest = self.changed(renderer="scripts/render.py", output_schema=CLOSED, honesty_probe_inputs=FLAT_PINS)
         self.run_dev([1, 0, 0], {RENDER_PATH: RENDER_PY, MANIFEST_PATH: manifest, SKILL_MD_PATH: FIXED_MD})
         self.assertEqual(self.results, [])  # the next dev eval ran, so unchanged() passed
         self.assertEqual(self.manifest()["renderer"], "scripts/render.py")
@@ -243,6 +247,15 @@ class DevFix(Wiring):
         for schema in ([EXTRACTED], {"type": "array"}, DROP):  # DROP passes validate_skill: only R3 refuses it
             with self.subTest(schema=schema):
                 self.refused({MANIFEST_PATH: self.changed(output_schema=schema)}, "manifest keys")
+
+    def test_r1_b2_a_fix_that_opens_output_schema_fails_closed_text(self) -> None:
+        # The fix may rewrite output_schema (a FIX_KEY), so the closed-text check runs after every fix, not only at spec.
+        for schema, reason in ((EXTRACTED, r"closed text \(\(answer\): additionalProperties\)"),
+                               ({**CLOSED, "properties": {**CLOSED["properties"], "count": {"type": "string"}}},
+                                r"closed text \(count\)")):
+            with self.subTest(reason):
+                self.refused({RENDER_PATH: RENDER_PY, SKILL_MD_PATH: FIXED_MD, MANIFEST_PATH: self.changed(
+                    renderer="scripts/render.py", output_schema=schema, honesty_probe_inputs=FLAT_PINS)}, reason)
 
     def test_case_14_the_prompts_state_the_renderer_contract(self) -> None:
         current = (self.worktree / MANIFEST_PATH).read_text().strip()
@@ -284,7 +297,7 @@ class DevFix(Wiring):
         from p90.honesty import audit_skill_honesty
 
         self.run_dev([1, 0, 0], {RENDER_PATH: RENDER_PY, SKILL_MD_PATH: FIXED_MD, MANIFEST_PATH: self.changed(
-            renderer="scripts/render.py", output_schema=EXTRACTED, honesty_probe_inputs=FLAT_PINS)})
+            renderer="scripts/render.py", output_schema=CLOSED, honesty_probe_inputs=FLAT_PINS)})
         # The audit needs held-out rows, which the held-out stage writes later; these are the fixture's synthetic ones.
         self.write(f"{SKILL}/evals/heldout.jsonl", "".join(json.dumps(r) + "\n" for r in rows({20: 3})))
         report = audit_skill_honesty(FAMILY_ID, root=self.worktree)

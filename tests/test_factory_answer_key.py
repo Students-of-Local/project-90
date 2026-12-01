@@ -79,7 +79,7 @@ def rate_rows(rows: list[dict], answer: str = RATE_ANSWER, check: str = EXACT_CH
     with tempfile.TemporaryDirectory() as tmp:
         (Path(tmp) / "answer.py").write_text(answer)
         (Path(tmp) / "check.py").write_text(check)
-        filled = answer_rows(rows, Path(tmp) / "answer.py", RATE_FACTS, test_sandbox)
+        filled = answer_rows(rows, Path(tmp) / "answer.py", RATE_FACTS, test_sandbox, RATE_SCHEMA)
         family = {"tasks": [{"sample_no": no} for no in sorted({row["sample_no"] for row in rows})]}
         data_gate(filled, family, 1, Path(tmp) / "check.py", RATE_SCHEMA, test_sandbox)
     return filled
@@ -147,7 +147,7 @@ class RowsCarryFacts(unittest.TestCase):
         [row] = parse_rows(json.dumps(DEV_ROW).replace("1962", "NaN").encode(), "facts")
         with tempfile.TemporaryDirectory() as tmp, self.assertRaisesRegex(GateFailed, r"^gate row format failed: row 1$"):
             (Path(tmp) / "answer.py").write_text(RATE_ANSWER)
-            answer_rows([row], Path(tmp) / "answer.py", schema, test_sandbox)
+            answer_rows([row], Path(tmp) / "answer.py", schema, test_sandbox, RATE_SCHEMA)
 
 
     def test_r1_s1_s2_facts_are_checked_at_every_depth_and_enums_exactly(self) -> None:
@@ -158,13 +158,14 @@ class RowsCarryFacts(unittest.TestCase):
         base = {**DEV_ROW["facts"], "g": {"a": 1}, "lines": [{"n": "zz"}]}
         with tempfile.TemporaryDirectory() as tmp:
             (Path(tmp) / "answer.py").write_text("def answer(facts):\n    return 1\n")
-            self.assertEqual(len(answer_rows([{**DEV_ROW, "facts": base}], Path(tmp) / "answer.py", schema, test_sandbox)), 1)
+            one = {"type": "integer"}
+            self.assertEqual(len(answer_rows([{**DEV_ROW, "facts": base}], Path(tmp) / "answer.py", schema, test_sandbox, one)), 1)
             for facts in ({**base, "g": {"a": 1, "expected": {"rate": 99}}}, {**base, "g": {"a": "x"}}, {**base, "g": {}},
                           {**base, "lines": [{"n": "zz", "expected": 5}]}, {**base, "lines": [{}]}, {**base, "lines": {"n": "zz"}},
                           {**base, "kind": " on_time"}, {**base, "kind": "On_time"}, {**base, "numerator": True},
                           {**base, "numerator": 1.5}):
                 with self.subTest(facts), self.assertRaisesRegex(GateFailed, r"^gate row format failed: row 1$"):
-                    answer_rows([{**DEV_ROW, "facts": facts}], Path(tmp) / "answer.py", schema, test_sandbox)
+                    answer_rows([{**DEV_ROW, "facts": facts}], Path(tmp) / "answer.py", schema, test_sandbox, one)
 
     def test_r1_s4_a_checker_that_does_not_run_names_a_registered_gate(self) -> None:
         def silent(argv, files, timeout, **kw):
@@ -226,9 +227,10 @@ class AnswerKeyInTheGeneratorStage(unittest.TestCase):
 
     def test_case_12_an_answer_the_checker_rejects(self) -> None:
         # Review r2 N1: every row's answer refused is the answer key's fault, so the spec's model is charged and the
-        # generator's reply records no outcome; the queue sends the family back to spec (test_factory_rewind).
+        # generator's reply records no outcome; the queue sends the family back to spec (test_factory_rewind). Rule 3
+        # refuses a string count before the checker sees it, so the fault is answer.py's own.
         self.write_answer(ANSWER_PY.replace('"count": facts["count"]}', '"count": str(facts["count"])}'))
-        with self.assertRaisesRegex(AnswerKeyFault, r"^gate answer key failed: check_grade rejected answer.py's answer "):
+        with self.assertRaisesRegex(AnswerKeyFault, r"^gate answer key failed: answer.py failed every row of the reply$"):
             self.run_gen(spec_model="claude-opus-5-5")
         self.assertEqual([(r["stage"], r["model"], r["passed"]) for r in outcomes(self.router.ledger)],
                          [("spec", "claude-opus-5-5", True), ("spec", "claude-opus-5-5", False)])
@@ -324,6 +326,13 @@ class SpecAnswerKey(unittest.TestCase):
                 self.spec_gate(manifest, answer)
             self.assertEqual(self.passed, [False])
         self.assertFalse(examples_fit({**MANIFEST, "facts_examples": [{"name": "bolt", "count": float("inf")}]}))
+        # Rule 3, once closed text is in (review r2 N1): an example's answer that leaves output_schema is refused.
+        for answer in (ANSWER_PY.replace('"name": facts["name"]', '"name": facts["name"].upper()'),
+                       ANSWER_PY.replace('"count": facts["count"]}', '"count": facts["count"], "note": "free"}'),
+                       ANSWER_PY.replace('"count": facts["count"]}', '"count": str(facts["count"])}')):
+            with self.subTest(answer=answer[-60:]), self.assertRaisesRegex(
+                    QueueError, r"^spec gate failed: answer key \(answer.py on facts_examples\[0\] leaves output_schema\)$"):
+                self.spec_gate(MANIFEST, answer)
         with tempfile.TemporaryDirectory() as tmp:  # a key that kills the driver or hangs gives no result
             (Path(tmp) / "answer.py").write_text(ANSWER_PY)
             killed = lambda argv, files, timeout, **kw: subprocess.CompletedProcess(argv, -9, b"", b"")  # noqa: E731
