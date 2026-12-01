@@ -856,7 +856,9 @@ def _cmd_prompts(args: argparse.Namespace) -> int:
     rows = build_prompts(frame_dir, args.labeler)
     out = Path(args.out) if args.out else repo_root() / "runs" / "frame" / f"{args.labeler}.prompts.jsonl"
     write_jsonl(out, rows)
-    print(f"wrote {len(rows)} {args.labeler} requests ({LABELERS[args.labeler]}, temperature 0) to {out}")
+    model = LABELERS[args.labeler]
+    sampling = "no temperature, thinking off" if model.startswith("claude-") else "temperature 0"
+    print(f"wrote {len(rows)} {args.labeler} requests ({model}, {sampling}) to {out}")
     return 0
 
 

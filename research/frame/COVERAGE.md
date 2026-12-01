@@ -1,7 +1,8 @@
 # Coverage Check Prompt (pre-registered)
 
 RUBRIC.md item 9b uses this file. The text between the `coverage:begin` and
-`coverage:end` markers is sent verbatim, at temperature 0, as the system text to
+`coverage:end` markers is sent verbatim, at temperature 0 (a Claude checker runs
+with no temperature field, as RUBRIC.md item 2 sets out), as the system text to
 the checker model. The user text is the O*NET task statement (Task ID, occupation
 title and statement) followed by the skill's held-out cases, one JSON object per
 line, exactly as committed. The checker never sees the skill, its scripts or any

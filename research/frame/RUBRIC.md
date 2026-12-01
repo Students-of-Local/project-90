@@ -17,9 +17,12 @@ label changed this file.
 2. **Labels.** Two independent labelers label every statement with the text
    below at temperature 0: `claude-haiku-5-5` (labeler `haiku`) and
    `gemini-3.1-flash-lite` (labeler `flashlite`). Neither sees the other's label.
-   Amended 2026-11-30, before any `haiku` label existed: the Claude 5.5 API
-   refuses a temperature setting, so the Claude labelers run with thinking off
-   and no temperature field; temperature 0 applies where the API accepts it.
+   Amended 2026-11-30: the Claude 5.5 API refuses a temperature setting, so
+   every Claude model in this protocol runs with no temperature field and
+   thinking off (`disabled`; `between_tools` on `claude-sonnet-5-5`), and
+   temperature 0 applies where the API accepts it. The 8,000 `flashlite` labels
+   made before this amendment were never published; they were discarded and
+   labeling restarted under this file.
    Labels are stored and committed in `research/frame/labels/`. A stored label is
    never changed or removed: ingest refuses a label file that changed outside
    ingest, and reconcile refuses a label file whose committed history ever
@@ -108,7 +111,8 @@ label changed this file.
       represent the task statement as written, not a narrower or easier task.
       The checker model comes from a different family than the model that
       wrote the skill: `gemini-3.8-flash` when the skill's author model is a
-      Claude model, else `claude-sonnet-5-5`. It runs at temperature 0 with the
+      Claude model, else `claude-sonnet-5-5`. It runs at temperature 0 (a
+      Claude checker as item 2 sets out) with the
       committed prompt in `research/frame/COVERAGE.md` (the text between its
       `coverage:begin` and `coverage:end` markers), and sees the task statement
       and the held-out cases, never the skill or its results. Every check is
