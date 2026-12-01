@@ -25,7 +25,7 @@ from p90.factory.outcomes import outcomes, record_outcome
 from p90.factory.queue import FIX_KEYS, QueueError, StageContext, manifest_core, manifest_hash, path_hash, snapshot
 from p90.factory.router import model_family
 from p90.factory.sandbox import sandbox_executor, sandbox_run
-from p90.honesty import _flat_schema_probe_pair, _has_crash, _matches_top_level_schema, _valid_probe_item
+from p90.honesty import _flat_schema_probe_pair, _has_crash, _matches_top_level_schema, _serialize_probe, _valid_probe_item
 from p90.schema import MAX_SKILL_LINES, validate_skill
 from p90.security import scan_path
 
@@ -536,7 +536,8 @@ class Author:
         malformed and an empty-object reply each exit 1 without a crash (an object schema with no required field
         may accept "{}"), and an output_schema the audit cannot synthesize probes for comes with two distinct,
         schema-valid honesty_probe_inputs. CI runs the whole audit; this moves its usual failures into the stage
-        that can still fix them."""
+        that can still fix them. The two honesty_probe_inputs, when set, must each render (exit 0, no crash) to
+        different answers, since the audit falls back to them when render.py rejects its synthesized values."""
         schema = manifest.get("output_schema")
         if _flat_schema_probe_pair(schema) is None:
             raw = manifest.get("honesty_probe_inputs")
@@ -544,16 +545,30 @@ class Author:
             if None in keys or keys[0] == keys[1] or not all(_matches_top_level_schema(x, schema) for x in raw):
                 return "renderer probe inputs"
         may_accept_empty = isinstance(schema, dict) and not schema.get("required")
+        pins = manifest.get("honesty_probe_inputs")
+        pins = pins if isinstance(pins, list) and len(pins) == 2 else []
         with tempfile.TemporaryDirectory(prefix="p90-probe-") as tmp:
-            for name, text in RENDER_PROBES:
+
+            def run(name: str, text: str):
                 reply_file = Path(tmp) / f"{name}.txt"
                 reply_file.write_text(text, encoding="utf-8")
                 done = self.sandbox(["python3", "-I", "render.py", "--input", "reply.txt"],
                                     {"render.py": render, "reply.txt": reply_file}, RENDER_TIMEOUT)
-                out = (done.stdout + b"\n" + done.stderr).decode("utf-8", "replace")
-                accepted = done.returncode == 0 and name == "empty_json" and may_accept_empty
-                if not accepted and (done.returncode != 1 or _has_crash(out)):
+                return done.returncode, done.stdout.decode("utf-8", "replace"), done.stderr.decode("utf-8", "replace")
+
+            for name, text in RENDER_PROBES:
+                code, out, err = run(name, text)
+                accepted = code == 0 and name == "empty_json" and may_accept_empty
+                if not accepted and (code != 1 or _has_crash(out + "\n" + err)):
                     return f"renderer probe {name}"
+            answers = []
+            for k, pin in enumerate(pins):
+                code, out, err = run(f"pin{k}", _serialize_probe(pin))
+                if code != 0 or _has_crash(out + "\n" + err):
+                    return "renderer probe pins"
+                answers.append(out.strip())
+            if answers and answers[0] == answers[1]:
+                return "renderer probe pins"
         return None
 
     def spec_gate(self, root: Path, family_id: str) -> str | None:

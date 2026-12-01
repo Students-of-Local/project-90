@@ -1,4 +1,4 @@
-"""A skill's renderer is wired whenever it exists, and a dev fix round may wire one (renderer wiring, cases 1 to 23)."""
+"""A skill's renderer is wired whenever it exists, and a dev fix round may wire one (renderer wiring, cases 1 to 24)."""
 from __future__ import annotations
 
 import json
@@ -127,6 +127,14 @@ class RendererProbe(Wiring):
         pins = [{"name": "a", "count": "1"}, {"name": "b", "count": "2"}]  # no required field: no synthesized probes
         self.assertIsNone(self.wire(lenient, output_schema=open_schema, honesty_probe_inputs=pins))
         self.assertEqual(self.wire(lenient, output_schema=EXTRACTED), "renderer probe empty_json")  # requires both
+
+    def test_case_24_the_probe_inputs_must_render_to_different_answers(self) -> None:
+        constant = RENDER_PY.replace('data["name"], "count": int(data["count"])',
+                                     'data["name"] and "x", "count": int(data["count"]) * 0')  # reads both, answers one
+        self.assertEqual(self.wire(constant, honesty_probe_inputs=FLAT_PINS), "renderer probe pins")
+        rejected = [FLAT_PINS[0], {"name": "b", "count": "two"}]  # schema-valid, but the second is not a number
+        self.assertEqual(self.wire(RENDER_PY, honesty_probe_inputs=rejected), "renderer probe pins")
+        self.assertIsNone(self.wire(RENDER_PY, honesty_probe_inputs=FLAT_PINS))
 
     def test_case_19_the_spec_stage_writes_no_renderer(self) -> None:
         self.write(MANIFEST_PATH, self.changed(renderer="scripts/render.py"))
