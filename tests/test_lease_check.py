@@ -81,6 +81,45 @@ class FakeHub:
         self.httpd.server_close()
 
 
+class RawHub:
+    """A socket server that answers every connection with the same raw bytes, then closes."""
+
+    def __init__(self, reply: bytes) -> None:
+        self.reply = reply
+        self.hits = 0
+        self.sock = socket.socket()
+        self.sock.bind(("127.0.0.1", 0))
+        self.sock.listen(8)
+        self.sock.settimeout(0.2)
+        self.url = f"http://127.0.0.1:{self.sock.getsockname()[1]}/p90/api"
+        self.stop = threading.Event()
+        self.thread = threading.Thread(target=self._serve, daemon=True)
+        self.thread.start()
+
+    def _serve(self) -> None:
+        while not self.stop.is_set():
+            try:
+                conn, _ = self.sock.accept()
+            except OSError:
+                continue
+            with conn:
+                self.hits += 1
+                try:
+                    conn.settimeout(1)
+                    conn.recv(4096)
+                    conn.sendall(self.reply)
+                except OSError:
+                    pass
+
+    def __enter__(self) -> RawHub:
+        return self
+
+    def __exit__(self, *exc) -> None:
+        self.stop.set()
+        self.thread.join(2)
+        self.sock.close()
+
+
 def dead_url() -> str:
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
@@ -174,6 +213,17 @@ class LeaseCheckCases(unittest.TestCase):
             with self.subTest(body=body), FakeHub((200, body)) as hub:
                 code, msg = self.run_check("alice", commit("feat: x", trailers="Lease: l-abc"), hub.url)
                 self.assertEqual((code, msg), (2, "hub unavailable; re-run the job"))
+
+    def test_case10d_bad_status_line_or_truncated_body_retries_then_fails_closed(self) -> None:
+        replies = {
+            "bad status line": b"garbage\r\n\r\n",
+            "truncated body": b"HTTP/1.1 200 OK\r\nContent-Length: 500\r\n\r\n{\"lease_id\":",
+        }
+        for name, reply in replies.items():
+            with self.subTest(name), RawHub(reply) as hub:
+                code, msg = self.run_check("alice", commit("feat: x", trailers="Lease: l-abc"), hub.url)
+                self.assertEqual((code, msg), (2, "hub unavailable; re-run the job"))
+                self.assertEqual(hub.hits, 3)
 
     def test_case11_lease_line_in_body_is_not_a_trailer(self) -> None:
         cases = [

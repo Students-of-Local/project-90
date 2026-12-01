@@ -16,6 +16,7 @@ Standard library only.
 from __future__ import annotations
 
 import argparse
+import http.client
 import json
 import re
 import sys
@@ -113,7 +114,7 @@ def fetch_lease(hub: str, lease_id: str, *, timeout: float = TIMEOUT_S,
             if err.code < 500:
                 raise HubUnavailable() from None
             continue
-        except (OSError, TimeoutError):
+        except (OSError, http.client.HTTPException):
             continue
         try:
             data = json.loads(body)
