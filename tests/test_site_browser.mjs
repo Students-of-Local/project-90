@@ -508,12 +508,59 @@ async function main() {
     assert.deepEqual(trips.filter((r) => r.skipped).map((r) => r.control), [], "on the loaded feed no control is skipped");
     assert.deepEqual(trips.filter((r) => !r.ok).map((r) => r.control), [], "every round trip lands where it started");
 
+    // Case 15: the stage strip. Hidden without the feed's pipeline object; a counting stage shows N of M with a bar;
+    // a stage without counts shows no bar; a count that doesn't add up or an unknown stage hides the strip.
+    const p15 = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    p15.on("pageerror", (e) => errors.push(String(e)));
+    const strip = () => p15.evaluate(() => ({
+      hidden: document.getElementById("pipeline").hidden,
+      stages: [...document.querySelectorAll("#stages li")].map((li) => li.className + (li.getAttribute("aria-current") ? "*" : "") + ":" + li.firstChild.textContent),
+      spoken: [...document.querySelectorAll("#stages li")].map((li) => li.textContent),
+      bar: document.getElementById("p-track").hidden ? null : document.getElementById("p-fill").style.width,
+      line: document.getElementById("p-line").textContent,
+      wide: document.documentElement.scrollWidth,
+    }));
+    const stripWith = async (pipeline) => {
+      hub.feed = pipeline === undefined ? FIX("live-today") : { ...FIX("live-today"), pipeline };
+      await p15.goto(hub.url);
+      await p15.waitForFunction(() => document.getElementById("ro-line").textContent !== "Loading");
+      return strip();
+    };
+    assert.equal((await stripWith(undefined)).hidden, true, "no pipeline in the feed, no strip");
+    let st = await stripWith({ stage: "adjudication", done: 120, total: 400, updated_utc: new Date(Date.now() - 10 * 60000).toISOString() });
+    assert.equal(st.hidden, false);
+    assert.deepEqual(st.stages, ["done:Frame labeling", "now*:Adjudication", "next:Frame locked", "next:Sample drawn", "next:Authoring"]);
+    assert.equal(st.bar, "30%");
+    assert.deepEqual(st.spoken.slice(0, 3), ["Frame labeling, done", "Adjudication, now", "Frame locked, next"], "a screen reader hears each stage's state");
+    assert.match(st.line, /^120 of 400 disagreements settled \(30%\)\. Updated ([A-Z][a-z]{2} \d{1,2}, )?\d{1,2}:\d\d\s[AP]M\.$/);
+    assert.ok(st.wide <= 390, `no sideways scroll at 390 px with the strip (${st.wide})`);
+    await p15.click("#theme-toggle");
+    assert.ok((await strip()).wide <= 390, "no sideways scroll in light either");
+    await p15.click("#theme-toggle");
+    st = await stripWith({ stage: "frame-labeling", done: 18837, total: 18838 });
+    assert.match(st.line, /^18,837 of 18,838 statements labeled \(99%\)\.$/, "the percent rounds down, never 100 early");
+    st = await stripWith({ stage: "adjudication", done: 1, total: 2, updated_utc: "2025-11-30T16:00:00Z" });
+    assert.match(st.line, /^1 of 2 disagreements settled \(50%\)\. Last update Nov 30, 2025, \d{1,2}:00\s[AP]M, no change in over 6 hours\.$/,
+      "an old update says so, with the year");
+    st = await stripWith({ stage: "adjudication", done: 1, total: 2, updated_utc: "2099-01-01T00:00:00Z" });
+    assert.equal(st.line, "1 of 2 disagreements settled (50%).", "a time in the future is dropped");
+    st = await stripWith({ stage: "frame-locked", done: null, total: null });
+    assert.deepEqual([st.hidden, st.bar, st.line], [false, null, "Now: frame locked."]);
+    assert.equal(st.stages[2], "now*:Frame locked");
+    for (const bad of [{ stage: "adjudication", done: 500, total: 400 }, { stage: "bogus", done: 1, total: 2 },
+      { stage: "adjudication", done: 1 }, { stage: "adjudication", done: 1.5, total: 2 }, "frame-labeling",
+      { stage: "adjudication", done: "120", total: "400" }, { stage: "adjudication", done: 0, total: 0 },
+      { stage: "adjudication", done: 1e300, total: 1e308 }, { stage: "constructor", done: 1, total: 2 }]) {
+      assert.equal((await stripWith(bad)).hidden, true, `a bad pipeline hides the strip: ${JSON.stringify(bad)}`);
+    }
+    await p15.close();
+
     assert.deepEqual(errors, []);
     if (shotsDir) {
       for (const name of ["empty", "loaded", "live-today", "forward-grouped"]) await shoot(browser, hub, name, shotsDir);
       console.log(`screenshots in ${shotsDir}`);
     }
-    console.log("site browser test: 14 cases passed");
+    console.log("site browser test: 15 cases passed");
   } finally {
     await browser.close();
     hub.close();
