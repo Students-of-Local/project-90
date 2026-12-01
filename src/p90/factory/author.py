@@ -255,12 +255,13 @@ def student_url() -> str:
     return os.environ.get("P90_STUDENT_BASE_URL") or STUDENT_URL
 
 
-def evaluate_dev(root: Path, family_id: str, model: str, sandbox=sandbox_run) -> dict:
+def evaluate_dev(root: Path, family_id: str, model: str, sandbox=sandbox_run, first_seed: int = 1) -> dict:
     """The distilled dev eval, in process, on a copy of the skill; the checker and renderer run in `sandbox`.
 
     The copy gets an empty held-out file because the loader wants one; the dev split never reads it,
     and no file of that name is ever written in the worktree. The copy's dev.jsonl holds the dev rows followed by the
-    validation rows, so both are graded; the worktree's own dev.jsonl is not changed.
+    validation rows, so both are graded; the worktree's own dev.jsonl is not changed. Seeds run from `first_seed`; the
+    confirming run of rule 6 starts after the first run's seeds, so it samples the student afresh instead of replaying.
     """
     from p90.runner import evaluate_skill
 
@@ -272,7 +273,7 @@ def evaluate_dev(root: Path, family_id: str, model: str, sandbox=sandbox_run) ->
                  for line in (skill / "evals" / name).read_text(encoding="utf-8").splitlines() if line.strip()]
         (skill / "evals" / "dev.jsonl").write_text("".join(line + "\n" for line in lines), encoding="utf-8")
         return evaluate_skill(family_id, mode="distilled", split="dev", seeds=SEEDS, model=model, backend_name="openai",
-                              base_url=student_url(), workers=DEV_WORKERS, verbose=False, root=Path(tmp),
+                              first_seed=first_seed, base_url=student_url(), workers=DEV_WORKERS, verbose=False, root=Path(tmp),
                               executor=sandbox_executor(sandbox))
 
 
@@ -527,8 +528,15 @@ class Author:
         return rows
 
     def dev_eval(self, ctx: StageContext) -> None:
-        """0 failures over the dev and validation rows, with up to 3 fix rounds that may change only SKILL.md,
-        render.py, and the manifest's FIX_KEYS; render.py exists if and only if the manifest names it."""
+        """0 failures over the dev and validation rows in two consecutive evaluations, with up to 3 fix rounds that
+        may change only SKILL.md, render.py, and the manifest's FIX_KEYS; render.py exists if and only if the manifest
+        names it.
+
+        Rule 6 of research/PILOT-DIAGNOSIS.md, dev passes twice: a clean evaluation is followed at once by a confirming
+        one on the same skill, which spends no fix round. Both clean: the stage passes. The confirming one fails: its
+        failures start the next fix round, as any failing evaluation does. "Consecutive" means on the same skill
+        text: a fix round changes the skill, so it resets the count, and a clean run before a fix never pairs with
+        one after it."""
         paths = skill_paths(ctx.family_id)
         split = ctx.worktree / paths["validation"]
         validation = parse_rows(split.read_bytes()) if split.is_file() else []
@@ -540,10 +548,10 @@ class Author:
         dev_cases = {str(row["id"]): row for row in parse_rows((ctx.worktree / paths["dev"]).read_bytes())}
         fixer = ""
         for round_no in range(FIX_ROUNDS + 1):
-            failing = [t for t in self.dev_trials(ctx, pinned) if not t["grade_passed"]]
+            failing = self.failing_trials(ctx, pinned, round_no)
+            if not failing:  # rule 6: a clean run passes only when the next run, on the same skill, is clean too
+                failing = self.failing_trials(ctx, pinned, round_no, confirming=True)
             on_validation = sum(str(t["case_id"]).startswith("v-") for t in failing)
-            LOG.info("family %s: dev eval round %d: %d dev and %d validation failures", ctx.family_id, round_no,
-                     len(failing) - on_validation, on_validation)
             if not failing:
                 if fixer:
                     record_outcome(self.ledger, ctx.family_id, "dev_eval", fixer, True)
@@ -575,10 +583,19 @@ class Author:
             if gate:
                 self.fail(ctx, result.model, f"dev fix gate failed: {gate}")
 
-    def dev_trials(self, ctx: StageContext, pinned: dict[str, str | None]) -> list[dict]:
+    def failing_trials(self, ctx: StageContext, pinned: dict[str, str | None], round_no: int,
+                       confirming: bool = False) -> list[dict]:
+        """The failing trials of one dev eval, logged with the fix round it ran in."""
+        failing = [t for t in self.dev_trials(ctx, pinned, SEEDS + 1 if confirming else 1) if not t["grade_passed"]]
+        on_validation = sum(str(t["case_id"]).startswith("v-") for t in failing)
+        LOG.info("family %s: dev eval round %d: %d dev and %d validation failures%s", ctx.family_id, round_no,
+                 len(failing) - on_validation, on_validation, " (confirming run)" if confirming else "")
+        return failing
+
+    def dev_trials(self, ctx: StageContext, pinned: dict[str, str | None], first_seed: int = 1) -> list[dict]:
         """One dev eval, between two checks that nothing which grades the skill has changed in the stage."""
         self.unchanged(ctx, pinned)
-        result = self.evaluate(ctx.worktree, ctx.family_id, self.model, sandbox=self.sandbox)
+        result = self.evaluate(ctx.worktree, ctx.family_id, self.model, sandbox=self.sandbox, first_seed=first_seed)
         self.unchanged(ctx, pinned)
         out = ctx.worktree / "runs" / ctx.family_id / "dev_distilled.json"  # gitignored
         out.parent.mkdir(parents=True, exist_ok=True)

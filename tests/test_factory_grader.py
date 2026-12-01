@@ -552,7 +552,7 @@ class DevEvalStage(Harness):
         super().setUp()
         self.results: list[int] = []
 
-    def dev(self, root: Path, sid: str, model: str, sandbox=None) -> dict:
+    def dev(self, root: Path, sid: str, model: str, sandbox=None, first_seed=1) -> dict:
         failures = self.results.pop(0)
         trials = [{"case_id": f"d-10-{k}", "seed": 1, "grade_passed": k >= failures, "final_output": '{"name": 1}',
                    "grade_log": "FIX: name must be str."} for k in range(3)]
@@ -566,13 +566,13 @@ class DevEvalStage(Harness):
         return [(r["model"], r["passed"]) for r in outcomes(self.router.ledger) if r["stage"] == "dev_eval"]
 
     def test_a_clean_dev_eval_needs_no_teacher(self) -> None:
-        self.run_dev([0], [])
+        self.run_dev([0, 0], [])  # rule 6: clean twice
         self.assertEqual((self.router.calls, self.dev_outcomes()), ([], []))
         self.assertTrue((self.worktree / "runs" / FAMILY_ID / "dev_distilled.json").is_file())
 
     def test_case_18_one_failure_then_fix_round_1_passes(self) -> None:
         fixed = "---\nname: demo-fam\ndescription: fixed\n---\n\n# Fixed\n\nname is a string.\n"
-        self.run_dev([1, 0], [(reply({SKILL_MD_PATH: fixed}), "claude-haiku-5-5")])
+        self.run_dev([1, 0, 0], [(reply({SKILL_MD_PATH: fixed}), "claude-haiku-5-5")])
         self.assertEqual((self.worktree / SKILL_MD_PATH).read_text(), fixed)
         self.assertEqual(self.dev_outcomes(), [("claude-haiku-5-5", True)])
         prompt = self.router.calls[0]["prompt"]
@@ -615,7 +615,7 @@ class DevEvalStage(Harness):
                         else:
                             target.write_text(target.read_text() + "\n")
 
-                    def evaluating(root, sid, model, sandbox=None, when=when):
+                    def evaluating(root, sid, model, sandbox=None, first_seed=1, when=when):
                         if when == "eval":
                             tamper()
                         calls.append(1)
