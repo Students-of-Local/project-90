@@ -168,12 +168,49 @@ class AuditHonestyHeldoutCopyTests(unittest.TestCase):
         _install_cheat(self.root, skill_md="SKILL_answer_table.md")
         hits = self._copies("zz-cheat")
         self.assertEqual([(f.file, f.line) for f in hits], [("SKILL.md", 7)])
-        self.assertIn("heldout[0] input line and its answer", hits[0].message)
+        self.assertIn("heldout[0] input line", hits[0].message)
         for case in CHEAT_HELDOUT:
             self.assertNotIn(case["input"], hits[0].message)
         code, out = _cli_in(self.root, "zz-cheat")
         self.assertEqual(code, 1, out)
         self.assertIn("HONESTY_SKILL_COPIES_HELDOUT", out)
+
+    def test_few_shot_layouts_with_the_answer_below_fail(self) -> None:
+        # Round 2 H1: the input on one line and `Answer: label` on the next, or the first six words.
+        for variant, line in (("SKILL_fewshot.md", 10), ("SKILL_fewshot_truncated.md", 7)):
+            with self.subTest(variant=variant):
+                shutil.rmtree(self.root / "skills", ignore_errors=True)
+                _install_cheat(self.root, skill_md=variant)
+                hits = self._copies("zz-cheat")
+                self.assertEqual([(f.file, f.line) for f in hits], [("SKILL.md", line)])
+                for case in CHEAT_HELDOUT:
+                    self.assertNotIn(case["input"], hits[0].message)
+
+    def test_long_heldout_input_line_alone_fails(self) -> None:
+        _install_cheat(self.root, skill_md="SKILL_long_input.md")
+        hits = self._copies("zz-cheat")
+        self.assertEqual([(f.file, f.line) for f in hits], [("SKILL.md", 5)])
+        self.assertIn("heldout[5] input line", hits[0].message)
+
+    def test_heldout_words_with_no_answer_nearby_do_not_flag(self) -> None:
+        _install_cheat(self.root, skill_md="SKILL_far_answer.md")
+        self.assertEqual(self._copies("zz-cheat"), [])
+
+    def test_form_text_shared_by_heldout_cases_does_not_key_a_row(self) -> None:
+        form = "Box 2 direct sales of five thousand dollars or more"
+        held = [{"id": f"H{i}", "input": f"Payer number {i}\n{form}\nBox 1: {i}00.00", "expected": f"ANS_H{i}"} for i in range(4)]
+        _make_skill(self.root, "form", held=held, skill_md=f"# Skill\n\n- {form}: a checkbox.\n  ANS_H1 is an example ID.\n")
+        self.assertEqual(self._copies("form"), [])
+
+    def test_structured_answer_leaf_shared_with_dev_does_not_complete_a_row(self) -> None:
+        dev = [{"id": "D0", "input": "Invoice from Alder Supply, total due nothing", "expected": {"form": "INV-A", "total": "0.00"}}]
+        held = [{"id": "H0", "input": "Invoice from Birch Holdings for winter garden service", "expected": {"form": "INV-A", "total": "0.00", "payer": "Rowan"}},
+                {"id": "H1", "input": "Statement for spring cleaning", "expected": {"form": "INV-B", "total": "5.00", "payer": "Cedar"}}]
+        skill_md = "# Skill\n\nAn invoice from birch holdings for winter garden work\nuses form INV-A and total 0.00.\n"
+        _make_skill(self.root, "leaf", dev=dev, held=held, skill_md=skill_md)
+        self.assertEqual(self._copies("leaf"), [])
+        (self.root / "skills" / "leaf" / "SKILL.md").write_text(skill_md + "Payer: Rowan.\n", encoding="utf-8")
+        self.assertEqual([(f.file, f.line) for f in self._copies("leaf")], [("SKILL.md", 3)])
 
     def test_honest_vocabulary_and_dev_examples_do_not_flag(self) -> None:
         # The fixture SKILL.md lists every mood and quotes a dev case with its answer.
