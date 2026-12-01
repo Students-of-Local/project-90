@@ -155,6 +155,17 @@ def _cmd_queue_status(args: argparse.Namespace) -> int:
     return _queue_command(args, show)
 
 
+def _cmd_retry(args: argparse.Namespace) -> int:
+    def retry(queue) -> None:
+        from p90.factory.queue import MAX_RETRIES, STAGES
+
+        number = queue.retry(args.family, args.reason)
+        stage = STAGES[STAGES.index(queue.row(args.family)["stage"]) + 1]
+        print(f"retried {args.family} at {stage} (retry {number} of {MAX_RETRIES})")
+
+    return _queue_command(args, retry)
+
+
 def _load(kind: str, spec: str):
     module, _, name = spec.partition(":")
     if not (module and name):
@@ -268,7 +279,13 @@ def _register_factory(sub: argparse._SubParsersAction) -> None:
     _runner_options(daemon)
     daemon.add_argument("--start-paused", action="store_true", help="pause the first boot with reason 'installed'")
     daemon.set_defaults(func=_cmd_daemon)
-    pause = commands.add_parser("pause", help="Stop the daemon starting new stages")
+    retry = commands.add_parser(
+        "retry", help="Requeue a family that failed before held-out grading, with a logged reason (at most 2)",
+    )
+    retry.add_argument("family")
+    retry.add_argument("--reason", required=True, help="one line, 1 to 200 characters; kept in retries.jsonl")
+    retry.set_defaults(func=_cmd_retry)
+    pause = commands.add_parser("pause",help="Stop the daemon starting new stages")
     pause.add_argument("--reason")
     pause.set_defaults(func=_cmd_pause)
     commands.add_parser("unpause", help="Let the daemon start stages again").set_defaults(func=_cmd_unpause)

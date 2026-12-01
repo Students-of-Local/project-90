@@ -37,6 +37,8 @@ STATUSES = ("queued", "running", "done", "failed")
 DEFAULT_SEEDS = (0, 1, 2)
 MAX_ATTEMPTS = 3  # tries of one stage before the family is marked failed for a person to look at
 BATCH_RECHECK_SECONDS = 600
+MAX_RETRIES = 2  # hand retries of one failed family, each logged in retries.jsonl
+RETRY_REASON_MAX = 200
 # A lost reply may be billed: the stage's try is used up, and it is not tried again sooner than this.
 REPLY_LOST_RECHECK_SECONDS = 600
 GATE_SLICE_SECONDS = 30.0  # a gated sleep sees a closed gate within this long
@@ -581,6 +583,63 @@ class Queue:
                     (family_id, STAGES[0], branch, self._git("rev-parse", "HEAD", cwd=worktree), json.dumps(list(seeds))),
                 )
             self._emit(family_id, STAGES[0], "advanced")
+
+    def retry(self, family_id: str, reason: str) -> int:
+        """Requeue a failed family at the stage that failed, with a logged reason. Returns the retry number.
+
+        A family that failed at or after held-out grading is never retried: that would re-roll the blind test.
+        """
+        reason = reason.strip()
+        if not reason or len(reason) > RETRY_REASON_MAX or "\n" in reason or "\r" in reason:
+            raise QueueError(f"the retry reason must be one line of 1 to {RETRY_REASON_MAX} characters")
+        if any(value in reason for value in self.key_values):
+            raise QueueError("the retry reason contains a credential value; it was not recorded")
+        if not FAMILY_ID.fullmatch(family_id):
+            raise QueueError(f"family {family_id} is not in the queue")
+        with self._family(family_id):
+            row = self.row(family_id)
+            if row is None:
+                raise QueueError(f"family {family_id} is not in the queue")
+            if row["status"] != "failed":
+                raise QueueError(f"family {family_id} is {row['status']}, not failed")
+            index = STAGES.index(row["stage"]) + 1
+            stage = STAGES[min(index, len(STAGES) - 1)]
+            if stage in QUEUE_STAGES:
+                raise QueueError(
+                    f"family {family_id} failed at {stage}: a family that failed at or after held-out grading "
+                    "is never retried, since that would re-roll the blind test"
+                )
+            number = self._retries(family_id) + 1
+            if number > MAX_RETRIES:
+                raise QueueError(f"family {family_id} already has the limit of {MAX_RETRIES} retries")
+            line = json.dumps({
+                "ts": self.now().isoformat(), "family_id": family_id, "stage": stage,
+                "attempts_before": row["attempts"], "parked_reason_before": row["parked_reason"],
+                "reason": reason, "retry": number,
+            })
+            fd = os.open(self.directory / "retries.jsonl", os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+            with os.fdopen(fd, "a") as handle:  # logged before the row moves: no retry goes unlogged
+                handle.write(line + "\n")
+                handle.flush()
+                os.fsync(handle.fileno())
+            self._update(family_id, status="queued", attempts=0, parked_reason="")
+            return number
+
+    def _retries(self, family_id: str) -> int:
+        """Recorded retries of one family. A damaged line refuses instead of being skipped."""
+        path = self.directory / "retries.jsonl"
+        if not path.exists():
+            return 0
+        count = 0
+        for number, text in enumerate(path.read_bytes().splitlines(), 1):
+            try:
+                record = json.loads(text)
+            except ValueError:  # bad JSON or bad UTF-8
+                record = None
+            if not isinstance(record, dict):
+                raise QueueError(f"retries.jsonl line {number} is damaged; fix it before retrying")
+            count += record.get("family_id") == family_id
+        return count
 
     def resume(
         self, runner: Callable[[StageContext], None], family_id: str | None = None, *,
