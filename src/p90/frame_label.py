@@ -39,7 +39,7 @@ RETRY_POLL = ("rate_limit", "server", "network", "timeout")
 RELEASED_ON = ("exhausted", "client", "rate_limit", "usage_limit")  # refused before any work was done
 FAMILY = "frame-label"
 PARKED = 3
-MAX_ATTEMPTS = 4  # a custom_id that fails this many times in all goes to failed.jsonl and is not resent
+MAX_ATTEMPTS = 8  # a custom_id that fails this many times in all goes to failed.jsonl and is not resent
 
 
 class Stop(Exception):
@@ -156,8 +156,8 @@ class LabelRun:
         """Requeue what older runs kept by mistake; a second call changes nothing.
 
         A stored result that is not a valid label becomes an "invalid" error. A failed.jsonl entry
-        with no attempt count was written under the old two-failure rule, so it is requeued with
-        two attempts. Results and failed.jsonl are written before the state, so a stop between
+        written under a lower cap is requeued with its count (two when it has none, from the old
+        two-failure rule). Results and failed.jsonl are written before the state, so a stop between
         them loses an attempt count at worst and never counts one twice.
         """
         results, failed = self._read(self.results_path), self._read(self.failed_path)
@@ -165,14 +165,16 @@ class LabelRun:
         # A chunk still open is counted when absorb collects it, so its custom_ids are left alone here.
         blocked = {c for ch in state["chunks"] if ch["status"] in ("submitting", "submitted") for c in ch["ids"]}
         bad = [c for c, r in results.items() if c in self.rows and c not in blocked and not self.valid(c, r["text"])]
-        old = [c for c, r in failed.items() if c in self.rows and c not in blocked and "attempts" not in r]
+        # An entry with no count was written under the old two-failure rule; one under a lower cap is resent too.
+        old = [c for c, r in failed.items() if c in self.rows and c not in blocked and r.get("attempts", 2) < MAX_ATTEMPTS]
         if not write:  # a real load rewrites the files below, so only a dry run needs this
             self.requeued = set(bad) | set(old)
         for cid in bad:
             del results[cid]
             errors[cid] = {"kind": "invalid", "n": attempts(errors.get(cid)) + 1}
         for cid in old:
-            errors[cid] = {"kind": failed.pop(cid)["error"], "n": 2}
+            entry = failed.pop(cid)
+            errors[cid] = {"kind": entry["error"], "n": entry.get("attempts", 2)}
         if write and bad:
             write_atomic(self.results_path, jsonl(results[c] for c in self.order if c in results))
         if write and old:

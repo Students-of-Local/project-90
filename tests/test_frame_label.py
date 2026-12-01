@@ -21,7 +21,7 @@ from p90.factory.ledger import Ledger
 from p90.factory.providers import ProviderError, Reply
 from p90.factory.sdk_providers import BulkItem, BulkPoll
 from p90.frame import FrameError
-from p90.frame_label import LabelRun
+from p90.frame_label import MAX_ATTEMPTS, LabelRun
 from tests.test_factory_providers import FakeAPI
 from tests.test_factory_providers import ENV as SDK_ENV
 from tests.test_factory_sdk import lane as sdk_lane
@@ -221,10 +221,10 @@ class LabelCase(unittest.TestCase):
         self.assertEqual(self.runner(rows(10), bulk, chunk=5).run(), 0)
         self.assertEqual([ids for _, ids in bulk.submits], [[f"haiku-{i}" for i in range(6, 11)], ["haiku-2"]])
 
-    def test_case08_fourth_failure_is_written_to_failed_jsonl(self) -> None:
-        bulk = FakeBulk(fail={"haiku-3": 4})
+    def test_case08_the_last_allowed_failure_is_written_to_failed_jsonl(self) -> None:
+        bulk = FakeBulk(fail={"haiku-3": MAX_ATTEMPTS})
         self.assertEqual(self.runner(rows(4), bulk).run(), 1)
-        self.assertEqual(self.failed(), [{"custom_id": "haiku-3", "error": "errored", "attempts": 4}])
+        self.assertEqual(self.failed(), [{"custom_id": "haiku-3", "error": "errored", "attempts": MAX_ATTEMPTS}])
         self.assertIn("haiku: 3 of 4 labeled, 1 failed;", self.out[-1])
         self.assertEqual(self.ingested, [[label(i) for i in (1, 2, 4)]])
 
@@ -443,12 +443,13 @@ class LabelCase(unittest.TestCase):
 
                 with mock.patch.object(self.ledger, "settle", stop), self.assertRaises(SystemExit):
                     self.runner(rows(3), FakeBulk(fail={"haiku-2": 1})).run()
-                bulk = FakeBulk(fail={"haiku-2": 3})
+                bulk = FakeBulk(fail={"haiku-2": MAX_ATTEMPTS - 1})
                 bulk.submits.append(("an earlier run", []))  # so this run's batches are batch-2 on
-                self.assertEqual(self.runner(rows(3), bulk).run(), 1)  # the third retry is haiku-2's fourth failure
-                self.assertEqual(bulk.submits[1:], [("claude-1", ["haiku-2"])] * 3)
-                self.assertEqual([r["batch_id"] for r in self.ledger.records()], [f"batch-{i}" for i in range(1, 5)])
-                self.assertEqual(self.failed(), [{"custom_id": "haiku-2", "error": "errored", "attempts": 4}])
+                self.assertEqual(self.runner(rows(3), bulk).run(), 1)  # the last retry is haiku-2's last failure
+                self.assertEqual(bulk.submits[1:], [("claude-1", ["haiku-2"])] * (MAX_ATTEMPTS - 1))
+                self.assertEqual([r["batch_id"] for r in self.ledger.records()],
+                                 [f"batch-{i}" for i in range(1, MAX_ATTEMPTS + 1)])
+                self.assertEqual(self.failed(), [{"custom_id": "haiku-2", "error": "errored", "attempts": MAX_ATTEMPTS}])
 
     def test_l2_attach_refuses_a_submitted_chunk_whose_poll_did_not_404(self) -> None:
         killed = FakeBulk()
@@ -496,12 +497,13 @@ class LabelCase(unittest.TestCase):
         self.assertEqual(self.errors(), {"haiku-1": {"kind": "invalid", "n": 3}})
         self.assertEqual(self.failed(), [])
 
-    def test_r07_invalid_four_times_is_final(self) -> None:
-        bulk = FakeBulk(texts={"haiku-1": [label(1)[:-1]] * 4})
+    def test_r07_invalid_max_attempts_times_is_final(self) -> None:
+        self.assertEqual(MAX_ATTEMPTS, 8)
+        bulk = FakeBulk(texts={"haiku-1": [label(1)[:-1]] * MAX_ATTEMPTS})
         self.assertEqual(self.runner(rows(2), bulk).run(), 1)
-        self.assertEqual(self.failed(), [{"custom_id": "haiku-1", "error": "invalid", "attempts": 4}])
+        self.assertEqual(self.failed(), [{"custom_id": "haiku-1", "error": "invalid", "attempts": MAX_ATTEMPTS}])
         self.assertEqual(self.errors(), {})
-        self.assertEqual(len(bulk.submits), 4)
+        self.assertEqual(len(bulk.submits), MAX_ATTEMPTS)
         self.assertEqual(self.ingested, [[label(2)]])
 
     def test_r08_a_legacy_string_error_counts_as_one_attempt(self) -> None:
@@ -595,6 +597,17 @@ class LabelCase(unittest.TestCase):
         self.write("haiku.results.jsonl", [{"custom_id": "haiku-1", "task_id": "1", "text": label(1)[:-1]}])
         self.assertEqual(self.runner(rows(1), FakeBulk()).load()["errors"], {})
         self.assertEqual([r["custom_id"] for r in self.results()], ["haiku-1"])
+
+
+    def test_r18_a_failure_under_a_lower_cap_is_resent_with_its_count(self) -> None:
+        self.write("haiku.results.jsonl", [{"custom_id": "haiku-1", "task_id": "1", "text": label(1)}])
+        self.write("haiku.failed.jsonl", [{"custom_id": "haiku-2", "error": "invalid", "attempts": 4},
+                                          {"custom_id": "haiku-3", "error": "invalid", "attempts": MAX_ATTEMPTS}])
+        self.assertEqual(self.runner(rows(3), FakeBulk()).load()["errors"], {"haiku-2": {"kind": "invalid", "n": 4}})
+        self.assertEqual([f["custom_id"] for f in self.failed()], ["haiku-3"])
+        bulk = FakeBulk()
+        self.assertEqual(self.runner(rows(3), bulk).run(), 1)  # haiku-3 stays final
+        self.assertEqual(bulk.submits, [("claude-1", ["haiku-2"])])
 
 
 @needs("anthropic")
