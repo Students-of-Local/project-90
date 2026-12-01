@@ -17,6 +17,9 @@ label changed this file.
 2. **Labels.** Two independent labelers label every statement with the text
    below at temperature 0: `claude-haiku-5-5` (labeler `haiku`) and
    `gemini-3.1-flash-lite` (labeler `flashlite`). Neither sees the other's label.
+   Amended 2026-11-30, before any `haiku` label existed: the Claude 5.5 API
+   refuses a temperature setting, so the Claude labelers run with thinking off
+   and no temperature field; temperature 0 applies where the API accepts it.
    Labels are stored and committed in `research/frame/labels/`. A stored label is
    never changed or removed: ingest refuses a label file that changed outside
    ingest, and reconcile refuses a label file whose committed history ever
