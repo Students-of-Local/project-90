@@ -126,10 +126,6 @@ class TestLaneConfig(unittest.TestCase):
                 self.assertFalse(word in text, f"Forbidden token #{index} in {path.name}")
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class AllowedLanes(unittest.TestCase):
     """Only Synthetic, OpenRouter, Cerebras and the free credit lanes may run (owner, 2026-12-01). Every other lane,
     the subscription command-line tools above all, is disabled, so the router refuses it before any call."""
@@ -146,3 +142,7 @@ class AllowedLanes(unittest.TestCase):
                     self.assertFalse(lane.enabled)
                     self.assertEqual(refusal(lane, lane.models[0] if lane.models else "x", committed=Decimal(0),
                                              worst=Decimal(0), now=datetime.now(timezone.utc))[0], "disabled")
+
+
+if __name__ == "__main__":
+    unittest.main()
