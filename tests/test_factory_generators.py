@@ -2,13 +2,14 @@
 from __future__ import annotations
 
 import json
+import re
 import stat
 import tempfile
 import unittest
 from pathlib import Path
 
 from p90.factory.author import Author
-from p90.factory.generate import GateFailed, data_gate, mutations
+from p90.factory.generate import ROW_ID, GateFailed, data_gate, mutations, parse_rows
 from p90.factory.outcomes import outcomes, record_outcome
 from p90.factory.queue import QueueError
 from p90.factory.router import load_cascade, model_family
@@ -186,3 +187,31 @@ class GeneratorStage(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class GeneratorPromptsStateTheIdRule(unittest.TestCase):
+    """A prompt that leaves out the gate's id rule fails every family at "row format" (pilot, 2026-12-01)."""
+
+    PROMPTS = Path(__file__).resolve().parents[1] / "src" / "p90" / "factory" / "prompts"
+
+    def test_the_gate_rule_is_the_one_the_prompts_state(self) -> None:
+        self.assertEqual(ROW_ID.pattern, r"[dh]-[A-Za-z0-9-]{1,40}",
+                         "ROW_ID changed: restate the id rule in generator_a.md and generator_b.md")
+
+    def test_each_prompt_states_the_rule_with_an_example_the_gate_accepts(self) -> None:
+        for name, prefix in (("generator_a.md", "d-"), ("generator_b.md", "h-")):
+            with self.subTest(name):
+                text = " ".join((self.PROMPTS / name).read_text(encoding="utf-8").split())
+                self.assertIn(f"starts with `{prefix}`, then 1 to 40 letters, digits or hyphens", text)
+                example = re.search(r"for example `([^`]+)`", text)
+                self.assertIsNotNone(example)
+                self.assertTrue(example.group(1).startswith(prefix))
+                self.assertIsNotNone(ROW_ID.fullmatch(example.group(1)))
+
+    def test_an_id_without_the_prefix_fails_row_format(self) -> None:
+        row = {"id": "cms1500-claim-s0-t773-00", "sample_no": 773, "input": "x", "expected": "y"}
+        with self.assertRaises(GateFailed) as caught:
+            parse_rows((json.dumps(row) + "\n").encode())
+        self.assertEqual(caught.exception.gate, "row format")
+        good = {**row, "id": "d-s0-t773-00"}
+        self.assertEqual(parse_rows((json.dumps(good) + "\n").encode()), [good])
