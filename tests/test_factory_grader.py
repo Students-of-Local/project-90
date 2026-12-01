@@ -609,7 +609,10 @@ class DevEvalStage(Harness):
 
                     def tamper(name=name) -> None:  # one more newline: still a valid file, so no other gate sees it
                         target = self.worktree / name
-                        target.write_text(target.read_text() + "\n")
+                        if name.endswith("manifest.json"):  # its hash is of the JSON, so change a key that grades
+                            target.write_text(json.dumps({**json.loads(target.read_text()), "max_attempts": 2}))
+                        else:
+                            target.write_text(target.read_text() + "\n")
 
                     def evaluating(root, sid, model, sandbox=None, when=when):
                         if when == "eval":
@@ -625,8 +628,10 @@ class DevEvalStage(Harness):
                     self.results = [1, 0]
                     self.router.replies = [(reply({SKILL_MD_PATH: "---\nname: demo-fam\ndescription: fixed\n---\n\n# Fixed\n"}),
                                             "claude-haiku-5-5")]
-                    with mock.patch.object(self.router, "route", routing), self.assertRaisesRegex(
-                            QueueError, f"^dev eval gate failed: {re.escape(name)} changed after the generator stage$"):
+                    # A manifest changed during the fix round meets the fix's own manifest gate first.
+                    want = (r"^dev fix gate failed: manifest keys$" if when == "fix" and name.endswith("manifest.json")
+                            else f"^dev eval gate failed: {re.escape(name)} changed after the generator stage$")
+                    with mock.patch.object(self.router, "route", routing), self.assertRaisesRegex(QueueError, want):
                         Author(router=self.router, model="student-1", state=self.state, evaluate=evaluating)(
                             context(self.worktree, "dev_eval"))
                     self.assertEqual(len(calls), 1)  # no eval ran on the changed file

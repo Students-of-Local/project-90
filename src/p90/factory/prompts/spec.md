@@ -16,7 +16,10 @@ $family_json
 1. `skills/$family_id/manifest.json` follows the template manifest below. Set `"id": "$family_id"`,
    `"fulfills": ["$family_id"]`, `"max_params_b"` at most 3.0, `"checker": "scripts/check.py"`, and an
    `output_schema` (a JSON Schema object with `"type": "object"`) for the answer the student gives.
-   Add `"renderer": "scripts/render.py"` only if you write a renderer.
+   `output_schema` is the shape of the final answer: the generators write their expected answers to it.
+   Do not write `scripts/render.py` or set `"renderer"`; the gate refuses a renderer at this stage. If the
+   student gets arithmetic or parsing wrong, a dev fix round adds render.py, which runs if and only if the
+   manifest names it, as `python3 -I scripts/render.py --input <file>` on the student's reply.
 2. `skills/$family_id/SKILL.md` is at most 150 lines (hard cap 250). Small models follow short,
    literal, ordered steps. Show the exact output skeleton and one worked example per task shape.
 3. Scripts beat prose. Put every mechanical rule (parsing, arithmetic, schema checks, formatting)

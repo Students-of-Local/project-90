@@ -1,0 +1,210 @@
+"""A skill's renderer is wired whenever it exists, and a dev fix round may wire one (renderer wiring, cases 1 to 14 and 19 to 23)."""
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+
+from p90.factory.author import PROMPTS, Author, graded_files
+from p90.factory.outcomes import outcomes
+from p90.factory.queue import QueueError
+from tests.factory_family_fixtures import FAMILY_ID, context, reply
+from tests.test_factory_grader import SKILL, SKILL_MD_PATH, Harness, rows
+
+MANIFEST_PATH, RENDER_PATH = f"{SKILL}/manifest.json", f"{SKILL}/scripts/render.py"
+RENDER_PY = '''import argparse
+import json
+import sys
+from pathlib import Path
+
+ap = argparse.ArgumentParser()
+ap.add_argument("--input", required=True)
+try:
+    data = json.loads(Path(ap.parse_args().input).read_text(encoding="utf-8"))
+    print(json.dumps({"name": data["name"], "count": int(data["count"])}))
+except Exception:
+    print("FIX: reply with one JSON object holding name and count.")
+    sys.exit(1)
+'''
+EXTRACTED = {"type": "object", "required": ["name", "count"],
+             "properties": {"name": {"type": "string"}, "count": {"type": "string"}}}
+NESTED = {"type": "object", "required": ["name", "items"],
+          "properties": {"name": {"type": "string"}, "items": {"type": "array", "items": {"type": "string"}}}}
+NESTED_PY = RENDER_PY.replace('"count": int(data["count"])', '"count": len(data["items"])')
+PINS = [{"name": "a", "items": ["x"]}, {"name": "b", "items": ["x", "y"]}]
+FLAT_PINS = [{"name": "a", "count": "1"}, {"name": "b", "count": "2"}]
+FIXED_MD = "---\nname: demo-fam\ndescription: fixed\n---\n\n# Fixed\n\nGive name and count as text.\n"
+DROP = object()  # a manifest change that removes the key
+
+
+class Wiring(Harness):
+    def manifest(self) -> dict:
+        return json.loads((self.worktree / MANIFEST_PATH).read_text())
+
+    def changed(self, **changes) -> str:
+        manifest = {**self.manifest(), **changes}
+        return json.dumps({k: v for k, v in manifest.items() if v is not DROP}, indent=2)
+
+    def write(self, name: str, text: str) -> None:
+        (self.worktree / name).parent.mkdir(parents=True, exist_ok=True)
+        (self.worktree / name).write_text(text)
+
+    def gate(self) -> str | None:
+        return Author(router=self.router, model="student-1", state=self.state).skill_gate(self.worktree, FAMILY_ID)
+
+    def dev(self, root: Path, sid: str, model: str, sandbox=None) -> dict:
+        failures = self.results.pop(0)
+        trials = [{"case_id": f"d-10-{k}", "seed": 1, "grade_passed": k >= failures, "final_output": '{"name": 1}',
+                   "grade_log": "FIX: count is wrong."} for k in range(3)]
+        return {"summary": {"failures": failures}, "trials": trials}
+
+    def run_dev(self, results: list[int], files: dict[str, str]) -> None:
+        self.results, self.router.replies = results, [(reply(files), "claude-haiku-5-5")]
+        Author(router=self.router, model="student-1", state=self.state, evaluate=self.dev)(context(self.worktree, "dev_eval"))
+
+    def refused(self, files: dict[str, str], reason: str) -> None:
+        self.git("reset", "-q", "--hard")
+        self.git("clean", "-qfd")
+        with self.assertRaisesRegex(QueueError, f"^dev fix gate failed: {reason}$"):
+            self.run_dev([1], files)
+        self.assertEqual(self.results, [])  # the first eval ran, and no eval ran after the fix
+        last = [r for r in outcomes(self.router.ledger) if r["stage"] == "dev_eval"][-1]
+        self.assertEqual((last["model"], last["passed"]), ("claude-haiku-5-5", False))
+
+
+class SkillGate(Wiring):
+    def test_case_1_a_render_py_the_manifest_does_not_name(self) -> None:
+        self.write(RENDER_PATH, RENDER_PY)
+        self.assertEqual(self.gate(), "renderer")
+
+    def test_case_2_a_named_renderer_with_no_file(self) -> None:
+        self.write(MANIFEST_PATH, self.changed(renderer="scripts/render.py"))
+        self.assertIsNotNone(self.gate())  # "manifest": validate_skill reports the missing script first
+
+    def test_case_3_named_and_present(self) -> None:
+        self.write(MANIFEST_PATH, self.changed(renderer="scripts/render.py"))
+        self.write(RENDER_PATH, RENDER_PY)
+        self.assertIsNone(self.gate())
+
+    def test_case_4_neither(self) -> None:
+        self.assertIsNone(self.gate())
+
+    def test_case_5_a_renderer_at_another_path(self) -> None:
+        # validate_skill accepts scripts/other.py, so this is R1's own "renderer", with or without a render.py.
+        self.write(MANIFEST_PATH, self.changed(renderer="scripts/other.py"))
+        self.write(f"{SKILL}/scripts/other.py", RENDER_PY)
+        self.assertEqual(self.gate(), "renderer")
+        self.write(RENDER_PATH, RENDER_PY)
+        self.assertEqual(self.gate(), "renderer")
+
+    def test_case_19_the_spec_stage_writes_no_renderer(self) -> None:
+        self.write(MANIFEST_PATH, self.changed(renderer="scripts/render.py"))
+        self.write(RENDER_PATH, RENDER_PY)
+        author = Author(router=self.router, model="student-1", state=self.state)
+        self.assertIsNone(author.skill_gate(self.worktree, FAMILY_ID))
+        self.assertEqual(author.spec_gate(self.worktree, FAMILY_ID), "renderer at spec")
+
+
+class ManifestHash(Wiring):
+    def entry(self) -> str | None:
+        return graded_files(self.worktree, FAMILY_ID)[MANIFEST_PATH]
+
+    def test_case_6_renderer_and_output_schema_do_not_change_the_hash(self) -> None:
+        before = self.entry()
+        self.write(MANIFEST_PATH, self.changed(renderer="scripts/render.py", output_schema=EXTRACTED))
+        self.assertEqual(self.entry(), before)
+        self.write(MANIFEST_PATH, self.changed(output_schema=DROP))
+        self.assertEqual(self.entry(), before)
+
+    def test_case_7_every_other_key_still_grades_the_skill(self) -> None:
+        before, text = self.entry(), (self.worktree / MANIFEST_PATH).read_text()
+        for key, value in (("max_attempts", 2), ("temperature", 0.7), ("checker", "scripts/other.py")):
+            with self.subTest(key=key):
+                self.write(MANIFEST_PATH, self.changed(**{key: value}))
+                self.assertNotEqual(self.entry(), before)
+                self.write(MANIFEST_PATH, text)
+
+    def test_case_8_a_manifest_that_is_not_json(self) -> None:
+        before = self.entry()
+        self.write(MANIFEST_PATH, "{not json")
+        self.assertNotIn(self.entry(), (before, None))
+        (self.worktree / MANIFEST_PATH).unlink()
+        self.assertIsNone(self.entry())
+
+
+class DevFix(Wiring):
+    def test_case_9_a_fix_may_wire_a_renderer(self) -> None:
+        manifest = self.changed(renderer="scripts/render.py", output_schema=EXTRACTED, honesty_probe_inputs=FLAT_PINS)
+        self.run_dev([1, 0], {RENDER_PATH: RENDER_PY, MANIFEST_PATH: manifest, SKILL_MD_PATH: FIXED_MD})
+        self.assertEqual(self.results, [])  # the next dev eval ran, so unchanged() passed
+        self.assertEqual(self.manifest()["renderer"], "scripts/render.py")
+        self.assertEqual([(r["model"], r["passed"]) for r in outcomes(self.router.ledger) if r["stage"] == "dev_eval"],
+                         [("claude-haiku-5-5", True)])
+
+    def test_case_10_a_render_py_the_manifest_does_not_name(self) -> None:
+        self.refused({RENDER_PATH: RENDER_PY}, "renderer")
+
+    def test_case_11_a_manifest_key_that_grades_the_skill(self) -> None:
+        self.refused({MANIFEST_PATH: self.changed(temperature=0.7)}, "manifest keys")
+        self.refused({MANIFEST_PATH: "[]"}, "manifest keys")
+        self.refused({MANIFEST_PATH: "{not json"}, "manifest keys")
+
+    def test_case_12_a_renderer_at_another_path(self) -> None:
+        self.write(f"{SKILL}/scripts/x.py", RENDER_PY)  # present, so only the manifest gate can refuse it
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "x.py")
+        self.refused({MANIFEST_PATH: self.changed(renderer="scripts/x.py")}, "manifest keys")
+
+    def test_case_13_an_output_schema_that_is_not_an_object_schema(self) -> None:
+        for schema in ([EXTRACTED], {"type": "array"}, DROP):  # DROP passes validate_skill: only R3 refuses it
+            with self.subTest(schema=schema):
+                self.refused({MANIFEST_PATH: self.changed(output_schema=schema)}, "manifest keys")
+
+    def test_case_14_the_prompts_state_the_renderer_contract(self) -> None:
+        current = (self.worktree / MANIFEST_PATH).read_text().strip()
+        self.run_dev([1, 0], {SKILL_MD_PATH: FIXED_MD})
+        prompt = self.router.calls[0]["prompt"]
+        for text in ("## Current manifest.json", current, "--input", MANIFEST_PATH, '"output_schema"', "if and only if"):
+            self.assertIn(text, prompt)
+        spec = (PROMPTS / "spec.md").read_text(encoding="utf-8")
+        self.assertRegex(spec, r"if\s+and\s+only\s+if")
+        self.assertIn("--input", spec)
+        self.assertNotIn("only if you write a renderer", spec)
+
+    def test_case_20_a_type_only_change_to_a_grading_key(self) -> None:
+        # 3.0 and 3 are equal in Python and both valid, so only a canonical comparison sees the change here.
+        self.assertEqual(self.manifest()["max_params_b"], 3.0)
+        self.refused({MANIFEST_PATH: self.changed(max_params_b=3)}, "manifest keys")
+
+    def test_case_21_a_fix_may_set_two_probe_inputs_for_a_nested_schema(self) -> None:
+        self.refused({RENDER_PATH: NESTED_PY, MANIFEST_PATH: self.changed(
+            renderer="scripts/render.py", output_schema=NESTED, honesty_probe_inputs=[*PINS, PINS[0]])}, "manifest keys")
+        self.git("reset", "-q", "--hard")
+        self.git("clean", "-qfd")
+        self.run_dev([1, 0], {RENDER_PATH: NESTED_PY, SKILL_MD_PATH: FIXED_MD, MANIFEST_PATH: self.changed(
+            renderer="scripts/render.py", output_schema=NESTED, honesty_probe_inputs=PINS)})
+        self.assertEqual((self.results, self.manifest()["honesty_probe_inputs"]), ([], PINS))
+
+    def test_case_22_a_wired_renderer_needs_two_probe_inputs_that_match_the_schema(self) -> None:
+        bad = {"missing": DROP, "one": FLAT_PINS[:1], "equal": [FLAT_PINS[0], dict(FLAT_PINS[0])],
+               "off schema": [{"name": "a"}, {"name": "b"}], "empty object": [{}, FLAT_PINS[0]]}
+        for label, probes in bad.items():
+            with self.subTest(probes=label):
+                self.refused({RENDER_PATH: RENDER_PY, MANIFEST_PATH: self.changed(
+                    renderer="scripts/render.py", output_schema=EXTRACTED, honesty_probe_inputs=probes)}, "manifest keys")
+        lenient = {**EXTRACTED, "required": []}  # {} matches it, so only the probe item check refuses {}
+        self.refused({RENDER_PATH: RENDER_PY, MANIFEST_PATH: self.changed(
+            renderer="scripts/render.py", output_schema=lenient, honesty_probe_inputs=[{}, FLAT_PINS[0]])}, "manifest keys")
+
+    def test_case_23_a_fix_wired_renderer_passes_the_honesty_audit(self) -> None:
+        from p90.honesty import audit_skill_honesty
+
+        self.run_dev([1, 0], {RENDER_PATH: RENDER_PY, SKILL_MD_PATH: FIXED_MD, MANIFEST_PATH: self.changed(
+            renderer="scripts/render.py", output_schema=EXTRACTED, honesty_probe_inputs=FLAT_PINS)})
+        # The audit needs held-out rows, which the held-out stage writes later; these are the fixture's synthetic ones.
+        self.write(f"{SKILL}/evals/heldout.jsonl", "".join(json.dumps(r) + "\n" for r in rows({20: 3})))
+        report = audit_skill_honesty(FAMILY_ID, root=self.worktree)
+        self.assertEqual([(f.code, f.severity) for f in report.findings if f.severity in ("high", "critical")], [])
+
+
+del Harness  # imported for its setUp only: not a test case of this module
