@@ -117,6 +117,11 @@ HELDOUT_STAGE = "heldout"
 # One family id per line, in the state directory beside PAUSED. When the file is there, only the families it
 # lists may start the held-out stage; the rest wait at dev_eval without spending a blind attempt.
 HELDOUT_ONLY_FILE = "heldout-only.txt"
+# A family made from the frozen sample (tools/make_wave.py) is always held, listed or not, and the list refuses it:
+# PILOT-DECISION amendment rule 3 releases none of their 3 blind attempts (RUBRIC item 10) before the queue records
+# the factory commit each stage ran on (issue #122), which replaces this with a check of that commit.
+SAMPLED_FAMILY = re.compile(r"s[0-9]{4,}")
+SAMPLED_REFUSED = "sampled families (sNNNN) stay held until the queue records each stage's factory commit (issue #122)"
 HELDOUT_HOLD_REASON = f"heldout hold: {HELDOUT_ONLY_FILE}"
 # Owned by the queue: graded, certified and opened as a PR by trusted code, never an author model.
 QUEUE_STAGES = STAGES[STAGES.index(HELDOUT_STAGE):]
@@ -134,7 +139,8 @@ def heldout_only_path(directory: Path) -> Path:
 
 
 def read_heldout_only(directory: Path) -> frozenset[str] | None:
-    """The family ids that may start the held-out stage, or None when the file is missing (no hold).
+    """The family ids that may start the held-out stage, or None when the file is missing (then only sampled
+    families are held).
 
     Blank lines and anything after a `#` are ignored. An empty or unreadable file holds every family.
     """
@@ -153,6 +159,8 @@ def write_heldout_only(directory: Path, ids: Iterable[str]) -> list[str]:
     bad = [item for item in kept if not FAMILY_ID.fullmatch(item)]
     if bad:
         raise QueueError("family id must be lowercase letters, digits and hyphens")
+    if any(SAMPLED_FAMILY.fullmatch(item) for item in kept):
+        raise QueueError(SAMPLED_REFUSED)
     path = heldout_only_path(directory)
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     partial = path.with_name(f".{path.name}.{os.getpid()}")
@@ -163,7 +171,7 @@ def write_heldout_only(directory: Path, ids: Iterable[str]) -> list[str]:
 
 
 def clear_heldout_only(directory: Path) -> bool:
-    """Remove the list, so no family is held; False when there was none."""
+    """Remove the list, so no family is held but sampled ones; False when there was none."""
     try:
         heldout_only_path(directory).unlink()
     except FileNotFoundError:
@@ -171,11 +179,11 @@ def clear_heldout_only(directory: Path) -> bool:
     return True
 
 
-def heldout_only_line(directory: Path) -> str | None:
-    """`held-out only: a, b` while the list exists, else None."""
+def heldout_only_line(directory: Path) -> str:
+    """`held-out only: a, b` while the list exists; with no list, only sampled families are held."""
     ids = read_heldout_only(directory)
     if ids is None:
-        return None
+        return "held-out only: every family but sampled ones (sNNNN), which stay held"
     return "held-out only: " + (", ".join(sorted(ids)) or "none (every family is held)")
 
 
@@ -664,8 +672,11 @@ class Queue:
         return False
 
     def _heldout_held(self, family_id: str) -> bool:
-        """True when the held-out list exists and does not name this family. Read from the state directory on
-        every check, so every process on this queue sees the same hold, and a change applies on the next pass."""
+        """True for a sampled family, else when the held-out list exists and does not name this family. Read from
+        the state directory on every check, so every process on this queue sees the same hold, and a change
+        applies on the next pass."""
+        if SAMPLED_FAMILY.fullmatch(family_id):
+            return True
         listed = read_heldout_only(self.directory)
         return listed is not None and family_id not in listed
 
