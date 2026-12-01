@@ -111,6 +111,27 @@ class DemoCheck(unittest.TestCase):
 '''
 
 
+GEN_DEV = '''"""Dev cases for the demo family. GEN_DEV_MARKER"""
+import argparse
+import json
+
+ap = argparse.ArgumentParser()
+ap.add_argument("--seed", required=True)
+ap.add_argument("--per-task", type=int, required=True)
+args = ap.parse_args()
+for sample in SAMPLES:
+    for k in range(args.per_task):
+        name = f"item{args.seed}x{sample}x{k}"
+        print(json.dumps({"id": f"d-{args.seed}-{sample}-{k}", "sample_no": sample,
+                          "input": f"name: {name}; count: {k}", "expected": {"name": name, "count": k}}))
+'''
+GEN_HELDOUT = GEN_DEV.replace("Dev cases", "Blind cases").replace('"d-', '"h-').replace("item", "zed").replace("count: {k}", "count: {k + 100}").replace('"count": k}', '"count": k + 100}')
+
+
+def generator(source: str = GEN_DEV, samples=(10, 11)) -> str:
+    return source.replace("SAMPLES", repr(list(samples)))
+
+
 def skill_files(**changes: str) -> dict[str, str]:
     files = {
         f"skills/{FAMILY_ID}/manifest.json": json.dumps(MANIFEST, indent=2),
