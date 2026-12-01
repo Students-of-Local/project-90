@@ -596,12 +596,158 @@ async function main() {
     }
     await p15.close();
 
+    // Case 16: navigation click-through at desktop (1280) and mobile (390). Every header link (brand, section nav,
+    // Sponsor P90 CTA) must update the URL hash, close any mobile menu, and land its target heading below the sticky header.
+    const settleScroll = async (pg) => {
+      await pg.waitForTimeout(120);
+      let prev = -1, steady = 0;
+      for (let i = 0; i < 30; i += 1) {
+        const y = await pg.evaluate(() => window.scrollY);
+        if (y === prev) { steady += 1; if (steady >= 3) break; }
+        else { steady = 0; prev = y; }
+        await pg.waitForTimeout(70);
+      }
+      await pg.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    };
+    const f16 = FIX("live-today");
+    if (f16.repo_status && Array.isArray(f16.repo_status.latest_results) && f16.repo_status.latest_results[0]) {
+      f16.repo_status.latest_results[0].timestamp_utc = "2026-11-30T18:20:41Z";
+    }
+    hub.feed = f16;
+    hub.deskUp = false;
+    for (const vp of [{ name: "desktop", width: 1280, height: 800, reducedMotion: "no-preference" },
+      { name: "mobile", width: 390, height: 844, reducedMotion: "reduce" }]) {
+      const nctx = await browser.newContext({ viewport: { width: vp.width, height: vp.height }, reducedMotion: vp.reducedMotion });
+      const np = await nctx.newPage();
+      np.on("pageerror", (e) => errors.push(String(e)));
+      await np.goto(hub.url);
+      await np.waitForFunction(() => document.getElementById("ro-line").textContent !== "Loading");
+      await np.waitForFunction(() => !document.getElementById("justin").hidden);
+
+      const layoutInfo = await np.evaluate(() => {
+        const header = document.getElementById("site-header");
+        const hRect = header.getBoundingClientRect();
+        const theme = document.getElementById("theme-toggle").getBoundingClientRect();
+        const cta = header.querySelector("a.btn-primary").getBoundingClientRect();
+        const links = [...document.querySelectorAll("#site-nav a[href^='#']")].map((a) => a.getAttribute("href"));
+        const tops = links.map((href) => document.getElementById(href.slice(1)).getBoundingClientRect().top + window.scrollY);
+        const justinLink = document.querySelector("#justin a");
+        return {
+          scrollWidth: document.documentElement.scrollWidth,
+          headerHeight: Math.round(hRect.height),
+          headerPosition: getComputedStyle(header).position,
+          overlap: Math.max(0, Math.min(theme.right, cta.right) - Math.max(theme.left, cta.left)),
+          links, tops,
+          justinHeight: Math.round(document.getElementById("justin").getBoundingClientRect().height),
+          justinLinkRects: justinLink ? [...justinLink.getClientRects()].length : 0,
+        };
+      });
+      assert.equal(layoutInfo.headerPosition, "sticky", `${vp.name}: header is sticky`);
+      assert.ok(layoutInfo.headerHeight <= 72, `${vp.name}: header is a single compact row (${layoutInfo.headerHeight}px)`);
+      assert.ok(layoutInfo.scrollWidth <= vp.width, `${vp.name}: no horizontal overflow (${layoutInfo.scrollWidth} > ${vp.width})`);
+      assert.equal(layoutInfo.overlap, 0, `${vp.name}: theme button never overlaps Sponsor P90 CTA`);
+      for (let i = 1; i < layoutInfo.tops.length; i += 1) {
+        assert.ok(layoutInfo.tops[i] > layoutInfo.tops[i - 1],
+          `${vp.name}: nav order matches page order (${layoutInfo.links[i - 1]}@${layoutInfo.tops[i - 1]} before ${layoutInfo.links[i]}@${layoutInfo.tops[i]})`);
+      }
+      assert.equal(layoutInfo.justinLinkRects, 1, `${vp.name}: Result file link never splits across lines`);
+      if (vp.name === "desktop") {
+        assert.ok(layoutInfo.justinHeight <= 32, `desktop: Just in stays on one line (${layoutInfo.justinHeight}px)`);
+      }
+
+      const isMobile = vp.width < 960;
+      if (isMobile) {
+        // Open mobile menu must be opaque and cover the full viewport below the sticky header in both dark and light themes.
+        await np.click("#nav-toggle");
+        assert.equal(await np.$eval("#site-header", (e) => e.getAttribute("data-nav-open")), "1");
+        for (const mode of ["dark", "light"]) {
+          if (mode === "light") await np.click("#theme-toggle");
+          const drawer = await np.evaluate(() => {
+            const h = document.getElementById("site-header").getBoundingClientRect();
+            const nav = document.getElementById("site-nav");
+            const r = nav.getBoundingClientRect();
+            const bg = getComputedStyle(nav).backgroundColor;
+            const midEl = document.elementFromPoint(window.innerWidth / 2, Math.round(window.innerHeight * 0.7));
+            return { bg, top: Math.round(r.top), bottom: Math.round(r.bottom), hBottom: Math.round(h.bottom), vh: window.innerHeight,
+              coversBelow: Boolean(midEl && (midEl === nav || nav.contains(midEl))) };
+          });
+          assert.equal(drawer.bg, mode === "dark" ? "rgb(13, 17, 22)" : "rgb(245, 247, 250)",
+            `mobile menu (${mode}) has opaque theme background (got ${drawer.bg})`);
+          assert.ok(drawer.top <= drawer.hBottom && drawer.bottom >= drawer.vh,
+            `mobile menu (${mode}) covers full viewport below header (${drawer.top}..${drawer.bottom} vs ${drawer.hBottom}..${drawer.vh})`);
+          assert.equal(drawer.coversBelow, true, `mobile menu (${mode}) blocks page content underneath`);
+        }
+        await np.click("#theme-toggle");
+        // Keyboard Escape closes the mobile drawer and returns focus to the toggle button.
+        await np.keyboard.press("Escape");
+        assert.equal(await np.$eval("#site-header", (e) => e.getAttribute("data-nav-open")), null);
+        assert.equal(await np.evaluate(() => document.activeElement && document.activeElement.id), "nav-toggle");
+      }
+
+      const checkJump = async (sel, href, { openDrawer = false, preScrollY = null } = {}) => {
+        if (preScrollY != null) {
+          await np.evaluate((y) => window.scrollTo(0, y), preScrollY);
+          await np.waitForTimeout(60);
+        }
+        if (openDrawer) {
+          await np.click("#nav-toggle");
+          assert.equal(await np.$eval("#site-header", (e) => e.getAttribute("data-nav-open")), "1");
+        }
+        await np.click(sel);
+        await settleScroll(np);
+        const res = await np.evaluate((targetHref) => {
+          const id = targetHref.slice(1);
+          const header = document.getElementById("site-header");
+          const hRect = header.getBoundingClientRect();
+          const target = document.getElementById(id);
+          const heading = id === "top" ? document.querySelector("main h1") : (target.querySelector("h1, h2") || target);
+          const r = heading.getBoundingClientRect();
+          const tr = target.getBoundingClientRect();
+          return {
+            hash: location.hash,
+            scrollY: Math.round(window.scrollY),
+            atBottom: window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 4,
+            headerBottom: Math.round(hRect.bottom),
+            targetTop: Math.round(tr.top),
+            headingTop: Math.round(r.top),
+            headingBottom: Math.round(r.bottom),
+            vh: window.innerHeight,
+            drawerOpen: header.getAttribute("data-nav-open") === "1",
+            active: document.querySelector('#site-nav a[aria-current="location"]')?.getAttribute("href") || null,
+          };
+        }, href);
+        assert.equal(res.hash, href, `${vp.name} ${sel}: URL hash matches ${href}`);
+        assert.equal(res.drawerOpen, false, `${vp.name} ${sel}: mobile drawer closes after click`);
+        assert.ok(res.headingTop >= res.headerBottom, `${vp.name} ${sel}: heading top (${res.headingTop}) clears sticky header (${res.headerBottom})`);
+        assert.ok(res.headingBottom <= res.vh, `${vp.name} ${sel}: heading bottom (${res.headingBottom}) is inside viewport (${res.vh})`);
+        if (href === "#top") assert.equal(res.scrollY, 0, `${vp.name} brand: scrolls to top (0)`);
+        else {
+          assert.ok(res.atBottom || Math.abs(res.targetTop - 80) <= 6,
+            `${vp.name} ${sel}: target landed at scroll-padding-top (${res.targetTop}px, atBottom=${res.atBottom})`);
+          assert.equal(res.active, href, `${vp.name} ${sel}: active nav indicator matches ${href}`);
+        }
+      };
+
+      for (const href of layoutInfo.links) {
+        await checkJump(`#site-nav a[href="${href}"]`, href, { openDrawer: isMobile });
+      }
+      // Repeat-click when the URL hash already matches #desk after scrolling away.
+      await checkJump('#site-nav a[href="#desk"]', "#desk", { openDrawer: isMobile });
+      await checkJump('#site-nav a[href="#desk"]', "#desk", { openDrawer: isMobile, preScrollY: 0 });
+      // Header Sponsor P90 CTA.
+      await checkJump('header a.btn-primary[href="#sponsors"]', "#sponsors");
+      // Brand link back to #top from the bottom of the page.
+      await checkJump('header a.brand[href="#top"]', "#top");
+
+      await nctx.close();
+    }
+
     assert.deepEqual(errors, []);
     if (shotsDir) {
       for (const name of ["empty", "loaded", "live-today", "forward-grouped"]) await shoot(browser, hub, name, shotsDir);
       console.log(`screenshots in ${shotsDir}`);
     }
-    console.log("site browser test: 15 cases passed");
+    console.log("site browser test: 16 cases passed");
   } finally {
     await browser.close();
     hub.close();
