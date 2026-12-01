@@ -1035,8 +1035,23 @@ footer a { display: inline-flex; align-items: center; min-height: 24px; }
     var u = httpsUrl(x.url);
     return u ? h("a", { href: u, rel: "nofollow sponsored noopener" }, child) : child;
   }
+  // The feed's sponsors_top holds only the top 12; the wall lists every sponsor from /sponsors.
+  // Until that loads (or on a hub without the route) the wall shows sponsors_top.
+  var wall = null, wallKey = null, wallAt = 0, wallBusy = false, wallTimer = null, WALL_EVERY = 10 * 60 * 1000;
+  function loadWall(force) {
+    if (wallBusy || wallTimer) return;
+    if (!force && Date.now() - wallAt < WALL_EVERY) return;
+    // A claim reaches every open page at once, so forced fetches spread over 0 to 2 s.
+    wallTimer = setTimeout(function () {
+      wallTimer = null; wallBusy = true;
+      getJSON("/sponsors").then(function (b) {
+        wallBusy = false; wallAt = Date.now();
+        if (b && Array.isArray(b.sponsors)) { wall = b.sponsors; if (view) renderSponsors(); }
+      }, function () { wallBusy = false; wallAt = Date.now(); });
+    }, force ? Math.random() * 2000 : 0);
+  }
   function renderSponsors() {
-    var sp = view.sponsors.filter(function (x) { return x && typeof x.name === "string" && x.name.trim(); });
+    var sp = (wall || view.sponsors).filter(function (x) { return x && typeof x.name === "string" && x.name.trim(); });
     var hasLogo = function (x) { return typeof x.logo_url === "string" && SP_LOGO_OK.test(x.logo_url); };
     var logos = sp.filter(hasLogo), rest = sp.filter(function (x) { return !hasLogo(x); });
     fill($("logos"), logos.map(function (x) {
@@ -1094,6 +1109,9 @@ footer a { display: inline-flex; align-items: center; min-height: 24px; }
     // A new desk_summary means leases changed, so fetch now; otherwise refresh at most every 30 s.
     var k = JSON.stringify(f.desk_summary || null);
     if (k !== deskKey) { deskKey = k; loadDesk(true); } else loadDesk(false);
+    // A changed top 12 means a claim or takedown, so fetch the full wall now; otherwise every 10 minutes.
+    var wk = JSON.stringify(f.sponsors_top || null);
+    if (wk !== wallKey) { wallKey = wk; loadWall(true); } else loadWall(false);
   }
   // Exponential backoff with jitter: base 2 s, doubling, capped at 60 s, each wait scaled by 0.5 to 1.5.
   function backoff(tries) { return Math.min(60000, 2000 * Math.pow(2, Math.min(tries, 5)) * (0.5 + Math.random())); }

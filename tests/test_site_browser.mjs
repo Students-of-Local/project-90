@@ -38,9 +38,10 @@ const feedOf = (f) => Object.fromEntries(Object.entries(f).filter(([k]) => !k.st
 // A fixture hub: GET /p90/api/live serves hub.feed; /p90/api/desk serves its _desk, or 404 like today's hub;
 // /p90/api/ws speaks the hub's {type:"state"} frames. POST /p90/api/sponsor/checkout answers with hub.checkout
 // (503 "Sponsorships open soon" by default, as the worker does with no Stripe key) and records each body.
+// GET /p90/api/sponsors serves hub.wall as the full wall, or 404 (today's hub) while hub.wall is null.
 function startHub() {
   const hub = { feed: FIX("empty"), deskUp: false, extraUnits: [], sockets: new Set(), wsEnabled: true, hits: [],
-    checkout: { status: 503, body: { error: "Sponsorships open soon" } }, checkouts: [] };
+    checkout: { status: 503, body: { error: "Sponsorships open soon" } }, checkouts: [], wall: null };
   const server = http.createServer((req, res) => {
     const url = new URL(req.url, "http://x");
     hub.hits.push(url.pathname);
@@ -51,6 +52,7 @@ function startHub() {
       req.on("data", (c) => { raw += c; });
       return req.on("end", () => { hub.checkouts.push(JSON.parse(raw)); json(hub.checkout.body, hub.checkout.status); });
     }
+    if (url.pathname === "/p90/api/sponsors") return hub.wall ? json({ ok: true, sponsors: hub.wall }) : json({ error: "Not found" }, 404);
     if (url.pathname === "/p90/api/desk") return hub.deskUp ? json({ ok: true, units: [...(hub.feed._desk || []), ...hub.extraUnits] }) : json({ error: "Not found" }, 404);
     let rel = url.pathname.replace(/^\/p90\//, "");
     if (rel === "" || rel.endsWith("/")) rel += "index.html";
@@ -407,13 +409,20 @@ async function main() {
     const p9 = await ctx.newPage();
     p9.on("pageerror", (e) => errors.push(String(e)));
     await p9.route(logoUrl, (route) => route.fulfill({ status: 200, contentType: "image/png", body: fs.readFileSync(path.join(SITE, "favicon-32.png")) }));
-    hub.feed = { ...FIX("empty"), sponsors_top: [
+    const rows = [
       { id: "sp-00112233445566aa", name: "Acme Logo Co", url: "https://acme.example/", tier: "logo", logo_url: logoUrl },
       { id: "sp-00112233445566bb", name: "<script>x</script>", url: "javascript:x", tier: "listing", logo_url: null },
       { id: "sp-00112233445566cc", name: "Plain Name", url: "https://plain.example/p", tier: "listing", logo_url: null },
       { id: "sp-00112233445566dd", name: "Bad Logo", url: null, tier: "logo", logo_url: "https://evil.example/x.png" },
-    ] };
+      ...Array.from({ length: 9 }, (_, i) => ({ id: `sp-0011223344556${i}ee`, name: `Backer ${i + 1}`, url: null, tier: "listing", logo_url: null })),
+    ];
+    // The live feed carries the top 12; the full wall comes from /p90/api/sponsors.
+    hub.feed = { ...FIX("empty"), sponsors_top: rows.slice(0, 12) };
+    hub.wall = rows;
+    const wallHits = () => hub.hits.filter((x) => x === "/p90/api/sponsors").length;
+    const wallHits0 = wallHits();
     await p9.goto(hub.url);
+    await p9.waitForFunction(() => document.querySelectorAll("#names li").length === 12);
     await p9.waitForFunction(() => document.querySelectorAll("#logos img").length === 1);
     await p9.waitForFunction(() => document.querySelector("#logos img").complete);
     const wall = await p9.evaluate(() => {
@@ -437,18 +446,35 @@ async function main() {
     assert.equal(wall.rel, "nofollow sponsored noopener");
     assert.equal(wall.href, "https://acme.example/");
     assert.ok(wall.logosFirst, "logos come before names");
-    assert.deepEqual(wall.names, ["<script>x</script>", "Plain Name", "Bad Logo"], "names keep the hub's order; a logo URL off the hub shows as a name");
+    assert.deepEqual(wall.names, ["<script>x</script>", "Plain Name", "Bad Logo", ...Array.from({ length: 9 }, (_, i) => `Backer ${i + 1}`)],
+      "all 13 sponsors show, past the feed's top 12, in the hub's order; a logo URL off the hub shows as a name");
     assert.deepEqual(wall.links, [["Plain Name", "https://plain.example/p", "nofollow sponsored noopener"]], "javascript: URLs are not linked");
     assert.equal(wall.scripts, 0, "a name is text, never markup");
     assert.equal(wall.fine, "Paid listing. Not tax-deductible.");
     assert.ok(wall.fineLast, "the footer line follows the names");
-    assert.equal(await text(p9, "#names"), "<script>x</script>Plain NameBad Logo");
+    assert.equal(wallHits() - wallHits0, 1, "one wall fetch on load");
     // The logo PNGs are light ink; the light theme darkens them so they read on its background.
     await p9.click("#theme-toggle");
     assert.equal(await p9.$eval("#logos img", (i) => getComputedStyle(i).filter), "brightness(0.25)");
     await p9.click("#theme-toggle");
     assert.equal(await p9.$eval("#logos img", (i) => getComputedStyle(i).filter), "none");
+    // A claim changes the feed's top 12, so the page fetches the wall again and the new sponsor shows.
+    hub.wall = [...rows, { id: "sp-00112233445566ff", name: "Newest Backer", url: null, tier: "listing", logo_url: null }];
+    hub.push({ ...hub.feed, sponsors_top: [...rows.slice(0, 11), hub.wall[13]] });
+    await p9.waitForFunction(() => document.querySelectorAll("#names li").length === 13);
+    assert.equal(await p9.$eval("#names li:last-child", (li) => li.textContent), "Newest Backer");
     await p9.close();
+
+    // Without the wall route (today's hub answers 404), the page shows the feed's sponsors_top instead.
+    hub.wall = null;
+    hub.feed = { ...FIX("empty"), sponsors_top: rows.slice(1, 3) };
+    const p10 = await ctx.newPage();
+    p10.on("pageerror", (e) => errors.push(String(e)));
+    await p10.goto(hub.url);
+    await p10.waitForFunction(() => document.querySelectorAll("#names li").length === 2);
+    assert.equal(await text(p10, "#names"), "<script>x</script>Plain Name");
+    assert.equal(await p10.$eval("#logos", (e) => e.hidden), true);
+    await p10.close();
 
     assert.deepEqual(errors, []);
     if (shotsDir) {
