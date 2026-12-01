@@ -1,6 +1,7 @@
 """Data gates for generated case sets, and the held-out seed.
 
-Gate messages name the gate and a row id or sample number, never a row's content.
+Gate messages name the gate and a row id or sample number (or, for variety, the split, a task id, a fact path from
+facts_schema and counts), never a row's content.
 """
 from __future__ import annotations
 
@@ -360,6 +361,51 @@ def facts_schema_problem(schema, tasks, where: str = "") -> str | None:
     if kind == "array" and where:
         return facts_schema_problem(schema.get("items"), tasks, f"{where}[]")
     return None if kind in ("string", "number", "integer") and where else name
+
+
+def enum_facts(facts, schema, path: str = "") -> list[tuple]:
+    """Each `enum` leaf of facts that fit `schema` (fact_leaves), as (path, value, schema node). A path is
+    dot-separated keys with `[]` after an array key, so every item of an array shares one path: `items[].kind`."""
+    if "enum" in schema:
+        return [(path, facts, schema)]
+    if isinstance(facts, dict):
+        return [found for key, value in facts.items()
+                for found in enum_facts(value, schema["properties"][key], f"{path}.{key}" if path else key)]
+    if isinstance(facts, list):
+        return [found for value in facts for found in enum_facts(value, schema["items"], f"{path}[]")]
+    return []
+
+
+def input_template(value) -> str:
+    """Rule 4: a row's input as a template. A string as is, anything else as a canonical JSON dump (sorted keys), then
+    each run of digits as one `0` and each run of whitespace as one space."""
+    text = value if isinstance(value, str) else json.dumps(value, sort_keys=True, ensure_ascii=False)
+    return re.sub(r"\s+", " ", re.sub(r"\d+", "0", text))
+
+
+def variety_gate(rows: list[dict], facts_schema: dict, family: dict, split: str) -> None:
+    """Rule 4 on one split's facts rows (they fit facts_schema: answer_rows ran first). For each task with 2 or more
+    rows: every enum fact path the rows reach, whose values for the task (its `x-task-values` entry, else its whole
+    `enum`) number 2 or more, takes at least 2 distinct values pooled over the rows; and at most half the rows
+    (floor) share one input_template. A row whose sample_no is not the family's is left to the coverage gate. The
+    refusal names the split, the task id, the path and counts only: no input, fact value or template, since a
+    held-out one must never reach a message."""
+    for task in family["tasks"]:
+        own = [row for row in rows if row["sample_no"] == task["sample_no"]]
+        if len(own) < 2:
+            continue
+        where, seen = f"{split} task {task['task_id']}", {}
+        for row in own:
+            for path, value, node in enum_facts(row["facts"], facts_schema):
+                seen.setdefault(path, (node, set()))[1].add(value)
+        for path, (node, values) in seen.items():
+            allowed = node.get("x-task-values", {}).get(str(task["task_id"]), node["enum"])
+            # Only the task's own values count: a stray value from outside its list adds no variety.
+            if len(set(allowed)) >= 2 and len(values & set(allowed)) < 2:
+                raise GateFailed("variety", f"{where}: {path} has one value")
+        shared = max(Counter(input_template(row["input"]) for row in own).values())
+        if shared > len(own) // 2:
+            raise GateFailed("variety", f"{where}: {shared} of {len(own)} rows share one template")
 
 
 def strings(value) -> bool:

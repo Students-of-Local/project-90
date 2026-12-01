@@ -24,6 +24,10 @@ cases grade a skill you will never see, so make them hard and varied the way rea
   in a list with a comma and a space; a comma directly between digits reads as a thousands separator.
 - The same seed gives the same rows: derive every choice from `hashlib.sha256(f"{seed}-{n}".encode())`
   or `random.Random(seed)`. Invent neutral names, numbers and places; never copy real personal data.
+- Vary each task's rows: when an `enum` fact can take 2 or more values for a task (its `x-task-values`
+  list for that task, else its whole `enum`), the task's rows use at least 2 of them, and at most half of the
+  task's rows share one wording once every run of digits reads as `0` and every run of whitespace as one space.
+  Changing only the numbers is not variety. Otherwise the whole set is refused.
 
 ## The family file
 

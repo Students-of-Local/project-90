@@ -132,11 +132,15 @@ ap = argparse.ArgumentParser()
 ap.add_argument("--seed", required=True)
 ap.add_argument("--per-task", type=int, required=True)
 args = ap.parse_args()
+LAYOUTS = ["", "Stock line: ", "Shelf note - ", "Bin record > ", "Logged by hand, "]  # rule 4: vary each task's rows
 for sample in SAMPLES:
     for k in range(args.per_task):
         name = f"item{args.seed}x{sample}x{k}"
-        print(json.dumps({"id": f"d-{args.seed}-{sample}-{k}", "sample_no": sample,
-                          "input": f"name: {name}; count: {k}", "facts": {"name": name, "count": k}}))
+        row = {"id": f"d-{args.seed}-{sample}-{k}", "sample_no": sample,
+               "input": f"name: {name}; count: {k}", "facts": {"name": name, "count": k}}
+        if isinstance(row["input"], str):
+            row["input"] = LAYOUTS[k % len(LAYOUTS)] + row["input"]
+        print(json.dumps(row))
 '''
 GEN_HELDOUT = GEN_DEV.replace("Dev cases", "Blind cases").replace('"d-', '"h-').replace("item", "zed").replace("count: {k}", "count: {k + 100}").replace('"count": k}', '"count": k + 100}')
 GEN_VALIDATION = GEN_DEV.replace("Dev cases", "Validation cases").replace('"d-', '"v-').replace("item", "val").replace("count: {k}", "count: {k + 200}").replace('"count": k}', '"count": k + 200}')

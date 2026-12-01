@@ -50,9 +50,10 @@ $family_json
    Make every category an `enum` of strings with `"x-cues"`: an object that maps each value to the phrases
    that signal it in an input, for example `{"on_time": ["on or before", "on time"], "fulfillment":
    ["fulfilled", "fulfillment"]}`. When a task uses only some values of an enum, add `"x-task-values"`,
-   mapping its `task_id` to those values. Every input states each fact: numbers as written, an `x-percent` number as
-   `N%` or `N percent`, a string fact exactly, and an `enum` fact by one of its cues; a row that does not is
-   refused. The case generators write only these facts and an input that states them;
+   mapping its `task_id` to those values. The variety gate refuses a split where a task's rows all take one value
+   of an enum that has 2 or more values for that task, so list only the values a task really uses. Every input
+   states each fact: numbers as written, an `x-percent` number as `N%` or `N percent`, a string fact exactly,
+   and an `enum` fact by one of its cues; a row that does not is refused. The case generators write only these facts and an input that states them;
    they never write an answer. Write `skills/$family_id/scripts/answer.py` with `answer(facts)`, which returns
    the exact answer `check_grade` accepts for those facts, as a JSON value that matches `output_schema`. Every
    convention lives here and nowhere else: percent or fraction, rounding, formula text, units, labels, tax

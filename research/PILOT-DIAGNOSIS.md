@@ -271,12 +271,20 @@ but that is untested.
    closed text under the answer schema: every `x-from-fact` field equals the fact at its path exactly, every other
    string is an `enum` member or `const`, no key is outside `properties`, and every value has its JSON type (an
    integer of any size is a number); otherwise the row is refused (`answer failed`).
-4. **Variety gate.** In each split, for each task with 2 or more rows: every `enum` fact with 2 or more values for
-   that task takes at least 2 distinct values, and at most half the task's rows share one input template. An enum's
-   values for a task are those listed under `"x-task-values": {"<task_id>": [...]}` when the fact declares it, else
-   all its values. The template is the input text (rendered as in rule 2) with each run of digits replaced by one
-   `0` and each run of whitespace by one space. Otherwise the split is refused (`variety`). Limit: prose inputs that differ in any word count as distinct
-   templates.
+4. **Variety gate.** In each split the generator stage builds (dev over all its seeds, validation and held-out), for
+   each task with 2 or more rows: every `enum` fact with 2 or more values for that task takes at least 2 distinct
+   values, and at most half the task's rows (floor(n/2)) share one input template. An enum's values for a task are
+   those listed under `"x-task-values": {"<task_id>": [...]}` when the fact declares it, else all its values. Enum
+   facts count at any depth: each is keyed by its path with array indices collapsed (`items[].kind`), and its
+   values are pooled over every leaf at that path in the task's rows; a path no row of the task reaches is not
+   checked. The template is a string input as is, any other input as `json.dumps(input, sort_keys=True,
+   ensure_ascii=False)` (the whole input, not rule 2's walk), with each run of digits replaced by one `0` and each
+   run of whitespace by one space. Otherwise the split is refused: `gate variety failed: <split> task <id>: <path>
+   has one value` or `... <k> of <n> rows share one template`. The message names the split, a task id, a fact path
+   from `facts_schema` and counts, never row text, so no held-out input, fact value or template reaches a message,
+   log or ledger. The refusal is charged to the model that wrote the split (generator A, C or B), as `coverage` and
+   `unique inputs` are. Limits: prose inputs that differ in any word count as distinct templates, and inside an
+   object input a newline or tab in a string is its JSON escape, not whitespace.
 5. **The fixer sees dev rows only.** Fix prompts show failing dev rows as they do now. Counts are per case: a case
    fails when any of its seeded trials fails. Each `FIX:` line is masked by replacing each run of digits with `0`
    and each quoted span (`'...'` or `"..."`, shortest match within the line) with `"..."`. A failing validation case
@@ -351,6 +359,13 @@ suggests; rules 3 to 6 keep the answer key and the validation split honest.
 | 52 | Object input `{"body": "line1\nline2"}`, facts `{"note": "line1\nline2"}`; and facts `{"note": "nline2"}` | the first accepted; `nline2` refused: `fact not in input` |
 | 53 | Object input `{"memo": "1,344 of 1,962", "price": 12.5, "big": 1e20, "debt": -5}`, number facts 1344, 12.5, 1e20 and -5; and 5 or 20 | the first four accepted; 5 and 20 refused: `fact not in input` |
 | 54 | Object input `{"status": "arrived ON TIME"}`, facts `{"kind": "on_time"}` | accepted |
+| 55 | A task with 1 row | not checked: accepted |
+| 56 | A task's 4 rows, 2 sharing one template; and 3 sharing one | the first accepted (2 <= floor(4/2)); the second refused: `variety` |
+| 57 | A task's 3 rows, 2 sharing one template | refused: `variety` (2 > floor(3/2)) |
+| 58 | Nested enum `items[].kind` with one value over every item of a task's rows | refused: `variety (dev task <id>: items[].kind has one value)` |
+| 59 | Object inputs that differ only in digit values and key order | one template |
+| 60 | Held-out split refused by `variety` | the message names the split, task id and counts only: no held-out input, fact value or template in the message, logs or ledger |
+| 61 | A family pinned with the `GATES` from before `variety`, reaching the generator stage | refused by `refuse_an_older_spec`, no outcome recorded |
 
 ## What could not be done
 

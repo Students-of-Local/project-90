@@ -22,7 +22,7 @@ from string import Template
 from p90.factory.family import MIN_TRIALS, SEEDS, cases_per_task, family_sha256, load_family
 from p90.factory.generate import (
     GateFailed, answer_key_problem, answer_rows, data_gate, examples_fit, facts_schema_problem, strings, heldout_seed, overlap_gate,
-    parse_rows, private_dir, validation_gate, write_private,
+    parse_rows, private_dir, validation_gate, variety_gate, write_private,
 )
 from p90.factory.ledger import Ledger, state_dir
 from p90.factory.outcomes import outcomes, record_outcome
@@ -56,7 +56,8 @@ VALIDATION_BANNED = ("anthropic", "google")  # the families the spec author and 
 # Pre-registered in protocol.json: every gate a family passes before it is P90 Certified.
 GATES = (
     "SKILL.md length", "manifest", "scan", "checker tests", "bad output test", "answer key", "closed text",
-    "row format", "fact not in input", "coverage", "unique ids", "unique inputs", "answer failed", "mutation", "overlap",
+    "row format", "fact not in input", "coverage", "unique ids", "unique inputs", "variety", "answer failed",
+    "mutation", "overlap",
     "dev 0 failures", "heldout 0 failures", "min trials", "min per task", "coverage verdict",
 )
 REPLY_FORMAT = """## Reply format
@@ -419,7 +420,7 @@ class Author:
         try:
             if not scan_path(ctx.worktree / "skills" / ctx.family_id, strict=True).passed:
                 raise GateFailed("scan", paths["gen"])
-            dev = self.generate(ctx, gen, [str(seed) for seed in range(SEEDS)], per_task)
+            dev = self.generate(ctx, gen, [str(seed) for seed in range(SEEDS)], per_task, "dev", family)
             wrong = next((n for n, row in enumerate(dev, 1) if not row["id"].startswith("d-")), None)
             if wrong is not None:
                 raise GateFailed("row format", f"row {wrong}")
@@ -452,9 +453,12 @@ class Author:
                 or not examples_fit(manifest):
             raise QueueError("generator refused: the spec is from an older factory; rewind the family")
 
-    def generate(self, ctx: StageContext, script: Path, seeds: list[str], per_task: int) -> list[dict]:
+    def generate(self, ctx: StageContext, script: Path, seeds: list[str], per_task: int, split: str,
+                 family: dict) -> list[dict]:
         """The script's facts rows for each seed, each given its expected by the spec's answer key (rule 1) in one
-        run, so an answer key that fails every row of the reply is told from one that fails some."""
+        run, so an answer key that fails every row of the reply is told from one that fails some. Then the variety
+        gate (rule 4) runs on the whole split's facts, so a refusal is charged to the split's writer, as coverage and
+        unique inputs are."""
         rows = []
         for seed in seeds:
             done = self.sandbox(["python3", "-I", script.name, "--seed", seed, "--per-task", str(per_task)],
@@ -464,8 +468,10 @@ class Author:
             rows += parse_rows(done.stdout, "facts")
         paths = skill_paths(ctx.family_id)
         manifest = json.loads((ctx.worktree / paths["manifest"]).read_text(encoding="utf-8"))
-        return answer_rows(rows, ctx.worktree / paths["answer"], manifest.get("facts_schema"), self.sandbox,
-                           manifest.get("output_schema"))
+        filled = answer_rows(rows, ctx.worktree / paths["answer"], manifest.get("facts_schema"), self.sandbox,
+                             manifest.get("output_schema"))
+        variety_gate(rows, manifest["facts_schema"], family, split)
+        return filled
 
     def spec_author(self, family_id: str) -> str:
         passed = [row["model"] for row in outcomes(self.ledger)
@@ -532,7 +538,7 @@ class Author:
         try:
             if not scan_path(ctx.worktree / "skills" / ctx.family_id, strict=True).passed:  # before the script runs
                 raise GateFailed("scan", "gen_validation.py")
-            rows = self.generate(ctx, script, [VALIDATION_SEED], per_task)
+            rows = self.generate(ctx, script, [VALIDATION_SEED], per_task, "validation", family)
             (ctx.worktree / paths["validation"]).write_text(
                 "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
             if not scan_path(ctx.worktree / "skills" / ctx.family_id, strict=True).passed:  # the script and its rows
@@ -558,7 +564,7 @@ class Author:
         script = folder / "gen_heldout.py"
         write_private(script, text)
         try:
-            rows = self.generate(ctx, script, [seed], per_task)
+            rows = self.generate(ctx, script, [seed], per_task, "held-out", family)
             data_gate(rows, family, per_task, check, schema, self.sandbox)
             overlap_gate(rows, dev)
         except GateFailed as error:
