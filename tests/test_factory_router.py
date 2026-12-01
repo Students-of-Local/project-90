@@ -19,7 +19,7 @@ from p90.factory.ledger import STATE_ENV, Ledger, lane_status
 from p90.factory.outcomes import record_outcome
 from p90.factory.providers import ProviderError, Reply, classify
 from p90.factory.router import (
-    Candidate, LaneExhausted, NoOpenLane, ReplyLost, RouteError, Router, load_cascade, model_family,
+    Candidate, LaneExhausted, NoOpenLane, ReplyLost, RouteError, Router, load_cascade,
 )
 
 D = Decimal
@@ -101,7 +101,10 @@ class RouterCase(RouterHarness):
         record_outcome(self.ledger, "f1", stage, LITE, False)
         twice = self.router().route(kind, "write a third time", 10, family_id="f1", stage=stage)
         self.assertEqual((twice.lane, twice.model), ("gemini-1", "gemini-3.8-flash"))
-        self.assertNotEqual(model_family(twice.model), "anthropic")
+        no_gemini = {k: v for k, v in FAKE.items() if "GEMINI" not in k}
+        with self.assertRaises(NoOpenLane) as caught:  # tier 2 closed: wait, never fall back to an Anthropic model
+            self.router(env=no_gemini).route(kind, "no gemini", 10, family_id="f1", stage=stage)
+        self.assertEqual([(r[0], r[1]) for r in caught.exception.refused], [("gemini-1", "gemini-3.8-flash")])
         spec = self.router().route("draft", "spec", 10, family_id="f2", stage="spec")
         self.assertEqual(spec.model, HAIKU)  # the draft order still starts with Haiku
 

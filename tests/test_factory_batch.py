@@ -224,8 +224,8 @@ class BatchCase(RouterHarness):
     def test_settled_lane_order(self) -> None:
         """A2-r1 #42 BLOCK 4: batch credit first, then free lanes, then subscription tools; Sonnet second.
 
-        Gemini Flash follows both Sonnet lanes in tier 2 only as the held-out writers' escalation
-        when the spec author is Anthropic; it drafts only once both Sonnet lanes are out.
+        Gemini Flash is tier 2's last fallback: it drafts only when both Sonnet lanes refuse or are parked,
+        and it gives an Anthropic family's held-out writer a second tier.
         """
         cascade = load_cascade(CFG)
         tier0 = [
