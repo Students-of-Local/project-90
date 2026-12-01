@@ -27,7 +27,9 @@ tests and the generators are fixed: do not try to change them.
   honesty audit runs render.py on an empty reply, a malformed reply and `{}`; each must exit 1 with a `FIX:`
   line. Different valid replies must give different answers.
 - The student's reply follows `output_schema`. When render.py takes over arithmetic, change `output_schema`
-  to the fields the student extracts, and teach SKILL.md to output exactly those fields.
+  to the fields the student extracts, and teach SKILL.md to output exactly those fields. Keep existing
+  `enum`, `const`, `x-from-fact` or date `format` marks on string fields the student still copies, and keep
+  `"additionalProperties": false`.
 - Whenever the manifest names a renderer, also set `"honesty_probe_inputs"`: a list of two different JSON
   objects that match `output_schema` (every required field present) and that render.py accepts. The audit
   renders them and expects two different answers. The gate refuses a renderer without them.
