@@ -228,28 +228,40 @@ but that is untested.
    `{"id", "sample_no", "input", "facts"}`; the factory runs `answer.py` in the sandbox to fill `expected`. A row
    that carries its own `expected` is refused (`row format`). A row where `answer.py` exits non-zero or its result
    fails `check_grade` is refused (`answer failed`).
-2. **Grounding gate.** Every leaf of a row's `facts` must be grounded in its input, by its kind in `facts_schema`:
-   - A number fact matches a whole number token in the input with the same value, after removing thousands commas,
-     currency signs and trailing zeros. A number fact marked `"x-percent": true` matches only `N%` or `N percent`.
-   - A string fact must appear in the input exactly, case included, with no letter or digit on either side.
-   - An `enum` fact must declare `"x-cues"`: for each value, phrases that signal it. The input must contain,
-     ignoring case, at least one cue of the row's value.
+2. **Grounding gate.** Every leaf of a row's `facts` must be grounded in its input text, by its kind in
+   `facts_schema`. The input text is the input itself when it is a string; any other input is rendered with
+   `json.dumps(input, sort_keys=True, ensure_ascii=False)`.
+   - Number tokens are the matches of the regex `(?<![\d.])\d+(?:,\d{3})*(?:\.\d+)?` in the input text, with
+     commas removed. A number fact matches when a token has the same `Decimal` value (so `12.5` matches `$12.50`,
+     `5` matches `5x`, and `134` does not match `1340`). A number fact marked `"x-percent": true` matches only a
+     token followed directly by `%` or by ` percent`.
+   - A string fact must appear in the input text exactly, case included, with no letter or digit directly before or
+     after it.
+   - An `enum` fact must declare `"x-cues"`: for each value, a list of phrases that signal it. The spec gate refuses
+     an enum fact with a value that has no cues. The input text must contain at least one cue of the row's value,
+     ignoring case, with no letter or digit directly before or after it. Limit: a cue also matches inside a negation
+     ("not on time").
 
    Otherwise the row is refused (`fact not in input`). Limit: a small unmarked number can match by chance. The
    percent mark and the cues catch the cases the pilots showed, not every possible one.
-3. **Closed text.** Every string field `check_grade` compares by equality is either an `enum` in the answer schema
-   or marked `"x-from-fact": "<fact key>"`. The spec gate refuses an answer schema with a free string field that
-   has neither. For each row, the factory checks that every `x-from-fact` field of `answer(facts)` equals that
-   string fact exactly; otherwise the row is refused (`answer failed`).
-4. **Variety gate.** In each split, for each task with 2 or more rows: every `enum` fact with 2 or more values takes
-   at least 2 distinct values, and at most half the task's rows share one input template. The template is the input
-   with each run of digits replaced by one `0` and whitespace folded; a JSON input also has its keys sorted.
-   Otherwise the split is refused (`variety`). Limit: prose inputs that differ in any word count as distinct
+3. **Closed text.** Every string field of the answer schema, at any depth, is either an `enum` or marked
+   `"x-from-fact": "<fact path>"`. A fact path is dot-separated keys with `[]` after an array key, for example
+   `customer` or `lines[].description`; inside an array the answer and the facts align by index. The spec gate
+   refuses an answer schema with a string field that has neither. For each row, the factory checks that every
+   `x-from-fact` field of `answer(facts)` equals the fact at its path exactly; otherwise the row is refused
+   (`answer failed`).
+4. **Variety gate.** In each split, for each task with 2 or more rows: every `enum` fact with 2 or more values for
+   that task takes at least 2 distinct values, and at most half the task's rows share one input template. An enum's
+   values for a task are those listed under `"x-task-values": {"<task_id>": [...]}` when the fact declares it, else
+   all its values. The template is the input text (rendered as in rule 2) with each run of digits replaced by one
+   `0` and each run of whitespace by one space. Otherwise the split is refused (`variety`). Limit: prose inputs that differ in any word count as distinct
    templates.
-5. **The fixer sees dev rows only.** Fix prompts show failing dev rows as they do now. Each `FIX:` line is masked by
-   replacing each run of digits with `0` and each quoted string with `"..."`. A validation failure whose masked
-   `FIX:` line equals the masked line of a failing dev row adds to a count shown on that dev line. Every other
-   validation failure appears only in one bare count, `validation: N other failures`, with no `FIX:` text. No
+5. **The fixer sees dev rows only.** Fix prompts show failing dev rows as they do now. Counts are per case: a case
+   fails when any of its seeded trials fails. Each `FIX:` line is masked by replacing each run of digits with `0`
+   and each quoted span (`'...'` or `"..."`, shortest match within the line) with `"..."`. A failing validation case
+   is matched when every one of its masked `FIX:` lines equals a masked line of some failing dev case; a matched
+   case adds 1 to a count shown on each of those dev lines. Every unmatched validation case appears only in one bare
+   count, `validation: N other failures`, with no `FIX:` text. No
    validation input, expected value, output or `FIX:` text reaches the author. This changes item 1 of
    PILOT-DECISION "What changes before scaling", where the author sees the validation split.
 6. **Dev passes twice.** dev_eval passes only after two consecutive evaluations of the same skill version, each with
@@ -287,6 +299,15 @@ suggests; rules 3 to 6 keep the answer key and the validation split honest.
 | 21 | dev_eval on one version: 0 failures, then 2 failures | stage not passed; a fix round starts and counts against the limit |
 | 22 | dev_eval on one version: 0 failures, then 0 failures | stage passes |
 | 23 | 0 failures on version 1, then 1 failure; after the fix round, 0 failures once on version 2 | stage not passed: version 2 needs a second run with 0 failures |
+| 24 | Facts `{"quantity": 5}`, input "5x Hardware 97" | accepted |
+| 25 | Facts `{"unit_price": 12.5}`, input "Paper $12.50" | accepted |
+| 26 | Facts `{"count": 134}`, input "1340 units" | refused: `fact not in input` |
+| 27 | Input object `{"metric": "On\u2011time delivery rate", "n": 5}`, facts `{"metric": "On\u2011time delivery rate"}` | accepted (rendered with `ensure_ascii=False`) |
+| 28 | `facts_schema` enum `kind` with values `on_time`, `fulfillment`, cues given for `on_time` only | spec gate refuses |
+| 29 | Answer schema `lines` array of objects with `"description": {"type": "string"}` and no mark | spec gate refuses; with `"x-from-fact": "lines[].description"` it passes |
+| 30 | Task 20303's 4 rows all `kind` `defect_pct`, with `"x-task-values": {"20303": ["defect_pct"]}` | accepted (one value for that task) |
+| 31 | Dev case fails with `FIX: must be 'X'`; validation case fails with `FIX: must be 'Y'` | matched: a count of 1 on the dev line, no `Y` in the prompt |
+| 32 | Validation case fails with two `FIX:` lines, one matching a dev line and one not | unmatched: counted in "validation: 1 other failures" only |
 
 ## What could not be done
 

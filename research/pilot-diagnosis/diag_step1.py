@@ -49,12 +49,12 @@ def main() -> int:
     out.mkdir(parents=True, exist_ok=True)
     model = "hf.co/LiquidAI/LFM3-1.7B-GGUF:Q4_K_M"
     for split in a.splits:
-        if "heldout" in split or "heldout" in str(Path(split).resolve()):
-            raise SystemExit("refusing a held-out path")
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             skill = export(a.family, a.ref, root)
             src = Path(split) if Path(split).is_absolute() else skill / split
+            if any(part in s for s in (split, str(src.resolve())) for part in ("heldout", "research/frame/attempts")):
+                raise SystemExit("refusing a held-out path")
             rows = [line for line in src.read_text(encoding="utf-8").splitlines() if line.strip()]
             (skill / "evals" / "heldout.jsonl").write_text("".join(r + "\n" for r in rows), encoding="utf-8")
             if not (skill / "evals" / "dev.jsonl").is_file():

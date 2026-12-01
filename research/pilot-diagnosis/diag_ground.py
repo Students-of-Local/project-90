@@ -32,7 +32,7 @@ def has_num(value, nums: set[Decimal]) -> bool:
 
 
 def scan(family: str, path: str) -> None:
-    if "heldout" in str(Path(path).resolve()):
+    if any(part in str(Path(path).resolve()) for part in ("heldout", "research/frame/attempts")):
         raise SystemExit("refusing a held-out path")
     rows = [json.loads(line) for line in open(path, encoding="utf-8") if line.strip()]
     missing_rows, missing_vals, total_vals = 0, 0, 0
