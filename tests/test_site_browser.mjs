@@ -49,9 +49,18 @@ function startHub() {
     const json = (body, status = 200) => { res.writeHead(status, { "Content-Type": MIME[".json"], "Cache-Control": "no-store" }); res.end(JSON.stringify(body)); };
     if (url.pathname === "/p90/api/live") return json(feedOf(hub.feed));
     if (url.pathname === "/p90/api/sponsor/checkout" && req.method === "POST") {
-      let raw = "";
-      req.on("data", (c) => { raw += c; });
-      return req.on("end", () => { hub.checkouts.push(JSON.parse(raw)); json(hub.checkout.body, hub.checkout.status); });
+      const chunks = [];
+      req.on("data", (c) => { chunks.push(c); });
+      // The form posts multipart: fields as strings, a file as "file:<name>:<bytes>".
+      return req.on("end", async () => {
+        const buf = Buffer.concat(chunks), type = req.headers["content-type"] || "";
+        let body;
+        if (/^multipart\/form-data/.test(type)) {
+          body = {};
+          for (const [k, v] of await new Response(buf, { headers: { "content-type": type } }).formData()) body[k] = typeof v === "string" ? v : `file:${v.name}:${v.size}`;
+        } else body = JSON.parse(buf.toString());
+        hub.checkouts.push(body); json(hub.checkout.body, hub.checkout.status);
+      });
     }
     if (url.pathname === "/p90/api/sponsors") return hub.wall ? json({ ok: true, sponsors: hub.wall }) : json({ error: "Not found" }, 404);
     if (url.pathname === "/p90/api/desk") return hub.deskUp ? json({ ok: true, units: [...(hub.feed._desk || []), ...hub.extraUnits] }) : json({ error: "Not found" }, 404);
@@ -135,8 +144,8 @@ async function main() {
     assert.match(await text(page, "#units"), /No open units yet/);
     assert.equal(await page.$eval("#filters", (e) => e.hidden), true);
     assert.equal(await page.$eval("#groups", (e) => e.hidden), true);
-    assert.deepEqual(await page.$$eval("input, textarea", (els) => els.map((e) => `${e.id}:${e.type}`)), ["sp-amount:number"],
-      "the only input is the sponsor amount; the page collects no tokens");
+    assert.deepEqual(await page.$$eval("input, textarea", (els) => els.map((e) => `${e.id}:${e.type}`)), ["sp-name:text", "sp-url:url", "sp-logo:file", "sp-amount:number"],
+      "the only inputs are the sponsor form's; the page collects no tokens");
     assert.ok(hub.hits.includes("/p90/api/live"), "first paint comes from /p90/api/live");
     await page.waitForFunction(() => /Desk unavailable\. Trying again in \d+ seconds\./.test(document.getElementById("desk-count").textContent));
     const firstHits = deskHits(hub);
@@ -369,9 +378,18 @@ async function main() {
     await p8.click("a.btn-primary[href='#sponsors']");
     assert.equal(await p8.$eval("#sponsor-form", (e) => e.hidden), false);
     assert.equal(await p8.inputValue("#sp-amount"), "25");
+    assert.equal(await p8.$eval("#sp-logo-f", (e) => e.hidden), true, "the logo picker shows only on the logo tier");
+    await p8.click("#sp-go");
+    assert.equal(await text(p8, "#sp-status"), "Enter the name for the wall, up to 80 characters.");
+    await p8.fill("#sp-name", "  Acme Robotics ");
+    await p8.fill("#sp-url", "http://acme.example");
+    await p8.click("#sp-go");
+    assert.equal(await text(p8, "#sp-status"), "The link must start with https://.");
+    assert.equal(hub.checkouts.length, 0, "a missing name or a plain http link never reaches the hub");
+    await p8.fill("#sp-url", "");
     await p8.click("#sp-go");
     await p8.waitForFunction(() => document.getElementById("sp-status").textContent === "Sponsorships open soon.");
-    assert.deepEqual(hub.checkouts, [{ tier: "listing", amount_usd: 25 }]);
+    assert.deepEqual(hub.checkouts, [{ tier: "listing", amount_usd: "25", name: "Acme Robotics" }]);
     assert.equal(p8.url(), hub.url + "#sponsors", "no redirect");
     assert.equal(await p8.$eval("#sp-go", (b) => b.disabled), false);
     await p8.click('#sp-tier button[data-tier="logo"]');
@@ -400,10 +418,20 @@ async function main() {
     await p8.click('#sp-tier button[data-tier="listing"]');
     assert.equal(await p8.inputValue("#sp-amount"), "40", "the Name amount survives a round trip");
     await p8.click('#sp-tier button[data-tier="logo"]');
+    assert.equal(await p8.$eval("#sp-logo-f", (e) => e.hidden), false);
     await p8.fill("#sp-amount", "2500");
+    const sent = hub.checkouts.length;
+    await p8.click("#sp-go");
+    assert.equal(await text(p8, "#sp-status"), "Choose a logo: PNG, JPEG or WebP, up to 1 MB.");
+    assert.equal(hub.checkouts.length, sent, "the logo tier never reaches the hub without a logo");
+    const logoFile = path.join(SITE, "favicon-32.png");
+    await p8.setInputFiles("#sp-logo", logoFile);
+    assert.equal(await text(p8, "#sp-logo-n"), "favicon-32.png");
+    assert.equal(await p8.$eval("#sp-logo-img", (i) => !i.hidden && i.src.startsWith("blob:")), true, "the picked logo previews before checkout");
+    await p8.fill("#sp-url", "https://acme.example");
     await p8.click("#sp-go");
     await p8.waitForURL("https://checkout.stripe.com/c/pay/cs_test_fixture");
-    assert.deepEqual(hub.checkouts.at(-1), { tier: "logo", amount_usd: 2500 });
+    assert.deepEqual(hub.checkouts.at(-1), { tier: "logo", amount_usd: "2500", name: "Acme Robotics", url: "https://acme.example", logo: `file:favicon-32.png:${fs.statSync(logoFile).size}` });
     // Back from Stripe: the button works again.
     await p8.goBack();
     await p8.waitForFunction(() => !document.getElementById("sp-go").disabled);
