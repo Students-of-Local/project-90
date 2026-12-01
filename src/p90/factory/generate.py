@@ -10,6 +10,7 @@ import os
 import re
 import secrets
 from collections import Counter
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 from p90.factory.queue import AnswerKeyFault, QueueError, _canon, _documents, _nodes, heldout_values
@@ -19,6 +20,8 @@ CHECK_TIMEOUT = 300
 # A dev ("d-"), held-out ("h-") or validation ("v-") row id: short and plain, so no case text can ride in it.
 ROW_ID = re.compile(r"[dhv]-[A-Za-z0-9-]{1,40}")
 JUNK = " }junk"
+# Rule 2: a number the input states, compared by Decimal value once its commas are removed.
+NUMBER_TOKEN = re.compile(r"(?<![\d.])\d+(?:,\d{3})*(?:\.\d+)?")
 # Runs the spec's answer key on each row's facts and prints, behind a nonce read before answer.py loads, `[expected]`
 # for each row it answered and `[]` for each it could not.
 ANSWER_DRIVER = """import contextlib, importlib.util, io, json, os, sys
@@ -77,13 +80,18 @@ def answer_rows(rows: list[dict], answer: Path, facts_schema, sandbox, answer_sc
     """Rule 1, the spec owns the answer: each row's facts must match the manifest's facts_schema (else `row format`),
     and its expected is `answer(facts)` from the spec's scripts/answer.py, run in the sandbox (`answer failed` when it
     raises or gives no JSON value, and by rule 3 when the answer is not closed text under `answer_schema`, the
-    manifest's output_schema: see closed_value). When it fails every row, the key is wrong, not the rows:
-    AnswerKeyFault. The rows come back as the committed splits hold them, without their facts."""
+    manifest's output_schema: see closed_value). By rule 2 every leaf of the facts must be stated in the row's input
+    (else `fact not in input`). When answer.py fails every row, the key is wrong, not the rows: AnswerKeyFault. The
+    rows come back as the committed splits hold them, without their facts."""
     if not isinstance(facts_schema, dict) or answer.is_symlink() or not answer.is_file():
         raise GateFailed("answer key", "no facts_schema or scripts/answer.py")
     for number, row in enumerate(rows, 1):
-        if not isinstance(row["facts"], dict) or fact_leaves(row["facts"], facts_schema) is None:
+        leaves = fact_leaves(row["facts"], facts_schema) if isinstance(row["facts"], dict) else None
+        if leaves is None:
             raise GateFailed("row format", f"row {number}")
+        text = input_text(row["input"])
+        if not all(grounded(value, schema, text) for value, schema in leaves):
+            raise GateFailed("fact not in input", f"row {number}")
     if not rows:
         return []
     found = run_answer_key([row["facts"] for row in rows], answer, sandbox) or [[] for _row in rows]
@@ -137,6 +145,34 @@ def answer_key_problem(manifest: dict, answer: Path, sandbox) -> str | None:
     left = next((at for at, (facts, result) in enumerate(zip(manifest["facts_examples"], found))
                  if not closed_value(result[0], manifest.get("output_schema"), facts)), None)
     return None if left is None else f"answer.py on facts_examples[{left}] leaves output_schema"
+
+
+def input_text(value) -> str:
+    """The text a row's facts must be stated in: a string input as is, any other input as sorted JSON."""
+    return value if isinstance(value, str) else json.dumps(value, sort_keys=True, ensure_ascii=False)
+
+
+def stated(text: str, phrase: str, ignore_case: bool = False) -> bool:
+    """Whether a non-empty `phrase` appears in `text` with no letter or digit directly before or after it."""
+    pattern = r"(?<![^\W_])" + re.escape(phrase) + r"(?![^\W_])"
+    return bool(phrase) and re.search(pattern, text, re.IGNORECASE if ignore_case else 0) is not None
+
+
+def grounded(value, schema: dict, text: str) -> bool:
+    """Rule 2 for one leaf: an enum value by one of its `x-cues` (any case), a string exactly, a number as a token of
+    the same Decimal value (an `x-percent` one followed directly by `%` or ` percent`)."""
+    if "enum" in schema:
+        cues = schema.get("x-cues").get(value) if isinstance(schema.get("x-cues"), dict) else None
+        return isinstance(cues, list) and any(isinstance(cue, str) and stated(text, cue, True) for cue in cues)
+    if isinstance(value, str):
+        return stated(text, value)
+    try:
+        want = Decimal(str(value))
+    except InvalidOperation:
+        return False
+    percent = schema.get("x-percent") is True
+    return any(Decimal(token.group().replace(",", "")) == want for token in NUMBER_TOKEN.finditer(text)
+               if not percent or text.startswith(("%", " percent"), token.end()))
 
 
 def fact_at(facts, path: str, indexes: tuple[int, ...]):

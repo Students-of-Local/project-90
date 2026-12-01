@@ -120,7 +120,8 @@ class RowsCarryFacts(unittest.TestCase):
 
     def test_case_12_an_answer_key_that_raises_on_a_row(self) -> None:
         with self.assertRaisesRegex(GateFailed, r"^gate answer failed: row 2$"):
-            rate_rows([DEV_ROW, {**PROBE_ROW, "facts": {**PROBE_ROW["facts"], "denominator": 0}}])
+            rate_rows([DEV_ROW, {**PROBE_ROW, "input": "Order fulfillment: 440 of 0 orders.",
+                                 "facts": {**PROBE_ROW["facts"], "denominator": 0}}])
 
     def test_r2_n1_an_answer_key_that_fails_every_row_is_the_specs_fault(self) -> None:
         for broken in ("import os\nos._exit(3)\n", "def answer(facts:\n", "answer = 1\n", "def answer(f):\n    return float('nan')\n",
@@ -133,7 +134,8 @@ class RowsCarryFacts(unittest.TestCase):
         with self.assertRaisesRegex(
                 AnswerKeyFault, r"^gate answer key failed: check_grade rejected answer.py's answer on every row of the reply$"):
             rate_rows([DEV_ROW, PROBE_ROW], fraction, check=PERCENT_CHECK)
-        tiny = {**PROBE_ROW, "facts": {**PROBE_ROW["facts"], "numerator": 1, "denominator": 579}}  # 0.17 percent
+        tiny = {**PROBE_ROW, "input": "Order fulfillment: 1 of 579 orders.",  # 0.17 percent
+                "facts": {**PROBE_ROW["facts"], "numerator": 1, "denominator": 579}}
         with self.assertRaisesRegex(GateFailed, r"^gate answer failed: row 2$"):  # some rows: the generator's
             rate_rows([DEV_ROW, tiny], check=PERCENT_CHECK)
 
@@ -159,7 +161,8 @@ class RowsCarryFacts(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             (Path(tmp) / "answer.py").write_text("def answer(facts):\n    return 1\n")
             one = {"type": "integer"}
-            self.assertEqual(len(answer_rows([{**DEV_ROW, "facts": base}], Path(tmp) / "answer.py", schema, test_sandbox, one)), 1)
+            stated = {**DEV_ROW, "input": DEV_ROW["input"] + "; group 1; line zz", "facts": base}  # rule 2
+            self.assertEqual(len(answer_rows([stated], Path(tmp) / "answer.py", schema, test_sandbox, one)), 1)
             for facts in ({**base, "g": {"a": 1, "expected": {"rate": 99}}}, {**base, "g": {"a": "x"}}, {**base, "g": {}},
                           {**base, "lines": [{"n": "zz", "expected": 5}]}, {**base, "lines": [{}]}, {**base, "lines": {"n": "zz"}},
                           {**base, "kind": " on_time"}, {**base, "kind": "On_time"}, {**base, "numerator": True},

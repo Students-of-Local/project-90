@@ -166,7 +166,7 @@ class GeneratorC(unittest.TestCase):
     def test_a_validation_row_the_scanner_refuses(self) -> None:
         bad = generator(GEN_VALIDATION).replace(
             '"input": f"name: {name}; count: {k + 200}"',
-            f'"input": ({REFUSED} if (sample, k) == (11, 1) else f"name: {{name}}; count: {{k + 200}}")')
+            f'"input": ({REFUSED} + f"; count: {{k + 200}}" if (sample, k) == (11, 1) else f"name: {{name}}; count: {{k + 200}}")')
         self.assertNotEqual(bad, generator(GEN_VALIDATION))
         self.failing("^validation gate scan failed", gen_c=bad, rows_written=True)
         self.assertIn(("generator", HAIKU, True), [(r["stage"], r["model"], r["passed"]) for r in outcomes(self.router.ledger)])
@@ -187,8 +187,8 @@ class GeneratorC(unittest.TestCase):
             'name = "Northwind Supply Partners" if (sample, k) == (10, 0) else f"zed{args.seed}x{sample}x{k}"')
         gen_c = generator(GEN_VALIDATION).replace(
             '"input": f"name: {name}; count: {k + 200}"',
-            '"input": ("copy of name: Northwind Supply Partners; count: 100 here" if (sample, k) == (10, 0) '
-            'else f"name: {name}; count: {k + 200}")')
+            '"input": ("copy of name: Northwind Supply Partners; count: 100 here" + f" for {name}; count: {k + 200}" '
+            'if (sample, k) == (10, 0) else f"name: {name}; count: {k + 200}")')
         self.assertNotIn(generator(GEN_HELDOUT), (gen_b,))
         self.assertNotIn(generator(GEN_VALIDATION), (gen_c,))
         with self.assertRaisesRegex(QueueError, "^held-out gate overlap failed: dev row 31$"):
@@ -235,7 +235,9 @@ class GeneratorC(unittest.TestCase):
     def test_case_7_a_c_input_equal_to_a_dev_input_after_folding(self) -> None:
         clash = generator(GEN_VALIDATION).replace(
             '"input": f"name: {name}; count: {k + 200}"',
-            '"input": "NAME:  ITEM0X10X0;  count: 0" if (sample, k) == (10, 0) else f"name: {name}; count: {k + 200}"')
+            '"input": "NAME:  ITEM0X10X0;  count: 0" if (sample, k) == (10, 0) else f"name: {name}; count: {k + 200}"').replace(
+            '"facts": {"name": name, "count": k + 200}',
+            '"facts": {"name": "ITEM0X10X0", "count": 0} if (sample, k) == (10, 0) else {"name": name, "count": k + 200}')
         self.assertNotEqual(clash, generator(GEN_VALIDATION))
         self.failing("^validation gate overlap failed: row 1$", gen_c=clash, rows_written=True)
 
@@ -248,7 +250,10 @@ class GeneratorC(unittest.TestCase):
     def test_case_9_a_b_input_equal_to_a_validation_input(self) -> None:
         clash = generator(GEN_HELDOUT).replace(
             '"input": f"name: {name}; count: {k + 100}"',
-            '"input": "NAME: VALVALIDATIONX10X0;  COUNT: 200" if (sample, k) == (10, 0) else f"name: {name}; count: {k + 100}"')
+            '"input": "NAME: VALVALIDATIONX10X0;  COUNT: 200" if (sample, k) == (10, 0) else f"name: {name}; count: {k + 100}"'
+        ).replace('"facts": {"name": name, "count": k + 100}',
+                  '"facts": {"name": "VALVALIDATIONX10X0", "count": 200} if (sample, k) == (10, 0) '
+                  'else {"name": name, "count": k + 100}')
         self.assertNotEqual(clash, generator(GEN_HELDOUT))
         with self.assertRaisesRegex(QueueError, "^held-out gate overlap failed: row 1$"):
             self.run_gen(gen_b=clash)

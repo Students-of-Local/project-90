@@ -56,7 +56,7 @@ VALIDATION_BANNED = ("anthropic", "google")  # the families the spec author and 
 # Pre-registered in protocol.json: every gate a family passes before it is P90 Certified.
 GATES = (
     "SKILL.md length", "manifest", "scan", "checker tests", "bad output test", "answer key", "closed text",
-    "row format", "coverage", "unique ids", "unique inputs", "answer failed", "mutation", "overlap",
+    "row format", "fact not in input", "coverage", "unique ids", "unique inputs", "answer failed", "mutation", "overlap",
     "dev 0 failures", "heldout 0 failures", "min trials", "min per task", "coverage verdict",
 )
 REPLY_FORMAT = """## Reply format
