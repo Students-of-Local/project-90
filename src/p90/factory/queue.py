@@ -920,15 +920,7 @@ class Queue:
 
         A family that failed at or after held-out grading is never retried: that would re-roll the blind test.
         """
-        reason = reason.strip()
-        if not reason or len(reason) > RETRY_REASON_MAX or not reason.isprintable():
-            raise QueueError(f"the retry reason must be one line of 1 to {RETRY_REASON_MAX} characters")
-        if any(value in reason for value in self.key_values):
-            raise QueueError("the retry reason contains a credential value; it was not recorded")
-        if not FAMILY_ID.fullmatch(family_id) or any(value in family_id for value in self.key_values):
-            raise QueueError("family id must be lowercase letters, digits and hyphens")
-        if self.row(family_id) is None:  # checked before the lock, which would leave a lock file for any id
-            raise QueueError("that family is not in the queue")
+        reason = self._hand_reason("retry", reason, family_id)
         with self._family(family_id):
             row = self.row(family_id)
             if row["status"] != "failed":
@@ -959,6 +951,75 @@ class Queue:
                 raise QueueError(f"retry {number} of {family_id} was logged but the row was not requeued "
                                  f"({type(error).__name__}); it counts against the limit") from None
             return number, stage
+
+    def _hand_reason(self, command: str, reason: str, family_id: str) -> str:
+        """The stripped reason for a hand command on a queued family, refused when it or the family id is unfit."""
+        reason = reason.strip()
+        if not reason or len(reason) > RETRY_REASON_MAX or not reason.isprintable():
+            raise QueueError(f"the {command} reason must be one line of 1 to {RETRY_REASON_MAX} characters")
+        if any(value in reason for value in self.key_values):
+            raise QueueError(f"the {command} reason contains a credential value; it was not recorded")
+        if not FAMILY_ID.fullmatch(family_id) or any(value in family_id for value in self.key_values):
+            raise QueueError("family id must be lowercase letters, digits and hyphens")
+        if self.row(family_id) is None:  # checked before the lock, which would leave a lock file for any id
+            raise QueueError("that family is not in the queue")
+        return reason
+
+    def rewind(self, family_id: str, reason: str) -> str:
+        """Send a family back to `claimed`, so spec, generator and dev_eval run again on the current factory, with a
+        logged reason. Returns the new claim commit.
+
+        The branch gets a new commit on top of its last one that holds the claim commit's tree, so its history stays
+        and the next stage's push fast-forwards. A family at or past held-out grading, or one that failed it, is
+        never rewound: that would re-roll the blind test.
+        """
+        reason = self._hand_reason("rewind", reason, family_id)
+        with self._family(family_id):
+            row = self.row(family_id)
+            if row["stage"] in QUEUE_STAGES:
+                raise QueueError(f"family {family_id} is at {row['stage']}: a family at or past held-out grading "
+                                 "is never rewound, since that would re-roll the blind test")
+            if row["status"] == "failed" and not failed_before_heldout(row):
+                raise QueueError(f"family {family_id} failed held-out grading: it is never rewound, since that "
+                                 "would re-roll the blind test")
+            claim = self._claim_commit(row["last_commit"])
+            message = f"factory({family_id}): rewind to {STAGES[0]}\n\nP90-Stage: {STAGES[0]}"
+            commit = self._git("commit-tree", f"{claim}^{{tree}}", "-p", row["last_commit"], "-m", message)
+            line = json.dumps({
+                "ts": self.now().isoformat(), "family_id": family_id, "stage_before": row["stage"],
+                "status_before": row["status"], "attempts_before": row["attempts"],
+                "parked_reason_before": row["parked_reason"], "commit_before": row["last_commit"], "commit": commit,
+                "reason": reason,
+            })
+            fd = os.open(self.directory / "rewinds.jsonl", os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+            with os.fdopen(fd, "a") as handle:  # logged before the row moves: no rewind goes unlogged
+                handle.write(line + "\n")
+                handle.flush()
+                os.fsync(handle.fileno())
+            try:
+                self._update(family_id, stage=STAGES[0], status="queued", attempts=0, parked_reason="",
+                             last_commit=commit)
+            except Exception as error:
+                raise QueueError(f"the rewind of {family_id} was logged but the row did not move "
+                                 f"({type(error).__name__}); run it again") from None
+            self._emit(family_id, STAGES[0], "rewound", reason)
+            with self._repo_lock():
+                self._git("update-ref", f"refs/heads/{row['branch']}", commit)
+                pushed = self._run_git("push", "-q", "origin", f"{commit}:refs/heads/{row['branch']}")
+            if pushed.returncode:  # the next stage's push carries the commit, since it builds on it
+                raise QueueError(f"{family_id} was rewound but its branch was not pushed (exit {pushed.returncode}); "
+                                 "the next stage's push carries the rewind")
+            return commit
+
+    def _claim_commit(self, last_commit: str) -> str:
+        """The newest commit marked `P90-Stage: claimed` on the first-parent history of `last_commit`."""
+        log = self._git("log", "--first-parent", "--format=%H %(trailers:key=P90-Stage,valueonly,separator=%x2C)",
+                        last_commit)
+        claim = next((sha for sha, _, stage in (entry.partition(" ") for entry in log.splitlines())
+                      if stage == STAGES[0]), None)
+        if claim is None:
+            raise QueueError("the family branch has no claim commit")
+        return claim
 
     def _retries(self, family_id: str) -> int:
         """Recorded retries of one family. A damaged line refuses instead of being skipped."""
