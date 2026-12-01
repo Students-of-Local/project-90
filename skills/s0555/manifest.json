@@ -1,0 +1,142 @@
+{
+  "id": "s0555",
+  "title": "Identify spatial coordinates using remote sensing and GPS data",
+  "domain": "data-extract",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0555"
+  ],
+  "scope": "Input: a short text note listing GPS/remote-sensing readings (latitude, longitude, optional altitude, source, and a point label). Output: a JSON object listing each point with its spatial coordinates in decimal degrees, rounded to 6 decimal places, plus the datum and source.",
+  "tags": [
+    "gps",
+    "remote-sensing",
+    "coordinates",
+    "precision-agriculture"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "From these GPS and remote sensing readings, identify the spatial coordinates of each point and report them in decimal degrees.",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "points": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "label": {
+              "type": "string",
+              "x-from-fact": "points[].label"
+            },
+            "latitude": {
+              "type": "number"
+            },
+            "longitude": {
+              "type": "number"
+            },
+            "source": {
+              "type": "string",
+              "enum": [
+                "gps",
+                "remote_sensing"
+              ]
+            }
+          },
+          "required": [
+            "label",
+            "latitude",
+            "longitude",
+            "source"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "datum": {
+        "type": "string",
+        "enum": [
+          "WGS84"
+        ]
+      }
+    },
+    "required": [
+      "points",
+      "datum"
+    ],
+    "additionalProperties": false
+  },
+  "facts_schema": {
+    "type": "object",
+    "properties": {
+      "points": {
+        "type": "array",
+        "description": "Each measured point in the input.",
+        "items": {
+          "type": "object",
+          "properties": {
+            "label": {
+              "type": "string",
+              "description": "Point label as written."
+            },
+            "latitude": {
+              "type": "number",
+              "description": "Latitude as stated, decimal degrees."
+            },
+            "longitude": {
+              "type": "number",
+              "description": "Longitude as stated, decimal degrees."
+            },
+            "source": {
+              "type": "string",
+              "enum": [
+                "gps",
+                "remote_sensing"
+              ],
+              "description": "Acquisition source.",
+              "x-cues": {
+                "gps": [
+                  "GPS",
+                  "receiver"
+                ],
+                "remote_sensing": [
+                  "remote sensing",
+                  "imagery"
+                ]
+              }
+            }
+          },
+          "required": [
+            "label",
+            "latitude",
+            "longitude",
+            "source"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": [
+      "points"
+    ],
+    "additionalProperties": false
+  },
+  "facts_examples": [
+    {
+      "points": [
+        {
+          "label": "P1",
+          "latitude": 41.25,
+          "longitude": -93.5,
+          "source": "gps"
+        }
+      ]
+    }
+  ],
+  "onet_task_ids": [
+    "18282"
+  ]
+}
