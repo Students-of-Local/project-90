@@ -57,8 +57,11 @@ $family_json
    the exact answer `check_grade` accepts for those facts, as a JSON value that matches `output_schema`. Every
    convention lives here and nowhere else: percent or fraction, rounding, formula text, units, labels, tax
    base. The factory runs `answer(facts)` on every generated row in the sandbox to set its expected answer; a
-   row it raises on, or whose answer `check_grade` rejects, is refused. Same import limits; no randomness,
-   clock, files or network.
+   row it raises on, or whose answer `check_grade` rejects, is refused, and when that happens to every row of a
+   generator's reply the spec is the one that failed. Same import limits; no randomness, clock, files or network.
+   Set `"facts_examples"` in the manifest too: a list of one or more facts objects, invented like the cases, each
+   matching `facts_schema` (every number finite). The spec gate runs `answer(facts)` on each in the sandbox and
+   refuses the spec when it raises on one or returns anything but a JSON value.
 
 ## Template files
 

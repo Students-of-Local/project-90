@@ -45,6 +45,7 @@ MANIFEST = {
         "properties": {"name": {"type": "string", "description": "The item name."},
                        "count": {"type": "integer", "description": "The item count."}},
     },
+    "facts_examples": [{"name": "bolt", "count": 3}],
 }
 SKILL_MD = "---\nname: demo-fam\ndescription: Name and count to JSON.\n---\n\n# Demo\n\nOutput {\"name\": str, \"count\": int}.\n"
 CHECK_PY = '''#!/usr/bin/env python3

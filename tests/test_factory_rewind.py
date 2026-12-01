@@ -11,7 +11,7 @@ from unittest import mock
 
 from p90.cli import main
 from p90.factory.ledger import STATE_ENV
-from p90.factory.queue import QueueError
+from p90.factory.queue import AnswerKeyFault, QueueError
 from tests.test_factory_queue import KEY, QueueHarness, stage_file, write_cases
 
 REASON = "built on the factory before the answer key"
@@ -226,6 +226,74 @@ class RewindCase(QueueHarness):
         self.queue.resume(builder("v2"))
         self.assertEqual(self.family()["status"], "done")
         self.git(self.origin, "merge-base", "--is-ancestor", commit, "factory/family-f1")
+
+
+
+FAULT = "gate answer key failed: answer.py failed every row of the reply"
+
+
+def faulty(ctx) -> None:
+    """A spec that passes and a generator stage whose answer key fails every row of a reply."""
+    if ctx.stage == "generator":
+        raise AnswerKeyFault(FAULT)
+    builder("v1")(ctx)
+
+
+class AnswerKeyFaults(QueueHarness):
+    """Review r2 N1: an AnswerKeyFault sends the family back to spec as a rewind does, and its tries count."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.queue.add("f1")
+        self.claim = self.family()["last_commit"]
+        self.log = self.state / "rewinds.jsonl"
+
+    def lines(self) -> list[dict]:
+        return [json.loads(line) for line in self.log.read_text().splitlines()] if self.log.exists() else []
+
+    def test_the_family_goes_back_to_spec_and_fails_after_three_faults(self) -> None:
+        self.queue.resume(faulty)
+        row = self.family()
+        self.assertEqual((row["stage"], row["status"], row["attempts"], row["parked_reason"]),
+                         ("claimed", "queued", 1, FAULT))
+        self.assertEqual(self.remote_head(), row["last_commit"])
+        self.assertEqual(self.git(self.repo, "rev-parse", f"{row['last_commit']}^{{tree}}"),
+                         self.git(self.repo, "rev-parse", f"{self.claim}^{{tree}}"))
+        [line] = self.lines()
+        self.assertEqual((line["stage_before"], line["cause"], line["reason"]), ("spec", "answer key", FAULT))
+        self.queue.resume(faulty)
+        self.assertEqual((self.family()["stage"], self.family()["status"], self.family()["attempts"]), ("claimed", "queued", 2))
+        self.queue.resume(faulty)
+        row = self.family()
+        self.assertEqual((row["stage"], row["status"], row["attempts"]), ("claimed", "failed", 3))
+        spec = [s for s in self.git(self.origin, "log", "--format=%s", "factory/family-f1").splitlines() if s.endswith(": spec")]
+        self.assertEqual(len(spec), 3)  # the spec stage ran again after each fault
+
+    def test_a_hand_retry_or_rewind_counts_faults_again_and_keeps_its_own_limit(self) -> None:
+        for _ in range(3):
+            self.queue.resume(faulty)
+        self.assertEqual(self.queue.retry("f1", REASON), (1, "spec"))
+        self.queue.resume(faulty)
+        self.assertEqual((self.family()["status"], self.family()["attempts"]), ("queued", 1))
+        self.queue.rewind("f1", REASON)
+        self.queue.resume(faulty)
+        self.assertEqual((self.family()["status"], self.family()["attempts"]), ("queued", 1))
+        self.assertEqual(self.queue._retries("f1"), 0)  # the queue's own rewinds do not reset hand retries
+        self.queue._update("f1", status="failed", attempts=3)
+        self.assertEqual(self.queue.retry("f1", REASON), (1, "spec"))
+        self.queue.resume(faulty)
+        self.assertEqual(self.queue._retries("f1"), 1)
+
+    def test_any_other_generator_error_parks_at_spec(self) -> None:
+        def broken(ctx) -> None:
+            if ctx.stage == "generator":
+                raise QueueError("gate answer failed: row 2")
+            builder("v1")(ctx)
+
+        self.queue.resume(broken)
+        row = self.family()
+        self.assertEqual((row["stage"], row["status"], row["attempts"]), ("spec", "queued", 1))
+        self.assertEqual(self.lines(), [])
 
 
 class RewindCliCase(QueueHarness):

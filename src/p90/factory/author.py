@@ -21,12 +21,14 @@ from string import Template
 
 from p90.factory.family import MIN_TRIALS, SEEDS, cases_per_task, family_sha256, load_family
 from p90.factory.generate import (
-    GateFailed, answer_rows, data_gate, facts_schema_problem, heldout_seed, overlap_gate, parse_rows, private_dir,
-    validation_gate, write_private,
+    GateFailed, answer_key_problem, answer_rows, data_gate, examples_fit, facts_schema_problem, heldout_seed, overlap_gate,
+    parse_rows, private_dir, validation_gate, write_private,
 )
 from p90.factory.ledger import Ledger, state_dir
 from p90.factory.outcomes import outcomes, record_outcome
-from p90.factory.queue import FIX_KEYS, QueueError, StageContext, manifest_core, manifest_hash, path_hash, snapshot
+from p90.factory.queue import (
+    FIX_KEYS, AnswerKeyFault, QueueError, StageContext, manifest_core, manifest_hash, path_hash, snapshot,
+)
 from p90.factory.router import model_family
 from p90.factory.sandbox import sandbox_executor, sandbox_run
 from p90.honesty import _matches_top_level_schema, _valid_probe_item, renderer_findings
@@ -387,7 +389,17 @@ class Author:
     def generator(self, ctx: StageContext) -> None:
         """Generator A writes the dev cases into the skill; generator C, from another model family, writes the
         validation cases into the skill; generator B, from another model family, writes the blind cases, which go
-        only to the queue's held-out store."""
+        only to the queue's held-out store.
+
+        An AnswerKeyFault (the answer key failed every row of one reply) records no outcome for that reply's model: it
+        fails the spec's model, and the queue sends the family back to the spec stage."""
+        try:
+            self.generators(ctx)
+        except AnswerKeyFault:
+            record_outcome(self.ledger, ctx.family_id, "spec", self.spec_author(ctx.family_id), False)
+            raise
+
+    def generators(self, ctx: StageContext) -> None:
         if ctx.write_heldout is None:
             raise QueueError("the generator stage has no held-out writer")
         family, paths = load_family(ctx.worktree, ctx.family_id), skill_paths(ctx.family_id)
@@ -407,7 +419,7 @@ class Author:
         try:
             if not scan_path(ctx.worktree / "skills" / ctx.family_id, strict=True).passed:
                 raise GateFailed("scan", paths["gen"])
-            dev = [row for seed in range(SEEDS) for row in self.generate(ctx, gen, str(seed), per_task)]
+            dev = self.generate(ctx, gen, [str(seed) for seed in range(SEEDS)], per_task)
             wrong = next((n for n, row in enumerate(dev, 1) if not row["id"].startswith("d-")), None)
             if wrong is not None:
                 raise GateFailed("row format", f"row {wrong}")
@@ -425,9 +437,9 @@ class Author:
         LOG.info("family %s: %d dev cases, %d held-out cases", ctx.family_id, len(dev), ctx.write_heldout(heldout))
 
     def refuse_an_older_spec(self, ctx: StageContext, manifest, family: dict) -> None:
-        """A spec from an older factory (no answer key, a facts_schema this one refuses, or pre-registered gates that
-        are not `GATES`) is refused before any model is paid, and no outcome is recorded, since no model failed.
-        Such a family is rewound to spec (PILOT-DECISION amendment item 3)."""
+        """A spec from an older factory (no answer key, a facts_schema or facts_examples this one refuses, or
+        pre-registered gates that are not `GATES`) is refused before any model is paid, and no outcome is recorded,
+        since no model failed. Such a family is rewound to spec (PILOT-DECISION amendment item 3)."""
         paths = skill_paths(ctx.family_id)
         answer, record = ctx.worktree / paths["answer"], ctx.worktree / paths["protocol"]
         try:
@@ -436,18 +448,23 @@ class Author:
             gates = None
         facts = manifest.get("facts_schema") if isinstance(manifest, dict) else None
         if answer.is_symlink() or not answer.is_file() or gates != list(GATES) \
-                or facts_schema_problem(facts, [task["task_id"] for task in family["tasks"]]) is not None:
+                or facts_schema_problem(facts, [task["task_id"] for task in family["tasks"]]) is not None \
+                or not examples_fit(manifest):
             raise QueueError("generator refused: the spec is from an older factory; rewind the family")
 
-    def generate(self, ctx: StageContext, script: Path, seed: str, per_task: int) -> list[dict]:
-        """The script's facts rows, each given its expected by the spec's answer key (rule 1)."""
-        done = self.sandbox(["python3", "-I", script.name, "--seed", seed, "--per-task", str(per_task)],
-                            {script.name: script}, GEN_TIMEOUT)
-        if done.returncode != 0:
-            raise GateFailed("row format", f"generator exit {done.returncode}")
+    def generate(self, ctx: StageContext, script: Path, seeds: list[str], per_task: int) -> list[dict]:
+        """The script's facts rows for each seed, each given its expected by the spec's answer key (rule 1) in one
+        run, so an answer key that fails every row of the reply is told from one that fails some."""
+        rows = []
+        for seed in seeds:
+            done = self.sandbox(["python3", "-I", script.name, "--seed", seed, "--per-task", str(per_task)],
+                                {script.name: script}, GEN_TIMEOUT)
+            if done.returncode != 0:
+                raise GateFailed("row format", f"generator exit {done.returncode}")
+            rows += parse_rows(done.stdout, "facts")
         paths = skill_paths(ctx.family_id)
         facts_schema = json.loads((ctx.worktree / paths["manifest"]).read_text(encoding="utf-8")).get("facts_schema")
-        return answer_rows(parse_rows(done.stdout, "facts"), ctx.worktree / paths["answer"], facts_schema, self.sandbox)
+        return answer_rows(rows, ctx.worktree / paths["answer"], facts_schema, self.sandbox)
 
     def spec_author(self, family_id: str) -> str:
         passed = [row["model"] for row in outcomes(self.ledger)
@@ -514,7 +531,7 @@ class Author:
         try:
             if not scan_path(ctx.worktree / "skills" / ctx.family_id, strict=True).passed:  # before the script runs
                 raise GateFailed("scan", "gen_validation.py")
-            rows = self.generate(ctx, script, VALIDATION_SEED, per_task)
+            rows = self.generate(ctx, script, [VALIDATION_SEED], per_task)
             (ctx.worktree / paths["validation"]).write_text(
                 "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
             if not scan_path(ctx.worktree / "skills" / ctx.family_id, strict=True).passed:  # the script and its rows
@@ -540,7 +557,7 @@ class Author:
         script = folder / "gen_heldout.py"
         write_private(script, text)
         try:
-            rows = self.generate(ctx, script, seed, per_task)
+            rows = self.generate(ctx, script, [seed], per_task)
             data_gate(rows, family, per_task, check, schema, self.sandbox)
             overlap_gate(rows, dev)
         except GateFailed as error:
@@ -691,6 +708,8 @@ class Author:
         if answer.is_symlink() or not answer.is_file():
             return "answer key"
         problem = facts_schema_problem(facts, [task["task_id"] for task in load_family(root, family_id)["tasks"]])
+        if problem is None:
+            problem = answer_key_problem(manifest, answer, self.sandbox)
         return f"answer key ({problem[:100]})" if problem is not None else None
 
 

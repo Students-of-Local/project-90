@@ -1,4 +1,4 @@
-"""One answer key per family (PILOT-DIAGNOSIS "Factory change", rule 1): cases 1, 2, 3, 12 and 28."""
+"""One answer key per family (PILOT-DIAGNOSIS "Factory change", rule 1): cases 1, 2, 3, 12, 28 and 33 to 37."""
 from __future__ import annotations
 
 import json
@@ -10,9 +10,11 @@ from pathlib import Path
 import subprocess
 
 from p90.factory.author import GATES, PROMPTS, Author
-from p90.factory.generate import GateFailed, answer_rows, data_gate, facts_schema_problem, parse_rows
+from p90.factory.generate import (
+    GateFailed, answer_key_problem, answer_rows, data_gate, examples_fit, fact_leaves, facts_schema_problem, parse_rows,
+)
 from p90.factory.outcomes import outcomes
-from p90.factory.queue import QueueError
+from p90.factory.queue import AnswerKeyFault, QueueError
 from tests.factory_family_fixtures import (
     ANSWER_PY, FAMILY_ID, MANIFEST, FakeRouter, context, generator, make_worktree, reply, skill_files, test_sandbox,
 )
@@ -57,17 +59,26 @@ def check_grade(case, output):
         return ["FIX: answer with one JSON object"]
     return [] if data == case["expected"] else ["FAIL: output differs from expected"]
 '''
+# The spec's checker with its convention: a rate is a percent, so a fraction answer is refused.
+PERCENT_CHECK = EXACT_CHECK + '''
+
+_exact = check_grade
+
+
+def check_grade(case, output):
+    return _exact(case, output) or ([] if json.loads(output)["result"] > 1 else ["FIX: result is a percent, not a fraction"])
+'''
 DEV_ROW = {"id": "d-s0-t159-00", "sample_no": 159, "input": "1344 of 1962 units arrived on or before the promised date",
            "facts": {"kind": "on_time", "numerator": 1344, "denominator": 1962}}
 PROBE_ROW = {"id": "h-g2-00", "sample_no": 160, "input": "Calculate the Order Fulfillment Rate: 440 of 579 orders.",
              "facts": {"kind": "fulfillment", "numerator": 440, "denominator": 579}}
 
 
-def rate_rows(rows: list[dict], answer: str = RATE_ANSWER) -> list[dict]:
-    """The rows answered by `answer` and passed through the data gates with an exact checker."""
+def rate_rows(rows: list[dict], answer: str = RATE_ANSWER, check: str = EXACT_CHECK) -> list[dict]:
+    """The rows answered by `answer` and passed through the data gates with `check`, an exact checker by default."""
     with tempfile.TemporaryDirectory() as tmp:
         (Path(tmp) / "answer.py").write_text(answer)
-        (Path(tmp) / "check.py").write_text(EXACT_CHECK)
+        (Path(tmp) / "check.py").write_text(check)
         filled = answer_rows(rows, Path(tmp) / "answer.py", RATE_FACTS, test_sandbox)
         family = {"tasks": [{"sample_no": no} for no in sorted({row["sample_no"] for row in rows})]}
         data_gate(filled, family, 1, Path(tmp) / "check.py", RATE_SCHEMA, test_sandbox)
@@ -110,9 +121,33 @@ class RowsCarryFacts(unittest.TestCase):
     def test_case_12_an_answer_key_that_raises_on_a_row(self) -> None:
         with self.assertRaisesRegex(GateFailed, r"^gate answer failed: row 2$"):
             rate_rows([DEV_ROW, {**PROBE_ROW, "facts": {**PROBE_ROW["facts"], "denominator": 0}}])
-        for broken in ("import os\nos._exit(3)\n", "def answer(facts:\n", "answer = 1\n", "def answer(f):\n    return float('nan')\n"):
-            with self.subTest(broken), self.assertRaisesRegex(GateFailed, r"^gate answer failed: "):
-                rate_rows([DEV_ROW], broken)
+
+    def test_r2_n1_an_answer_key_that_fails_every_row_is_the_specs_fault(self) -> None:
+        for broken in ("import os\nos._exit(3)\n", "def answer(facts:\n", "answer = 1\n", "def answer(f):\n    return float('nan')\n",
+                       "def answer(f):\n    raise ValueError\n"):
+            with self.subTest(broken), self.assertRaisesRegex(
+                    AnswerKeyFault, r"^gate answer key failed: answer.py failed every row of the reply$"):
+                rate_rows([DEV_ROW, PROBE_ROW], broken)
+        fraction = RATE_ANSWER.replace('"result": round(n / d * 100, 2)', '"result": round(n / d, 4)')
+        rate_rows([DEV_ROW, PROBE_ROW], check=PERCENT_CHECK)  # the right key passes the spec's checker
+        with self.assertRaisesRegex(
+                AnswerKeyFault, r"^gate answer key failed: check_grade rejected answer.py's answer on every row of the reply$"):
+            rate_rows([DEV_ROW, PROBE_ROW], fraction, check=PERCENT_CHECK)
+        tiny = {**PROBE_ROW, "facts": {**PROBE_ROW["facts"], "numerator": 1, "denominator": 579}}  # 0.17 percent
+        with self.assertRaisesRegex(GateFailed, r"^gate answer failed: row 2$"):  # some rows: the generator's
+            rate_rows([DEV_ROW, tiny], check=PERCENT_CHECK)
+
+    def test_r2_n3_non_finite_numbers_are_a_row_format_failure(self) -> None:
+        schema = {**RATE_FACTS, "properties": {**RATE_FACTS["properties"], "denominator": {"type": "number"}}}
+        self.assertIsNotNone(fact_leaves({**DEV_ROW["facts"], "denominator": 1962.5}, schema))
+        for bad in (float("nan"), float("inf"), float("-inf")):
+            with self.subTest(bad):
+                self.assertIsNone(fact_leaves({**DEV_ROW["facts"], "denominator": bad}, schema))
+        self.assertIsNotNone(fact_leaves({**DEV_ROW["facts"], "denominator": 10 ** 400}, schema))  # an int is finite
+        [row] = parse_rows(json.dumps(DEV_ROW).replace("1962", "NaN").encode(), "facts")
+        with tempfile.TemporaryDirectory() as tmp, self.assertRaisesRegex(GateFailed, r"^gate row format failed: row 1$"):
+            (Path(tmp) / "answer.py").write_text(RATE_ANSWER)
+            answer_rows([row], Path(tmp) / "answer.py", schema, test_sandbox)
 
 
     def test_r1_s1_s2_facts_are_checked_at_every_depth_and_enums_exactly(self) -> None:
@@ -190,8 +225,20 @@ class AnswerKeyInTheGeneratorStage(unittest.TestCase):
         self.failing(r"^gate answer failed: row 8$", "generator", "claude-haiku-5-5")
 
     def test_case_12_an_answer_the_checker_rejects(self) -> None:
+        # Review r2 N1: every row's answer refused is the answer key's fault, so the spec's model is charged and the
+        # generator's reply records no outcome; the queue sends the family back to spec (test_factory_rewind).
         self.write_answer(ANSWER_PY.replace('"count": facts["count"]}', '"count": str(facts["count"])}'))
-        self.failing(r"^gate answer failed: row 1$", "generator", "claude-haiku-5-5")
+        with self.assertRaisesRegex(AnswerKeyFault, r"^gate answer key failed: check_grade rejected answer.py's answer "):
+            self.run_gen(spec_model="claude-opus-5-5")
+        self.assertEqual([(r["stage"], r["model"], r["passed"]) for r in outcomes(self.router.ledger)],
+                         [("spec", "claude-opus-5-5", True), ("spec", "claude-opus-5-5", False)])
+        self.assertEqual(len(self.router.calls), 1)  # generator A only: no further reply is bought
+
+    def test_r2_n1_answer_py_raising_on_every_row_charges_the_spec(self) -> None:
+        self.write_answer(ANSWER_PY.replace("    return", "    raise ValueError\n    return"))
+        with self.assertRaisesRegex(AnswerKeyFault, r"^gate answer key failed: answer.py failed every row of the reply$"):
+            self.run_gen(spec_model="claude-opus-5-5")
+        self.assertEqual([(r["stage"], r["passed"]) for r in outcomes(self.router.ledger)], [("spec", True), ("spec", False)])
 
 
 class SpecAnswerKey(unittest.TestCase):
@@ -235,6 +282,53 @@ class SpecAnswerKey(unittest.TestCase):
                      no_required, {**RATE_FACTS, "required": ["kind"]}):  # r1 S3: every property is required
             with self.subTest(root):
                 self.assertEqual(facts_schema_problem(root, tasks), "facts_schema")
+
+    def test_r2_n2_enum_members_of_the_wrong_type_are_refused_not_raised(self) -> None:
+        kind = RATE_FACTS["properties"]["kind"]
+        for fact in ({**kind, "enum": [["on_time"], "fulfillment"]}, {**kind, "enum": [{"a": 1}, "fulfillment"]},
+                     {**kind, "x-task-values": {"2503": [["on_time"]]}}, {**kind, "x-task-values": {"2503": [{"a": 1}]}},
+                     {**kind, "x-task-values": {"2503": "on_time"}}, {**kind, "x-cues": {**kind["x-cues"], "on_time": [["on"]]}}):
+            with self.subTest(fact):
+                self.assertEqual(facts_schema_problem({**RATE_FACTS, "properties": {**RATE_FACTS["properties"], "kind": fact}},
+                                                      ["2503"]), "kind")
+
+    def spec_gate(self, manifest: dict, answer: str = ANSWER_PY) -> None:
+        """Run the spec stage on the demo skill with `manifest` and `answer` as scripts/answer.py."""
+        files = skill_files(**{f"{SKILL}/manifest.json": json.dumps(manifest), f"{SKILL}/scripts/answer.py": answer})
+        with tempfile.TemporaryDirectory() as tmp:
+            router = FakeRouter(Path(tmp) / "state", [(reply(files), "claude-haiku-5-5")])
+            try:
+                Author(router=router, sandbox=test_sandbox, model="student-1")(context(make_worktree(Path(tmp)), "spec"))
+            finally:
+                self.passed = [r["passed"] for r in outcomes(router.ledger)]
+
+    def test_r2_n1_the_spec_gate_runs_the_answer_key_on_its_facts_examples(self) -> None:
+        self.spec_gate(MANIFEST)
+        self.assertEqual(self.passed, [True])
+        examples = MANIFEST["facts_examples"]
+        for change, answer, message in (
+            ({"facts_examples": None}, ANSWER_PY, "facts_examples"),
+            ({"facts_examples": []}, ANSWER_PY, "facts_examples"),
+            ({"facts_examples": [{"name": "bolt"}]}, ANSWER_PY, "facts_examples"),
+            ({"facts_examples": [*examples, {"name": "bolt", "count": "3"}]}, ANSWER_PY, "facts_examples"),
+            ({}, "def answer_of(facts):\n    return 1\n", "answer.py on facts_examples[0]"),  # no `answer` function
+            ({}, ANSWER_PY.replace("    return", "    raise KeyError\n    return"), "answer.py on facts_examples[0]"),
+            ({}, "def answer(facts):\n    return {1, 2}\n", "answer.py on facts_examples[0]"),  # not a JSON value
+            ({}, "def answer(facts):\n    return float('nan')\n", "answer.py on facts_examples[0]"),
+            ({"facts_examples": [*examples, {"name": "nut", "count": 0}]},
+             ANSWER_PY.replace("    return", '    assert facts["count"]\n    return'), "answer.py on facts_examples[1]"),
+        ):
+            manifest = {k: v for k, v in {**MANIFEST, **change}.items() if v is not None}
+            with self.subTest(change=change, answer=answer[:30]), self.assertRaisesRegex(
+                    QueueError, rf"^spec gate failed: answer key \({re.escape(message)}\)$"):
+                self.spec_gate(manifest, answer)
+            self.assertEqual(self.passed, [False])
+        self.assertFalse(examples_fit({**MANIFEST, "facts_examples": [{"name": "bolt", "count": float("inf")}]}))
+        with tempfile.TemporaryDirectory() as tmp:  # a key that kills the driver or hangs gives no result
+            (Path(tmp) / "answer.py").write_text(ANSWER_PY)
+            killed = lambda argv, files, timeout, **kw: subprocess.CompletedProcess(argv, -9, b"", b"")  # noqa: E731
+            self.assertEqual(answer_key_problem(MANIFEST, Path(tmp) / "answer.py", killed), "answer.py gave no result")
+            self.assertIsNone(answer_key_problem(MANIFEST, Path(tmp) / "answer.py", test_sandbox))
 
     def test_no_answer_py_or_no_facts_schema_is_refused(self) -> None:
         no_facts = {k: v for k, v in MANIFEST.items() if k != "facts_schema"}
