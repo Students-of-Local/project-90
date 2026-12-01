@@ -294,7 +294,7 @@ class DevEvalWithValidation(Harness):
         self.run_dev([{"v-10-0"}, set()], [(reply({SKILL_MD_PATH: fixed}), HAIKU)])
         self.assertEqual(len(self.router.calls), 1)
         prompt = self.router.calls[0]["prompt"]
-        self.assertIn("### validation: 1 failure\n", prompt)  # rule 5: a count per FIX line, never the row
+        self.assertIn("\nvalidation: 1 other failures", prompt)  # rule 5: a bare count, never the row or its FIX text
         for text in ("v-10-0", "val10x0", "v-11-0"):
             self.assertNotIn(text, prompt)
         self.assertEqual([(r["model"], r["passed"]) for r in outcomes(self.router.ledger) if r["stage"] == "dev_eval"],
