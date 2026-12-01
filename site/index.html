@@ -7,8 +7,13 @@
 <meta name="description" content="Live progress on Project 90: can LFM3-1.7B, a local model under 3B parameters, do 90% of repetitive tasks with zero failures? Certified skills, blind held-out trials and the live sample.">
 <meta name="robots" content="index, follow, max-image-preview:large">
 <link rel="canonical" href="https://dbaney.com/p90/">
-<meta name="color-scheme" content="dark">
+<meta name="color-scheme" content="dark light">
 <meta name="theme-color" content="#0d1116">
+<script>
+// Dark is the default look; a saved choice from the sun/moon button wins. Runs before paint so the page never flashes.
+(function () { var t = null; try { t = localStorage.getItem("p90-theme"); } catch (e) {}
+  if (t === "light") { document.documentElement.setAttribute("data-theme", "light"); document.querySelector('meta[name="theme-color"]').setAttribute("content", "#f5f7fa"); } })();
+</script>
 <link rel="icon" type="image/svg+xml" href="./favicon.svg?v=89721ae68aa1">
 <link rel="icon" type="image/png" sizes="32x32" href="./favicon-32.png?v=89721ae68aa1">
 <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png?v=89721ae68aa1">
@@ -45,9 +50,32 @@
   --bad: #ee6c5a;
   --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --mono: ui-monospace, "SF Mono", "Cascadia Mono", "Roboto Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace;
+  --track: #1c232c;
+  --wm: #c5ccd6;
+  --accent-hover: #f09452;
   --r1: 4px;
   --r2: 8px;
   color-scheme: dark;
+}
+/* Light: cool gray and ink, never cream paper. Text colors hold 4.5:1 or better on --bg. */
+:root[data-theme="light"] {
+  --bg: #f5f7fa;
+  --raise: #e9edf2;
+  --line: #d5dce4;
+  --line-2: #b4bfcc;
+  --text: #111821;
+  --muted: #4d5a6b;
+  --neutral: #6a7889;
+  --tick: #bcc6d1;
+  --accent: #b5530e;
+  --on-accent: #ffffff;
+  --accent-hover: #9c470b;
+  --warn: #876508;
+  --ok: #1d7f53;
+  --bad: #c0392b;
+  --track: #dde3ea;
+  --wm: #3a4554;
+  color-scheme: light;
 }
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 html { -webkit-text-size-adjust: 100%; }
@@ -74,9 +102,17 @@ ul, ol { list-style: none; }
 
 /* Top bar */
 .top { border-bottom: 1px solid var(--line); background: var(--bg); }
-.top .wrap { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "brand cta" "nav nav"; align-items: center; column-gap: 16px; min-height: 64px; }
+.top .wrap { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; grid-template-areas: "brand theme cta" "nav nav nav"; align-items: center; column-gap: 8px; min-height: 64px; padding-top: 10px; }
 .brand { grid-area: brand; justify-self: start; }
-.btn-primary { grid-area: cta; }
+.top .btn-primary { grid-area: cta; }
+.theme-btn {
+  grid-area: theme; display: inline-flex; align-items: center; justify-content: center;
+  width: 44px; height: 44px; background: transparent; border: 0; border-radius: var(--r1);
+  color: var(--muted); cursor: pointer;
+}
+.theme-btn svg { width: 20px; height: 20px; display: block; }
+.theme-btn .moon, :root[data-theme="light"] .theme-btn .sun { display: none; }
+:root[data-theme="light"] .theme-btn .moon { display: block; }
 .brand { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; text-decoration: none; font-weight: 600; }
 .brand svg { width: 32px; height: 32px; display: block; }
 .nav { grid-area: nav; display: flex; justify-content: space-between; border-top: 1px solid var(--line); }
@@ -184,7 +220,7 @@ section { margin-top: 48px; }
 .lane { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 16px; align-items: baseline; line-height: 1.5; }
 .lane .name { font-weight: 600; min-width: 0; }
 .lane .amt { font-family: var(--mono); font-size: 14px; text-align: right; font-variant-numeric: tabular-nums; }
-.lane .track { grid-column: 1 / -1; height: 8px; background: #1c232c; border-radius: var(--r1); overflow: hidden; }
+.lane .track { grid-column: 1 / -1; height: 8px; background: var(--track); border-radius: var(--r1); overflow: hidden; }
 .lane .fill { height: 100%; background: var(--neutral); }
 .lane.warn .fill { background: var(--warn); }
 .lane.stop .fill { background: var(--bad); }
@@ -237,7 +273,7 @@ pre.prompt {
 
 /* Sponsors */
 .logos { display: flex; flex-wrap: wrap; align-items: center; gap: 16px 48px; }
-.wordmark { height: 48px; display: inline-flex; align-items: center; font-size: 24px; color: #c5ccd6; white-space: nowrap; }
+.wordmark { height: 48px; display: inline-flex; align-items: center; font-size: 24px; color: var(--wm); white-space: nowrap; }
 .wm-0 { font-weight: 800; text-transform: uppercase; letter-spacing: .08em; font-size: 20px; }
 .wm-1 { font-weight: 300; text-transform: lowercase; letter-spacing: -.02em; }
 .wm-2 { font-weight: 600; font-style: italic; }
@@ -259,7 +295,8 @@ footer a { display: inline-flex; align-items: center; min-height: 24px; }
 }
 @media (min-width: 960px) {
   .top { position: sticky; top: 0; z-index: 5; }
-  .top .wrap { grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "brand nav cta"; column-gap: 40px; }
+  .top .wrap { grid-template-columns: auto minmax(0, 1fr) auto auto; grid-template-areas: "brand nav theme cta"; column-gap: 40px; padding-top: 0; }
+  .theme-btn { margin-right: -24px; }
   .nav { border-top: 0; justify-content: flex-start; gap: 24px; }
   .live-grid { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); align-items: center; }
   .connect { grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 48px; }
@@ -267,7 +304,8 @@ footer a { display: inline-flex; align-items: center; min-height: 24px; }
 @media (hover: hover) and (pointer: fine) {
   .nav a:hover { color: var(--text); }
   .btn-quiet:hover, .seg button:hover { border-color: var(--text); }
-  .btn-primary:hover { background: #f09452; }
+  .btn-primary:hover { background: var(--accent-hover); }
+  .theme-btn:hover { color: var(--text); }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
@@ -294,6 +332,10 @@ footer a { display: inline-flex; align-items: center; min-height: 24px; }
       <a href="#method">Method</a>
       <a href="#sponsors">Sponsors</a>
     </nav>
+    <button type="button" class="theme-btn" id="theme-toggle" aria-label="Switch to light mode" title="Switch to light mode">
+      <svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
+      <svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+    </button>
     <a class="btn-primary" href="#sponsors">Sponsor P90</a>
   </div>
 </header>
@@ -523,13 +565,36 @@ footer a { display: inline-flex; align-items: center; min-height: 24px; }
       sm: sm, n: n, groups: groups, tasks: tasks, agents: agents,
       stats: rs.stats && typeof rs.stats === "object" ? rs.stats : BUILD,
       latest: Array.isArray(rs.latest_results) && rs.latest_results.length ? rs.latest_results[0] : null,
-      events: Array.isArray(f.events) ? f.events : [],
+      recent: recentOf(f, rs),
+      build: typeof rs.build_id === "string" && /^[0-9a-f]{6,40}$/.test(rs.build_id) ? rs.build_id : null,
       credits: f.credits && Array.isArray(f.credits.lanes) ? f.credits : null,
       census: f.census && typeof f.census === "object" && num(f.census.frame_n) > 0 ? f.census : null,
       deskSummary: f.desk_summary || { open: 0, leased: 0 },
       sponsors: Array.isArray(f.sponsors_top) ? f.sponsors_top : [],
       updated: f.updated_utc || null
     };
+  }
+
+  // Recent: blind held-out results plus hub events, newest first, one line per distinct text.
+  // GitHub plumbing (check runs, queued and running workflows) is dropped unless it marks a merge or a verdict.
+  var RECENT_N = 4, VERDICT = /^(certified|merged|failed|blocked)$/;
+  function recentOf(f, rs) {
+    var out = [];
+    (Array.isArray(rs.latest_results) ? rs.latest_results : []).forEach(function (r) {
+      if (!r || r.split !== "heldout" || (r.mode && r.mode !== "distilled")) return;
+      var failed = num(r.failed), total = num(r.total) || num(r.passed) + failed;
+      out.push({ t: r.timestamp_utc, stage: failed ? "failed" : "certified",
+        text: String(r.skill || r.task || "skill") + (failed ? " failed, " : " certified, ") + num(r.passed) + " of " + total + " blind" });
+    });
+    (Array.isArray(f.events) ? f.events : []).forEach(function (e) {
+      if (!e || typeof e !== "object") return;
+      var text = String(e.summary || e.text || "");
+      if (!text || /^GitHub event:/i.test(text) || (e.source === "github" && !VERDICT.test(e.stage))) return;
+      out.push({ t: e.timestamp_utc || e.at_utc, stage: String(e.stage || ""), text: text });
+    });
+    out.sort(function (a, b) { return (Date.parse(b.t) || 0) - (Date.parse(a.t) || 0); });
+    var seen = {};
+    return out.filter(function (x) { if (seen[x.text]) return false; seen[x.text] = true; return true; }).slice(0, RECENT_N);
   }
 
   /* ---------- Dial geometry: ticks on the 324 degree arc, gauge on the full circle ---------- */
@@ -711,10 +776,10 @@ footer a { display: inline-flex; align-items: center; min-height: 24px; }
     }) : [h("li", { cls: "empty", text: "No agents working right now." })]);
     var leased = num(view.deskSummary.leased), onDial = view.agents.some(function (a) { return a.task != null; });
     $("agents-note").textContent = view.agents.length + " working. " + leased + (leased === 1 ? " desk lease" : " desk leases") + " held" + (onDial ? ", shown on the dial." : ".");
-    fill($("events"), view.events.length ? view.events.slice(0, 3).map(function (e) {
+    fill($("events"), view.recent.length ? view.recent.map(function (e) {
       var k = /^(certified|merged)$/.test(e.stage) ? "k-ok" : /^(failed|blocked)$/.test(e.stage) ? "k-bad" : "";
-      var t = e.timestamp_utc || e.at_utc;
-      return h("li", null, t ? h("time", { datetime: t, text: clock(t) }) : h("span"), h("span", { cls: "txt " + k, text: String(e.summary || e.text || "") }));
+      var ok = e.t && isFinite(Date.parse(e.t));
+      return h("li", null, ok ? h("time", { datetime: e.t, text: when(e.t) }) : h("span"), h("span", { cls: "txt " + k, text: e.text }));
     }) : [h("li", { cls: "empty", text: "Nothing yet." })]);
     var many = geo.ranges.length > 1;
     $("groups").hidden = !many;
@@ -830,9 +895,10 @@ footer a { display: inline-flex; align-items: center; min-height: 24px; }
   function promptFor(unit) {
     var api = API_ORIGIN + BASE;
     // The body goes in on stdin so the token never shows up in the process list.
+    // Only the EOF line must start at column 0, or bash never closes the heredoc.
     var lease = [
-      "curl -sS -X POST " + api + "/desk/lease -H 'Content-Type: application/json' -d @- <<EOF",
-      "{\"unit_id\": \"" + (unit || "<unit id>") + "\", \"github_token\": \"$P90_LEASE_TOKEN\"}",
+      "   curl -sS -X POST " + api + "/desk/lease -H 'Content-Type: application/json' -d @- <<EOF",
+      "   {\"unit_id\": \"" + (unit || "<unit id>") + "\", \"github_token\": \"$P90_LEASE_TOKEN\"}",
       "EOF"
     ];
     return [
@@ -892,6 +958,30 @@ footer a { display: inline-flex; align-items: center; min-height: 24px; }
     $("foot").textContent = (view.updated ? "Data as of " + when(view.updated) + ". " : "") +
       (sm ? "Sample frame " + sm.frame_sha + ", " + nf.format(view.n) + " tasks. " : NO_SAMPLE + ". ") +
       "Skills certified in the registry: " + num(view.stats.certified_skills) + ".";
+    // The feed carries the newest registry build; the baked footer stays for no-JS readers and mirrors.
+    if (view.build) $("b-build").textContent = view.build;
+    var lt = view.latest && view.latest.timestamp_utc, ld = lt ? new Date(lt) : null;
+    if (ld && isFinite(ld)) {
+      $("b-asof").setAttribute("datetime", lt);
+      $("b-asof").textContent = ld.toLocaleString("en-US", { timeZone: "UTC", month: "short", day: "numeric", year: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }) + " UTC";
+    }
+  }
+
+  /* ---------- Theme: sun shows in dark (switch to light), moon shows in light ---------- */
+  function hookTheme() {
+    var btn = $("theme-toggle"), root = document.documentElement, meta = document.querySelector('meta[name="theme-color"]');
+    function sync() {
+      var light = root.getAttribute("data-theme") === "light", label = light ? "Switch to dark mode" : "Switch to light mode";
+      btn.setAttribute("aria-label", label); btn.setAttribute("title", label);
+      if (meta) meta.setAttribute("content", light ? "#f5f7fa" : "#0d1116");
+    }
+    btn.addEventListener("click", function () {
+      var light = root.getAttribute("data-theme") !== "light";
+      if (light) root.setAttribute("data-theme", "light"); else root.removeAttribute("data-theme");
+      try { localStorage.setItem("p90-theme", light ? "light" : "dark"); } catch (e) {}
+      sync();
+    });
+    sync();
   }
 
   /* ---------- Live wiring ---------- */
@@ -954,7 +1044,7 @@ footer a { display: inline-flex; align-items: center; min-height: 24px; }
     };
   }
 
-  hookDial(); hookDesk(); hookConnect();
+  hookTheme(); hookDial(); hookDesk(); hookConnect();
   matchMedia("(min-width: 720px)").addEventListener("change", function () { if (view) { drawDial(); readoutDefault(); } });
 
   // Local preview only: a #p90-preview JSON block stands in for the feed. The published page has none.
