@@ -221,6 +221,43 @@ class PruneCase(PruneHarness):
         self.assertEqual([p.name for p in self.kept("a").parent.iterdir()], [])  # no partial copy left
         self.assertIn("runs/ copy failed (OSError)", "\n".join(logs.output))
 
+    def test_a_worktree_with_files_not_on_the_branch_is_kept(self) -> None:
+        self.done_unpruned("a")
+        left = self.worktree("a") / "results" / "a" / "heldout_left.json"  # as a failed held-out grading leaves it
+        left.parent.mkdir(parents=True, exist_ok=True)
+        left.write_text("{}")
+        with self.assertLogs("p90.factory", "WARNING"):
+            self.assertEqual(self.queue._prune("a"), "kept (not on the branch: results/a/heldout_left.json)")
+        self.assertTrue(left.is_file())
+        left.unlink()
+        cache = self.worktree("a") / "pkg" / "__pycache__" / "mod.pyc"
+        cache.parent.mkdir(parents=True)
+        cache.write_bytes(b"x")
+        self.assertEqual(self.queue._prune("a"), "pruned")
+
+    def test_a_changed_tracked_file_keeps_the_worktree(self) -> None:
+        self.done_unpruned("a")
+        tracked = self.worktree("a") / ".gitignore"
+        tracked.write_text("runs/\nmore/\n")
+        with self.assertLogs("p90.factory", "WARNING"):
+            self.assertEqual(self.queue._prune("a"), "kept (not on the branch: .gitignore)")
+
+    def test_a_broken_folder_that_cannot_be_removed_still_reports_pruned(self) -> None:
+        self.done_unpruned("a")
+        (self.state / "worktrees" / "a.broken-1").mkdir()
+        real = type(self.queue)._remove_paths
+
+        def remove(paths):
+            paths = list(paths)
+            if any(".broken-" in path.name for path in paths):
+                raise OSError("busy")
+            real(paths)
+
+        with mock.patch.object(type(self.queue), "_remove_paths", side_effect=remove), \
+                self.assertLogs("p90.factory", "WARNING"):
+            self.assertEqual(self.queue._prune("a"), "pruned")
+        self.assertFalse(self.worktree("a").exists())
+
     def test_broken_folders_of_a_done_family_go_with_it(self) -> None:
         self.done_unpruned("a")
         self.done_unpruned("ab")

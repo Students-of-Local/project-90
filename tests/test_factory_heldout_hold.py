@@ -4,6 +4,7 @@ from __future__ import annotations
 import contextlib
 import io
 import os
+from unittest import mock
 
 from p90.cli import main
 from p90.factory.ledger import STATE_ENV
@@ -232,11 +233,11 @@ class HeldoutHoldCase(QueueHarness):
         left.parent.mkdir(parents=True)
         left.write_text('{"passed": 1}')
         self.hold("a\n")
-        self.queue.resume(self.author)
+        with mock.patch.object(self.queue, "_prune", return_value="absent"):  # keep the worktree to look at it
+            self.queue.resume(self.author)
         self.assert_held("c")
         self.assertFalse(left.exists())
-        self.assertFalse(worktree.exists())  # reset, then pruned at the new park
-        self.assertFalse((self.state / "factory" / "kept-runs" / "c" / "results").exists())
+        self.assertEqual(self.git(worktree, "status", "--porcelain"), "")
 
 
 class HeldoutOnlyCliCase(QueueHarness):

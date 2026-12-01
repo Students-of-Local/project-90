@@ -668,6 +668,8 @@ class Queue:
             elif self._run_git("rev-parse", "--verify", "-q", f"origin/{row['branch']}").stdout.decode().strip() \
                     != row["last_commit"]:
                 reason = f"origin/{row['branch']} is not last_commit"
+            elif (stray := self._stray_file(family_id, path)) is not None:
+                reason = f"not on the branch: {stray[:80]}"
         if reason is not None:
             LOG.warning("family %s: worktree kept: %s", family_id, reason)
             return f"kept ({reason})"
@@ -686,8 +688,31 @@ class Queue:
         with self._repo_lock():
             self._git("worktree", "remove", "--force", str(path))
             self._git("worktree", "prune")
-        self._remove_paths(brokens)
+        try:
+            self._remove_paths(brokens)
+        except Exception as error:  # the worktree is already gone; say so, and leave the rest for a later pass
+            LOG.warning("family %s: broken folders not removed (%s)", family_id, type(error).__name__)
         return "pruned"
+
+    def _stray_file(self, family_id: str, worktree: Path) -> str | None:
+        """The first file in the worktree that is not on the branch and would be lost, or None. Only the family's
+        runs/ files (kept aside before the prune) and __pycache__ folders may go. A failed held-out grading leaves
+        its results and attempt log here uncommitted, so such a worktree stays."""
+        done = self._run_git("status", "--porcelain", "-z", "--ignored=traditional", "--untracked-files=all",
+                             cwd=worktree)
+        if done.returncode:
+            raise QueueError(f"git status failed (exit {done.returncode})")
+        entries = iter(done.stdout.decode("utf-8", "replace").split("\0"))
+        for entry in entries:
+            if not entry:
+                continue
+            code, name = entry[:2], entry[3:]
+            if code[0] in "RC":
+                next(entries, None)  # the source path of a rename or copy
+            if name.startswith(f"runs/{family_id}/") or "__pycache__" in name.split("/"):
+                continue
+            return name
+        return None
 
     @staticmethod
     def _remove_paths(brokens: Iterable[Path]) -> None:
