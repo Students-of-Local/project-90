@@ -48,7 +48,7 @@ class ModelFamily(unittest.TestCase):
 
 
 class DataGates(unittest.TestCase):
-    ROWS = [{"id": f"r{n}", "sample_no": 10 + n % 2, "input": f"name: a{n}; count: {n}", "expected": {"name": f"a{n}", "count": n}}
+    ROWS = [{"id": f"d-{n}", "sample_no": 10 + n % 2, "input": f"name: a{n}; count: {n}", "expected": {"name": f"a{n}", "count": n}}
             for n in range(4)]
 
     def gate(self, rows: list[dict], check: str = CHECK_PY) -> None:
@@ -61,18 +61,19 @@ class DataGates(unittest.TestCase):
         self.gate(self.ROWS)
 
     def test_duplicate_ids_and_inputs(self) -> None:
-        with self.assertRaisesRegex(GateFailed, "gate unique ids failed: row r0"):
-            self.gate([*self.ROWS[:3], {**self.ROWS[3], "id": "r0"}])
-        with self.assertRaisesRegex(GateFailed, "gate unique inputs failed: row r3"):
+        with self.assertRaisesRegex(GateFailed, "^gate unique ids failed: row 4$"):
+            self.gate([*self.ROWS[:3], {**self.ROWS[3], "id": "d-0"}])
+        with self.assertRaisesRegex(GateFailed, "^gate unique inputs failed: row 4$"):
             self.gate([*self.ROWS[:3], {**self.ROWS[3], "input": "  NAME: a1;   count: 1 "}])
 
     def test_every_mutation_is_caught_by_a_strict_checker(self) -> None:
         kinds = [kind for kind, _bad in mutations({"name": "a", "count": 1}, MANIFEST["output_schema"])]
-        self.assertEqual(kinds, ["drop field", "string to x", "change type"])
-        self.assertEqual(mutations("plain text", MANIFEST["output_schema"]), [])
+        self.assertEqual(kinds, ["drop field", "string to x", "change type", "empty output", "one char changed", "appended junk"])
+        self.assertEqual(mutations("plain text", MANIFEST["output_schema"]),
+                         [("empty output", ""), ("one char changed", "plain texb"), ("appended junk", "plain text }junk")])
 
     def test_case_12_a_checker_that_accepts_a_dropped_field(self) -> None:
-        with self.assertRaisesRegex(GateFailed, r"gate mutation failed: row r0 \(drop field\)"):
+        with self.assertRaisesRegex(GateFailed, r"^gate mutation failed: row 1 \(drop field\)$"):
             self.gate(self.ROWS, LENIENT_CHECK)
 
 
@@ -127,11 +128,18 @@ class GeneratorStage(unittest.TestCase):
 
     def test_case_11_an_expected_the_checker_rejects(self) -> None:
         bad = generator().replace('"count": k}', '"count": str(k) if (sample, k) == (11, 2) else k}')
-        self.failing(r"gate expected passes check failed: row d-0-11-2$", "generator", "claude-haiku-5-5", gen_a=bad)
+        self.failing(r"^gate expected passes check failed: row 8$", "generator", "claude-haiku-5-5", gen_a=bad)
 
     def test_case_13_held_out_writer_avoids_the_spec_authors_family(self) -> None:
         self.failing("spec author's model family", "heldout_gen", "claude-sonnet-5-5", b_model="claude-sonnet-5-5")
         self.assertEqual(self.router.calls[1]["kind"], "heldout_gen_not_anthropic")
+        self.assertEqual(self.stored, [])
+
+    def test_generator_b_needs_both_model_families_known(self) -> None:
+        with self.assertRaisesRegex(QueueError, "^unknown author family$"):
+            self.run_gen(spec_model="auto")
+        self.assertEqual((len(self.router.calls), self.stored), (1, []))
+        self.failing("^held-out writer's model family is unknown$", "heldout_gen", "auto", b_model="auto")
         self.assertEqual(self.stored, [])
 
     def test_a_gemini_spec_author_gets_the_not_google_kind(self) -> None:
