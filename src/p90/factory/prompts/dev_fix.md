@@ -15,7 +15,10 @@ tests and the generators are fixed: do not try to change them.
 
 - The runner calls `python3 -I scripts/render.py --input <file>`, where the file holds the student's raw
   reply and nothing else: render.py never sees the case input, so the student must copy into its reply every
-  value render.py needs. Only render.py is copied in: it may import the Python standard library only.
+  value render.py needs. Only render.py is copied in. It is scanned, and any other import fails the skill.
+  Imports are limited to: __future__, argparse, calendar, collections, csv, dataclasses, datetime, decimal, difflib, enum,
+  fractions, functools, hashlib, heapq, io, itertools, json, math, operator, pathlib, re, statistics, string,
+  sys, textwrap, tomllib, typing, unicodedata, uuid.
 - Exit 0: stdout, stripped, is the final answer the checker grades. Anything on stderr is appended to it on a
   new line, so write nothing to stderr on success.
 - Any other exit code: the attempt fails and stdout plus stderr go back to the student as its FIX feedback,

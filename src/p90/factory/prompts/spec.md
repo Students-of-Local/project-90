@@ -26,12 +26,17 @@ $family_json
    into `skills/$family_id/scripts/check.py`. Keep the template's two layers: `check_runtime(input, output)`
    sees only the input and the answer and returns `FIX:` lines that tell the student what to change;
    `check_grade(case, output)` adds the hidden checks against `case["expected"]`. An empty list means pass.
-   The checker may import only the Python standard library; no network, files or subprocesses.
+   check.py and render.py are scanned, and any other import fails the family. Imports are limited to:
+   __future__, argparse, calendar, collections, csv, dataclasses, datetime, decimal, difflib, enum,
+   fractions, functools, hashlib, heapq, io, itertools, json, math, operator, pathlib, re, statistics, string,
+   sys, textwrap, tomllib, typing, unicodedata, uuid. No network, files or subprocesses.
    `check_grade` must reject any answer that differs from `case["expected"]` in one field. The factory tests
    every case with wrong answers made from the right one: a required field dropped, the first text field set
    to `"x"`, a field changed to another type, one character changed, junk appended, and an empty output.
-   If any of them passes, the family fails. So compare every field, text fields included (after any
-   normalization you document), and numbers within a stated tolerance.
+   If any of them passes, the family fails. So check each field's JSON type before its value (the number 1
+   and the string "1" differ, and so do `true` and "true"), compare every field, text fields included (after
+   any normalization you document), and compare numbers within a tolerance smaller than one unit of the
+   answer's last written digit: the one-character change can turn 12.345 into 12.341.
 4. `$test_path` is a `unittest` file that loads the checker by path
    (`Path(__file__).resolve().parents[2] / "skills" / "$family_id" / "scripts" / "check.py"` with
    `importlib.util`), proves valid outputs pass, and proves realistic bad outputs fail with a line such as

@@ -1,8 +1,10 @@
 """The author prompts must name only what the factory's own gates accept.
 
-1. A generator whose script is committed in the skill (A: gen_dev.py, C: gen_validation.py) is scanned
-   strictly, so every import its prompt allows is on the scanner's allowlist, and it never suggests `random`.
-2. The spec prompt names every wrong answer the mutation gate makes, so a checker written to it can pass.
+1. Every script the skill commits is scanned strictly: gen_dev.py (generator A), gen_validation.py (C), and
+   check.py and render.py (spec and dev fix). So every import a prompt allows is on the scanner's allowlist,
+   and no prompt suggests `random`.
+2. The spec prompt names every wrong answer the mutation gate makes, and how a checker catches the type and
+   last-digit changes, so a checker written to it can pass.
 """
 import re
 import unittest
@@ -12,7 +14,7 @@ from p90.factory.generate import mutations
 from p90.security import ALLOWED_PYTHON_IMPORTS
 
 PROMPTS = Path(__file__).resolve().parents[1] / "src" / "p90" / "factory" / "prompts"
-COMMITTED_SCRIPT_PROMPTS = ("generator_a.md", "generator_c.md")
+SCANNED_SCRIPT_PROMPTS = ("generator_a.md", "generator_c.md", "spec.md", "dev_fix.md")
 # How the spec prompt names each mutation kind; a new kind with no phrase here fails the test.
 MUTATION_PHRASES = {
     "drop field": "required field dropped",
@@ -33,14 +35,14 @@ def allowed_imports(text: str) -> list[str]:
 
 class CommittedScriptPromptsTest(unittest.TestCase):
     def test_every_allowed_import_passes_the_scanner(self):
-        for name in COMMITTED_SCRIPT_PROMPTS:
+        for name in SCANNED_SCRIPT_PROMPTS:
             with self.subTest(prompt=name):
                 imports = allowed_imports((PROMPTS / name).read_text(encoding="utf-8"))
                 self.assertTrue(imports)
                 self.assertEqual([i for i in imports if i not in ALLOWED_PYTHON_IMPORTS], [])
 
     def test_no_random_suggested(self):
-        for name in COMMITTED_SCRIPT_PROMPTS:
+        for name in SCANNED_SCRIPT_PROMPTS:
             with self.subTest(prompt=name):
                 self.assertNotIn("random.Random", (PROMPTS / name).read_text(encoding="utf-8"))
 
@@ -58,6 +60,16 @@ class SpecPromptMutationTest(unittest.TestCase):
         for kind in kinds:
             with self.subTest(kind=kind):
                 self.assertIn(MUTATION_PHRASES[kind], text)
+
+    def test_spec_prompt_shows_the_type_change_and_the_last_digit_change(self):
+        text = " ".join((PROMPTS / "spec.md").read_text(encoding="utf-8").split())
+        schema = {"type": "object", "properties": {"result": {"type": "number"}, "flag": {"type": "boolean"}}}
+        found = dict(mutations({"result": 12.345}, schema))
+        self.assertEqual(found["one char changed"], '{"result": 12.341}')
+        self.assertIn("can turn 12.345 into 12.341", text)
+        self.assertIn("smaller than one unit of the answer's last written digit", text)
+        self.assertEqual(dict(mutations({"flag": True}, schema))["change type"], {"flag": "true"})
+        self.assertIn("check each field's JSON type before its value", text)
 
 
 if __name__ == "__main__":
