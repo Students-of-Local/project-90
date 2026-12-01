@@ -17,8 +17,10 @@ order, wording and edge cases the way real work does.
   folding whitespace.
 - `expected` is exactly the answer the checker accepts: `check_grade(case, output)` returns `[]` when
   `output` is `expected` (as JSON text when it is an object). It must match the output schema below.
-- The same seed gives the same rows: derive every choice from `hashlib.sha256(f"{seed}-{n}".encode())`
-  or `random.Random(seed)`. Invent neutral names, numbers and places; never copy real personal data.
+- The same seed gives the same rows. Imports are limited to: argparse, hashlib, json, math, string,
+  datetime, decimal, itertools, collections, sys. There is no `random`: derive choices from
+  `hashlib.sha256(f"{seed}-{n}".encode())`. The script is committed in the skill and scanned, and any other
+  import fails it. Invent neutral names, numbers and places; never copy real personal data.
 
 ## The family file
 
