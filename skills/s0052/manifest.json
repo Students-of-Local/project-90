@@ -1,0 +1,220 @@
+{
+  "id": "s0052",
+  "title": "Clinical Research Coordinators: Participate in preparation and management of research budgets and monetary disbursements",
+  "domain": "Management Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0052"
+  ],
+  "scope": "Given a clinical research study budget summary (line items, amounts, categories, and disbursement records), produce a structured reconciliation of the budget against disbursements: totals, remaining balance, and percent utilized per category.",
+  "tags": [
+    "budget",
+    "disbursement",
+    "clinical-research",
+    "reconciliation"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Reconcile this clinical study budget against the disbursements: give total budget, total disbursed, remaining balance, and percent used for each category.",
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "study",
+      "total_budget",
+      "total_disbursed",
+      "remaining",
+      "categories"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "study": {
+        "type": "string",
+        "x-from-fact": "study"
+      },
+      "total_budget": {
+        "type": "number"
+      },
+      "total_disbursed": {
+        "type": "number"
+      },
+      "remaining": {
+        "type": "number"
+      },
+      "categories": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "category",
+            "budgeted",
+            "disbursed",
+            "percent_used"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "category": {
+              "type": "string",
+              "enum": [
+                "personnel",
+                "supplies",
+                "travel",
+                "overhead"
+              ]
+            },
+            "budgeted": {
+              "type": "number"
+            },
+            "disbursed": {
+              "type": "number"
+            },
+            "percent_used": {
+              "type": "number"
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_schema": {
+    "type": "object",
+    "required": [
+      "study",
+      "lines",
+      "disbursements"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "study": {
+        "type": "string",
+        "description": "Study name as written in the input."
+      },
+      "lines": {
+        "type": "array",
+        "description": "Budget line items.",
+        "items": {
+          "type": "object",
+          "required": [
+            "category",
+            "budgeted"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "category": {
+              "type": "string",
+              "enum": [
+                "personnel",
+                "supplies",
+                "travel",
+                "overhead"
+              ],
+              "description": "Budget category.",
+              "x-cues": {
+                "personnel": [
+                  "personnel",
+                  "salary",
+                  "staff"
+                ],
+                "supplies": [
+                  "supplies",
+                  "materials"
+                ],
+                "travel": [
+                  "travel",
+                  "mileage"
+                ],
+                "overhead": [
+                  "overhead",
+                  "indirect"
+                ]
+              }
+            },
+            "budgeted": {
+              "type": "number",
+              "description": "Budgeted amount for the category in dollars."
+            }
+          }
+        }
+      },
+      "disbursements": {
+        "type": "array",
+        "description": "Disbursement records.",
+        "items": {
+          "type": "object",
+          "required": [
+            "category",
+            "amount"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "category": {
+              "type": "string",
+              "enum": [
+                "personnel",
+                "supplies",
+                "travel",
+                "overhead"
+              ],
+              "description": "Category the disbursement is charged to.",
+              "x-cues": {
+                "personnel": [
+                  "personnel",
+                  "salary",
+                  "staff"
+                ],
+                "supplies": [
+                  "supplies",
+                  "materials"
+                ],
+                "travel": [
+                  "travel",
+                  "mileage"
+                ],
+                "overhead": [
+                  "overhead",
+                  "indirect"
+                ]
+              }
+            },
+            "amount": {
+              "type": "number",
+              "description": "Disbursed amount in dollars."
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "study": "Study Alpha-12",
+      "lines": [
+        {
+          "category": "personnel",
+          "budgeted": 50000
+        },
+        {
+          "category": "supplies",
+          "budgeted": 10000
+        }
+      ],
+      "disbursements": [
+        {
+          "category": "personnel",
+          "amount": 20000
+        },
+        {
+          "category": "supplies",
+          "amount": 2500
+        }
+      ]
+    }
+  ],
+  "onet_task_ids": [
+    "15586"
+  ]
+}
