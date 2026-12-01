@@ -1,0 +1,129 @@
+{
+  "id": "s0816",
+  "title": "Nurse Midwives: Write information in medical records or provide narrative summaries to communicate patient information",
+  "domain": "Healthcare Practitioners and Technical Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0816"
+  ],
+  "scope": "Given structured patient visit facts, write a short narrative summary of the patient's information for another health care provider, using only facts stated in the input.",
+  "tags": [
+    "medical-records",
+    "narrative-summary",
+    "handoff",
+    "nurse-midwife"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Write a narrative summary of this patient's information for another health care provider, based on the visit facts below.",
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "summary",
+      "patient_id",
+      "visit_type",
+      "key_findings"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "summary": {
+        "type": "string",
+        "x-from-fact": "narrative"
+      },
+      "patient_id": {
+        "type": "string",
+        "x-from-fact": "patient_id"
+      },
+      "visit_type": {
+        "type": "string",
+        "enum": [
+          "prenatal",
+          "postpartum",
+          "gynecologic",
+          "labor_delivery"
+        ]
+      },
+      "key_findings": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "x-from-fact": "findings[]"
+        }
+      }
+    }
+  },
+  "facts_schema": {
+    "type": "object",
+    "required": [
+      "patient_id",
+      "visit_type",
+      "narrative",
+      "findings"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "patient_id": {
+        "type": "string",
+        "description": "Invented anonymized patient identifier."
+      },
+      "visit_type": {
+        "type": "string",
+        "enum": [
+          "prenatal",
+          "postpartum",
+          "gynecologic",
+          "labor_delivery"
+        ],
+        "description": "Category of the visit.",
+        "x-cues": {
+          "prenatal": [
+            "prenatal",
+            "antenatal"
+          ],
+          "postpartum": [
+            "postpartum",
+            "postnatal"
+          ],
+          "gynecologic": [
+            "gynecologic",
+            "gyn visit"
+          ],
+          "labor_delivery": [
+            "labor",
+            "delivery"
+          ]
+        }
+      },
+      "narrative": {
+        "type": "string",
+        "description": "Free-text clinical narrative stated in the input."
+      },
+      "findings": {
+        "type": "array",
+        "description": "Clinical findings stated in the input.",
+        "items": {
+          "type": "string"
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "patient_id": "PT-4471",
+      "visit_type": "prenatal",
+      "narrative": "Thirty-two week gestation, reports mild ankle swelling.",
+      "findings": [
+        "blood pressure 118/76",
+        "fetal heart rate 140 bpm"
+      ]
+    }
+  ],
+  "onet_task_ids": [
+    "18456"
+  ]
+}
