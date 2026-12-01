@@ -22,6 +22,10 @@ def label(task_id: str, inside: bool, reason: str = "rule applied") -> dict:
     return {"task_id": task_id, "a": True, "b": inside, "c": True, "in_frame": inside, "reason": reason}
 
 
+def refusal(task_id: str, refused: object = 12, tries: object = 12) -> dict:
+    return {"task_id": task_id, "refused": refused, "tries": tries}
+
+
 class LabelFixture(FrameFixture):
     def setUp(self) -> None:
         super().setUp()
@@ -144,6 +148,25 @@ class TestIngest(LabelFixture):
         code, _, err = self.ingest("recheck", [label(chosen[0], True), label(other, True)])
         self.assertEqual(code, 1)
         self.assertIn(f'task_id "{other}" was not requested from recheck', err)
+
+    def test_c09_a_malformed_refusal_record_is_rejected(self) -> None:
+        bad = [refusal("1001", 0), refusal("1002", 13, 12), refusal("1003", True), refusal("1004", 1, True),
+               {**refusal("1005"), "reason": "refused"}, refusal("99999")]
+        code, _, err = self.ingest("haiku", [refusal("1000"), *bad])
+        self.assertEqual(code, 1)
+        self.assertEqual([line.split(":")[1] for line in err.splitlines()], [f" line {n}" for n in range(2, 8)])
+        self.assertEqual(err.count("1 <= refused <= tries"), 4)
+        self.assertIn("a refusal record has exactly task_id, refused, tries", err)
+        self.assertIn('task_id "99999" was not requested from haiku', err)
+        self.assertEqual(frame.load_labels(self.dir, "haiku"), {"1000": refusal("1000")})
+
+    def test_c10_a_label_and_a_refusal_record_never_replace_each_other(self) -> None:
+        self.assertEqual(self.ingest("haiku", [label("1000", True), refusal("1001")])[0], 0)
+        self.assertEqual(self.ingest("haiku", [refusal("1001")])[0], 0)
+        code, _, err = self.ingest("haiku", [refusal("1000"), label("1001", True), refusal("1001", 11)])
+        self.assertEqual(code, 1)
+        self.assertEqual(err.count("labels are never re-rolled"), 3)
+        self.assertEqual(frame.load_labels(self.dir, "haiku"), {"1000": label("1000", True), "1001": refusal("1001")})
 
 
 class TestReconcile(LabelFixture):
@@ -295,6 +318,108 @@ class TestReconcile(LabelFixture):
         self.finish()
         with self.assertRaises(SystemExit), mock.patch("sys.stderr", io.StringIO()):
             run_cli("frame", "reconcile", "--frame-dir", str(self.dir), "--rubric", str(self.dir / frame.RUBRIC_FILE))
+
+
+class TestRefusals(LabelFixture):
+    """Refusal records in the first pass, the adjudication and the recheck: rows C11 to C17."""
+
+    ASK = "Apply the rubric yourself and give your own label in the same format."
+
+    def label_first_pass(self, haiku_refused: tuple = (), flash_refused: tuple = ()) -> None:
+        self.haiku = {t: i % 2 == 0 for i, t in enumerate(self.ids)}
+        self.split = self.ids[2:5]
+        self.flash = {t: (not v if t in self.split else v) for t, v in self.haiku.items()}
+        for labeler, labels, refused in (("haiku", self.haiku, haiku_refused), ("flashlite", self.flash, flash_refused)):
+            self.assertEqual(self.ingest(labeler, [refusal(t) if t in refused else label(t, v) for t, v in labels.items()])[0], 0)
+        self.commit_labels("first pass")
+        self.chosen = frame.recheck_ids(frame.load_population(self.dir)[0], self.source["sha256"])
+
+    def reconcile(self, adjudicated: dict[str, dict], recheck: dict[str, dict] | None = None) -> dict:
+        """Adjudicate, recheck in agreement with the final label (rows in `recheck` win), commit and reconcile."""
+        self.assertEqual(self.ingest("adjudicator", list(adjudicated.values()))[0], 0)
+        final = {**self.haiku, **{t: not frame.is_refusal(r) and r["in_frame"] for t, r in adjudicated.items()}}
+        rows = [(recheck or {}).get(t) or label(t, final[t]) for t in self.chosen]
+        self.assertEqual(self.ingest("recheck", rows)[0], 0)
+        self.commit_labels("adjudication and recheck")
+        code, _, err = run_cli("frame", "reconcile", "--frame-dir", str(self.dir))
+        self.assertEqual(code, 0, err)
+        return json.loads((self.dir / frame.FRAME_META_FILE).read_text(encoding="utf-8"))
+
+    def in_frame(self) -> set[str]:
+        return {row["task_id"] for row in frame.read_jsonl(self.dir / frame.FRAME_FILE)}
+
+    def prompt(self, task_id: str) -> str:
+        rows = {row["task_id"]: row for row in frame.build_prompts(self.dir, "adjudicator")}
+        self.assertEqual(list(rows), sorted({task_id, *self.split}, key=int))
+        statement = frame.statement_text(next(r for r in frame.load_population(self.dir)[0] if r["task_id"] == task_id))
+        user = rows[task_id]["user"]
+        self.assertTrue(user.startswith(statement + "\n\n"), user)
+        self.assertIn("\nLabeler 2: ", rows[self.split[0]]["user"])  # two labels: unchanged
+        return user[len(statement):]
+
+    def test_c11_one_refusal_shows_the_adjudicator_the_other_label(self) -> None:
+        t = self.ids[1]
+        self.label_first_pass(haiku_refused=(t,))
+        self.assertEqual(self.prompt(t), "\n\nOne labeler gave no label for this task. The other labeler's label:\n"
+                                         f"Labeler 1: {frame._verdict(label(t, self.flash[t]))}\n{self.ASK}")
+
+    def test_c12_two_refusals_show_the_adjudicator_no_label(self) -> None:
+        t = self.ids[1]
+        self.label_first_pass(haiku_refused=(t,), flash_refused=(t,))
+        self.assertEqual(self.prompt(t), f"\n\nNeither labeler gave a label for this task.\n{self.ASK}")
+        self.assertEqual(self.ingest("adjudicator", [label(t, True)])[0], 0)
+
+    def test_c13_a_first_pass_refusal_takes_the_adjudicator_label(self) -> None:
+        t = self.ids[1]  # both first-pass labels would put it out; the adjudicator puts it in
+        self.label_first_pass(haiku_refused=(t,))
+        meta = self.reconcile({u: label(u, True) for u in (t, *self.split)})
+        self.assertIn(t, self.in_frame())
+        others = [u for u in self.ids if u != t]
+        self.assertEqual(meta["kappa_n"], len(self.ids) - 1)
+        self.assertAlmostEqual(meta["kappa"]["in_frame"], frame.cohen_kappa(
+            [self.haiku[u] for u in others], [self.flash[u] for u in others]), places=6)
+        self.assertEqual(meta["refusals"], {"haiku": 1, "flashlite": 0, "adjudicator": 0, "recheck": 0})
+        self.assertEqual((meta["first_pass"]["refused"], meta["first_pass"]["disagree"]), (1, 3))
+        listed = {row["task_id"]: row for row in frame.read_jsonl(self.dir / frame.DISAGREEMENTS_FILE)}
+        self.assertEqual((listed[t]["haiku"], listed[t]["flashlite"]), (refusal(t), label(t, False)))
+
+    def test_c14_an_adjudicator_refusal_is_out_of_the_frame(self) -> None:
+        self.label_first_pass()
+        t = self.split[0]
+        meta = self.reconcile({u: refusal(u) if u == t else label(u, True) for u in self.split})
+        self.assertNotIn(t, self.in_frame())
+        self.assertEqual(meta["adjudicated"], {"in": 2, "out": 1})
+        self.assertEqual(meta["refusals"], {"haiku": 0, "flashlite": 0, "adjudicator": 1, "recheck": 0})
+
+    def test_c15_a_recheck_refusal_is_left_out_of_label_error(self) -> None:
+        self.label_first_pass()
+        t = self.chosen[0]
+        meta = self.reconcile({u: label(u, True) for u in self.split}, {t: refusal(t)})
+        err = meta["label_error"]
+        self.assertEqual((err["n"], err["errors"]), (frame.RECHECK_SIZE - 1, 0))
+        self.assertEqual(err["agreed"]["n"] + err["adjudicated"]["n"], frame.RECHECK_SIZE - 1)
+        self.assertEqual(meta["refusals"]["recheck"], 1)
+
+    def test_c16_no_refusals_adds_only_the_new_keys(self) -> None:
+        self.label_first_pass()
+        meta = self.reconcile({u: label(u, True) for u in self.split})
+        self.assertEqual(set(meta), {"source", "rubric_sha256", "label_files", "labelers", "kappa", "kappa_n", "refusals",
+                                     "first_pass", "adjudicated", "label_error", "frame", "population_per_group"})
+        agreed = [u for u in self.ids if u not in self.split]
+        self.assertEqual(meta["first_pass"], {"both_in": sum(self.haiku[u] for u in agreed),
+                                              "both_out": sum(not self.haiku[u] for u in agreed), "disagree": 3, "refused": 0})
+        self.assertEqual((meta["kappa_n"], meta["refusals"]), (len(self.ids), dict.fromkeys(frame.LABELERS, 0)))
+        self.assertAlmostEqual(meta["kappa"]["in_frame"], frame.cohen_kappa(
+            [self.haiku[u] for u in self.ids], [self.flash[u] for u in self.ids]), places=6)
+        self.assertEqual((meta["label_error"]["n"], meta["adjudicated"]), (frame.RECHECK_SIZE, {"in": 3, "out": 0}))
+
+    def test_c17_first_pass_still_refuses_a_statement_with_no_label_or_record(self) -> None:
+        refused, missing = self.ids[0], self.ids[1]
+        self.assertEqual(self.ingest("haiku", [refusal(refused), *(label(t, True) for t in self.ids[2:])])[0], 0)
+        self.assertEqual(self.ingest("flashlite", [label(t, True) for t in self.ids])[0], 0)
+        with self.assertRaises(frame.FrameError) as caught:
+            frame.first_pass(self.dir, frame.load_population(self.dir)[0])
+        self.assertIn(f"haiku has no label for 1 statements (first: {missing})", str(caught.exception))
 
 
 def subprocess_bytes(repo: Path, *args: str) -> bytes:

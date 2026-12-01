@@ -7,8 +7,9 @@ reconciled by hand, so no custom_id is bought twice. Output names custom_id rang
 never prompt text or a key.
 
 A reply counts as a result only when it is one valid label for the task it was asked about, the
-same check ingest applies. An empty, missing, errored or invalid reply is resent until it has
-failed MAX_ATTEMPTS times in all; only then is it written to failed.jsonl.
+same check ingest applies. An empty, missing, errored, invalid or refused reply is resent until it
+has failed MAX_ATTEMPTS times in all. Then, when at least one try was a refusal, a refusal record
+is stored as its result and ingested like a label; otherwise it is written to failed.jsonl.
 """
 from __future__ import annotations
 
@@ -81,6 +82,11 @@ def attempts(error) -> int:
     return error["n"] if isinstance(error, dict) else 1
 
 
+def refusals(error) -> int:
+    """Refusals recorded so far for an errors entry; 0 for an entry written before refusals were counted."""
+    return error.get("refused", 0) if isinstance(error, dict) else 0
+
+
 class LabelRun:
     def __init__(
         self, labeler: str, rows: list[dict], *, runs_dir: Path, ledger, cfg, env: Mapping[str, str], bulk,
@@ -131,8 +137,11 @@ class LabelRun:
     def _read(self, path: Path) -> dict[str, dict]:
         return {row["custom_id"]: row for row in frame.read_jsonl(path)} if path.is_file() else {}
 
-    def valid(self, cid: str, text: str) -> bool:
-        """True when the reply is one valid label for the one task this request asked about."""
+    def valid(self, cid: str, text: str, record: bool = False) -> bool:
+        """True when the reply is one valid label for the one task this request asked about.
+
+        With `record`, a stored result may also be the refusal record absorb wrote; a reply never is.
+        """
         line = one_line(text)
         if len(line.splitlines()) != 1:  # ingest splits on U+2028, U+2029 and U+0085 too
             return False
@@ -140,7 +149,10 @@ class LabelRun:
             obj = json.loads(line)
         except (ValueError, RecursionError):
             return False
-        return frame.check_label(obj, {self.rows[cid]["task_id"]}, self.labeler) is None
+        allowed = {self.rows[cid]["task_id"]}
+        if record and isinstance(obj, dict) and frame.is_refusal(obj):
+            return frame.check_refusal(obj, allowed, self.labeler) is None
+        return frame.check_label(obj, allowed, self.labeler) is None
 
     def load(self, write: bool = True) -> dict:
         if not self.state_path.is_file():
@@ -164,17 +176,18 @@ class LabelRun:
         errors = state["errors"]
         # A chunk still open is counted when absorb collects it, so its custom_ids are left alone here.
         blocked = {c for ch in state["chunks"] if ch["status"] in ("submitting", "submitted") for c in ch["ids"]}
-        bad = [c for c, r in results.items() if c in self.rows and c not in blocked and not self.valid(c, r["text"])]
+        bad = [c for c, r in results.items()
+               if c in self.rows and c not in blocked and not self.valid(c, r["text"], record=True)]
         # An entry with no count was written under the old two-failure rule; one under a lower cap is resent too.
         old = [c for c, r in failed.items() if c in self.rows and c not in blocked and r.get("attempts", 2) < MAX_ATTEMPTS]
         if not write:  # a real load rewrites the files below, so only a dry run needs this
             self.requeued = set(bad) | set(old)
         for cid in bad:
             del results[cid]
-            errors[cid] = {"kind": "invalid", "n": attempts(errors.get(cid)) + 1}
+            errors[cid] = {"kind": "invalid", "n": attempts(errors.get(cid)) + 1, "refused": refusals(errors.get(cid))}
         for cid in old:
             entry = failed.pop(cid)
-            errors[cid] = {"kind": entry["error"], "n": entry.get("attempts", 2)}
+            errors[cid] = {"kind": entry["error"], "n": entry.get("attempts", 2), "refused": 0}
         if write and bad:
             write_atomic(self.results_path, jsonl(results[c] for c in self.order if c in results))
         if write and old:
@@ -332,7 +345,9 @@ class LabelRun:
                     tokens[i] += n
                 cost += self.cfg.cost(lane, self.model, reply.tokens_in, reply.tokens_out, reply.tokens_thinking,
                                       mode="batch", when=self.now())
-            if reply and reply.text.strip():
+            if reply and reply.refused:
+                kind = "refusal"  # retried like an invalid reply
+            elif reply and reply.text.strip():
                 if self.valid(cid, reply.text):
                     results.setdefault(cid, {"custom_id": cid, "task_id": self.rows[cid]["task_id"], "text": reply.text})
                     state["errors"].pop(cid, None)
@@ -347,11 +362,16 @@ class LabelRun:
             if cid in failed:
                 continue
             n = attempts(state["errors"].get(cid)) + 1
-            if n >= MAX_ATTEMPTS:  # the last attempt is final
+            refused = refusals(state["errors"].get(cid)) + (kind == "refusal")
+            if n >= MAX_ATTEMPTS and refused:  # the last attempt is final; a refusal stores a refusal record
+                record = {"task_id": self.rows[cid]["task_id"], "refused": refused, "tries": n}
+                results.setdefault(cid, {"custom_id": cid, "task_id": record["task_id"], "text": json.dumps(record)})
+                state["errors"].pop(cid, None)
+            elif n >= MAX_ATTEMPTS:
                 failed[cid] = {"custom_id": cid, "error": kind, "attempts": n}
                 state["errors"].pop(cid, None)
             else:
-                state["errors"][cid] = {"kind": kind, "n": n}
+                state["errors"][cid] = {"kind": kind, "n": n, "refused": refused}
         write_atomic(self.results_path, jsonl(results[c] for c in self.order if c in results))
         if failed:
             write_atomic(self.failed_path, jsonl(failed[c] for c in self.order if c in failed))

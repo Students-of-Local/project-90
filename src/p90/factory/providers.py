@@ -42,6 +42,7 @@ class Reply:
     tokens_out: int = 0
     tokens_thinking: int = 0
     request_id: str = ""
+    refused: bool = False  # the provider marked the reply a refusal
 
 
 class ProviderError(Exception):

@@ -72,6 +72,7 @@ def _anthropic_reply(message) -> Reply:
         tokens_out=usage.output_tokens - thinking,
         tokens_thinking=thinking,
         request_id=message.id,
+        refused=getattr(message, "stop_reason", None) == "refusal",
     )
 
 
@@ -154,14 +155,25 @@ def _gemini_guard(lane: Lane, request):
         raise _network_error(exc) from None
 
 
+# Gemini marks a refusal by a candidate's finish reason, or by a block reason when it refused the prompt.
+GEMINI_REFUSED = ("SAFETY", "PROHIBITED_CONTENT", "BLOCKLIST", "SPII")
+
+
+def _gemini_refused(finish_reason, block_reason) -> bool:
+    return bool(block_reason) or getattr(finish_reason, "name", finish_reason) in GEMINI_REFUSED
+
+
 def _gemini_reply(response) -> Reply:
     usage = response.usage_metadata
+    first = (response.candidates or [None])[0]
     return Reply(
         text=response.text or "",
         tokens_in=usage.prompt_token_count or 0,
         tokens_out=usage.candidates_token_count or 0,
         tokens_thinking=usage.thoughts_token_count or 0,
         request_id=response.response_id or "",
+        refused=_gemini_refused(getattr(first, "finish_reason", None),
+                                getattr(response.prompt_feedback, "block_reason", None)),
     )
 
 
@@ -292,12 +304,14 @@ def _gemini_file_item(lane: Lane, row: dict) -> BulkItem:
     response = row.get("response")
     if not response:
         return BulkItem(row.get("key", ""), None, _gemini_error(lane, row.get("error")))
-    parts = ((response.get("candidates") or [{}])[0].get("content") or {}).get("parts") or []
+    first = (response.get("candidates") or [{}])[0]
+    parts = (first.get("content") or {}).get("parts") or []
     usage = response.get("usageMetadata") or {}
     return BulkItem(row.get("key", ""), Reply(
         text="".join(p.get("text", "") for p in parts if not p.get("thought")),
         tokens_in=usage.get("promptTokenCount", 0), tokens_out=usage.get("candidatesTokenCount", 0),
         tokens_thinking=usage.get("thoughtsTokenCount", 0), request_id=response.get("responseId", ""),
+        refused=_gemini_refused(first.get("finishReason"), (response.get("promptFeedback") or {}).get("blockReason")),
     ))
 
 
