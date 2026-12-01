@@ -1,20 +1,44 @@
-"""A stage that a stop abandons gives its try back; a failure or a kill keeps it (issue #131)."""
+"""A stop at an author stage gives its try back once; a held-out stop, a failure or a kill keeps it (issue #131)."""
 from __future__ import annotations
 
-from p90.factory.queue import QueueError, Stopping
-from tests.test_factory_queue import QueueHarness, grade, stage_file, write_cases
+import json
+import shutil
+
+from p90.factory.author import protocol
+from p90.factory.family import family_sha256
+from p90.factory.grade import Grader
+from p90.factory.queue import MAX_ATTEMPTS, STOPPED_REASON, QueueError, Stopping
+from tests.factory_family_fixtures import FAMILY_ID, MANIFEST, ROOT, family, skill_files
+from tests.test_factory_queue import QueueHarness, stage_file, write_cases
 
 
-class StopKeepsAttempt(QueueHarness):
+class StopHarness(QueueHarness):
+    FID = "f1"
+
     def setUp(self) -> None:
         super().setUp()
         self.ran: list[str] = []
-        self.queue.add("f1")
+        self.events: list[tuple[str, str, str]] = []
+        self.queue.progress = lambda event: self.events.append(
+            (event.get("stage"), event.get("status"), event.get("reason"))) if event["event"] == "factory.stage" else None
 
     def runner(self, ctx) -> None:
         self.ran.append(ctx.stage)
         write_cases(ctx)
         stage_file(ctx, f"seeds {ctx.seeds}")
+
+    def where(self) -> tuple:
+        row = self.queue.row(self.FID)
+        return row["stage"], row["status"], row["attempts"]
+
+    def worktree(self):
+        return self.state / "worktrees" / self.FID
+
+
+class StopKeepsAttempt(StopHarness):
+    def setUp(self) -> None:
+        super().setUp()
+        self.queue.add("f1")
 
     def raising_at(self, stage: str, *errors: BaseException):
         """A runner that raises the next of `errors` each time it reaches `stage`, then runs normally."""
@@ -29,10 +53,6 @@ class StopKeepsAttempt(QueueHarness):
             self.runner(ctx)
         return runner
 
-    def where(self) -> tuple:
-        row = self.family()
-        return row["stage"], row["status"], row["attempts"]
-
     def test_a_stop_in_the_runner_gives_the_try_back_and_the_stage_runs_again(self) -> None:
         runner = self.raising_at("spec", ValueError("bad output"), Stopping())
         self.queue.resume(runner)  # a real failure first, so the given-back count is not just zero
@@ -40,24 +60,66 @@ class StopKeepsAttempt(QueueHarness):
         with self.assertRaises(Stopping):
             self.queue.resume(runner)
         self.assertEqual(self.where(), ("claimed", "queued", 1))
-        self.assertFalse((self.state_dir_worktree() / "half-written.txt").exists())  # the guard's restore ran
+        self.assertEqual((self.family()["parked_reason"], self.events[-1]), (STOPPED_REASON, ("spec", "stopped", "try given back")))
+        self.assertFalse((self.worktree() / "half-written.txt").exists())  # the guard's restore ran
         self.queue.resume(runner)
         self.assertEqual((self.where(), self.ran[:3]), (("pr", "done", 0), ["spec", "spec", "spec"]))
 
-    def test_a_stop_while_grading_heldout_gives_the_try_back(self) -> None:
-        stops = [Stopping()]
+    def test_stops_at_one_stage_use_its_tries_and_end_the_family(self) -> None:
+        runner = self.raising_at("generator", *[Stopping() for _ in range(20)])
+        passes = 0
+        while self.family()["status"] not in ("done", "failed") and passes < 20:
+            passes += 1
+            try:
+                self.queue.resume(runner)
+            except Stopping:
+                pass
+        # One free stop, then MAX_ATTEMPTS kept tries, then the pass that marks it failed.
+        self.assertEqual((self.where(), self.ran.count("generator"), passes),
+                         (("spec", "failed", MAX_ATTEMPTS), MAX_ATTEMPTS + 1, MAX_ATTEMPTS + 2))
+        self.assertEqual([e[2] for e in self.events if e[1] == "stopped"], ["try given back"] + ["try kept"] * MAX_ATTEMPTS)
 
-        def grader(ctx) -> None:
-            if ctx.stage == "heldout" and stops:
-                raise stops.pop()
-            grade(ctx)
+    def test_a_stop_after_a_finished_try_is_free_again(self) -> None:
+        runner = self.raising_at("spec", Stopping(), ValueError("bad output"), Stopping())
+        for expected in (0, 1, 1):
+            try:
+                self.queue.resume(runner)
+            except Stopping:
+                pass
+            self.assertEqual(self.where(), ("claimed", "queued", expected))
 
-        self.queue.grader = grader
+    def test_a_stop_between_counting_and_starting_the_stage_gives_the_try_back(self) -> None:
+        emit = self.queue._emit
+
+        def stop_on_start(family_id, stage, status, reason=""):
+            if status == "started":
+                raise Stopping
+            emit(family_id, stage, status, reason)
+
+        self.queue._emit = stop_on_start
         with self.assertRaises(Stopping):
             self.queue.resume(self.runner)
-        self.assertEqual(self.where(), ("dev_eval", "queued", 0))
+        self.assertEqual((self.where(), self.ran), (("claimed", "queued", 0), []))
+        self.queue._emit = emit
         self.queue.resume(self.runner)
         self.assertEqual(self.where(), ("pr", "done", 0))
+
+    def test_a_stop_after_the_commit_gives_the_try_back_and_advances_on_the_committed_stage(self) -> None:
+        commit = self.queue._commit
+
+        def commit_then_stop(worktree, family_id, stage, parent):
+            commit(worktree, family_id, stage, parent)
+            if stage == "spec":
+                raise Stopping
+
+        self.queue._commit = commit_then_stop
+        with self.assertRaises(Stopping):
+            self.queue.resume(self.runner)
+        self.assertEqual((self.where(), self.ran), (("claimed", "queued", 0), ["spec"]))
+        self.queue._commit = commit
+        self.queue.resume(self.runner)
+        self.assertEqual(self.where(), ("pr", "done", 0))
+        self.assertEqual(self.ran.count("spec"), 1)  # the committed spec was pushed, not run again
 
     def test_a_stage_that_fails_on_its_own_keeps_the_try(self) -> None:
         self.queue.resume(self.raising_at("spec", QueueError("stage refused")))
@@ -70,5 +132,59 @@ class StopKeepsAttempt(QueueHarness):
         self.queue.resume(self.runner, gate=lambda: next(opens, False))
         self.assertEqual((self.where(), self.ran), (("claimed", "queued", 1), []))
 
-    def state_dir_worktree(self):
-        return self.state / "worktrees" / "f1"
+
+def made_up_rows(word: str) -> list[dict]:
+    """Cases for this test only; the held-out ones go to its own temp state dir."""
+    return [{"id": f"{word}-{s}-{k}", "sample_no": s, "input": f"name: {word}{s}x{k}; count: {k}",
+             "expected": {"name": f"{word}{s}x{k}", "count": k}} for s in (10, 11) for k in range(5)]
+
+
+class HeldoutStopWithTheRealGrader(StopHarness):
+    """The production Grader logs the blind attempt in the state dir before the student sees a case, so a stop
+    there can never be given back: the rerun of the unchanged skill fails the family."""
+    FID = FAMILY_ID
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.fam = family(2)
+        (self.repo / "factory" / "families").mkdir(parents=True)
+        (self.repo / "factory" / "families" / f"{FAMILY_ID}.json").write_text(json.dumps(self.fam, indent=2))
+        shutil.copytree(ROOT / "skills" / "_template", self.repo / "skills" / "_template")
+        self.git(self.repo, "add", "-A")
+        self.git(self.repo, "commit", "-q", "-m", "family file")
+        self.git(self.repo, "push", "-q", "origin", "HEAD:main")
+        self.queue.add(FAMILY_ID)
+        self.evaluated: list[str] = []
+        self.queue.grader = Grader(evaluate=self.evaluate, certify=None, state=self.state, model="student-1")
+
+    def runner(self, ctx) -> None:
+        self.ran.append(ctx.stage)
+        if ctx.stage == "spec":
+            manifest = {**MANIFEST, "onet_task_ids": [t["task_id"] for t in self.fam["tasks"]]}
+            files = skill_files(**{f"skills/{FAMILY_ID}/manifest.json": json.dumps(manifest)})
+            record = protocol(self.fam, family_sha256(ctx.worktree, FAMILY_ID), "student-1")
+            files[f"skills/{FAMILY_ID}/protocol.json"] = json.dumps(record, indent=2) + "\n"
+            for name, content in files.items():
+                (ctx.worktree / name).parent.mkdir(parents=True, exist_ok=True)
+                (ctx.worktree / name).write_text(content)
+        elif ctx.stage == "generator":
+            dev = ctx.worktree / "skills" / FAMILY_ID / "evals" / "dev.jsonl"
+            dev.parent.mkdir(parents=True, exist_ok=True)
+            dev.write_text("".join(json.dumps(row) + "\n" for row in made_up_rows("devword")))
+            ctx.write_heldout(made_up_rows("blindword"))
+
+    def evaluate(self, sid, mode, root, model) -> dict:
+        self.evaluated.append(mode)
+        raise Stopping  # the student is mid-run when the stop lands
+
+    def test_a_stop_while_the_real_grader_runs_keeps_the_try_and_the_rerun_fails_the_family(self) -> None:
+        with self.assertRaises(Stopping):
+            self.queue.resume(self.runner)
+        self.assertEqual((self.where(), self.evaluated), (("dev_eval", "queued", 1), ["bare"]))
+        self.assertEqual(self.events[-1], ("heldout", "stopped", "try kept"))
+        attempt = json.loads((self.state / "factory" / "heldout" / FAMILY_ID / "attempt-1.json").read_text())
+        self.assertEqual(attempt["status"], "error")  # the blind attempt was used before the stop
+        self.queue.resume(self.runner)
+        row = self.queue.row(FAMILY_ID)
+        self.assertEqual((row["status"], row["parked_reason"], self.evaluated),
+                         ("failed", "held-out rerun of an unchanged skill", ["bare"]))

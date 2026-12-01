@@ -160,6 +160,14 @@ class DaemonCase(unittest.TestCase):
     def test_m2_stopping_is_a_base_exception_and_not_an_exception(self) -> None:
         self.assertTrue(issubclass(d.Stopping, BaseException) and not issubclass(d.Stopping, Exception))
 
+    def test_only_the_first_signal_in_a_pass_raises(self) -> None:
+        daemon = self.daemon()
+        daemon._in_pass = True
+        with self.assertRaises(d.Stopping):
+            daemon._on_signal(signal.SIGTERM, None)
+        daemon._on_signal(signal.SIGTERM, None)  # lands in the queue's stop handler: it must finish its write
+        self.assertTrue(daemon.stopped.is_set())
+
     def test_l3_a_paused_file_that_is_not_a_json_object_or_unreadable_still_pauses(self) -> None:
         paused = self.queue.directory / "factory" / "PAUSED"
         paused.parent.mkdir(parents=True)

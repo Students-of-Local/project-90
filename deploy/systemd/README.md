@@ -38,9 +38,13 @@ Keys live only in the process environment. They are never written to disk, to th
 - Below `P90_FACTORY_MIN_MEM_GB` (default 3) available memory, it skips the pass and retries in 60 s.
 - `systemctl --user stop p90-factory` sends SIGTERM: the daemon stops the credits post, flushes the webhook
   and exits 0.
-- A stop or restart while a stage is running abandons that stage the way a kill does. It is redone on the
-  next start, and the abandoned run counts as one of the stage's 3 tries. Three stops during one stage mark
-  the family failed for a person, so pause first (`p90 factory pause`) and stop once no stage is running.
+- A stop or restart while a stage is running abandons that stage, which is redone on the next start. At an
+  author stage (spec, generator, dev_eval) the first stop gives the try back; a stop at a stage whose last
+  try also ended in a stop counts as one of its 3 tries, so restarts faster than a stage can finish still
+  end in a failed family, not an endless loop. A stop during a held-out stage (heldout, certified, pr)
+  always counts, and one during heldout grading uses up the blind attempt and fails the family. A kill
+  (SIGKILL, power loss) always counts. So pause first (`p90 factory pause`) and stop once no stage is
+  running, above all before a held-out stage.
 - Pause, stop and the disk floor are checked before every family and every stage, so a running stage
   finishes (or is abandoned on stop) and no new one starts.
 - A family moves through the stages claimed, spec, generator, dev_eval, heldout, certified and pr.

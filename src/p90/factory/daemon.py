@@ -196,9 +196,10 @@ class Daemon:
             LOG.warning("alert not sent: %s", type(exc).__name__)
 
     def _on_signal(self, signum, frame) -> None:
+        first = not self.stopped.is_set()
         self.stopped.set()
-        if self._in_pass:
-            raise Stopping  # abandon the stage; the queue gives its try back and runs it again
+        if self._in_pass and first:  # a second signal must not cut the queue's stop handler short
+            raise Stopping  # abandon the stage; it runs again, and an author stage gives its try back once
 
     def serve(self) -> None:
         """Loop until SIGTERM or SIGINT."""

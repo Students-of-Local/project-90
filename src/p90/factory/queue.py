@@ -89,8 +89,15 @@ class HeldoutFailed(QueueError):
 class Stopping(BaseException):
     """Raised on SIGTERM or SIGINT mid-pass; a BaseException so no `except Exception` parks a family for it.
 
-    A stage it abandons gives its try back: the row goes back to queued and the stage runs again on the next pass.
-    A kill runs no handler, so a killed stage keeps its try."""
+    The abandoned stage runs again on the next pass, and the row goes back to queued with STOPPED_REASON.
+    An author stage (spec, generator, dev_eval) gives its try back, but only once per counted try: a stop at
+    a stage whose last try also ended in a stop keeps that try, so restarts faster than the stage can finish
+    still end in MAX_ATTEMPTS. A held-out stage (heldout, certified, pr) always keeps its try, since the
+    grader logs the blind attempt before the student sees a case and the rerun of an unchanged skill fails
+    the family anyway: pause before a stop. A kill runs no handler, so a killed stage keeps its try."""
+
+
+STOPPED_REASON = "stopped mid-stage; it runs again"
 
 
 class HeldoutHold(QueueError):
@@ -1147,8 +1154,13 @@ class Queue:
                         raise
                     self._guard(worktree, family_id, stage, parent, before, pinned)
                     self._commit(worktree, family_id, stage, parent)
-                except Stopping:  # a stop is not the stage's failure: give the try back and run it again next pass
-                    self._update(family_id, attempts=row["attempts"], status="queued")
+                except Stopping:  # not the stage's own failure: see Stopping for when the try is given back
+                    give_back = stage not in QUEUE_STAGES and row["parked_reason"] != STOPPED_REASON
+                    self._update(
+                        family_id, attempts=row["attempts"] + (0 if give_back else 1),
+                        parked_reason=STOPPED_REASON, status="queued",
+                    )
+                    self._emit(family_id, stage, "stopped", "try given back" if give_back else "try kept")
                     raise
             self._git("push", "-q", "origin", row["branch"], cwd=worktree)
             self._update(
