@@ -241,10 +241,18 @@ async function main() {
     // Case 7: with the socket refused, the page still loads from the poll endpoint.
     hub.wsEnabled = false;
     hub.deskUp = true;
-    hub.feed = FIX("loaded");
+    // Its feed adds a short run (below the certification bar), a factory failure and a budget-only note.
+    const f7 = FIX("loaded"), t0 = Date.parse(f7.repo_status.latest_results[0].timestamp_utc), at = (m) => new Date(t0 + m * 60000).toISOString();
+    f7.repo_status.latest_results.unshift({ split: "heldout", mode: "distilled", skill: "short-run", passed: 12, failed: 0, total: 12, seeds: 1, timestamp_utc: at(30) });
+    f7.events.unshift({ source: "agent", stage: "authoring", summary: "spec started. claude-1 spent 0 left 190.00", timestamp_utc: at(26) },
+      { source: "agent", stage: "failed", summary: "heldout failed (timeout). claude-1 spent 3 left 187.00; cerebras spent 0 left no cap", timestamp_utc: at(25) });
+    hub.feed = f7;
     const p3 = await ctx.newPage();
     await p3.goto(hub.url);
     await p3.waitForFunction(() => document.getElementById("ro-big").textContent === "5.3%");
+    assert.deepEqual(await p3.$$eval("#events li .txt", (els) => els.map((e) => [e.textContent, e.className.trim()])),
+      [["short-run passed, 12 of 12 blind", "txt"], ["heldout failed (timeout).", "txt k-bad"],
+        ["crm-lead-qualify certified, 36 of 36 blind", "txt k-ok"], ["shipping-tracking-extract certified, 36 of 36 blind", "txt k-ok"]]);
     await p3.close();
 
     // Case 8: any other host (a GitHub Pages copy) gets a link to the live page and makes no hub calls.

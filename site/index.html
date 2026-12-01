@@ -577,9 +577,10 @@ footer a { display: inline-flex; align-items: center; min-height: 24px; }
 
   // Recent: blind held-out results and hub events, one line per distinct text, shown newest first.
   // Results keep up to RECENT_N - 1 slots, so busy agents never push every result out; the newest event gets the rest.
-  // Dropped: GitHub plumbing that is not a merge or verdict, and lane budget notes ("spent 0 left 190.00").
+  // Dropped: GitHub plumbing that is not a merge or verdict. Factory notes end in a lane budget list
+  // ("headline. claude-1 spent 0 left 190.00; ..."): a verdict keeps its headline, anything else is dropped.
   // "certified" only when the row meets the registry bar (no failures, 3+ seeds, 30+ trials); otherwise "passed".
-  var RECENT_N = 4, VERDICT = /^(certified|merged|failed|blocked)$/, BUDGET = /^spec started\.|\bspent \d+(\.\d+)? left\b/;
+  var RECENT_N = 4, VERDICT = /^(certified|merged|failed|blocked)$/, LANES = /[\w.-]+ spent \d+(\.\d+)? left /;
   function newestDistinct(list, seen) {
     list.sort(function (a, b) { return (Date.parse(b.t) || 0) - (Date.parse(a.t) || 0); });
     return list.filter(function (x) { if (seen[x.text]) return false; seen[x.text] = true; return true; });
@@ -588,7 +589,8 @@ footer a { display: inline-flex; align-items: center; min-height: 24px; }
     var res = [], evs = [], seen = {};
     (Array.isArray(rs.latest_results) ? rs.latest_results : []).forEach(function (r) {
       if (!r || r.split !== "heldout" || (r.mode && r.mode !== "distilled")) return;
-      var passed = num(r.passed), failed = num(r.failed), total = num(r.total) || passed + failed, skill = String(r.skill || r.task || "skill");
+      var passed = num(r.passed), failed = r.failed == null ? Math.max(0, num(r.total) - passed) : num(r.failed);
+      var total = num(r.total) || passed + failed, skill = String(r.skill || r.task || "skill");
       if (total <= 0) return;
       var cert = !failed && passed === total && total >= 30 && num(r.seeds) >= 3;
       res.push({ t: r.timestamp_utc, stage: failed ? "failed" : cert ? "certified" : "",
@@ -597,7 +599,14 @@ footer a { display: inline-flex; align-items: center; min-height: 24px; }
     (Array.isArray(f.events) ? f.events : []).forEach(function (e) {
       if (!e || typeof e !== "object") return;
       var text = String(e.summary || e.text || "");
-      if (!text || /^GitHub event:/i.test(text) || BUDGET.test(text) || (e.source === "github" && !VERDICT.test(e.stage))) return;
+      if (!text || /^GitHub event:/i.test(text) || (e.source === "github" && !VERDICT.test(e.stage))) return;
+      var li = text.search(LANES);
+      if (li >= 0) {
+        if (!VERDICT.test(e.stage)) return;
+        var cut = text.lastIndexOf(". ", li);
+        text = (cut >= 0 ? text.slice(0, cut + 1) : text.slice(0, li)).trim();
+        if (!text) return;
+      }
       evs.push({ t: e.timestamp_utc || e.at_utc, stage: String(e.stage || ""), text: text });
     });
     res = newestDistinct(res, seen); evs = newestDistinct(evs, seen);
