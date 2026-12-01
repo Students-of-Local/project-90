@@ -116,6 +116,8 @@ class Daemon:
         self.directory = Path(queue.directory)
         self.disk_floor, self.memory_floor = read_floors(self.env)
         self.announced = False
+        self.memory_closed = False  # the gate closed for memory during the pass
+        self._last_alert = ""
         self._in_pass = False
 
     def step(self) -> float:
@@ -128,9 +130,8 @@ class Daemon:
         self.announced = False
         if self._disk_pause():
             return PAUSE_POLL_SECONDS
-        available = _memory_available_gb(self.meminfo)
-        if available is not None and available < self.memory_floor:
-            LOG.warning("pass skipped: %.1f GB memory available, floor %g GB", available, self.memory_floor)
+        self.memory_closed = False
+        if self._memory_low():
             return MEMORY_WAIT_SECONDS
         try:
             self._in_pass = True  # first, so a signal from here on abandons the pass
@@ -139,22 +140,39 @@ class Daemon:
             self.queue.run(self.runner, sleep=self._sleep, gate=self._gate)
         finally:
             self._in_pass = False
+        if self.memory_closed:
+            return MEMORY_WAIT_SECONDS
         return 0.0 if paused_line(self.directory) is not None else IDLE_SECONDS  # announce a pause at once
 
     def _gate(self) -> bool:
-        """Checked before every family and stage: False once stopping, paused, or under the disk floor."""
-        return not (self.stopped.is_set() or paused_line(self.directory) is not None or self._disk_pause())
+        """Checked before every family and stage: False once stopping, paused, or under the disk or memory floor."""
+        return not (
+            self.stopped.is_set() or paused_line(self.directory) is not None or self._disk_pause() or self._memory_low()
+        )
+
+    def _memory_low(self) -> bool:
+        """Under the memory floor: the pass waits; no PAUSED file and no alert."""
+        available = _memory_available_gb(self.meminfo)
+        if available is None or available >= self.memory_floor:
+            return False
+        if not self.memory_closed:
+            LOG.warning("pass skipped: %.1f GB memory available, floor %g GB", available, self.memory_floor)
+        self.memory_closed = True
+        return True
 
     def _disk_pause(self) -> bool:
-        """Under the disk floor: write PAUSED, post the paused event and send the one alert."""
+        """Under the disk floor: send the one alert, write PAUSED and post the paused event."""
         low = self._low_disk()
         if not low:
             return False
-        pause(self.directory, low, self.queue.ledger.redact)
         LOG.warning("factory paused: %s", low)
+        self._alert(low)  # first: a disk too full for PAUSED must still raise the alarm
+        try:
+            pause(self.directory, low, self.queue.ledger.redact)
+        except OSError as exc:  # the gate stays closed, and the next poll checks the disk again
+            LOG.warning("PAUSED not written: %s", type(exc).__name__)
         self.queue._emit_queue("paused", None)
         self.announced = True
-        self._alert(low)
         return True
 
     def _sleep(self, seconds: float) -> None:
@@ -172,6 +190,9 @@ class Daemon:
             LOG.warning("alert not sent: %s is unset", ALERT_ENV)
             return
         key = f"p90-disk-{datetime.now(timezone.utc):%Y-%m-%d-%H}"
+        if key == self._last_alert:  # once an hour at most, when PAUSED could not be written
+            return
+        self._last_alert = key
         try:
             self.post(url, {"title": "P90 factory paused", "body": reason}, {"Idempotency-Key": key}, ALERT_TIMEOUT_SECONDS)
         except Exception as exc:  # the message may carry the URL, which may carry a token

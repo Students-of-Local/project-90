@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import contextlib
+import errno
 import io
 import os
 import re
@@ -195,9 +196,48 @@ class DaemonQueueCase(QueueHarness):
                 d.pause(self.state, "operator pause", str)
             write_cases(ctx)
 
-        self.gated(runner).serve()
+        events, waits = [], []
+        self.queue.progress = events.append
+        daemon = self.gated(runner)
+        daemon.wait = lambda seconds: waits.append(seconds) or len(waits) > 1
+        daemon.serve()
         self.assertEqual(calls, ["spec"])
         self.assertTrue(all(row["status"] == "queued" for row in self.queue.rows()))
+        self.assertEqual([e["status"] for e in events if e["event"] == "factory.queue"], ["paused"])  # no `parked`
+        self.assertEqual(waits, [0.0, 30])  # a pass that ends paused announces at once
+
+    def test_r2_memory_under_the_floor_during_a_stage_closes_the_gate_without_pausing(self) -> None:
+        for family in ("f1", "f2"):
+            self.queue.add(family)
+        meminfo, calls, waits = self.root / "meminfo", [], []
+        meminfo.write_text(f"MemAvailable: {10 * 1024 * 1024} kB\n")
+
+        def runner(ctx) -> None:
+            calls.append(ctx.stage)
+            meminfo.write_text(f"MemAvailable: {1024 * 1024} kB\n")
+            write_cases(ctx)
+
+        daemon = self.gated(runner, **{d.MEMORY_ENV: "3"})
+        daemon.meminfo, daemon.wait = meminfo, lambda seconds: waits.append(seconds) or True
+        with self.assertLogs("p90.factory"):
+            daemon.serve()
+        self.assertEqual((calls, d.paused_line(self.state), waits), (["spec"], None, [60]))
+
+    def test_r2_a_full_disk_that_cannot_hold_paused_still_alerts_once_and_stays_closed(self) -> None:
+        self.queue.add("f1")
+        calls, posts = [], []
+
+        def full(*args, **kwargs):
+            raise OSError(errno.ENOSPC, "No space left on device")
+
+        daemon = self.gated(lambda ctx: calls.append(ctx.stage), **{d.DISK_ENV: "20", d.ALERT_ENV: "https://hooks.example.invalid/x"})
+        daemon.disk_usage, daemon.post = (lambda path: SimpleNamespace(free=0)), (lambda *call: posts.append(call))
+        waits: list[float] = []
+        daemon.wait = lambda seconds: waits.append(seconds) or len(waits) > 1  # two steps, then stop
+        with mock.patch.object(d, "pause", full), self.assertLogs("p90.factory") as logs:
+            daemon.serve()
+        self.assertEqual((calls, len(posts), waits), ([], 1, [30, 30]))
+        self.assertIn("PAUSED not written: OSError", "\n".join(logs.output))
 
     def test_h1_disk_under_the_floor_after_the_first_stage_runs_no_further_stage(self) -> None:
         for family in ("f1", "f2"):
