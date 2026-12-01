@@ -148,7 +148,7 @@ async function main() {
     assert.deepEqual(await page.$$eval("input, textarea", (els) => els.map((e) => `${e.id}:${e.type}`)), ["sp-name:text", "sp-url:url", "sp-logo:file", "sp-amount:number"],
       "the only inputs are the sponsor form's; the page collects no tokens");
     assert.ok(hub.hits.includes("/p90/api/live"), "first paint comes from /p90/api/live");
-    await page.waitForFunction(() => /Desk unavailable\. Trying again in \d+ seconds\./.test(document.getElementById("desk-count").textContent));
+    await page.waitForFunction(() => /Desk offline\. Retrying in \d+s\./.test(document.getElementById("desk-count").textContent));
     const firstHits = deskHits(hub);
     await new Promise((r) => setTimeout(r, 3500));
     assert.ok(deskHits(hub) > firstHits, `the desk retries after a 404 (hits ${firstHits} then ${deskHits(hub)})`);
@@ -246,7 +246,7 @@ async function main() {
     assert.equal(await p2.$eval("#groups", (e) => e.hidden), true);
     assert.match(await text(p2, "#agents-note"), /^1 working\. 0 desk leases held\.$/);
     assert.match(await text(p2, "#units"), /No open units yet/);
-    await p2.waitForFunction(() => /Desk unavailable/.test(document.getElementById("desk-count").textContent));
+    await p2.waitForFunction(() => /Desk offline/.test(document.getElementById("desk-count").textContent));
     // A burst of desk_summary changes while the desk is down must not skip the backoff: each push
     // would otherwise force an immediate /desk fetch from every open page.
     const burstStart = deskHits(hub);
@@ -658,7 +658,7 @@ async function main() {
         const f = document.querySelector(".desk-foot"), c = document.getElementById("desk-count"), m = document.getElementById("more");
         const keep = [c.textContent, m.hidden], h = () => Math.round(f.getBoundingClientRect().height);
         c.textContent = ""; m.hidden = true; const empty = h();
-        c.textContent = "Desk unavailable. Trying again in 30 seconds."; const notice = h();
+        c.textContent = "Desk offline. Retrying in 30s."; const notice = h();
         c.textContent = "Showing 8 of 40 units"; m.hidden = false; const button = h();
         [c.textContent, m.hidden] = keep;
         return { empty, notice, button };
@@ -833,7 +833,7 @@ async function main() {
     for (const width of [390, 320]) {
       const fctx = await browser.newContext({ viewport: { width, height: 844 } });
       const footH = (pg) => pg.$eval(".desk-foot", (f) => Math.round(f.getBoundingClientRect().height));
-      const notice = (pg) => pg.waitForFunction(() => /^Desk unavailable/.test(document.getElementById("desk-count").textContent));
+      const notice = (pg) => pg.waitForFunction(() => /^Desk offline/.test(document.getElementById("desk-count").textContent));
       hub.feed = FIX("loaded"); hub.deskUp = false; hub.extraUnits = [];
       const down = await fctx.newPage();
       down.on("pageerror", (e) => errors.push(String(e)));
@@ -850,6 +850,7 @@ async function main() {
       hub.push({ ...FIX("loaded"), desk_summary: { open: 38, leased: 2 } });
       await notice(pg);
       const both = await footH(pg);
+      assert.equal(await pg.$eval("#more", (m) => m.hidden), false, `${width}: Show all stays usable while the retry notice shows`);
       await pg.close();
       await fctx.close();
       hub.deskUp = true;
