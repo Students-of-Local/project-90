@@ -396,6 +396,9 @@ async function main() {
     await p8.click("#sp-go");
     await p8.waitForURL("https://checkout.stripe.com/c/pay/cs_test_fixture");
     assert.deepEqual(hub.checkouts.at(-1), { tier: "logo", amount_usd: 2500 });
+    // Back from Stripe: the button works again.
+    await p8.goBack();
+    await p8.waitForFunction(() => !document.getElementById("sp-go").disabled);
     await p8.close();
 
     // Case 13 (spec case 24): a wall with one logo and two names. Logos come first at one height, then names in the hub's order,
