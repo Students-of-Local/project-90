@@ -120,7 +120,8 @@ def stage_paths(family_id: str, stage: str) -> tuple[str, ...]:
                  f"{skill}/protocol.json", f"tests/skills/test_{family_id.replace('-', '_')}_check.py",
                  f"registry/domains/factory-{family_id}.json"),
         "generator": (f"{skill}/gen/gen_dev.py", f"{skill}/evals/dev.jsonl"),
-        "dev_eval": (f"{skill}/SKILL.md", f"{skill}/scripts/render.py", f"runs/{family_id}/"),
+        # A dev fix may wire render.py in the manifest; the author's gate holds it to "renderer" and "output_schema".
+        "dev_eval": (f"{skill}/SKILL.md", f"{skill}/scripts/render.py", f"{skill}/manifest.json", f"runs/{family_id}/"),
         "heldout": (f"{skill}/evals/heldout.jsonl", f"results/{family_id}/", f"runs/{family_id}/", *attempts),
         "certified": (f"research/frame/coverage/{family_id}.jsonl", f"results/{family_id}/", f"runs/{family_id}/", *attempts),
     }.get(stage, ())

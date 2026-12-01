@@ -103,6 +103,14 @@ class StageAllowlist(QueueHarness):
         self.assertEqual(self.queue.row("ok")["stage"], "pr")
         self.assertEqual((self.state / "worktrees" / "ok" / "runs" / "ok" / "dev_distilled.json").read_text(), "{}")
 
+    def test_a_dev_fix_may_change_the_manifest(self) -> None:
+        """A dev fix that wires render.py changes the manifest; the author's gate limits which keys."""
+        wired = '{"renderer": "scripts/render.py"}\n'
+        self.queue.add("wired")
+        self.queue.resume(self.runner_writing("dev_eval", "skills/{id}/manifest.json", wired), "wired")
+        self.assertEqual(self.queue.row("wired")["stage"], "pr")
+        self.assertEqual((self.state / "worktrees" / "wired" / "skills" / "wired" / "manifest.json").read_text(), wired)
+
     def test_a_commit_of_a_path_outside_the_stage_is_refused(self) -> None:
         self.queue.add("f1")
         worktree = self.state / "worktrees" / "f1"
