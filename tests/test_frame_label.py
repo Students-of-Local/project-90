@@ -138,6 +138,12 @@ class LabelCase(unittest.TestCase):
         return json.loads((self.dir / "state" / "frame-label" / f"{labeler}.json").read_text())["errors"]
 
     def write(self, name: str, entries: list[dict]) -> None:
+        """Write a runs file beside a state under this rubric: results with no state are void (v05)."""
+        state = self.dir / "state" / "frame-label" / f"{name.split('.')[0]}.json"
+        if not state.is_file():
+            state.parent.mkdir(parents=True, exist_ok=True)
+            state.write_text(json.dumps({"labeler": name.split(".")[0], "rubric_sha256": RUBRIC_SHA,
+                                         "chunks": [], "errors": {}}))
         self.runs.mkdir(parents=True, exist_ok=True)
         (self.runs / name).write_text("".join(json.dumps(e) + "\n" for e in entries))
 
@@ -689,6 +695,27 @@ class LabelCase(unittest.TestCase):
         self.assertEqual(self.runner(rows(1), FakeBulk()).run(), 0)
         self.assertEqual(self.state()["rubric_sha256"], RUBRIC_SHA)
         self.assertEqual(self.runner(rows(1), FakeBulk()).run(), 0)  # and the next run accepts it
+
+    def test_v05_results_with_no_state_file_are_void(self) -> None:
+        self.runs.mkdir(parents=True)
+        for name in ("haiku.results.jsonl", "haiku.failed.jsonl"):
+            (self.runs / name).write_text(json.dumps({"custom_id": "haiku-1", "error": "invalid", "attempts": 2}) + "\n")
+            for call in ("run", "dry_run"):
+                bulk = FakeBulk()
+                with self.subTest(name, call=call), self.assertRaises(FrameError) as caught:
+                    getattr(self.runner(rows(1), bulk), call)()
+                self.assertIn("with no state file", str(caught.exception))
+                self.assertEqual((bulk.submits, self.ingested), ([], []))
+            (self.runs / name).unlink()
+
+    def test_v06_a_void_state_with_an_open_chunk_names_its_hold(self) -> None:
+        chunk = {"n": 0, "ids": ["haiku-1"], "lane": "claude-1", "hold": "h-7", "batch_id": "b", "status": "submitted"}
+        path = self.dir / "state" / "frame-label" / "haiku.json"
+        path.parent.mkdir(parents=True)
+        path.write_text(json.dumps({"labeler": "haiku", "rubric_sha256": "0" * 64, "chunks": [chunk], "errors": {}}))
+        with self.assertRaises(FrameError) as caught:
+            self.runner(rows(1), FakeBulk()).run()
+        self.assertTrue(str(caught.exception).endswith("; first settle open hold h-7 with `p90 lanes reconcile h-7`"))
 
     def test_v04_a_dry_run_on_a_fresh_state_still_works(self) -> None:
         bulk = FakeBulk()

@@ -166,6 +166,11 @@ class LabelRun:
 
     def load(self, write: bool = True) -> dict:
         if not self.state_path.is_file():
+            if self.results_path.is_file() or self.failed_path.is_file():  # no state names their rubric
+                raise frame.FrameError(
+                    f"FIX: {self.results_path.parent} holds {self.labeler} results with no state file, so no "
+                    f"RUBRIC.md hash vouches for them; they are void. Move runs/frame/{self.labeler}.* aside, "
+                    "then label again")
             state = {"labeler": self.labeler, "rubric_sha256": self.rubric_sha256, "chunks": [], "errors": {}}
         else:
             try:
@@ -173,9 +178,12 @@ class LabelRun:
             except ValueError:
                 raise frame.FrameError(f"FIX: {self.state_path} is damaged; repair it before labeling") from None
             if state.get("rubric_sha256") != self.rubric_sha256:
+                holds = [ch.get("hold") for ch in state.get("chunks", [])
+                         if ch.get("status") in ("submitting", "submitted")]
+                settle = "".join(f"; first settle open hold {h} with `p90 lanes reconcile {h}`" for h in holds)
                 raise frame.FrameError(
                     f"FIX: {self.state_path} was made under another RUBRIC.md; its results are void. Move "
-                    f"runs/frame/{self.labeler}.* and that state file aside, then label again")
+                    f"runs/frame/{self.labeler}.* and that state file aside, then label again{settle}")
         return self.migrate(state, write)
 
     def migrate(self, state: dict, write: bool) -> dict:
