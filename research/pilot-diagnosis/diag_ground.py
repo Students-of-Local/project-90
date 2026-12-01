@@ -12,6 +12,7 @@ import json
 import re
 import sys
 from decimal import Decimal, InvalidOperation
+from pathlib import Path
 
 NUM = re.compile(r"-?\d[\d,]*(?:\.\d+)?")
 
@@ -31,6 +32,8 @@ def has_num(value, nums: set[Decimal]) -> bool:
 
 
 def scan(family: str, path: str) -> None:
+    if "heldout" in str(Path(path).resolve()):
+        raise SystemExit("refusing a held-out path")
     rows = [json.loads(line) for line in open(path, encoding="utf-8") if line.strip()]
     missing_rows, missing_vals, total_vals = 0, 0, 0
     strings = set()

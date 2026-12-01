@@ -38,6 +38,8 @@ def main() -> int:
             print(f"run {run} dev_eval path (dev+validation, workers {r['sampling']['workers']}): "
                   f"{s['passed']}/{s['total']}; failing: {fails(r)}", flush=True)
             for split in ("dev.jsonl", "validation.jsonl"):
+                if not (skill / "evals" / split).is_file():
+                    continue
                 rows = (skill / "evals" / split).read_text(encoding="utf-8")
                 (skill / "evals" / "heldout.jsonl").write_text(rows, encoding="utf-8")
                 r = student_eval(family, "distilled", root, MODEL)

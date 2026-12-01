@@ -1,7 +1,8 @@
 # Why rate-metrics-b passed dev and validation and failed blind
 
 Date: 2026-12-01. Student model: `LFM3-1.7B` Q4_K_M. Factory code: `0b16745` (origin/main). Nobody opened, counted or
-classified a held-out case, output or result for this diagnosis. Every case quoted here comes from a dev split, a
+classified a held-out case or output for this diagnosis. The only held-out figures used are the aggregate failure
+counts `p90 factory status` prints for each family (for example "held-out: 30 failures of 30 trials"). Every case quoted here comes from a dev split, a
 validation split, or a probe file written for this diagnosis.
 
 ## Verdict
@@ -14,8 +15,9 @@ so each generator picks its own conventions. Generator A's conventions reach the
 Generator B never sees them and invents others. A skill fit to A's answer key then fails every B row, even when
 the student extracts the right numbers.
 
-For itemized-invoice it is worse: generator B writes rows whose expected answer is not in the input at all (prices,
-invoice numbers, discount and tax rates that exist only inside the generator script). No gate refuses such a row.
+For itemized-invoice it is likely worse: in fresh replies, generator B's model writes rows whose expected answer is not in the input at all (prices,
+invoice numbers, discount and tax rates that exist only inside the generator script). No gate refuses such a row. Those replies all failed other factory gates, so this part rests on rows the factory
+would have refused, and stays suggestive.
 
 `research/PILOT-DECISION.md` named generator A's case style as the likely cause and predicted that a validation split
 would test it. That diagnosis was wrong in its mechanism. The skills are fit to A's answer conventions, not A's input
@@ -23,7 +25,8 @@ layout, and a split the fixer can see cannot catch that: the fixer absorbs the v
 
 **Confidence: high on the mechanism, not provable on the blind cases.** The mechanism is in the code, and fresh
 replies from generator B's model, prompt and gates reproduce the blind result: 0 of 30 on each of 3 faithful
-rate-metrics-b probes (blind: 0 of 30) and 0 of 30 on each itemized-invoice probe (blind: 0 of 30). Rule 1 of this
+rate-metrics-b probes (blind: 0 of 30) and 0 of 30 on each itemized-invoice probe (blind: 0 of 30), though every itemized-invoice probe failed a
+factory gate, so that half is suggestive, not a reproduction. Rule 1 of this
 diagnosis forbids reading the blind cases, so whether they fail for exactly this reason stays an inference.
 
 ## What was run
@@ -61,9 +64,9 @@ R=origin/factory/family-rate-metrics-b; I=origin/factory/family-itemized-invoice
 python3 research/pilot-diagnosis/diag_step1.py rate-metrics-b $R evals/dev.jsonl evals/validation.jsonl --out OUT --modes distilled,bare
 python3 research/pilot-diagnosis/diag_repeat.py rate-metrics-b $R 3
 python3 research/pilot-diagnosis/diag_step1.py itemized-invoice $I evals/dev.jsonl --out OUT --modes distilled,bare
-# generator calls, from the lead's run dir, as one command each (tags g1, g2, g3 for rate-metrics-b; g1 to g5 for itemized-invoice)
-pass-cli run --env-file ~/.config/p90/factory.env -- python3 diag_probe.py rate-metrics-b $R gemini-3.1-flash-lite --prompt-ref b32e21e --tag g1
-pass-cli run --env-file ~/.config/p90/factory.env -- python3 diag_probe.py itemized-invoice $I gemini-3.1-flash-lite --avoid anthropic --prompt-ref 62cface --tag g1
+# generator calls, from the repo root, as one command each (tags g1, g2, g3 for rate-metrics-b; g1 to g5 for itemized-invoice)
+pass-cli run --env-file ~/.config/p90/factory.env -- python3 research/pilot-diagnosis/diag_probe.py rate-metrics-b $R gemini-3.1-flash-lite --prompt-ref b32e21e --tag g1
+pass-cli run --env-file ~/.config/p90/factory.env -- python3 research/pilot-diagnosis/diag_probe.py itemized-invoice $I gemini-3.1-flash-lite --avoid anthropic --prompt-ref 62cface --tag g1
 python3 research/pilot-diagnosis/diag_step1.py rate-metrics-b $R ~/.local/state/p90/factory/probe/rate-metrics-b/probe-g1.jsonl --out OUT --modes distilled,bare
 python3 research/pilot-diagnosis/diag_ground.py rate-metrics-b <dev, validation and probe files>
 ```
@@ -114,7 +117,8 @@ probe file. A second, distilled-only grading of itemized-invoice g3 to g5 also g
 
 None of the five itemized-invoice replies passed the gates; the real generator B reply passed on its first try.
 The gate failures concern duplicated or self-inconsistent rows, not the property below, so the failing rows still show
-what this prompt and model write.
+what this prompt and model write. Probe g2 failed "expected passes check" on row 1: a row whose `expected` fails its
+own checker cannot be passed by any output, so g2's 0/30 is not evidence about the student.
 
 A first round of six probes built the prompt from the branch head instead (seeds `f7b847d86c821ff0`,
 `7b7af9ca85fecb36`, `9046a3e15f4a5f93`, `b4d5b346165bd128`, `09773f06636a3e79`, `9272a4611705c124`). That was a
@@ -224,46 +228,65 @@ but that is untested.
    `{"id", "sample_no", "input", "facts"}`; the factory runs `answer.py` in the sandbox to fill `expected`. A row
    that carries its own `expected` is refused (`row format`). A row where `answer.py` exits non-zero or its result
    fails `check_grade` is refused (`answer failed`).
-2. **Grounding gate.** Every leaf value of a row's `facts` must appear in its input. A number matches when any number
-   written in the input equals it after removing thousands commas, currency signs and trailing zeros; a percent fact
-   also matches `N%`. A string matches as a case-insensitive substring. Otherwise the row is refused
-   (`fact not in input`).
-3. **Closed text.** Every string field `check_grade` compares by equality is either an `enum` in the answer schema or
-   copied by `answer.py` from a string fact. The spec gate refuses an answer schema with a free string field that has
-   neither `enum` nor `"x-from-fact"`.
+2. **Grounding gate.** Every leaf of a row's `facts` must be grounded in its input, by its kind in `facts_schema`:
+   - A number fact matches a whole number token in the input with the same value, after removing thousands commas,
+     currency signs and trailing zeros. A number fact marked `"x-percent": true` matches only `N%` or `N percent`.
+   - A string fact must appear in the input exactly, case included, with no letter or digit on either side.
+   - An `enum` fact must declare `"x-cues"`: for each value, phrases that signal it. The input must contain,
+     ignoring case, at least one cue of the row's value.
+
+   Otherwise the row is refused (`fact not in input`). Limit: a small unmarked number can match by chance. The
+   percent mark and the cues catch the cases the pilots showed, not every possible one.
+3. **Closed text.** Every string field `check_grade` compares by equality is either an `enum` in the answer schema
+   or marked `"x-from-fact": "<fact key>"`. The spec gate refuses an answer schema with a free string field that
+   has neither. For each row, the factory checks that every `x-from-fact` field of `answer(facts)` equals that
+   string fact exactly; otherwise the row is refused (`answer failed`).
 4. **Variety gate.** In each split, for each task with 2 or more rows: every `enum` fact with 2 or more values takes
-   at least 2 distinct values, and at most half the task's rows share one input template (the input with every digit
-   replaced by `0`, keys sorted, whitespace folded). Otherwise the split is refused (`variety`).
-5. **The fixer sees dev rows only.** Fix prompts show failing dev rows. Validation failures appear only as a count per
-   `FIX:` line. This changes item 1 of PILOT-DECISION "What changes before scaling", where the author sees the
-   validation split.
-6. **Dev passes twice.** dev_eval passes only after two consecutive evaluations with 0 failures over dev plus
-   validation, so one lucky run of a flaky case cannot pass the gate.
+   at least 2 distinct values, and at most half the task's rows share one input template. The template is the input
+   with each run of digits replaced by one `0` and whitespace folded; a JSON input also has its keys sorted.
+   Otherwise the split is refused (`variety`). Limit: prose inputs that differ in any word count as distinct
+   templates.
+5. **The fixer sees dev rows only.** Fix prompts show failing dev rows as they do now. Each `FIX:` line is masked by
+   replacing each run of digits with `0` and each quoted string with `"..."`. A validation failure whose masked
+   `FIX:` line equals the masked line of a failing dev row adds to a count shown on that dev line. Every other
+   validation failure appears only in one bare count, `validation: N other failures`, with no `FIX:` text. No
+   validation input, expected value, output or `FIX:` text reaches the author. This changes item 1 of
+   PILOT-DECISION "What changes before scaling", where the author sees the validation split.
+6. **Dev passes twice.** dev_eval passes only after two consecutive evaluations of the same skill version, each with
+   0 failures over dev plus validation, so one lucky run of a flaky case cannot pass the gate. A fix round changes
+   the version and starts the count again. The second evaluation spends no fix round; when it fails, the fix round
+   that follows counts against the fix-round limit as usual.
 
 Rule 1 removes the convention gap that rate-metrics-b shows; rule 2 removes the unsolvable rows that itemized-invoice
-shows; rules 3 to 6 keep the answer key and the validation split honest.
+suggests; rules 3 to 6 keep the answer key and the validation split honest.
 
 ### Cases that become tests
 
 | # | Input | Expected |
 | --- | --- | --- |
 | 1 | Generator row `{"id": "h-1", "sample_no": 159, "input": "...", "facts": {...}, "expected": {...}}` | refused: `row format` |
-| 2 | rate-metrics-b dev row 1 as facts `{"kind": "on_time", "numerator": 1344, "denominator": 1962}`, input "1344 of 1962 units arrived on or before the promised date" | accepted; `expected` is `answer(facts)` |
-| 3 | Probe g2 row 1 as facts `{"kind": "fulfillment", "numerator": 440, "denominator": 579}` | accepted; `expected.formula` is the spec's string, not `(fulfilled / attempted) * 100` |
+| 2 | Facts `{"kind": "on_time", "numerator": 1344, "denominator": 1962}`, `kind` cues for `on_time` include "on or before", input "1344 of 1962 units arrived on or before the promised date" (rate-metrics-b dev row 1) | accepted; `expected` is `answer(facts)` |
+| 3 | Probe g2 row 1 as facts `{"kind": "fulfillment", "numerator": 440, "denominator": 579}`, its input holding a `fulfillment` cue | accepted; `expected.formula` is the spec's string, not `(fulfilled / attempted) * 100` |
 | 4 | Facts `{"numerator": 1344}`, input "1,344 of 1,962 units" | accepted |
-| 5 | Facts `{"discount_pct": 5}`, input "... 5% discount, 10% tax" | accepted |
-| 6 | Facts `{"discount_pct": 5}`, input with no discount stated (probe g1 row 1) | refused: `fact not in input` |
+| 5 | Facts `{"discount_pct": 5}` marked `x-percent`, input "... 5% discount, 10% tax" | accepted |
+| 6 | Facts `{"discount_pct": 5}` marked `x-percent`, input "5x Hardware 97 ..." with no percent stated (probe g1 row 1) | refused: `fact not in input` |
 | 7 | Facts with line `{"unit_price": 239.88}`, input "5x Hardware 97" | refused: `fact not in input` |
 | 8 | Facts `{"customer": "Alice Smith"}`, input naming "Charlie Day" | refused: `fact not in input` |
-| 9 | `answer.py` raises on a row's facts | refused: `answer failed` |
-| 10 | Answer schema with `"formula": {"type": "string"}`, no `enum`, no `x-from-fact` | spec gate refuses |
-| 11 | Answer schema with `"unit": {"enum": ["percent", "turns", "value"]}` | spec gate passes |
-| 12 | Validation split of 10 rows, both tasks, `kind` always `on_time`, facts enum of 6 kinds | refused: `variety` |
-| 13 | A task's 5 rows, 4 sharing the digit-masked template `{"denominator": 00, "metric": "...", "numerator": 00, "unit": "turns"}` | refused: `variety` |
-| 14 | A task's 5 rows, 5 distinct templates, 3 distinct kinds | accepted |
-| 15 | Fix prompt built from 2 dev and 2 validation failures | the prompt holds the 2 dev rows and "validation: 2 failures" with their FIX lines, no validation input or expected |
-| 16 | dev_eval runs: 0 failures, then 2 failures | stage not passed; fix round starts |
-| 17 | dev_eval runs: 0 failures, then 0 failures | stage passes |
+| 9 | Facts `{"kind": "fulfillment"}` with cues "fulfilled", "fulfillment", input "1344 of 1962 units arrived on or before the promised date" | refused: `fact not in input` |
+| 10 | Facts `{"metric": "Order fulfillment rate"}`, input "Order Fulfillment Rate: 440 of 579" | refused: `fact not in input` |
+| 11 | Facts `{"metric": "rate"}`, input "rates for May" | refused: `fact not in input` |
+| 12 | `answer.py` raises on a row's facts | refused: `answer failed` |
+| 13 | Answer field `metric` marked `"x-from-fact": "metric"`, `answer.py` returns a different string than the fact | refused: `answer failed` |
+| 14 | Answer schema with `"formula": {"type": "string"}`, no `enum`, no `x-from-fact` | spec gate refuses |
+| 15 | Answer schema with `"unit": {"enum": ["percent", "turns", "value"]}` | spec gate passes |
+| 16 | Validation split of 10 rows, both tasks, `kind` always `on_time`, facts enum of 6 kinds | refused: `variety` |
+| 17 | A task's 5 rows, 4 sharing one template once digit runs are masked (for example "73 of 100 on time" and "1344 of 1962 on time") | refused: `variety` |
+| 18 | A task's 5 rows, 5 distinct templates, 3 distinct kinds | accepted |
+| 19 | Fix prompt from 2 dev failures and 2 validation failures whose masked `FIX:` lines match the dev lines | the prompt holds the 2 dev rows, each `FIX:` line with its validation count, and no validation input, expected or output |
+| 20 | Fix prompt from 1 dev failure and 1 validation failure with `FIX: formula must be 'fulfilled / attempted'` that matches no dev line | the prompt holds "validation: 1 other failures" and not the string `fulfilled / attempted` |
+| 21 | dev_eval on one version: 0 failures, then 2 failures | stage not passed; a fix round starts and counts against the limit |
+| 22 | dev_eval on one version: 0 failures, then 0 failures | stage passes |
+| 23 | 0 failures on version 1, then 1 failure; after the fix round, 0 failures once on version 2 | stage not passed: version 2 needs a second run with 0 failures |
 
 ## What could not be done
 

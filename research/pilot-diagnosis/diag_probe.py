@@ -83,8 +83,8 @@ def main() -> int:
         result = Router().route(kind, prompt, GEN_MAX_TOKENS, prefer=a.model,
                                 family_id=f"diag-{a.family}", stage=f"diagnosis_probe-{a.tag}" if a.tag else ("diagnosis_probe" if a.attempt == 1 else f"diagnosis_probe-{a.attempt}"), avoid=avoid)
         print(f"routed {kind} -> lane {result.lane} model {result.model} cost ${result.cost_usd}", flush=True)
-        if result.model != a.model:
-            print(f"WARNING: wanted {a.model}, got {result.model}", flush=True)
+        if result.model != a.model:  # paid for, but not generator B's model: never used as evidence
+            raise SystemExit(f"wanted {a.model}, got {result.model}; reply discarded")
         files = parse_reply(result.text)
         if set(files) != {script_name}:
             raise SystemExit(f"reply paths not allowed: {sorted(files)}")

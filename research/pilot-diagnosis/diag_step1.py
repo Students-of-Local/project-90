@@ -49,7 +49,7 @@ def main() -> int:
     out.mkdir(parents=True, exist_ok=True)
     model = "hf.co/LiquidAI/LFM3-1.7B-GGUF:Q4_K_M"
     for split in a.splits:
-        if "heldout" in split:
+        if "heldout" in split or "heldout" in str(Path(split).resolve()):
             raise SystemExit("refusing a held-out path")
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
