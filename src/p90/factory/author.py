@@ -403,6 +403,9 @@ class Author:
             if not scan_path(ctx.worktree / "skills" / ctx.family_id, strict=True).passed:
                 raise GateFailed("scan", paths["gen"])
             dev = [row for seed in range(SEEDS) for row in self.generate(gen, str(seed), per_task)]
+            wrong = next((n for n, row in enumerate(dev, 1) if not row["id"].startswith("d-")), None)
+            if wrong is not None:
+                raise GateFailed("row format", f"row {wrong}")
             data_gate(dev, family, per_task * SEEDS, check, schema, self.sandbox)
             (ctx.worktree / paths["dev"]).parent.mkdir(parents=True, exist_ok=True)
             (ctx.worktree / paths["dev"]).write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in dev),
@@ -448,14 +451,16 @@ class Author:
     def other_family_script(self, ctx, schema, shared, prompt_name: str, script: str, writer: str, stage: str, kind: str,
                             banned: list[tuple[str, str]]):
         """Route a generator prompt with `kind` and take its one script, refused when the reply's model family is
-        unknown or one of `banned`, (family, whose family it is) pairs checked in order.
+        unknown or one of `banned`, (family, whose family it is) pairs checked in order. The router skips the banned
+        families' candidates first, so no refused reply is bought; the checks here are the backstop.
 
         The prompt sees the family file, the output schema and the checker only: never SKILL.md or the dev cases.
         Returns the reply's model and the script's text.
         """
         prompt = fill(prompt_name, output_schema=json.dumps(schema, indent=2, ensure_ascii=False),
                       reply_format=Template(REPLY_FORMAT).substitute(allowed=script), **shared)
-        result = self.router.route(kind, prompt, GEN_MAX_TOKENS, family_id=ctx.family_id, stage=stage)
+        result = self.router.route(kind, prompt, GEN_MAX_TOKENS, family_id=ctx.family_id, stage=stage,
+                                   avoid=frozenset(family for family, _whose in banned))
         found = model_family(result.model)
         if found == "unknown":
             self.fail(ctx, result.model, f"{writer} writer's model family is unknown", stage)
@@ -483,6 +488,8 @@ class Author:
         script.parent.mkdir(parents=True, exist_ok=True)
         script.write_text(text, encoding="utf-8")
         try:
+            if not scan_path(ctx.worktree / "skills" / ctx.family_id, strict=True).passed:  # before the script runs
+                raise GateFailed("scan", "gen_validation.py")
             rows = self.generate(script, VALIDATION_SEED, per_task)
             (ctx.worktree / paths["validation"]).write_text(
                 "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")

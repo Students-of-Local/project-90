@@ -173,8 +173,9 @@ class FakeRouter:
         self.ledger = Ledger(directory, secrets=())
         self.replies, self.calls = list(replies), []
 
-    def route(self, kind, prompt, max_tokens, prefer=None, *, family_id="", stage=""):
-        self.calls.append({"kind": kind, "prompt": prompt, "max_tokens": max_tokens, "family_id": family_id, "stage": stage})
+    def route(self, kind, prompt, max_tokens, prefer=None, *, family_id="", stage="", avoid=frozenset()):
+        self.calls.append({"kind": kind, "prompt": prompt, "max_tokens": max_tokens, "family_id": family_id, "stage": stage,
+                           "avoid": avoid})
         text, model = self.replies.pop(0)
         return Result(text, "fake-lane", model, Decimal(0), 0, 0, 0, "req")
 

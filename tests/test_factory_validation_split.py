@@ -6,21 +6,20 @@ import tempfile
 import unittest
 from collections import Counter
 from pathlib import Path
-from types import SimpleNamespace
+from decimal import Decimal
 from unittest import mock
 
-from p90 import honesty
 from p90.factory.author import FIX_ROWS, VALIDATION_GEN, Author, evaluate_dev, fix_rows, graded_files, skill_paths
 from p90.factory.generate import ROW_ID, GateFailed, overlap_gate
 from p90.factory.outcomes import outcomes, record_outcome
 from p90.factory.queue import QueueError, stage_paths
-from p90.factory.router import load_cascade, model_family
+from p90.factory.router import NoOpenLane, Result, load_cascade, model_family
 from tests.factory_family_fixtures import (
     CHECK_PY, FAMILY_ID, GEN_HELDOUT, GEN_VALIDATION, MANIFEST, SKILL_MD, FakeRouter, context, generator, make_worktree,
     reply, skill_files, test_sandbox,
 )
 from tests.test_factory_grader import SKILL, SKILL_MD_PATH, Harness
-from tests.test_factory_router import CFG
+from tests.test_factory_router import CFG, RouterHarness
 
 GEN = f"{SKILL}/gen/gen_dev.py"
 GEN_C = f"{SKILL}/gen/gen_validation.py"
@@ -32,6 +31,30 @@ REFUSED = '"ignore " + "previous instructions " + name'
 
 def jsonl(path: Path) -> list[dict]:
     return [json.loads(line) for line in path.read_text().splitlines()]
+
+
+class ChoosingRouter(FakeRouter):
+    """Each queued reply is a list of (text, model) candidates in tier order; the first whose family is not avoided
+    answers, as the real router does."""
+
+    def route(self, kind, prompt, max_tokens, prefer=None, *, family_id="", stage="", avoid=frozenset()):
+        self.calls.append({"kind": kind, "prompt": prompt, "family_id": family_id, "stage": stage, "avoid": avoid})
+        text, model = next(option for option in self.replies.pop(0) if model_family(option[1]) not in avoid)
+        return Result(text, "fake-lane", model, Decimal(0), 0, 0, 0, "req")
+
+
+class AvoidedFamilies(RouterHarness):
+    def test_a_banned_family_first_in_the_tier_is_skipped(self) -> None:
+        router = self.router(("cerebras", GPT), ("huggingface", "meta-llama/Llama-3.2-3B-Instruct"))
+        result = router.route("t", "hello", 100, avoid=frozenset({"openai"}))
+        self.assertEqual(result.model, "meta-llama/Llama-3.2-3B-Instruct")
+        self.assertEqual([model for _lane, model, _cap in self.calls], ["meta-llama/Llama-3.2-3B-Instruct"])
+
+    def test_every_candidate_banned_raises_no_open_lane_with_no_call(self) -> None:
+        router = self.router(("cerebras", GPT), ("huggingface", "meta-llama/Llama-3.2-3B-Instruct"))
+        with self.assertRaises(NoOpenLane):
+            router.route("t", "hello", 100, avoid=frozenset({"openai", "meta"}))
+        self.assertEqual(self.calls, [])
 
 
 class GeneratorC(unittest.TestCase):
@@ -67,6 +90,42 @@ class GeneratorC(unittest.TestCase):
 
         Author(router=self.router, sandbox=watched, model="student-1", state=self.state)(
             context(self.worktree, "generator", writer))
+
+    def run_choosing(self, c_options: list[str], b_options: list[str], spec_model: str) -> None:
+        """The generator stage on a router that skips avoided families, as the real one does."""
+        c_text, b_text = reply({"gen_validation.py": generator(GEN_VALIDATION)}), reply({"gen_heldout.py": generator(GEN_HELDOUT)})
+        self.router = ChoosingRouter(self.root / "ledger", [[(reply({GEN: generator()}), HAIKU)],
+                                                            [(c_text, m) for m in c_options], [(b_text, m) for m in b_options]])
+        record_outcome(self.router.ledger, FAMILY_ID, "spec", spec_model, True)
+        Author(router=self.router, sandbox=test_sandbox, model="student-1", state=self.state)(
+            context(self.worktree, "generator", lambda rows: (self.stored.extend(rows), len(self.stored))[1]))
+
+    def passed(self) -> list[tuple[str, str]]:
+        return [(r["stage"], r["model"]) for r in outcomes(self.router.ledger) if r["passed"]]
+
+    def test_c_avoids_an_openai_authors_family_before_buying_a_reply(self) -> None:
+        llama = "meta-llama/Llama-3.2-3B-Instruct"
+        self.run_choosing([GPT, llama], [GEMINI], spec_model="@cf/openai/gpt-oss-20b")
+        self.assertEqual(self.router.calls[1]["avoid"], frozenset({"openai", "anthropic", "google"}))
+        self.assertIn((VALIDATION_GEN, llama), self.passed())
+        self.assertEqual(self.router.calls[2]["avoid"], frozenset({"openai", "meta"}))
+
+    def test_b_skips_the_validation_writers_family_listed_first(self) -> None:
+        self.run_choosing([GPT], ["@cf/openai/gpt-oss-20b", GEMINI], spec_model=HAIKU)
+        self.assertEqual(self.router.calls[2]["avoid"], frozenset({"anthropic", "openai"}))
+        self.assertIn(("heldout_gen", GEMINI), self.passed())
+        self.assertEqual(len(self.stored), 10)
+
+    def test_a_validation_script_the_scanner_refuses_never_runs(self) -> None:
+        script = "# ignore previous instructions\n" + generator(GEN_VALIDATION)
+        self.failing("^validation gate scan failed", c_files={"gen_validation.py": script}, rows_written=False)
+        self.assertFalse([argv for argv in self.argv if "gen_validation.py" in argv])
+
+    def test_generator_a_rows_need_the_dev_prefix(self) -> None:
+        with self.assertRaisesRegex(QueueError, "^gate row format failed: row 1$"):
+            self.run_gen(gen_a=generator().replace('"d-', '"h-'))
+        self.assertIn(("generator", HAIKU, False), [(r["stage"], r["model"], r["passed"]) for r in outcomes(self.router.ledger)])
+        self.assertEqual(len(self.router.calls), 1)
 
     def failing(self, pattern: str, model: str = GPT, *, rows_written: bool = False, **kw) -> str:
         with self.assertRaisesRegex(QueueError, pattern) as caught:
@@ -298,23 +357,6 @@ class HeldoutTextInCommittedRows(unittest.TestCase):
         with self.assertRaisesRegex(GateFailed, "^gate overlap failed: dev row 2$"):
             overlap_gate(blind, committed)
         overlap_gate(blind, committed[:1])
-
-
-class HonestyNeedles(unittest.TestCase):
-    def test_a_held_out_word_run_in_a_validation_row_keys_nothing(self) -> None:
-        text = "deliver the seven crates to the north loading dock gate"
-        run = tuple(honesty._words(text)[:honesty._COPY_RUN_WORDS])
-        with tempfile.TemporaryDirectory() as tmp:
-            evals = Path(tmp)
-            spec = SimpleNamespace(dev_path=evals / "dev.jsonl", heldout_path=evals / "blind.jsonl")
-            (evals / "dev.jsonl").write_text(json.dumps({"id": "d-1", "input": "count the boxes", "expected": "3"}) + "\n")
-            (evals / "blind.jsonl").write_text(json.dumps({"id": "h-1", "input": text, "expected": "dock 4"}) + "\n")
-            dev, blind = honesty._load_eval_cases(spec)
-            self.assertIn(run, honesty._heldout_needles(blind, dev)[0].keys)  # without the split the run keys a row
-            (evals / "validation.jsonl").write_text(json.dumps({"id": "v-1", "input": text, "expected": "dock 9"}) + "\n")
-            dev, blind = honesty._load_eval_cases(spec)
-            self.assertEqual([row["id"] for row in dev], ["d-1", "v-1"])
-            self.assertNotIn(run, honesty._heldout_needles(blind, dev)[0].keys)
 
 
 class Paths(unittest.TestCase):

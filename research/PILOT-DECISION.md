@@ -21,7 +21,7 @@ Cost is not what blocks it. In the pilots, the factory taught skills that passed
 
 ## Why the skills passed dev and failed blind
 
-The factory has two generators. Generator A writes the dev cases. The author model sees them and fixes the skill until it passes them. Generator B comes from a different model family and writes the blind cases, which the author never sees.
+During the pilots the factory had two generators. Generator A writes the dev cases. The author model sees them and fixes the skill until it passes them. Generator B comes from a different model family and writes the blind cases, which the author never sees.
 
 So every fix round tunes the skill to one generator's cases. A skill can learn the quirks of A's case layout and still fail on cases written another way. The two pilots fit that pattern. Both evaluations run the same code (`evaluate_skill`, the same sandbox and the same renderer handling), and generator B's cases pass the same checker gate, so the likeliest cause is the cases, not a scoring path. The validation split below tests that: if skills that pass it still fail blind, this diagnosis is wrong.
 

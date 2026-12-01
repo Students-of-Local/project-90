@@ -531,19 +531,12 @@ def _scan_heldout_copies(spec: SkillSpec, heldout: list[dict[str, Any]], dev: li
 def _load_eval_cases(spec: SkillSpec) -> tuple[list[dict[str, Any]], list[dict[str, Any]]] | HonestyFinding:
     try:
         dev, heldout = load_jsonl(spec.dev_path), load_jsonl(spec.heldout_path)
-        validation = _validation_rows(spec)
     except (OSError, ValueError) as exc:
         return HonestyFinding("HONESTY_INVALID_EVAL", "critical", str(exc), "evals/")
     for rel, rows in (("evals/dev.jsonl", dev), ("evals/heldout.jsonl", heldout)):
         if not rows:
             return HonestyFinding("HONESTY_INVALID_EVAL", "critical", f"{rel} is empty", rel)
-    return dev + validation, heldout
-
-
-def _validation_rows(spec: SkillSpec) -> list[dict[str, Any]]:
-    """A factory skill's validation split, which its author sees like the dev rows; empty when there is none."""
-    path = spec.dev_path.with_name("validation.jsonl")
-    return load_jsonl(path) if path.is_file() else []
+    return dev, heldout
 
 
 def _run_renderer_probe(
@@ -758,7 +751,7 @@ def renderer_findings(skill_id: str, root: Path, *, executor: Any = None) -> lis
     held-out cases yet (the factory's dev fix rounds) gets the same verdict CI's audit-honesty will give."""
     try:
         spec = load_skill(skill_id, root, require_files=False)
-        dev = (load_jsonl(spec.dev_path) if spec.dev_path.is_file() else []) + _validation_rows(spec)
+        dev = load_jsonl(spec.dev_path) if spec.dev_path.is_file() else []
     except (OSError, ValueError) as exc:
         return [HonestyFinding("HONESTY_SPEC_INVALID", "critical", str(exc), "manifest.json")]
     findings: list[HonestyFinding] = []
