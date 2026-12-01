@@ -1,40 +1,42 @@
 ---
 name: cms1500-claim
-description: Turn encounter and coverage facts into one CMS-1500 claim record (JSON) with line charges, total charge and patient copayment.
+description: Extract encounter and coverage facts into a small JSON record; a script computes line charges, total and copay.
 ---
 
-# CMS-1500 Medical Insurance Claim (Project 90, <= 3B Tier)
+# CMS-1500 Claim Extraction
 
-## Output Format
+You only EXTRACT. A script (not you) builds the claim, the total and the copay.
+Your reply must contain exactly these fields and no others:
 
-Reply with ONLY one JSON object, no markdown fences, no prose:
-
-{"patient": "<name>", "payer": "<payer>", "date_of_service": "YYYY-MM-DD", "lines": [{"cpt": "<code>", "charge": "<d.dd>"}], "total_charge": "<d.dd>", "patient_copay": "<d.dd>"}
+{"patient": "<name>", "payer": "<payer>", "date_of_service": "YYYY-MM-DD", "copay_type": "rate" or "flat", "copay_value": "<number>", "procedures": [{"cpt": "<code>", "charge": "<d.dd>"}]}
 
 ## Steps
 
-1. Copy the patient name, payer and date of service exactly from the input. Convert the date to YYYY-MM-DD.
-2. For each procedure in the input, make one entry in "lines": cpt = the procedure code as written, charge = its billed amount with two decimals.
-3. total_charge = the sum of all line charges, two decimals.
-4. patient_copay = total_charge multiplied by the copay rate, rounded half-up to two decimals. If the input gives a flat copay instead of a rate, use that amount.
-5. Do not add fields. Do not invent codes, amounts or payers.
-6. Check: the sum of lines equals total_charge; patient_copay is not larger than total_charge.
+1. Copy patient name and payer exactly as written.
+2. Convert the date of service to YYYY-MM-DD.
+3. Copay: if the input has a copay rate (e.g. copay_rate 0.20 or "20%"), set copay_type to "rate" and copay_value to the decimal fraction ("0.20"). If it has a flat dollar copay, set copay_type to "flat" and copay_value to the amount ("10.00"). copay_value is NEVER empty: always copy the copay figure the input gives.
+4. For EVERY procedure in the input add one entry to procedures: its cpt code and its charge with two decimals, in the input order.
+5. Do NOT output lines, total_charge, patient_copay or any computed number. Do NOT add other fields (no copay_rate, no copay_flat, no lines).
+6. Do not invent codes, amounts or payers.
 
-## Traps (Do Not Do These)
+## Traps
 
-- Do not wrap the output in ``` fences.
-- Do not write currency symbols or thousands separators in amounts.
-- Do not compute the copay from the first line only; it applies to the total.
-- Do not drop a procedure line even if its charge is zero.
+- Reply with the JSON object only: no ``` fences, no prose.
+- No currency symbols or thousands separators.
+- Keep every procedure, even with a zero charge.
+- Never leave copay_value blank.
+- The field list is `procedures` (not `lines`) and you never do arithmetic.
 
 ## Examples
 
-### Example 1
 Input: Patient Ana Reyes; payer Northwind Health; date of service March 4 2024; procedures 99213 charge 120.00 and 36415 charge 15.50; copay rate 20%.
 Output:
-{"patient": "Ana Reyes", "payer": "Northwind Health", "date_of_service": "2024-03-04", "lines": [{"cpt": "99213", "charge": "120.00"}, {"cpt": "36415", "charge": "15.50"}], "total_charge": "135.50", "patient_copay": "27.10"}
+{"patient": "Ana Reyes", "payer": "Northwind Health", "date_of_service": "2024-03-04", "copay_type": "rate", "copay_value": "0.20", "procedures": [{"cpt": "99213", "charge": "120.00"}, {"cpt": "36415", "charge": "15.50"}]}
 
-### Example 2
+Input: {"copay_rate": "0.25", "date_of_service": "2023-02-07", "patient": "Okafor, Garo", "payer": "Harbor Mutual", "procedures": [{"charge": "163.92", "cpt": "71046"}]}
+Output:
+{"patient": "Okafor, Garo", "payer": "Harbor Mutual", "date_of_service": "2023-02-07", "copay_type": "rate", "copay_value": "0.25", "procedures": [{"cpt": "71046", "charge": "163.92"}]}
+
 Input: Patient Li Chen; payer Bluebird Plan; date of service 2023-11-20; procedure 93000 charge 45.00; flat copay 10.00.
 Output:
-{"patient": "Li Chen", "payer": "Bluebird Plan", "date_of_service": "2023-11-20", "lines": [{"cpt": "93000", "charge": "45.00"}], "total_charge": "45.00", "patient_copay": "10.00"}
+{"patient": "Li Chen", "payer": "Bluebird Plan", "date_of_service": "2023-11-20", "copay_type": "flat", "copay_value": "10.00", "procedures": [{"cpt": "93000", "charge": "45.00"}]}
