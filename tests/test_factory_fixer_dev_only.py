@@ -36,7 +36,7 @@ class FixPrompt(Harness):
         """One failing evaluation and one fix; returns the fix prompt. `log(case)` is the case's checker output."""
         runs = [failing]
 
-        def evaluate(root, sid, model, sandbox=None):
+        def evaluate(root, sid, model, sandbox=None, first_seed=1):
             failing_now = runs.pop(0) if runs else set()
             cases = [*jsonl(root / SKILL / "evals" / "dev.jsonl"), *jsonl(root / VALIDATION)]
             trials = [{"case_id": c["id"], "seed": 1, "grade_passed": c["id"] not in failing_now,
