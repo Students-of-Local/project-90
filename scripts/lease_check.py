@@ -8,6 +8,11 @@ PR's commit messages. It runs no model and no certification.
 Trailers are read by `git interpret-trailers`, so this gate sees the same Lease: value
 that any git-based reader sees.
 
+A lease counts when its holder is the PR author and it was live when the PR was opened:
+`expires_utc` is later than `--opened-at`. A lease that expired after that still counts,
+so a PR that outlives its 48 hour lease can go green again. A lease that is inactive while
+`expires_utc` is still ahead was released early, and fails.
+
 Exit codes: 0 pass (or no lease claimed), 1 a lease rule failed, 2 the hub or git could
 not be read (fail closed; re-run the job).
 
@@ -27,6 +32,7 @@ import subprocess
 import sys
 import time
 import urllib.error
+from datetime import datetime, timezone
 import urllib.parse
 import urllib.request
 
@@ -44,6 +50,8 @@ MSG_MANY = "one lease per PR"
 MSG_BAD_ID = "invalid lease id: a lease id is 1 to 64 letters, digits or hyphens"
 MSG_NOT_FOUND = "lease not found"
 MSG_EXPIRED = "lease expired"
+MSG_RELEASED = "lease released"
+MSG_OPENED_AT = "--opened-at must be the PR's opening time in ISO 8601 with a time zone"
 MSG_OTHER = "lease is held by another account"
 MSG_UNAVAILABLE = "hub unavailable; re-run the job"
 MSG_NO_GIT = "git interpret-trailers failed; re-run the job"
@@ -100,6 +108,17 @@ def lease_ids(text: str) -> list[str]:
     return seen
 
 
+def parse_time(value: object) -> datetime | None:
+    """An ISO 8601 time with a time zone, or None."""
+    if not isinstance(value, str) or not value:
+        return None
+    try:
+        when = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return when if when.tzinfo else None
+
+
 def fetch_lease(hub: str, lease_id: str, *, timeout: float = TIMEOUT_S,
                 retries: int = RETRIES, backoff: float = BACKOFF_S) -> dict:
     url = f"{hub.rstrip('/')}/desk/lease/{urllib.parse.quote(lease_id, safe='')}"
@@ -124,13 +143,18 @@ def fetch_lease(hub: str, lease_id: str, *, timeout: float = TIMEOUT_S,
         except (ValueError, UnicodeDecodeError):
             raise HubUnavailable() from None
         if (not isinstance(data, dict) or not isinstance(data.get("login"), str)
-                or not isinstance(data.get("active"), bool) or data.get("lease_id") != lease_id):
+                or not isinstance(data.get("active"), bool) or data.get("lease_id") != lease_id
+                or parse_time(data.get("expires_utc")) is None):
             raise HubUnavailable()
         return data
     raise HubUnavailable()
 
 
-def check(author: str, commits_text: str, hub: str = DEFAULT_HUB, **fetch_opts) -> tuple[int, str]:
+def check(author: str, commits_text: str, opened_at: str | None, hub: str = DEFAULT_HUB, *,
+          now: datetime | None = None, **fetch_opts) -> tuple[int, str]:
+    opened = parse_time(opened_at)
+    if opened is None:
+        return FAIL, MSG_OPENED_AT
     try:
         ids = lease_ids(commits_text)
     except TrailerParseError:
@@ -148,8 +172,11 @@ def check(author: str, commits_text: str, hub: str = DEFAULT_HUB, **fetch_opts) 
         return FAIL, f"{MSG_NOT_FOUND}: {lease_id}"
     except HubUnavailable:
         return UNAVAILABLE, MSG_UNAVAILABLE
-    if not lease["active"]:
-        return FAIL, f"{MSG_EXPIRED}: {lease_id}"
+    expires = parse_time(lease["expires_utc"])
+    if expires <= opened:
+        return FAIL, f"{MSG_EXPIRED}: {lease_id} expired before the PR was opened"
+    if not lease["active"] and expires > (now or datetime.now(timezone.utc)):
+        return FAIL, f"{MSG_RELEASED}: {lease_id} was released before it expired"
     holder = lease["login"]
     if holder.lower() != author.lower():
         return FAIL, f"{MSG_OTHER}: lease {lease_id} is held by {holder}, PR author is {author}"
@@ -160,11 +187,12 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--author", required=True, help="PR author's GitHub login")
     parser.add_argument("--commits-file", required=True, help="commit messages, NUL separated (git log --format=%%B%%x00)")
+    parser.add_argument("--opened-at", help="when the PR was opened, ISO 8601 (github.event.pull_request.created_at)")
     parser.add_argument("--hub", default=DEFAULT_HUB, help=f"hub API base (default {DEFAULT_HUB})")
     args = parser.parse_args(argv)
     with open(args.commits_file, encoding="utf-8", errors="replace") as fh:
         text = fh.read()
-    code, message = check(args.author, text, args.hub)
+    code, message = check(args.author, text, args.opened_at, args.hub)
     print(f"lease check: {message}", file=sys.stdout if code == OK else sys.stderr)
     return code
 

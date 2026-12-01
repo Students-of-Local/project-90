@@ -12,6 +12,7 @@ import tempfile
 import threading
 import time
 import unittest
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
@@ -26,9 +27,17 @@ _spec.loader.exec_module(lease_check)
 FAST = {"timeout": 0.3, "backoff": 0.01}
 
 
-def lease_view(lease_id: str, login: str = "alice", active: bool = True) -> dict:
+def iso(hours_from_now: float) -> str:
+    when = datetime.now(timezone.utc) + timedelta(hours=hours_from_now)
+    return when.isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
+OPENED_AT = iso(-1)  # the PR was opened an hour ago
+
+
+def lease_view(lease_id: str, login: str = "alice", active: bool = True, expires_utc: str | None = None) -> dict:
     return {"lease_id": lease_id, "unit_id": "u1", "login": login,
-            "expires_utc": "2026-12-02T00:00:00.000Z", "active": active}
+            "expires_utc": expires_utc or iso(24), "active": active}
 
 
 def commit(subject: str, body: str = "", trailers: str = "") -> str:
@@ -129,8 +138,8 @@ def dead_url() -> str:
 
 
 class LeaseCheckCases(unittest.TestCase):
-    def run_check(self, author: str, commits: str, hub: str) -> tuple[int, str]:
-        return lease_check.check(author, commits, hub, **FAST)
+    def run_check(self, author: str, commits: str, hub: str, opened_at: str | None = OPENED_AT) -> tuple[int, str]:
+        return lease_check.check(author, commits, opened_at, hub, **FAST)
 
     def test_case01_no_trailer_passes_without_network(self) -> None:
         commits = commit("feat: add skill", "Plain body.", "Co-Authored-By: A <a@example.com>")
@@ -157,11 +166,37 @@ class LeaseCheckCases(unittest.TestCase):
         self.assertEqual(code, 0, msg)
         self.assertEqual(hub.paths, ["/p90/api/desk/lease/l-abc"])
 
-    def test_case05_expired_or_released_lease_fails(self) -> None:
-        with FakeHub((200, lease_view("l-abc", active=False))) as hub:
+    def test_case05_lease_expired_before_the_pr_opened_fails(self) -> None:
+        for expires in (iso(-2), OPENED_AT):
+            with self.subTest(expires=expires), FakeHub((200, lease_view("l-abc", active=False, expires_utc=expires))) as hub:
+                code, msg = self.run_check("alice", commit("feat: x", trailers="Lease: l-abc"), hub.url)
+                self.assertEqual(code, 1)
+                self.assertIn("lease expired", msg)
+
+    def test_case05b_lease_that_expired_after_the_pr_opened_passes(self) -> None:
+        with FakeHub((200, lease_view("l-abc", active=False, expires_utc=iso(-0.5)))) as hub:
+            code, msg = self.run_check("alice", commit("feat: x", trailers="Lease: l-abc"), hub.url)
+        self.assertEqual(code, 0, msg)
+
+    def test_case05c_lease_released_early_fails(self) -> None:
+        with FakeHub((200, lease_view("l-abc", active=False, expires_utc=iso(24)))) as hub:
             code, msg = self.run_check("alice", commit("feat: x", trailers="Lease: l-abc"), hub.url)
         self.assertEqual(code, 1)
-        self.assertIn("lease expired", msg)
+        self.assertIn("lease released", msg)
+
+    def test_case05d_expired_lease_held_by_another_account_still_fails(self) -> None:
+        with FakeHub((200, lease_view("l-abc", login="bob", active=False, expires_utc=iso(-0.5)))) as hub:
+            code, msg = self.run_check("alice", commit("feat: x", trailers="Lease: l-abc"), hub.url)
+        self.assertEqual(code, 1)
+        self.assertIn("lease is held by another account", msg)
+
+    def test_case05e_missing_or_bad_opened_at_fails_with_no_request(self) -> None:
+        for opened_at in (None, "", "yesterday", "2026-11-30T10:00:00"):
+            with self.subTest(opened_at=opened_at), FakeHub((200, lease_view("l-abc"))) as hub:
+                code, msg = self.run_check("alice", commit("feat: x", trailers="Lease: l-abc"), hub.url, opened_at)
+                self.assertEqual(code, 1)
+                self.assertIn("--opened-at", msg)
+                self.assertEqual(hub.paths, [])
 
     def test_case06_unknown_lease_fails_not_found(self) -> None:
         with FakeHub((404, {"error": "lease not found"})) as hub:
@@ -210,7 +245,8 @@ class LeaseCheckCases(unittest.TestCase):
         self.assertEqual(len(hub.paths), 3)
 
     def test_case10c_non_json_or_wrong_shape_fails_closed(self) -> None:
-        for body in (b"<html>oops</html>", {"lease_id": "l-abc"}, lease_view("l-other")):
+        bad_expiry = {**lease_view("l-abc"), "expires_utc": "soon"}
+        for body in (b"<html>oops</html>", {"lease_id": "l-abc"}, lease_view("l-other"), bad_expiry):
             with self.subTest(body=body), FakeHub((200, body)) as hub:
                 code, msg = self.run_check("alice", commit("feat: x", trailers="Lease: l-abc"), hub.url)
                 self.assertEqual((code, msg), (2, "hub unavailable; re-run the job"))
@@ -275,7 +311,8 @@ class LeaseCheckCases(unittest.TestCase):
             path = Path(tmp) / "commits.txt"
             path.write_text(commits, encoding="utf-8")
             proc = subprocess.run(
-                [sys.executable, str(SCRIPT), "--author", "alice", "--commits-file", str(path), "--hub", hub.url],
+                [sys.executable, str(SCRIPT), "--author", "alice", "--commits-file", str(path),
+                 "--opened-at", OPENED_AT, "--hub", hub.url],
                 capture_output=True, text=True, timeout=60,
             )
         self.assertEqual(proc.returncode, 1)
@@ -307,6 +344,8 @@ class LeaseCheckWorkflow(unittest.TestCase):
         self.assertIn("${{ github.event.pull_request.user.login }}", job)
         self.assertIn("git log --format='%B%x00'", job)
         self.assertIn("scripts/lease_check.py", job)
+        self.assertIn("PR_OPENED_AT: ${{ github.event.pull_request.created_at }}", job)
+        self.assertIn('--opened-at "$PR_OPENED_AT"', job)
         for forbidden in ("certify", "p90 eval", "check-model"):
             self.assertNotIn(forbidden, job)
         rollup = _job_block(text, "check")
