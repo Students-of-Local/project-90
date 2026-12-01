@@ -130,11 +130,17 @@ def _gemini_client(lane: Lane, env: Mapping[str, str]):
     )
 
 
-def _gemini_config(output_cap: int, thinking: int):
+def thinking_level(model: str, thinking: int = 0) -> str:
+    """The lowest thinking level a Gemini model takes: only Flash-Lite accepts "minimal", and gemini-3.8-flash
+    answers it with 400 INVALID_ARGUMENT, so every other model asks for "low"."""
+    return "minimal" if not thinking and "flash-lite" in model else "low"
+
+
+def _gemini_config(model: str, output_cap: int, thinking: int):
     types = _gemini()[2]
     return types.GenerateContentConfig(
         max_output_tokens=output_cap,
-        thinking_config=types.ThinkingConfig(thinking_level="low" if thinking else "minimal"),
+        thinking_config=types.ThinkingConfig(thinking_level=thinking_level(model, thinking)),
     )
 
 
@@ -179,13 +185,13 @@ def _gemini_reply(response) -> Reply:
 
 def call_gemini(lane: Lane, model: str, prompt: str, *, output_cap: int, thinking: int, env: Mapping[str, str]) -> Reply:
     client = _gemini_client(lane, env)
-    config = _gemini_config(output_cap, thinking)
+    config = _gemini_config(model, output_cap, thinking)
     return _gemini_reply(_gemini_guard(lane, lambda: client.models.generate_content(model=model, contents=prompt, config=config)))
 
 
 def submit_gemini_batch(lane: Lane, model: str, prompt: str, *, output_cap: int, thinking: int, custom_id: str, env: Mapping[str, str]) -> str:
     client, types = _gemini_client(lane, env), _gemini()[2]
-    request = types.InlinedRequest(contents=prompt, config=_gemini_config(output_cap, thinking), metadata={"key": custom_id})
+    request = types.InlinedRequest(contents=prompt, config=_gemini_config(model, output_cap, thinking), metadata={"key": custom_id})
     return _gemini_guard(lane, lambda: client.batches.create(model=model, src=[request])).name
 
 
@@ -263,30 +269,30 @@ def _anthropic_item(row) -> BulkItem:
     return BulkItem(row.custom_id, None, "exhausted" if "credit balance is too low" in low else result.type)
 
 
-def _gemini_bulk_config(req: Mapping):
+def _gemini_bulk_config(model: str, req: Mapping):
     types = _gemini()[2]
     return types.GenerateContentConfig(
         system_instruction=req["system"], temperature=req["temperature"], max_output_tokens=req["max_tokens"],
-        thinking_config=types.ThinkingConfig(thinking_level="minimal"),
+        thinking_config=types.ThinkingConfig(thinking_level=thinking_level(model)),
     )
 
 
-def _gemini_file_line(req: Mapping) -> str:
+def _gemini_file_line(model: str, req: Mapping) -> str:
     request = {
         "contents": [{"role": "user", "parts": [{"text": req["user"]}]}],
         "systemInstruction": {"parts": [{"text": req["system"]}]},
         "generationConfig": {"maxOutputTokens": req["max_tokens"], "temperature": req["temperature"],
-                             "thinkingConfig": {"thinkingLevel": "MINIMAL"}},
+                             "thinkingConfig": {"thinkingLevel": thinking_level(model).upper()}},
     }
     return json.dumps({"key": req["custom_id"], "request": request})
 
 
-def _gemini_src(client, requests: list) -> object:
+def _gemini_src(client, model: str, requests: list) -> object:
     """Inline requests while they fit the API's size limit, else one uploaded JSONL file."""
     types = _gemini()[2]
-    lines = [_gemini_file_line(req) for req in requests]
+    lines = [_gemini_file_line(model, req) for req in requests]
     if sum(len(line.encode()) for line in lines) <= GEMINI_INLINE_MAX_BYTES:
-        return [types.InlinedRequest(contents=req["user"], config=_gemini_bulk_config(req), metadata={"key": req["custom_id"]})
+        return [types.InlinedRequest(contents=req["user"], config=_gemini_bulk_config(model, req), metadata={"key": req["custom_id"]})
                 for req in requests]
     data = io.BytesIO(("\n".join(lines) + "\n").encode())
     uploaded = client.files.upload(file=data, config=types.UploadFileConfig(mime_type="jsonl", display_name="p90-bulk"))
@@ -319,7 +325,7 @@ def submit_bulk(lane: Lane, model: str, requests: list, *, env: Mapping[str, str
     """One batch holding every request; the batch id."""
     if lane.provider == "gemini":
         client = _gemini_client(lane, env)
-        return _gemini_guard(lane, lambda: client.batches.create(model=model, src=_gemini_src(client, requests))).name
+        return _gemini_guard(lane, lambda: client.batches.create(model=model, src=_gemini_src(client, model, requests))).name
     client = _anthropic_client(lane, env)
     body = [_anthropic_bulk_request(model, req) for req in requests]
     return _anthropic_guard(lane, lambda: client.messages.batches.create(requests=body)).id
