@@ -38,7 +38,7 @@ FIX_ROUNDS = 3
 FIX_ROWS = 10  # failing dev rows shown per fix prompt
 FIX_CLIP = 1500  # characters kept of each shown field
 DEV_WORKERS = 4
-STUDENT_URL = "http://127.0.0.1:8090/v1"
+STUDENT_URL = "http://127.0.0.1:8090"  # the server root: LocalBackend adds /v1/chat/completions itself
 REGISTRY_CHECKER = "python-check-py-fix-diagnostics"
 HELDOUT_GEN = "heldout_gen"  # outcome and route stage of generator B, apart from generator A's escalation
 # Pre-registered in protocol.json: every gate a family passes before it is P90 Certified.
