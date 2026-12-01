@@ -208,4 +208,6 @@ class UnitFileCase(unittest.TestCase):
             unit = Path(tmp) / UNIT.name
             unit.write_text(re.sub(r"(?m)^ExecStart=.*$", "ExecStart=/bin/true", text))
             done = subprocess.run(["systemd-analyze", "verify", str(unit)], capture_output=True, text=True)
-        self.assertEqual((done.returncode, done.stdout + done.stderr), (0, ""))
+        # The host's own units may print warnings of their own; only lines about this unit count.
+        ours = [line for line in (done.stdout + done.stderr).splitlines() if UNIT.name in line]
+        self.assertEqual((done.returncode, ours), (0, []))
