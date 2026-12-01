@@ -450,7 +450,7 @@ class Router:
 
 MODEL_FAMILIES = (
     ("anthropic", ("claude", "haiku", "sonnet", "opus")), ("google", ("gemini", "gemma")),
-    ("openai", ("gpt-oss",)), ("meta", ("llama",)), ("zai", ("glm",)),
+    ("openai", ("gpt-oss",)), ("meta", ("llama",)), ("zai", ("glm",)), ("nvidia", ("nemotron",)),
 )
 
 

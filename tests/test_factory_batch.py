@@ -232,6 +232,7 @@ class BatchCase(RouterHarness):
             ("claude-1", HAIKU, "batch"), ("claude-2", HAIKU, "batch"), ("gemini-1", LITE, "batch"),
             ("cerebras", "gpt-oss-120b", "standard"), ("cloudflare", "@cf/openai/gpt-oss-20b", "standard"),
             ("openrouter", "google/gemma-4-26b-a4b-it:free", "standard"),
+            ("openrouter", "nvidia/nemotron-3-ultra-550b-a55b:free", "standard"),
             ("huggingface", "meta-llama/Llama-3.2-3B-Instruct", "standard"),
             ("synthetic", "hf:zai-org/GLM-4.7-Flash", "standard"),
             ("claude-cli", "haiku", "standard"), ("cursor-cli", "auto", "standard"),
