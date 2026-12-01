@@ -233,8 +233,8 @@ class LabelRun:
                      "lane": lane_id, "hold": hold, "batch_id": "", "status": "submitting"}
             state["chunks"].append(chunk)
             self.save(state)  # before the submit, so a kill after it still blocks these custom_ids
-            requests = [{k: self.rows[c][k] for k in ("custom_id", "system", "user", "max_tokens", "temperature")}
-                        for c in ids]
+            requests = [{**{k: self.rows[c][k] for k in ("custom_id", "system", "user", "max_tokens", "temperature")},
+                         "schema": frame.LABEL_SCHEMA} for c in ids]
             try:
                 batch_id = self.bulk.submit_bulk(lane, self.model, requests, env=self.env)
             except Exception as error:  # noqa: BLE001 - an unknown failure may have landed

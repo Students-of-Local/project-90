@@ -67,6 +67,14 @@ LABELERS = {
 FIRST_PASS = ("haiku", "flashlite")
 LABEL_KEYS = ("task_id", "a", "b", "c", "in_frame", "reason")
 MAX_REASON = 300
+# The label's shape as a JSON schema. Claude labelers get it as a structured output format, so the API
+# returns exactly these fields as valid JSON; check_label still checks the rest (task_id, in_frame, reason).
+LABEL_SCHEMA = {
+    "type": "object",
+    "properties": {key: {"type": "string" if key in ("task_id", "reason") else "boolean"} for key in LABEL_KEYS},
+    "required": list(LABEL_KEYS),
+    "additionalProperties": False,
+}
 CSV_COLUMNS = ("O*NET-SOC Code", "Title", "Task ID", "Task")
 
 

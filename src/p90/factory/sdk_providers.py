@@ -238,6 +238,8 @@ class BulkPoll:
 def _anthropic_bulk_request(model: str, req: Mapping) -> dict:
     params = _anthropic_params(model, req["user"], req["max_tokens"], 0)
     params["system"] = [{"type": "text", "text": req["system"], "cache_control": {"type": "ephemeral"}}]
+    if req.get("schema"):  # the reply must be JSON matching this schema (structured outputs)
+        params["output_config"] = {"format": {"type": "json_schema", "schema": req["schema"]}}
     return {"custom_id": req["custom_id"], "params": params}
 
 
