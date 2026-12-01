@@ -16,7 +16,14 @@ $family_json
 1. `skills/$family_id/manifest.json` follows the template manifest below. Set `"id": "$family_id"`,
    `"fulfills": ["$family_id"]`, `"max_params_b"` at most 3.0, `"checker": "scripts/check.py"`, and an
    `output_schema` (a JSON Schema object with `"type": "object"`) for the answer the student gives.
-   Add `"renderer": "scripts/render.py"` only if you write a renderer.
+   Arithmetic or parsing a 1.7B model gets wrong belongs in `skills/$family_id/scripts/render.py`, with
+   `output_schema` describing the fields the student extracts, not the final answer. Write render.py if and
+   only if the manifest has `"renderer": "scripts/render.py"`: both or neither. The runner calls
+   `python3 -I scripts/render.py --input <file>`, where the file holds the student's raw reply and nothing
+   else (render.py never sees the case input; it may import the Python standard library only). Exit 0: stdout,
+   stripped, is the final answer the checker grades, and anything on stderr is appended to it, so write nothing
+   to stderr on success. Any other exit code fails the attempt and sends stdout plus stderr back to the student
+   as FIX feedback, so print a `FIX:` line.
 2. `skills/$family_id/SKILL.md` is at most 150 lines (hard cap 250). Small models follow short,
    literal, ordered steps. Show the exact output skeleton and one worked example per task shape.
 3. Scripts beat prose. Put every mechanical rule (parsing, arithmetic, schema checks, formatting)

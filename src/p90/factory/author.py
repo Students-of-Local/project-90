@@ -7,6 +7,7 @@ that wrote it, so two failures move routing up a tier.
 from __future__ import annotations
 
 import ast
+import hashlib
 import json
 import logging
 import os
@@ -40,6 +41,8 @@ FIX_CLIP = 1500  # characters kept of each shown field
 DEV_WORKERS = 4
 STUDENT_URL = "http://127.0.0.1:8090"  # the server root: LocalBackend adds /v1/chat/completions itself
 REGISTRY_CHECKER = "python-check-py-fix-diagnostics"
+RENDERER = "scripts/render.py"  # the one renderer path a factory skill may name
+FIX_KEYS = ("renderer", "output_schema")  # the manifest keys a dev fix may change
 HELDOUT_GEN = "heldout_gen"  # outcome and route stage of generator B, apart from generator A's escalation
 # Pre-registered in protocol.json: every gate a family passes before it is P90 Certified.
 GATES = (
@@ -182,11 +185,53 @@ def skill_paths(family_id: str) -> dict[str, str]:
 def graded_files(root: Path, family_id: str) -> dict[str, str | None]:
     """A hash of each file that grades the skill (checker, its test file, gen/, dev cases, manifest, protocol)."""
     paths, gen = skill_paths(family_id), f"skills/{family_id}/gen"
-    found = {paths[k]: path_hash(root / paths[k]) for k in ("check", "test", "dev", "manifest", "protocol")}
+    found = {paths[k]: path_hash(root / paths[k]) for k in ("check", "test", "dev", "protocol")}
+    found[paths["manifest"]] = manifest_hash(root / paths["manifest"])
     found[gen] = path_hash(root / gen)
     if found[gen] == "dir":
         found.update({f"{gen}/{name}": value for name, value in snapshot(root / gen).items()})
     return found
+
+
+def manifest_hash(path: Path) -> str | None:
+    """The manifest's hash with the keys "renderer" and "output_schema" left out, as canonical JSON.
+
+    Dev fixes may change only these two keys; every other key still grades the skill. A missing file, a symlink, or
+    a file that is not one JSON object hashes as `path_hash` does.
+    """
+    if path.is_symlink() or not path.is_file():
+        return path_hash(path)
+    try:
+        manifest = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, RecursionError):
+        return path_hash(path)
+    if not isinstance(manifest, dict):
+        return path_hash(path)
+    kept = {k: v for k, v in manifest.items() if k not in FIX_KEYS}
+    text = json.dumps(kept, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def read_manifest(path: Path):
+    """The manifest's JSON value, or None when it is missing, a symlink or not JSON."""
+    if path.is_symlink() or not path.is_file():
+        return None
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, RecursionError):
+        return None
+
+
+def fix_manifest_ok(before, after) -> bool:
+    """Whether a dev fix's manifest changes only "renderer" (absent or scripts/render.py) and "output_schema"."""
+    if not isinstance(before, dict) or not isinstance(after, dict):
+        return False
+    if {k: v for k, v in after.items() if k not in FIX_KEYS} != {k: v for k, v in before.items() if k not in FIX_KEYS}:
+        return False
+    if "renderer" in after and after["renderer"] != RENDERER:
+        return False
+    schema = after.get("output_schema")
+    return isinstance(schema, dict) and schema.get("type") == "object"
 
 
 def fill(name: str, **values: str) -> str:
@@ -413,7 +458,8 @@ class Author:
         return rows
 
     def dev_eval(self, ctx: StageContext) -> None:
-        """0 dev failures, with up to 3 fix rounds that may change only SKILL.md and render.py."""
+        """0 dev failures, with up to 3 fix rounds that may change only SKILL.md, render.py, and the manifest's
+        "renderer" and "output_schema" keys; render.py exists if and only if the manifest names it."""
         paths = skill_paths(ctx.family_id)
         if not scan_path(ctx.worktree / "skills" / ctx.family_id, strict=True).passed:
             raise QueueError("dev eval gate failed: scan")
@@ -430,18 +476,24 @@ class Author:
                 record_outcome(self.ledger, ctx.family_id, "dev_eval", fixer, False)
             if round_no == FIX_ROUNDS:
                 raise QueueError(f"dev {len(failing)} failures after {FIX_ROUNDS} fix rounds")
-            allowed = {paths["skill"], paths["render"]}
-            render = ctx.worktree / paths["render"]
+            allowed = {paths["skill"], paths["render"], paths["manifest"]}
+            render, manifest = ctx.worktree / paths["render"], ctx.worktree / paths["manifest"]
+            before_text = manifest.read_text(encoding="utf-8") if manifest.is_file() else ""
+            before = read_manifest(manifest)
             prompt = fill(
                 "dev_fix.md", family_id=ctx.family_id, round=str(round_no + 1), failing=str(len(failing)),
                 rows=fix_rows(failing, cases),
                 skill_md=(ctx.worktree / paths["skill"]).read_text(encoding="utf-8").strip(),
                 render_py=render.read_text(encoding="utf-8").strip() if render.is_file() else "(none)",
+                manifest_json=before_text.strip(),
                 reply_format=Template(REPLY_FORMAT).substitute(allowed=", ".join(sorted(allowed))),
             )
             result = self.router.route("draft", prompt, GEN_MAX_TOKENS, family_id=ctx.family_id, stage="dev_eval")
             fixer = result.model
             self.take(ctx, result, allowed)
+            if manifest.is_symlink() or not manifest.is_file() or manifest.read_text(encoding="utf-8") != before_text:
+                if not fix_manifest_ok(before, read_manifest(manifest)):
+                    self.fail(ctx, result.model, "dev fix gate failed: manifest")
             gate = self.skill_gate(ctx.worktree, ctx.family_id)
             if gate:
                 self.fail(ctx, result.model, f"dev fix gate failed: {gate}")
@@ -475,6 +527,10 @@ class Author:
         manifest = json.loads((root / skill_paths(family_id)["manifest"]).read_text(encoding="utf-8"))
         if manifest.get("fulfills") != [family_id]:
             return "manifest"
+        named, render = manifest.get("renderer"), root / skill_paths(family_id)["render"]
+        exists = render.is_file() and not render.is_symlink()
+        if (named is not None and named != RENDERER) or (named is not None) != exists:
+            return "renderer"
         if not scan_path(root / "skills" / family_id, strict=True).passed:
             return "scan"
         return None

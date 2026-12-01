@@ -1,0 +1,158 @@
+"""A skill's renderer is wired whenever it exists, and a dev fix round may wire one (renderer wiring, cases 1 to 14)."""
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+
+from p90.factory.author import PROMPTS, Author, graded_files
+from p90.factory.outcomes import outcomes
+from p90.factory.queue import QueueError
+from tests.factory_family_fixtures import FAMILY_ID, context, reply
+from tests.test_factory_grader import SKILL, SKILL_MD_PATH, Harness
+
+MANIFEST_PATH, RENDER_PATH = f"{SKILL}/manifest.json", f"{SKILL}/scripts/render.py"
+RENDER_PY = '''import argparse
+import json
+from pathlib import Path
+
+ap = argparse.ArgumentParser()
+ap.add_argument("--input", required=True)
+data = json.loads(Path(ap.parse_args().input).read_text(encoding="utf-8"))
+print(json.dumps({"name": data["name"], "count": int(data["count"])}))
+'''
+EXTRACTED = {"type": "object", "required": ["name", "count"],
+             "properties": {"name": {"type": "string"}, "count": {"type": "string"}}}
+FIXED_MD = "---\nname: demo-fam\ndescription: fixed\n---\n\n# Fixed\n\nGive name and count as text.\n"
+DROP = object()  # a manifest change that removes the key
+
+
+class Wiring(Harness):
+    def manifest(self) -> dict:
+        return json.loads((self.worktree / MANIFEST_PATH).read_text())
+
+    def changed(self, **changes) -> str:
+        manifest = {**self.manifest(), **changes}
+        return json.dumps({k: v for k, v in manifest.items() if v is not DROP}, indent=2)
+
+    def write(self, name: str, text: str) -> None:
+        (self.worktree / name).parent.mkdir(parents=True, exist_ok=True)
+        (self.worktree / name).write_text(text)
+
+    def gate(self) -> str | None:
+        return Author(router=self.router, model="student-1", state=self.state).skill_gate(self.worktree, FAMILY_ID)
+
+    def dev(self, root: Path, sid: str, model: str, sandbox=None) -> dict:
+        failures = self.results.pop(0)
+        trials = [{"case_id": f"d-10-{k}", "seed": 1, "grade_passed": k >= failures, "final_output": '{"name": 1}',
+                   "grade_log": "FIX: count is wrong."} for k in range(3)]
+        return {"summary": {"failures": failures}, "trials": trials}
+
+    def run_dev(self, results: list[int], files: dict[str, str]) -> None:
+        self.results, self.router.replies = results, [(reply(files), "claude-haiku-5-5")]
+        Author(router=self.router, model="student-1", state=self.state, evaluate=self.dev)(context(self.worktree, "dev_eval"))
+
+    def refused(self, files: dict[str, str], reason: str) -> None:
+        self.git("reset", "-q", "--hard")
+        self.git("clean", "-qfd")
+        with self.assertRaisesRegex(QueueError, f"^dev fix gate failed: {reason}$"):
+            self.run_dev([1], files)
+        self.assertEqual(self.results, [])  # the first eval ran, and no eval ran after the fix
+        last = [r for r in outcomes(self.router.ledger) if r["stage"] == "dev_eval"][-1]
+        self.assertEqual((last["model"], last["passed"]), ("claude-haiku-5-5", False))
+
+
+class SkillGate(Wiring):
+    def test_case_1_a_render_py_the_manifest_does_not_name(self) -> None:
+        self.write(RENDER_PATH, RENDER_PY)
+        self.assertEqual(self.gate(), "renderer")
+
+    def test_case_2_a_named_renderer_with_no_file(self) -> None:
+        self.write(MANIFEST_PATH, self.changed(renderer="scripts/render.py"))
+        self.assertIsNotNone(self.gate())  # "manifest": validate_skill reports the missing script first
+
+    def test_case_3_named_and_present(self) -> None:
+        self.write(MANIFEST_PATH, self.changed(renderer="scripts/render.py"))
+        self.write(RENDER_PATH, RENDER_PY)
+        self.assertIsNone(self.gate())
+
+    def test_case_4_neither(self) -> None:
+        self.assertIsNone(self.gate())
+
+    def test_case_5_a_renderer_at_another_path(self) -> None:
+        # validate_skill accepts scripts/other.py, so this is R1's own "renderer", with or without a render.py.
+        self.write(MANIFEST_PATH, self.changed(renderer="scripts/other.py"))
+        self.write(f"{SKILL}/scripts/other.py", RENDER_PY)
+        self.assertEqual(self.gate(), "renderer")
+        self.write(RENDER_PATH, RENDER_PY)
+        self.assertEqual(self.gate(), "renderer")
+
+
+class ManifestHash(Wiring):
+    def entry(self) -> str | None:
+        return graded_files(self.worktree, FAMILY_ID)[MANIFEST_PATH]
+
+    def test_case_6_renderer_and_output_schema_do_not_change_the_hash(self) -> None:
+        before = self.entry()
+        self.write(MANIFEST_PATH, self.changed(renderer="scripts/render.py", output_schema=EXTRACTED))
+        self.assertEqual(self.entry(), before)
+        self.write(MANIFEST_PATH, self.changed(output_schema=DROP))
+        self.assertEqual(self.entry(), before)
+
+    def test_case_7_every_other_key_still_grades_the_skill(self) -> None:
+        before, text = self.entry(), (self.worktree / MANIFEST_PATH).read_text()
+        for key, value in (("max_attempts", 2), ("temperature", 0.7), ("checker", "scripts/other.py")):
+            with self.subTest(key=key):
+                self.write(MANIFEST_PATH, self.changed(**{key: value}))
+                self.assertNotEqual(self.entry(), before)
+                self.write(MANIFEST_PATH, text)
+
+    def test_case_8_a_manifest_that_is_not_json(self) -> None:
+        before = self.entry()
+        self.write(MANIFEST_PATH, "{not json")
+        self.assertNotIn(self.entry(), (before, None))
+        (self.worktree / MANIFEST_PATH).unlink()
+        self.assertIsNone(self.entry())
+
+
+class DevFix(Wiring):
+    def test_case_9_a_fix_may_wire_a_renderer(self) -> None:
+        manifest = self.changed(renderer="scripts/render.py", output_schema=EXTRACTED)
+        self.run_dev([1, 0], {RENDER_PATH: RENDER_PY, MANIFEST_PATH: manifest, SKILL_MD_PATH: FIXED_MD})
+        self.assertEqual(self.results, [])  # the next dev eval ran, so unchanged() passed
+        self.assertEqual(self.manifest()["renderer"], "scripts/render.py")
+        self.assertEqual([(r["model"], r["passed"]) for r in outcomes(self.router.ledger) if r["stage"] == "dev_eval"],
+                         [("claude-haiku-5-5", True)])
+
+    def test_case_10_a_render_py_the_manifest_does_not_name(self) -> None:
+        self.refused({RENDER_PATH: RENDER_PY}, "renderer")
+
+    def test_case_11_a_manifest_key_that_grades_the_skill(self) -> None:
+        self.refused({MANIFEST_PATH: self.changed(temperature=0.7)}, "manifest")
+        self.refused({MANIFEST_PATH: "[]"}, "manifest")
+        self.refused({MANIFEST_PATH: "{not json"}, "manifest")
+
+    def test_case_12_a_renderer_at_another_path(self) -> None:
+        self.write(f"{SKILL}/scripts/x.py", RENDER_PY)  # present, so only the manifest gate can refuse it
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "x.py")
+        self.refused({MANIFEST_PATH: self.changed(renderer="scripts/x.py")}, "manifest")
+
+    def test_case_13_an_output_schema_that_is_not_an_object_schema(self) -> None:
+        for schema in ([EXTRACTED], {"type": "array"}, DROP):  # DROP passes validate_skill: only R3 refuses it
+            with self.subTest(schema=schema):
+                self.refused({MANIFEST_PATH: self.changed(output_schema=schema)}, "manifest")
+
+    def test_case_14_the_prompts_state_the_renderer_contract(self) -> None:
+        current = (self.worktree / MANIFEST_PATH).read_text().strip()
+        self.run_dev([1, 0], {SKILL_MD_PATH: FIXED_MD})
+        prompt = self.router.calls[0]["prompt"]
+        for text in ("## Current manifest.json", current, "--input", MANIFEST_PATH, '"output_schema"', "if and only if"):
+            self.assertIn(text, prompt)
+        spec = (PROMPTS / "spec.md").read_text(encoding="utf-8")
+        self.assertRegex(spec, r"if\s+and\s+only\s+if")
+        self.assertIn("--input", spec)
+        self.assertNotIn("only if you write a renderer", spec)
+
+
+del Harness  # imported for its setUp only: not a test case of this module
