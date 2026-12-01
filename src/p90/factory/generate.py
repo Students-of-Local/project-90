@@ -12,7 +12,6 @@ from collections import Counter
 from pathlib import Path
 
 from p90.factory.queue import QueueError, _canon, _documents, _nodes, heldout_values
-from p90.honesty import _matches_top_level_schema
 from p90.script_runner import CHECK_DRIVER, checker_files, driver_stdin, driver_verdicts
 
 CHECK_TIMEOUT = 300
@@ -80,7 +79,7 @@ def answer_rows(rows: list[dict], answer: Path, facts_schema, sandbox) -> list[d
     if not isinstance(facts_schema, dict) or answer.is_symlink() or not answer.is_file():
         raise GateFailed("answer key", "no facts_schema or scripts/answer.py")
     for number, row in enumerate(rows, 1):
-        if not isinstance(row["facts"], dict) or not _matches_top_level_schema(row["facts"], facts_schema):
+        if not isinstance(row["facts"], dict) or fact_leaves(row["facts"], facts_schema) is None:
             raise GateFailed("row format", f"row {number}")
     if not rows:
         return []
@@ -100,12 +99,47 @@ def answer_rows(rows: list[dict], answer: Path, facts_schema, sandbox) -> list[d
             for row, result in zip(rows, found)]
 
 
-def facts_schema_problem(schema, where: str = "") -> str | None:
+def fact_leaves(facts, schema) -> list[tuple] | None:
+    """Each leaf of `facts` paired with its facts_schema node, or None when the facts do not fit the grammar that
+    facts_schema_problem allows: an `enum` value matched exactly, an object holding every listed property and no
+    other, an array whose every item fits, a string, an integer, or a number (a boolean is neither). The one test of
+    whether a row's facts fit."""
+    if not isinstance(schema, dict):
+        return None
+    kind = schema.get("type")
+    if "enum" in schema:
+        fits = isinstance(facts, str) and isinstance(schema["enum"], list) and facts in schema["enum"]
+    elif kind == "object":
+        properties = schema.get("properties") if isinstance(schema.get("properties"), dict) else {}
+        if not isinstance(facts, dict) or set(facts) != set(properties):
+            return None
+        return _all_leaves([(value, properties[key]) for key, value in facts.items()])
+    elif kind == "array":
+        return _all_leaves([(value, schema.get("items")) for value in facts]) if isinstance(facts, list) else None
+    elif kind == "string":
+        fits = isinstance(facts, str)
+    elif kind in ("number", "integer"):
+        fits = isinstance(facts, int if kind == "integer" else (int, float)) and not isinstance(facts, bool)
+    else:
+        fits = False
+    return [(facts, schema)] if fits else None
+
+
+def _all_leaves(pairs: list[tuple]) -> list[tuple] | None:
+    found: list[tuple] = []
+    for value, schema in pairs:
+        if (leaves := fact_leaves(value, schema)) is None:
+            return None
+        found += leaves
+    return found
+
+
+def facts_schema_problem(schema, tasks, where: str = "") -> str | None:
     """The path of the first fact in facts_schema that a row could not state in its input, else None. The root is an
-    object; every object lists its properties with `additionalProperties: false`; every leaf is a string, number or
-    integer; only a number may carry `"x-percent": true`; and an `enum` fact lists strings, maps each one in
-    `"x-cues"` to a non-empty list of the phrases that signal it, and may map task ids in `"x-task-values"` to the
-    values that task uses (rule 4)."""
+    object; every object lists its properties, all of them `required`, with `additionalProperties: false`; every
+    leaf is a string, number or integer; only a number may carry `"x-percent": true`; and an `enum` fact lists
+    strings, maps each one in `"x-cues"` to a non-empty list of the phrases that signal it, and may map ids from
+    `tasks`, the family's O*NET task ids, in `"x-task-values"` to the values that task uses (rule 4)."""
     name, kind = where or "facts_schema", schema.get("type") if isinstance(schema, dict) else None
     if not isinstance(schema, dict) or ("x-percent" in schema and not (schema["x-percent"] is True
                                                                        and kind in ("number", "integer"))):
@@ -116,17 +150,20 @@ def facts_schema_problem(schema, where: str = "") -> str | None:
         values, cues = schema["enum"], schema.get("x-cues")
         phrases = isinstance(cues, dict) and all(
             isinstance(c, list) and c and all(isinstance(p, str) and p.strip() for p in c) for c in cues.values())
-        tasks = schema.get("x-task-values", {})
+        tasks, task_ids = schema.get("x-task-values", {}), tasks
         used = isinstance(tasks, dict) and all(isinstance(v, list) and v and set(v) <= set(values) for v in tasks.values())
+        used = used and set(tasks) <= {str(task) for task in task_ids}
         good = (kind in (None, "string") and isinstance(values, list) and values and phrases and used
                 and all(isinstance(v, str) for v in values) and set(cues) == set(values))
         return None if good and where else name
+    required = schema.get("required")
     if kind == "object" and isinstance(schema.get("properties"), dict) and schema["properties"] \
-            and schema.get("additionalProperties") is False:
+            and schema.get("additionalProperties") is False and isinstance(required, list) \
+            and all(isinstance(key, str) for key in required) and set(required) == set(schema["properties"]):
         return next((found for key, sub in schema["properties"].items()
-                     if (found := facts_schema_problem(sub, f"{where}.{key}" if where else key)) is not None), None)
+                     if (found := facts_schema_problem(sub, tasks, f"{where}.{key}" if where else key)) is not None), None)
     if kind == "array" and where:
-        return facts_schema_problem(schema.get("items"), f"{where}[]")
+        return facts_schema_problem(schema.get("items"), tasks, f"{where}[]")
     return None if kind in ("string", "number", "integer") and where else name
 
 
@@ -173,7 +210,7 @@ def mutations(expected, schema: dict | None) -> list[tuple[str, object]]:
     return [*fields, *found]
 
 
-def rejected(sandbox, check: Path, pairs: list[tuple[dict, str]]) -> list[bool]:
+def rejected(sandbox, check: Path, pairs: list[tuple[dict, str]], gate: str) -> list[bool]:
     """Whether the checker rejects each (case, output), in one sandboxed run of the driver and files the evals use."""
     if not pairs:
         return []
@@ -181,7 +218,7 @@ def rejected(sandbox, check: Path, pairs: list[tuple[dict, str]]) -> list[bool]:
     done = sandbox(["python3", "-I", "-c", CHECK_DRIVER], checker_files(check), CHECK_TIMEOUT, stdin=stdin)
     found = driver_verdicts(done.stdout.decode("utf-8", "replace"), done.returncode, nonce, len(pairs))
     if found is None:
-        raise GateFailed("expected passes check", "the checker did not run")
+        raise GateFailed(gate, "the checker did not run")
     return [bool(problems) for problems in found]
 
 
@@ -207,12 +244,12 @@ def data_gate(rows: list[dict], family: dict, per_task: int, check: Path, schema
         seen_ids.add(row["id"])
         seen_inputs.add(normalized(row["input"]))
     cases = [{"id": row["id"], "input": row["input"], "expected": row["expected"]} for row in rows]
-    for number, no in enumerate(rejected(sandbox, check, [(case, as_output(case["expected"])) for case in cases]), 1):
+    for number, no in enumerate(rejected(sandbox, check, [(case, as_output(case["expected"])) for case in cases], "answer failed"), 1):
         if no:
             raise GateFailed("answer failed", f"row {number}")  # expected is answer.py's: rule 1
     wrong = [(number, kind, (case, as_output(bad))) for number, (row, case) in enumerate(zip(rows, cases), 1)
              for kind, bad in mutations(row["expected"], schema)]
-    for (number, kind, _pair), no in zip(wrong, rejected(sandbox, check, [w[2] for w in wrong])):
+    for (number, kind, _pair), no in zip(wrong, rejected(sandbox, check, [w[2] for w in wrong], "mutation")):
         if not no:
             raise GateFailed("mutation", f"row {number} ({kind})")
 

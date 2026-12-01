@@ -1,9 +1,10 @@
 # Write a validation case generator
 
 Write `gen_validation.py`, a Python script that prints test cases for every task of the family below. Your
-cases are shown to the skill's author as a validation set, and the skill must pass them. Another generator
-writes the skill's practice cases; write yours to differ from how it would lay them out. Vary layouts, field
-order, wording and edge cases the way real work does.
+cases are blind checks: the skill must pass them, and its author never sees them, only how many failed. So
+they test the rule, not teach it: each one should catch a skill that learned the practice cases' layout
+instead of the task. Another generator writes the skill's practice cases; write yours to differ from how it
+would lay them out. Vary layouts, field order, wording and edge cases the way real work does.
 
 ## Contract
 

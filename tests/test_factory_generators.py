@@ -14,6 +14,7 @@ from p90.factory.outcomes import outcomes, record_outcome
 from p90.factory.queue import QueueError
 from p90.factory.router import load_cascade, model_family
 from tests.factory_family_fixtures import (
+    spec_commit,
     CHECK_PY, FAMILY_ID, GEN_DEV, GEN_HELDOUT, GEN_VALIDATION, MANIFEST, SKILL_MD, FakeRouter, context, family, generator,
     make_worktree, reply, skill_files, test_sandbox,
 )
@@ -85,9 +86,7 @@ class GeneratorStage(unittest.TestCase):
         self.root = Path(tmp.name)
         self.worktree = make_worktree(self.root)
         self.state = self.root / "state"
-        for name, content in skill_files().items():
-            (self.worktree / name).parent.mkdir(parents=True, exist_ok=True)
-            (self.worktree / name).write_text(content)
+        spec_commit(self.worktree)
         self.stored, self.argv = [], []
 
     def run_gen(self, gen_a: str = "", gen_b: str = "", *, spec_model="claude-haiku-5-5", b_model="gemini-3.1-flash-lite",

@@ -393,6 +393,7 @@ class Author:
         family, paths = load_family(ctx.worktree, ctx.family_id), skill_paths(ctx.family_id)
         manifest_text = (ctx.worktree / paths["manifest"]).read_text(encoding="utf-8")
         manifest, check = json.loads(manifest_text), ctx.worktree / paths["check"]
+        self.refuse_an_older_spec(ctx, manifest, family)
         per_task, schema = cases_per_task(len(family["tasks"])), manifest.get("output_schema")
         shared = {  # no checker or answer key: a generator writes facts, and answer.py alone sets each expected
             "family_json": json.dumps(family, indent=2, ensure_ascii=False), "per_task": str(per_task),
@@ -422,6 +423,21 @@ class Author:
         validation, writer = self.generator_c(ctx, family, schema, check, per_task, dev, shared)
         heldout = self.generator_b(ctx, family, schema, check, per_task, [*dev, *validation], shared, writer)
         LOG.info("family %s: %d dev cases, %d held-out cases", ctx.family_id, len(dev), ctx.write_heldout(heldout))
+
+    def refuse_an_older_spec(self, ctx: StageContext, manifest, family: dict) -> None:
+        """A spec from an older factory (no answer key, a facts_schema this one refuses, or pre-registered gates that
+        are not `GATES`) is refused before any model is paid, and no outcome is recorded, since no model failed.
+        Such a family is rewound to spec (PILOT-DECISION amendment item 3)."""
+        paths = skill_paths(ctx.family_id)
+        answer, record = ctx.worktree / paths["answer"], ctx.worktree / paths["protocol"]
+        try:
+            gates = json.loads(record.read_text(encoding="utf-8"))["gates"] if not record.is_symlink() else None
+        except (OSError, ValueError, KeyError, TypeError):
+            gates = None
+        facts = manifest.get("facts_schema") if isinstance(manifest, dict) else None
+        if answer.is_symlink() or not answer.is_file() or gates != list(GATES) \
+                or facts_schema_problem(facts, [task["task_id"] for task in family["tasks"]]) is not None:
+            raise QueueError("generator refused: the spec is from an older factory; rewind the family")
 
     def generate(self, ctx: StageContext, script: Path, seed: str, per_task: int) -> list[dict]:
         """The script's facts rows, each given its expected by the spec's answer key (rule 1)."""
@@ -674,7 +690,7 @@ class Author:
         facts = manifest.get("facts_schema") if isinstance(manifest, dict) else None
         if answer.is_symlink() or not answer.is_file():
             return "answer key"
-        problem = facts_schema_problem(facts)
+        problem = facts_schema_problem(facts, [task["task_id"] for task in load_family(root, family_id)["tasks"]])
         return f"answer key ({problem[:100]})" if problem is not None else None
 
 

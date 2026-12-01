@@ -46,7 +46,7 @@ $family_json
    `"required"` and `"additionalProperties": false`, listing the values a case states and nothing else (the
    numbers, names and categories a reader takes from the input). Give each property a `"description"`. Every
    leaf fact is a string, a number or an integer; objects and arrays may group them, and every object sets
-   `"additionalProperties": false`. Mark a number the input states as a percent with `"x-percent": true`.
+   `"additionalProperties": false` and lists all of its properties in `"required"`. Mark a number the input states as a percent with `"x-percent": true`.
    Make every category an `enum` of strings with `"x-cues"`: an object that maps each value to the phrases
    that signal it in an input, for example `{"on_time": ["on or before", "on time"], "fulfillment":
    ["fulfilled", "fulfillment"]}`. When a task uses only some values of an enum, add `"x-task-values"`,

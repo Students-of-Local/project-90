@@ -1,4 +1,4 @@
-"""One answer key per family (PILOT-DIAGNOSIS "Factory change", rule 1): cases 1, 2, 3 and 12."""
+"""One answer key per family (PILOT-DIAGNOSIS "Factory change", rule 1): cases 1, 2, 3, 12 and 28."""
 from __future__ import annotations
 
 import json
@@ -7,7 +7,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from p90.factory.author import Author
+import subprocess
+
+from p90.factory.author import GATES, PROMPTS, Author
 from p90.factory.generate import GateFailed, answer_rows, data_gate, facts_schema_problem, parse_rows
 from p90.factory.outcomes import outcomes
 from p90.factory.queue import QueueError
@@ -113,6 +115,33 @@ class RowsCarryFacts(unittest.TestCase):
                 rate_rows([DEV_ROW], broken)
 
 
+    def test_r1_s1_s2_facts_are_checked_at_every_depth_and_enums_exactly(self) -> None:
+        line = {"type": "object", "additionalProperties": False, "required": ["n"], "properties": {"n": {"type": "string"}}}
+        group = {"type": "object", "additionalProperties": False, "required": ["a"], "properties": {"a": {"type": "integer"}}}
+        schema = {**RATE_FACTS, "required": [*RATE_FACTS["required"], "g", "lines"],
+                  "properties": {**RATE_FACTS["properties"], "g": group, "lines": {"type": "array", "items": line}}}
+        base = {**DEV_ROW["facts"], "g": {"a": 1}, "lines": [{"n": "zz"}]}
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "answer.py").write_text("def answer(facts):\n    return 1\n")
+            self.assertEqual(len(answer_rows([{**DEV_ROW, "facts": base}], Path(tmp) / "answer.py", schema, test_sandbox)), 1)
+            for facts in ({**base, "g": {"a": 1, "expected": {"rate": 99}}}, {**base, "g": {"a": "x"}}, {**base, "g": {}},
+                          {**base, "lines": [{"n": "zz", "expected": 5}]}, {**base, "lines": [{}]}, {**base, "lines": {"n": "zz"}},
+                          {**base, "kind": " on_time"}, {**base, "kind": "On_time"}, {**base, "numerator": True},
+                          {**base, "numerator": 1.5}):
+                with self.subTest(facts), self.assertRaisesRegex(GateFailed, r"^gate row format failed: row 1$"):
+                    answer_rows([{**DEV_ROW, "facts": facts}], Path(tmp) / "answer.py", schema, test_sandbox)
+
+    def test_r1_s4_a_checker_that_does_not_run_names_a_registered_gate(self) -> None:
+        def silent(argv, files, timeout, **kw):
+            return subprocess.CompletedProcess(argv, 1, b"", b"")
+        self.assertNotIn("expected passes check", GATES)
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "check.py").write_text(EXACT_CHECK)
+            row = {"id": "d-1", "sample_no": 159, "input": DEV_ROW["input"], "expected": local_answer(DEV_ROW["facts"])}
+            with self.assertRaisesRegex(GateFailed, r"^gate answer failed: the checker did not run$"):
+                data_gate([row], {"tasks": [{"sample_no": 159}]}, 1, Path(tmp) / "check.py", RATE_SCHEMA, silent)
+
+
 class AnswerKeyInTheGeneratorStage(unittest.TestCase):
     """The generator stage with the answer key: every split's expected comes from answer.py."""
 
@@ -135,6 +164,27 @@ class AnswerKeyInTheGeneratorStage(unittest.TestCase):
             self.assertEqual(set(row), {"id", "sample_no", "input", "expected"})
             self.assertEqual(row["expected"]["count"], int(row["input"].rsplit(" ", 1)[1]) * 2)
 
+    def test_r1_a1_a_spec_from_an_older_factory_is_refused_before_any_model_call(self) -> None:
+        def older_gates(skill: Path) -> None:
+            record = json.loads((skill / "protocol.json").read_text())
+            record["gates"] = [g.replace("answer failed", "expected passes check") for g in GATES if g != "answer key"]
+            (skill / "protocol.json").write_text(json.dumps(record))
+
+        def no_facts_schema(skill: Path) -> None:
+            manifest = json.loads((skill / "manifest.json").read_text())
+            (skill / "manifest.json").write_text(json.dumps({k: v for k, v in manifest.items() if k != "facts_schema"}))
+
+        for name, change in (("no answer.py", lambda skill: (skill / "scripts" / "answer.py").unlink()),
+                             ("older gates", older_gates), ("no protocol", lambda skill: (skill / "protocol.json").unlink()),
+                             ("no facts_schema", no_facts_schema)):
+            with self.subTest(name):
+                self.setUp()
+                change(self.worktree / SKILL)
+                with self.assertRaisesRegex(QueueError, r"^generator refused: the spec is from an older factory"):
+                    self.run_gen()
+                self.assertEqual(self.router.calls, [])
+                self.assertEqual([r["stage"] for r in outcomes(self.router.ledger)], ["spec"])  # only the fixture's
+
     def test_case_12_answer_py_raises_on_one_row(self) -> None:
         self.write_answer(ANSWER_PY.replace("    return", '    if facts["name"] == "item0x11x2":\n        raise ValueError\n    return'))
         self.failing(r"^gate answer failed: row 8$", "generator", "claude-haiku-5-5")
@@ -146,19 +196,22 @@ class AnswerKeyInTheGeneratorStage(unittest.TestCase):
 
 class SpecAnswerKey(unittest.TestCase):
     def test_case_28_and_the_facts_schema_shapes(self) -> None:
-        line = {"type": "object", "additionalProperties": False,
+        line = {"type": "object", "additionalProperties": False, "required": ["unit_price", "description"],
                 "properties": {"unit_price": {"type": "number"}, "description": {"type": "string"}}}
         kind = {**RATE_FACTS["properties"]["kind"], "x-task-values": {"2503": ["on_time"], "2504": ["on_time", "fulfillment"]}}
-        good = {**RATE_FACTS, "properties": {**RATE_FACTS["properties"], "kind": kind,
+        good = {**RATE_FACTS, "required": [*RATE_FACTS["required"], "discount_pct", "lines"],
+                "properties": {**RATE_FACTS["properties"], "kind": kind,
                                              "discount_pct": {"type": "integer", "x-percent": True},
                                              "lines": {"type": "array", "items": line}}}
-        self.assertIsNone(facts_schema_problem(good))
+        tasks = ["2503", "2504"]
+        self.assertIsNone(facts_schema_problem(good, tasks))
         cues = RATE_FACTS["properties"]["kind"]["x-cues"]
         for fact, where in (
             ({"enum": ["on_time", "fulfillment"]}, "kind"),
             ({"enum": ["on_time", "fulfillment"], "x-cues": {"on_time": ["on time"]}}, "kind"),  # case 28
             ({**RATE_FACTS["properties"]["kind"], "x-task-values": {"2503": ["late"]}}, "kind"),
             ({**RATE_FACTS["properties"]["kind"], "x-task-values": {"2503": []}}, "kind"),
+            ({**RATE_FACTS["properties"]["kind"], "x-task-values": {"not-a-task": ["on_time"]}}, "kind"),  # r1 S5
             ({"type": "integer", "x-cues": {"1": ["one"]}}, "kind"),
             ({"type": "integer", "x-task-values": {"2503": [1]}}, "kind"),
             ({"enum": ["on_time", "fulfillment"], "x-cues": {**cues, "fulfillment": []}}, "kind"),
@@ -169,17 +222,24 @@ class SpecAnswerKey(unittest.TestCase):
             ({"type": "boolean"}, "kind"),
             ({"type": ["string", "null"]}, "kind"),
             ({"type": "array", "items": {"type": "object", "properties": {"a": {"type": "string"}}}}, "kind[]"),
-            ({"type": "array", "items": line | {"properties": {"qty": {}}}}, "kind[].qty"),
+            ({"type": "array", "items": line | {"required": ["qty"], "properties": {"qty": {}}}}, "kind[].qty"),
+            ({"type": "array", "items": {k: v for k, v in line.items() if k != "required"}}, "kind[]"),  # r1 S3
+            ({"type": "array", "items": line | {"required": ["unit_price"]}}, "kind[]"),  # r1 S3
+            ({"type": "array", "items": line | {"required": "unit_price"}}, "kind[]"),  # r1 S3
         ):
             with self.subTest(fact):
-                self.assertEqual(facts_schema_problem({**RATE_FACTS, "properties": {**RATE_FACTS["properties"], "kind": fact}}), where)
-        for root in ({"type": "string"}, {"type": "object", "properties": {"a": {"type": "string"}}}, {"type": "array"}, []):
+                self.assertEqual(facts_schema_problem({**RATE_FACTS, "properties": {**RATE_FACTS["properties"], "kind": fact}},
+                                                      tasks), where)
+        no_required = {k: v for k, v in RATE_FACTS.items() if k != "required"}
+        for root in ({"type": "string"}, {"type": "object", "properties": {"a": {"type": "string"}}}, {"type": "array"}, [],
+                     no_required, {**RATE_FACTS, "required": ["kind"]}):  # r1 S3: every property is required
             with self.subTest(root):
-                self.assertEqual(facts_schema_problem(root), "facts_schema")
+                self.assertEqual(facts_schema_problem(root, tasks), "facts_schema")
 
     def test_no_answer_py_or_no_facts_schema_is_refused(self) -> None:
         no_facts = {k: v for k, v in MANIFEST.items() if k != "facts_schema"}
-        flat_facts = {**MANIFEST, "facts_schema": {**MANIFEST["facts_schema"], "properties": {"name": {"type": "boolean"}}}}
+        flat_facts = {**MANIFEST, "facts_schema": {**MANIFEST["facts_schema"], "required": ["name"],
+                                                   "properties": {"name": {"type": "boolean"}}}}
         for files, message in (({k: v for k, v in skill_files().items() if not k.endswith("answer.py")}, "answer key"),
                                (skill_files(**{f"{SKILL}/manifest.json": json.dumps(no_facts)}), "answer key (facts_schema)"),
                                (skill_files(**{f"{SKILL}/manifest.json": json.dumps(flat_facts)}), "answer key (name)")):
@@ -188,6 +248,15 @@ class SpecAnswerKey(unittest.TestCase):
                 with self.assertRaisesRegex(QueueError, rf"^spec gate failed: {re.escape(message)}$"):
                     Author(router=router, sandbox=test_sandbox, model="student-1")(context(make_worktree(Path(tmp)), "spec"))
                 self.assertEqual([r["passed"] for r in outcomes(router.ledger)], [False])
+
+
+class ValidationPrompt(unittest.TestCase):
+    def test_r1_generator_c_says_its_cases_are_blind(self) -> None:
+        # Rule 5 (the fixer sees counts, never rows): the prompt must not promise the author sees these cases.
+        text = " ".join((PROMPTS / "generator_c.md").read_text(encoding="utf-8").split())
+        self.assertNotIn("shown to the skill's author", text)
+        self.assertIn("its author never sees them", text)
+        self.assertIn("test the rule, not teach it", text)
 
 
 if __name__ == "__main__":

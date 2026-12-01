@@ -9,6 +9,7 @@ import tempfile
 from decimal import Decimal
 from pathlib import Path
 
+from p90.factory.family import family_sha256
 from p90.factory.ledger import Ledger
 from p90.factory.queue import StageContext
 from p90.factory.router import Result
@@ -200,6 +201,17 @@ def make_worktree(root: Path, fam: dict | None = None) -> Path:
     (worktree / "factory" / "families" / f"{FAMILY_ID}.json").write_text(json.dumps(fam or family(), indent=2))
     (worktree / "tests" / "skills").mkdir(parents=True)
     return worktree
+
+
+def spec_commit(worktree: Path) -> None:
+    """Write the demo skill and its protocol.json into `worktree`, as a passing spec stage on this factory leaves them."""
+    from p90.factory.author import protocol  # imported here: the author module imports the fixtures' own modules
+
+    for name, content in skill_files().items():
+        (worktree / name).parent.mkdir(parents=True, exist_ok=True)
+        (worktree / name).write_text(content)
+    record = worktree / "skills" / FAMILY_ID / "protocol.json"
+    record.write_text(json.dumps(protocol(family(), family_sha256(worktree, FAMILY_ID), "student-1"), indent=2) + "\n")
 
 
 def context(worktree: Path, stage: str, write_heldout=None) -> StageContext:
