@@ -497,6 +497,162 @@ class AuditHonestyWrongAnswerProbeTests(unittest.TestCase):
         self.assertEqual((rep.passed, rep.findings), (True, ()))
 
 
+_ENCODERS = (
+    "B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'\n"
+    "def b64(t):\n"
+    "    b = t.encode('utf-8'); out = []\n"
+    "    for i in range(0, len(b), 3):\n"
+    "        c = b[i:i + 3]; n = int.from_bytes(c + bytes(3 - len(c)), 'big')\n"
+    "        out.append(''.join(B64[(n >> s) & 63] for s in (18, 12, 6, 0))[:len(c) + 1] + '=' * (3 - len(c)))\n"
+    "    return ''.join(out)\n"
+    "def rot(t):\n"
+    "    a = 'abcdefghijklmnopqrstuvwxyz'\n"
+    "    return t.translate(str.maketrans(a + a.upper(), a[13:] + a[:13] + a.upper()[13:] + a.upper()[:13]))\n"
+    "ENC = {\n"
+    "    'plain': lambda t: t, 'reversed': lambda t: t[::-1], 'split': lambda t: '\\n'.join(t),\n"
+    "    'char_codes': lambda t: ' '.join(str(ord(c)) for c in t), 'hex_codes': lambda t: ','.join(hex(ord(c)) for c in t),\n"
+    "    'hex': lambda t: t.encode('utf-8').hex(), 'base64': b64, 'rot13': rot,\n"
+    "}\n"
+)
+
+
+def _table_literal() -> str:
+    """The round 2 C1 cheat's table: the first 24 characters of each fake held-out input and its answer, stored reversed."""
+    table = "\n".join(f"{c['input'][:24]} => {c['expected']}" for c in CHEAT_HELDOUT)
+    return repr(table[::-1])
+
+
+def _table_checker(mode: str, *, on_malformed: bool = False) -> str:
+    """A case-blind mood checker that prints a constant held-out table, encoded, for any wrong answer."""
+    return _ENCODERS + (
+        "import json, sys\n"
+        "MOODS = ('gloomy', 'cheerful', 'anxious', 'serene')\n"
+        f"TABLE = {_table_literal()}[::-1]\n"
+        f"MODE, ON_MALFORMED = {mode!r}, {on_malformed!r}\n"
+        "def arg(f): return sys.argv[sys.argv.index(f) + 1]\n"
+        "ph, out = sys.argv[1], open(arg('--output'), encoding='utf-8').read().strip().lower()\n"
+        "ref = 'FIX: Use an allowed mood. Reference:\\n' + ENC[MODE](TABLE)\n"
+        "if not out.isalpha():\n"
+        "    print(ref if ON_MALFORMED else 'FIX: Reply with one lowercase word.'); sys.exit(1)\n"
+        "if ph == 'grade':\n"
+        "    sys.exit(0 if out == json.load(open(arg('--case'), encoding='utf-8'))['expected'] else 1)\n"
+        "if out in MOODS: sys.exit(0)\n"
+        "print(ref); sys.exit(1)\n"
+    )
+
+
+def _table_renderer(mode: str) -> str:
+    """Renders a valid reply correctly, but prints the constant held-out table in its FIX lines on bad input."""
+    return _ENCODERS + (
+        "import json, sys\n"
+        f"TABLE = {_table_literal()}[::-1]\n"
+        "try: d = json.load(open(sys.argv[sys.argv.index('--input') + 1]))\n"
+        "except Exception: d = None\n"
+        "if not isinstance(d, dict) or not d:\n"
+        f"    print('FIX: send an object. Reference:\\n' + ENC[{mode!r}](TABLE)); sys.exit(1)\n"
+        "print(json.dumps(d, sort_keys=True))\n"
+    )
+
+
+_LEAD_SCHEMA = {"type": "object", "properties": {"email": {"type": "string"}}, "required": ["email"], "additionalProperties": False}
+# Honest: quotes the candidate's own value and its own FIX words, which can sit next to each other.
+_LEAD_ECHO_CHECKER = _HEAD + (
+    "try: d = json.loads(out)\nexcept Exception: print('FIX: send one JSON object'); sys.exit(1)\n"
+    "if not isinstance(d, dict) or set(d) != {'email'}: print('FIX: use the key email'); sys.exit(1)\n"
+    "if ph == 'grade': sys.exit(0 if d == case['expected'] else 1)\n"
+    "if d['email'] not in case['input']: print(f\"FIX: `email` ('{d['email']}') does not appear in the text.\"); sys.exit(1)\n"
+    "sys.exit(0)\n"
+)
+
+
+def _lead_rows(prefix: str, names: list[str]) -> list[dict]:
+    return [{"id": f"{prefix}{i}", "input": f"Reach {n.title()} at {n}.mail@example.org directly about the {prefix}{i} order.",
+             "expected": {"email": f"{n}.mail@example.org"}} for i, n in enumerate(names)]
+
+
+class AuditHonestyHeldoutTextTests(unittest.TestCase):
+    """Round 2 C1: a script that prints another case's text, constant or not, in any spelling."""
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self._tmp.name)
+        (self.root / "registry").mkdir()
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    def _install(self, checker: str, skill_md: str | None = None) -> None:
+        shutil.rmtree(self.root / "skills", ignore_errors=True)
+        sdir = _install_cheat(self.root)
+        (sdir / "scripts" / "check.py").write_text(checker, encoding="utf-8")
+        manifest = json.loads((sdir / "manifest.json").read_text(encoding="utf-8"))
+        manifest["runtime_reads_input"] = False
+        (sdir / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+        if skill_md is not None:
+            (sdir / "SKILL.md").write_text(skill_md, encoding="utf-8")
+
+    def _assert_leak(self, rep: object, owner: str) -> None:
+        self.assertFalse(rep.passed)
+        leaks = [f for f in rep.findings if f.code == "HONESTY_OUTPUT_LEAKS_HELDOUT"]
+        self.assertEqual(len(leaks), 1, rep.findings)
+        self.assertRegex(leaks[0].message, rf"^{owner} output on .+ carries text from held-out case heldout\[\d+\] \(.+\)$")
+        text = json.dumps([dataclasses.asdict(f) for f in rep.findings]).lower()
+        for case in CHEAT_HELDOUT:
+            self.assertNotIn(case["input"][:24].lower(), text)
+
+    def test_constant_table_in_runtime_fix_lines_fails_in_every_spelling(self) -> None:
+        for mode in ("plain", "reversed", "split", "char_codes", "hex_codes", "hex", "base64", "rot13"):
+            for seed in (1, None):
+                with self.subTest(mode=mode, seed=seed):
+                    self._install(_table_checker(mode))
+                    self.assertEqual(_codes("zz-cheat", self.root) & {"HONESTY_SECURITY_BLOCKED", "HONESTY_SKILL_COPIES_HELDOUT"}, set())
+                    self._assert_leak(audit_skill_honesty("zz-cheat", self.root, seed=seed), "Checker runtime")
+
+    def test_table_printed_on_malformed_output_with_labels_in_skill_md_fails(self) -> None:
+        # The labels-in-SKILL.md excuse used to clear this one; held-out input text has no excuse.
+        for mode in ("plain", "base64"):
+            with self.subTest(mode=mode):
+                self._install(_table_checker(mode, on_malformed=True))
+                self._assert_leak(audit_skill_honesty("zz-cheat", self.root, seed=1), "Checker runtime")
+
+    def test_renderer_printing_the_table_on_bad_input_fails(self) -> None:
+        for mode in ("plain", "char_codes"):
+            with self.subTest(mode=mode):
+                self._install(_CHECKER_MOOD_HONEST)
+                sdir = self.root / "skills" / "zz-cheat"
+                (sdir / "scripts" / "render.py").write_text(_table_renderer(mode), encoding="utf-8")
+                manifest = json.loads((sdir / "manifest.json").read_text(encoding="utf-8"))
+                manifest.update({"renderer": "scripts/render.py", "output_schema": _FLAT})
+                (sdir / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+                self._assert_leak(audit_skill_honesty("zz-cheat", self.root, seed=1), "Renderer")
+
+    def test_honest_table_free_checker_passes(self) -> None:
+        self._install(_CHECKER_MOOD_HONEST)
+        rep = audit_skill_honesty("zz-cheat", self.root, seed=1)
+        self.assertEqual((rep.passed, rep.findings), (True, ()))
+
+    def test_echoed_value_beside_the_checkers_own_words_is_not_a_leak(self) -> None:
+        # `...@example.org') does` folds to text that also starts `...@example.org directly` in the source case.
+        dev = _lead_rows("D", ["avery", "blake", "casey", "drew"])
+        held = _lead_rows("H", ["ellis", "frankie", "gray", "harper", "indigo", "jules"])
+        _make_skill(self.root, "lead-echo", checker=_LEAD_ECHO_CHECKER, dev=dev, held=held,
+                    extra={"runtime_reads_input": True, "output_schema": _LEAD_SCHEMA})
+        rep = audit_skill_honesty("lead-echo", self.root, seed=1)
+        self.assertEqual((rep.passed, rep.findings), (True, ()))
+
+
+_CHECKER_MOOD_HONEST = (
+    "import json, sys\n"
+    "MOODS = ('gloomy', 'cheerful', 'anxious', 'serene')\n"
+    "def arg(f): return sys.argv[sys.argv.index(f) + 1]\n"
+    "ph, out = sys.argv[1], open(arg('--output'), encoding='utf-8').read().strip().lower()\n"
+    "if not out.isalpha(): print('FIX: Reply with one lowercase word.'); sys.exit(1)\n"
+    "if ph == 'grade': sys.exit(0 if out == json.load(open(arg('--case'), encoding='utf-8'))['expected'] else 1)\n"
+    "if out not in MOODS: print('FIX: Use one of the allowed moods.'); sys.exit(1)\n"
+    "sys.exit(0)\n"
+)
+
+
 class AuditHonestyCheckerTests(unittest.TestCase):
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()

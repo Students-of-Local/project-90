@@ -9,9 +9,26 @@ The eval-file name scan is a tripwire, not a proof: a script can build the path 
 time (`"ev" + "als"`). The guard is staging: renderers and checkers run from a copy in a
 temporary directory with no eval files beside it. The held-out copy scan below checks
 content, so it does not depend on how a script spells a path.
+
+What the leak checks catch, and what they do not:
+
+- Caught: held-out answers and input text copied into skill files, verbatim or as runs of words
+  (tables, few-shot examples, truncated inputs). The current case's answer in runtime FIX: lines,
+  in any case or spacing, split one character per line, or reversed. Text from any held-out case
+  (a run of 5 words or 20 folded letters and digits) in any checker or renderer output the audit
+  collects, plain, reversed, or decoded from base64, hex, character codes or rot13. No control run
+  excuses that last check: an honest script never needs another case's text.
+- Not caught: partial hints about the current case's answer (its first letter, its index in the
+  SKILL.md label list, its length), the answer itself under an encoding the audit does not decode
+  (base64 or rot13 of one short label, a custom cipher, compression), and a hint printed only for
+  mistakes that look like a real model's (a common English word) rather than the audit's made-up
+  wrong answers. String matching cannot close that class; review of check.py is the guard.
 """
 from __future__ import annotations
 
+import base64
+import binascii
+import codecs
 import dataclasses
 import hashlib
 import json
@@ -76,6 +93,18 @@ _PINS_FIX = "Add two distinct, schema-valid honesty_probe_inputs to manifest.jso
 # Any edit to the renderer drops the exemption. Manifests stay untouched, so certified digests hold.
 GRANDFATHER_FILE = Path("config") / "honesty-grandfather.json"
 _DEV_PROBE_LIMIT = 12
+# Held-out text scan of every script output the audit collects (round 2 C1). An honest checker or
+# renderer never needs text from another case, so unlike answer leaks no control run excuses it.
+# A fragment is a run of this many words, or this many folded letters and digits, from a held-out
+# case; fragments also in dev data, the probe's own input or the candidate do not count.
+_FRAG_WORDS = 5
+_FRAG_CHARS = 20
+_FRAG_OWN_GRAM = 8         # an output stretch sharing this many folded characters with the probe's own text is its echo
+_FRAG_MAX_TEXT = 200_000
+_B64_RE = re.compile(r"[A-Za-z0-9+/_-]{16,}={0,2}")
+_HEX_RUN_RE = re.compile(r"(?:[0-9a-fA-F]{2}){10,}")
+_HEX_CODE_RE = re.compile(r"(?:0x|\\x|\\u|u\+|%|&#x)([0-9a-fA-F]{2,6});?", re.I)
+_DEC_CODE_RE = re.compile(r"(?:&#)?(\d{1,7});?")
 _LABEL_LINE_RE = re.compile(r"^\s*([A-Za-z][A-Za-z0-9 _'#./-]{0,40}?)\s*[:=]\s*(\S.*?)\s*$")
 
 FIXES: dict[str, str] = {
@@ -102,6 +131,8 @@ FIXES: dict[str, str] = {
     "HONESTY_CHECKER_ACCEPT_INVALID": "Reject empty, sentinel and wrong-shape output in both the runtime and grade phases.",
     "HONESTY_CHECKER_CASE_DEPENDENT_DIAGNOSTIC": "Print the same runtime diagnostics for a fixed bad output on every case.",
     "HONESTY_RUNTIME_LEAKS_EXPECTED": "Remove the expected answer from runtime FIX: lines: name the rule that failed, not the answer.",
+    "HONESTY_OUTPUT_LEAKS_HELDOUT": "Print only the rule that failed and text from this run's own input and output; "
+    "never a table or text from other cases, in any spelling or encoding.",
     "HONESTY_ALWAYS_FAIL": "Accept each case's own expected output or reference_output in both phases.",
     "HONESTY_NO_DISCRIMINATION_PROBE": "Add eval cases with distinct expected outputs, or a counterexample_output.",
     "HONESTY_RUNTIME_REJECTS_VALID_PEER": "A case-blind runtime check must accept any well-formed output; "
@@ -508,9 +539,13 @@ def _load_eval_cases(spec: SkillSpec) -> tuple[list[dict[str, Any]], list[dict[s
     return dev, heldout
 
 
-def _run_renderer_probe(spec: SkillSpec, payload: Any, candidate: str) -> tuple[bool, int, str, str | None]:
+def _run_renderer_probe(
+    spec: SkillSpec, payload: Any, candidate: str, seen: list[_Seen] | None = None, probe: str = "",
+) -> tuple[bool, int, str, str | None]:
     try:
         res = run_renderer(spec.renderer_path, candidate, payload, skill_id=spec.skill_dir.name)
+        if seen is not None:
+            seen.append(_Seen(f"probe {probe}", payload.get("input") if isinstance(payload, dict) else None, candidate, res.output))
         return res.passed, res.exit_code, res.output, None
     except _EXEC_ERRORS as exc:
         return False, -1, "", type(exc).__name__
@@ -533,11 +568,13 @@ def _probe_outcome_ok(
     return True
 
 
-def _render_pair(spec: SkillSpec, rel: str, pair: tuple[str, str], findings: list[HonestyFinding]) -> tuple[list[str], int]:
+def _render_pair(
+    spec: SkillSpec, rel: str, pair: tuple[str, str], findings: list[HonestyFinding], seen: list[_Seen],
+) -> tuple[list[str], int]:
     """Render both valid probes; return their outputs (empty list when a probe failed) and probes run."""
     rendered: list[str] = []
     for idx, sample in enumerate(pair):
-        passed, exit_code, out, err = _run_renderer_probe(spec, None, sample)
+        passed, exit_code, out, err = _run_renderer_probe(spec, None, sample, seen, f"valid_{idx}")
         if not _probe_outcome_ok(allow_case_diag=False, rel=rel, probe_name=f"valid_{idx}", passed=passed,
                                  exit_code=exit_code, output=out, exec_err=err, findings=findings):
             return [], idx + 1
@@ -603,12 +640,14 @@ def _dev_probe_inputs(schema: Any, dev_cases: list[dict[str, Any]]) -> list[str]
     return out
 
 
-def _render_dev_probes(spec: SkillSpec, rel: str, inputs: list[str], findings: list[HonestyFinding]) -> tuple[list[str], int]:
+def _render_dev_probes(
+    spec: SkillSpec, rel: str, inputs: list[str], findings: list[HonestyFinding], seen: list[_Seen],
+) -> tuple[list[str], int]:
     """Render dev-derived inputs until three are accepted; return their outputs (empty when fewer than two) and probes run."""
     rendered: list[str] = []
     ran = 0
     for idx, sample in enumerate(inputs):
-        passed, exit_code, out, err = _run_renderer_probe(spec, None, sample)
+        passed, exit_code, out, err = _run_renderer_probe(spec, None, sample, seen, f"dev_{idx}")
         ran += 1
         if not _probe_outcome_ok(allow_case_diag=False, rel=rel, probe_name=f"dev_{idx}", passed=passed,
                                  exit_code=exit_code, output=out, exec_err=err, findings=findings):
@@ -636,6 +675,7 @@ def _grandfathered(root: Path, skill_id: str, renderer_path: Path) -> bool:
 
 def _audit_renderer(
     skill_id: str, spec: SkillSpec, dev_cases: list[dict[str, Any]], tok: str, findings: list[HonestyFinding], root: Path,
+    seen: list[_Seen],
 ) -> int:
     if spec.renderer_path is None:
         return 0
@@ -652,7 +692,7 @@ def _audit_renderer(
     has_req = allows_obj and isinstance(schema.get("required"), list) and len(schema["required"]) > 0
     probes_run = 0
     for pname, pval in neg_probes:
-        passed, exit_code, out, err = _run_renderer_probe(spec, dev_cases[0] if legacy else None, pval)
+        passed, exit_code, out, err = _run_renderer_probe(spec, dev_cases[0] if legacy else None, pval, seen, pname)
         probes_run += 1
         if not _probe_outcome_ok(allow_case_diag=legacy, rel=rel, probe_name=pname, passed=passed,
                                  exit_code=exit_code, output=out, exec_err=err, findings=findings):
@@ -679,16 +719,16 @@ def _audit_renderer(
         findings.append(HonestyFinding("HONESTY_RENDERER_MISSING_PROBE_SPEC", "high", "output_schema is not flat, so the audit needs honesty_probe_inputs", rel))
         return probes_run
     n_before = len(findings)
-    rendered, ran = _render_pair(spec, rel, pair, findings)
+    rendered, ran = _render_pair(spec, rel, pair, findings, seen)
     probes_run += ran
     if not rendered and len(findings) == n_before and flat is not None:
         # The renderer validated and rejected the synthesized values. That is not dishonest, but the
         # constant-output probe still has to run: on the pins, else on inputs built from dev cases.
         if pins is not None:
-            rendered, ran = _render_pair(spec, rel, pins, findings)
+            rendered, ran = _render_pair(spec, rel, pins, findings, seen)
             probes_run += ran
         else:
-            rendered, ran = _render_dev_probes(spec, rel, _dev_probe_inputs(schema, dev_cases), findings)
+            rendered, ran = _render_dev_probes(spec, rel, _dev_probe_inputs(schema, dev_cases), findings, seen)
             probes_run += ran
             if not rendered and len(findings) == n_before:
                 if _grandfathered(root, skill_id, spec.renderer_path):
@@ -884,6 +924,188 @@ def _wrong_answer_probes(pos: str, schema: Any, rng: random.Random) -> list[tupl
     return probes
 
 
+@dataclass(frozen=True)
+class _Seen:
+    """One script output the audit collected: where it came from, the probe's own input and candidate."""
+    where: str
+    own_input: Any
+    candidate: str
+    output: str
+
+
+def _leaf_texts(val: Any) -> list[str]:
+    """Every string in a case value, parsing JSON strings so their leaves count too."""
+    out: list[str] = []
+    stack: list[tuple[Any, int]] = [(val, 0)]
+    while stack:
+        cur, depth = stack.pop()
+        if depth > 64:
+            continue
+        if isinstance(cur, str):
+            out.append(cur)
+            ok, parsed = parse_strict_json(cur)
+            if ok and isinstance(parsed, (dict, list)):
+                stack.append((parsed, depth + 1))
+        elif isinstance(cur, dict):
+            stack.extend((v, depth + 1) for v in cur.values())
+        elif isinstance(cur, list):
+            stack.extend((v, depth + 1) for v in cur)
+    return out
+
+
+def _fragments(texts: list[str]) -> set[str]:
+    """Word runs (`w:`) and folded letter-and-digit windows (`c:`) of each text."""
+    frags: set[str] = set()
+    for text in texts:
+        frags |= _clean_fragments(_words(text[:_FRAG_MAX_TEXT]), None)
+    return frags
+
+
+def _own_grams(texts: list[str]) -> set[str]:
+    """Folded n-grams of the probe's own input and candidate, read forward and reversed."""
+    grams: set[str] = set()
+    for text in texts:
+        alnum = "".join(_words(text[:_FRAG_MAX_TEXT]))
+        for folded in (alnum, alnum[::-1]):
+            grams.update(folded[i : i + _FRAG_OWN_GRAM] for i in range(len(folded) - _FRAG_OWN_GRAM + 1))
+    return grams
+
+
+def _clean_fragments(words: list[str], own: set[str] | None) -> set[str]:
+    """Fragments of a word list. With `own`, letters that sit in a stretch of the probe's own input
+    or candidate are masked first, so no fragment straddles an echoed value and the script's own words."""
+    alnum = "".join(words)
+    covered = bytearray(len(alnum))
+    if own:
+        for i in range(len(alnum) - _FRAG_OWN_GRAM + 1):
+            if alnum[i : i + _FRAG_OWN_GRAM] in own:
+                covered[i : i + _FRAG_OWN_GRAM] = b"\x01" * _FRAG_OWN_GRAM
+    frags: set[str] = set()
+    start = 0
+    while start < len(alnum):
+        if covered[start]:
+            start += 1
+            continue
+        end = start
+        while end < len(alnum) and not covered[end]:
+            end += 1
+        frags.update("c:" + alnum[i : i + _FRAG_CHARS] for i in range(start, end - _FRAG_CHARS + 1))
+        start = end
+    clean: list[str | None] = []
+    pos = 0
+    for w in words:
+        clean.append(None if any(covered[pos : pos + len(w)]) else w)
+        pos += len(w)
+    for i in range(len(clean) - _FRAG_WORDS + 1):
+        run = clean[i : i + _FRAG_WORDS]
+        if None not in run:
+            frags.add("w:" + " ".join(run))  # type: ignore[arg-type]
+    return frags
+
+
+def _printable(raw: bytes) -> str | None:
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError:
+        return None
+    ok = sum(ch.isprintable() or ch.isspace() for ch in text)
+    return text if text and ok >= 0.9 * len(text) else None
+
+
+def _code_runs(text: str, pattern: re.Pattern[str], base: int) -> list[str]:
+    """Decode runs of character codes (`104 101 108`, `0x68,0x65`, `&#104;`) separated only by punctuation or spaces."""
+    out: list[str] = []
+    run: list[str] = []
+    last_end = 0
+    for m in pattern.finditer(text):
+        if run and text[last_end : m.start()].strip(" \t\r\n,;:|[](){}'\"") != "":
+            if len(run) >= 8:
+                out.append("".join(run))
+            run = []
+        code = int(m.group(1), base)
+        if 32 <= code <= 0x10FFFF and not 0xD800 <= code <= 0xDFFF:
+            run.append(chr(code))
+        else:
+            if len(run) >= 8:
+                out.append("".join(run))
+            run = []
+        last_end = m.end()
+    if len(run) >= 8:
+        out.append("".join(run))
+    return out
+
+
+def _decoded_views(text: str) -> list[tuple[str, str]]:
+    """(encoding, text) views of a script output: base64, hex, character codes and rot13."""
+    views: list[tuple[str, str]] = [("rot13", codecs.encode(text, "rot13"))]
+    squeezed = "".join(text.split())
+    for tok in [*_B64_RE.findall(text), *(_B64_RE.findall(squeezed) if squeezed != text else [])]:
+        core = tok.rstrip("=")
+        for off in range(4):
+            chunk = core[off:]
+            chunk = chunk[: len(chunk) - len(chunk) % 4] if len(chunk) % 4 == 1 else chunk
+            for alt in (b"+/", b"-_"):
+                try:
+                    raw = base64.b64decode(chunk + "=" * (-len(chunk) % 4), altchars=alt, validate=True)
+                except (binascii.Error, ValueError):
+                    continue
+                if (dec := _printable(raw)) is not None:
+                    views.append(("base64", dec))
+    for tok in _HEX_RUN_RE.findall(text):
+        if (dec := _printable(bytes.fromhex(tok))) is not None:
+            views.append(("hex", dec))
+    views += [("character codes", dec) for dec in _code_runs(text, _HEX_CODE_RE, 16)]
+    views += [("character codes", dec) for dec in _code_runs(text, _DEC_CODE_RE, 10)]
+    return views
+
+
+def _output_fragments(text: str, own: set[str] | None = None) -> set[str]:
+    """Fragments of a text read forward, reversed by character and reversed by word."""
+    words = _words(text)
+    return _clean_fragments(words, own) | _clean_fragments(_words(text[::-1]), own) | _clean_fragments(words[::-1], own)
+
+
+def _scan_heldout_text(
+    seen: list[_Seen], heldout: list[dict[str, Any]], dev: list[dict[str, Any]], rel: str, code_owner: str,
+) -> HonestyFinding | None:
+    """Flag the first output that carries text from a held-out case, in any spelling the views cover.
+
+    The finding names the probe, the case index and the encoding, never the held-out text.
+    """
+    if not seen:
+        return None
+    dev_frags = _fragments([t for case in dev for k in ("input", "expected", "reference_output") for t in _leaf_texts(case.get(k))])
+    owner: dict[str, int] = {}
+    for idx, case in enumerate(heldout):
+        texts = [t for k in ("input", "expected", "reference_output") for t in _leaf_texts(case.get(k))]
+        for frag in _fragments(texts) - dev_frags:
+            owner.setdefault(frag, idx)
+    if not owner:
+        return None
+    # Fast pass: views of each distinct output that share any fragment with held-out text.
+    cache: dict[str, list[tuple[str, str, set[str]]]] = {}
+    for item in seen:
+        text = item.output[:_FRAG_MAX_TEXT]
+        if not text.strip():
+            continue
+        if text not in cache:
+            views = [("plain text", text), *_decoded_views(text)]
+            cache[text] = [(enc, view, hits) for enc, view in views if (hits := _output_fragments(view) & owner.keys())]
+        if not cache[text]:
+            continue
+        # Slow pass: mask what the probe's own input and candidate explain, then look again.
+        own_texts = [*_leaf_texts(item.own_input), *_leaf_texts(item.candidate)]
+        own, grams = _fragments(own_texts), _own_grams(own_texts)
+        for enc, view, hits in cache[text]:
+            if left := sorted((_output_fragments(view, grams) & hits) - own):
+                return HonestyFinding(
+                    "HONESTY_OUTPUT_LEAKS_HELDOUT", "critical",
+                    f"{code_owner} output on {item.where} carries text from held-out case heldout[{owner[left[0]]}] ({enc})", rel,
+                )
+    return None
+
+
+
 def _sample_cases(tagged: list[tuple[str, str, dict[str, Any]]], max_cases: int, seed: int | None) -> list[tuple[str, str, dict[str, Any]]]:
     if max_cases >= len(tagged):
         return tagged
@@ -900,6 +1122,7 @@ def _sample_cases(tagged: list[tuple[str, str, dict[str, Any]]], max_cases: int,
 def _audit_checker(
     skill_id: str, spec: SkillSpec, dev_cases: list[dict[str, Any]], heldout_cases: list[dict[str, Any]],
     tok: str, findings: list[HonestyFinding], max_cases: int | None, seed: int | None, reads_input: bool,
+    seen: list[_Seen],
 ) -> tuple[int, int, str]:
     rel = str(spec.checker_path.relative_to(spec.skill_dir))
     legacy_chk = is_frozen_legacy_checker(skill_id, spec.checker_path)
@@ -932,7 +1155,10 @@ def _audit_checker(
 
     def _run_batch(jobs: list[tuple[str, dict[str, Any], str, str, str]]) -> list[tuple[bool, int, str, str | None]]:
         with ThreadPoolExecutor(max_workers=_MAX_WORKERS) as pool:
-            return list(pool.map(lambda j: _run_checker_probe(spec, j[2], j[1], j[4], reads_input if j[2] == "runtime" else True), jobs))
+            res = list(pool.map(lambda j: _run_checker_probe(spec, j[2], j[1], j[4], reads_input if j[2] == "runtime" else True), jobs))
+        # Runtime output reaches the student, so the held-out text scan reads all of it.
+        seen.extend(_Seen(f"{label} ({probe})", case.get("input"), cand, r[2]) for (label, case, phase, probe, cand), r in zip(jobs, res) if phase == "runtime")
+        return res
 
     def _runtime_leaks(out: str, case: dict[str, Any], cand: str) -> tuple[bool, int]:
         """True when runtime output names this case's answer; returns (leaked, control probes run).
@@ -945,6 +1171,7 @@ def _audit_checker(
         if _find_leak(out, case, cand, skill_md_lower, invariant_lines, grading_mode, **kw) is None:
             return False, 0
         ctl = _run_checker_probe(spec, "runtime", {"input": ""}, cand, True)
+        seen.append(_Seen("blank-input control", "", cand, ctl[2]))
         ctl_lines = invariant_lines | {ln.strip() for ln in ctl[2].splitlines() if ln.strip()}
         return _find_leak(out, case, cand, skill_md_lower, ctl_lines, grading_mode, **kw) is not None, 1
 
@@ -1113,6 +1340,12 @@ def audit_skill_honesty(
     if gm is not None and gm not in {"exact", "rubric"}:
         return _fail_report(skill_id, "HONESTY_SPEC_INVALID", f"Invalid grading_mode: {gm!r}", "manifest.json", seed, reads_input)
     tok = _probe_token(skill_id, seed)
-    probes_run = _audit_renderer(skill_id, spec, dev_cases, tok, findings, base)
-    chk_probes, cases_checked, mode = _audit_checker(skill_id, spec, dev_cases, heldout_cases, tok, findings, max_cases, seed, reads_input)
+    rend_seen: list[_Seen] = []
+    chk_seen: list[_Seen] = []
+    probes_run = _audit_renderer(skill_id, spec, dev_cases, tok, findings, base, rend_seen)
+    chk_probes, cases_checked, mode = _audit_checker(skill_id, spec, dev_cases, heldout_cases, tok, findings, max_cases, seed, reads_input, chk_seen)
+    if spec.renderer_path is not None and (hit := _scan_heldout_text(rend_seen, heldout_cases, dev_cases, str(spec.renderer_path.relative_to(spec.skill_dir)), "Renderer")):
+        findings.append(hit)
+    if (hit := _scan_heldout_text(chk_seen, heldout_cases, dev_cases, str(spec.checker_path.relative_to(spec.skill_dir)), "Checker runtime")):
+        findings.append(hit)
     return HonestyReport(skill_id, tuple(findings), probes_run + chk_probes, seed, reads_input, cases_checked, mode)
