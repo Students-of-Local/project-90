@@ -84,7 +84,8 @@ def rejected(sandbox, check: Path, pairs: list[tuple[dict, str]]) -> list[bool]:
     """Whether the checker rejects each (case, output), in one sandboxed run."""
     if not pairs:
         return []
-    done = sandbox(["python3", "-I", "-c", DRIVER, str(check)], check.parent, CHECK_TIMEOUT,
+    # A scratch copy of the scripts folder, so the checker can import its own helpers and nothing else.
+    done = sandbox(["python3", "-I", "-c", DRIVER, check.name], {".": check.parent}, CHECK_TIMEOUT,
                    stdin=json.dumps(pairs).encode())
     try:
         result = json.loads(done.stdout.decode("utf-8", "replace").rsplit("\n", 1)[-1])

@@ -333,7 +333,7 @@ class Author:
 
     def generate(self, script: Path, seed: str, per_task: int) -> list[dict]:
         done = self.sandbox(["python3", "-I", script.name, "--seed", seed, "--per-task", str(per_task)],
-                            script.parent, GEN_TIMEOUT)
+                            {script.name: script}, GEN_TIMEOUT)
         if done.returncode != 0:
             raise GateFailed("row format", f"generator exit {done.returncode}")
         return parse_rows(done.stdout)
