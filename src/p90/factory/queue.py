@@ -152,12 +152,18 @@ HELDOUT_STAGE = "heldout"
 # One family id per line, in the state directory beside PAUSED. When the file is there, only the families it
 # lists may start the held-out stage; the rest wait at dev_eval without spending a blind attempt.
 HELDOUT_ONLY_FILE = "heldout-only.txt"
-# A family made from the frozen sample (tools/make_wave.py) is always held, listed or not, and the list refuses it:
-# PILOT-DECISION amendment rule 3 releases none of their 3 blind attempts (RUBRIC item 10) before the queue records
-# the factory commit each stage ran on (issue #122), which replaces this with a check of that commit.
-SAMPLED_FAMILY = re.compile(r"s[0-9]{4,}")
-SAMPLED_REFUSED = "sampled families (sNNNN) stay held until the queue records each stage's factory commit (issue #122)"
 HELDOUT_HOLD_REASON = f"heldout hold: {HELDOUT_ONLY_FILE}"
+# The held-out floor: the merge of PILOT-DIAGNOSIS rule 4, when the factory first held all six pilot rules. A family
+# starts held-out grading only when every stage commit since its latest claim carries a P90-Factory commit that is
+# this one or a descendant of it (PILOT-DECISION amendment rule 3); any other waits at dev_eval for a rewind, listed
+# in heldout-only.txt or not. Raising the floor holds families already built, so it is a reviewed change.
+HELDOUT_FLOOR = "f08d9124a1002d084af573dc1aa865d31bffddf4"
+
+
+def floor_reason(floor: str) -> str:
+    """The parked reason of a family built before the factory floor: fixed text for each floor."""
+    return f"heldout hold: built before factory floor {floor[:12]}; rewind"
+
 # Owned by the queue: graded, certified and opened as a PR by trusted code, never an author model.
 QUEUE_STAGES = STAGES[STAGES.index(HELDOUT_STAGE):]
 # Under <state dir>/factory/: a pruned family's gitignored runs/<family>/ files, copied back when its worktree returns.
@@ -214,8 +220,8 @@ def heldout_only_path(directory: Path) -> Path:
 
 
 def read_heldout_only(directory: Path) -> frozenset[str] | None:
-    """The family ids that may start the held-out stage, or None when the file is missing (then only sampled
-    families are held).
+    """The family ids that may start the held-out stage, or None when the file is missing (then only the factory
+    floor holds a family).
 
     Blank lines and anything after a `#` are ignored. An empty or unreadable file holds every family.
     """
@@ -234,8 +240,6 @@ def write_heldout_only(directory: Path, ids: Iterable[str]) -> list[str]:
     bad = [item for item in kept if not FAMILY_ID.fullmatch(item)]
     if bad:
         raise QueueError("family id must be lowercase letters, digits and hyphens")
-    if any(SAMPLED_FAMILY.fullmatch(item) for item in kept):
-        raise QueueError(SAMPLED_REFUSED)
     path = heldout_only_path(directory)
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     partial = path.with_name(f".{path.name}.{os.getpid()}")
@@ -246,7 +250,7 @@ def write_heldout_only(directory: Path, ids: Iterable[str]) -> list[str]:
 
 
 def clear_heldout_only(directory: Path) -> bool:
-    """Remove the list, so no family is held but sampled ones; False when there was none."""
+    """Remove the list, so only the factory floor holds a family; False when there was none."""
     try:
         heldout_only_path(directory).unlink()
     except FileNotFoundError:
@@ -255,10 +259,10 @@ def clear_heldout_only(directory: Path) -> bool:
 
 
 def heldout_only_line(directory: Path) -> str:
-    """`held-out only: a, b` while the list exists; with no list, only sampled families are held."""
+    """`held-out only: a, b` while the list exists; with no list, every family built on the factory floor."""
     ids = read_heldout_only(directory)
     if ids is None:
-        return "held-out only: every family but sampled ones (sNNNN), which stay held"
+        return f"held-out only: every family built on factory floor {HELDOUT_FLOOR[:12]} or later"
     return "held-out only: " + (", ".join(sorted(ids)) or "none (every family is held)")
 
 
@@ -579,6 +583,8 @@ class Queue:
         self.progress = progress or WebhookProgress()
         self.grader = grader
         self.factory_commit = FACTORY_COMMIT  # stamped on every stage commit as P90-Factory
+        self.heldout_floor = HELDOUT_FLOOR
+        self._on_floor: set[tuple[str, str]] = set()  # (stage commit, floor) pairs that passed; ancestry never changes
         self.now: Callable[[], datetime] = lambda: datetime.now(timezone.utc)
         self.wakes: list[datetime | None] = []
         self.not_before: dict[str, datetime] = {}  # families resting after a lost reply
@@ -764,7 +770,8 @@ class Queue:
         """None when the row lets its worktree go, else the check that keeps it."""
         if row["status"] in ("done", "failed"):
             return None
-        if row["status"] == "queued" and row["parked_reason"] == HELDOUT_HOLD_REASON and self._heldout_held(row["id"]):
+        holds = (HELDOUT_HOLD_REASON, floor_reason(self.heldout_floor))
+        if row["status"] == "queued" and row["parked_reason"] in holds and self._heldout_hold(row["id"], row["last_commit"]):
             return None
         return f"status {row['status']}" + (f", parked: {row['parked_reason'][:60]}" if row["parked_reason"] else "")
 
@@ -1018,14 +1025,41 @@ class Queue:
                 return True
         return False
 
-    def _heldout_held(self, family_id: str) -> bool:
-        """True for a sampled family, else when the held-out list exists and does not name this family. Read from
-        the state directory on every check, so every process on this queue sees the same hold, and a change
-        applies on the next pass."""
-        if SAMPLED_FAMILY.fullmatch(family_id):
-            return True
+    def _heldout_hold(self, family_id: str, commit: str) -> str | None:
+        """Why the family at `commit` may not start held-out grading, or None. The factory floor first, then the
+        held-out list, read from the state directory on every check, so every process on this queue sees the same
+        hold, and a change applies on the next pass."""
+        if not self._built_on_floor(commit):
+            return floor_reason(self.heldout_floor)
         listed = read_heldout_only(self.directory)
-        return listed is not None and family_id not in listed
+        return HELDOUT_HOLD_REASON if listed is not None and family_id not in listed else None
+
+    def _built_on_floor(self, commit: str) -> bool:
+        """True when `commit` has a claim commit on its first-parent history and every stage commit after the newest
+        one carries a P90-Factory commit that is the floor or descends from it. A missing, unknown or unresolvable
+        stamp fails, and so does a branch with no stage commit after its claim."""
+        floor = self.heldout_floor
+        if (commit, floor) in self._on_floor:
+            return True
+        log = self._run_git("log", "--first-parent", "--format=%H%x09%(trailers:key=P90-Stage,valueonly,separator=%x2C)"
+                            f"%x09%(trailers:key={FACTORY_TRAILER},valueonly,separator=%x2C)", commit, "--")
+        if log.returncode or not COMMIT_SHA.fullmatch(floor):
+            return False
+        stamps = set()
+        for line in log.stdout.decode("utf-8", "replace").splitlines():
+            _, stage, factory = (line.split("\t") + ["", ""])[:3]
+            if stage == STAGES[0]:
+                break
+            if stage:
+                stamps.add(factory.strip())
+        else:
+            return False  # no claim commit
+        passed = bool(stamps) and all(
+            COMMIT_SHA.fullmatch(stamp) and self._run_git("merge-base", "--is-ancestor", floor, stamp).returncode == 0
+            for stamp in stamps)
+        if passed:
+            self._on_floor.add((commit, floor))
+        return passed
 
     def _grade(self, family_id: str, seeds: tuple[int, ...], worktree: Path, stage: str = HELDOUT_STAGE) -> None:
         path = self._heldout_path(family_id)
@@ -1034,8 +1068,9 @@ class Queue:
         if not (path.exists() and path.read_text(encoding="utf-8").strip()):
             raise QueueError("the generator wrote no held-out cases")
         with self._lock("heldout", wait=True):  # one blind grading at a time
-            if stage == HELDOUT_STAGE and self._heldout_held(family_id):  # the list may have changed while this waited
-                raise HeldoutHold(HELDOUT_HOLD_REASON, counted=True)
+            # the list may have changed while this waited
+            if stage == HELDOUT_STAGE and (hold := self._heldout_hold(family_id, self.row(family_id)["last_commit"])):
+                raise HeldoutHold(hold, counted=True)
             self.grader(GradeContext(family_id, seeds, worktree, path, stage))
 
     def add(self, family_id: str, *, seeds: tuple[int, ...] = DEFAULT_SEEDS, base: str = "origin/main") -> None:
@@ -1079,6 +1114,7 @@ class Queue:
             number = self._retries(family_id) + 1
             if number > MAX_RETRIES:
                 raise QueueError(f"family {family_id} already has the limit of {MAX_RETRIES} retries")
+            self._drop_kept_runs(family_id)
             line = json.dumps({
                 "ts": self.now().isoformat(), "family_id": family_id, "stage": stage,
                 "attempts_before": row["attempts"], "parked_reason_before": row["parked_reason"],
@@ -1153,6 +1189,7 @@ class Queue:
         """Move the row back to `claimed` on a new commit holding the claim commit's tree, log it in rewinds.jsonl
         (with `cause` when the queue, not a person, sent it back) and push the branch. Returns the new commit."""
         claim = self._claim_commit(row["last_commit"])
+        self._drop_kept_runs(family_id)
         message = stage_message(family_id, f"rewind to {STAGES[0]}", STAGES[0], self.factory_commit)
         commit = self._git("commit-tree", f"{claim}^{{tree}}", "-p", row["last_commit"], "-m", message)
         record = {
@@ -1177,6 +1214,16 @@ class Queue:
             raise QueueError(f"{family_id} was rewound but its branch was not pushed (exit {pushed.returncode}); "
                              "the next stage's push carries the rewind")
         return commit
+
+    def _drop_kept_runs(self, family_id: str) -> None:
+        """Delete <state>/factory/kept-runs/<family>/ before a rewind or retry moves the row, so a rebuild never
+        restores runs an older build wrote. A failed delete refuses the command."""
+        kept = self._kept_runs_path(family_id)
+        try:
+            self._remove_paths([kept] if os.path.lexists(kept) else [])
+        except OSError as error:
+            raise QueueError(f"kept runs of {family_id} were not removed ({type(error).__name__}); "
+                             "nothing else changed") from None
 
     def _answer_key_fault(self, family_id: str, reason: str) -> None:
         """Send the family back to the spec stage after an AnswerKeyFault, as a rewind does, and park it there. The
@@ -1371,14 +1418,14 @@ class Queue:
             stage = STAGES[STAGES.index(row["stage"]) + 1]
             parent = row["last_commit"]
             if stage == HELDOUT_STAGE and not os.path.lexists(self._worktree_path(family_id)) \
-                    and self._heldout_held(family_id):  # a pruned, held family is not rebuilt only to wait
-                raise HeldoutHold(HELDOUT_HOLD_REASON)
+                    and (hold := self._heldout_hold(family_id, parent)):  # a pruned, held family is not rebuilt to wait
+                raise HeldoutHold(hold)
             worktree = self._worktree(family_id, row["branch"], parent)
             committed = self._committed(worktree, stage, parent)
             if not committed:  # else: the stage finished and only the push or the row is missing
                 self._reset(worktree, parent)  # a held worktree keeps nothing a killed grading left
-                if stage == HELDOUT_STAGE and self._heldout_held(family_id):  # before the try is counted
-                    raise HeldoutHold(HELDOUT_HOLD_REASON)
+                if stage == HELDOUT_STAGE and (hold := self._heldout_hold(family_id, parent)):  # before the try counts
+                    raise HeldoutHold(hold)
                 before, pinned = snapshot(worktree), self._git_files(worktree)
                 try:
                     self._update(family_id, attempts=row["attempts"] + 1, parked_reason="")

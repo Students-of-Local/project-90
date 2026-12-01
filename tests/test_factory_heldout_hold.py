@@ -8,6 +8,7 @@ from unittest import mock
 
 from p90.cli import main
 from p90.factory.ledger import STATE_ENV
+import p90.factory.queue as queue_module
 from p90.factory.queue import HELDOUT_HOLD_REASON, Queue, StageContext, heldout_only_path, read_heldout_only
 from tests.test_factory_queue import CFG, QueueHarness, stage_file
 
@@ -16,7 +17,11 @@ CASES = [
     {"input": "the second blind input for grading", "expected": "blind answer number two"},
 ]
 REASON = "heldout hold: heldout-only.txt"
-NO_LIST = "held-out only: every family but sampled ones (sNNNN), which stay held"
+
+
+def no_list() -> str:
+    """The line with no list; the harness sets the floor to its repository's first commit."""
+    return f"held-out only: every family built on factory floor {queue_module.HELDOUT_FLOOR[:12]} or later"
 
 
 class HeldoutHoldCase(QueueHarness):
@@ -150,9 +155,9 @@ class HeldoutHoldCase(QueueHarness):
 
     def test_a_hold_seen_only_under_the_grading_lock_gives_the_try_back(self) -> None:
         self.at_dev_eval("c")
-        seen = iter([False, True])  # no hold when the stage starts; the list names only `a` once the lock is held
-        original = self.queue._heldout_held
-        self.queue._heldout_held = lambda family_id: next(seen, original(family_id))
+        seen = iter([None, REASON])  # no hold when the stage starts; the list names only `a` once the lock is held
+        original = self.queue._heldout_hold
+        self.queue._heldout_hold = lambda family_id, commit: next(seen, original(family_id, commit))
         self.queue.resume(self.author)
         row = self.queue.row("c")
         self.assertEqual((row["stage"], row["status"], row["attempts"]), ("dev_eval", "queued", 0))
@@ -174,34 +179,6 @@ class HeldoutHoldCase(QueueHarness):
         self.at_dev_eval("c")
         self.queue.resume(self.author)
         self.assert_graded("c")
-
-    def test_a_sampled_family_waits_with_no_list(self) -> None:
-        for family_id in ("s0001", "s00001"):
-            with self.subTest(family_id=family_id):
-                self.at_dev_eval(family_id)
-                self.queue.resume(self.author, family_id)
-                self.assert_held(family_id)
-        self.assertEqual(self.graded, [])
-
-    def test_a_cleared_list_still_holds_a_sampled_family(self) -> None:
-        self.hold("s0001\n")
-        self.hold(None)
-        self.at_dev_eval("s0001")
-        self.queue.resume(self.author)
-        self.assert_held("s0001")
-
-    def test_a_sampled_family_listed_by_hand_stays_held(self) -> None:
-        self.hold("s0001\n")
-        self.at_dev_eval("s0001")
-        self.queue.resume(self.author)
-        self.assert_held("s0001")
-
-    def test_with_no_list_only_the_sampled_id_form_is_held(self) -> None:
-        for family_id in ("s001", "sx001", "s0001-b", "ts0001"):
-            with self.subTest(family_id=family_id):
-                self.at_dev_eval(family_id)
-                self.queue.resume(self.author, family_id)
-                self.assert_graded(family_id)
 
     def test_an_empty_or_comment_only_file_holds_every_family(self) -> None:
         for family_id, text in (("c", ""), ("d", "# nobody yet\n\n")):
@@ -252,7 +229,7 @@ class HeldoutOnlyCliCase(QueueHarness):
         return code, out.getvalue(), err.getvalue()
 
     def test_set_show_clear(self) -> None:
-        self.assertEqual(self.run_cli("heldout-only"), (0, NO_LIST + "\n", ""))
+        self.assertEqual(self.run_cli("heldout-only"), (0, no_list() + "\n", ""))
         self.assertEqual(self.run_cli("heldout-only", "--set", " b, a ,,a"), (0, "held-out only: a, b\n", ""))
         path = heldout_only_path(self.state)
         self.assertEqual(path.read_text(), "b\na\n")
@@ -263,11 +240,11 @@ class HeldoutOnlyCliCase(QueueHarness):
         self.assertEqual((code, out.splitlines()[0]), (0, "held-out only: a, b"))
         code, out, err = self.run_cli("status", "--json")
         self.assertEqual((code, err, out.strip()), (0, "held-out only: a, b\n", "[]"))
-        self.assertEqual(self.run_cli("heldout-only", "--clear"), (0, NO_LIST + "\n", ""))
+        self.assertEqual(self.run_cli("heldout-only", "--clear"), (0, no_list() + "\n", ""))
         self.assertFalse(path.exists())
-        self.assertEqual(self.run_cli("heldout-only", "--clear"), (0, NO_LIST + "\n", ""))
+        self.assertEqual(self.run_cli("heldout-only", "--clear"), (0, no_list() + "\n", ""))
         code, out, _ = self.run_cli("status")
-        self.assertEqual((code, out.splitlines()[0]), (0, NO_LIST))
+        self.assertEqual((code, out.splitlines()[0]), (0, no_list()))
 
     def test_set_empty_holds_everyone_and_a_bad_id_writes_nothing(self) -> None:
         self.assertEqual(self.run_cli("heldout-only", "--set", ""),
@@ -276,9 +253,3 @@ class HeldoutOnlyCliCase(QueueHarness):
         code, _, err = self.run_cli("heldout-only", "--set", "a,../evil")
         self.assertEqual((code, "family id" in err), (2, True))
         self.assertEqual(read_heldout_only(self.state), frozenset())
-
-    def test_set_refuses_a_sampled_id_and_writes_nothing(self) -> None:
-        self.run_cli("heldout-only", "--set", "a")
-        code, _, err = self.run_cli("heldout-only", "--set", "a,s0012")
-        self.assertEqual((code, "issue #122" in err), (2, True))
-        self.assertEqual(read_heldout_only(self.state), {"a"})

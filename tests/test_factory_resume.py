@@ -41,7 +41,9 @@ def runner(ctx):
         (ctx.worktree / "half-written.txt").write_text("partial")
         os.kill(os.getpid(), signal.SIGKILL)
 
-Queue(sys.argv[1], sys.argv[2]).resume(runner)
+queue = Queue(sys.argv[1], sys.argv[2])
+queue.factory_commit = queue.heldout_floor = sys.argv[4]  # the harness's stamp and floor, as in the parent
+queue.resume(runner)
 """
 
 
@@ -121,7 +123,7 @@ class ResumeCase(QueueHarness):
         self.queue.ledger.append(lane="claude-1", model="m", mode="standard", cost_usd=Decimal("1.25"), family_id="f1")
         log = str(self.root / "provider-calls.log")
         done = subprocess.run(
-            [sys.executable, "-c", KILLED_RUNNER, str(self.repo), str(self.state), log],
+            [sys.executable, "-c", KILLED_RUNNER, str(self.repo), str(self.state), log, self.start],
             env={**os.environ, "PYTHONPATH": PATH}, timeout=120,
         )
         self.assertEqual(done.returncode, -signal.SIGKILL)

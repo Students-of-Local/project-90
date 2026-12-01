@@ -351,8 +351,10 @@ def _register_factory(sub: argparse._SubParsersAction) -> None:
         "heldout-only", help="Show or set the families that may start held-out grading (no flag: show the list)",
     )
     choice = only.add_mutually_exclusive_group()
-    choice.add_argument("--set", metavar="IDS", help="comma-separated family ids; every other family waits at dev_eval (sampled ids are refused)")
-    choice.add_argument("--clear", action="store_true", help="remove the list: no family is held but sampled ones (sNNNN)")
+    choice.add_argument("--set", metavar="IDS", help="comma-separated family ids; every other family waits at dev_eval, "
+                        "and a listed one must also be built on the factory floor")
+    choice.add_argument("--clear", action="store_true",
+                        help="remove the list: every family built on the factory floor or later may start held-out")
     only.set_defaults(func=_cmd_heldout_only)
 
 
