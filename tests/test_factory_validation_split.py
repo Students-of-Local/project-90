@@ -401,11 +401,15 @@ class EvaluateDev(unittest.TestCase):
 
             def evaluate_skill(sid, **kw):
                 seen.append((kw["split"], (kw["root"] / SKILL / "evals" / "dev.jsonl").read_text().splitlines()))
+                seeds.append(kw["first_seed"])
                 return {"trials": []}
 
+            seeds: list[int] = []
             with mock.patch("p90.runner.evaluate_skill", evaluate_skill):
                 evaluate_dev(root, FAMILY_ID, "student-1", sandbox=test_sandbox)
-            self.assertEqual(seen, [("dev", [json.dumps(row) for row in [*dev, val]])])
+                evaluate_dev(root, FAMILY_ID, "student-1", sandbox=test_sandbox, first_seed=4)
+            self.assertEqual(seen, [("dev", [json.dumps(row) for row in [*dev, val]])] * 2)
+            self.assertEqual(seeds, [1, 4])  # the confirming run's seeds reach the runner
             self.assertEqual((evals / "dev.jsonl").read_bytes(), before)
 
 
