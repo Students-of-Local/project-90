@@ -1,0 +1,107 @@
+{
+  "id": "s0012",
+  "title": "Food Service Manager budget and transaction authorization check",
+  "domain": "management",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0012"
+  ],
+  "scope": "Given a short description of food service budgets, payroll records and financial transactions, report whether each expenditure is authorized and within budget.",
+  "tags": [
+    "budget",
+    "payroll",
+    "transactions",
+    "authorization"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Review these food service budget, payroll and transaction records and tell me whether each expenditure is authorized and budgeted.",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "category": {
+        "type": "string",
+        "enum": [
+          "authorized_within_budget",
+          "authorized_over_budget",
+          "unauthorized"
+        ]
+      },
+      "expenditure": {
+        "type": "string",
+        "x-from-fact": "expenditure"
+      },
+      "amount": {
+        "type": "number"
+      },
+      "remaining_budget": {
+        "type": "number"
+      }
+    },
+    "required": [
+      "category",
+      "expenditure",
+      "amount",
+      "remaining_budget"
+    ],
+    "additionalProperties": false
+  },
+  "facts_schema": {
+    "type": "object",
+    "properties": {
+      "expenditure": {
+        "type": "string",
+        "description": "Name of the expenditure as stated."
+      },
+      "amount": {
+        "type": "number",
+        "description": "Amount spent in dollars."
+      },
+      "budget_remaining": {
+        "type": "number",
+        "description": "Budget remaining before this expenditure, in dollars."
+      },
+      "authorized": {
+        "type": "string",
+        "enum": [
+          "yes",
+          "no"
+        ],
+        "description": "Whether the expenditure is authorized.",
+        "x-cues": {
+          "yes": [
+            "authorized by",
+            "approved by"
+          ],
+          "no": [
+            "not authorized",
+            "no approval"
+          ]
+        }
+      }
+    },
+    "required": [
+      "expenditure",
+      "amount",
+      "budget_remaining",
+      "authorized"
+    ],
+    "additionalProperties": false
+  },
+  "facts_examples": [
+    {
+      "expenditure": "kitchen knives",
+      "amount": 240.0,
+      "budget_remaining": 1000.0,
+      "authorized": "yes"
+    }
+  ],
+  "onet_task_ids": [
+    "1081"
+  ]
+}
