@@ -1,0 +1,181 @@
+{
+  "id": "s0012",
+  "title": "Food Service Manager Budget and Transaction Authorization Review",
+  "domain": "management",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0012"
+  ],
+  "scope": "Given a neutral description of food service budget, payroll and transaction records, report whether each expenditure is authorized and within its budget line.",
+  "tags": [
+    "budget",
+    "payroll",
+    "authorization",
+    "food-service"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Review these food service budget and payroll records and check that every expenditure is authorized and budgeted.",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "transactions": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "x-from-fact": "transactions[].id",
+              "type": "string"
+            },
+            "category": {
+              "type": "string",
+              "enum": [
+                "payroll",
+                "supplies",
+                "equipment",
+                "utilities",
+                "other"
+              ]
+            },
+            "amount": {
+              "type": "number"
+            },
+            "authorized": {
+              "type": "boolean"
+            },
+            "within_budget": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "id",
+            "category",
+            "amount",
+            "authorized",
+            "within_budget"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "total_spent": {
+        "type": "number"
+      }
+    },
+    "required": [
+      "transactions",
+      "total_spent"
+    ],
+    "additionalProperties": false
+  },
+  "facts_schema": {
+    "type": "object",
+    "properties": {
+      "budget_limit": {
+        "type": "number",
+        "description": "Approved budget limit stated in the input."
+      },
+      "transactions": {
+        "type": "array",
+        "description": "Each expenditure record in the input.",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "description": "Transaction identifier."
+            },
+            "category": {
+              "type": "string",
+              "enum": [
+                "payroll",
+                "supplies",
+                "equipment",
+                "utilities",
+                "other"
+              ],
+              "x-cues": {
+                "payroll": [
+                  "payroll",
+                  "wages"
+                ],
+                "supplies": [
+                  "supplies"
+                ],
+                "equipment": [
+                  "equipment"
+                ],
+                "utilities": [
+                  "utilities"
+                ],
+                "other": [
+                  "other"
+                ]
+              },
+              "description": "Expenditure category."
+            },
+            "amount": {
+              "type": "number",
+              "description": "Transaction amount."
+            },
+            "authorized": {
+              "type": "string",
+              "enum": [
+                "yes",
+                "no"
+              ],
+              "x-cues": {
+                "yes": [
+                  "authorized"
+                ],
+                "no": [
+                  "not authorized"
+                ]
+              },
+              "description": "Whether it was authorized."
+            }
+          },
+          "required": [
+            "id",
+            "category",
+            "amount",
+            "authorized"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": [
+      "budget_limit",
+      "transactions"
+    ],
+    "additionalProperties": false
+  },
+  "facts_examples": [
+    {
+      "budget_limit": 1000,
+      "transactions": [
+        {
+          "id": "T1",
+          "category": "supplies",
+          "amount": 200,
+          "authorized": "yes"
+        },
+        {
+          "id": "T2",
+          "category": "utilities",
+          "amount": 150,
+          "authorized": "no"
+        }
+      ]
+    }
+  ],
+  "onet_task_ids": [
+    "1081"
+  ]
+}
