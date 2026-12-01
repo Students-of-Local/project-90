@@ -42,8 +42,10 @@ Keys live only in the process environment. They are never written to disk, to th
   author stage (spec, generator, dev_eval) the first stop gives the try back; a stop at a stage whose last
   try also ended in a stop counts as one of its 3 tries, so restarts faster than a stage can finish still
   end in a failed family, not an endless loop. A stop during a held-out stage (heldout, certified, pr)
-  always counts, and one during heldout grading uses up the blind attempt and fails the family. A kill
-  (SIGKILL, power loss) always counts. So pause first (`p90 factory pause`) and stop once no stage is
+  always counts. One during heldout grading, after the grader logged the blind attempt, usually fails
+  the family: the rerun of an unchanged skill is refused, unless the grader had already saved a pass,
+  which the rerun reuses. A stop or kill after a stage committed costs nothing: the next pass only
+  pushes it. Any other kill (SIGKILL, power loss) always counts. So pause first (`p90 factory pause`) and stop once no stage is
   running, above all before a held-out stage.
 - Pause, stop and the disk floor are checked before every family and every stage, so a running stage
   finishes (or is abandoned on stop) and no new one starts.

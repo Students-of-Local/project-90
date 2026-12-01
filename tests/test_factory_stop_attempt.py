@@ -8,6 +8,7 @@ from p90.factory.author import protocol
 from p90.factory.family import family_sha256
 from p90.factory.grade import Grader
 from p90.factory.queue import MAX_ATTEMPTS, STOPPED_REASON, QueueError, Stopping
+from p90.factory.router import LaneExhausted
 from tests.factory_family_fixtures import FAMILY_ID, MANIFEST, ROOT, family, skill_files
 from tests.test_factory_queue import QueueHarness, stage_file, write_cases
 
@@ -188,3 +189,63 @@ class HeldoutStopWithTheRealGrader(StopHarness):
         row = self.queue.row(FAMILY_ID)
         self.assertEqual((row["status"], row["parked_reason"], self.evaluated),
                          ("failed", "held-out rerun of an unchanged skill", ["bare"]))
+
+
+class StopAfterTheStage(StopHarness):
+    """Review r2 of #134: stops and kills after the stage committed, and stops alternating with lane waits."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.queue.add("f1")
+        self.git = self.queue._git
+
+    def push_raises(self, error: BaseException) -> None:
+        fired: list[int] = []
+
+        def git(*args, **kwargs):
+            if args[0] == "push" and not fired:
+                fired.append(1)
+                raise error
+            return self.git(*args, **kwargs)
+        self.queue._git = git
+
+    def third_try(self, error: BaseException):
+        runner = StopKeepsAttempt.raising_at(self, "spec", ValueError("a"), ValueError("b"))
+        self.queue.resume(runner)
+        self.queue.resume(runner)
+        self.push_raises(error)
+        with self.assertRaises(type(error)):
+            self.queue.resume(runner)
+        self.queue._git = self.git
+        return runner
+
+    def test_a_stop_in_the_push_on_the_last_try_pushes_on_the_next_pass(self) -> None:
+        runner = self.third_try(Stopping())
+        self.assertEqual(self.where(), ("claimed", "queued", MAX_ATTEMPTS))
+        self.assertEqual(self.events[-1], ("spec", "stopped", "stage committed; push left"))
+        self.queue.resume(runner)
+        self.assertNotEqual(self.where()[0], "claimed")
+        self.assertNotEqual(self.where()[1], "failed")
+        self.assertEqual(self.ran.count("spec"), 3)  # the committed stage is pushed, not run again
+
+    def test_a_kill_after_the_commit_on_the_last_try_does_not_fail_the_family(self) -> None:
+        runner = self.third_try(SystemExit(9))  # no handler runs, as with a kill
+        self.assertEqual(self.where(), ("claimed", "running", MAX_ATTEMPTS))
+        self.queue.resume(runner)
+        self.assertNotEqual(self.where()[0], "claimed")
+        self.assertNotEqual(self.where()[1], "failed")
+        self.assertEqual(self.ran.count("spec"), 3)
+
+    def test_stops_alternating_with_lane_waits_still_use_up_the_tries(self) -> None:
+        errors = [Stopping(), LaneExhausted("lane-a", "out")] * 3 + [Stopping()]
+        runner = StopKeepsAttempt.raising_at(self, "spec", *errors)
+        for _ in errors:
+            try:
+                self.queue.resume(runner)
+            except Stopping:
+                pass
+        self.assertEqual(self.where(), ("claimed", "queued", MAX_ATTEMPTS))
+        stopped = [reason for stage, status, reason in self.events if status == "stopped"]
+        self.assertEqual(stopped, ["try given back"] + ["try kept"] * 3)
+        self.queue.resume(runner)
+        self.assertEqual(self.where(), ("claimed", "failed", MAX_ATTEMPTS))
