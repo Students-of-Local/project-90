@@ -1,69 +1,44 @@
 ---
 name: s0116
-description: Read a short underwriting note and output one JSON object that reduces the coverage limit for a substandard risk and sets the endorsement or rating surcharge.
+description: Read a short underwriting note, copy out five facts as JSON; a script computes the adjusted limit, endorsement and premium.
 ---
 
-# Substandard Risk Adjustment (Project 90, <= 3B Tier)
+# Substandard Risk Adjustment
 
 You get an underwriting note. It gives a policy number, a coverage limit,
 a premium, a risk rating (acceptable / marginal / poor) and a hazard
-(fire / flood / theft). Answer with ONE JSON object. Nothing else.
+(fire / flood / theft).
+
+Your job is ONLY to copy the facts. Do NOT do any arithmetic. Do NOT
+compute new limits or premiums: a script does that.
 
 ## Output Format
 
-{"policy_number": "POL-00000", "risk_rating": "marginal", "new_coverage_limit": 0, "endorsement": "none", "rating_applied": "none", "new_premium": 0}
+One JSON object, exactly these 5 keys, nothing else (no extra words):
 
-Exactly these 6 keys, in this order. No ``` fences, no extra words.
-
-## Reference table (fixed, use it exactly)
-
-| risk_rating | new_coverage_limit | endorsement | rating_applied | new_premium |
-|---|---|---|---|---|
-| acceptable | limit unchanged | none | none | premium unchanged |
-| marginal | limit x 0.90 (take off 10%) | by hazard, see below | none | premium unchanged |
-| poor | limit x 0.75 (take off a quarter) | none | surcharge_30 | premium x 1.30 (add 30%) |
-
-Endorsement for a marginal risk, by hazard:
-- fire -> protective_safeguards
-- flood -> flood_exclusion
-- theft -> theft_deductible
+{"policy_number": "POL-00000", "coverage_limit": 0, "base_premium": 0, "risk_rating": "marginal", "hazard": "fire"}
 
 ## Steps
 
-1. Copy the policy number exactly as written (letters, dash, digits).
-2. Find the risk rating: "acceptable risk", "marginal risk" or "poor risk". Write acceptable, marginal or poor.
-3. Find the coverage limit and the premium (whole dollars). Ignore commas and $ signs.
-4. Find the hazard word (fire, flood or theft). It matters only for marginal.
-5. Fill the row of the table for the rating.
-6. Do the arithmetic carefully. Round new_coverage_limit to a whole dollar. Round new_premium to 2 decimals.
-7. Write numbers with no $ and no commas (example: 225000).
-8. Output the JSON object only.
+1. policy_number: copy exactly as written (POL- and digits).
+2. coverage_limit: the CURRENT limit from the note, whole dollars, no $ and no commas, unchanged.
+3. base_premium: the CURRENT premium from the note, whole dollars, no $ and no commas, unchanged. Do not multiply it.
+4. risk_rating: acceptable, marginal or poor (from "acceptable risk", "marginal risk", "poor risk").
+5. hazard: fire, flood or theft. Always fill it, even for poor or acceptable risks.
+6. Numbers are plain JSON numbers, not strings.
 
-## Traps (Do Not Do These)
+## Traps
 
-- Do not add an endorsement for acceptable or poor risks: write "none".
-- Do not apply a surcharge to marginal risks: write "none".
-- Do not change the premium for acceptable or marginal risks.
-- Do not use the hazard for poor risks (the surcharge is used instead).
-- Do not write numbers as strings. Do not add other keys.
-- Do not invent other endorsement names.
+- Do not reduce the limit yourself. Copy the original number.
+- Do not add 30% yourself. Copy the original premium.
+- Do not add other keys.
 
-## Examples
+## Example
 
-### Example 1 (poor)
 Input:
 Policy POL-20417 carries a coverage limit of $400,000 and an annual premium of $2,000. The underwriter classed it as a poor risk because of flood exposure.
-Output:
-{"policy_number": "POL-20417", "risk_rating": "poor", "new_coverage_limit": 300000, "endorsement": "none", "rating_applied": "surcharge_30", "new_premium": 2600}
 
-### Example 2 (marginal)
-Input:
-POL-77310: limit $250,000, premium $1,800. This is a marginal risk; the main hazard is fire.
 Output:
-{"policy_number": "POL-77310", "risk_rating": "marginal", "new_coverage_limit": 225000, "endorsement": "protective_safeguards", "rating_applied": "none", "new_premium": 1800}
+{"policy_number": "POL-20417", "coverage_limit": 400000, "base_premium": 2000, "risk_rating": "poor", "hazard": "flood"}
 
-### Example 3 (acceptable)
-Input:
-POL-31559 has a $180,000 limit and a $950 premium. It is an acceptable risk with a theft concern.
-Output:
-{"policy_number": "POL-31559", "risk_rating": "acceptable", "new_coverage_limit": 180000, "endorsement": "none", "rating_applied": "none", "new_premium": 950}
+If you get a FIX message, correct the reply and send the JSON object again.
