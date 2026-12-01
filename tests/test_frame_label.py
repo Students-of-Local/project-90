@@ -20,6 +20,7 @@ from p90.factory.lanes import load_lanes
 from p90.factory.ledger import Ledger
 from p90.factory.providers import ProviderError, Reply
 from p90.factory.sdk_providers import BulkItem, BulkPoll
+from p90 import frame
 from p90.frame import FrameError
 from p90.frame_label import MAX_ATTEMPTS, LabelRun
 from tests.test_factory_providers import FakeAPI
@@ -358,6 +359,18 @@ class LabelCase(unittest.TestCase):
         self.assertEqual([lane for lane, _ in bulk.submits], ["claude-1", "claude-2"])
         self.assertEqual(self.ledger.state()["holds"], {})
 
+    def test_s01_every_request_carries_the_label_schema(self) -> None:
+        class Keeps(FakeBulk):
+            def submit_bulk(self, lane, model, requests, *, env):
+                self.sent = [r.get("schema") for r in requests]
+                return super().submit_bulk(lane, model, requests, env=env)
+
+        bulk = Keeps()
+        self.assertEqual(self.runner(rows(2), bulk).run(), 0)
+        self.assertEqual(bulk.sent, [frame.LABEL_SCHEMA, frame.LABEL_SCHEMA])
+        self.assertEqual(frame.LABEL_SCHEMA["required"], list(frame.LABEL_KEYS))
+        self.assertFalse(frame.LABEL_SCHEMA["additionalProperties"])
+
     def test_f6_a_batch_that_never_ends_is_left_after_24_hours(self) -> None:
         class Slow(FakeBulk):
             def poll_bulk(self, lane, batch_id, *, env):
@@ -626,6 +639,7 @@ class AnthropicBulkCase(unittest.TestCase):
         api.replies += [(200, {}, batch), (200, {}, batch), (200, {}, batch),
                         (200, {"content-type": "application/x-jsonl"}, "".join(json.dumps(r) + "\n" for r in rows_out))]
         reqs = [{"custom_id": f"c{i}", "system": "SYS", "user": f"U{i}", "max_tokens": 16, "temperature": 0} for i in (1, 2, 3)]
+        reqs[0]["schema"] = {"type": "object"}
         self.assertEqual(sdk_providers.submit_bulk(target, "claude-haiku-5-5", reqs, env=SDK_ENV), "msgbatch_1")
         self.assertEqual(len(api.seen), 1)
         path, _, body = api.seen[0]
@@ -637,6 +651,10 @@ class AnthropicBulkCase(unittest.TestCase):
             # Claude 5.5 refuses a temperature field, so the batch must not carry one.
             self.assertNotIn("temperature", r["params"])
             self.assertEqual((r["params"]["thinking"], r["params"]["max_tokens"]), ({"type": "disabled"}, 16))
+        # A request with a schema asks for structured output; one without asks for nothing extra.
+        self.assertEqual(sent[0]["params"]["output_config"],
+                         {"format": {"type": "json_schema", "schema": {"type": "object"}}})
+        self.assertNotIn("output_config", sent[1]["params"])
         polled = sdk_providers.poll_bulk(target, "msgbatch_1", env=SDK_ENV)
         self.assertEqual([(i.custom_id, i.reply.text if i.reply else None, i.error) for i in polled.items],
                          [("c1", "OK", ""), ("c2", None, "exhausted")])
