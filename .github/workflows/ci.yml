@@ -31,8 +31,6 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0  # tests/test_site_next.py diffs against the merge base with origin/main
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -44,6 +42,8 @@ jobs:
         run: python3 -m unittest discover -s tests -t . -v
       - name: Validate Project 90 manifests, toaster budgets, fulfills links, and splits
         run: PYTHONPATH=src python3 -m p90 verify
+      - name: Audit every skill's scripts and files for honesty faults
+        run: PYTHONPATH=src python3 -m p90 audit-honesty
       - name: Verify all certified monorepo skills pass Stage 1 + Stage 2 p90 certify
         run: |
           PYTHONPATH=src python3 -m p90 certify conventional-commit
@@ -57,25 +57,48 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - name: Install Playwright Chromium for live site browser test
+      - name: Install Playwright Chromium for the site browser test
         run: |
           npm install --no-save --prefix /tmp/p90-pw playwright
           /tmp/p90-pw/node_modules/.bin/playwright install --with-deps chromium
-      - name: Run Playwright live-status & header logo E2E test
-        run: NODE_PATH=/tmp/p90-pw/node_modules node tests/test_site_live_browser.mjs
-      - name: Run site/next live feed browser test (fixture hub, WebSocket, desk)
-        run: NODE_PATH=/tmp/p90-pw/node_modules node tests/test_site_next_browser.mjs --write-screenshots "$RUNNER_TEMP/site-next-shots"
-      - name: Upload site/next screenshots
+      - name: Run site browser test (fixture hub, WebSocket, desk, JavaScript off, /next/ redirect)
+        run: NODE_PATH=/tmp/p90-pw/node_modules node tests/test_site_browser.mjs --write-screenshots "$RUNNER_TEMP/site-shots"
+      - name: Upload site screenshots
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: site-next-screenshots
-          path: ${{ runner.temp }}/site-next-shots
+          name: site-screenshots
+          path: ${{ runner.temp }}/site-shots
           if-no-files-found: ignore
+
+  lease-check:
+    name: "Lease check"
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Check the Lease trailer names a live lease held by the PR author
+        env:
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_OPENED_AT: ${{ github.event.pull_request.created_at }}
+        run: |
+          git log -z --format=%B "$BASE_SHA..$HEAD_SHA" > "$RUNNER_TEMP/commits.txt"
+          python3 scripts/lease_check.py --author "$PR_AUTHOR" --commits-file "$RUNNER_TEMP/commits.txt" \
+            --opened-at "$PR_OPENED_AT"
 
   check:
     if: always()
-    needs: [security-and-virus-scan, verify]
+    needs: [security-and-virus-scan, verify, lease-check]
     runs-on: ubuntu-latest
     permissions: {}
     steps:
@@ -83,9 +106,15 @@ jobs:
         env:
           SCAN_RESULT: ${{ needs.security-and-virus-scan.result }}
           VERIFY_RESULT: ${{ needs.verify.result }}
+          LEASE_RESULT: ${{ needs.lease-check.result }}
         run: |
           if [ "$SCAN_RESULT" != "success" ] || [ "$VERIFY_RESULT" != "success" ]; then
             echo "CI rollup failed closed: security-and-virus-scan=$SCAN_RESULT, verify=$VERIFY_RESULT" >&2
             exit 1
           fi
-          echo "Stage 1 security scan and Stage 2 verification passed"
+          # Lease check runs on pull requests only; on a push it is skipped.
+          if [ "$LEASE_RESULT" != "success" ] && [ "$LEASE_RESULT" != "skipped" ]; then
+            echo "CI rollup failed closed: lease-check=$LEASE_RESULT" >&2
+            exit 1
+          fi
+          echo "Stage 1 security scan, Stage 2 verification and the lease check passed"

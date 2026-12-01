@@ -1,4 +1,4 @@
-# site/next fixtures
+# Site feed fixtures
 
 `generate.mjs` builds these files from the live hub's own code (`p90-state.mjs` in the dbaney.com repo), so each one has the shape `GET https://dbaney.com/p90/api/live` serves.
 

@@ -2,11 +2,15 @@
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import json
+import os
 import sys
 from pathlib import Path
 
+from p90 import attempts, frame
 from p90.backends import LocalBackend
+from p90.honesty import audit_skill_honesty
 from p90.catalog import (
     CERTIFICATION_DISCLAIMER,
     DEFAULT_REMOTE_CATALOG_URL,
@@ -25,7 +29,21 @@ from p90.schema import MAX_TOASTER_PARAMS_B, discover_skills, load_skill, repo_r
 from p90.scoreboard import render_scoreboard
 from p90.security import scan_path, scan_skills_dir
 from p90.training import export_training_jsonl
-from p90.webhook import VALID_STAGES, emit_webhook_event
+from p90.webhook import (
+    DEFAULT_WEBHOOK_URL,
+    VALID_STAGES,
+    check_handle,
+    check_secret_path,
+    emit_webhook_event,
+    invite_contributor,
+    load_webhook_config,
+    redact,
+    resolve_config_path,
+    revoke_contributor,
+    save_contributor_config,
+    send_join_heartbeat,
+    validate_webhook_url,
+)
 
 DEFAULT_MODEL = "hf.co/LiquidAI/LFM3-1.7B-GGUF:Q4_K_M"
 
@@ -101,6 +119,28 @@ def _cmd_scan(args: argparse.Namespace) -> int:
             loc = f"{f.file}:{f.line}" if f.line else f.file
             print(f"  - [{f.severity} {f.code}] {loc}: {f.message}")
 
+    return 0 if all_passed else 1
+
+
+def _cmd_audit_honesty(args: argparse.Namespace) -> int:
+    if args.max_cases is not None and args.max_cases < 2:
+        print("Error: --max-cases must be >= 2", file=sys.stderr)
+        return 2
+    root = repo_root()
+    targets = args.skills or discover_skills(root)
+    reports = [audit_skill_honesty(sid, root, max_cases=args.max_cases, seed=args.seed) for sid in targets]
+    all_passed = all(r.passed for r in reports)
+    if args.json:
+        print(json.dumps({"passed": all_passed, "reports": [r.to_dict() for r in reports]}, ensure_ascii=False, indent=2))
+        return 0 if all_passed else 1
+    for rep in reports:
+        mode_tag = "input-grounded" if rep.runtime_reads_input else "case-blind"
+        print(f"[{'HONEST' if rep.passed else 'BLOCKED'} | {mode_tag}] {rep.skill_id} ({rep.cases_checked} cases [{rep.mode}], {rep.probes_run} probes, {len(rep.findings)} findings)")
+        for f in rep.findings:
+            loc = f"{f.file}:{f.line}" if f.line else f.file
+            print(f"  - [{f.severity} {f.code}] {loc}: {f.message}")
+            print(f"    FIX: {f.fix}")
+    print(f"audit-honesty: {sum(r.passed for r in reports)}/{len(reports)} skills honest")
     return 0 if all_passed else 1
 
 
@@ -189,9 +229,38 @@ def _emit_certify(args: argparse.Namespace, report) -> None:
         )
 
 
+def _begin_attempt(root: Path, skill: str, command: str, model: str | None) -> tuple[bool, dict | None]:
+    """(ok, start record) for RUBRIC.md item 10; prints the refusal when the run may not go ahead."""
+    try:
+        return True, attempts.begin(root, skill, command, model)
+    except attempts.AttemptError as exc:
+        print(f"REFUSING TO RUN {command.upper()}: {exc}", file=sys.stderr)
+        return False, None
+
+
 def _cmd_certify(args: argparse.Namespace) -> int:
     root = repo_root()
-    report = evaluate_certification(args.skill, root, official=not args.third_party)
+    ok, started = _begin_attempt(root, args.skill, "certify", None)
+    if not ok:
+        return 4
+    try:
+        report = evaluate_certification(args.skill, root, official=not args.third_party)
+        honesty = audit_skill_honesty(args.skill, root)
+    except Exception as exc:
+        attempts.end(root, started, {"error": f"{type(exc).__name__}: {exc}"})
+        raise
+    if not honesty.passed:
+        # A skill that fails the honesty audit never certifies, whatever its eval evidence says.
+        blocking = [f for f in honesty.findings if f.blocking]
+        reasons = [f"Honesty audit blocked: [{f.code}] {f.file}{f':{f.line}' if f.line else ''}: {f.message}" for f in blocking]
+        report = dataclasses.replace(report, certified=False, badge_markdown="", reasons=[*reasons, *report.reasons])
+    attempts.end(root, started, {
+        "certified": report.certified,
+        "model": report.model,
+        "passed": report.distilled_passed,
+        "total": report.distilled_total,
+        "failures": report.distilled_failures,
+    })
     _emit_certify(args, report)
 
     if args.json:
@@ -312,11 +381,26 @@ def _cmd_eval(args: argparse.Namespace) -> int:
     else:
         modes = [args.mode]
     think_opt = None if args.think == "auto" else (args.think == "true")
-    exit_code = 0
-
     stage = "dev_eval" if args.split == "dev" else "heldout_eval"
     student = short_student_name(args.model)
+    started = None
+    if args.split == "heldout":
+        ok, started = _begin_attempt(root, args.skill, "eval", args.model)
+        if not ok:
+            return 4
+    summaries: dict[str, dict] = {}
+    try:
+        exit_code = _run_eval_modes(args, root, modes, think_opt, stage, student, summaries)
+    except BaseException as exc:
+        attempts.end(root, started, {"modes": summaries, "error": f"{type(exc).__name__}: {exc}"})
+        raise
+    attempts.end(root, started, {"modes": summaries})
+    return exit_code
 
+
+def _run_eval_modes(args: argparse.Namespace, root: Path, modes: list[str], think_opt: bool | None,
+                    stage: str, student: str, summaries: dict[str, dict]) -> int:
+    exit_code = 0
     for mode in modes:
         _emit(
             args,
@@ -345,6 +429,7 @@ def _cmd_eval(args: argparse.Namespace) -> int:
             root=root,
         )
         s = result["summary"]
+        summaries[mode] = {k: s[k] for k in ("passed", "total", "failures")}
         print(
             f"SUMMARY [{args.skill} / {mode} / {args.split}]: "
             f"{s['passed']}/{s['total']} ({s['pass_rate']:.1f}%), "
@@ -468,8 +553,146 @@ def _cmd_webhook_emit(args: argparse.Namespace) -> int:
     return 1 if args.strict and not res.get("sent") else 0
 
 
+def _read_join_token(args: argparse.Namespace) -> str:
+    if args.token_file:
+        return Path(args.token_file).expanduser().read_text(encoding="utf-8").strip()
+    if args.token_stdin:
+        return sys.stdin.readline().strip()
+    return (os.environ.get("P90_JOIN_TOKEN") or "").strip()
+
+
+def _scrub(text: str, token: str | None = None) -> str:
+    """Redact the token and every argv value that could be one (see `_argv_values`)."""
+    return redact(text, token, *_RedactingParser.argv_values)
+
+
+def _cmd_join(args: argparse.Namespace) -> int:
+    token = ""
+    try:
+        handle = check_handle(args.handle)
+        validate_webhook_url(args.url)
+        token = _read_join_token(args)
+        if not token:
+            print("MISSING TOKEN: pipe it with --token-stdin, pass --token-file PATH, or set P90_JOIN_TOKEN.", file=sys.stderr)
+            return 2
+        cfg_path = check_secret_path(resolve_config_path(Path(args.config) if args.config else None))
+    except (OSError, ValueError) as exc:
+        print(f"JOIN REFUSED: {_scrub(str(exc), token)}", file=sys.stderr)
+        return 2
+    hb = send_join_heartbeat(args.url, token, handle, args.display_name)
+    if not hb["sent"]:
+        print(_scrub(f"JOIN FAILED: the hub did not accept the heartbeat ({hb['error']}); nothing was saved.", token), file=sys.stderr)
+        return 1
+    try:
+        saved = save_contributor_config(cfg_path, args.url, token, handle, args.display_name)
+    except (OSError, ValueError) as exc:
+        print(f"JOIN FAILED: could not save the config: {_scrub(str(exc), token)}", file=sys.stderr)
+        return 1
+    rev = _scrub(str(hb.get("revision")), token)
+    print(f"JOINED Project 90 as @{handle}; config saved with mode 0600 at {saved} (revision {rev}).")
+    return 0
+
+
+def _cmd_claim(args: argparse.Namespace) -> int:
+    payload = {
+        "stage": "claimed",
+        "status": "working",
+        "skill_id": args.target if args.skill else None,
+        "group_id": None if args.skill else args.target,
+        "wave": args.wave,
+        "agent_id": args.agent_id,
+        "model": args.teacher_model,
+        "note": args.note or f"Claimed {args.target}",
+    }
+    cfg_path = Path(args.config) if args.config else None
+    res = emit_webhook_event(payload, config_path=cfg_path)
+    try:
+        token = (load_webhook_config(cfg_path) or {}).get("token")
+    except (OSError, ValueError):
+        token = None
+    if args.json:
+        print(redact(json.dumps(res, ensure_ascii=False, indent=2), token))
+    elif res.get("sent"):
+        print(redact(f"Claimed {args.target} (revision {res.get('revision')}).", token))
+    else:
+        msg = f"CLAIM NOT SENT ({res.get('reason')}): {res.get('error', '')}".rstrip(": ")
+        print(redact(msg, token), file=sys.stderr)
+    return 0 if res.get("sent") else 1
+
+
+def _run_admin(args: argparse.Namespace, action) -> int:  # noqa: ANN001
+    try:
+        res = action()
+    except PermissionError as exc:
+        print(f"REFUSED: {_scrub(str(exc))}", file=sys.stderr)
+        return 2
+    except (OSError, ValueError, RuntimeError) as exc:
+        # A handle check echoes its argument, which may be a token typed in the wrong place.
+        print(f"FAILED: {_scrub(str(exc))}", file=sys.stderr)
+        return 1
+    if args.json:
+        print(json.dumps(res, ensure_ascii=False, indent=2))
+    elif "token_file" in res:
+        print(f"Invited @{res['handle']}. Their token is in {res['token_file']} (mode 0600).")
+        print(f"Send that file privately; they run: p90 join --handle {res['handle']} --token-file <file>")
+    else:
+        print(f"Revoked @{res['handle']} at {res.get('revoked_utc') or 'an unreported time'}.")
+    return 0
+
+
+def _cmd_invite(args: argparse.Namespace) -> int:
+    cfg = Path(args.config) if args.config else None
+    out = Path(args.token_out) if args.token_out else None
+    return _run_admin(args, lambda: invite_contributor(args.handle, display_name=args.display_name, config_path=cfg, token_out=out))
+
+
+def _cmd_revoke(args: argparse.Namespace) -> int:
+    cfg = Path(args.config) if args.config else None
+    return _run_admin(args, lambda: revoke_contributor(args.handle, config_path=cfg))
+
+
+class _RedactingParser(argparse.ArgumentParser):
+    """Never echo raw argv values in usage errors: one of them may be a pasted token."""
+
+    argv_values: tuple[str, ...] = ()
+    command_names: frozenset[str] = frozenset()
+
+    def error(self, message: str):  # noqa: ANN201
+        self.print_usage(sys.stderr)
+        self.exit(2, f"{self.prog}: error: {redact(message, *self.argv_values)}\n")
+
+
+def _argv_values(argv: list[str], keep: frozenset[str]) -> tuple[str, ...]:
+    """Every argv form long enough to be a secret (8+ chars), longest first.
+
+    Each item counts whole, plus the value after `=` (`--token-f=VALUE`) and the value glued to a
+    short option (`-xVALUE`). Command and option names in `keep` stay readable.
+    """
+    out = set()
+    for arg in argv:
+        forms = [arg]
+        if arg.startswith("-"):
+            forms.append(arg.partition("=")[2])
+            if not arg.startswith("--"):
+                forms.append(arg[2:])
+        out.update(f for f in forms if len(f) >= 8 and f not in keep)
+    return tuple(sorted(out, key=len, reverse=True))
+
+
+def _parser_words(parser: argparse.ArgumentParser) -> set[str]:
+    """Command names and option strings of a parser and all its subparsers."""
+    words: set[str] = set()
+    for action in parser._actions:  # noqa: SLF001
+        words.update(action.option_strings)
+        if isinstance(action, argparse._SubParsersAction):  # noqa: SLF001
+            for name, child in action.choices.items():
+                words.add(name)
+                words |= _parser_words(child)
+    return words
+
+
 def build_parser() -> argparse.ArgumentParser:
-    ap = argparse.ArgumentParser(prog="p90", description="Project 90 toaster-class (<=3B) skill eval, security scan, search & certification CLI")
+    ap = _RedactingParser(prog="p90", description="Project 90 toaster-class (<=3B) skill eval, security scan, search & certification CLI")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     p_list = sub.add_parser("list", help="List canonical 90%% tasks and fulfilled P90 Certified skills")
@@ -483,6 +706,13 @@ def build_parser() -> argparse.ArgumentParser:
     p_scan.add_argument("--collection", action="store_true", help="Scan target directory as a collection of skill folders")
     p_scan.add_argument("--json", action="store_true")
     p_scan.set_defaults(func=_cmd_scan)
+
+    p_hon = sub.add_parser("audit-honesty", help="Scan skill scripts for eval-file access and probe renderers and checkers for honesty faults")
+    p_hon.add_argument("skills", nargs="*", help="Skill IDs (default: all discovered skills)")
+    p_hon.add_argument("--json", action="store_true")
+    p_hon.add_argument("--max-cases", type=int, default=None, help="Audit a seeded sample of this many cases (>= 2)")
+    p_hon.add_argument("--seed", type=int, default=None, help="Seed for deterministic sampling and probe tokens")
+    p_hon.set_defaults(func=_cmd_audit_honesty)
 
     sub.add_parser("verify", help="Run Stage 1 security scan + validate manifests, toaster budgets, and splits").set_defaults(func=_cmd_verify)
 
@@ -573,11 +803,52 @@ def build_parser() -> argparse.ArgumentParser:
     p_we.add_argument("--json", action="store_true")
     p_we.set_defaults(func=_cmd_webhook_emit)
 
+    frame.register(sub)
+
+    cfg_help = "Config JSON path (default: P90_WEBHOOK_CONFIG or ~/.config/p90/agent-webhook.json)"
+    p_join = sub.add_parser("join", help="Join as a contributor: check the token with a live heartbeat, then save it 0600")
+    p_join.add_argument("--handle", required=True, help="Your GitHub handle")
+    src = p_join.add_mutually_exclusive_group()
+    src.add_argument("--token-stdin", action="store_true", help="Read the contributor token from the first line of stdin")
+    src.add_argument("--token-file", default=None, help="Read the contributor token from this file")
+    p_join.add_argument("--display-name", default=None)
+    p_join.add_argument("--url", default=DEFAULT_WEBHOOK_URL, help="Hub webhook URL")
+    p_join.add_argument("--config", default=None, help=cfg_help)
+    p_join.set_defaults(func=_cmd_join)
+
+    p_claim = sub.add_parser("claim", help="Tell the live board you are working on a group or skill")
+    p_claim.add_argument("target", help="Group ID, or a skill ID with --skill")
+    p_claim.add_argument("--skill", action="store_true", help="TARGET is a skill ID, not a group ID")
+    p_claim.add_argument("--wave", default=None)
+    p_claim.add_argument("--agent-id", default=None)
+    p_claim.add_argument("--teacher-model", default=None)
+    p_claim.add_argument("--note", default=None)
+    p_claim.add_argument("--config", default=None, help=cfg_help)
+    p_claim.add_argument("--json", action="store_true")
+    p_claim.set_defaults(func=_cmd_claim)
+
+    p_inv = sub.add_parser("invite", help="Owner only: mint a contributor token and save it to a 0600 file")
+    p_inv.add_argument("handle")
+    p_inv.add_argument("--display-name", default=None)
+    p_inv.add_argument("--token-out", default=None, help="Where to save the token (default: ~/.config/p90/invites/<handle>.token)")
+    p_inv.add_argument("--config", default=None, help=cfg_help)
+    p_inv.add_argument("--json", action="store_true")
+    p_inv.set_defaults(func=_cmd_invite)
+
+    p_rev = sub.add_parser("revoke", help="Owner only: revoke a contributor token")
+    p_rev.add_argument("handle")
+    p_rev.add_argument("--config", default=None, help=cfg_help)
+    p_rev.add_argument("--json", action="store_true")
+    p_rev.set_defaults(func=_cmd_revoke)
+
+    ap.command_names = frozenset(_parser_words(ap))
     return ap
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
+    argv = sys.argv[1:] if argv is None else argv
+    _RedactingParser.argv_values = _argv_values(argv, parser.command_names)
     args = parser.parse_args(argv)
     return int(args.func(args))
 

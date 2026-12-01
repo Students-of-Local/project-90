@@ -27,6 +27,9 @@ DEFAULT_WEBHOOK_URL = SITE_URL.rstrip("/") + "/api/webhook/agent"
 DEFAULT_CONFIG_PATH = Path.home() / ".config" / "p90" / "agent-webhook.json"
 USER_AGENT = "project-90-cli/1.0"
 _BEARER_RE = re.compile(r"^[\x21-\x7e]+$")
+GITHUB_HANDLE_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}$")
+CONTRIBUTOR_TOKEN_PREFIX = "p90c_"
+DEFAULT_INVITE_DIR = DEFAULT_CONFIG_PATH.parent / "invites"
 
 VALID_STAGES = frozenset(
     {
@@ -213,17 +216,17 @@ class _DeadlineHTTPSHandler(urllib.request.HTTPSHandler):
 
 
 def _post_json(
-    url: str, token: str, payload: dict[str, Any], timeout: float, deadline: float | None = None,
+    url: str, token: str, payload: dict[str, Any] | None, timeout: float, deadline: float | None = None,
+    *, method: str = "POST",
 ) -> dict[str, Any]:
+    headers = {"Accept": "application/json", "User-Agent": USER_AGENT}
+    if payload is not None:
+        headers["Content-Type"] = "application/json"
     req = urllib.request.Request(
         url,
-        data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
-        headers={
-            "Accept": "application/json",
-            "Content-Type": "application/json",
-            "User-Agent": USER_AGENT,
-        },
-        method="POST",
+        data=None if payload is None else json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+        headers=headers,
+        method=method,
     )
     req.add_unredirected_header("Authorization", f"Bearer {token}")
     opener = _OPENER if deadline is None else urllib.request.build_opener(
@@ -318,3 +321,131 @@ def emit_webhook_event(
         "stage": body["stage"],
         "url": cfg["url"],
     }
+
+
+def redact(text: str, *secret_values: str | None) -> str:
+    """Replace every non-empty secret value in text with [redacted]."""
+    for value in secret_values:
+        if value:
+            text = text.replace(value, "[redacted]")
+    return text
+
+
+def check_secret_path(path: Path) -> Path:
+    """Return the expanded path; raise ValueError if it is a symlink or sits inside a git repository."""
+    target = Path(path).expanduser()
+    if target.is_symlink():
+        raise ValueError(f"Refusing to write a token through a symlink: {target}")
+    for ancestor in target.resolve().parents:
+        if (ancestor / ".git").exists():
+            raise ValueError(f"Refusing to write a token inside the git repository at {ancestor}.")
+    return target
+
+
+def _make_private_dirs(directory: Path) -> None:
+    """Create each missing directory down to `directory` at 0700; directories that already exist keep their mode.
+
+    `mkdir(parents=True, mode=0o700)` applies the mode only to the last directory, so walk the chain.
+    """
+    missing: list[Path] = []
+    cur = directory
+    while not cur.exists():
+        missing.append(cur)
+        cur = cur.parent
+    for d in reversed(missing):
+        try:
+            d.mkdir(mode=0o700)
+        except FileExistsError:
+            continue
+        os.chmod(d, 0o700)
+
+
+def write_secret_file(path: Path, text: str) -> Path:
+    """Atomically write text to a 0600 file outside any git repository; new parent dirs get 0700."""
+    target = check_secret_path(path)
+    _make_private_dirs(target.parent)
+    tmp = target.with_name(f".{target.name}.{os.getpid()}.tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(text)
+        os.replace(tmp, target)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
+    return target
+
+
+def check_handle(handle: str) -> str:
+    clean = str(handle or "").strip()
+    if not GITHUB_HANDLE_RE.fullmatch(clean):
+        raise ValueError(f"Invalid GitHub handle {clean!r}: use 1 to 39 letters, digits or single hyphens.")
+    return clean
+
+
+def send_join_heartbeat(url: str, token: str, handle: str, display_name: str | None, timeout: int = 8) -> dict[str, Any]:
+    """Post a 'joined' event with a token held only in memory; never raises on a send failure."""
+    cfg = {"handle": handle, "display_name": display_name or handle}
+    body = sanitize_payload({"stage": "joined", "status": "working", "note": f"@{handle} joined Project 90"}, cfg)
+    try:
+        res = _post_json(validate_webhook_url(url), _checked_bearer(token, "the join token input"), body, timeout)
+    except _SEND_ERRORS as exc:
+        return {"sent": False, "error": redact(_format_http_error(exc), token)}
+    return {"sent": True, "revision": res.get("revision")}
+
+
+def save_contributor_config(path: Path, url: str, token: str, handle: str, display_name: str | None) -> Path:
+    data = {"url": validate_webhook_url(url), "token": token, "handle": handle, "display_name": display_name or handle}
+    return write_secret_file(path, json.dumps(data, ensure_ascii=False, indent=2) + "\n")
+
+
+def admin_contributors_url(webhook_url: str) -> str:
+    """Map https://host/<prefix>/api/webhook/agent to https://host/<prefix>/api/admin/contributors."""
+    parsed = urllib.parse.urlsplit(validate_webhook_url(webhook_url))
+    path = parsed.path.rstrip("/")
+    if not path.endswith("/api/webhook/agent"):
+        raise ValueError("Webhook URL must end in /api/webhook/agent to derive the admin endpoint.")
+    return urllib.parse.urlunsplit((parsed.scheme, parsed.netloc, path[: -len("/webhook/agent")] + "/admin/contributors", "", ""))
+
+
+def _owner_config(config_path: Path | None) -> dict[str, Any]:
+    """Return the owner config; raise PermissionError, before any network call, when there is none."""
+    cfg = load_webhook_config(config_path)
+    if cfg is None:
+        raise PermissionError("No owner token configured: set P90_WEBHOOK_TOKEN or write the owner config file.")
+    if cfg["token"].startswith(CONTRIBUTOR_TOKEN_PREFIX):
+        raise PermissionError("The configured token is a contributor token; invite and revoke need the owner token.")
+    return cfg
+
+
+def invite_contributor(
+    handle: str, *, display_name: str | None = None, config_path: Path | None = None, token_out: Path | None = None, timeout: int = 10,
+) -> dict[str, Any]:
+    """Mint a contributor token with the owner token and save it to a 0600 file; the token is never returned."""
+    clean = check_handle(handle)
+    cfg = _owner_config(config_path)
+    out_path = check_secret_path(token_out or DEFAULT_INVITE_DIR / f"{clean}.token")
+    body = {"handle": clean, "display_name": (display_name or clean).strip()}
+    try:
+        res = _post_json(admin_contributors_url(cfg["url"]), cfg["token"], body, timeout)
+    except _SEND_ERRORS as exc:
+        raise RuntimeError(f"Invite failed: {redact(_format_http_error(exc), cfg['token'])}") from None
+    minted = res.get("token")
+    if not isinstance(minted, str) or not _BEARER_RE.fullmatch(minted):
+        raise RuntimeError("Invite failed: the hub response carried no usable contributor token; nothing was saved.")
+    saved = write_secret_file(out_path, minted + "\n")
+    return {"handle": clean, "token_file": str(saved)}
+
+
+def revoke_contributor(handle: str, *, config_path: Path | None = None, timeout: int = 10) -> dict[str, Any]:
+    """Revoke a contributor token with the owner token."""
+    clean = check_handle(handle)
+    cfg = _owner_config(config_path)
+    url = f"{admin_contributors_url(cfg['url'])}/{urllib.parse.quote(clean)}"
+    try:
+        res = _post_json(url, cfg["token"], None, timeout, method="DELETE")
+    except _SEND_ERRORS as exc:
+        raise RuntimeError(f"Revoke failed: {redact(_format_http_error(exc), cfg['token'])}") from None
+    when = res.get("revoked_utc")
+    # Hub fields reach the terminal and --json; never let one carry the owner token.
+    return {"handle": clean, "revoked": True, "revoked_utc": None if when is None else redact(str(when), cfg["token"])}

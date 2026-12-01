@@ -57,9 +57,10 @@ class _RecordingServer:
                 length = int(self.headers.get("Content-Length") or "0")
                 outer.requests.append(
                     {
+                        "method": self.command,
                         "path": self.path,
                         "auth": self.headers.get("Authorization"),
-                        "body": json.loads(self.rfile.read(length).decode("utf-8")),
+                        "body": json.loads(self.rfile.read(length).decode("utf-8")) if length else None,
                     }
                 )
                 self.send_response(status)
@@ -69,6 +70,8 @@ class _RecordingServer:
                     self.send_header(key, val)
                 self.end_headers()
                 self.wfile.write(body_out)
+
+            do_DELETE = do_POST  # noqa: N815
 
             def log_message(self, format: str, *args) -> None:  # noqa: A002
                 return

@@ -1,7 +1,8 @@
 #!/usr/bin/env node
-// Browser test for site/next/: serves site/ under /p90/ with a fixture hub (live, desk, WebSocket) and drives the page.
+// Browser test for the live page (site/index.html at /p90/): serves site/ under /p90/ with a fixture hub (live, desk,
+// WebSocket) and drives the page. Also checks the page with JavaScript off and the retired /p90/next/ redirect.
 // Fixtures come from the hub's own buildPublicState (see tests/fixtures/site_next/README.md).
-// --write-screenshots [dir] saves full-page shots outside the repo (default: $TMPDIR/p90-site-next-shots).
+// --write-screenshots [dir] saves full-page shots outside the repo (default: $TMPDIR/p90-site-shots).
 // --serve <fixture> keeps the preview server up.
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
@@ -29,6 +30,8 @@ function fresh(feed) {
   };
   return walk(feed);
 }
+// What p90 build-site baked into the page under test.
+const BAKED = JSON.parse(fs.readFileSync(path.join(SITE, "index.html"), "utf8").match(/<script type="application\/json" id="p90-build">(.*?)<\/script>/s)[1]);
 const FIX = (name) => fresh(JSON.parse(fs.readFileSync(path.join(ROOT, "tests/fixtures/site_next", `${name}.json`), "utf8")));
 const feedOf = (f) => Object.fromEntries(Object.entries(f).filter(([k]) => !k.startsWith("_")));
 
@@ -69,7 +72,7 @@ function startHub() {
     for (const s of hub.sockets) s.write(Buffer.concat([head, body]));
   };
   return new Promise((resolve) => server.listen(Number(process.env.PORT || 0), "127.0.0.1", () => {
-    hub.url = `http://127.0.0.1:${server.address().port}/p90/next/`;
+    hub.url = `http://127.0.0.1:${server.address().port}/p90/`;
     hub.close = () => { for (const s of hub.sockets) s.destroy(); server.close(); };
     resolve(hub);
   }));
@@ -96,7 +99,7 @@ async function main() {
   }
   const shotsAt = process.argv.indexOf("--write-screenshots");
   const shotsDir = shotsAt < 0 ? null : process.argv[shotsAt + 1] && !process.argv[shotsAt + 1].startsWith("--")
-    ? path.resolve(process.argv[shotsAt + 1]) : path.join(os.tmpdir(), "p90-site-next-shots");
+    ? path.resolve(process.argv[shotsAt + 1]) : path.join(os.tmpdir(), "p90-site-shots");
   const browser = await launch();
   try {
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
@@ -113,7 +116,8 @@ async function main() {
     assert.equal(await tickCount(page, "t-ce"), 0);
     assert.equal(await text(page, "#ro-big"), "");
     assert.match(await text(page, "#results"), /Pending/);
-    assert.match(await text(page, "#results"), /Blind trials0/);
+    assert.match(await text(page, "#results"), new RegExp(`Blind trials${BAKED.total_blind_trials.toLocaleString("en-US")}`),
+      "with no repo stats in the feed, the page keeps the numbers build-site baked in");
     assert.equal(await page.$eval("#census", (e) => e.hidden), true);
     assert.equal(await text(page, "#lanes"), "No credit report yet.");
     assert.equal(await text(page, "#names"), "No sponsors yet.");
@@ -144,6 +148,10 @@ async function main() {
     assert.equal(await page.$eval("#census", (e) => e.hidden), true, "the hub sends no census yet");
     assert.equal(await page.$$eval("#lanes li.lane", (els) => els.length), 7);
     assert.match(await text(page, "#lanes"), /Near cap, 83% used/);
+    // A busy feed still shows blind results: three result slots, the newest agent event in the fourth.
+    assert.deepEqual(await page.$$eval("#events li .txt", (els) => els.map((e) => e.textContent)),
+      ["@swarm-kit heldout eval on onet-43-0911", "crm-lead-qualify certified, 36 of 36 blind",
+        "shipping-tracking-extract certified, 36 of 36 blind", "tax-1099-extract certified, 36 of 36 blind"]);
     assert.match(await text(page, "#live-meta"), /ordered by state/);
     assert.equal(await page.$$eval("#dial .ag-dot", (els) => els.length), 0, "no agent markers without a task index");
     assert.match(await text(page, "#results"), /Agents working31 house, 2 outside/);
@@ -202,10 +210,15 @@ async function main() {
     assert.equal(await tickCount(p2, "t-un"), 1500);
     assert.equal(await p2.$eval("#justin", (e) => e.hidden), false);
     assert.match(await text(p2, "#justin"), /crm-lead-qualify certified, 36 of 36 blind, 0 failures\./);
-    assert.match(await text(p2, "#results"), /Certified sharePendingSample not drawn yet/);
+    assert.match(await text(p2, "#results"), /Certified sharePendingFrom the live sample/);
     assert.match(await text(p2, "#results"), /Blind trials276/);
     assert.match(await text(p2, "#results"), /Agents working11 house, 0 outside/);
-    assert.equal(await p2.$$eval("#events li", (els) => els.length), 3);
+    // Recent drops GitHub plumbing (check_run, queued, in_progress, success) and shows blind results instead.
+    const recent = await p2.$$eval("#events li .txt", (els) => els.map((e) => e.textContent));
+    // The lane budget note ("spec started. claude-1 spent 0 left 190.00; ...") is dropped too.
+    assert.deepEqual(recent, ["crm-lead-qualify certified, 36 of 36 blind", "shipping-tracking-extract certified, 36 of 36 blind",
+      "tax-1099-extract certified, 36 of 36 blind", "chmod-symbolic-calc certified, 36 of 36 blind"]);
+    assert.equal(await text(p2, "#b-build"), FIX("live-today").repo_status.build_id, "the footer build follows the feed");
     assert.equal(await text(p2, "#lanes"), "No credit report yet.");
     assert.equal(await text(p2, "#credits-meta"), "");
     assert.equal(await p2.$eval("#census", (e) => e.hidden), true);
@@ -228,10 +241,18 @@ async function main() {
     // Case 7: with the socket refused, the page still loads from the poll endpoint.
     hub.wsEnabled = false;
     hub.deskUp = true;
-    hub.feed = FIX("loaded");
+    // Its feed adds a short run (below the certification bar), a factory failure and a budget-only note.
+    const f7 = FIX("loaded"), t0 = Date.parse(f7.repo_status.latest_results[0].timestamp_utc), at = (m) => new Date(t0 + m * 60000).toISOString();
+    f7.repo_status.latest_results.unshift({ split: "heldout", mode: "distilled", skill: "short-run", passed: 12, failed: 0, total: 12, seeds: 1, timestamp_utc: at(30) });
+    f7.events.unshift({ source: "agent", stage: "authoring", summary: "spec started. claude-1 spent 0 left 190.00", timestamp_utc: at(26) },
+      { source: "agent", stage: "failed", summary: "heldout failed (timeout). claude-1 spent 3 left 187.00; cerebras spent 0 left no cap", timestamp_utc: at(25) });
+    hub.feed = f7;
     const p3 = await ctx.newPage();
     await p3.goto(hub.url);
     await p3.waitForFunction(() => document.getElementById("ro-big").textContent === "5.3%");
+    assert.deepEqual(await p3.$$eval("#events li .txt", (els) => els.map((e) => [e.textContent, e.className.trim()])),
+      [["short-run passed, 12 of 12 blind", "txt"], ["heldout failed (timeout).", "txt k-bad"],
+        ["crm-lead-qualify certified, 36 of 36 blind", "txt k-ok"], ["shipping-tracking-extract certified, 36 of 36 blind", "txt k-ok"]]);
     await p3.close();
 
     // Case 8: any other host (a GitHub Pages copy) gets a link to the live page and makes no hub calls.
@@ -245,9 +266,11 @@ async function main() {
     });
     const p4 = await mirror.newPage();
     p4.on("pageerror", (e) => errors.push(String(e)));
-    await p4.goto("http://p90-mirror.test/p90/next/");
+    await p4.goto("http://p90-mirror.test/p90/");
     await p4.waitForFunction(() => !document.getElementById("justin").hidden);
-    assert.equal(await p4.$eval("#justin a", (a) => a.href), "https://dbaney.com/p90/next/");
+    assert.equal(await p4.$eval("#justin a", (a) => a.href), "https://dbaney.com/p90/");
+    assert.match(await text(p4, "#results"), new RegExp(`Blind trials${BAKED.total_blind_trials.toLocaleString("en-US")}`));
+    assert.match(await text(p4, "#foot"), new RegExp(`Skills certified in the registry: ${BAKED.certified_skills}\\.`));
     assert.equal(await text(p4, "#ro-line"), "No live feed on this copy");
     assert.match(await text(p4, "#units"), /The desk is on the live page\./);
     assert.match(await text(p4, "#prompt"), /curl -sS https:\/\/dbaney\.com\/p90\/api\/desk/);
@@ -255,12 +278,79 @@ async function main() {
     assert.deepEqual(apiCalls, [], "a mirror never calls its own /p90/api");
     await mirror.close();
 
+    // Case 9: with JavaScript off, the registry numbers, build ID and data-as-of that build-site baked in still show.
+    const nojs = await browser.newContext({ viewport: { width: 390, height: 844 }, javaScriptEnabled: false });
+    const p5 = await nojs.newPage();
+    await p5.goto(hub.url);
+    const still = await p5.evaluate(() => ({
+      results: document.getElementById("results").innerText.replace(/\s+/g, " "),
+      build: document.getElementById("b-build").textContent,
+      asof: document.getElementById("b-asof").textContent,
+      height: document.getElementById("results").getBoundingClientRect().height,
+      tiles: [...document.querySelectorAll("#results .stat")].map((e) => `${e.innerText.replace(/\s+/g, " ")} (${e.getBoundingClientRect().height}px)`).join(" | "),
+    }));
+    assert.match(still.results, new RegExp(`Blind trials ${BAKED.total_blind_trials.toLocaleString("en-US")} ${BAKED.total_blind_failures} failure`));
+    assert.match(still.results, new RegExp(`Skills certified ${BAKED.certified_skills.toLocaleString("en-US")} in the registry`));
+    assert.equal(still.build, BAKED.build_id);
+    assert.notEqual(still.asof, "no results yet");
+    await nojs.close();
+    // With JavaScript on and today's feed, the results tiles keep their height (no jump when the script fills them),
+    // and one blind failure reads "1 failure".
+    const f9 = FIX("live-today");
+    f9.repo_status.stats.total_blind_failures = 1;
+    hub.feed = f9;
+    const js390 = await browser.newContext({ viewport: { width: 390, height: 844 } });
+    const p5b = await js390.newPage();
+    p5b.on("pageerror", (e) => errors.push(String(e)));
+    await p5b.goto(hub.url);
+    // The boot render uses the baked stats; #justin shows only once the feed has arrived.
+    await p5b.waitForFunction(() => !document.getElementById("justin").hidden);
+    const filled = await p5b.evaluate(() => ({
+      results: document.getElementById("results").innerText.replace(/\s+/g, " "),
+      height: document.getElementById("results").getBoundingClientRect().height,
+      tiles: [...document.querySelectorAll("#results .stat")].map((e) => `${e.innerText.replace(/\s+/g, " ")} (${e.getBoundingClientRect().height}px)`).join(" | "),
+    }));
+    assert.match(filled.results, new RegExp(`Blind trials ${f9.repo_status.stats.total_blind_trials.toLocaleString("en-US")} 1 failure Agents`));
+    assert.ok(Math.abs(filled.height - still.height) <= 1, `#results is ${still.height}px with JavaScript off and ${filled.height}px with it on. Off: ${still.tiles}. On: ${filled.tiles}`);
+    await js390.close();
+
+    // Case 10: an old /p90/next/ link lands on /p90/.
+    const p6 = await ctx.newPage();
+    await p6.goto(hub.url + "next/");
+    await p6.waitForURL(hub.url);
+    await p6.waitForFunction(() => document.getElementById("ro-line").textContent.length > 0);
+    await p6.close();
+
+    // Case 11: dark by default; the sun button switches to light, the moon switches back, and the choice survives a reload.
+    hub.feed = FIX("loaded"); hub.deskUp = true; hub.wsEnabled = true;
+    const themed = await browser.newContext({ viewport: { width: 390, height: 844 }, colorScheme: "light" });
+    const p7 = await themed.newPage();
+    p7.on("pageerror", (e) => errors.push(String(e)));
+    await p7.goto(hub.url);
+    const look = () => p7.evaluate(() => ({
+      theme: document.documentElement.getAttribute("data-theme"), bg: getComputedStyle(document.body).backgroundColor,
+      label: document.getElementById("theme-toggle").getAttribute("aria-label"),
+      sun: getComputedStyle(document.querySelector("#theme-toggle .sun")).display, moon: getComputedStyle(document.querySelector("#theme-toggle .moon")).display,
+      wide: document.documentElement.scrollWidth,
+    }));
+    let l = await look();
+    assert.deepEqual([l.theme, l.bg, l.label, l.sun, l.moon], [null, "rgb(13, 17, 22)", "Switch to light mode", "block", "none"], "dark by default, sun shown");
+    await p7.click("#theme-toggle");
+    l = await look();
+    assert.deepEqual([l.theme, l.bg, l.label, l.sun, l.moon], ["light", "rgb(245, 247, 250)", "Switch to dark mode", "none", "block"], "light after the sun, moon shown");
+    assert.ok(l.wide <= 390, `no sideways scroll at 390 px with the toggle in the header (${l.wide})`);
+    await p7.reload();
+    assert.equal((await look()).theme, "light", "the choice survives a reload");
+    await p7.click("#theme-toggle");
+    assert.equal((await look()).bg, "rgb(13, 17, 22)");
+    await themed.close();
+
     assert.deepEqual(errors, []);
     if (shotsDir) {
       for (const name of ["empty", "loaded", "live-today", "forward-grouped"]) await shoot(browser, hub, name, shotsDir);
       console.log(`screenshots in ${shotsDir}`);
     }
-    console.log("site/next browser test: 9 cases passed");
+    console.log("site browser test: 11 cases passed");
   } finally {
     await browser.close();
     hub.close();
