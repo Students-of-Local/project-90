@@ -287,6 +287,7 @@ async function main() {
       build: document.getElementById("b-build").textContent,
       asof: document.getElementById("b-asof").textContent,
       height: document.getElementById("results").getBoundingClientRect().height,
+      tiles: [...document.querySelectorAll("#results .stat")].map((e) => `${e.innerText.replace(/\s+/g, " ")} (${e.getBoundingClientRect().height}px)`).join(" | "),
     }));
     assert.match(still.results, new RegExp(`Blind trials ${BAKED.total_blind_trials.toLocaleString("en-US")} ${BAKED.total_blind_failures} failure`));
     assert.match(still.results, new RegExp(`Skills certified ${BAKED.certified_skills.toLocaleString("en-US")} in the registry`));
@@ -307,9 +308,10 @@ async function main() {
     const filled = await p5b.evaluate(() => ({
       results: document.getElementById("results").innerText.replace(/\s+/g, " "),
       height: document.getElementById("results").getBoundingClientRect().height,
+      tiles: [...document.querySelectorAll("#results .stat")].map((e) => `${e.innerText.replace(/\s+/g, " ")} (${e.getBoundingClientRect().height}px)`).join(" | "),
     }));
     assert.match(filled.results, new RegExp(`Blind trials ${f9.repo_status.stats.total_blind_trials.toLocaleString("en-US")} 1 failure Agents`));
-    assert.ok(Math.abs(filled.height - still.height) <= 1, `#results is ${still.height}px with JavaScript off and ${filled.height}px with it on`);
+    assert.ok(Math.abs(filled.height - still.height) <= 1, `#results is ${still.height}px with JavaScript off and ${filled.height}px with it on. Off: ${still.tiles}. On: ${filled.tiles}`);
     await js390.close();
 
     // Case 10: an old /p90/next/ link lands on /p90/.
