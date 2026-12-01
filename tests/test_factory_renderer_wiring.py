@@ -1,4 +1,4 @@
-"""A skill's renderer is wired whenever it exists, and a dev fix round may wire one (renderer wiring, cases 1 to 14 and 19 to 23)."""
+"""A skill's renderer is wired whenever it exists, and a dev fix round may wire one (renderer wiring, cases 1 to 23)."""
 from __future__ import annotations
 
 import json
@@ -28,6 +28,8 @@ except Exception:
 '''
 EXTRACTED = {"type": "object", "required": ["name", "count"],
              "properties": {"name": {"type": "string"}, "count": {"type": "string"}}}
+CRASHES = "import sys\nprint(sys.argv[99])\n"  # a traceback on every reply
+STAMPS = "print('{\"name\": \"x\", \"count\": 1}')\n"  # exit 0 on anything, even an empty reply
 NESTED = {"type": "object", "required": ["name", "items"],
           "properties": {"name": {"type": "string"}, "items": {"type": "array", "items": {"type": "string"}}}}
 NESTED_PY = RENDER_PY.replace('"count": int(data["count"])', '"count": len(data["items"])')
@@ -96,6 +98,35 @@ class SkillGate(Wiring):
         self.assertEqual(self.gate(), "renderer")
         self.write(RENDER_PATH, RENDER_PY)
         self.assertEqual(self.gate(), "renderer")
+
+
+class RendererProbe(Wiring):
+    """The honesty audit's renderer checks that need no cases, run in the stage that can still fix them."""
+
+    def wire(self, script: str, **changes) -> str | None:
+        self.write(MANIFEST_PATH, self.changed(renderer="scripts/render.py", **changes))
+        self.write(RENDER_PATH, script)
+        return self.gate()
+
+    def test_case_15_a_renderer_that_crashes_on_a_bad_reply(self) -> None:
+        self.assertEqual(self.wire(CRASHES), "renderer probe empty")
+
+    def test_case_16_a_renderer_that_accepts_an_empty_reply(self) -> None:
+        self.assertEqual(self.wire(STAMPS), "renderer probe empty")
+
+    def test_case_17_a_nested_schema_needs_two_probe_inputs(self) -> None:
+        self.assertEqual(self.wire(NESTED_PY, output_schema=NESTED), "renderer probe inputs")
+        for pins in ([PINS[0], PINS[0]], [PINS[0], {"name": "b"}]):  # validate_skill refuses these first, as "manifest"
+            self.assertIsNotNone(self.wire(NESTED_PY, output_schema=NESTED, honesty_probe_inputs=pins))
+        self.assertIsNone(self.wire(NESTED_PY, output_schema=NESTED, honesty_probe_inputs=PINS))
+
+    def test_case_18_an_object_schema_with_no_required_field_may_accept_an_empty_object(self) -> None:
+        lenient = RENDER_PY.replace('data = json.loads(', 'data = {"name": "x", "count": 0} if Path(ap.parse_args().input)'
+                                    '.read_text(encoding="utf-8") == "{}" else json.loads(')
+        open_schema = {**EXTRACTED, "required": []}
+        pins = [{"name": "a", "count": "1"}, {"name": "b", "count": "2"}]  # no required field: no synthesized probes
+        self.assertIsNone(self.wire(lenient, output_schema=open_schema, honesty_probe_inputs=pins))
+        self.assertEqual(self.wire(lenient, output_schema=EXTRACTED), "renderer probe empty_json")  # requires both
 
     def test_case_19_the_spec_stage_writes_no_renderer(self) -> None:
         self.write(MANIFEST_PATH, self.changed(renderer="scripts/render.py"))
