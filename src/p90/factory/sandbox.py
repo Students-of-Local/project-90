@@ -194,8 +194,9 @@ def sandbox_run(argv: Sequence[str], files: Mapping[str, Path], timeout: float, 
     """Run `argv` in a fresh scratch dir holding a copy of `files` ({relative path: source}), inside bubblewrap.
 
     Refuses with QueueError `no sandbox` when bubblewrap is missing or fails to start: it never runs unsandboxed,
-    and a host-side failure is never returned as the program's own exit code. When bubblewrap never execs the program, the
-    whole run is tried once more; a program that started is never run again. A run past `timeout` comes back with
+    and a host-side failure is never returned as the program's own exit code. When bubblewrap exits on its own without
+    reporting an exit code, the whole run is tried once more: the program never ran, unless bubblewrap's own monitor
+    failed after starting it (a kernel resource error), which is the one case a retry can run it twice. A run past `timeout` comes back with
     exit code 124, one past OUTPUT_BYTES of output with 125. The scratch dir is deleted before this returns.
     """
     if not _probe and not sandbox_available():
@@ -256,8 +257,8 @@ def _sandbox_once(argv: Sequence[str], files: Mapping[str, Path], timeout: float
         if not child:
             raise NotStarted("bubblewrap started no child")
         if not exited:
-            # bubblewrap reports an exit code whenever it exec'd the program, so on its own exit without one the
-            # program never ran (its setup or its fork for pid 1 failed). Killed by a signal, it may have run.
+            # bubblewrap reports an exit code once the program is exec'd, so its own exit without one means setup or
+            # its fork for pid 1 failed, or (rarely) its monitor died after the start. Killed by a signal, it may have run.
             if proc.returncode < 0:
                 raise QueueError("no sandbox")
             raise NotStarted("bubblewrap started no program")
