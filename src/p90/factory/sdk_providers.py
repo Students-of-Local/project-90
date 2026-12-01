@@ -5,8 +5,11 @@ Both SDKs are optional (`pip install 'project-90[factory]'`) and imported on fir
 from __future__ import annotations
 
 import importlib
+import io
+import json
 import re
 from collections.abc import Mapping
+from dataclasses import dataclass, field
 
 from p90.factory.lanes import Lane
 from p90.factory.providers import TIMEOUT_SECONDS, ProviderError, Reply, classify, parse_retry_after
@@ -208,3 +211,128 @@ def submit_batch(lane: Lane, model: str, prompt: str, **kwargs) -> str:
 def poll_batch(lane: Lane, batch_id: str, custom_id: str, *, env: Mapping[str, str]) -> Reply | None:
     poll = poll_gemini_batch if lane.provider == "gemini" else poll_anthropic_batch
     return poll(lane, batch_id, custom_id, env=env)
+
+
+# Many requests in one batch, for bulk labeling. Each request is a dict with custom_id, system,
+# user, max_tokens and temperature; the system text is the same for every request of a batch.
+GEMINI_INLINE_MAX_BYTES = 19_000_000  # the API takes inline batches up to 20 MB; the rest is margin
+
+
+@dataclass(frozen=True)
+class BulkItem:
+    custom_id: str
+    reply: Reply | None  # None when the request errored, which the provider does not bill
+    error: str = ""  # an error kind, never provider text
+
+
+@dataclass(frozen=True)
+class BulkPoll:
+    done: bool
+    counts: dict = field(default_factory=dict)
+    items: tuple[BulkItem, ...] = ()
+
+
+def _anthropic_bulk_request(model: str, req: Mapping) -> dict:
+    params = _anthropic_params(model, req["user"], req["max_tokens"], 0)
+    params["system"] = [{"type": "text", "text": req["system"], "cache_control": {"type": "ephemeral"}}]
+    params["temperature"] = req["temperature"]
+    return {"custom_id": req["custom_id"], "params": params}
+
+
+def _anthropic_item(row) -> BulkItem:
+    result = row.result
+    if result.type == "succeeded":
+        return BulkItem(row.custom_id, _anthropic_reply(result.message))
+    low = str(getattr(result, "error", "")).lower()
+    return BulkItem(row.custom_id, None, "exhausted" if "credit balance is too low" in low else result.type)
+
+
+def _gemini_bulk_config(req: Mapping):
+    types = _gemini()[2]
+    return types.GenerateContentConfig(
+        system_instruction=req["system"], temperature=req["temperature"], max_output_tokens=req["max_tokens"],
+        thinking_config=types.ThinkingConfig(thinking_level="minimal"),
+    )
+
+
+def _gemini_file_line(req: Mapping) -> str:
+    request = {
+        "contents": [{"role": "user", "parts": [{"text": req["user"]}]}],
+        "systemInstruction": {"parts": [{"text": req["system"]}]},
+        "generationConfig": {"maxOutputTokens": req["max_tokens"], "temperature": req["temperature"],
+                             "thinkingConfig": {"thinkingLevel": "MINIMAL"}},
+    }
+    return json.dumps({"key": req["custom_id"], "request": request})
+
+
+def _gemini_src(client, requests: list) -> object:
+    """Inline requests while they fit the API's size limit, else one uploaded JSONL file."""
+    types = _gemini()[2]
+    lines = [_gemini_file_line(req) for req in requests]
+    if sum(len(line.encode()) for line in lines) <= GEMINI_INLINE_MAX_BYTES:
+        return [types.InlinedRequest(contents=req["user"], config=_gemini_bulk_config(req), metadata={"key": req["custom_id"]})
+                for req in requests]
+    data = io.BytesIO(("\n".join(lines) + "\n").encode())
+    uploaded = client.files.upload(file=data, config=types.UploadFileConfig(mime_type="jsonl", display_name="p90-bulk"))
+    return types.BatchJobSource(file_name=uploaded.name)
+
+
+def _gemini_error(lane: Lane, error) -> str:
+    """'exhausted' for a spend cap or billing stop, else 'errored'."""
+    code, message = (error.get("code"), error.get("message")) if isinstance(error, dict) else (
+        getattr(error, "code", 0), getattr(error, "message", ""))
+    return "exhausted" if classify(lane, int(code or 0), str(message or "")).kind == "exhausted" else "errored"
+
+
+def _gemini_file_item(lane: Lane, row: dict) -> BulkItem:
+    response = row.get("response")
+    if not response:
+        return BulkItem(row.get("key", ""), None, _gemini_error(lane, row.get("error")))
+    parts = ((response.get("candidates") or [{}])[0].get("content") or {}).get("parts") or []
+    usage = response.get("usageMetadata") or {}
+    return BulkItem(row.get("key", ""), Reply(
+        text="".join(p.get("text", "") for p in parts if not p.get("thought")),
+        tokens_in=usage.get("promptTokenCount", 0), tokens_out=usage.get("candidatesTokenCount", 0),
+        tokens_thinking=usage.get("thoughtsTokenCount", 0), request_id=response.get("responseId", ""),
+    ))
+
+
+def submit_bulk(lane: Lane, model: str, requests: list, *, env: Mapping[str, str]) -> str:
+    """One batch holding every request; the batch id."""
+    if lane.provider == "gemini":
+        client = _gemini_client(lane, env)
+        return _gemini_guard(lane, lambda: client.batches.create(model=model, src=_gemini_src(client, requests))).name
+    client = _anthropic_client(lane, env)
+    body = [_anthropic_bulk_request(model, req) for req in requests]
+    return _anthropic_guard(lane, lambda: client.messages.batches.create(requests=body)).id
+
+
+def poll_bulk(lane: Lane, batch_id: str, *, env: Mapping[str, str]) -> BulkPoll:
+    """Counts while the batch runs; every item once it has ended. A failed Gemini job ends with no items."""
+    if lane.provider == "gemini":
+        client = _gemini_client(lane, env)
+        job = _gemini_guard(lane, lambda: client.batches.get(name=batch_id))
+        state = getattr(job.state, "name", str(job.state or ""))
+        stats = job.completion_stats
+        counts = {"succeeded": stats.successful_count or 0, "failed": stats.failed_count or 0} if stats else {}
+        if state in GEMINI_UNBILLED:
+            return BulkPoll(True, counts)
+        if state not in GEMINI_ENDED:
+            return BulkPoll(False, counts)
+        if job.dest and job.dest.file_name:
+            raw = _gemini_guard(lane, lambda: client.files.download(file=job.dest.file_name))
+            rows = [json.loads(line) for line in raw.decode().splitlines() if line.strip()]
+            return BulkPoll(True, counts, tuple(_gemini_file_item(lane, row) for row in rows))
+        items = tuple(
+            BulkItem((r.metadata or {}).get("key", ""), _gemini_reply(r.response) if r.response else None,
+                     "" if r.response else _gemini_error(lane, r.error))
+            for r in ((job.dest.inlined_responses if job.dest else None) or [])
+        )
+        return BulkPoll(True, counts, items)
+    client = _anthropic_client(lane, env)
+    batch = _anthropic_guard(lane, lambda: client.messages.batches.retrieve(batch_id))
+    counts = batch.request_counts.model_dump()
+    if batch.processing_status != "ended":
+        return BulkPoll(False, counts)
+    rows = _anthropic_guard(lane, lambda: list(client.messages.batches.results(batch_id)))
+    return BulkPoll(True, counts, tuple(_anthropic_item(row) for row in rows))
