@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import os
 import shutil
 import signal
@@ -50,7 +51,9 @@ def paused_line(directory: Path) -> str | None:
         state = json.loads((directory / "factory" / "PAUSED").read_text(encoding="utf-8"))
     except FileNotFoundError:
         return None
-    except ValueError:  # a hand-made or torn file still pauses
+    except (OSError, ValueError):  # a hand-made, torn or unreadable file still pauses
+        state = {}
+    if not isinstance(state, dict):
         state = {}
     return f"paused: {state.get('reason', '?')} since {state.get('since', '?')}"
 
@@ -62,6 +65,21 @@ def start_paused(directory: Path, redact: Callable[[str], str]) -> None:
         pause(directory, "installed", redact)
     started.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     started.write_text(_utc() + "\n", encoding="utf-8")
+
+
+def read_floors(env: Mapping[str, str]) -> tuple[float, float]:
+    """The disk and memory floors in GB; a value that is not a finite number of zero or more raises ValueError."""
+    floors = []
+    for name, default in ((DISK_ENV, 20.0), (MEMORY_ENV, 3.0)):
+        raw = (env.get(name) or "").strip()
+        try:
+            value = float(raw) if raw else default
+        except ValueError:
+            value = math.nan
+        if not (math.isfinite(value) and value >= 0):
+            raise ValueError(f"{name} must be a finite number of GB, zero or more")
+        floors.append(value)
+    return floors[0], floors[1]
 
 
 def post_alert(url: str, body: dict, headers: dict, timeout: float) -> None:
@@ -96,6 +114,7 @@ class Daemon:
         self.wait = wait or self.stopped.wait  # True once the daemon is stopping
         self.disk_usage, self.meminfo, self.post = disk_usage, meminfo, post
         self.directory = Path(queue.directory)
+        self.disk_floor, self.memory_floor = read_floors(self.env)
         self.announced = False
         self._in_pass = False
 
@@ -107,37 +126,45 @@ class Daemon:
                 self.announced = True
             return PAUSE_POLL_SECONDS
         self.announced = False
-        low = self._low_disk()
-        if low:
-            pause(self.directory, low, self.queue.ledger.redact)
-            LOG.warning("factory paused: %s", low)
-            self.queue._emit_queue("paused", None)
-            self.announced = True
-            self._alert(low)
+        if self._disk_pause():
             return PAUSE_POLL_SECONDS
-        floor = float(self.env.get(MEMORY_ENV) or 3)
         available = _memory_available_gb(self.meminfo)
-        if available is not None and available < floor:
-            LOG.warning("pass skipped: %.1f GB memory available, floor %g GB", available, floor)
+        if available is not None and available < self.memory_floor:
+            LOG.warning("pass skipped: %.1f GB memory available, floor %g GB", available, self.memory_floor)
             return MEMORY_WAIT_SECONDS
-        if self.stopped.is_set():
-            return 0.0
-        self._in_pass = True
         try:
-            self.queue.run(self.runner, sleep=self._sleep)
+            self._in_pass = True  # first, so a signal from here on abandons the pass
+            if self.stopped.is_set():
+                return 0.0
+            self.queue.run(self.runner, sleep=self._sleep, gate=self._gate)
         finally:
             self._in_pass = False
-        return IDLE_SECONDS
+        return 0.0 if paused_line(self.directory) is not None else IDLE_SECONDS  # announce a pause at once
+
+    def _gate(self) -> bool:
+        """Checked before every family and stage: False once stopping, paused, or under the disk floor."""
+        return not (self.stopped.is_set() or paused_line(self.directory) is not None or self._disk_pause())
+
+    def _disk_pause(self) -> bool:
+        """Under the disk floor: write PAUSED, post the paused event and send the one alert."""
+        low = self._low_disk()
+        if not low:
+            return False
+        pause(self.directory, low, self.queue.ledger.redact)
+        LOG.warning("factory paused: %s", low)
+        self.queue._emit_queue("paused", None)
+        self.announced = True
+        self._alert(low)
+        return True
 
     def _sleep(self, seconds: float) -> None:
         if self.wait(seconds):
             raise Stopping
 
     def _low_disk(self) -> str | None:
-        floor = float(self.env.get(DISK_ENV) or 20)
         self.directory.mkdir(mode=0o700, parents=True, exist_ok=True)
         free = min(self.disk_usage(path).free for path in (self.directory, self.queue.repo)) / GB
-        return f"disk: {free:.1f} GB free, floor {floor:g} GB" if free < floor else None
+        return f"disk: {free:.1f} GB free, floor {self.disk_floor:g} GB" if free < self.disk_floor else None
 
     def _alert(self, reason: str) -> None:
         url = (self.env.get(ALERT_ENV) or "").strip()

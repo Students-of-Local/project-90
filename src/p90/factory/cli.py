@@ -195,10 +195,15 @@ def _cmd_resume(args: argparse.Namespace) -> int:
 def _cmd_daemon(args: argparse.Namespace) -> int:
     import logging
 
-    from p90.factory.daemon import Daemon, start_paused
+    from p90.factory.daemon import Daemon, read_floors, start_paused
 
     loaded = _runner_and_grader(args)
     if loaded is None:
+        return 2
+    try:
+        read_floors(os.environ)  # read again by the daemon; a bad value stops here, before any work
+    except ValueError as error:
+        print(f"factory daemon: {error}", file=sys.stderr)
         return 2
     logging.basicConfig(level=logging.INFO, stream=sys.stderr, format="%(levelname)s %(name)s: %(message)s")
 

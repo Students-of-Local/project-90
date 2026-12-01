@@ -40,9 +40,22 @@ class FakeQueue:
     def _emit_queue(self, status: str, until) -> None:
         self.events.append(status)
 
-    def run(self, runner, *, sleep) -> list:
+    def run(self, runner, *, sleep, gate=None) -> list:
         self.runs += 1
         return []
+
+
+class RecordingEvent(threading.Event):
+    """Notes whether a pass was marked as started each time the stop flag is read."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.daemon: d.Daemon | None = None
+        self.seen: list[bool] = []
+
+    def is_set(self) -> bool:
+        self.seen.append(self.daemon._in_pass)
+        return super().is_set()
 
 
 class DaemonCase(unittest.TestCase):
@@ -125,7 +138,115 @@ class DaemonCase(unittest.TestCase):
         self.assertEqual((self.queue.runs, self.paused(), self.posts), (0, None, []))
 
 
+    def test_m2_pause_unpause_pause_posts_paused_twice(self) -> None:
+        daemon = self.daemon()
+        d.pause(self.queue.directory, "one", str)
+        daemon.step()
+        d.unpause(self.queue.directory)
+        daemon.step()
+        d.pause(self.queue.directory, "two", str)
+        daemon.step()
+        self.assertEqual((self.queue.events, self.queue.runs), (["paused", "paused"], 1))
+
+    def test_m2_low_disk_on_the_repo_filesystem_alone_pauses(self) -> None:
+        disk = lambda path: SimpleNamespace(free=(1 if Path(path) == self.queue.repo else 100) * d.GB)  # noqa: E731
+        daemon = d.Daemon(self.queue, None, env={d.ALERT_ENV: ""}, disk_usage=disk, meminfo=self.root / "none")
+        with self.assertLogs("p90.factory"):
+            self.assertEqual(daemon.step(), 30)
+        self.assertIn("disk: 1.0 GB free, floor 20 GB", self.paused())
+        self.assertEqual(self.queue.runs, 0)
+
+    def test_m2_stopping_is_a_base_exception_and_not_an_exception(self) -> None:
+        self.assertTrue(issubclass(d.Stopping, BaseException) and not issubclass(d.Stopping, Exception))
+
+    def test_l3_a_paused_file_that_is_not_a_json_object_or_unreadable_still_pauses(self) -> None:
+        paused = self.queue.directory / "factory" / "PAUSED"
+        paused.parent.mkdir(parents=True)
+        for body in ("1", "[]", '"x"', "null", "{torn"):
+            paused.write_text(body)
+            self.assertEqual(self.paused(), "paused: ? since ?")
+        paused.unlink()
+        paused.mkdir()
+        self.assertEqual(self.paused(), "paused: ? since ?")
+        self.assertEqual(self.daemon().step(), 30)
+
+    def test_l5_a_pass_is_marked_started_before_the_stop_flag_is_read(self) -> None:
+        daemon = self.daemon()
+        daemon.stopped = RecordingEvent()
+        daemon.stopped.daemon = daemon
+        daemon.step()
+        self.assertEqual((daemon.stopped.seen, self.queue.runs), ([True], 1))
+
+
 class DaemonQueueCase(QueueHarness):
+    def gated(self, runner, **env) -> d.Daemon:
+        env = {d.DISK_ENV: "0", d.MEMORY_ENV: "0", **env}
+        return d.Daemon(self.queue, runner, env=env, meminfo=self.root / "none", wait=lambda seconds: True)
+
+    def test_h1_a_pause_written_during_the_first_stage_starts_no_further_work(self) -> None:
+        for family in ("f1", "f2", "f3"):
+            self.queue.add(family)
+        calls: list[str] = []
+        self.queue.grader = lambda ctx: (calls.append("grade"), grade(ctx))
+
+        def runner(ctx) -> None:
+            calls.append(ctx.stage)
+            if len(calls) == 1:
+                d.pause(self.state, "operator pause", str)
+            write_cases(ctx)
+
+        self.gated(runner).serve()
+        self.assertEqual(calls, ["spec"])
+        self.assertTrue(all(row["status"] == "queued" for row in self.queue.rows()))
+
+    def test_h1_disk_under_the_floor_after_the_first_stage_runs_no_further_stage(self) -> None:
+        for family in ("f1", "f2"):
+            self.queue.add(family)
+        free, calls = [100.0], []
+
+        def runner(ctx) -> None:
+            calls.append(ctx.stage)
+            free[0] = 1.0
+            write_cases(ctx)
+
+        daemon = self.gated(runner, **{d.DISK_ENV: "20"})
+        daemon.disk_usage = lambda path: SimpleNamespace(free=free[0] * d.GB)
+        with self.assertLogs("p90.factory"):
+            daemon.serve()
+        self.assertEqual(calls, ["spec"])
+        self.assertIn("disk: 1.0 GB free, floor 20 GB", d.paused_line(self.state))
+
+    def test_h1_a_stage_that_swallows_stopping_still_ends_the_pass(self) -> None:
+        self.queue.add("f1")
+        calls: list[str] = []
+
+        def runner(ctx) -> None:
+            calls.append(ctx.stage)
+            try:
+                os.kill(os.getpid(), signal.SIGTERM)
+                time.sleep(5)
+            except BaseException:  # a stage that hides the stop
+                pass
+            write_cases(ctx)
+
+        self.gated(runner).serve()
+        self.assertEqual((calls, self.family()["stage"]), (["spec"], "spec"))
+
+    def test_h1_a_closed_gate_starts_no_family(self) -> None:
+        self.queue.add("f1")
+        with mock.patch.object(self.queue, "_resume_family") as resume_family:
+            rows = self.queue.run(write_cases, sleep=self.fail, gate=lambda: False)
+        self.assertEqual((resume_family.call_count, rows[0]["status"]), (0, "queued"))
+
+    def test_h1_queue_sleep_waits_in_30s_slices_and_rechecks_the_gate(self) -> None:
+        slept: list[float] = []
+        self.queue._sleep(100, slept.append, lambda: True)
+        self.assertEqual(slept, [30, 30, 30, 10])
+        slept.clear()
+        opens = iter([True, True, False])
+        self.queue._sleep(100, slept.append, lambda: next(opens))
+        self.assertEqual(slept, [30, 30])
+
     def test_case1_a_pass_runs_the_queue_once_then_waits_300s(self) -> None:
         self.queue.add("f1")
         waits: list[float] = []
@@ -175,6 +296,38 @@ class DaemonCliCase(QueueHarness):
         self.assertEqual((code, stop.call_count, flush.call_count, self.family()["stage"]), (0, 1, 1, "pr"))
         self.assertLess(time.monotonic() - sent[0], 2)
         self.assertEqual(signal.getsignal(signal.SIGTERM), signal.SIG_DFL)
+
+    def test_m2_sigterm_during_a_runner_stage_exits_0_within_2s_and_runs_no_later_stage(self) -> None:
+        os.environ.update({d.DISK_ENV: "0", d.MEMORY_ENV: "0"})
+        self.run_cli("add", "f1")
+        calls, sent = [], []
+
+        def runner(ctx) -> None:
+            calls.append(ctx.stage)
+            sent.append(time.monotonic())
+            os.kill(os.getpid(), signal.SIGTERM)
+            time.sleep(5)
+            write_cases(ctx)
+
+        module = types.ModuleType("fake_stage_runner")
+        module.run, module.grade = runner, grade
+        with mock.patch.dict(sys.modules, {"fake_stage_runner": module}):
+            code, _, _ = self.run_cli("daemon", "--runner", "fake_stage_runner:run", "--grader", "fake_stage_runner:grade")
+        self.assertLess(time.monotonic() - sent[0], 2)
+        self.assertEqual((code, calls, self.family()["status"], self.family()["stage"]), (0, ["spec"], "running", "claimed"))
+        d.Daemon(self.queue, write_cases, meminfo=self.root / "none", wait=lambda seconds: True).serve()
+        self.assertEqual(self.family()["stage"], "pr")  # the abandoned stage is redone on the next start
+
+    def test_l4_a_bad_floor_exits_2_naming_the_variable(self) -> None:
+        self.assertEqual(d.read_floors({}), (20, 3))
+        self.assertEqual(d.read_floors({d.DISK_ENV: "12.5", d.MEMORY_ENV: "0"}), (12.5, 0))
+        for name in (d.DISK_ENV, d.MEMORY_ENV):
+            for value in ("20GB", "nan", "inf", "-1"):
+                with self.assertRaisesRegex(ValueError, name):
+                    d.read_floors({name: value})
+                with mock.patch.dict(os.environ, {name: value}):
+                    code, _, err = self.run_cli("daemon", "--runner", "json:dumps")
+                self.assertEqual((code, name in err), (2, True), (name, value))
 
     def test_case11_pause_then_status_prints_the_reason_first(self) -> None:
         self.assertEqual(self.run_cli("pause", "--reason", "x")[:2], (0, "paused\n"))

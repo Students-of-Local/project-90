@@ -38,3 +38,8 @@ Keys live only in the process environment. They are never written to disk, to th
 - Below `P90_FACTORY_MIN_MEM_GB` (default 3) available memory, it skips the pass and retries in 60 s.
 - `systemctl --user stop p90-factory` sends SIGTERM: the daemon stops the credits post, flushes the webhook
   and exits 0.
+- A stop or restart while a stage is running abandons that stage the way a kill does. It is redone on the
+  next start, and the abandoned run counts as one of the stage's 3 tries. Three stops during one stage mark
+  the family failed for a person, so pause first (`p90 factory pause`) and stop once no stage is running.
+- Pause, stop and the disk floor are checked before every family and every stage, so a running stage
+  finishes (or is abandoned on stop) and no new one starts.

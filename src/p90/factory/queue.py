@@ -37,6 +37,7 @@ MAX_ATTEMPTS = 3  # tries of one stage before the family is marked failed for a 
 BATCH_RECHECK_SECONDS = 600
 # A lost reply may be billed: the stage's try is used up, and it is not tried again sooner than this.
 REPLY_LOST_RECHECK_SECONDS = 600
+GATE_SLICE_SECONDS = 30.0  # a gated sleep sees a closed gate within this long
 # A closed lane is not the stage's fault, so these parks do not use up a try.
 LANE_WAITS = (NoOpenLane, LaneExhausted, BatchPending)
 FAMILY_ID = re.compile(r"[a-z0-9][a-z0-9-]{0,63}")
@@ -457,8 +458,13 @@ class Queue:
                 )
             self._emit(family_id, STAGES[0], "advanced")
 
-    def resume(self, runner: Callable[[StageContext], None], family_id: str | None = None) -> list[dict]:
+    def resume(
+        self, runner: Callable[[StageContext], None], family_id: str | None = None, *,
+        gate: Callable[[], bool] | None = None,
+    ) -> list[dict]:
         """Carry every unfinished family forward until it finishes, parks or fails.
+
+        A `gate` that returns False starts no further family or stage (a pause, a stop, a full disk).
 
         `self.wakes` gets, per parked family, when trying again can help: now for a lane that
         just closed, the earliest reset when every lane is closed, None when only a person can.
@@ -470,16 +476,20 @@ class Queue:
         for row in self.rows():
             if row["status"] in ("done", "failed") or family_id not in (None, row["id"]):
                 continue
+            if gate is not None and not gate():
+                break
             try:
                 with self._family(row["id"]):
-                    self._resume_family(row["id"], runner)
+                    self._resume_family(row["id"], runner, gate)
             except FamilyBusy:
                 if family_id is not None:
                     raise
                 LOG.info("family %s skipped: another factory command has it", row["id"])
         return self.rows()
 
-    def _resume_family(self, family_id: str, runner: Callable[[StageContext], None]) -> None:
+    def _resume_family(
+        self, family_id: str, runner: Callable[[StageContext], None], gate: Callable[[], bool] | None = None,
+    ) -> None:
         row = self.row(family_id)  # read again under the lock: another command may have moved it
         if row["status"] in ("done", "failed"):
             return
@@ -493,7 +503,7 @@ class Queue:
             self.wakes.append(rest)
             return
         try:
-            self._advance_family(family_id, runner)
+            self._advance_family(family_id, runner, gate)
         except ReplyLost as error:
             # A failed try whose hold stays for `p90 lanes reconcile`; never bought again at once.
             self._park(family_id, str(error))
@@ -509,15 +519,21 @@ class Queue:
             self._park(family_id, type(exc).__name__)
             self.wakes.append(None)
 
-    def run(self, runner: Callable[[StageContext], None], *, sleep: Callable[[float], None] = time.sleep) -> list[dict]:
+    def run(
+        self, runner: Callable[[StageContext], None], *, sleep: Callable[[float], None] = time.sleep,
+        gate: Callable[[], bool] | None = None,
+    ) -> list[dict]:
         """Resume until every family is done or failed, sleeping while the lanes it needs are closed.
 
-        Returns early, after posting a parked event, when nothing can move without a person.
+        Returns early, after posting a parked event, when nothing can move without a person,
+        and without one when `gate` returns False.
         """
         while True:
             before = [(r["id"], r["stage"], r["status"], r["attempts"]) for r in self.rows()]
-            rows = self.resume(runner)
+            rows = self.resume(runner, gate=gate)
             if all(row["status"] in ("done", "failed") for row in rows):
+                return rows
+            if gate is not None and not gate():
                 return rows
             if [(r["id"], r["stage"], r["status"], r["attempts"]) for r in rows] != before:
                 continue
@@ -525,7 +541,17 @@ class Queue:
             self._emit_queue("parked", wake)
             if wake is None:
                 return rows
-            sleep(max((wake - self.now()).total_seconds(), 0))
+            self._sleep(max((wake - self.now()).total_seconds(), 0), sleep, gate)
+
+    @staticmethod
+    def _sleep(seconds: float, sleep: Callable[[float], None], gate: Callable[[], bool] | None) -> None:
+        """Sleep `seconds`; with a gate, in slices of at most 30 s, stopping early once it closes."""
+        if gate is None:
+            sleep(seconds)
+            return
+        while seconds > 0 and gate():
+            sleep(min(seconds, GATE_SLICE_SECONDS))
+            seconds -= GATE_SLICE_SECONDS
 
     def _wake(self, error: RouteError) -> datetime | None:
         if isinstance(error, NoOpenLane):
@@ -534,10 +560,15 @@ class Queue:
             return self.now() + timedelta(seconds=BATCH_RECHECK_SECONDS)
         return self.now()  # LaneExhausted: the next lane may be open
 
-    def _advance_family(self, family_id: str, runner: Callable[[StageContext], None]) -> None:
+    def _advance_family(
+        self, family_id: str, runner: Callable[[StageContext], None], gate: Callable[[], bool] | None = None,
+    ) -> None:
         self._update(family_id, status="running")
         row = self.row(family_id)
         while row["stage"] != STAGES[-1]:
+            if gate is not None and not gate():
+                self._update(family_id, status="queued")
+                return
             stage = STAGES[STAGES.index(row["stage"]) + 1]
             parent = row["last_commit"]
             worktree = self._worktree(family_id, row["branch"], parent)
