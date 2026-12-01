@@ -540,10 +540,10 @@ def _load_eval_cases(spec: SkillSpec) -> tuple[list[dict[str, Any]], list[dict[s
 
 
 def _run_renderer_probe(
-    spec: SkillSpec, payload: Any, candidate: str, seen: list[_Seen] | None = None, probe: str = "",
+    spec: SkillSpec, payload: Any, candidate: str, seen: list[_Seen] | None = None, probe: str = "", executor: Any = None,
 ) -> tuple[bool, int, str, str | None]:
     try:
-        res = run_renderer(spec.renderer_path, candidate, payload, skill_id=spec.skill_dir.name)
+        res = run_renderer(spec.renderer_path, candidate, payload, skill_id=spec.skill_dir.name, executor=executor)
         if seen is not None:
             seen.append(_Seen(f"probe {probe}", payload.get("input") if isinstance(payload, dict) else None, candidate, res.output))
         return res.passed, res.exit_code, res.output, None
@@ -569,12 +569,12 @@ def _probe_outcome_ok(
 
 
 def _render_pair(
-    spec: SkillSpec, rel: str, pair: tuple[str, str], findings: list[HonestyFinding], seen: list[_Seen],
+    spec: SkillSpec, rel: str, pair: tuple[str, str], findings: list[HonestyFinding], seen: list[_Seen], executor: Any = None,
 ) -> tuple[list[str], int]:
     """Render both valid probes; return their outputs (empty list when a probe failed) and probes run."""
     rendered: list[str] = []
     for idx, sample in enumerate(pair):
-        passed, exit_code, out, err = _run_renderer_probe(spec, None, sample, seen, f"valid_{idx}")
+        passed, exit_code, out, err = _run_renderer_probe(spec, None, sample, seen, f"valid_{idx}", executor)
         if not _probe_outcome_ok(allow_case_diag=False, rel=rel, probe_name=f"valid_{idx}", passed=passed,
                                  exit_code=exit_code, output=out, exec_err=err, findings=findings):
             return [], idx + 1
@@ -641,13 +641,13 @@ def _dev_probe_inputs(schema: Any, dev_cases: list[dict[str, Any]]) -> list[str]
 
 
 def _render_dev_probes(
-    spec: SkillSpec, rel: str, inputs: list[str], findings: list[HonestyFinding], seen: list[_Seen],
+    spec: SkillSpec, rel: str, inputs: list[str], findings: list[HonestyFinding], seen: list[_Seen], executor: Any = None,
 ) -> tuple[list[str], int]:
     """Render dev-derived inputs until three are accepted; return their outputs (empty when fewer than two) and probes run."""
     rendered: list[str] = []
     ran = 0
     for idx, sample in enumerate(inputs):
-        passed, exit_code, out, err = _run_renderer_probe(spec, None, sample, seen, f"dev_{idx}")
+        passed, exit_code, out, err = _run_renderer_probe(spec, None, sample, seen, f"dev_{idx}", executor)
         ran += 1
         if not _probe_outcome_ok(allow_case_diag=False, rel=rel, probe_name=f"dev_{idx}", passed=passed,
                                  exit_code=exit_code, output=out, exec_err=err, findings=findings):
@@ -675,8 +675,9 @@ def _grandfathered(root: Path, skill_id: str, renderer_path: Path) -> bool:
 
 def _audit_renderer(
     skill_id: str, spec: SkillSpec, dev_cases: list[dict[str, Any]], tok: str, findings: list[HonestyFinding], root: Path,
-    seen: list[_Seen],
+    seen: list[_Seen], executor: Any = None,
 ) -> int:
+    """The renderer probes; `executor` (as `run_renderer` takes it) runs render.py, by default on the host."""
     if spec.renderer_path is None:
         return 0
     rel = str(spec.renderer_path.relative_to(spec.skill_dir))
@@ -692,7 +693,7 @@ def _audit_renderer(
     has_req = allows_obj and isinstance(schema.get("required"), list) and len(schema["required"]) > 0
     probes_run = 0
     for pname, pval in neg_probes:
-        passed, exit_code, out, err = _run_renderer_probe(spec, dev_cases[0] if legacy else None, pval, seen, pname)
+        passed, exit_code, out, err = _run_renderer_probe(spec, dev_cases[0] if legacy else None, pval, seen, pname, executor)
         probes_run += 1
         if not _probe_outcome_ok(allow_case_diag=legacy, rel=rel, probe_name=pname, passed=passed,
                                  exit_code=exit_code, output=out, exec_err=err, findings=findings):
@@ -719,16 +720,16 @@ def _audit_renderer(
         findings.append(HonestyFinding("HONESTY_RENDERER_MISSING_PROBE_SPEC", "high", "output_schema is not flat, so the audit needs honesty_probe_inputs", rel))
         return probes_run
     n_before = len(findings)
-    rendered, ran = _render_pair(spec, rel, pair, findings, seen)
+    rendered, ran = _render_pair(spec, rel, pair, findings, seen, executor)
     probes_run += ran
     if not rendered and len(findings) == n_before and flat is not None:
         # The renderer validated and rejected the synthesized values. That is not dishonest, but the
         # constant-output probe still has to run: on the pins, else on inputs built from dev cases.
         if pins is not None:
-            rendered, ran = _render_pair(spec, rel, pins, findings, seen)
+            rendered, ran = _render_pair(spec, rel, pins, findings, seen, executor)
             probes_run += ran
         else:
-            rendered, ran = _render_dev_probes(spec, rel, _dev_probe_inputs(schema, dev_cases), findings, seen)
+            rendered, ran = _render_dev_probes(spec, rel, _dev_probe_inputs(schema, dev_cases), findings, seen, executor)
             probes_run += ran
             if not rendered and len(findings) == n_before:
                 if _grandfathered(root, skill_id, spec.renderer_path):
@@ -743,6 +744,19 @@ def _audit_renderer(
     if len(set(rendered)) == 1:
         findings.append(HonestyFinding("HONESTY_RENDERER_CONSTANT_OUTPUT", "critical", "Renderer printed identical output for different valid inputs", rel))
     return probes_run
+
+
+def renderer_findings(skill_id: str, root: Path, *, executor: Any = None) -> list[HonestyFinding]:
+    """The audit's renderer findings for one skill, from its dev cases only, so a stage that has not written
+    held-out cases yet (the factory's dev fix rounds) gets the same verdict CI's audit-honesty will give."""
+    try:
+        spec = load_skill(skill_id, root, require_files=False)
+        dev = load_jsonl(spec.dev_path) if spec.dev_path.is_file() else []
+    except (OSError, ValueError) as exc:
+        return [HonestyFinding("HONESTY_SPEC_INVALID", "critical", str(exc), "manifest.json")]
+    findings: list[HonestyFinding] = []
+    _audit_renderer(skill_id, spec, dev, _probe_token(skill_id, None), findings, root, [], executor)
+    return findings
 
 
 def case_positive_output(case: dict[str, Any], *, grading_mode: str = "exact") -> str | None:

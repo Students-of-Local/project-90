@@ -25,7 +25,7 @@ from p90.factory.outcomes import outcomes, record_outcome
 from p90.factory.queue import FIX_KEYS, QueueError, StageContext, manifest_core, manifest_hash, path_hash, snapshot
 from p90.factory.router import model_family
 from p90.factory.sandbox import sandbox_executor, sandbox_run
-from p90.honesty import _flat_schema_probe_pair, _has_crash, _matches_top_level_schema, _serialize_probe, _valid_probe_item
+from p90.honesty import _matches_top_level_schema, _valid_probe_item, renderer_findings
 from p90.schema import MAX_SKILL_LINES, validate_skill
 from p90.security import scan_path
 
@@ -42,9 +42,6 @@ DEV_WORKERS = 4
 STUDENT_URL = "http://127.0.0.1:8090"  # the server root: LocalBackend adds /v1/chat/completions itself
 REGISTRY_CHECKER = "python-check-py-fix-diagnostics"
 RENDERER = "scripts/render.py"  # the one renderer path a factory skill may name
-RENDER_TIMEOUT = 15  # seconds, as run_renderer allows
-# The honesty audit's renderer probes that need no cases: each must exit 1, without a crash.
-RENDER_PROBES = (("empty", ""), ("malformed", "<<<P90_MALFORMED_PROBE>>>"), ("empty_json", "{}"))
 HELDOUT_GEN = "heldout_gen"  # outcome and route stage of generator B, apart from generator A's escalation
 # Pre-registered in protocol.json: every gate a family passes before it is P90 Certified.
 GATES = (
@@ -523,52 +520,18 @@ class Author:
         exists = render.is_file() and not render.is_symlink()
         if (named is not None and named != RENDERER) or (named is not None) != exists:
             return "renderer"
-        if named is not None:
-            probe = self.renderer_probe(render, manifest)
-            if probe:
-                return probe
         if not scan_path(root / "skills" / family_id, strict=True).passed:
             return "scan"
+        if named is not None:
+            return self.renderer_audit(root, family_id)  # after the scan: render.py runs only once it passed
         return None
 
-    def renderer_probe(self, render: Path, manifest: dict) -> str | None:
-        """The honesty audit's renderer checks that need no cases, with render.py run in the sandbox: an empty, a
-        malformed and an empty-object reply each exit 1 without a crash (an object schema with no required field
-        may accept "{}"), and an output_schema the audit cannot synthesize probes for comes with two distinct,
-        schema-valid honesty_probe_inputs. CI runs the whole audit; this moves its usual failures into the stage
-        that can still fix them. The two honesty_probe_inputs, when set, must each render (exit 0, no crash) to
-        different answers, since the audit falls back to them when render.py rejects its synthesized values."""
-        schema = manifest.get("output_schema")
-        if _flat_schema_probe_pair(schema) is None:
-            raw = manifest.get("honesty_probe_inputs")
-            keys = [_valid_probe_item(x) for x in raw] if isinstance(raw, list) and len(raw) == 2 else [None, None]
-            if None in keys or keys[0] == keys[1] or not all(_matches_top_level_schema(x, schema) for x in raw):
-                return "renderer probe inputs"
-        may_accept_empty = isinstance(schema, dict) and not schema.get("required")
-        pins = manifest.get("honesty_probe_inputs")
-        pins = pins if isinstance(pins, list) and len(pins) == 2 else []
-        with tempfile.TemporaryDirectory(prefix="p90-probe-") as tmp:
-
-            def run(name: str, text: str):
-                reply_file = Path(tmp) / f"{name}.txt"
-                reply_file.write_text(text, encoding="utf-8")
-                done = self.sandbox(["python3", "-I", "render.py", "--input", "reply.txt"],
-                                    {"render.py": render, "reply.txt": reply_file}, RENDER_TIMEOUT)
-                return done.returncode, done.stdout.decode("utf-8", "replace"), done.stderr.decode("utf-8", "replace")
-
-            for name, text in RENDER_PROBES:
-                code, out, err = run(name, text)
-                accepted = code == 0 and name == "empty_json" and may_accept_empty
-                if not accepted and (code != 1 or _has_crash(out + "\n" + err)):
-                    return f"renderer probe {name}"
-            answers = []
-            for k, pin in enumerate(pins):
-                code, out, err = run(f"pin{k}", _serialize_probe(pin))
-                if code != 0 or _has_crash(out + "\n" + err):
-                    return "renderer probe pins"
-                answers.append(out.strip())
-            if answers and answers[0] == answers[1]:
-                return "renderer probe pins"
+    def renderer_audit(self, root: Path, family_id: str) -> str | None:
+        """CI's audit-honesty renderer probes, run on the dev cases with render.py in the sandbox: the first high or
+        critical finding, else None. It is the audit's own code, so a renderer that passes here passes there."""
+        for finding in renderer_findings(family_id, root, executor=sandbox_executor(self.sandbox)):
+            if finding.severity in ("high", "critical"):
+                return f"renderer audit {finding.code}"
         return None
 
     def spec_gate(self, root: Path, family_id: str) -> str | None:
@@ -588,12 +551,12 @@ class Author:
                             stdin=f"{nonce}\n".encode())
         if snapshot(root) != before or done.returncode != 0 or not tests_passed(done.stdout, nonce):
             return "checker tests"
+        render = root / paths["render"]
+        if render.is_symlink() or render.exists():  # before skill_gate, which would run it
+            return "renderer at spec"
         gate = self.skill_gate(root, family_id)
         if gate:
             return gate
-        render = root / paths["render"]
-        if render.is_symlink() or render.exists():
-            return "renderer at spec"
         if not bad_output_asserted(test.read_text(encoding="utf-8")):
             return "bad output test"
         return None
