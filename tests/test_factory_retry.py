@@ -5,6 +5,7 @@ import contextlib
 import io
 import json
 import os
+import sqlite3
 import stat
 from unittest import mock
 
@@ -40,7 +41,7 @@ class RetryCase(QueueHarness):
 
     def test_a_family_failed_at_spec_is_requeued_and_logged(self) -> None:
         self.fail_at("spec")
-        self.assertEqual(self.queue.retry("f1", REASON), 1)
+        self.assertEqual(self.queue.retry("f1", REASON), (1, "generator"))
         row = self.queue.row("f1")
         self.assertEqual((row["status"], row["attempts"], row["parked_reason"], row["stage"]), ("queued", 0, "", "spec"))
         [line] = self.lines()
@@ -56,7 +57,7 @@ class RetryCase(QueueHarness):
         for stage in ("generator", "claimed"):
             with self.subTest(stage=stage):
                 self.fail_at(stage)
-                self.assertGreaterEqual(self.queue.retry("f1", REASON), 1)
+                self.assertGreaterEqual(self.queue.retry("f1", REASON)[0], 1)
                 self.assertEqual(self.queue.row("f1")["status"], "queued")
 
     def test_a_failure_at_or_after_heldout_is_never_retried(self) -> None:
@@ -70,13 +71,35 @@ class RetryCase(QueueHarness):
         self.queue._update("f1", status="done")
         self.assert_refused(text="not failed")
         self.assert_refused(family="nope", text="not in the queue")
-        self.assert_refused(family="../evil", text="not in the queue")
+        self.assert_refused(family="../evil", text="family id must be")
+        self.assertFalse(any((self.state / "locks").glob("family-nope*")))  # no lock file for an unknown id
+
+    def test_a_key_shaped_family_id_is_refused_without_echoing_it(self) -> None:
+        key = "deadbeefcafe0123456789"
+        self.queue.__dict__["key_values"] = (*self.queue.key_values, key)
+        error = self.assert_refused(family=key, text="family id must be")
+        self.assertNotIn(key, str(error))
+        self.assertFalse(any((self.state / "locks").glob(f"*{key}*")))
+
+    def test_a_family_held_by_another_command_is_not_retried(self) -> None:
+        self.fail_at("spec")
+        with self.queue._family("f1"):
+            self.assert_refused(text="another factory command")
+
+    def test_a_row_that_does_not_move_after_logging_says_the_retry_was_used(self) -> None:
+        self.fail_at("spec")
+        with mock.patch.object(type(self.queue), "_update", side_effect=sqlite3.OperationalError("locked")):
+            with self.assertRaises(QueueError) as caught:
+                self.queue.retry("f1", REASON)
+        self.assertIn("logged but the row was not requeued", str(caught.exception))
+        self.assertEqual(self.queue.row("f1")["status"], "failed")
+        self.assertEqual([line["retry"] for line in self.lines()], [1])
 
     def test_two_retries_is_the_limit(self) -> None:
         self.fail_at("spec")
-        self.assertEqual(self.queue.retry("f1", REASON), 1)
+        self.assertEqual(self.queue.retry("f1", REASON), (1, "generator"))
         self.fail_at("spec")
-        self.assertEqual(self.queue.retry("f1", REASON), 2)
+        self.assertEqual(self.queue.retry("f1", REASON), (2, "generator"))
         self.fail_at("spec")
         self.assert_refused(text="limit of 2")
         self.assertEqual(len(self.lines()), 2)
@@ -84,14 +107,14 @@ class RetryCase(QueueHarness):
     def test_prior_retries_of_other_families_do_not_count(self) -> None:
         self.log.write_text("".join(json.dumps({"family_id": "f2", "retry": n}) + "\n" for n in (1, 2)))
         self.fail_at("spec")
-        self.assertEqual(self.queue.retry("f1", REASON), 1)
+        self.assertEqual(self.queue.retry("f1", REASON), (1, "generator"))
 
     def test_a_bad_reason_is_refused(self) -> None:
         self.fail_at("spec")
-        for reason in ("", "   ", "x" * 201, "two\nlines", "two\rlines"):
+        for reason in ("", "   ", "x" * 201, "two\nlines", "two\rlines", "a\u2028b", "a\x1b[31mred", "tab\there"):
             with self.subTest(reason=reason[:10]):
                 self.assert_refused(reason=reason, text="one line")
-        self.assertEqual(self.queue.retry("f1", "  " + "x" * 200 + "  "), 1)  # 200 after stripping
+        self.assertEqual(self.queue.retry("f1", "  " + "x" * 200 + "  ")[0], 1)  # 200 after stripping
 
     def test_a_reason_with_a_key_is_refused_without_echoing_it(self) -> None:
         self.fail_at("spec")
@@ -115,7 +138,7 @@ class RetryCase(QueueHarness):
         self.assertEqual((self.queue.row("f1")["status"], self.queue.row("f1")["stage"]), ("failed", "claimed"))
         self.queue.resume(write_cases)
         self.assertEqual(self.queue.row("f1")["status"], "failed")  # resume alone never requeues it
-        self.assertEqual(self.queue.retry("f1", REASON), 1)
+        self.assertEqual(self.queue.retry("f1", REASON), (1, "spec"))
         self.queue.resume(write_cases)
         row = self.queue.row("f1")
         self.assertEqual((row["status"], row["stage"]), ("done", "pr"))

@@ -584,22 +584,22 @@ class Queue:
                 )
             self._emit(family_id, STAGES[0], "advanced")
 
-    def retry(self, family_id: str, reason: str) -> int:
-        """Requeue a failed family at the stage that failed, with a logged reason. Returns the retry number.
+    def retry(self, family_id: str, reason: str) -> tuple[int, str]:
+        """Requeue a failed family at the stage that failed, with a logged reason. Returns (retry number, stage).
 
         A family that failed at or after held-out grading is never retried: that would re-roll the blind test.
         """
         reason = reason.strip()
-        if not reason or len(reason) > RETRY_REASON_MAX or "\n" in reason or "\r" in reason:
+        if not reason or len(reason) > RETRY_REASON_MAX or not reason.isprintable():
             raise QueueError(f"the retry reason must be one line of 1 to {RETRY_REASON_MAX} characters")
         if any(value in reason for value in self.key_values):
             raise QueueError("the retry reason contains a credential value; it was not recorded")
-        if not FAMILY_ID.fullmatch(family_id):
-            raise QueueError(f"family {family_id} is not in the queue")
+        if not FAMILY_ID.fullmatch(family_id) or any(value in family_id for value in self.key_values):
+            raise QueueError("family id must be lowercase letters, digits and hyphens")
+        if self.row(family_id) is None:  # checked before the lock, which would leave a lock file for any id
+            raise QueueError("that family is not in the queue")
         with self._family(family_id):
             row = self.row(family_id)
-            if row is None:
-                raise QueueError(f"family {family_id} is not in the queue")
             if row["status"] != "failed":
                 raise QueueError(f"family {family_id} is {row['status']}, not failed")
             index = STAGES.index(row["stage"]) + 1
@@ -622,8 +622,12 @@ class Queue:
                 handle.write(line + "\n")
                 handle.flush()
                 os.fsync(handle.fileno())
-            self._update(family_id, status="queued", attempts=0, parked_reason="")
-            return number
+            try:
+                self._update(family_id, status="queued", attempts=0, parked_reason="")
+            except Exception as error:
+                raise QueueError(f"retry {number} of {family_id} was logged but the row was not requeued "
+                                 f"({type(error).__name__}); it counts against the limit") from None
+            return number, stage
 
     def _retries(self, family_id: str) -> int:
         """Recorded retries of one family. A damaged line refuses instead of being skipped."""

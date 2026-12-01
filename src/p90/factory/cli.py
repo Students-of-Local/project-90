@@ -157,10 +157,9 @@ def _cmd_queue_status(args: argparse.Namespace) -> int:
 
 def _cmd_retry(args: argparse.Namespace) -> int:
     def retry(queue) -> None:
-        from p90.factory.queue import MAX_RETRIES, STAGES
+        from p90.factory.queue import MAX_RETRIES
 
-        number = queue.retry(args.family, args.reason)
-        stage = STAGES[STAGES.index(queue.row(args.family)["stage"]) + 1]
+        number, stage = queue.retry(args.family, args.reason)
         print(f"retried {args.family} at {stage} (retry {number} of {MAX_RETRIES})")
 
     return _queue_command(args, retry)
@@ -283,9 +282,10 @@ def _register_factory(sub: argparse._SubParsersAction) -> None:
         "retry", help="Requeue a family that failed before held-out grading, with a logged reason (at most 2)",
     )
     retry.add_argument("family")
-    retry.add_argument("--reason", required=True, help="one line, 1 to 200 characters; kept in retries.jsonl")
+    retry.add_argument("--reason", required=True, help="one printable line, 1 to 200 characters, kept in retries.jsonl; run under pass-cli run so it is checked "
+                       "for credential values")
     retry.set_defaults(func=_cmd_retry)
-    pause = commands.add_parser("pause",help="Stop the daemon starting new stages")
+    pause = commands.add_parser("pause", help="Stop the daemon starting new stages")
     pause.add_argument("--reason")
     pause.set_defaults(func=_cmd_pause)
     commands.add_parser("unpause", help="Let the daemon start stages again").set_defaults(func=_cmd_unpause)
