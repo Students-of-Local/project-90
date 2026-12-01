@@ -2,7 +2,8 @@
 from __future__ import annotations
 
 from p90.factory import daemon as d
-from p90.factory.queue import MAX_ATTEMPTS, QueueError, board_event
+from p90.factory.queue import MAX_ATTEMPTS, HeldoutHold, QueueError, board_event
+from p90.factory.router import LaneExhausted
 from tests.test_factory_queue import QueueHarness, stage_file, write_cases
 
 FID = "s0055"  # a sampled family: the held-out stage is always held for it
@@ -87,3 +88,40 @@ class FeedNoteCase(QueueHarness):
         daemon.step()
         [event] = [e for e in self.events if e["event"] == "factory.queue"]
         self.assertTrue(board_event(event)["note"].startswith("queue paused until a person acts (rule 4 says stop); "))
+
+    def raise_at_spec(self, error):
+        def runner(ctx) -> None:
+            write_cases(ctx)
+            stage_file(ctx, ctx.stage)
+            if ctx.stage == "spec":
+                raise error
+        return runner
+
+    def test_6_a_lane_wait_spends_no_try(self) -> None:
+        self.queue.add(FID)
+        self.queue.resume(self.raise_at_spec(LaneExhausted("claude-1", "credit")))
+        self.assertEqual(self.queue.row(FID)["attempts"], 0)
+        [note] = self.notes("parked")
+        self.assertTrue(note.startswith(
+            f"{FID} spec waiting: lane claude-1 exhausted: credit; trying again, no try spent (0 of {MAX_ATTEMPTS} used)"),
+            note)
+        self.assertNotIn("refused", note)
+
+    def test_7_a_hold_seen_after_the_try_was_counted_still_waits_for_a_person(self) -> None:
+        self.queue.add(FID)
+        self.queue.resume(self.raise_at_spec(HeldoutHold("heldout hold: heldout-only.txt", counted=True)))
+        self.assertEqual(self.queue.row(FID)["attempts"], 0)
+        [note] = self.notes("parked")
+        self.assertTrue(note.startswith(f"{FID} spec parked until a person acts (heldout hold: heldout-only.txt)"), note)
+        self.assertNotIn("trying again", note)
+
+    def test_8_a_refusal_before_the_try_was_counted_never_says_try_0(self) -> None:
+        event = {"event": "factory.family", "family_id": FID, "stage": "spec", "status": "parked",
+                 "reason": "git worktree failed (exit 128)", "attempts": 0, "counted": True, "hold": False,
+                 "lanes": LANES}
+        note = board_event(event)["note"]
+        self.assertTrue(note.startswith(
+            f"{FID} spec refused before a try began: git worktree failed (exit 128); no try spent (0 of {MAX_ATTEMPTS} used)"),
+            note)
+        self.assertNotIn("try 0", note)
+        self.assertNotIn("trying again", note)

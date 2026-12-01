@@ -408,6 +408,8 @@ def _family_note(event: dict) -> str:
             return f"{stage} refused: {reason}; parked until a person acts ({tries} of {MAX_ATTEMPTS} tries used)"
         if not event.get("counted", True):
             return f"{stage} waiting: {reason}; trying again, no try spent ({tries} of {MAX_ATTEMPTS} used)"
+        if tries == 0:  # refused before the try was counted, such as a worktree that would not open
+            return f"{stage} refused before a try began: {reason}; no try spent (0 of {MAX_ATTEMPTS} used)"
         return f"{stage} refused: {reason}; trying again (try {tries} of {MAX_ATTEMPTS})"
     if status == "failed":
         return f"{stage} failed ({reason}); parked until a person acts"

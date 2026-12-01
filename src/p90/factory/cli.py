@@ -334,7 +334,7 @@ def _register_factory(sub: argparse._SubParsersAction) -> None:
     prune.add_argument("--dry-run", action="store_true", help="list what would be pruned and delete nothing")
     prune.set_defaults(func=_cmd_prune)
     pause = commands.add_parser("pause", help="Stop the daemon starting new stages")
-    pause.add_argument("--reason")
+    pause.add_argument("--reason", help="posted to the public live feed (first 120 characters): no case text")
     pause.set_defaults(func=_cmd_pause)
     commands.add_parser("unpause", help="Let the daemon start stages again").set_defaults(func=_cmd_unpause)
     only = commands.add_parser(
