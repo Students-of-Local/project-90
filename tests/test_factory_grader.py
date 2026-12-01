@@ -18,7 +18,7 @@ from p90.factory.author import Author, protocol, registry_shard
 from p90.factory.family import family_sha256
 from p90.factory.grade import Grader
 from p90.factory.outcomes import outcomes, record_outcome
-from p90.factory.queue import GradeContext, HeldoutFailed, QueueError
+from p90.factory.queue import GIT_SAFE, GradeContext, HeldoutFailed, QueueError
 from p90.schema import validate_repo
 from tests.factory_family_fixtures import (
     FAMILY_ID, MANIFEST, ROOT, FakeRouter, context, family, make_worktree, reply, skill_files,
@@ -322,7 +322,15 @@ class PrStage(Harness):
         record_outcome(self.router.ledger, FAMILY_ID, "heldout_gen", "gemini-3.1-flash-lite", True)
         self.calls, self.open_pr = [], ""
 
+    def plain(self, argv: list[str]) -> list[str]:
+        """The argv without the queue's safety flags, which every git call must carry."""
+        if argv[0] != "git":
+            return argv
+        self.assertEqual(argv[1:1 + len(GIT_SAFE)], list(GIT_SAFE))
+        return ["git", *argv[1 + len(GIT_SAFE):]]
+
     def fake_run(self, argv, *, cwd, capture_output, input=None):
+        argv = self.plain(argv)
         self.calls.append((argv, input))
         out = {"rev-parse": "factory/family-demo-fam", "list": self.open_pr}.get(argv[1] if argv[0] == "git" else argv[2], "")
         return subprocess.CompletedProcess(argv, 0, out.encode(), b"")
@@ -344,6 +352,7 @@ class PrStage(Harness):
 
     def test_a_failed_push_stops_before_any_pr(self) -> None:
         def run(argv, **kw):
+            argv = self.plain(argv)
             self.calls.append((argv, None))
             return subprocess.CompletedProcess(argv, 1 if argv[1] == "push" else 0, b"branch", b"https://token@host")
         with self.assertRaisesRegex(QueueError, r"^git push failed \(exit 1\)$"):

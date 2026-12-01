@@ -104,6 +104,9 @@ QUEUE_STAGES = STAGES[STAGES.index(HELDOUT_STAGE):]
 HELDOUT_FILE = "heldout.jsonl"
 HELDOUT_LINE_MIN = 16  # shorter lines, such as "{}", are too common to call a copied case
 
+# Every queue git call: model code that reached git's config or hooks still cannot make git run a command.
+GIT_SAFE = ("-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "commit.gpgSign=false")
+
 
 WEBHOOK_DEADLINE_SECONDS = 15.0
 WEBHOOK_BACKLOG = 100
@@ -326,8 +329,17 @@ class Queue:
         """Held briefly around fetch and worktree changes, which share the main repository."""
         return self._lock("repo", wait=True)
 
+    @cached_property
+    def _git_env(self) -> dict[str, str]:
+        """The process env minus every lane key, account and hub token, read literally by pathspecs."""
+        env = {k: v for k, v in os.environ.items() if not any(value in v for value in self.key_values)}
+        return {**env, "GIT_LITERAL_PATHSPECS": "1"}
+
+    def _run_git(self, *args: str, cwd: Path | None = None) -> subprocess.CompletedProcess:
+        return subprocess.run(["git", *GIT_SAFE, *args], cwd=cwd or self.repo, capture_output=True, env=self._git_env)
+
     def _git(self, *args: str, cwd: Path | None = None) -> str:
-        done = subprocess.run(["git", *args], cwd=cwd or self.repo, capture_output=True)
+        done = self._run_git(*args, cwd=cwd)
         if done.returncode:
             # git's own message can carry a remote URL with a token, so it is not repeated.
             raise QueueError(f"git {args[0]} failed (exit {done.returncode})")
@@ -348,7 +360,7 @@ class Queue:
             path.rename(path.with_name(f"{family_id}.broken-{time.time_ns()}"))
         with self._repo_lock():
             # A kill during `worktree add` leaves the entry locked, which prune would skip.
-            subprocess.run(["git", "worktree", "unlock", str(path)], cwd=self.repo, capture_output=True)
+            self._run_git("worktree", "unlock", str(path))
             self._git("worktree", "prune")
             if self._git("branch", "--list", branch):
                 self._git("worktree", "add", "-q", str(path), branch)
@@ -367,9 +379,10 @@ class Queue:
         """
         self._git("reset", "-q", "--soft", parent, cwd=worktree)
         self._git("add", "-A", cwd=worktree)
-        diff = subprocess.run(
-            ["git", "diff", "--cached", "--text", "--no-ext-diff", "--no-textconv", parent], cwd=worktree, capture_output=True, check=True
-        ).stdout
+        done = self._run_git("diff", "--cached", "--text", "--no-ext-diff", "--no-textconv", parent, cwd=worktree)
+        if done.returncode:
+            raise QueueError(f"git diff failed (exit {done.returncode})")
+        diff = done.stdout
         leak = None
         if any(value.encode() in diff for value in self.key_values):
             leak = LeakedCredential("stage output contained a credential value; it was discarded")
