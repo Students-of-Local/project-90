@@ -247,7 +247,7 @@ def fact_at(facts, path: str, indexes: tuple[int, ...]):
 def closed_value(value, schema, facts: dict, indexes: tuple[int, ...] = ()) -> bool:
     """Rule 3, the per-row authority: whether an answer is closed text under `schema` (the manifest's output_schema)
     for these facts. Every string must be a `const`, a member of its node's `enum`, or an `x-from-fact` field equal
-    to the string fact at its path (arrays aligned by index), or a date or time in the exact form its node's `format`
+    to the string fact at its path (arrays aligned by index), or a date or date-time in the exact form its node's `format`
     names (see formatted); a key outside `properties` is refused, since a key is text too; every value must have its
     node's JSON type, and an integer is never a boolean or a float. A missing or broken schema refuses everything."""
     if not isinstance(schema, dict):
