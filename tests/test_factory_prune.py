@@ -11,7 +11,9 @@ from unittest import mock
 from p90.cli import main
 from p90.factory.grade import Grader
 from p90.factory.ledger import STATE_ENV
-from p90.factory.queue import HELDOUT_HOLD_REASON, HeldoutFailed, QueueError, StageContext, heldout_only_path
+from p90.factory.queue import (
+    HELDOUT_HOLD_REASON, STAGES, HeldoutFailed, QueueError, StageContext, failed_before_heldout, heldout_only_path,
+)
 from tests.test_factory_queue import QueueHarness, stage_file
 
 CASES = [{"input": "a blind input kept for the prune tests", "expected": "a blind answer for them"}]
@@ -145,6 +147,16 @@ class PruneCase(PruneHarness):
         self.assertEqual((row["status"], row["stage"]), ("failed", "dev_eval"))  # the row keeps the last stage done
         self.assertTrue((self.worktree("a") / "results" / "a" / "heldout_left.json").is_file())
         self.assertEqual(self.queue._prune("a", dry_run=True), "kept (not on the branch: results/a/heldout_left.json)")
+
+    def test_only_a_stage_before_heldout_counts_as_failed_before_heldout(self) -> None:
+        # The row holds the last stage that finished; the stage that failed is the next one.
+        expected = {"claimed": True, "spec": True, "generator": True, "dev_eval": False, "heldout": False,
+                    "certified": False, "pr": False}
+        self.assertEqual(set(expected), set(STAGES))
+        for stage, dead in expected.items():
+            self.assertEqual(failed_before_heldout({"status": "failed", "stage": stage}), dead, stage)
+            for status in ("queued", "running", "done"):
+                self.assertFalse(failed_before_heldout({"status": status, "stage": stage}), (status, stage))
 
     def test_a_failed_restore_leaves_no_partial_copy(self) -> None:
         self.hold("b\n")
