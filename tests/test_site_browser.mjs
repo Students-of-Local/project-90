@@ -210,7 +210,7 @@ async function main() {
     assert.equal(await tickCount(p2, "t-un"), 1500);
     assert.equal(await p2.$eval("#justin", (e) => e.hidden), false);
     assert.match(await text(p2, "#justin"), /crm-lead-qualify certified, 36 of 36 blind, 0 failures\./);
-    assert.match(await text(p2, "#results"), /Certified sharePendingSample not drawn yet/);
+    assert.match(await text(p2, "#results"), /Certified sharePendingFrom the live sample/);
     assert.match(await text(p2, "#results"), /Blind trials276/);
     assert.match(await text(p2, "#results"), /Agents working11 house, 0 outside/);
     // Recent drops GitHub plumbing (check_run, queued, in_progress, success) and shows blind results instead.
@@ -286,12 +286,33 @@ async function main() {
       results: document.getElementById("results").innerText.replace(/\s+/g, " "),
       build: document.getElementById("b-build").textContent,
       asof: document.getElementById("b-asof").textContent,
+      height: document.getElementById("results").getBoundingClientRect().height,
+      tiles: [...document.querySelectorAll("#results .stat")].map((e) => `${e.innerText.replace(/\s+/g, " ")} (${e.getBoundingClientRect().height}px)`).join(" | "),
     }));
     assert.match(still.results, new RegExp(`Blind trials ${BAKED.total_blind_trials.toLocaleString("en-US")} ${BAKED.total_blind_failures} failure`));
     assert.match(still.results, new RegExp(`Skills certified ${BAKED.certified_skills.toLocaleString("en-US")} in the registry`));
     assert.equal(still.build, BAKED.build_id);
     assert.notEqual(still.asof, "no results yet");
     await nojs.close();
+    // With JavaScript on and today's feed, the results tiles keep their height (no jump when the script fills them),
+    // and one blind failure reads "1 failure".
+    const f9 = FIX("live-today");
+    f9.repo_status.stats.total_blind_failures = 1;
+    hub.feed = f9;
+    const js390 = await browser.newContext({ viewport: { width: 390, height: 844 } });
+    const p5b = await js390.newPage();
+    p5b.on("pageerror", (e) => errors.push(String(e)));
+    await p5b.goto(hub.url);
+    // The boot render uses the baked stats; #justin shows only once the feed has arrived.
+    await p5b.waitForFunction(() => !document.getElementById("justin").hidden);
+    const filled = await p5b.evaluate(() => ({
+      results: document.getElementById("results").innerText.replace(/\s+/g, " "),
+      height: document.getElementById("results").getBoundingClientRect().height,
+      tiles: [...document.querySelectorAll("#results .stat")].map((e) => `${e.innerText.replace(/\s+/g, " ")} (${e.getBoundingClientRect().height}px)`).join(" | "),
+    }));
+    assert.match(filled.results, new RegExp(`Blind trials ${f9.repo_status.stats.total_blind_trials.toLocaleString("en-US")} 1 failure Agents`));
+    assert.ok(Math.abs(filled.height - still.height) <= 1, `#results is ${still.height}px with JavaScript off and ${filled.height}px with it on. Off: ${still.tiles}. On: ${filled.tiles}`);
+    await js390.close();
 
     // Case 10: an old /p90/next/ link lands on /p90/.
     const p6 = await ctx.newPage();
