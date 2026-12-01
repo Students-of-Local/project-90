@@ -19,6 +19,7 @@ from p90.catalog import CertificationReport
 from p90.factory.author import Author, protocol, registry_shard
 from p90.factory.family import family_sha256
 from p90.factory.grade import COVERAGE_BLOCK, Grader, core_sha256
+from p90.factory.grade import git as grade_git
 from p90.factory.outcomes import outcomes, record_outcome
 from p90.factory.queue import GIT_SAFE, GradeContext, HeldoutFailed, QueueError
 from p90.schema import validate_repo
@@ -27,6 +28,7 @@ from tests.factory_family_fixtures import (
 )
 from tests.test_factory_queue import GIT_ENV, QueueHarness, write_cases
 from tests.test_registry_quality import BAD_CHECKER_RE, CENT_RECON_CHECKER_RE, ID_RE
+from tests.test_factory_router import FAKE
 
 SKILL = f"skills/{FAMILY_ID}"
 SKILL_MD_PATH, CHECK_PATH = f"{SKILL}/SKILL.md", f"{SKILL}/scripts/check.py"
@@ -229,6 +231,46 @@ class HeldoutStage(Harness):
         write_jsonl(self.heldout, rows(self.SAMPLES, "h2"))
         self.grade("heldout")
         self.assertEqual(len(self.evaluated), 2)
+
+    def failed_then_changed(self) -> None:
+        """Attempt 1 fails on the held-out cases, then the skill changes, as before a second attempt."""
+        self.failures["distilled"] = 1
+        with self.assertRaises(HeldoutFailed):
+            self.grade("heldout")
+        self.git("reset", "-q", "--hard")
+        self.git("clean", "-qfd")
+        self.failures["distilled"], self.evaluated = 0, []
+        (self.worktree / SKILL_MD_PATH).write_text((self.worktree / SKILL_MD_PATH).read_text() + "\nOne more rule.\n")
+
+    # Round 2 (r2-F2): the guard compares cases, not file bytes.
+    def test_case_8_the_same_cases_reshuffled_and_re_ided_are_refused(self) -> None:
+        self.failed_then_changed()
+        first = json.loads((self.folder() / "attempt-1.json").read_text())
+        self.assertEqual(len(first["case_hashes"]), sum(self.SAMPLES.values()))
+        for name, respell in {"same input": str, "respaced and recased": lambda text: "  " + text.upper()}.items():
+            with self.subTest(name):
+                write_jsonl(self.heldout, [{**row, "id": f"h-{row['sample_no']}-r{n}", "input": respell(row["input"])}
+                                           for n, row in enumerate(reversed(rows(self.SAMPLES)))])
+                with self.assertRaisesRegex(HeldoutFailed, "^held-out cases reused$"):
+                    self.grade("heldout")
+                self.assertEqual(self.evaluated, [])
+
+    def test_case_9_all_new_cases_are_allowed(self) -> None:
+        self.failed_then_changed()
+        write_jsonl(self.heldout, rows(self.SAMPLES, "h2"))
+        self.grade("heldout")
+        self.assertEqual(len(self.evaluated), 2)
+        self.assertEqual(json.loads((self.folder() / "attempt-2.json").read_text())["status"], "passed")
+
+    def test_case_10_an_attempt_saved_without_case_hashes_falls_back_to_the_file_hash(self) -> None:
+        self.failed_then_changed()
+        saved = self.folder() / "attempt-1.json"
+        entry = json.loads(saved.read_text())
+        del entry["case_hashes"]
+        saved.write_text(json.dumps(entry))
+        with self.assertRaisesRegex(HeldoutFailed, "^held-out cases reused$"):
+            self.grade("heldout")
+        self.assertEqual(self.evaluated, [])
 
     def test_a_pass_stopped_before_its_commit_keeps_its_result_with_no_rerun(self) -> None:
         self.grade("heldout")
@@ -448,7 +490,7 @@ class PrStage(Harness):
         self.assertEqual(argv[1:1 + len(GIT_SAFE)], list(GIT_SAFE))
         return ["git", *argv[1 + len(GIT_SAFE):]]
 
-    def fake_run(self, argv, *, cwd, capture_output, input=None):
+    def fake_run(self, argv, *, cwd, capture_output, input=None, env=None):
         argv = self.plain(argv)
         self.calls.append((argv, input))
         out = {"rev-parse": "factory/family-demo-fam", "list": self.open_pr}.get(argv[1] if argv[0] == "git" else argv[2], "")
@@ -468,6 +510,31 @@ class PrStage(Harness):
         for text in ("Sample 10, O*NET Task 2503", self.fam["tasks"][1]["statement"], "bare: 22/30", "distilled: 30/30",
                      "Student: student-1", "Spec author: claude-haiku-5-5", "Held-out writer: gemini-3.1-flash-lite", "total: $0.0000"):
             self.assertIn(text, body.decode())
+
+    # Round 2 (r2-L1): the grader's git and gh calls carry no lane key, and git carries GIT_SAFE.
+    def test_case_11_grader_git_and_push_have_no_lane_key_and_carry_git_safe(self) -> None:
+        envs = {**FAKE, "GH_TOKEN": "gh-own-token-value", "WRAPPED": "Bearer " + FAKE["P90_CLAUDE_1_KEY"]}
+        seen = []
+
+        def capture(argv, **kw):
+            seen.append((argv, kw.get("env")))
+            return subprocess.CompletedProcess(argv, 0, b"factory/family-demo-fam", b"")
+
+        with mock.patch.dict(os.environ, envs), mock.patch("p90.factory.grade.subprocess.run", capture), \
+                mock.patch("p90.attempts.subprocess.run", capture):
+            grade_git(self.worktree, "log", "-1")
+            attempts._git(self.worktree, "rev-parse", "HEAD")
+            grader = Grader(router=self.router, run=capture, state=self.state, model="student-1")
+            grader.sh(["git", "push", "-q", "origin", "branch"], self.worktree)
+            grader.sh(["gh", "pr", "list"], self.worktree)
+        self.assertEqual(len(seen), 4)
+        for argv, env in seen:
+            self.assertIsNotNone(env, argv)
+            self.assertFalse([k for k, v in env.items() if any(key in v for key in FAKE.values())], argv)
+            self.assertNotIn("WRAPPED", env)
+            if argv[0] == "git":
+                self.assertEqual(argv[1:1 + len(GIT_SAFE)], list(GIT_SAFE))
+        self.assertEqual(seen[-1][1]["GH_TOKEN"], "gh-own-token-value")
 
     def test_a_failed_push_stops_before_any_pr(self) -> None:
         def run(argv, **kw):

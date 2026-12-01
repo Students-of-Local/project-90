@@ -25,7 +25,8 @@ from p90.factory.author import HELDOUT_GEN, Author, protocol, skill_paths, stude
 from p90.factory.family import (
     MIN_CASES_PER_TASK, MIN_TRIALS, SEEDS, family_path, family_sha256, load_family, validate_family,
 )
-from p90.factory.generate import private_dir, write_private
+from p90.factory.generate import normalized, private_dir, write_private
+from p90.factory.lanes import git_env
 from p90.factory.ledger import state_dir
 from p90.factory.outcomes import outcomes
 from p90.factory.queue import GIT_SAFE, GradeContext, HeldoutFailed, QueueError
@@ -71,7 +72,7 @@ def certify_skill(skill_id: str, root: Path):
 
 
 def git(worktree: Path, *args: str) -> subprocess.CompletedProcess:
-    return subprocess.run(["git", *GIT_SAFE, *args], cwd=worktree, capture_output=True)
+    return subprocess.run(["git", *GIT_SAFE, *args], cwd=worktree, capture_output=True, env=git_env())
 
 
 def base_file(worktree: Path, name: str) -> bytes | None:
@@ -124,6 +125,12 @@ def core_sha256(skill_dir: Path) -> str:
         if p.is_file() and p.relative_to(skill_dir).parts[0] != "evals" and "__pycache__" not in p.parts
     )
     return hashlib.sha256("".join(lines).encode()).hexdigest()
+
+
+def case_hashes(rows: list[dict]) -> list[str]:
+    """Sorted sha256 of each case's input, normalized as the unique-inputs and overlap gates compare them, so a
+    reshuffled, re-id'd or re-spaced copy of a case has the same hash."""
+    return sorted(hashlib.sha256(normalized(row["input"]).encode()).hexdigest() for row in rows)
 
 
 def heldout_verdict(result: dict, family: dict, rows: list[dict]) -> str | None:
@@ -207,6 +214,7 @@ class Grader:
 
         tried = sorted(folder.glob("attempt-*.json"))
         core, cases = core_sha256(root / "skills" / sid), hashlib.sha256(ctx.heldout.read_bytes()).hexdigest()
+        hashes = case_hashes(read_jsonl(ctx.heldout))
         saved = [json.loads(path.read_text(encoding="utf-8")) for path in tried]
         logged = attempts.read_log(root)
         for record in (r for entry in saved for r in entry["records"]):  # the stage's own commit may never have landed
@@ -223,7 +231,9 @@ class Grader:
             raise HeldoutFailed("attempt limit")
         if any(entry["core_sha256"] == core for entry in saved):
             raise HeldoutFailed("held-out rerun of an unchanged skill")
-        if any(entry.get("heldout_sha256") == cases for entry in saved):
+        # Any case an earlier attempt saw; an attempt saved before case hashes falls back to its file hash.
+        if any(set(hashes) & set(entry["case_hashes"]) if "case_hashes" in entry else entry.get("heldout_sha256") == cases
+               for entry in saved):
             raise HeldoutFailed("held-out cases reused")
         shutil.copyfile(ctx.heldout, root / "skills" / sid / "evals" / "heldout.jsonl")
         model, before = protocol["student_model"], attempts.read_log(root)
@@ -233,7 +243,7 @@ class Grader:
             raise HeldoutFailed("attempt limit" if "already has" in str(error) else "held-out rerun of an unchanged skill") from None
         # Counted before the student sees a case: a kill from here on still uses up this skill and these cases.
         record, entry = folder / f"attempt-{len(tried) + 1}.json", {"status": "started", "core_sha256": core,
-                                                                     "heldout_sha256": cases}
+                                                                     "heldout_sha256": cases, "case_hashes": hashes}
 
         def save(**fields) -> None:
             entry.update(fields, records=[r for r in attempts.read_log(root) if r not in before])
@@ -323,7 +333,8 @@ class Grader:
 
     def sh(self, argv: list[str], cwd: Path, stdin: str | None = None) -> str:
         full = ["git", *GIT_SAFE, *argv[1:]] if argv[0] == "git" else argv
-        done = self.run(full, cwd=cwd, capture_output=True, input=stdin.encode() if stdin is not None else None)
+        done = self.run(full, cwd=cwd, capture_output=True, input=stdin.encode() if stdin is not None else None,
+                        env=git_env())  # no lane key reaches git or gh; gh keeps its own token or config
         if done.returncode:
             raise QueueError(f"{argv[0]} {argv[1]} failed (exit {done.returncode})")  # output may hold a token
         return done.stdout.decode("utf-8", "replace").strip()

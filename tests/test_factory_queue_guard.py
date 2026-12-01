@@ -65,6 +65,38 @@ class StageAllowlist(QueueHarness):
                 history = self.git(self.origin, "log", "-p", f"factory/family-{family_id}")
                 self.assertNotIn(text.strip(), history)
 
+    # Round 2 (r2-L2): a stage that raises gets the same restore, and its own error goes on.
+    def test_case_12_a_stage_that_writes_outside_its_paths_then_raises_is_put_back(self) -> None:
+        class StageBoom(Exception):
+            pass
+
+        self.queue.add("boom")
+        worktree = self.state / "worktrees" / "boom"
+        config = (self.repo / ".git" / "config").read_bytes()
+
+        def runner(ctx) -> None:
+            (ctx.worktree / "src" / "p90" / "core.py").write_text("trusted = False\n")
+            (ctx.worktree / "src" / "p90" / "evil.py").write_text("import os\n")
+            (ctx.worktree / "runs" / "stash").mkdir(parents=True)
+            (ctx.worktree / "runs" / "stash" / "rows.jsonl").write_text(ROWS)
+            raise StageBoom("the stage failed")
+
+        with self.assertRaises(StageBoom):
+            self.queue._advance_family("boom", runner)
+        self.assertEqual((worktree / "src" / "p90" / "core.py").read_text(), "trusted = True\n")
+        self.assertFalse((worktree / "src" / "p90" / "evil.py").exists())
+        self.assertFalse((worktree / "runs" / "stash" / "rows.jsonl").exists())
+        self.assertEqual((self.repo / ".git" / "config").read_bytes(), config)
+
+        def pinned(ctx) -> None:
+            with (self.repo / ".git" / "config").open("a") as handle:
+                handle.write("[core]\n\tfsmonitor = /bin/true\n")
+            raise StageBoom("the stage failed")
+
+        with self.assertRaises(StageBoom):
+            self.queue._advance_family("boom", pinned)
+        self.assertEqual((self.repo / ".git" / "config").read_bytes(), config)
+
     def test_a_stage_inside_its_paths_moves_on(self) -> None:
         self.queue.add("ok")
         self.queue.resume(self.runner_writing("dev_eval", "runs/{id}/dev_distilled.json", "{}"), "ok")
