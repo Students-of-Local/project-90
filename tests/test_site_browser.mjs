@@ -210,7 +210,7 @@ async function main() {
     assert.equal(await tickCount(p2, "t-un"), 1500);
     assert.equal(await p2.$eval("#justin", (e) => e.hidden), false);
     assert.match(await text(p2, "#justin"), /crm-lead-qualify certified, 36 of 36 blind, 0 failures\./);
-    assert.match(await text(p2, "#results"), /Certified sharePendingSample not drawn yet/);
+    assert.match(await text(p2, "#results"), /Certified sharePendingFrom the live sample/);
     assert.match(await text(p2, "#results"), /Blind trials276/);
     assert.match(await text(p2, "#results"), /Agents working11 house, 0 outside/);
     // Recent drops GitHub plumbing (check_run, queued, in_progress, success) and shows blind results instead.
