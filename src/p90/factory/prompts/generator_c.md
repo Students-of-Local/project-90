@@ -29,6 +29,10 @@ would lay them out. Vary layouts, field order, wording and edge cases the way re
   datetime, decimal, itertools, collections, sys. There is no `random`: derive choices from
   `hashlib.sha256(f"{seed}-{n}".encode())`. The script is committed in the skill and scanned, and any other
   import fails it. Invent neutral names, numbers and places; never copy real personal data.
+- Vary each task's rows: when an `enum` fact can take 2 or more values for a task (its `x-task-values`
+  list for that task, else its whole `enum`), the task's rows use at least 2 of them, and at most half of the
+  task's rows share one wording once every run of digits reads as `0` and every run of whitespace as one space.
+  Changing only the numbers is not variety. Otherwise the whole set is refused.
 
 ## The family file
 
