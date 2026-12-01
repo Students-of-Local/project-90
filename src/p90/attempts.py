@@ -128,6 +128,7 @@ def _check_writable(root: Path, skill: str) -> None:
 def _append(root: Path, record: dict) -> None:
     name = log_name(record["skill"])
     try:
+        (root / name).parent.mkdir(parents=True, exist_ok=True)  # a skill's first record makes its folder
         with (root / name).open("a", encoding="utf-8") as fh:
             fh.write(json.dumps(record, sort_keys=True, ensure_ascii=False) + "\n")
     except OSError as exc:
