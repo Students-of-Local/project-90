@@ -318,6 +318,10 @@ def _cmd_verify(_args: argparse.Namespace) -> int:
     sec_skills = scan_skills_dir(root / "skills", strict=True)
     sec_meta = scan_path(root / "skill", strict=True)
     errors = validate_repo(root)
+    try:
+        errors.extend(f"attempt budget (RUBRIC.md item 10): {e}" for e in attempts.budget_errors(root))
+    except attempts.AttemptError as exc:
+        errors.append(str(exc))
     for rep in (sec_skills, sec_meta):
         if not rep.passed:
             for f in rep.findings:

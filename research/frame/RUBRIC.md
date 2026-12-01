@@ -109,7 +109,7 @@ label changed this file.
       committed prompt in `research/frame/COVERAGE.md` (the text between its
       `coverage:begin` and `coverage:end` markers), and sees the task statement
       and the held-out cases, never the skill or its results. Every check is
-      appended to the committed log `research/frame/coverage.jsonl` with the
+      appended to the skill's committed log `research/frame/coverage/<skill>.jsonl` with the
       task ID, skill, skill content hash (item 10), author model, checker model
       and verdict. There is one check per (task ID, skill content hash): the
       first logged verdict binds, and a later check of the same pair is void. A
@@ -123,10 +123,11 @@ label changed this file.
     `<sha256 of file bytes>  <path>` (one line feed after each, sorted by path)
     for every file under the skill's directory, with paths relative to it and
     `__pycache__` directories and `.pyc` files left out. Before it runs, each
-    attempt appends a record to the committed log `research/frame/attempts.jsonl`
+    attempt appends a record to the skill's committed log `research/frame/attempts/<skill>.jsonl`
     (skill, skill content hash, O*NET task IDs, command, student model, commit,
     UTC time), and appends a second record with the result summary before it
-    returns. Both commands refuse to run when the log cannot be written or no
+    returns. The budget reads every skill's log (one file per skill, so parallel skill
+    branches never conflict on merge). Both commands refuse to run when the log cannot be written or no
     longer starts with its committed contents, when a listed task already has 3
     attempts with other hashes, or when a held-out eval would rerun a skill
     content hash already logged for a listed task. `p90 certify` runs no model,
