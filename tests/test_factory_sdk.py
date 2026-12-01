@@ -37,6 +37,12 @@ def needs(module: str):
     return unittest.skip(f"{module} SDK not installed")
 
 
+def level(generation_config: dict) -> str:
+    """The thinking level a request sent; the SDK spells the key in camel case or snake case by endpoint."""
+    thinking = generation_config["thinkingConfig"]
+    return thinking.get("thinkingLevel") or thinking["thinking_level"]
+
+
 def lane(provider: str, url: str):
     return dataclasses.replace(plain_lane(provider, url), models=MODELS)
 
@@ -150,6 +156,20 @@ class GeminiSDKCase(ProviderCase):
         lost = self.failure(lane("gemini", cut_off_server(self)), "gemini-3.1-flash-lite")
         self.assertTrue(lost.maybe_billed, lost.kind)
 
+    def test_a_model_that_refuses_minimal_thinking_is_asked_for_low(self) -> None:
+        """gemini-3.8-flash answers thinkingLevel MINIMAL with 400 INVALID_ARGUMENT, which parked every held-out
+        writer and coverage checker routed to it; only Flash-Lite takes MINIMAL."""
+        api = FakeAPI(self)
+        target = dataclasses.replace(lane("gemini", api.url), models=("gemini-3.8-flash",))
+        candidate = {"content": {"role": "model", "parts": [{"text": "OK"}]}, "finishReason": "STOP"}
+        api.replies += [(200, {}, {"candidates": [candidate], "usageMetadata": {}, "responseId": "g1"}),
+                        (200, {}, {"name": "batches/b1", "metadata": {"state": "BATCH_STATE_PENDING"}})]
+        call(target, "gemini-3.8-flash", "hi", output_cap=16, thinking=0, env=ENV)
+        submit_batch(target, "gemini-3.8-flash", "hi", output_cap=16, thinking=0, custom_id="c1", env=ENV)
+        sync = json.loads(api.seen[0][2])["generationConfig"]
+        [batch] = json.loads(api.seen[1][2])["batch"]["inputConfig"]["requests"]["requests"]
+        self.assertEqual([level(sync), level(batch["request"]["generationConfig"])], ["LOW", "LOW"])
+
     def test_batch_submit_then_collect(self) -> None:
         """Gemini batch at half price (A2-r1 #42 BLOCK 4, the gemini-1 slot)."""
         api = FakeAPI(self)
@@ -173,6 +193,7 @@ class GeminiSDKCase(ProviderCase):
         self.assertEqual(headers["x-goog-api-key"], KEY)
         [request] = json.loads(body)["batch"]["inputConfig"]["requests"]["requests"]
         self.assertEqual((request["metadata"], request["request"]["generationConfig"]["maxOutputTokens"]), ({"key": "c1"}, 16))
+        self.assertEqual(level(request["request"]["generationConfig"]), "MINIMAL")
         self.assertIsNone(poll_batch(target, batch_id, "c1", env=ENV))
         reply = poll_batch(target, batch_id, "c1", env=ENV)
         self.assertEqual((reply.text, reply.tokens_in, reply.tokens_out, reply.request_id), ("OK", 4, 2, "g1"))
