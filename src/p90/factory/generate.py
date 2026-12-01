@@ -129,15 +129,18 @@ def data_gate(rows: list[dict], family: dict, per_task: int, check: Path, schema
 
 
 def overlap_gate(heldout: list[dict], dev: list[dict]) -> None:
-    """No held-out input equals a dev input, no ids are shared, and no dev value is a held-out value the
-    queue's leak check would refuse at commit."""
+    """No held-out input equals a dev input, no ids are shared, and no dev value is, or holds as text, a held-out
+    value the queue's leak check would refuse at commit. `dev` is every committed row: dev and validation."""
     dev_inputs, dev_ids = {normalized(row["input"]) for row in dev}, {row["id"] for row in dev}
     for number, row in enumerate(heldout, 1):
         if normalized(row["input"]) in dev_inputs or row["id"] in dev_ids:
             raise GateFailed("overlap", f"row {number}")
-    needles, _texts = heldout_values(json.dumps(row) for row in heldout)
+    needles, texts = heldout_values(json.dumps(row) for row in heldout)
     for number, row in enumerate(dev, 1):
         if any(_canon(node) in needles for doc in _documents(json.dumps(row)) for node in _nodes(doc)):
+            raise GateFailed("overlap", f"dev row {number}")
+        flat = [" ".join(json.dumps(row, ensure_ascii=escaped).split()) for escaped in (False, True)]
+        if any(form in text for form in texts for text in flat):  # a held-out text inside a value, as the queue refuses
             raise GateFailed("overlap", f"dev row {number}")
 
 

@@ -94,7 +94,7 @@ class GeneratorStage(unittest.TestCase):
                 b_files: dict | None = None, c_model: str = ""):
         b_files = b_files or {"gen_heldout.py": gen_b or generator(GEN_HELDOUT)}
         c_files = {"gen_validation.py": generator(GEN_VALIDATION)}
-        replies = [(reply({GEN: gen_a or generator()}), "claude-haiku-5-5"), (reply(c_files), c_model or b_model),
+        replies = [(reply({GEN: gen_a or generator()}), "claude-haiku-5-5"), (reply(c_files), c_model or "gpt-oss-120b"),
                    (reply(b_files), b_model)]
         self.router = FakeRouter(self.root / "ledger", replies)
         record_outcome(self.router.ledger, FAMILY_ID, "spec", spec_model, True)
@@ -121,7 +121,7 @@ class GeneratorStage(unittest.TestCase):
         self.assertFalse(list(self.worktree.rglob("*heldout*")))
         script = self.state / "factory" / "heldout" / FAMILY_ID / "gen_heldout.py"
         self.assertEqual(stat.S_IMODE(script.stat().st_mode), 0o600)
-        self.assertEqual([c["kind"] for c in self.router.calls], ["draft"] + ["heldout_gen_not_anthropic"] * 2)
+        self.assertEqual([c["kind"] for c in self.router.calls], ["draft", "validation_gen", "heldout_gen_not_anthropic"])
         self.assertEqual([(r["stage"], r["passed"]) for r in outcomes(self.router.ledger)],
                          [("spec", True), ("generator", True), ("validation_gen", True), ("heldout_gen", True)])
 
@@ -134,8 +134,7 @@ class GeneratorStage(unittest.TestCase):
         self.failing(r"^gate expected passes check failed: row 8$", "generator", "claude-haiku-5-5", gen_a=bad)
 
     def test_case_13_held_out_writer_avoids_the_spec_authors_family(self) -> None:
-        self.failing("spec author's model family", "heldout_gen", "claude-sonnet-5-5", b_model="claude-sonnet-5-5",
-                     c_model="gemini-3.1-flash-lite")
+        self.failing("spec author's model family", "heldout_gen", "claude-sonnet-5-5", b_model="claude-sonnet-5-5")
         self.assertEqual(self.router.calls[2]["kind"], "heldout_gen_not_anthropic")
         self.assertEqual(self.stored, [])
 
@@ -143,13 +142,12 @@ class GeneratorStage(unittest.TestCase):
         with self.assertRaisesRegex(QueueError, "^unknown author family$"):
             self.run_gen(spec_model="auto")
         self.assertEqual((len(self.router.calls), self.stored), (1, []))
-        self.failing("^held-out writer's model family is unknown$", "heldout_gen", "auto", b_model="auto",
-                     c_model="gemini-3.1-flash-lite")
+        self.failing("^held-out writer's model family is unknown$", "heldout_gen", "auto", b_model="auto")
         self.assertEqual(self.stored, [])
 
     def test_a_gemini_spec_author_gets_the_not_google_kind(self) -> None:
         self.run_gen(spec_model="gemini-3.1-flash-lite", b_model="claude-haiku-5-5")
-        self.assertEqual([c["kind"] for c in self.router.calls[1:]], ["heldout_gen_not_google"] * 2)
+        self.assertEqual([c["kind"] for c in self.router.calls[1:]], ["validation_gen", "heldout_gen_not_google"])
 
     def test_case_14_generator_b_sees_schema_and_checker_only(self) -> None:
         (self.worktree / SKILL / "scripts" / "render.py").write_text("# RENDER_MARKER\n")
