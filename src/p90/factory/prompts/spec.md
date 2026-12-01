@@ -62,6 +62,12 @@ $family_json
    Set `"facts_examples"` in the manifest too: a list of one or more facts objects, invented like the cases, each
    matching `facts_schema` (every number finite). The spec gate runs `answer(facts)` on each in the sandbox and
    refuses the spec when it raises on one or returns anything but a JSON value.
+7. Closed text. Every string field of `output_schema`, at any depth, is either an `enum` that lists every
+   allowed value, or marked `"x-from-fact": "<fact path>"` when answer.py copies it unchanged from a string
+   fact. A fact path is dot-separated keys with `[]` after an array key, such as `customer` or
+   `lines[].description`; inside an array the answer and the facts align by index. A field with no type
+   counts as a string, and a mark inside `anyOf`, `oneOf` or `allOf` does not count. The gate refuses any
+   other string field, and a row whose answer differs from the fact at a marked field.
 
 ## Template files
 

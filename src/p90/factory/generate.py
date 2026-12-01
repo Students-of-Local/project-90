@@ -73,11 +73,12 @@ def parse_rows(stdout: bytes, answer: str = "expected") -> list[dict]:
     return rows
 
 
-def answer_rows(rows: list[dict], answer: Path, facts_schema, sandbox) -> list[dict]:
+def answer_rows(rows: list[dict], answer: Path, facts_schema, sandbox, answer_schema=None) -> list[dict]:
     """Rule 1, the spec owns the answer: each row's facts must match the manifest's facts_schema (else `row format`),
     and its expected is `answer(facts)` from the spec's scripts/answer.py, run in the sandbox (`answer failed` when it
-    raises or gives no JSON value). When it fails every row, the key is wrong, not the rows: AnswerKeyFault. The rows
-    come back as the committed splits hold them, without their facts."""
+    raises or gives no JSON value, and by rule 3 when an `x-from-fact` field of `answer_schema` differs from its
+    fact). When it fails every row, the key is wrong, not the rows: AnswerKeyFault. The rows come back as the
+    committed splits hold them, without their facts."""
     if not isinstance(facts_schema, dict) or answer.is_symlink() or not answer.is_file():
         raise GateFailed("answer key", "no facts_schema or scripts/answer.py")
     for number, row in enumerate(rows, 1):
@@ -86,7 +87,8 @@ def answer_rows(rows: list[dict], answer: Path, facts_schema, sandbox) -> list[d
     if not rows:
         return []
     found = run_answer_key([row["facts"] for row in rows], answer, sandbox) or [[] for _row in rows]
-    failed = [number for number, result in enumerate(found, 1) if len(result) != 1]
+    failed = [number for number, (row, result) in enumerate(zip(rows, found), 1)
+              if len(result) != 1 or not copied(result[0], answer_schema, row["facts"])]
     if len(failed) == len(rows):
         raise AnswerKeyFault("gate answer key failed: answer.py failed every row of the reply")
     if failed:
@@ -131,6 +133,39 @@ def answer_key_problem(manifest: dict, answer: Path, sandbox) -> str | None:
         return "answer.py gave no result"
     failed = next((at for at, result in enumerate(found) if len(result) != 1), None)
     return None if failed is None else f"answer.py on facts_examples[{failed}]"
+
+
+def fact_at(facts, path: str, indexes: tuple[int, ...]):
+    """The fact at a path such as `customer` or `lines[].description`, each `[]` taking the next of `indexes`, the
+    answer's own array positions; None when there is no such fact."""
+    node, positions = facts, iter(indexes)
+    for part in path.split("."):
+        key = part.removesuffix("[]")
+        if not isinstance(node, dict) or key not in node:
+            return None
+        node = node[key]
+        if part.endswith("[]"):
+            at = next(positions, None)
+            if not isinstance(node, list) or at is None or at >= len(node):
+                return None
+            node = node[at]
+    return node
+
+
+def copied(value, schema, facts: dict, indexes: tuple[int, ...] = ()) -> bool:
+    """Rule 3: every `x-from-fact` field of an answer equals the string fact at its path, arrays aligned by index."""
+    if not isinstance(schema, dict):
+        return True
+    if "x-from-fact" in schema:
+        fact = fact_at(facts, schema["x-from-fact"], indexes) if isinstance(schema["x-from-fact"], str) else None
+        return isinstance(fact, str) and value == fact
+    if isinstance(value, dict):
+        properties = schema.get("properties") if isinstance(schema.get("properties"), dict) else {}
+        return all(copied(v, properties.get(k, schema.get("additionalProperties")), facts, indexes)
+                   for k, v in value.items())
+    if isinstance(value, list):
+        return all(copied(v, schema.get("items"), facts, (*indexes, at)) for at, v in enumerate(value))
+    return True
 
 
 def fact_leaves(facts, schema) -> list[tuple] | None:

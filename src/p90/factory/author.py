@@ -55,7 +55,7 @@ VALIDATION_KIND = "validation_gen"  # route kind of generator C: no Anthropic or
 VALIDATION_BANNED = ("anthropic", "google")  # the families the spec author and generator B are drawn from
 # Pre-registered in protocol.json: every gate a family passes before it is P90 Certified.
 GATES = (
-    "SKILL.md length", "manifest", "scan", "checker tests", "bad output test", "answer key",
+    "SKILL.md length", "manifest", "scan", "checker tests", "bad output test", "answer key", "closed text",
     "row format", "coverage", "unique ids", "unique inputs", "answer failed", "mutation", "overlap",
     "dev 0 failures", "heldout 0 failures", "min trials", "min per task", "coverage verdict",
 )
@@ -463,8 +463,9 @@ class Author:
                 raise GateFailed("row format", f"generator exit {done.returncode}")
             rows += parse_rows(done.stdout, "facts")
         paths = skill_paths(ctx.family_id)
-        facts_schema = json.loads((ctx.worktree / paths["manifest"]).read_text(encoding="utf-8")).get("facts_schema")
-        return answer_rows(rows, ctx.worktree / paths["answer"], facts_schema, self.sandbox)
+        manifest = json.loads((ctx.worktree / paths["manifest"]).read_text(encoding="utf-8"))
+        return answer_rows(rows, ctx.worktree / paths["answer"], manifest.get("facts_schema"), self.sandbox,
+                           manifest.get("output_schema"))
 
     def spec_author(self, family_id: str) -> str:
         passed = [row["model"] for row in outcomes(self.ledger)
@@ -710,7 +711,53 @@ class Author:
         problem = facts_schema_problem(facts, [task["task_id"] for task in load_family(root, family_id)["tasks"]])
         if problem is None:
             problem = answer_key_problem(manifest, answer, self.sandbox)
-        return f"answer key ({problem[:100]})" if problem is not None else None
+        if problem is not None:
+            return f"answer key ({problem[:100]})"
+        free = free_text(manifest.get("output_schema"), facts)
+        return f"closed text ({free[:100]})" if free is not None else None
+
+
+def string_fact(facts_schema: dict, path, depth: int) -> bool:
+    """Whether a fact path (`customer`, `lines[].description`) names a string fact of facts_schema, with no more `[]`
+    than the `depth` of arrays around the answer field, so every `[]` has an answer index to align with."""
+    if not isinstance(path, str) or path.count("[]") > depth:
+        return False
+    node = facts_schema
+    for part in path.split("."):
+        key = part.removesuffix("[]")
+        properties = node.get("properties") if isinstance(node, dict) else None
+        if not key or "[" in key or not isinstance(properties, dict) or key not in properties:
+            return False
+        node = properties[key]
+        if part.endswith("[]"):
+            node = node.get("items") if isinstance(node, dict) and node.get("type") == "array" else None
+    return isinstance(node, dict) and (node.get("type") == "string" or "enum" in node)
+
+
+def free_text(schema, facts_schema: dict, where: str = "", depth: int = 0, copyable: bool = True) -> str | None:
+    """Rule 3, closed text: the path of the first answer field, at any depth, that may hold a string and is neither
+    an `enum` (or `const`) nor marked `"x-from-fact": "<fact path>"` naming a string fact; None when there is none. A
+    field with no type may hold a string, so it counts as one. Inside anyOf, oneOf or allOf a mark does not count,
+    since the per-row check could not tell which branch a value took."""
+    name = where or "(answer)"
+    if not isinstance(schema, dict):
+        return name
+    if (isinstance(schema.get("enum"), list) and schema["enum"]) or "const" in schema:
+        return None
+    if "x-from-fact" in schema:
+        return None if copyable and string_fact(facts_schema, schema["x-from-fact"], depth) else name
+    kinds = schema.get("type") if isinstance(schema.get("type"), list) else [schema.get("type")]
+    properties = schema.get("properties") if isinstance(schema.get("properties"), dict) else {}
+    children = [(f"{where}.{key}" if where else key, sub, depth, copyable) for key, sub in properties.items()]
+    children += [(f"{where}[]", schema["items"], depth + 1, copyable)] if "items" in schema else []
+    if isinstance(schema.get("additionalProperties"), dict):
+        children += [(f"{where}.*" if where else "*", schema["additionalProperties"], depth, copyable)]
+    children += [(name, sub, depth, False) for key in ("anyOf", "oneOf", "allOf")
+                 for sub in (schema[key] if isinstance(schema.get(key), list) else [])]
+    if "string" in kinds or (kinds == [None] and not children):
+        return name
+    return next((found for path, sub, deep, mark in children
+                 if (found := free_text(sub, facts_schema, path, deep, mark)) is not None), None)
 
 
 def registry_shard(family: dict) -> dict:

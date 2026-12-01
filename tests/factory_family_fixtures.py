@@ -38,7 +38,7 @@ MANIFEST = {
     "skill_file": "SKILL.md", "checker": "scripts/check.py", "bare_prompt": "Give name and count as JSON.",
     "output_schema": {
         "type": "object", "additionalProperties": False, "required": ["name", "count"],
-        "properties": {"name": {"type": "string"}, "count": {"type": "integer"}},
+        "properties": {"name": {"type": "string", "x-from-fact": "name"}, "count": {"type": "integer"}},
     },
     "facts_schema": {
         "type": "object", "additionalProperties": False, "required": ["name", "count"],
