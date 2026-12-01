@@ -16,6 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
 from p90 import attempts  # noqa: E402
+from p90.catalog import CertificationReport  # noqa: E402
 from p90.cli import main  # noqa: E402
 
 from tests.test_frame import git  # noqa: E402
@@ -169,16 +170,32 @@ class TestCommands(AttemptFixture):
     def test_certify_is_logged(self) -> None:
         report = SimpleNamespace(certified=True, model="LFM3-1.7B", distilled_passed=30, distilled_total=30,
                                  distilled_failures=0, skill_id="demo", fulfills=[])
+        honest = mock.Mock(return_value=SimpleNamespace(passed=True, findings=()))
         code, _, err = self.run_main("certify", "demo", "--json", evaluate_certification=mock.Mock(return_value=report),
-                                     report_to_dict=mock.Mock(return_value={}))
+                                     report_to_dict=mock.Mock(return_value={}), audit_skill_honesty=honest)
         self.assertEqual(code, 0, err)
         start, end = self.log()
         self.assertEqual((start["command"], end["result"]["certified"], end["result"]["failures"]), ("certify", True, 0))
-        blocked = mock.Mock()
+        blocked, audit = mock.Mock(), mock.Mock()
         with mock.patch("p90.attempts._check_writable", side_effect=attempts.AttemptError("FIX: cannot write")):
-            code, _, err = self.run_main("certify", "demo", "--json", evaluate_certification=blocked)
+            code, _, err = self.run_main("certify", "demo", "--json", evaluate_certification=blocked, audit_skill_honesty=audit)
         self.assertEqual(code, 4)
         blocked.assert_not_called()
+        audit.assert_not_called()
+
+    def test_certify_logs_the_honesty_verdict_not_the_raw_eval(self) -> None:
+        report = CertificationReport(
+            skill_id="demo", certified=True, security_passed=True, security_findings_count=0, official=True, fulfills=[],
+            safety_note="", model="LFM3-1.7B", parameter_count_b=1.7, disk_size_gb=1.1, bare_passed=0, bare_total=30,
+            bare_pass_rate=0.0, distilled_passed=30, distilled_total=30, distilled_failures=0, distilled_pass_rate=100.0,
+            delta_pp=100.0, avg_attempts=1.0, avg_latency_ms=5.0, median_tok_per_sec=100.0, reasons=[], badge_markdown="badge",
+        )
+        finding = SimpleNamespace(code="HONESTY_RUNTIME_LEAKS_EXPECTED", file="scripts/check.py", line=None, message="leak", blocking=True)
+        dishonest = mock.Mock(return_value=SimpleNamespace(passed=False, findings=(finding,)))
+        code, _, err = self.run_main("certify", "demo", "--json", evaluate_certification=mock.Mock(return_value=report),
+                                     report_to_dict=mock.Mock(return_value={}), audit_skill_honesty=dishonest)
+        self.assertEqual(code, 2, err)
+        self.assertFalse(self.log()[-1]["result"]["certified"])
 
 
 if __name__ == "__main__":
