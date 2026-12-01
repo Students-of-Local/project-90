@@ -1,0 +1,230 @@
+{
+  "id": "s0577",
+  "title": "Hydrologic Technicians: Locate and deliver information or data as requested by customers, such as contractors",
+  "domain": "Life, Physical, and Social Science Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0577"
+  ],
+  "scope": "Given a customer request naming a data type, location, and date range, return the requested data record set as a structured list with the requested fields, plus any delivery note.",
+  "tags": [
+    "hydrology",
+    "data-request",
+    "delivery",
+    "lookup"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "A customer asks for hydrologic data. Read the request and return the matching station records as JSON with station id, parameter, date, value and units.",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "request_type": {
+        "type": "string",
+        "enum": [
+          "streamflow",
+          "precipitation",
+          "groundwater",
+          "water_quality"
+        ]
+      },
+      "requester": {
+        "type": "string",
+        "x-from-fact": "requester"
+      },
+      "records": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "station_id": {
+              "type": "string",
+              "x-from-fact": "records[].station_id"
+            },
+            "date": {
+              "type": "string",
+              "x-from-fact": "records[].date"
+            },
+            "value": {
+              "type": "number"
+            },
+            "units": {
+              "type": "string",
+              "enum": [
+                "cfs",
+                "mm",
+                "ft",
+                "mg/L"
+              ]
+            }
+          },
+          "required": [
+            "station_id",
+            "date",
+            "value",
+            "units"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "delivery_note": {
+        "type": "string",
+        "enum": [
+          "delivered",
+          "partial",
+          "not_available"
+        ]
+      }
+    },
+    "required": [
+      "request_type",
+      "requester",
+      "records",
+      "delivery_note"
+    ],
+    "additionalProperties": false
+  },
+  "facts_schema": {
+    "type": "object",
+    "properties": {
+      "requester": {
+        "type": "string",
+        "description": "Name of the requesting party."
+      },
+      "request_type": {
+        "type": "string",
+        "enum": [
+          "streamflow",
+          "precipitation",
+          "groundwater",
+          "water_quality"
+        ],
+        "description": "Type of data requested.",
+        "x-cues": {
+          "streamflow": [
+            "streamflow",
+            "discharge"
+          ],
+          "precipitation": [
+            "precipitation",
+            "rainfall"
+          ],
+          "groundwater": [
+            "groundwater",
+            "well level"
+          ],
+          "water_quality": [
+            "water quality",
+            "turbidity"
+          ]
+        }
+      },
+      "records": {
+        "type": "array",
+        "description": "Station readings the input states.",
+        "items": {
+          "type": "object",
+          "properties": {
+            "station_id": {
+              "type": "string",
+              "description": "Station identifier."
+            },
+            "date": {
+              "type": "string",
+              "description": "Reading date as written."
+            },
+            "value": {
+              "type": "number",
+              "description": "Reading value as written."
+            },
+            "units": {
+              "type": "string",
+              "enum": [
+                "cfs",
+                "mm",
+                "ft",
+                "mg/L"
+              ],
+              "description": "Units.",
+              "x-cues": {
+                "cfs": [
+                  "cfs"
+                ],
+                "mm": [
+                  "mm"
+                ],
+                "ft": [
+                  "ft",
+                  "feet"
+                ],
+                "mg/L": [
+                  "mg/L"
+                ]
+              }
+            }
+          },
+          "required": [
+            "station_id",
+            "date",
+            "value",
+            "units"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "availability": {
+        "type": "string",
+        "enum": [
+          "all",
+          "some",
+          "none"
+        ],
+        "description": "Whether all requested records exist.",
+        "x-cues": {
+          "all": [
+            "all records",
+            "complete"
+          ],
+          "some": [
+            "partial",
+            "some records"
+          ],
+          "none": [
+            "no records",
+            "unavailable"
+          ]
+        }
+      }
+    },
+    "required": [
+      "requester",
+      "request_type",
+      "records",
+      "availability"
+    ],
+    "additionalProperties": false
+  },
+  "facts_examples": [
+    {
+      "requester": "Ms. Alder",
+      "request_type": "streamflow",
+      "records": [
+        {
+          "station_id": "ST-114",
+          "date": "2024-03-02",
+          "value": 42.5,
+          "units": "cfs"
+        }
+      ],
+      "availability": "all"
+    }
+  ],
+  "onet_task_ids": [
+    "22301"
+  ]
+}
