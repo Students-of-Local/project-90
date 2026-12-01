@@ -74,6 +74,14 @@ class HeldoutLeak(QueueError):
     pass
 
 
+def failed_before_heldout(row: Mapping) -> bool:
+    """A failed row records the last stage that finished, so the stage that failed is the next one. A held-out
+    failure leaves the row at dev_eval."""
+    if row["status"] != "failed" or row["stage"] == STAGES[-1]:
+        return False
+    return STAGES[STAGES.index(row["stage"]) + 1] not in QUEUE_STAGES
+
+
 class HeldoutFailed(QueueError):
     """The blind grading failed: terminal for this attempt, so the family fails at once with no retries."""
 
@@ -672,8 +680,7 @@ class Queue:
                 reason = f"origin/{row['branch']} is not last_commit"
             # A stage that failed before held-out leaves dead partial output, which a retry would reset anyway; only
             # its ignored files would outlive that reset, so only they keep the worktree.
-            elif (stray := self._stray_file(family_id, path, ignored_only=row["status"] == "failed"
-                                            and row["stage"] not in QUEUE_STAGES)) is not None:
+            elif (stray := self._stray_file(family_id, path, ignored_only=failed_before_heldout(row))) is not None:
                 reason = f"not on the branch: {stray[:80]}"
         if reason is not None:
             LOG.warning("family %s: worktree kept: %s", family_id, reason)
