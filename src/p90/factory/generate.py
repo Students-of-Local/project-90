@@ -12,26 +12,12 @@ from collections import Counter
 from pathlib import Path
 
 from p90.factory.queue import QueueError, _canon, _documents, _nodes, heldout_values
+from p90.script_runner import CHECK_DRIVER, checker_files, driver_stdin, driver_verdicts
 
 CHECK_TIMEOUT = 300
 # A dev ("d-") or held-out ("h-") row id: short and plain, so no case text can ride in it.
 ROW_ID = re.compile(r"[dh]-[A-Za-z0-9-]{1,40}")
 JUNK = " }junk"
-# Runs in the sandbox: loads the model-written checker and reports, per (case, output), whether it rejects.
-DRIVER = """import contextlib, importlib.util, io, json, sys
-spec = importlib.util.spec_from_file_location("p90_check", sys.argv[1])
-mod = importlib.util.module_from_spec(spec)
-with contextlib.redirect_stdout(io.StringIO()):
-    spec.loader.exec_module(mod)
-rejected = []
-for case, output in json.load(sys.stdin):
-    try:
-        with contextlib.redirect_stdout(io.StringIO()):
-            rejected.append(bool(mod.check_grade(case, output)))
-    except Exception:
-        rejected.append(True)
-sys.stdout.write("\\n" + json.dumps(rejected))
-"""
 
 
 class GateFailed(QueueError):
@@ -100,19 +86,15 @@ def mutations(expected, schema: dict | None) -> list[tuple[str, object]]:
 
 
 def rejected(sandbox, check: Path, pairs: list[tuple[dict, str]]) -> list[bool]:
-    """Whether the checker rejects each (case, output), in one sandboxed run."""
+    """Whether the checker rejects each (case, output), in one sandboxed run of the driver and files the evals use."""
     if not pairs:
         return []
-    # A scratch copy of the scripts folder, so the checker can import its own helpers and nothing else.
-    done = sandbox(["python3", "-I", "-c", DRIVER, check.name], {".": check.parent}, CHECK_TIMEOUT,
-                   stdin=json.dumps(pairs).encode())
-    try:
-        result = json.loads(done.stdout.decode("utf-8", "replace").rsplit("\n", 1)[-1])
-    except ValueError:
-        result = None
-    if done.returncode != 0 or not isinstance(result, list) or len(result) != len(pairs):
+    nonce, stdin = driver_stdin([["grade", case, output] for case, output in pairs])
+    done = sandbox(["python3", "-I", "-c", CHECK_DRIVER], checker_files(check), CHECK_TIMEOUT, stdin=stdin)
+    found = driver_verdicts(done.stdout.decode("utf-8", "replace"), done.returncode, nonce, len(pairs))
+    if found is None:
         raise GateFailed("expected passes check", "the checker did not run")
-    return [bool(r) for r in result]
+    return [bool(problems) for problems in found]
 
 
 def data_gate(rows: list[dict], family: dict, per_task: int, check: Path, schema: dict | None, sandbox) -> None:
