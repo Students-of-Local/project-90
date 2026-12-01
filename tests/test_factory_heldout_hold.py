@@ -146,6 +146,25 @@ class HeldoutHoldCase(QueueHarness):
         self.assertEqual(len(self.parks("c")), 1)
         self.assertFalse([e for e in self.events if e["status"] == "failed"])
 
+    def test_a_hold_seen_only_under_the_grading_lock_gives_the_try_back(self) -> None:
+        self.at_dev_eval("c")
+        seen = iter([False, True])  # no hold when the stage starts; the list names only `a` once the lock is held
+        original = self.queue._heldout_held
+        self.queue._heldout_held = lambda family_id: next(seen, original(family_id))
+        self.queue.resume(self.author)
+        row = self.queue.row("c")
+        self.assertEqual((row["stage"], row["status"], row["attempts"]), ("dev_eval", "queued", 0))
+        self.assertEqual(row["parked_reason"], HELDOUT_HOLD_REASON)
+        self.assertEqual(self.graded, [])
+
+    def test_a_lasting_hold_posts_one_queue_parked_event(self) -> None:
+        self.hold("a\n")
+        self.at_dev_eval("c")
+        for _ in range(3):
+            self.queue.run(self.author, sleep=lambda seconds: None)
+        queue_parks = [e for e in self.events if e.get("event") == "factory.queue" and e["status"] == "parked"]
+        self.assertEqual(len(queue_parks), 1)
+
     def test_case_9_a_removed_file_holds_nobody(self) -> None:
         self.hold("a\n")
         self.hold(None)

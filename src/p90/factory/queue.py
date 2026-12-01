@@ -78,7 +78,14 @@ class HeldoutFailed(QueueError):
 
 
 class HeldoutHold(QueueError):
-    """The held-out stage is held for this family: no try is spent, and only a person lifts the hold."""
+    """The held-out stage is held for this family: no try is spent, and only a person lifts the hold.
+
+    `counted` is True when the hold was seen only under the grading lock, after the try was counted, so the
+    park gives that try back."""
+
+    def __init__(self, reason: str, *, counted: bool = False):
+        super().__init__(reason)
+        self.counted = counted
 
 
 @dataclass(frozen=True)
@@ -408,6 +415,7 @@ class Queue:
         self.now: Callable[[], datetime] = lambda: datetime.now(timezone.utc)
         self.wakes: list[datetime | None] = []
         self.not_before: dict[str, datetime] = {}  # families resting after a lost reply
+        self._parked_posted: tuple | None = None  # the queue state of the last queue-level parked event
 
     @contextmanager
     def _db(self) -> Iterator[sqlite3.Connection]:
@@ -668,6 +676,8 @@ class Queue:
         if not (path.exists() and path.read_text(encoding="utf-8").strip()):
             raise QueueError("the generator wrote no held-out cases")
         with self._lock("heldout", wait=True):  # one blind grading at a time
+            if stage == HELDOUT_STAGE and self._heldout_held(family_id):  # the list may have changed while this waited
+                raise HeldoutHold(HELDOUT_HOLD_REASON, counted=True)
             self.grader(GradeContext(family_id, seeds, worktree, path, stage))
 
     def add(self, family_id: str, *, seeds: tuple[int, ...] = DEFAULT_SEEDS, base: str = "origin/main") -> None:
@@ -806,8 +816,10 @@ class Queue:
         except LANE_WAITS as error:
             self._park(family_id, str(error), counted=False)
             self.wakes.append(self._wake(error))
-        except HeldoutHold as error:  # no try was started, so the plain park leaves attempts as they were
-            if row["status"] == "queued" and row["parked_reason"] == str(error):
+        except HeldoutHold as error:
+            if error.counted:  # seen under the grading lock after the try was counted: give it back
+                self._park(family_id, str(error), counted=False)
+            elif row["status"] == "queued" and row["parked_reason"] == str(error):  # no try was started
                 self._update(family_id, status="queued")  # parked and announced on an earlier pass
             else:
                 self._park(family_id, str(error))
@@ -842,7 +854,10 @@ class Queue:
             if [(r["id"], r["stage"], r["status"], r["attempts"]) for r in rows] != before:
                 continue
             wake = min((w for w in self.wakes if w is not None), default=None)
-            self._emit_queue("parked", wake)
+            state = (tuple((r["id"], r["stage"], r["status"], r["attempts"], r["parked_reason"]) for r in rows), wake)
+            if state != self._parked_posted:  # a hold that lasts days posts once, not every pass
+                self._emit_queue("parked", wake)
+                self._parked_posted = state
             if wake is None:
                 return rows
             self._sleep(max((wake - self.now()).total_seconds(), 0), sleep, gate)
