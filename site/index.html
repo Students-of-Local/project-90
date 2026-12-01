@@ -984,7 +984,9 @@ footer a { display: inline-flex; align-items: center; min-height: 24px; }
   var SP_MIN = { listing: 5, logo: 1000 }, SP_MAX = 9999;
   var SP_LOGO_OK = /^https:\/\/dbaney\.com\/p90\/sponsor\/logo\/sp-[0-9a-f]{16}\.png$/;
   var SP_FAIL = "Checkout is unavailable. Try again later.";
-  var spTier = "listing", spBusy = false;
+  // Each tier keeps its own amount, so Logo then Name puts back the Name amount instead of leaving $1,000.
+  // A tier not picked yet takes the amount on screen (raised to $1,000 for a logo).
+  var spTier = "listing", spBusy = false, spAmt = { listing: null, logo: null };
   // Sponsor and checkout links must be plain https URLs; anything else renders as text or is not followed.
   function httpsUrl(u) {
     if (typeof u !== "string") return null;
@@ -998,10 +1000,14 @@ footer a { display: inline-flex; align-items: center; min-height: 24px; }
     $("sp-tier").addEventListener("click", function (e) {
       var b = e.target.closest("button[data-tier]");
       if (!b) return;
-      spTier = b.getAttribute("data-tier") === "logo" ? "logo" : "listing";
+      var next = b.getAttribute("data-tier") === "logo" ? "logo" : "listing";
+      if (next === spTier) return;
+      spAmt[spTier] = amt.value;
+      spTier = next;
       [].forEach.call($("sp-tier").querySelectorAll("button"), function (x) { x.setAttribute("aria-pressed", String(x === b)); });
       amt.min = String(SP_MIN[spTier]);
-      if (spTier === "logo" && !(Number(amt.value) >= SP_MIN.logo)) amt.value = String(SP_MIN.logo);
+      var keep = spAmt[spTier] === null ? amt.value : spAmt[spTier];
+      amt.value = spTier === "logo" && !(Number(keep) >= SP_MIN.logo) ? String(SP_MIN.logo) : keep;
       st.textContent = "";
     });
     $("sponsor-form").addEventListener("submit", function (e) {
