@@ -36,14 +36,21 @@ const FIX = (name) => fresh(JSON.parse(fs.readFileSync(path.join(ROOT, "tests/fi
 const feedOf = (f) => Object.fromEntries(Object.entries(f).filter(([k]) => !k.startsWith("_")));
 
 // A fixture hub: GET /p90/api/live serves hub.feed; /p90/api/desk serves its _desk, or 404 like today's hub;
-// /p90/api/ws speaks the hub's {type:"state"} frames.
+// /p90/api/ws speaks the hub's {type:"state"} frames. POST /p90/api/sponsor/checkout answers with hub.checkout
+// (503 "Sponsorships open soon" by default, as the worker does with no Stripe key) and records each body.
 function startHub() {
-  const hub = { feed: FIX("empty"), deskUp: false, extraUnits: [], sockets: new Set(), wsEnabled: true, hits: [] };
+  const hub = { feed: FIX("empty"), deskUp: false, extraUnits: [], sockets: new Set(), wsEnabled: true, hits: [],
+    checkout: { status: 503, body: { error: "Sponsorships open soon" } }, checkouts: [] };
   const server = http.createServer((req, res) => {
     const url = new URL(req.url, "http://x");
     hub.hits.push(url.pathname);
     const json = (body, status = 200) => { res.writeHead(status, { "Content-Type": MIME[".json"], "Cache-Control": "no-store" }); res.end(JSON.stringify(body)); };
     if (url.pathname === "/p90/api/live") return json(feedOf(hub.feed));
+    if (url.pathname === "/p90/api/sponsor/checkout" && req.method === "POST") {
+      let raw = "";
+      req.on("data", (c) => { raw += c; });
+      return req.on("end", () => { hub.checkouts.push(JSON.parse(raw)); json(hub.checkout.body, hub.checkout.status); });
+    }
     if (url.pathname === "/p90/api/desk") return hub.deskUp ? json({ ok: true, units: [...(hub.feed._desk || []), ...hub.extraUnits] }) : json({ error: "Not found" }, 404);
     let rel = url.pathname.replace(/^\/p90\//, "");
     if (rel === "" || rel.endsWith("/")) rel += "index.html";
@@ -125,7 +132,8 @@ async function main() {
     assert.match(await text(page, "#units"), /No open units yet/);
     assert.equal(await page.$eval("#filters", (e) => e.hidden), true);
     assert.equal(await page.$eval("#groups", (e) => e.hidden), true);
-    assert.equal(await page.$$eval("input", (els) => els.length), 0, "the page collects no tokens or other input");
+    assert.deepEqual(await page.$$eval("input, textarea", (els) => els.map((e) => `${e.id}:${e.type}`)), ["sp-amount:number"],
+      "the only input is the sponsor amount; the page collects no tokens");
     assert.ok(hub.hits.includes("/p90/api/live"), "first paint comes from /p90/api/live");
     await page.waitForFunction(() => /Desk unavailable\. Trying again in \d+ seconds\./.test(document.getElementById("desk-count").textContent));
     const firstHits = deskHits(hub);
@@ -274,6 +282,8 @@ async function main() {
     assert.equal(await text(p4, "#ro-line"), "No live feed on this copy");
     assert.match(await text(p4, "#units"), /The desk is on the live page\./);
     assert.match(await text(p4, "#prompt"), /curl -sS https:\/\/dbaney\.com\/p90\/api\/desk/);
+    await p4.click("#sp-go");
+    assert.equal(await p4.$eval("#sp-status a", (a) => a.href), "https://dbaney.com/p90/#sponsors", "a mirror sends sponsors to the live page");
     await new Promise((r) => setTimeout(r, 500));
     assert.deepEqual(apiCalls, [], "a mirror never calls its own /p90/api");
     await mirror.close();
@@ -345,12 +355,104 @@ async function main() {
     assert.equal((await look()).bg, "rgb(13, 17, 22)");
     await themed.close();
 
+    // Case 12 (spec case 23): the Sponsor button with no Stripe key on the server shows "Sponsorships open soon" and stays put.
+    // Then: the logo tier lifts the amount to $1,000, an out-of-range amount never reaches the hub, a checkout_url
+    // that is not https is not followed, and a real one is.
+    const p8 = await ctx.newPage();
+    p8.on("pageerror", (e) => errors.push(String(e)));
+    await p8.route("https://checkout.stripe.com/**", (route) => route.fulfill({ status: 200, contentType: "text/html", body: "<title>checkout</title>" }));
+    hub.feed = FIX("empty"); hub.deskUp = false; hub.checkouts = [];
+    await p8.goto(hub.url);
+    await p8.click("a.btn-primary[href='#sponsors']");
+    assert.equal(await p8.$eval("#sponsor-form", (e) => e.hidden), false);
+    assert.equal(await p8.inputValue("#sp-amount"), "25");
+    await p8.click("#sp-go");
+    await p8.waitForFunction(() => document.getElementById("sp-status").textContent === "Sponsorships open soon.");
+    assert.deepEqual(hub.checkouts, [{ tier: "listing", amount_usd: 25 }]);
+    assert.equal(p8.url(), hub.url + "#sponsors", "no redirect");
+    assert.equal(await p8.$eval("#sp-go", (b) => b.disabled), false);
+    await p8.click('#sp-tier button[data-tier="logo"]');
+    assert.equal(await p8.inputValue("#sp-amount"), "1000");
+    assert.equal(await p8.$eval('#sp-tier button[data-tier="logo"]', (b) => b.getAttribute("aria-pressed")), "true");
+    await p8.fill("#sp-amount", "500");
+    await p8.click("#sp-go");
+    assert.equal(await text(p8, "#sp-status"), "A logo takes $1,000 to $9,999, in whole dollars.");
+    await p8.click('#sp-tier button[data-tier="listing"]');
+    await p8.fill("#sp-amount", "12.5");
+    await p8.click("#sp-go");
+    assert.equal(await text(p8, "#sp-status"), "Enter $5 to $9,999, in whole dollars.");
+    assert.equal(hub.checkouts.length, 1, "amounts out of range never reach the hub");
+    hub.checkout = { status: 429, body: { error: "Too many checkouts from this address. Try again in an hour." } };
+    await p8.fill("#sp-amount", "40");
+    await p8.click("#sp-go");
+    await p8.waitForFunction(() => /Too many checkouts/.test(document.getElementById("sp-status").textContent));
+    hub.checkout = { status: 200, body: { checkout_url: "javascript:alert(1)" } };
+    await p8.click("#sp-go");
+    await p8.waitForFunction(() => document.getElementById("sp-status").textContent === "Checkout is unavailable. Try again later.");
+    assert.equal(p8.url(), hub.url + "#sponsors");
+    hub.checkout = { status: 200, body: { checkout_url: "https://checkout.stripe.com/c/pay/cs_test_fixture" } };
+    await p8.click('#sp-tier button[data-tier="logo"]');
+    await p8.fill("#sp-amount", "2500");
+    await p8.click("#sp-go");
+    await p8.waitForURL("https://checkout.stripe.com/c/pay/cs_test_fixture");
+    assert.deepEqual(hub.checkouts.at(-1), { tier: "logo", amount_usd: 2500 });
+    await p8.close();
+
+    // Case 13 (spec case 24): a wall with one logo and two names. Logos come first at one height, then names in the hub's order,
+    // then the footer line. Names render as text, and only https links are kept, with rel="nofollow sponsored noopener".
+    const logoUrl = "https://dbaney.com/p90/sponsor/logo/sp-00112233445566aa.png";
+    const p9 = await ctx.newPage();
+    p9.on("pageerror", (e) => errors.push(String(e)));
+    await p9.route(logoUrl, (route) => route.fulfill({ status: 200, contentType: "image/png", body: fs.readFileSync(path.join(SITE, "favicon-32.png")) }));
+    hub.feed = { ...FIX("empty"), sponsors_top: [
+      { id: "sp-00112233445566aa", name: "Acme Logo Co", url: "https://acme.example/", tier: "logo", logo_url: logoUrl },
+      { id: "sp-00112233445566bb", name: "<script>x</script>", url: "javascript:x", tier: "listing", logo_url: null },
+      { id: "sp-00112233445566cc", name: "Plain Name", url: "https://plain.example/p", tier: "listing", logo_url: null },
+      { id: "sp-00112233445566dd", name: "Bad Logo", url: null, tier: "logo", logo_url: "https://evil.example/x.png" },
+    ] };
+    await p9.goto(hub.url);
+    await p9.waitForFunction(() => document.querySelectorAll("#logos img").length === 1);
+    await p9.waitForFunction(() => document.querySelector("#logos img").complete);
+    const wall = await p9.evaluate(() => {
+      const img = document.querySelector("#logos img");
+      const logos = document.getElementById("logos"), names = document.getElementById("names");
+      return {
+        hidden: logos.hidden, src: img.getAttribute("src"), alt: img.alt, height: img.getBoundingClientRect().height,
+        rel: img.closest("a").rel, href: img.closest("a").href,
+        logosFirst: Boolean(logos.compareDocumentPosition(names) & Node.DOCUMENT_POSITION_FOLLOWING),
+        names: [...names.querySelectorAll("li")].map((li) => li.textContent),
+        links: [...names.querySelectorAll("a")].map((a) => [a.textContent, a.href, a.rel]),
+        scripts: names.querySelectorAll("script").length,
+        fine: document.querySelector("#sponsors .fine").textContent,
+        fineLast: names.compareDocumentPosition(document.querySelector("#sponsors .fine")) & Node.DOCUMENT_POSITION_FOLLOWING,
+      };
+    });
+    assert.equal(wall.hidden, false);
+    assert.equal(wall.src, logoUrl);
+    assert.equal(wall.alt, "Acme Logo Co");
+    assert.equal(wall.height, 48, "logos render at one height");
+    assert.equal(wall.rel, "nofollow sponsored noopener");
+    assert.equal(wall.href, "https://acme.example/");
+    assert.ok(wall.logosFirst, "logos come before names");
+    assert.deepEqual(wall.names, ["<script>x</script>", "Plain Name", "Bad Logo"], "names keep the hub's order; a logo URL off the hub shows as a name");
+    assert.deepEqual(wall.links, [["Plain Name", "https://plain.example/p", "nofollow sponsored noopener"]], "javascript: URLs are not linked");
+    assert.equal(wall.scripts, 0, "a name is text, never markup");
+    assert.equal(wall.fine, "Paid listing. Not tax-deductible.");
+    assert.ok(wall.fineLast, "the footer line follows the names");
+    assert.equal(await text(p9, "#names"), "<script>x</script>Plain NameBad Logo");
+    // The logo PNGs are light ink; the light theme darkens them so they read on its background.
+    await p9.click("#theme-toggle");
+    assert.equal(await p9.$eval("#logos img", (i) => getComputedStyle(i).filter), "brightness(0.25)");
+    await p9.click("#theme-toggle");
+    assert.equal(await p9.$eval("#logos img", (i) => getComputedStyle(i).filter), "none");
+    await p9.close();
+
     assert.deepEqual(errors, []);
     if (shotsDir) {
       for (const name of ["empty", "loaded", "live-today", "forward-grouped"]) await shoot(browser, hub, name, shotsDir);
       console.log(`screenshots in ${shotsDir}`);
     }
-    console.log("site browser test: 11 cases passed");
+    console.log("site browser test: 13 cases passed");
   } finally {
     await browser.close();
     hub.close();
