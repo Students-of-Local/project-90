@@ -1,4 +1,4 @@
-"""The grounding gate (PILOT-DIAGNOSIS "Factory change", rule 2): cases 4 to 11, 24 to 27 and 33 to 38."""
+"""The grounding gate (PILOT-DIAGNOSIS "Factory change", rule 2): cases 4 to 11, 24 to 27 and 43 to 54."""
 from __future__ import annotations
 
 import tempfile
@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 
 from p90.factory.author import PROMPTS
-from p90.factory.generate import GateFailed, answer_rows, fact_leaves, grounded, input_text
+from p90.factory.generate import GateFailed, answer_rows, fact_leaves, grounded, input_texts
 from tests.factory_family_fixtures import generator, test_sandbox
 from tests import test_factory_answer_key as answer_key
 
@@ -85,12 +85,12 @@ class Cases(unittest.TestCase):
     def test_case_27_an_object_input_keeps_its_unicode(self) -> None:
         metric = "On‑time delivery rate"
         row_input = {"metric": metric, "n": 5}
-        self.assertEqual(input_text(row_input), '{"metric": "On‑time delivery rate", "n": 5}')
+        self.assertEqual(input_texts(row_input), (["metric", "n", metric], ["metric", "n", metric, "5"]))
         self.assertEqual(gate({"metric": metric}, {"metric": {"type": "string"}}, row_input), "accepted")
         self.assertEqual(gate({"n": 5}, {"n": {"type": "integer"}}, row_input), "accepted")
 
 
-    def test_case_33_a_negative_number(self) -> None:
+    def test_case_43_a_negative_number(self) -> None:
         balance = {"balance": {"type": "integer"}}
         for text in ("balance -5", "balance \u22125", "-5 left", "(-5)", "balance: -5"):
             with self.subTest(text):
@@ -98,14 +98,14 @@ class Cases(unittest.TestCase):
                 self.assertEqual(gate({"balance": 5}, balance, text), REFUSED)
         self.assertEqual(gate({"balance": -5}, balance, "balance 5"), REFUSED)
 
-    def test_case_34_a_hyphen_after_a_digit_or_letter_is_not_a_sign(self) -> None:
+    def test_case_44_a_hyphen_after_a_digit_or_letter_is_not_a_sign(self) -> None:
         month = {"month": {"type": "integer"}}
         for text in ("2024-05", "item-5", "A-5"):
             with self.subTest(text):
                 self.assertEqual(gate({"month": 5}, month, text), "accepted")
                 self.assertEqual(gate({"month": -5}, month, text), REFUSED)
 
-    def test_case_35_a_token_never_stops_inside_a_longer_run(self) -> None:
+    def test_case_45_a_token_never_stops_inside_a_longer_run(self) -> None:
         n = {"n": {"type": "integer"}}
         self.assertEqual(gate({"n": 1234}, n, "1,2345"), REFUSED)
         self.assertEqual(gate({"n": 1}, n, "1,2345"), REFUSED)
@@ -114,7 +114,7 @@ class Cases(unittest.TestCase):
                 self.assertEqual(gate({"n": value}, n, "1, 2, 3"), "accepted")
         self.assertEqual(gate({"n": 1344}, n, "1,344, then 9"), "accepted")
 
-    def test_case_36_percent_must_be_a_whole_word(self) -> None:
+    def test_case_46_percent_must_be_a_whole_word(self) -> None:
         for text in ("5 percentile", "5 percentage points", "5 percents"):
             with self.subTest(text):
                 self.assertEqual(gate({"rate": 5}, {"rate": PERCENT}, text), REFUSED)
@@ -122,20 +122,90 @@ class Cases(unittest.TestCase):
             with self.subTest(text):
                 self.assertEqual(gate({"rate": 5}, {"rate": PERCENT}, text), "accepted")
 
-    def test_case_37_an_empty_string_fact_is_not_stated(self) -> None:
+    def test_case_47_an_empty_string_fact_is_not_stated(self) -> None:
         self.assertEqual(gate({"customer": ""}, {"customer": {"type": "string"}}, "Bill to: , total 5"), REFUSED)
 
-    def test_case_38_a_nan_or_infinite_number_fact_is_a_row_format_failure(self) -> None:
-        for value in (float("nan"), float("inf"), float("-inf")):
-            with self.subTest(value):
-                self.assertEqual(gate({"total": value}, {"total": {"type": "number"}}, "total nan inf -inf 5"),
-                                 "gate row format failed: row 1")
+    def test_case_48_a_decimal_is_one_token(self) -> None:
+        """r2-141-H1: a token never backtracks out of a decimal, so its whole part alone is not stated."""
+        n = {"n": {"type": "number"}}
+        for value, text, found in ((1.5, "widget,1.50,3", "accepted"), (3, "widget,1.50,3", "accepted"),
+                                   (1, "widget,1.50,3", REFUSED), (40.7, "40.7,74.0", "accepted"),
+                                   (74, "40.7,74.0", "accepted"), (40, "40.7,74.0", REFUSED)):
+            with self.subTest(value=value, text=text):
+                self.assertEqual(gate({"n": value}, n, text), found)
+        for value in (1.2, 1, 2, 3, 2.3, 1.23):
+            with self.subTest(value=value, text="version 1.2.3"):
+                self.assertEqual(gate({"n": value}, n, "version 1.2.3"), REFUSED)
 
-    def test_generator_prompts_forbid_empty_string_facts(self) -> None:
+    def test_case_49_a_comma_list_without_spaces(self) -> None:
+        """r2-141-H2: a comma before a digit ends a token unless three digits follow it as a thousands group."""
+        n = {"n": {"type": "integer"}}
+        for value in (12, 3):
+            with self.subTest(value):
+                self.assertEqual(gate({"n": value}, n, "widget,12,3"), "accepted")
+        self.assertEqual(gate({"n": 123}, n, "widget,12,3"), REFUSED)
+        self.assertEqual(gate({"n": 1}, n, "1,234"), REFUSED)
+        self.assertEqual(gate({"n": 1234}, n, "1,234"), "accepted")
+        for value in (1, 1234, 12345):
+            with self.subTest(value=value, text="1,2345"):
+                self.assertEqual(gate({"n": value}, n, "1,2345"), REFUSED)
+
+    def test_case_50_a_blank_string_fact_is_not_stated(self) -> None:
+        """r2-141-M1: whitespace states nothing, in a string input or an object one."""
+        customer = {"customer": {"type": "string"}}
+        for fact in (" ", "  ", "\t", "\n"):
+            for row_input in ("Bill to: \t\n , total 5", {"customer": "Bill to: \t\n", "note": " "}):
+                with self.subTest(fact=fact, row_input=row_input):
+                    self.assertEqual(gate({"customer": fact}, customer, row_input), REFUSED)
+
+    def test_case_51_a_huge_integer_fact(self) -> None:
+        """r2-141-M2: an int too big for math.isfinite fits facts_schema and is stated by its digits."""
+        count = {"count": {"type": "integer"}}
+        big = 10 ** 400
+        self.assertEqual(gate({"count": big}, count, f"count {big}"), "accepted")
+        self.assertEqual(gate({"count": big}, count, {"count": big}), "accepted")
+        self.assertEqual(gate({"count": big + 1}, count, f"count {big}"), REFUSED)
+        huge = "1" + "0" * 5000  # past the int to str digit limit
+        self.assertIs(grounded(10 ** 5000, {"type": "integer"}, ([], [huge])), True)
+        self.assertIs(grounded(10 ** 5000 + 1, {"type": "integer"}, ([], [huge])), False)
+
+    def test_case_52_an_object_input_states_its_own_strings(self) -> None:
+        """r2-141-M3: string facts are checked against the input's strings and keys, not its JSON text."""
+        note = {"note": {"type": "string"}}
+        for fact in ("line1\nline2", 'say "hi"', "C:\\temp", "tab\there"):
+            with self.subTest(fact=fact):
+                self.assertEqual(gate({"note": fact}, note, {"body": {"lines": [f"memo: {fact}."]}}), "accepted")
+        self.assertEqual(gate({"note": "nline2"}, note, {"body": "line1\nline2"}), REFUSED)
+        self.assertEqual(gate({"note": "u00e9"}, note, {"body": "caf\u00e9"}), REFUSED)
+        self.assertEqual(gate({"note": "ship_to"}, note, {"ship_to": 5}), "accepted")
+        self.assertEqual(gate({"note": "true"}, note, {"paid": True, "due": None}), REFUSED)
+        self.assertEqual(gate({"note": "5"}, note, {"n": 5}), REFUSED)
+
+    def test_case_53_an_object_input_states_numbers_in_strings_and_number_values(self) -> None:
+        """r2-141-M3: number facts use the token scan over each string value and each number value."""
+        n = {"n": {"type": "number"}}
+        row_input = {"memo": "1,344 of 1,962", "price": 12.5, "big": 1e20, "debt": -5, "paid": True, "lines": [{"q": 7}]}
+        for value in (1344, 1962, 12.5, 1e20, -5, 7):
+            with self.subTest(value):
+                self.assertEqual(gate({"n": value}, n, row_input), "accepted")
+        for value in (5, 1, 20, 0):
+            with self.subTest(value):
+                self.assertEqual(gate({"n": value}, n, row_input), REFUSED)
+        self.assertEqual(gate({"n": 5}, {"n": PERCENT}, {"rate": 5}), REFUSED)
+        self.assertEqual(gate({"n": 5}, {"n": PERCENT}, {"rate": "5%"}), "accepted")
+        self.assertEqual(gate({"n": 12}, n, {"a": "1", "b": "2"}), REFUSED)
+
+    def test_case_54_an_object_input_enum_cue(self) -> None:
+        self.assertEqual(gate({"kind": "on_time"}, {"kind": KIND}, {"status": "arrived ON TIME"}), "accepted")
+        self.assertEqual(gate({"kind": "on_time"}, {"kind": KIND}, {"status": "on\ntime"}), REFUSED)
+
+    def test_generator_prompts_forbid_blank_facts_and_bare_comma_lists(self) -> None:
         for name in ("generator_a.md", "generator_b.md", "generator_c.md"):
             with self.subTest(name):
                 text = " ".join((PROMPTS / name).read_text(encoding="utf-8").split())
-                self.assertIn('Never emit an empty string fact (`""`)', text)
+                self.assertIn("A string fact is never empty or only whitespace", text)
+                self.assertIn("Separate numbers in a list with a comma and a space; a comma directly between digits "
+                              "reads as a thousands separator.", text)
 
 class Leaves(unittest.TestCase):
     def test_every_leaf_is_checked_and_arrays_by_each_element(self) -> None:

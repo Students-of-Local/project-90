@@ -234,23 +234,29 @@ but that is untested.
    writes one. When `answer.py` or `check_grade` fails every row of one generator reply, the key is wrong, not the
    rows: the spec's model is charged, the reply's model gets no outcome, and the queue sends the family back to the
    spec stage as a rewind does, failing it after 3 such faults since the last hand rewind or retry.
-2. **Grounding gate.** Every leaf of a row's `facts` must be grounded in its input text, by its kind in
-   `facts_schema`. The input text is the input itself when it is a string; any other input is rendered with
-   `json.dumps(input, sort_keys=True, ensure_ascii=False)`.
+2. **Grounding gate.** Every leaf of a row's `facts` must be grounded in its input, by its kind in `facts_schema`.
+   A string input is the one text for every kind. Any other input is walked, never dumped as JSON: its strings and
+   keys at any depth are the texts for string and `enum` facts, and those plus each finite number value written out
+   in plain decimal (`1e20` as `100000000000000000000`) are the texts for number facts. A boolean or null states
+   nothing. So a string fact with a newline, quote or backslash can be stated, and the escape `\n` in a dump never
+   states `n`. A fact must be stated within one text.
    - Number tokens are the matches of the regex
-     `(?<![\d.])(?:(?<![^\W_])(?P<sign>[-\u2212]))?(?P<digits>\d+(?:,\d{3})*(?:\.\d+)?)(?!,?\d)` in the input
+     `(?<![\d.])(?:(?<![^\W_])(?P<sign>[-\u2212]))?(?P<digits>\d+(?:,\d{3})*(?:\.\d+)?)(?!\.?\d|,\d{3})` in a
      text, with commas removed. A token is negative when `-` or U+2212 sits right before its first digit and the
      character before that sign is not a letter or digit (or the sign starts the text): `balance -5` states -5,
      while `2024-05` states 5. A number fact matches when a token has the same sign and the same `Decimal` value (so
      `12.5` matches `$12.50`, `5` matches `5x`, and `134` does not match `1340`); a positive fact never matches a
-     negative token, and the reverse. A token never ends where `,` and a digit or a digit follow, so `1,2345` states
-     no `1,234`, while `1, 2, 3` states 1, 2 and 3. A number fact marked `"x-percent": true` matches only a token
-     followed directly by `%` or by ` percent` as a whole word (so not `percentile` or `percentage`). A number fact
-     that is NaN or infinite does not fit `facts_schema` (`row format`).
-   - A string fact must appear in the input text exactly, case included, with no letter or digit directly before or
-     after it. An empty string fact counts as not stated, and the generator prompts say never to emit one.
+     negative token, and the reverse. A token never ends where a digit, `.` and a digit, or `,` and three digits
+     follow, so a decimal is one token or none: `widget,1.50,3` states 1.5 and 3 but not 1, and `1.2.3` states
+     nothing. `1,234` states 1234 and not 1, and `1,2345` states neither 1 nor 1234, while `widget,12,3` states 12
+     and 3. The generator prompts say to separate list numbers with a comma and a space. A number fact marked
+     `"x-percent": true` matches only a token followed directly by `%` or by ` percent` as a whole word (so not
+     `percentile` or `percentage`). A number fact that is NaN or infinite does not fit `facts_schema` (`row format`).
+   - A string fact must appear in a text exactly, case included, with no letter or digit directly before or after
+     it. A string fact that is empty or only whitespace counts as not stated, and the generator prompts say never to
+     emit one.
    - An `enum` fact must declare `"x-cues"`: for each value, a list of phrases that signal it. The spec gate refuses
-     an enum fact with a value that has no cues. The input text must contain at least one cue of the row's value,
+     an enum fact with a value that has no cues. A text must contain at least one cue of the row's value,
      ignoring case, with no letter or digit directly before or after it. Limit: a cue also matches inside a negation
      ("not on time").
 
@@ -317,7 +323,7 @@ suggests; rules 3 to 6 keep the answer key and the validation split honest.
 | 24 | Facts `{"quantity": 5}`, input "5x Hardware 97" | accepted |
 | 25 | Facts `{"unit_price": 12.5}`, input "Paper $12.50" | accepted |
 | 26 | Facts `{"count": 134}`, input "1340 units" | refused: `fact not in input` |
-| 27 | Input object `{"metric": "On\u2011time delivery rate", "n": 5}`, facts `{"metric": "On\u2011time delivery rate"}` | accepted (rendered with `ensure_ascii=False`) |
+| 27 | Input object `{"metric": "On\u2011time delivery rate", "n": 5}`, facts `{"metric": "On\u2011time delivery rate"}` | accepted (the walk reads the string itself) |
 | 28 | `facts_schema` enum `kind` with values `on_time`, `fulfillment`, cues given for `on_time` only | spec gate refuses |
 | 29 | Answer schema `lines` array of objects with `"description": {"type": "string"}` and no mark | spec gate refuses; with `"x-from-fact": "lines[].description"` it passes |
 | 30 | Task 20303's 4 rows all `kind` `defect_pct`, with `"x-task-values": {"20303": ["defect_pct"]}` | accepted (one value for that task) |
@@ -338,6 +344,13 @@ suggests; rules 3 to 6 keep the answer key and the validation split honest.
 | 45 | Facts `{"n": 1234}`, input "1,2345"; and facts `{"n": 2}`, input "1, 2, 3" | 1234 refused: `fact not in input`; 2 accepted |
 | 46 | Facts `{"rate": 5}` marked `x-percent`, input "5 percentile" or "5 percentage points"; and input "5 percent." | the first two refused: `fact not in input`; the last accepted |
 | 47 | Facts `{"customer": ""}`, input "Bill to: , total 5" | refused: `fact not in input` |
+| 48 | Facts `{"n": 1.5}` or `{"n": 3}`, input "widget,1.50,3"; facts `{"n": 1}` with the same input; facts `{"n": 1.2}`, input "version 1.2.3" | 1.5 and 3 accepted; 1 and 1.2 refused: `fact not in input` |
+| 49 | Facts `{"n": 12}` or `{"n": 3}`, input "widget,12,3"; facts `{"n": 1}`, input "1,234" | 12 and 3 accepted; 1 refused: `fact not in input` |
+| 50 | Facts `{"customer": " "}` or a tab or newline, in a string or an object input that holds whitespace | refused: `fact not in input` |
+| 51 | Facts `{"count": 10**400}`, input "count " and its digits | accepted |
+| 52 | Object input `{"body": "line1\nline2"}`, facts `{"note": "line1\nline2"}`; and facts `{"note": "nline2"}` | the first accepted; `nline2` refused: `fact not in input` |
+| 53 | Object input `{"memo": "1,344 of 1,962", "price": 12.5, "big": 1e20, "debt": -5}`, number facts 1344, 12.5, 1e20 and -5; and 5 or 20 | the first four accepted; 5 and 20 refused: `fact not in input` |
+| 54 | Object input `{"status": "arrived ON TIME"}`, facts `{"kind": "on_time"}` | accepted |
 
 ## What could not be done
 
