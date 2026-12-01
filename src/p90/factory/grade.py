@@ -70,21 +70,29 @@ def certify_skill(skill_id: str, root: Path):
     return evaluate_certification(skill_id, root, official=True)
 
 
-def base_protocol(worktree: Path, family_id: str, model: str) -> tuple[dict, str]:
-    """The protocol rebuilt from the family file on the base branch (the parent of the claim commit), and that
-    file's hash. Nothing a teacher or a sandboxed script wrote on the family branch feeds into it."""
-    git = lambda *args: subprocess.run(["git", *args], cwd=worktree, capture_output=True)  # noqa: E731
-    found = git("log", "--format=%H", "--grep=^P90-Stage: claimed$")
+def git(worktree: Path, *args: str) -> subprocess.CompletedProcess:
+    return subprocess.run(["git", *GIT_SAFE, *args], cwd=worktree, capture_output=True)
+
+
+def base_file(worktree: Path, name: str) -> bytes | None:
+    """A file as the base branch had it when the family was claimed: at the claim commit's parent, by sha, so
+    nothing a teacher or a sandboxed script wrote on the family branch feeds into it. None if it was not there."""
+    found = git(worktree, "log", "--format=%H", "--grep=^P90-Stage: claimed$")
     claims = found.stdout.decode().split() if found.returncode == 0 else []
-    name = family_path(worktree, family_id).relative_to(worktree).as_posix()
-    shown = git("show", f"{claims[-1]}^:{name}") if claims else None
-    if shown is None or shown.returncode:
+    shown = git(worktree, "show", f"{claims[-1]}^:{name}") if claims else None
+    return shown.stdout if shown is not None and shown.returncode == 0 else None
+
+
+def base_protocol(worktree: Path, family_id: str, model: str) -> tuple[dict, str]:
+    """The protocol rebuilt from the family file on the base branch, and that file's hash."""
+    shown = base_file(worktree, family_path(worktree, family_id).relative_to(worktree).as_posix())
+    if shown is None:
         raise QueueError("protocol changed")
     try:
-        family = validate_family(json.loads(shown.stdout), family_id)
+        family = validate_family(json.loads(shown), family_id)
     except (ValueError, QueueError) as exc:
         raise QueueError("protocol changed") from exc
-    sha = hashlib.sha256(shown.stdout).hexdigest()
+    sha = hashlib.sha256(shown).hexdigest()
     return protocol(family, sha, model), sha
 
 
@@ -92,10 +100,9 @@ def check_protocol(worktree: Path, family_id: str, model: str) -> dict:
     """The pre-registration must be byte for byte what the spec commit wrote, and equal to the protocol rebuilt
     from the base branch's family file for this student; the worktree's family file must be that same file."""
     name = skill_paths(family_id)["protocol"]
-    git = lambda *args: subprocess.run(["git", *args], cwd=worktree, capture_output=True)  # noqa: E731
-    found = git("log", "-1", "--format=%H", "--grep=^P90-Stage: spec$")
+    found = git(worktree, "log", "-1", "--format=%H", "--grep=^P90-Stage: spec$")
     sha = found.stdout.decode().strip()
-    committed = git("show", f"{sha}:{name}") if found.returncode == 0 and sha else None
+    committed = git(worktree, "show", f"{sha}:{name}") if found.returncode == 0 and sha else None
     current = worktree / name
     if committed is None or committed.returncode or not current.is_file() or current.read_bytes() != committed.stdout:
         raise QueueError("protocol changed")
@@ -149,9 +156,11 @@ def parse_verdict(text: str, task_id: str) -> dict:
 
 
 def read_jsonl(path: Path) -> list[dict]:
-    if not path.is_file():
-        return []
-    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+    return jsonl_rows(path.read_bytes()) if path.is_file() else []
+
+
+def jsonl_rows(data: bytes) -> list[dict]:
+    return [json.loads(line) for line in data.decode("utf-8").splitlines() if line.strip()]
 
 
 def append_jsonl(path: Path, row: dict) -> None:
@@ -194,41 +203,59 @@ class Grader:
         root, sid, folder = ctx.worktree, ctx.family_id, self.folder(ctx.family_id)
         if not scan_path(root / "skills" / sid, strict=True).passed:
             raise QueueError("held-out gate failed: scan")
+        from p90.runner import save_result
+
         tried = sorted(folder.glob("attempt-*.json"))
-        if len(tried) >= MAX_FAMILY_ATTEMPTS:
-            raise HeldoutFailed("attempt limit")
-        core = core_sha256(root / "skills" / sid)
+        core, cases = core_sha256(root / "skills" / sid), hashlib.sha256(ctx.heldout.read_bytes()).hexdigest()
         saved = [json.loads(path.read_text(encoding="utf-8")) for path in tried]
-        if any(entry["core_sha256"] == core for entry in saved):
-            raise HeldoutFailed("held-out rerun of an unchanged skill")
         logged = attempts.read_log(root)
-        for record in (r for entry in saved for r in entry["records"]):  # failed attempts are never committed
+        for record in (r for entry in saved for r in entry["records"]):  # the stage's own commit may never have landed
             if record not in logged:
                 attempts._append(root, record)
+        passed = next((entry for entry in saved if entry.get("status") == "passed"
+                       and (entry["core_sha256"], entry["heldout_sha256"]) == (core, cases)), None)
+        if passed:  # this attempt passed and was stopped before its commit: its result stands, with no rerun
+            shutil.copyfile(ctx.heldout, root / "skills" / sid / "evals" / "heldout.jsonl")
+            for result in passed["results"].values():
+                save_result(result, root)
+            return
+        if len(tried) >= MAX_FAMILY_ATTEMPTS:
+            raise HeldoutFailed("attempt limit")
+        if any(entry["core_sha256"] == core for entry in saved):
+            raise HeldoutFailed("held-out rerun of an unchanged skill")
+        if any(entry.get("heldout_sha256") == cases for entry in saved):
+            raise HeldoutFailed("held-out cases reused")
         shutil.copyfile(ctx.heldout, root / "skills" / sid / "evals" / "heldout.jsonl")
         model, before = protocol["student_model"], attempts.read_log(root)
         try:
             started = attempts.begin(root, sid, "eval", model)
         except attempts.AttemptError as error:
             raise HeldoutFailed("attempt limit" if "already has" in str(error) else "held-out rerun of an unchanged skill") from None
+        # Counted before the student sees a case: a kill from here on still uses up this skill and these cases.
+        record, entry = folder / f"attempt-{len(tried) + 1}.json", {"status": "started", "core_sha256": core,
+                                                                     "heldout_sha256": cases}
+
+        def save(**fields) -> None:
+            entry.update(fields, records=[r for r in attempts.read_log(root) if r not in before])
+            write_private(record, json.dumps(entry, indent=2))
+
+        save()
         results: dict[str, dict] = {}
         try:
-            from p90.runner import save_result
-
             for mode in ("bare", "distilled"):  # the bare baseline on the same split, model and settings
                 results[mode] = self.evaluate(sid, mode, root, model)
                 save_result(results[mode], root)
         except BaseException as exc:
             attempts.end(root, started, {"modes": {m: r["summary"] for m, r in results.items()}, "error": type(exc).__name__})
+            save(status="error")
             raise
         attempts.end(root, started, {"modes": {m: r["summary"] for m, r in results.items()}})
         reason = heldout_verdict(results["distilled"], family, read_jsonl(ctx.heldout))
         if reason:
-            records = [r for r in attempts.read_log(root) if r not in before]
-            write_private(folder / f"attempt-{len(tried) + 1}.json", json.dumps(
-                {"reason": reason, "core_sha256": core, "records": records, "eval": results["distilled"]}, indent=2))
+            save(status="failed", reason=reason, eval=results["distilled"])
             (folder / "seed").unlink(missing_ok=True)  # the next attempt draws fresh cases
             raise HeldoutFailed(reason)
+        save(status="passed", results=results)
         LOG.info("family %s: held-out passed", sid)
 
     def certified(self, ctx: GradeContext, protocol: dict, family: dict) -> None:
@@ -258,12 +285,17 @@ class Grader:
     def coverage(self, root: Path, sid: str, family: dict) -> list[str]:
         """RUBRIC.md item 9b: one verdict per (task, skill hash, prompt); the first one binds."""
         kind, checker = coverage_checker(Author(router=self.router).skill_text_authors(sid))
-        system = COVERAGE_BLOCK.search((root / COVERAGE_PROMPT).read_text(encoding="utf-8")).group(1).strip()
+        base, here = base_file(root, COVERAGE_PROMPT.as_posix()), root / COVERAGE_PROMPT
+        block = COVERAGE_BLOCK.search(base.decode("utf-8")) if base is not None else None
+        if block is None or here.is_symlink() or not here.is_file() or here.read_bytes() != base:
+            raise QueueError("coverage prompt changed")
+        system = block.group(1).strip()
         prompt_sha = hashlib.sha256(system.encode()).hexdigest()
         sha = attempts.skill_sha256(root / "skills" / sid)
         log, private = root / COVERAGE_DIR / f"{sid}.jsonl", self.folder(sid) / "coverage.jsonl"
         bound: dict[str, dict] = {}
-        for row in read_jsonl(private) + read_jsonl(log):  # the state copy survives a failed stage
+        merged = jsonl_rows(base_file(root, (COVERAGE_DIR / f"{sid}.jsonl").as_posix()) or b"")
+        for row in read_jsonl(private) + merged:  # the state copy survives a failed stage; the worktree's binds nothing
             if (row["skill_sha256"], row["prompt_sha256"]) == (sha, prompt_sha):
                 bound.setdefault(row["task_id"], row)
         lines = (root / "skills" / sid / "evals" / "heldout.jsonl").read_text(encoding="utf-8").splitlines()
