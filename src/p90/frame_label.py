@@ -39,7 +39,7 @@ RETRY_POLL = ("rate_limit", "server", "network", "timeout")
 RELEASED_ON = ("exhausted", "client", "rate_limit", "usage_limit")  # refused before any work was done
 FAMILY = "frame-label"
 PARKED = 3
-MAX_ATTEMPTS = 8  # a custom_id that fails this many times in all goes to failed.jsonl and is not resent
+MAX_ATTEMPTS = 12  # a custom_id that fails this many times in all goes to failed.jsonl and is not resent
 
 
 class Stop(Exception):

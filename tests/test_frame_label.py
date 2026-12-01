@@ -498,7 +498,7 @@ class LabelCase(unittest.TestCase):
         self.assertEqual(self.failed(), [])
 
     def test_r07_invalid_max_attempts_times_is_final(self) -> None:
-        self.assertEqual(MAX_ATTEMPTS, 8)
+        self.assertEqual(MAX_ATTEMPTS, 12)
         bulk = FakeBulk(texts={"haiku-1": [label(1)[:-1]] * MAX_ATTEMPTS})
         self.assertEqual(self.runner(rows(2), bulk).run(), 1)
         self.assertEqual(self.failed(), [{"custom_id": "haiku-1", "error": "invalid", "attempts": MAX_ATTEMPTS}])
