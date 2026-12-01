@@ -47,3 +47,12 @@ At the itemized-invoice rate, three full attempts per task would run past the cr
 2. **Two fresh pilot families**, from sampled tasks other than these four, run through the new stage. Scaling starts once both reach a final result and at least one is P90 Certified. If both fail again, the next step is a written diagnosis before any more sampled tasks are spent.
 
 Factory fixes found during the pilots and already merged: Gemini thinking level (#109), the renderer wiring (#107), the renderer gate (#111) and the author reply parser (#112).
+
+## Amendment, 2026-12-01: sampled tasks start before the pilots finish
+
+The project owner asked the factory to start on sampled tasks now. This narrows "Not yet" above to the held-out stage. The pilot rule for blind attempts is unchanged.
+
+1. Sampled families (id `s` plus four digits, written by `tools/make_wave.py` in RUBRIC item 8e order) may run spec, generator and dev_eval. Those stages spend none of a task's 3 held-out attempts (RUBRIC item 10).
+2. The queue holds every sampled family at dev_eval unless `factory/heldout-only.txt` in the state directory names it. A missing or cleared file holds them too.
+3. Nobody names a sampled family in that file until both hold: the scaling rule in "What changes before scaling" item 2 is met, and the family's skill was built on the factory commit that met it or a later one. A family built on an earlier factory is rewound to spec and rebuilt first. The queue records no factory commit per stage yet (issue #122), so no sampled family is named before #122 lands.
+4. Every family in a wave counts. One that stalls or fails before held-out is not done (RUBRIC item 9: "Unattempted, failed and unfinished tasks count as not done"), and any figure reported for a wave uses the wave's size as its denominator.
