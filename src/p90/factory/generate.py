@@ -10,6 +10,7 @@ import os
 import re
 import secrets
 from collections import Counter
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 from p90.factory.queue import AnswerKeyFault, QueueError, _canon, _documents, _nodes, heldout_values
@@ -19,6 +20,12 @@ CHECK_TIMEOUT = 300
 # A dev ("d-"), held-out ("h-") or validation ("v-") row id: short and plain, so no case text can ride in it.
 ROW_ID = re.compile(r"[dhv]-[A-Za-z0-9-]{1,40}")
 JUNK = " }junk"
+# Rule 2: a number the input states, compared by Decimal value once its commas are removed. It is negative when `-`
+# or U+2212 sits right before its first digit and no letter or digit sits right before that sign, so `balance -5`
+# states -5 and `2024-05` states 5. It never stops inside a longer run: `1,2345` states no 1,234.
+NUMBER_TOKEN = re.compile(r"(?<![\d.])(?:(?<![^\W_])(?P<sign>[-\u2212]))?(?P<digits>\d+(?:,\d{3})*(?:\.\d+)?)(?!\.?\d|,\d{3})")
+# An `x-percent` number is followed directly by `%`, or by ` percent` as a whole word (not percentile or percentage).
+PERCENT_AFTER = re.compile(r"%| percent(?![^\W_])")
 # Runs the spec's answer key on each row's facts and prints, behind a nonce read before answer.py loads, `[expected]`
 # for each row it answered and `[]` for each it could not.
 ANSWER_DRIVER = """import contextlib, importlib.util, io, json, os, sys
@@ -77,13 +84,18 @@ def answer_rows(rows: list[dict], answer: Path, facts_schema, sandbox, answer_sc
     """Rule 1, the spec owns the answer: each row's facts must match the manifest's facts_schema (else `row format`),
     and its expected is `answer(facts)` from the spec's scripts/answer.py, run in the sandbox (`answer failed` when it
     raises or gives no JSON value, and by rule 3 when the answer is not closed text under `answer_schema`, the
-    manifest's output_schema: see closed_value). When it fails every row, the key is wrong, not the rows:
-    AnswerKeyFault. The rows come back as the committed splits hold them, without their facts."""
+    manifest's output_schema: see closed_value). By rule 2 every leaf of the facts must be stated in the row's input
+    (else `fact not in input`). When answer.py fails every row, the key is wrong, not the rows: AnswerKeyFault. The
+    rows come back as the committed splits hold them, without their facts."""
     if not isinstance(facts_schema, dict) or answer.is_symlink() or not answer.is_file():
         raise GateFailed("answer key", "no facts_schema or scripts/answer.py")
     for number, row in enumerate(rows, 1):
-        if not isinstance(row["facts"], dict) or fact_leaves(row["facts"], facts_schema) is None:
+        leaves = fact_leaves(row["facts"], facts_schema) if isinstance(row["facts"], dict) else None
+        if leaves is None:
             raise GateFailed("row format", f"row {number}")
+        texts = input_texts(row["input"])
+        if not all(grounded(value, schema, texts) for value, schema in leaves):
+            raise GateFailed("fact not in input", f"row {number}")
     if not rows:
         return []
     found = run_answer_key([row["facts"] for row in rows], answer, sandbox) or [[] for _row in rows]
@@ -137,6 +149,70 @@ def answer_key_problem(manifest: dict, answer: Path, sandbox) -> str | None:
     left = next((at for at, (facts, result) in enumerate(zip(manifest["facts_examples"], found))
                  if not closed_value(result[0], manifest.get("output_schema"), facts)), None)
     return None if left is None else f"answer.py on facts_examples[{left}] leaves output_schema"
+
+
+def input_texts(value) -> tuple[list[str], list[str]]:
+    """The texts a row's facts must be stated in, as (words, numbers). A string input is both. Any other input is
+    walked: its strings and keys at any depth are the words, and those plus each finite number value written out in
+    plain decimal are the numbers. A boolean or null states nothing. Walking the values, not a JSON dump, keeps a
+    string fact with a newline, quote or backslash stateable, and keeps an escape such as `\\n` from stating `n`."""
+    if isinstance(value, str):
+        return [value], [value]
+    words: list[str] = []
+    numbers: list[str] = []
+    stack = [value]
+    while stack:
+        node = stack.pop()
+        if isinstance(node, str):
+            words.append(node)
+        elif isinstance(node, dict):
+            words.extend(key for key in node if isinstance(key, str))
+            stack.extend(node.values())
+        elif isinstance(node, list):
+            stack.extend(node)
+        elif isinstance(node, (int, float)) and not isinstance(node, bool):
+            number = plain_number(node)
+            if number is not None:
+                numbers.append(format(number, "f"))
+    return words, words + numbers
+
+
+def plain_number(value) -> Decimal | None:
+    """A JSON number as a finite Decimal, else None. An int converts directly, so its size never meets the int to
+    str digit limit."""
+    try:
+        number = Decimal(value) if isinstance(value, int) else Decimal(str(value))
+    except (InvalidOperation, ValueError):
+        return None
+    return number if number.is_finite() else None
+
+
+def stated(text: str, phrase: str, ignore_case: bool = False) -> bool:
+    """Whether `phrase`, not empty and not only whitespace, appears in `text` with no letter or digit directly before
+    or after it."""
+    pattern = r"(?<![^\W_])" + re.escape(phrase) + r"(?![^\W_])"
+    return bool(phrase.strip()) and re.search(pattern, text, re.IGNORECASE if ignore_case else 0) is not None
+
+
+def grounded(value, schema: dict, texts) -> bool:
+    """Rule 2 for one leaf, against `input_texts` of the row's input (a plain string stands for a string input): an
+    enum value by one of its `x-cues` (any case) in a word text, a string that is not blank exactly in a word text, a
+    number as a NUMBER_TOKEN of the same sign and exact Decimal value in a number text (an `x-percent` one followed by
+    PERCENT_AFTER). copy_abs, unlike abs, never rounds to the context's 28 digits."""
+    words, numbers = input_texts(texts) if isinstance(texts, str) else texts
+    if "enum" in schema:
+        cues = schema.get("x-cues").get(value) if isinstance(schema.get("x-cues"), dict) else None
+        return isinstance(cues, list) and any(isinstance(cue, str) and stated(text, cue, True)
+                                              for cue in cues for text in words)
+    if isinstance(value, str):
+        return any(stated(text, value) for text in words)
+    want = plain_number(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+    if want is None:
+        return False
+    percent = schema.get("x-percent") is True
+    return any(bool(token["sign"]) == want.is_signed() and Decimal(token["digits"].replace(",", "")) == want.copy_abs()
+               for text in numbers for token in NUMBER_TOKEN.finditer(text)
+               if not percent or PERCENT_AFTER.match(text, token.end()))
 
 
 def fact_at(facts, path: str, indexes: tuple[int, ...]):

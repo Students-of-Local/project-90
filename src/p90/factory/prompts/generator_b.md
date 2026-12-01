@@ -19,6 +19,9 @@ cases grade a skill you will never see, so make them hard and varied the way rea
   number in digits (thousands commas and a currency sign are fine), an `x-percent` number as `N%` or
   `N percent`, each string fact exactly as written, same case, as whole words, and each `enum` fact by one
   of the phrases its `x-cues` list for that value. A row whose input does not state a fact is refused.
+  A string fact is never empty or only whitespace (`""`, `" "`): it states nothing, so its row is refused.
+  Write a negative number with its minus sign right before the digits, as in `balance -5`. Separate numbers
+  in a list with a comma and a space; a comma directly between digits reads as a thousands separator.
 - The same seed gives the same rows: derive every choice from `hashlib.sha256(f"{seed}-{n}".encode())`
   or `random.Random(seed)`. Invent neutral names, numbers and places; never copy real personal data.
 
