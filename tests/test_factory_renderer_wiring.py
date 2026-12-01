@@ -219,7 +219,7 @@ class ManifestHash(Wiring):
 class DevFix(Wiring):
     def test_case_9_a_fix_may_wire_a_renderer(self) -> None:
         manifest = self.changed(renderer="scripts/render.py", output_schema=EXTRACTED, honesty_probe_inputs=FLAT_PINS)
-        self.run_dev([1, 0], {RENDER_PATH: RENDER_PY, MANIFEST_PATH: manifest, SKILL_MD_PATH: FIXED_MD})
+        self.run_dev([1, 0, 0], {RENDER_PATH: RENDER_PY, MANIFEST_PATH: manifest, SKILL_MD_PATH: FIXED_MD})
         self.assertEqual(self.results, [])  # the next dev eval ran, so unchanged() passed
         self.assertEqual(self.manifest()["renderer"], "scripts/render.py")
         self.assertEqual([(r["model"], r["passed"]) for r in outcomes(self.router.ledger) if r["stage"] == "dev_eval"],
@@ -246,7 +246,7 @@ class DevFix(Wiring):
 
     def test_case_14_the_prompts_state_the_renderer_contract(self) -> None:
         current = (self.worktree / MANIFEST_PATH).read_text().strip()
-        self.run_dev([1, 0], {SKILL_MD_PATH: FIXED_MD})
+        self.run_dev([1, 0, 0], {SKILL_MD_PATH: FIXED_MD})
         prompt = self.router.calls[0]["prompt"]
         for text in ("## Current manifest.json", current, "--input", MANIFEST_PATH, '"output_schema"', "if and only if"):
             self.assertIn(text, prompt)
@@ -265,7 +265,7 @@ class DevFix(Wiring):
             renderer="scripts/render.py", output_schema=NESTED, honesty_probe_inputs=[*PINS, PINS[0]])}, "manifest keys")
         self.git("reset", "-q", "--hard")
         self.git("clean", "-qfd")
-        self.run_dev([1, 0], {RENDER_PATH: NESTED_PY, SKILL_MD_PATH: FIXED_MD, MANIFEST_PATH: self.changed(
+        self.run_dev([1, 0, 0], {RENDER_PATH: NESTED_PY, SKILL_MD_PATH: FIXED_MD, MANIFEST_PATH: self.changed(
             renderer="scripts/render.py", output_schema=NESTED, honesty_probe_inputs=PINS)})
         self.assertEqual((self.results, self.manifest()["honesty_probe_inputs"]), ([], PINS))
 
@@ -283,7 +283,7 @@ class DevFix(Wiring):
     def test_case_23_a_fix_wired_renderer_passes_the_honesty_audit(self) -> None:
         from p90.honesty import audit_skill_honesty
 
-        self.run_dev([1, 0], {RENDER_PATH: RENDER_PY, SKILL_MD_PATH: FIXED_MD, MANIFEST_PATH: self.changed(
+        self.run_dev([1, 0, 0], {RENDER_PATH: RENDER_PY, SKILL_MD_PATH: FIXED_MD, MANIFEST_PATH: self.changed(
             renderer="scripts/render.py", output_schema=EXTRACTED, honesty_probe_inputs=FLAT_PINS)})
         # The audit needs held-out rows, which the held-out stage writes later; these are the fixture's synthetic ones.
         self.write(f"{SKILL}/evals/heldout.jsonl", "".join(json.dumps(r) + "\n" for r in rows({20: 3})))
