@@ -11,6 +11,7 @@ import hashlib
 import json
 import os
 import re
+import secrets
 from functools import cached_property
 from pathlib import Path, PurePosixPath
 from string import Template
@@ -42,7 +43,21 @@ Allowed paths, and no others: $allowed. Any other path refuses the whole reply."
 CHECKERS = {"check_grade", "check_runtime"}
 # Assertions that hold only when their first argument, the checker's result, is not empty.
 NOT_EMPTY = {"assertTrue", "assertNotEqual", "assertGreater", "assertGreaterEqual"}
-RAN = re.compile(r"^Ran (\d+) tests? in ", re.MULTILINE)
+# Runs the checker tests in the sandbox and prints the counts behind a nonce it reads from stdin before the test
+# module loads: a summary the test file prints, or an early exit, is no result. A test file built to walk the
+# interpreter's frames could still read the nonce; the data gates in the generator stage check the checker again.
+TEST_DRIVER = """import io, json, sys, unittest
+def main(nonce, pattern):
+    loader = unittest.TestLoader()
+    suite = loader.discover("tests/skills", pattern=pattern, top_level_dir="tests/skills")
+    result = unittest.TextTestRunner(stream=io.StringIO(), verbosity=0).run(suite)
+    counts = {"run": result.testsRun, "failures": len(result.failures), "errors": len(result.errors) + len(loader.errors),
+              "skipped": len(result.skipped), "expected_failures": len(result.expectedFailures),
+              "unexpected_successes": len(result.unexpectedSuccesses)}
+    sys.__stdout__.write("\\n" + nonce + " " + json.dumps(counts) + "\\n")
+    sys.__stdout__.flush()
+main(sys.stdin.readline().strip(), sys.argv[1])
+"""
 
 
 def parse_reply(text: str) -> dict[str, str]:
@@ -126,12 +141,19 @@ def bad_output_asserted(source: str) -> bool:
     return False
 
 
-def tests_passed(stderr: bytes) -> bool:
-    """Whether unittest ran at least one test and reported a plain OK (no skips, no expected failures)."""
-    text = stderr.decode("utf-8", "replace")
-    counts = RAN.findall(text)
-    lines = [line.strip() for line in text.splitlines() if line.strip()]
-    return bool(counts) and int(counts[-1]) > 0 and bool(lines) and lines[-1] == "OK"
+def tests_passed(stdout: bytes, nonce: str) -> bool:
+    """Whether TEST_DRIVER's own line reports at least one test run and nothing failed, errored or skipped."""
+    lines = stdout.decode("utf-8", "replace").splitlines()
+    if not lines or not lines[-1].startswith(nonce + " "):
+        return False
+    try:
+        counts = json.loads(lines[-1][len(nonce) + 1:])
+    except ValueError:
+        return False
+    if not isinstance(counts, dict) or not all(type(v) is int for v in counts.values()):
+        return False
+    return counts.get("run", 0) > 0 and all(counts.get(k, 1) == 0 for k in
+                                            ("failures", "errors", "skipped", "expected_failures", "unexpected_successes"))
 
 
 def snapshot(root: Path) -> dict[str, str]:
@@ -297,9 +319,11 @@ class Author:
         if test.is_symlink() or not test.is_file():
             return "checker tests"
         before = snapshot(root)
-        argv = ["python3", "-I", "-m", "unittest", "discover", "-s", "tests/skills", "-t", "tests/skills", "-p", test.name]
-        done = self.sandbox(argv, {f"skills/{family_id}": root / "skills" / family_id, paths["test"]: test}, TEST_TIMEOUT)
-        if snapshot(root) != before or done.returncode != 0 or not tests_passed(done.stderr):
+        nonce = secrets.token_hex(16)
+        done = self.sandbox(["python3", "-I", "-c", TEST_DRIVER, test.name],
+                            {f"skills/{family_id}": root / "skills" / family_id, paths["test"]: test}, TEST_TIMEOUT,
+                            stdin=f"{nonce}\n".encode())
+        if snapshot(root) != before or done.returncode != 0 or not tests_passed(done.stdout, nonce):
             return "checker tests"
         gate = self.skill_gate(root, family_id)
         if gate:

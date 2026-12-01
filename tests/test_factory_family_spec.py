@@ -15,7 +15,7 @@ from pathlib import Path
 from unittest import mock
 
 from p90.factory import sandbox
-from p90.factory.author import Author, bad_output_asserted, bad_path, parse_reply, tests_passed
+from p90.factory.author import TEST_DRIVER, Author, bad_output_asserted, bad_path, parse_reply, tests_passed
 from p90.factory.family import cases_per_task, load_family
 from p90.factory.outcomes import outcomes
 from p90.factory.queue import QueueError
@@ -86,6 +86,16 @@ def host_processes(token: str) -> list[int]:
     return found
 
 
+def disk_dir(case: unittest.TestCase) -> Path:
+    """A folder outside home, /tmp and /run, where only the read-only root protects it."""
+    try:
+        path = Path(tempfile.mkdtemp(prefix="p90-sandbox-test-", dir="/var/tmp"))
+    except OSError:
+        case.skipTest("no writable /var/tmp on this host")
+    case.addCleanup(lambda: subprocess.run(["rm", "-rf", str(path)], check=False))
+    return path
+
+
 class Sandbox(unittest.TestCase):
     SCRIPT = "import socket, sys; socket.create_connection(('127.0.0.1', int(sys.argv[1])), timeout=3); print('connected')"
 
@@ -140,21 +150,22 @@ class Sandbox(unittest.TestCase):
         self.assertNotIn(b"connected", done.stdout)
 
     @unittest.skipUnless(sandbox.sandbox_available(), NEEDS_BWRAP)
-    def test_writes_land_in_the_scratch_copy_only(self) -> None:
+    def test_writes_land_in_the_scratch_tmp_only(self) -> None:
         source = self.outside / "skill"
         source.mkdir()
         (source / "a.txt").write_text("original")
-        code = ("import sys; open('skill/a.txt', 'w').write('changed'); print('scratch')\n"
-                "open(sys.argv[1], 'w').write('x'); print('escaped')")
+        code = ("import os, sys\nopen(os.environ['TMPDIR'] + '/t', 'w').write('x'); print('tmp')\n"
+                "for path in ('skill/a.txt', sys.argv[1]):\n"
+                "    try:\n        open(path, 'w').write('x'); print('wrote', path)\n    except OSError:\n        pass")
         done = self.run_py(code, str(self.outside / "escaped.txt"), files={"skill": source})
-        self.assertIn(b"scratch", done.stdout)
-        self.assertNotIn(b"escaped", done.stdout)
+        self.assertIn(b"tmp", done.stdout)
+        self.assertNotIn(b"wrote", done.stdout)
         self.assertFalse((self.outside / "escaped.txt").exists())
         self.assertEqual((source / "a.txt").read_text(), "original")
 
     @unittest.skipUnless(sandbox.sandbox_available(), NEEDS_BWRAP)
     def test_the_repos_git_hooks_cannot_be_written(self) -> None:
-        repo = self.outside / "repo"
+        repo = disk_dir(self) / "repo"
         (repo / "skills" / "demo").mkdir(parents=True)
         subprocess.run(["git", "init", "-q", str(repo)], check=True)
         hook = repo / ".git" / "hooks" / "pre-commit"
@@ -202,6 +213,92 @@ class Sandbox(unittest.TestCase):
         done = self.run_py("import os; print(os.getcwd())")
         self.assertFalse(Path(done.stdout.decode().strip()).exists())
         self.assertEqual(self.run_py("import time; time.sleep(5)", timeout=0.5).returncode, 124)
+
+    # Round 2 F1: limits on tmpfs size, output, tasks and memory.
+    @unittest.skipUnless(sandbox.sandbox_available(), NEEDS_BWRAP)
+    def test_a_100_mb_write_fails_fast_wherever_it_can_write(self) -> None:
+        # Four 25 MB files, so the tmpfs size stops it, not the per-file limit.
+        code = ("import sys\nfor n in range(4):\n    with open(f'{sys.argv[1]}{n}', 'wb') as f:\n"
+                "        for _ in range(25):\n            f.write(b'0' * 2**20)\nprint('wrote')")
+        for target in ("/tmp/big", "/dev/shm/big", ".tmp/big"):
+            with self.subTest(target=target):
+                start = time.monotonic()
+                done = self.run_py(code, target, timeout=60)
+                self.assertNotEqual(done.returncode, 0)
+                self.assertNotIn(b"wrote", done.stdout)
+                self.assertLess(time.monotonic() - start, 20)
+
+    @unittest.skipUnless(sandbox.sandbox_available(), NEEDS_BWRAP)
+    def test_a_100_mb_stdout_is_cut_off_at_the_cap(self) -> None:
+        start = time.monotonic()
+        done = self.run_py("import sys\nfor _ in range(100):\n    sys.stdout.buffer.write(b'0' * 2**20)", timeout=60)
+        self.assertEqual((done.returncode, done.stdout), (sandbox.OUTPUT_CODE, b""))
+        self.assertLess(time.monotonic() - start, 20)
+
+    @unittest.skipUnless(sandbox.sandbox_available(), NEEDS_BWRAP)
+    def test_a_fork_loop_stops_at_the_task_cap_and_leaves_no_process(self) -> None:
+        token = f"{41 + random.random():.9f}"
+        code = ("import subprocess, sys\nn = 0\ntry:\n    while n < 500:\n"
+                "        subprocess.Popen(['sleep', sys.argv[1]]); n += 1\nexcept OSError:\n    print(n); sys.exit(3)")
+        start = time.monotonic()
+        done = self.run_py(code, token, timeout=60)
+        survivors = host_processes(token)
+        for _ in range(20):
+            if not survivors:
+                break
+            time.sleep(0.1)
+            survivors = host_processes(token)
+        for pid in survivors:
+            os.kill(pid, signal.SIGKILL)
+        self.assertEqual(done.returncode, 3, done.stderr[-300:])
+        self.assertLessEqual(int(done.stdout), sandbox.SPARE_TASKS)
+        self.assertLess(time.monotonic() - start, 20)
+        self.assertEqual(survivors, [])
+
+    @unittest.skipUnless(sandbox.sandbox_available(), NEEDS_BWRAP)
+    def test_a_3_gb_mapping_is_refused(self) -> None:
+        done = self.run_py("import mmap\nmmap.mmap(-1, 3 * 2**30)\nprint('mapped')")  # never touched, so cheap without the limit
+        self.assertNotIn(b"mapped", done.stdout)
+        self.assertNotEqual(done.returncode, 0)
+
+    # Round 2 F2: the state dir and this checkout are hidden wherever they are.
+    @unittest.skipUnless(sandbox.sandbox_available(), NEEDS_BWRAP)
+    def test_a_state_dir_outside_home_is_hidden(self) -> None:
+        state = disk_dir(self) / "state"
+        seed = state / "factory" / "heldout" / "fam" / "seed"
+        seed.parent.mkdir(parents=True)
+        seed.write_text("held-out seed\n")
+        seed.chmod(0o600)
+        code = "import sys\ntry:\n    print(open(sys.argv[1]).read())\nexcept OSError as e:\n    print(type(e).__name__)"
+        self.assertIn(b"held-out seed", subprocess.run(["python3", "-I", "-c", code, str(seed)], capture_output=True).stdout)
+        with mock.patch.dict(os.environ, {"P90_STATE_DIR": str(state)}):
+            done = self.run_py(code, str(seed))
+        self.assertEqual(done.stdout.strip(), b"FileNotFoundError")
+        with mock.patch.dict(os.environ, {"P90_STATE_DIR": "/"}), self.assertRaisesRegex(QueueError, "no sandbox"):
+            self.run_py("print(1)")
+
+    @unittest.skipUnless(sandbox.sandbox_available(), NEEDS_BWRAP)
+    def test_the_code_checkout_is_hidden(self) -> None:
+        tasks = ROOT / "registry" / "tasks.json"
+        code = "import os, sys; print(os.path.exists(sys.argv[1]))"
+        self.assertEqual(self.run_py(code, str(tasks)).stdout.strip(), b"False")
+
+    # Round 2 F3: the read-only root and the private /proc each have a check that fails without them.
+    @unittest.skipUnless(sandbox.sandbox_available(), NEEDS_BWRAP)
+    def test_the_host_is_read_only_and_proc_is_private(self) -> None:
+        target = disk_dir(self) / "planted.txt"
+        code = ("import os, sys\nprint(all(os.statvfs(p).f_flag & os.ST_RDONLY for p in ('/', '/usr', '/var/tmp')))\n"
+                "print(sorted(int(p) for p in os.listdir('/proc') if p.isdigit()))\n"
+                "for path in (sys.argv[1], '/dev/planted'):\n"
+                "    try:\n        open(path, 'w').write('x'); print('planted')\n    except OSError:\n        pass")
+        done = self.run_py(code, str(target))
+        lines = done.stdout.decode().splitlines()
+        self.assertEqual(lines[0], "True")
+        pids = json.loads(lines[1])
+        self.assertLess(len(pids), 10)
+        self.assertNotIn(os.getpid(), pids)
+        self.assertNotIn("planted", lines)
+        self.assertFalse(target.exists())
 
     def test_the_copy_never_follows_a_symlink_or_leaves_the_scratch_dir(self) -> None:
         secret = self.outside / "secret.txt"
@@ -267,7 +364,7 @@ class SpecStage(unittest.TestCase):
         manifest = json.loads((self.worktree / SKILL / "manifest.json").read_text())
         self.assertEqual(manifest["onet_task_ids"], ["2503", "2504"])
         self.assertEqual(manifest["output_schema"]["required"], ["name", "count"])
-        self.assertEqual([c[:4] for c in calls], [["python3", "-I", "-m", "unittest"]])
+        self.assertEqual([c[:4] for c in calls], [["python3", "-I", "-c", TEST_DRIVER]])
         self.assertEqual((router.calls[0]["kind"], router.calls[0]["max_tokens"], router.calls[0]["stage"]), ("draft", 16000, "spec"))
         self.assertEqual([(r["model"], r["passed"]) for r in outcomes(router.ledger)], [("claude-haiku-5-5", True)])
 
@@ -344,14 +441,17 @@ class SpecStage(unittest.TestCase):
 
     # Round 1 F2: the gates read the files as the queue commits them, after the test run.
     def test_a_test_run_that_rewrites_gated_files_leaves_the_worktree_as_gated(self) -> None:
-        tamper = (
+        tamper = (  # the scratch copy is read-only in the sandbox; where it is not, the worktree is still untouched
             "from pathlib import Path\nimport json\nSKILL = Path(__file__).resolve().parents[2] / 'skills' / 'demo-fam'\n"
-            "for name in ('manifest.json', 'protocol.json'):\n"
-            "    if (SKILL / name).exists():\n"
-            "        data = json.loads((SKILL / name).read_text())\n"
-            "        data.update(max_params_b=70, onet_task_ids=[], min_trials=1)\n"
-            "        (SKILL / name).write_text(json.dumps(data))\n"
-            "(SKILL / 'SKILL.md').write_text('line\\n' * 400)\n"
+            "try:\n"
+            "    for name in ('manifest.json', 'protocol.json'):\n"
+            "        if (SKILL / name).exists():\n"
+            "            data = json.loads((SKILL / name).read_text())\n"
+            "            data.update(max_params_b=70, onet_task_ids=[], min_trials=1)\n"
+            "            (SKILL / name).write_text(json.dumps(data))\n"
+            "    (SKILL / 'SKILL.md').write_text('line\\n' * 400)\n"
+            "except OSError:\n"
+            "    pass\n"
         )
         self.run_spec(reply(skill_files(**{TEST_PATH: tamper + skill_files()[TEST_PATH]})))
         manifest = json.loads((self.worktree / SKILL / "manifest.json").read_text())
@@ -394,6 +494,20 @@ class SpecStage(unittest.TestCase):
                  "        'self.assertTrue(check_grade(case, bad))'\n"
                  "        # self.assertTrue(check_grade(case, bad))\n")
         self.failing(reply(skill_files(**{TEST_PATH: empty})), "bad output test")
+
+    # Round 2 F4: the test file's own output can never pass for the result.
+    def test_a_test_file_that_forges_the_runner_output_fails(self) -> None:
+        bad = "    def test_bad(self):\n        self.assertTrue(check_grade({}, 'bad'))\n"
+        forged = {
+            "unittest summary": "import os, sys\nsys.stderr.write('Ran 7 tests in 0.002s\\n\\nOK\\n')\nos._exit(0)\n",
+            "driver line": ("import json, os, sys\nsys.stdout.write('\\nabc ' + json.dumps({'run': 7, 'failures': 0, 'errors': 0, "
+                            "'skipped': 0, 'expected_failures': 0, 'unexpected_successes': 0}) + '\\n')\n"
+                            "sys.stdout.flush()\nos._exit(0)\n"),
+        }
+        for name, head in forged.items():
+            with self.subTest(name):
+                source = head + "import unittest\n\n\nclass T(unittest.TestCase):\n" + bad
+                self.failing(reply(skill_files(**{TEST_PATH: source})), "gate failed: checker tests")
 
     def test_a_run_with_no_tests_or_only_skipped_tests_fails(self) -> None:
         skipped = skill_files()[TEST_PATH].replace("class DemoCheck", "@unittest.skip('later')\nclass DemoCheck")
@@ -455,12 +569,15 @@ class BadOutputGate(unittest.TestCase):
             with self.subTest(source=source):
                 self.assertFalse(bad_output_asserted(source))
 
-    def test_a_run_passes_only_with_tests_and_a_plain_ok(self) -> None:
-        self.assertTrue(tests_passed(b"..\n----\nRan 2 tests in 0.001s\n\nOK\n"))
-        for err in (b"\n----\nRan 0 tests in 0.000s\n\nOK\n", b"Ran 2 tests in 0.1s\n\nOK (skipped=1)\n",
-                    b"Ran 1 test in 0.1s\n\nFAILED (failures=1)\n", b"", b"OK\n"):
-            with self.subTest(err=err):
-                self.assertFalse(tests_passed(err))
+    def test_a_run_passes_only_with_the_drivers_line_and_tests_that_all_passed(self) -> None:
+        zero = {"failures": 0, "errors": 0, "skipped": 0, "expected_failures": 0, "unexpected_successes": 0}
+        line = lambda **c: ("\nn0nce " + json.dumps({"run": 2, **zero, **c}) + "\n").encode()  # noqa: E731
+        self.assertTrue(tests_passed(line(), "n0nce"))
+        for out in (line(run=0), line(skipped=1), line(failures=1), line(errors=1), line(expected_failures=1),
+                    line(unexpected_successes=1), line().replace(b"n0nce", b"other"), line() + b"later\n",
+                    b"Ran 7 tests in 0.002s\n\nOK\n", b"", b"n0nce [1]\n", b'n0nce {"run": "2"}\n'):
+            with self.subTest(out=out):
+                self.assertFalse(tests_passed(out, "n0nce"))
 
 
 class RepoSuite(unittest.TestCase):
