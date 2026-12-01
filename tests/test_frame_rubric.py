@@ -41,13 +41,13 @@ class TestRubricText(unittest.TestCase):
     def test_coverage_check_binds_once_per_skill_hash(self) -> None:
         item = rubric_item(9)
         for fact in ("`gemini-3.8-flash` when the skill's author model is a Claude model, else `claude-sonnet-5-5`",
-                     "temperature 0", "`research/frame/COVERAGE.md`", "one check per (task ID, skill content hash)",
+                     "temperature 0", "`research/frame/COVERAGE.md`", "`research/frame/coverage/<skill>.jsonl`", "one check per (task ID, skill content hash)",
                      "the first logged verdict binds", "a new attempt under item 10", "`onet_task_ids`"):
             self.assertIn(fact, item)
 
     def test_attempts_are_defined_and_logged(self) -> None:
         item = rubric_item(10)
-        for fact in ("`p90 eval --split heldout`", "`p90 certify`", "`research/frame/attempts.jsonl`",
+        for fact in ("`p90 eval --split heldout`", "`p90 certify`", "`research/frame/attempts/<skill>.jsonl`", "reads every skill's log",
                      "3 attempts", "cannot be written", "`__pycache__`"):
             self.assertIn(fact, item)
 

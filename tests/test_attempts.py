@@ -96,29 +96,51 @@ class TestBudget(AttemptFixture):
         starts = [rec for rec in self.log() if rec["event"] == "start"]
         self.assertEqual(len(starts), 3)
 
+    def test_each_skill_writes_its_own_log_and_the_budget_reads_them_all(self) -> None:
+        for n in range(1, 3):
+            self.change_skill(n)
+            attempts.begin(self.root, "demo", "eval", "m")
+        other = self.root / "skills" / "other"
+        other.mkdir()
+        (other / "manifest.json").write_text(json.dumps({"id": "other", "onet_task_ids": ["2503"]}), encoding="utf-8")
+        self.assertEqual(attempts.begin(self.root, "other", "eval", "m")["attempt"], {"2503": 3})
+        names = sorted(p.name for p in (self.root / attempts.ATTEMPTS_DIR).iterdir())
+        self.assertEqual(names, ["demo.jsonl", "other.jsonl"])
+        (other / "SKILL.md").write_text("changed\n", encoding="utf-8")
+        with self.assertRaisesRegex(attempts.AttemptError, "already has 3 attempts"):
+            attempts.begin(self.root, "other", "eval", "m")
+
+    def test_a_legacy_single_log_still_counts(self) -> None:
+        legacy = self.root / attempts.LEGACY_LOG
+        legacy.parent.mkdir(parents=True, exist_ok=True)
+        rows = [{"event": "start", "skill": "old", "skill_sha256": f"h{n}", "task_ids": ["2503"], "utc": f"2026-01-0{n}T00:00:00Z"}
+                for n in range(1, 4)]
+        legacy.write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
+        self.refused("eval", "O*NET task 2503 already has 3 attempts")
+
     def test_skill_without_onet_tasks_is_not_an_attempt(self) -> None:
         self.manifest = {"id": "demo"}
         self.write_manifest()
         self.assertIsNone(attempts.begin(self.root, "demo", "eval", "m"))
-        self.assertFalse((self.root / attempts.ATTEMPTS_LOG).exists())
+        self.assertFalse((self.root / attempts.ATTEMPTS_DIR).exists())
         self.manifest = {"id": "demo", "onet_task_ids": [2503]}
         self.write_manifest()
         self.refused("eval", "digit strings")
 
     def test_unwritable_log_refuses_the_run(self) -> None:
-        (self.root / attempts.ATTEMPTS_LOG).mkdir(parents=True)
-        self.refused("eval", "cannot write research/frame/attempts.jsonl")
+        (self.root / attempts.log_name("demo")).mkdir(parents=True)
+        self.refused("eval", "cannot write research/frame/attempts/demo.jsonl")
 
     def test_log_must_keep_its_committed_records(self) -> None:
         attempts.end(self.root, attempts.begin(self.root, "demo", "eval", "m"), {"modes": {}})
         git(self.root, "add", ".")
         git(self.root, "commit", "-q", "-m", "attempt 1")
-        (self.root / attempts.ATTEMPTS_LOG).write_text("", encoding="utf-8")
+        (self.root / attempts.log_name("demo")).write_text("", encoding="utf-8")
         self.refused("eval", "no longer starts with its committed contents")
 
     def test_rubric_names_the_log_and_the_budget(self) -> None:
         text = " ".join((ROOT / "research" / "frame" / "RUBRIC.md").read_text(encoding="utf-8").split())
-        self.assertIn(f"`{attempts.ATTEMPTS_LOG}`", text)
+        self.assertIn(f"`{attempts.ATTEMPTS_DIR}/<skill>.jsonl`", text)
         self.assertIn(f"{attempts.MAX_ATTEMPTS} attempts", text)
 
 
