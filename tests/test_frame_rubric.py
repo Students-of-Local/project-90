@@ -72,7 +72,8 @@ class TestRubricText(unittest.TestCase):
                                    "publishes how many statements it used")),
                               (4, ("which sees only the labels that exist", "the statement is out of the frame",
                                    "Each labeler's refusal count is published")),
-                              (5, ("A statement whose recheck is a refusal record is left out of label error.",))):
+                              (5, ("A statement is left out of label error when its recheck or its adjudicator "
+                                   "row is a refusal record.",))):
             for fact in facts:
                 self.assertIn(fact, rubric_item(number))
 

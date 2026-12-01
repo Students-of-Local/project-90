@@ -151,11 +151,12 @@ class TestIngest(LabelFixture):
 
     def test_c09_a_malformed_refusal_record_is_rejected(self) -> None:
         bad = [refusal("1001", 0), refusal("1002", 13, 12), refusal("1003", True), refusal("1004", 1, True),
-               {**refusal("1005"), "reason": "refused"}, refusal("99999")]
+               {**refusal("1005"), "reason": "refused"}, refusal("99999"), refusal("1006", 1, 1), refusal("1007", 1, 13)]
         code, _, err = self.ingest("haiku", [refusal("1000"), *bad])
         self.assertEqual(code, 1)
-        self.assertEqual([line.split(":")[1] for line in err.splitlines()], [f" line {n}" for n in range(2, 8)])
+        self.assertEqual([line.split(":")[1] for line in err.splitlines()], [f" line {n}" for n in range(2, 10)])
         self.assertEqual(err.count("1 <= refused <= tries"), 4)
+        self.assertEqual(err.count(f"tries must be {frame.MAX_ATTEMPTS}, the retry cap"), 2)
         self.assertIn("a refusal record has exactly task_id, refused, tries", err)
         self.assertIn('task_id "99999" was not requested from haiku', err)
         self.assertEqual(frame.load_labels(self.dir, "haiku"), {"1000": refusal("1000")})
@@ -341,7 +342,7 @@ class TestRefusals(LabelFixture):
         rows = [(recheck or {}).get(t) or label(t, final[t]) for t in self.chosen]
         self.assertEqual(self.ingest("recheck", rows)[0], 0)
         self.commit_labels("adjudication and recheck")
-        code, _, err = run_cli("frame", "reconcile", "--frame-dir", str(self.dir))
+        code, self.printed, err = run_cli("frame", "reconcile", "--frame-dir", str(self.dir))
         self.assertEqual(code, 0, err)
         return json.loads((self.dir / frame.FRAME_META_FILE).read_text(encoding="utf-8"))
 
@@ -380,6 +381,7 @@ class TestRefusals(LabelFixture):
             [self.haiku[u] for u in others], [self.flash[u] for u in others]), places=6)
         self.assertEqual(meta["refusals"], {"haiku": 1, "flashlite": 0, "adjudicator": 0, "recheck": 0})
         self.assertEqual((meta["first_pass"]["refused"], meta["first_pass"]["disagree"]), (1, 3))
+        self.assertIn(f"over {len(self.ids) - 1} statements; 4 statements adjudicated", self.printed)
         listed = {row["task_id"]: row for row in frame.read_jsonl(self.dir / frame.DISAGREEMENTS_FILE)}
         self.assertEqual((listed[t]["haiku"], listed[t]["flashlite"]), (refusal(t), label(t, False)))
 
@@ -399,6 +401,17 @@ class TestRefusals(LabelFixture):
         self.assertEqual((err["n"], err["errors"]), (frame.RECHECK_SIZE - 1, 0))
         self.assertEqual(err["agreed"]["n"] + err["adjudicated"]["n"], frame.RECHECK_SIZE - 1)
         self.assertEqual(meta["refusals"]["recheck"], 1)
+
+    def test_f2_an_adjudicator_refusal_is_left_out_of_label_error(self) -> None:
+        t = frame.recheck_ids(frame.load_population(self.dir)[0], self.source["sha256"])[0]
+        self.label_first_pass(haiku_refused=(t,))  # so t goes to the adjudicator
+        # The adjudicator refuses t, so its final label is out; a recheck saying in would count as one error.
+        meta = self.reconcile({u: refusal(u) if u == t else label(u, True) for u in sorted({t, *self.split}, key=int)},
+                              {t: label(t, True)})
+        err = meta["label_error"]
+        self.assertEqual((err["n"], err["errors"]), (frame.RECHECK_SIZE - 1, 0))
+        self.assertEqual((err["adjudicated"]["n"] + err["agreed"]["n"], err["adjudicated"]["errors"]), (frame.RECHECK_SIZE - 1, 0))
+        self.assertEqual(meta["refusals"], {"haiku": 1, "flashlite": 0, "adjudicator": 1, "recheck": 0})
 
     def test_c16_no_refusals_adds_only_the_new_keys(self) -> None:
         self.label_first_pass()

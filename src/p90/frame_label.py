@@ -27,6 +27,7 @@ from decimal import Decimal
 from pathlib import Path
 
 from p90 import frame
+from p90.frame import MAX_ATTEMPTS
 
 # Pre-registered models never change lane family: Claude labelers use claude-1, then claude-2.
 LANES = {
@@ -40,7 +41,6 @@ RETRY_POLL = ("rate_limit", "server", "network", "timeout")
 RELEASED_ON = ("exhausted", "client", "rate_limit", "usage_limit")  # refused before any work was done
 FAMILY = "frame-label"
 PARKED = 3
-MAX_ATTEMPTS = 12  # a custom_id that fails this many times in all goes to failed.jsonl and is not resent
 
 
 class Stop(Exception):
@@ -87,11 +87,20 @@ def refusals(error) -> int:
     return error.get("refused", 0) if isinstance(error, dict) else 0
 
 
+def is_record(text: str) -> bool:
+    """True when a stored result is a refusal record rather than a label."""
+    try:
+        obj = json.loads(one_line(text))
+    except (ValueError, RecursionError):
+        return False
+    return isinstance(obj, dict) and frame.is_refusal(obj)
+
+
 class LabelRun:
     def __init__(
         self, labeler: str, rows: list[dict], *, runs_dir: Path, ledger, cfg, env: Mapping[str, str], bulk,
         ingest: Callable[[Path], tuple[int, int, list[str]]], chunk: int = CHUNK, lane: str | None = None,
-        rubric: str, now: Callable[[], datetime] = lambda: datetime.now(timezone.utc), sleep=time.sleep, echo=print,
+        rubric: str, rubric_sha256: str, now: Callable[[], datetime] = lambda: datetime.now(timezone.utc), sleep=time.sleep, echo=print,
     ):
         self.model = frame.LABELERS[labeler]
         if any(row["model"] != self.model for row in rows):
@@ -104,6 +113,7 @@ class LabelRun:
         if lane is not None and lane not in LANES[labeler]:
             raise frame.FrameError(f"FIX: {labeler} may use only {', '.join(LANES[labeler])}")
         self.labeler, self.rows, self.order = labeler, {r["custom_id"]: r for r in rows}, [r["custom_id"] for r in rows]
+        self.rubric_sha256 = rubric_sha256  # the committed RUBRIC.md blob; a state made under another is void
         self.lanes = (lane,) if lane else LANES[labeler]
         self.results_path = runs_dir / f"{labeler}.results.jsonl"
         self.failed_path = runs_dir / f"{labeler}.failed.jsonl"
@@ -156,12 +166,16 @@ class LabelRun:
 
     def load(self, write: bool = True) -> dict:
         if not self.state_path.is_file():
-            state = {"labeler": self.labeler, "chunks": [], "errors": {}}
+            state = {"labeler": self.labeler, "rubric_sha256": self.rubric_sha256, "chunks": [], "errors": {}}
         else:
             try:
                 state = json.loads(self.state_path.read_text(encoding="utf-8"))
             except ValueError:
                 raise frame.FrameError(f"FIX: {self.state_path} is damaged; repair it before labeling") from None
+            if state.get("rubric_sha256") != self.rubric_sha256:
+                raise frame.FrameError(
+                    f"FIX: {self.state_path} was made under another RUBRIC.md; its results are void. Move "
+                    f"runs/frame/{self.labeler}.* and that state file aside, then label again")
         return self.migrate(state, write)
 
     def migrate(self, state: dict, write: bool) -> dict:
@@ -336,7 +350,7 @@ class LabelRun:
                 f"stays and they are not sent again. Check the batch in the provider console, then run "
                 f"`p90 lanes reconcile {ch['hold']} --reason '<what it shows>' --cost <its charge>` and rerun.")
             return
-        tokens, cost, errored, invalid = [0, 0, 0], Decimal(0), 0, 0
+        tokens, cost, errored, invalid, refusing = [0, 0, 0], Decimal(0), 0, 0, 0
         for cid in ch["ids"]:
             item = items.get(cid)
             reply = item.reply if item else None
@@ -347,6 +361,7 @@ class LabelRun:
                                       mode="batch", when=self.now())
             if reply and reply.refused:
                 kind = "refusal"  # retried like an invalid reply
+                refusing += 1
             elif reply and reply.text.strip():
                 if self.valid(cid, reply.text):
                     results.setdefault(cid, {"custom_id": cid, "task_id": self.rows[cid]["task_id"], "text": reply.text})
@@ -381,7 +396,7 @@ class LabelRun:
         ch["status"] = "done"
         self.save(state)
         self.say(f"chunk {ch['n']}: {ch['count'] - errored} labeled, {errored} errored, ${cost:.4f}"
-                 + (f" ({invalid} invalid)" if invalid else ""))
+                 + (f" ({invalid} invalid)" if invalid else "") + (f" ({refusing} refused)" if refusing else ""))
 
     def settle(self, ch: dict) -> None:
         tokens = ch["tokens"]
@@ -446,8 +461,9 @@ class LabelRun:
             self.echo(line)
         for line in dict.fromkeys(self.held):
             self.say(line)
-        self.say(f"{self.labeler}: {len(results)} of {len(self.order)} labeled, {len(failed)} failed; "
-                 f"ingest {added} added, {present} already present, {len(fixes)} rejected")
+        refused = sum(is_record(r["text"]) for r in results.values())
+        self.say(f"{self.labeler}: {len(results) - refused} of {len(self.order)} labeled, {refused} refused, "
+                 f"{len(failed)} failed; ingest {added} added, {present} already present, {len(fixes)} rejected")
         return PARKED if self.held else (1 if fixes or failed else 0)
 
 
@@ -462,10 +478,11 @@ def _cmd_label(args) -> int:
     if not prompts.is_file():
         frame.write_jsonl(prompts, frame.build_prompts(frame_dir, args.labeler))
     cfg = load_lanes()
+    rubric, rubric_sha256 = frame.committed_rubric(frame_dir)
     run = LabelRun(
         args.labeler, frame.read_jsonl(prompts), runs_dir=runs, ledger=Ledger(cfg=cfg), cfg=cfg, env=os.environ,
-        bulk=sdk_providers, ingest=lambda path: frame.ingest(frame_dir, args.labeler, path),
-        chunk=args.chunk, lane=args.lane, rubric=frame.committed_rubric(frame_dir)[0], echo=lambda line: print(line, flush=True),
+        bulk=sdk_providers, ingest=lambda path: frame.ingest(frame_dir, args.labeler, path), chunk=args.chunk,
+        lane=args.lane, rubric=rubric, rubric_sha256=rubric_sha256, echo=lambda line: print(line, flush=True),
     )
     return run.dry_run() if args.dry_run else run.run(args.attach or [])
 

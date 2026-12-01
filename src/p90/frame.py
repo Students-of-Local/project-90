@@ -68,6 +68,7 @@ FIRST_PASS = ("haiku", "flashlite")
 LABEL_KEYS = ("task_id", "a", "b", "c", "in_frame", "reason")
 # What a labeler's file stores in place of a label when every try failed and at least one was a refusal.
 REFUSAL_KEYS = ("task_id", "refused", "tries")
+MAX_ATTEMPTS = 12  # the retry cap (RUBRIC.md item 2): tries per statement before failed.jsonl or a refusal record
 MAX_REASON = 300
 # The label's shape as a JSON schema. Claude labelers get it as a structured output format, so the API
 # returns exactly these fields as valid JSON; check_label still checks the rest (task_id, in_frame, reason).
@@ -678,6 +679,8 @@ def check_refusal(obj: object, allowed: set[str], labeler: str) -> str | None:
     refused, tries = obj["refused"], obj["tries"]
     if any(not isinstance(v, int) or isinstance(v, bool) for v in (refused, tries)) or not 1 <= refused <= tries:
         return "refused and tries must be whole numbers with 1 <= refused <= tries"
+    if tries != MAX_ATTEMPTS:
+        return f"tries must be {MAX_ATTEMPTS}, the retry cap; a refusal record is stored only at the cap"
     return None
 
 
@@ -865,7 +868,8 @@ def reconcile(frame_dir: Path) -> dict:
         raise FrameError(f"FIX: the recheck has {len(recheck)} of {len(wanted)} labels; ingest the rest first")
     refusals = {name: sum(map(is_refusal, rows.values())) for name, rows in
                 ((FIRST_PASS[0], first), (FIRST_PASS[1], second), ("adjudicator", adjudicated), ("recheck", recheck))}
-    wanted = [t for t in wanted if not is_refusal(recheck[t])]  # a recheck refusal record is left out of label error
+    # Label error leaves out a statement whose recheck or adjudicator row is a refusal record.
+    wanted = [t for t in wanted if not is_refusal(recheck[t]) and not (t in in_split and is_refusal(adjudicated[t]))]
     one_refused = [t for t in split if is_refusal(first[t]) or is_refusal(second[t])]
     frame_rows = [by_id[t] for t in ids if final[t]]
     write_jsonl(frame_dir / FRAME_FILE, frame_rows)
@@ -927,7 +931,8 @@ def _cmd_reconcile(args: argparse.Namespace) -> int:
     meta = reconcile(frame_dir)
     kappa = meta["kappa"]["in_frame"]
     shown = kappa if isinstance(kappa, str) else f"{kappa:.4f}"
-    print(f"kappa in_frame={shown}; {meta['first_pass']['disagree']} disagreements adjudicated")
+    adjudicated = meta["first_pass"]["disagree"] + meta["first_pass"]["refused"]
+    print(f"kappa in_frame={shown} over {meta['kappa_n']} statements; {adjudicated} statements adjudicated")
     for label, err in (("all", meta["label_error"]), ("agreed", meta["label_error"]["agreed"]),
                        ("adjudicated", meta["label_error"]["adjudicated"])):
         interval = "no interval" if err["wilson95"] is None else f"95% Wilson [{err['wilson95'][0]:.4f}, {err['wilson95'][1]:.4f}]"

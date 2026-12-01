@@ -62,7 +62,8 @@ label changed this file.
    adjudication. The recheck model is also the adjudicator, so on adjudicated
    statements it tends to repeat its own call; the split keeps that from hiding
    label error. A subset with no statements is reported as n 0 with no interval.
-   A statement whose recheck is a refusal record is left out of label error.
+   A statement is left out of label error when its recheck or its adjudicator
+   row is a refusal record.
 6. **Frame.** The frame is every statement whose final label has
    `in_frame: true`, written to `research/frame/frame.jsonl` with counts per
    major occupation group in `frame.meta.json`. `p90 frame reconcile` refuses
@@ -258,6 +259,13 @@ line.
 
 Each labeler gives at most one label per task. A second, different label for the
 same task and labeler is rejected, so no label can be re-rolled.
+
+A statement a labeler refused at the retry cap (item 2) gets a refusal record in
+place of a label: one JSON object with exactly the keys `task_id` (as above),
+`refused` and `tries`. Both counts are whole numbers, `tries` is 12, and
+`refused` is from 1 to `tries`. Each labeler has at most one row per statement,
+a label or a refusal record, and a stored refusal record is never changed or
+replaced, the same as a label.
 
 ## Source and license
 
