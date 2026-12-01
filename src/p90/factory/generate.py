@@ -73,12 +73,12 @@ def parse_rows(stdout: bytes, answer: str = "expected") -> list[dict]:
     return rows
 
 
-def answer_rows(rows: list[dict], answer: Path, facts_schema, sandbox, answer_schema=None) -> list[dict]:
+def answer_rows(rows: list[dict], answer: Path, facts_schema, sandbox, answer_schema) -> list[dict]:
     """Rule 1, the spec owns the answer: each row's facts must match the manifest's facts_schema (else `row format`),
     and its expected is `answer(facts)` from the spec's scripts/answer.py, run in the sandbox (`answer failed` when it
-    raises or gives no JSON value, and by rule 3 when an `x-from-fact` field of `answer_schema` differs from its
-    fact). When it fails every row, the key is wrong, not the rows: AnswerKeyFault. The rows come back as the
-    committed splits hold them, without their facts."""
+    raises or gives no JSON value, and by rule 3 when the answer is not closed text under `answer_schema`, the
+    manifest's output_schema: see closed_value). When it fails every row, the key is wrong, not the rows:
+    AnswerKeyFault. The rows come back as the committed splits hold them, without their facts."""
     if not isinstance(facts_schema, dict) or answer.is_symlink() or not answer.is_file():
         raise GateFailed("answer key", "no facts_schema or scripts/answer.py")
     for number, row in enumerate(rows, 1):
@@ -88,7 +88,7 @@ def answer_rows(rows: list[dict], answer: Path, facts_schema, sandbox, answer_sc
         return []
     found = run_answer_key([row["facts"] for row in rows], answer, sandbox) or [[] for _row in rows]
     failed = [number for number, (row, result) in enumerate(zip(rows, found), 1)
-              if len(result) != 1 or not copied(result[0], answer_schema, row["facts"])]
+              if len(result) != 1 or not closed_value(result[0], answer_schema, row["facts"])]
     if len(failed) == len(rows):
         raise AnswerKeyFault("gate answer key failed: answer.py failed every row of the reply")
     if failed:
@@ -152,20 +152,68 @@ def fact_at(facts, path: str, indexes: tuple[int, ...]):
     return node
 
 
-def copied(value, schema, facts: dict, indexes: tuple[int, ...] = ()) -> bool:
-    """Rule 3: every `x-from-fact` field of an answer equals the string fact at its path, arrays aligned by index."""
+def closed_value(value, schema, facts: dict, indexes: tuple[int, ...] = ()) -> bool:
+    """Rule 3, the per-row authority: whether an answer is closed text under `schema` (the manifest's output_schema)
+    for these facts. Every string must be a `const`, a member of its node's `enum`, or an `x-from-fact` field equal
+    to the string fact at its path (arrays aligned by index); a key outside `properties` needs `additionalProperties`
+    to be a schema the value passes; every value must have its node's JSON type, and an integer is never a boolean
+    or a float. A missing or broken schema refuses everything."""
     if not isinstance(schema, dict):
-        return True
+        return False
+    if "type" in schema:
+        kinds = schema["type"] if isinstance(schema["type"], list) else [schema["type"]]
+        if not any(json_type(value, kind) for kind in kinds):
+            return False
+    if isinstance(value, dict) and "required" in schema and not (
+            isinstance(schema["required"], list) and all(isinstance(k, str) and k in value for k in schema["required"])):
+        return False
+    combined = [key for key in ("anyOf", "oneOf", "allOf") if key in schema]
+    for key in combined:
+        branches = schema[key] if isinstance(schema[key], list) and schema[key] else [None]
+        hits = [closed_value(value, branch, facts, indexes) for branch in branches]
+        if not (all(hits) if key == "allOf" else any(hits)):
+            return False
+    if "const" in schema and not same_json(value, schema["const"]):
+        return False
+    if "enum" in schema and not (isinstance(schema["enum"], list) and any(same_json(value, m) for m in schema["enum"])):
+        return False
     if "x-from-fact" in schema:
         fact = fact_at(facts, schema["x-from-fact"], indexes) if isinstance(schema["x-from-fact"], str) else None
-        return isinstance(fact, str) and value == fact
+        if not (isinstance(fact, str) and isinstance(value, str) and value == fact):
+            return False
+    if combined or {"const", "enum", "x-from-fact"} & set(schema):
+        return True  # the value is pinned, or a branch walked all of it
+    if isinstance(value, str):
+        return False
     if isinstance(value, dict):
         properties = schema.get("properties") if isinstance(schema.get("properties"), dict) else {}
-        return all(copied(v, properties.get(k, schema.get("additionalProperties")), facts, indexes)
-                   for k, v in value.items())
+        extra = schema.get("additionalProperties")
+        return all(closed_value(v, properties[k], facts, indexes) if k in properties
+                   else isinstance(extra, dict) and closed_value(v, extra, facts, indexes) for k, v in value.items())
     if isinstance(value, list):
-        return all(copied(v, schema.get("items"), facts, (*indexes, at)) for at, v in enumerate(value))
+        return all(closed_value(v, schema.get("items"), facts, (*indexes, at)) for at, v in enumerate(value))
     return True
+
+
+def json_type(value, kind) -> bool:
+    """Whether a JSON value has a JSON Schema type: an integer is an int and never a bool, a number is a finite int or
+    float and never a bool."""
+    if kind in ("integer", "number"):
+        numeric = int if kind == "integer" else (int, float)
+        return isinstance(value, numeric) and not isinstance(value, bool) and math.isfinite(value)
+    expected = {"string": str, "boolean": bool, "null": type(None), "object": dict, "array": list}.get(kind)
+    return expected is not None and isinstance(value, expected)
+
+
+def same_json(a, b) -> bool:
+    """JSON equality: a boolean equals only itself, numbers compare by value, and anything else needs the same type."""
+    if isinstance(a, bool) or isinstance(b, bool):
+        return a is b
+    if isinstance(a, (int, float)) and isinstance(b, (int, float)):
+        return a == b
+    if isinstance(a, (dict, list)):
+        return type(a) is type(b) and json.dumps(a, sort_keys=True) == json.dumps(b, sort_keys=True)
+    return type(a) is type(b) and a == b
 
 
 def fact_leaves(facts, schema) -> list[tuple] | None:

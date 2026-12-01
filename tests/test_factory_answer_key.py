@@ -79,7 +79,7 @@ def rate_rows(rows: list[dict], answer: str = RATE_ANSWER, check: str = EXACT_CH
     with tempfile.TemporaryDirectory() as tmp:
         (Path(tmp) / "answer.py").write_text(answer)
         (Path(tmp) / "check.py").write_text(check)
-        filled = answer_rows(rows, Path(tmp) / "answer.py", RATE_FACTS, test_sandbox)
+        filled = answer_rows(rows, Path(tmp) / "answer.py", RATE_FACTS, test_sandbox, RATE_SCHEMA)
         family = {"tasks": [{"sample_no": no} for no in sorted({row["sample_no"] for row in rows})]}
         data_gate(filled, family, 1, Path(tmp) / "check.py", RATE_SCHEMA, test_sandbox)
     return filled
@@ -147,7 +147,7 @@ class RowsCarryFacts(unittest.TestCase):
         [row] = parse_rows(json.dumps(DEV_ROW).replace("1962", "NaN").encode(), "facts")
         with tempfile.TemporaryDirectory() as tmp, self.assertRaisesRegex(GateFailed, r"^gate row format failed: row 1$"):
             (Path(tmp) / "answer.py").write_text(RATE_ANSWER)
-            answer_rows([row], Path(tmp) / "answer.py", schema, test_sandbox)
+            answer_rows([row], Path(tmp) / "answer.py", schema, test_sandbox, RATE_SCHEMA)
 
 
     def test_r1_s1_s2_facts_are_checked_at_every_depth_and_enums_exactly(self) -> None:
@@ -158,13 +158,14 @@ class RowsCarryFacts(unittest.TestCase):
         base = {**DEV_ROW["facts"], "g": {"a": 1}, "lines": [{"n": "zz"}]}
         with tempfile.TemporaryDirectory() as tmp:
             (Path(tmp) / "answer.py").write_text("def answer(facts):\n    return 1\n")
-            self.assertEqual(len(answer_rows([{**DEV_ROW, "facts": base}], Path(tmp) / "answer.py", schema, test_sandbox)), 1)
+            one = {"type": "integer"}
+            self.assertEqual(len(answer_rows([{**DEV_ROW, "facts": base}], Path(tmp) / "answer.py", schema, test_sandbox, one)), 1)
             for facts in ({**base, "g": {"a": 1, "expected": {"rate": 99}}}, {**base, "g": {"a": "x"}}, {**base, "g": {}},
                           {**base, "lines": [{"n": "zz", "expected": 5}]}, {**base, "lines": [{}]}, {**base, "lines": {"n": "zz"}},
                           {**base, "kind": " on_time"}, {**base, "kind": "On_time"}, {**base, "numerator": True},
                           {**base, "numerator": 1.5}):
                 with self.subTest(facts), self.assertRaisesRegex(GateFailed, r"^gate row format failed: row 1$"):
-                    answer_rows([{**DEV_ROW, "facts": facts}], Path(tmp) / "answer.py", schema, test_sandbox)
+                    answer_rows([{**DEV_ROW, "facts": facts}], Path(tmp) / "answer.py", schema, test_sandbox, one)
 
     def test_r1_s4_a_checker_that_does_not_run_names_a_registered_gate(self) -> None:
         def silent(argv, files, timeout, **kw):

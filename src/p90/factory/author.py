@@ -618,7 +618,7 @@ class Author:
             if manifest.is_symlink() or not manifest.is_file() or manifest.read_text(encoding="utf-8") != before_text:
                 if not fix_manifest_ok(before, read_manifest(manifest)):
                     self.fail(ctx, result.model, "dev fix gate failed: manifest keys")
-            gate = self.skill_gate(ctx.worktree, ctx.family_id)
+            gate = self.skill_gate(ctx.worktree, ctx.family_id) or closed_text_problem(read_manifest(manifest))
             if gate:
                 self.fail(ctx, result.model, f"dev fix gate failed: {gate}")
 
@@ -713,8 +713,7 @@ class Author:
             problem = answer_key_problem(manifest, answer, self.sandbox)
         if problem is not None:
             return f"answer key ({problem[:100]})"
-        free = free_text(manifest.get("output_schema"), facts)
-        return f"closed text ({free[:100]})" if free is not None else None
+        return closed_text_problem(manifest)
 
 
 def string_fact(facts_schema: dict, path, depth: int) -> bool:
@@ -734,30 +733,74 @@ def string_fact(facts_schema: dict, path, depth: int) -> bool:
     return isinstance(node, dict) and (node.get("type") == "string" or "enum" in node)
 
 
+# Rule 3: the only keywords an output_schema node may carry. Anything else (patternProperties, prefixItems, $ref,
+# if/then, dependentSchemas, ...) could admit a value the closed-text walk never looks at, so it is refused.
+SCHEMA_KEYWORDS = frozenset({
+    "type", "properties", "required", "additionalProperties", "items", "enum", "const", "x-from-fact", "anyOf", "oneOf",
+    "allOf", "description", "title", "minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "multipleOf",
+    "minItems", "maxItems",
+})
+JSON_TYPES = frozenset({"object", "array", "string", "number", "integer", "boolean", "null"})
+
+
 def free_text(schema, facts_schema: dict, where: str = "", depth: int = 0, copyable: bool = True) -> str | None:
-    """Rule 3, closed text: the path of the first answer field, at any depth, that may hold a string and is neither
-    an `enum` (or `const`) nor marked `"x-from-fact": "<fact path>"` naming a string fact; None when there is none. A
-    field with no type may hold a string, so it counts as one. Inside anyOf, oneOf or allOf a mark does not count,
-    since the per-row check could not tell which branch a value took."""
+    """Rule 3, closed text, failing closed: the first answer node, at any depth, that is not closed, else None. A node
+    is refused when it is not an object, carries a keyword outside SCHEMA_KEYWORDS, names an unknown type, is an
+    object without `additionalProperties` set to false or to a schema, is an array without an `items` schema, has no
+    type and nothing else to pin it, or may hold a string that is neither an `enum` (or `const`) nor marked
+    `"x-from-fact": "<fact path>"` naming a string fact. Inside anyOf, oneOf or allOf a mark does not count, since
+    the per-row check could not tell which branch a value took. Each problem is reported as `<path>` for a free
+    string, else `<path>: <keyword>`."""
     name = where or "(answer)"
     if not isinstance(schema, dict):
-        return name
-    if (isinstance(schema.get("enum"), list) and schema["enum"]) or "const" in schema:
-        return None
+        return f"{name}: not a schema"
+    unknown = sorted(set(schema) - SCHEMA_KEYWORDS)
+    if unknown:
+        return f"{name}: {unknown[0][:40]}"
+    kinds = (schema["type"] if isinstance(schema["type"], list) else [schema["type"]]) if "type" in schema else []
+    if not all(isinstance(kind, str) and kind in JSON_TYPES for kind in kinds):
+        return f"{name}: type"
+    combined = [key for key in ("anyOf", "oneOf", "allOf") if key in schema]
+    for key in combined:
+        if not (isinstance(schema[key], list) and schema[key] and all(isinstance(sub, dict) for sub in schema[key])):
+            return f"{name}: {key}"
+    if "enum" in schema and not (isinstance(schema["enum"], list) and schema["enum"]):
+        return f"{name}: enum"
+    if "required" in schema and not (isinstance(schema["required"], list)
+                                     and all(isinstance(key, str) for key in schema["required"])):
+        return f"{name}: required"
+    if "properties" in schema and not isinstance(schema["properties"], dict):
+        return f"{name}: properties"
+    extra = schema.get("additionalProperties")
+    stated = "additionalProperties" in schema
+    if (stated and not (extra is False or isinstance(extra, dict))) or ("object" in kinds and not stated):
+        return f"{name}: additionalProperties"
+    if ("array" in kinds or "items" in schema) and not isinstance(schema.get("items"), dict):
+        return f"{name}: items"
     if "x-from-fact" in schema:
-        return None if copyable and string_fact(facts_schema, schema["x-from-fact"], depth) else name
-    kinds = schema.get("type") if isinstance(schema.get("type"), list) else [schema.get("type")]
-    properties = schema.get("properties") if isinstance(schema.get("properties"), dict) else {}
+        copies = copyable and set(kinds) <= {"string"} and string_fact(facts_schema, schema["x-from-fact"], depth)
+        return None if copies else name
+    if "enum" in schema or "const" in schema:
+        return None
+    if not kinds and not combined:
+        return f"{name}: type"
+    if "string" in kinds:
+        return name
+    properties = schema.get("properties", {})
     children = [(f"{where}.{key}" if where else key, sub, depth, copyable) for key, sub in properties.items()]
     children += [(f"{where}[]", schema["items"], depth + 1, copyable)] if "items" in schema else []
-    if isinstance(schema.get("additionalProperties"), dict):
-        children += [(f"{where}.*" if where else "*", schema["additionalProperties"], depth, copyable)]
-    children += [(name, sub, depth, False) for key in ("anyOf", "oneOf", "allOf")
-                 for sub in (schema[key] if isinstance(schema.get(key), list) else [])]
-    if "string" in kinds or (kinds == [None] and not children):
-        return name
+    if isinstance(extra, dict):
+        children += [(f"{where}.*" if where else "*", extra, depth, copyable)]
+    children += [(name, sub, depth, False) for key in combined for sub in schema[key]]
     return next((found for path, sub, deep, mark in children
                  if (found := free_text(sub, facts_schema, path, deep, mark)) is not None), None)
+
+
+def closed_text_problem(manifest) -> str | None:
+    """The spec gate's rule 3 check, also run after every dev fix, since a fix may rewrite output_schema."""
+    manifest = manifest if isinstance(manifest, dict) else {}
+    free = free_text(manifest.get("output_schema"), manifest.get("facts_schema"))
+    return f"closed text ({free[:100]})" if free is not None else None
 
 
 def registry_shard(family: dict) -> dict:
