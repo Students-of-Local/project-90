@@ -11,7 +11,7 @@ from unittest import mock
 from p90.cli import main
 from p90.factory.grade import Grader
 from p90.factory.ledger import STATE_ENV
-from p90.factory.queue import HELDOUT_HOLD_REASON, QueueError, StageContext, heldout_only_path
+from p90.factory.queue import HELDOUT_HOLD_REASON, HeldoutFailed, QueueError, StageContext, heldout_only_path
 from tests.test_factory_queue import QueueHarness, stage_file
 
 CASES = [{"input": "a blind input kept for the prune tests", "expected": "a blind answer for them"}]
@@ -129,14 +129,22 @@ class PruneCase(PruneHarness):
         self.assertTrue(self.branch_exists("a"))
 
     def test_a_family_that_failed_heldout_keeps_what_the_grading_left(self) -> None:
-        self.done_unpruned("a")
-        self.queue._update("a", status="failed", stage="heldout")
-        left = self.worktree("a") / "results" / "a" / "heldout_left.json"
-        left.parent.mkdir(parents=True, exist_ok=True)
-        left.write_text("{}")
+        def grade(ctx) -> None:
+            if ctx.stage == "heldout":  # as a failed blind grading leaves its results uncommitted, then fails
+                results = ctx.worktree / "results" / ctx.family_id
+                results.mkdir(parents=True, exist_ok=True)
+                (results / "heldout_left.json").write_text("{}")
+                raise HeldoutFailed("held-out: 1 failure of 3 trials")
+            self.grade(ctx)
+
+        self.queue.grader = grade
+        self.queue.add("a")
         with self.assertLogs("p90.factory", "WARNING"):
-            self.assertEqual(self.queue._prune("a"), "kept (not on the branch: results/a/heldout_left.json)")
-        self.assertTrue(left.is_file())
+            self.queue.resume(self.author, "a")
+        row = self.queue.row("a")
+        self.assertEqual((row["status"], row["stage"]), ("failed", "dev_eval"))  # the row keeps the last stage done
+        self.assertTrue((self.worktree("a") / "results" / "a" / "heldout_left.json").is_file())
+        self.assertEqual(self.queue._prune("a", dry_run=True), "kept (not on the branch: results/a/heldout_left.json)")
 
     def test_a_failed_restore_leaves_no_partial_copy(self) -> None:
         self.hold("b\n")
