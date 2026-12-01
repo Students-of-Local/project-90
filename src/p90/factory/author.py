@@ -6,6 +6,8 @@ that wrote it, so two failures move routing up a tier.
 """
 from __future__ import annotations
 
+import ast
+import hashlib
 import json
 import os
 import re
@@ -37,11 +39,10 @@ Reply with one JSON object and nothing else (a ```json fence around it is fine):
 {"files": {"<repo path>": "<the whole file content>"}}
 
 Allowed paths, and no others: $allowed. Any other path refuses the whole reply."""
-# A test asserting that the checker rejects a bad output.
-BAD_OUTPUT_ASSERT = re.compile(
-    r"assert(?:True|NotEqual|Greater|GreaterEqual)\s*\(\s*(?:len\(\s*)?(?:\w+\.)?check_(?:runtime|grade)\s*\("
-    r"|assertIn\(\s*[\"']F(?:IX|AIL):"
-)
+CHECKERS = {"check_grade", "check_runtime"}
+# Assertions that hold only when their first argument, the checker's result, is not empty.
+NOT_EMPTY = {"assertTrue", "assertNotEqual", "assertGreater", "assertGreaterEqual"}
+RAN = re.compile(r"^Ran (\d+) tests? in ", re.MULTILINE)
 
 
 def parse_reply(text: str) -> dict[str, str]:
@@ -74,6 +75,85 @@ def bad_path(worktree: Path, files: dict[str, str], allowed: set[str]) -> str | 
     return None
 
 
+def is_check_call(node: ast.AST) -> bool:
+    """A call to the checker itself (`check_grade(...)` or `CHECK.check_runtime(...)`), or `len()` of one."""
+    if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "len" and node.args:
+        node = node.args[0]
+    if not isinstance(node, ast.Call):
+        return False
+    func = node.func
+    return (isinstance(func, ast.Name) and func.id in CHECKERS) or (isinstance(func, ast.Attribute) and func.attr in CHECKERS)
+
+
+def asserts_rejection(node: ast.AST) -> bool:
+    """True for an assertion that fails unless the checker reports a problem."""
+    if isinstance(node, ast.Assert):
+        return is_check_call(node.test)
+    if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.args):
+        return False
+    name, args = node.func.attr, node.args
+    if name in NOT_EMPTY:
+        return is_check_call(args[0])
+    if name == "assertIn" and len(args) >= 2:
+        first = args[0]
+        return (isinstance(first, ast.Constant) and isinstance(first.value, str)
+                and first.value.startswith(("FIX:", "FAIL:")) and is_check_call(args[1]))
+    if name in {"assertEqual", "assertListEqual"} and len(args) >= 2:
+        for got, want in ((args[0], args[1]), (args[1], args[0])):
+            if is_check_call(got) and isinstance(want, (ast.List, ast.Tuple)) and want.elts:
+                return True
+    return False
+
+
+def bad_output_asserted(source: str) -> bool:
+    """Whether a `test_*` method of a TestCase class asserts that the checker rejects an output.
+
+    Parsed, not searched: a comment or a string that only looks like the assertion does not count.
+    """
+    try:
+        tree = ast.parse(source)
+    except SyntaxError:
+        return False
+    for cls in ast.walk(tree):
+        if not isinstance(cls, ast.ClassDef):
+            continue
+        if not any((getattr(b, "attr", None) or getattr(b, "id", "")).endswith("TestCase") for b in cls.bases):
+            continue
+        for method in cls.body:
+            if isinstance(method, ast.FunctionDef) and method.name.startswith("test"):
+                if any(asserts_rejection(node) for node in ast.walk(method)):
+                    return True
+    return False
+
+
+def tests_passed(stderr: bytes) -> bool:
+    """Whether unittest ran at least one test and reported a plain OK (no skips, no expected failures)."""
+    text = stderr.decode("utf-8", "replace")
+    counts = RAN.findall(text)
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    return bool(counts) and int(counts[-1]) > 0 and bool(lines) and lines[-1] == "OK"
+
+
+def snapshot(root: Path) -> dict[str, str]:
+    """A hash of every path in the worktree but git's own: a symlink by its target, a file by its bytes."""
+    seen = {}
+    for folder, dirs, names in os.walk(root):
+        here = Path(folder)
+        if here == root:
+            dirs[:] = [d for d in dirs if d != ".git"]
+            names = [n for n in names if n != ".git"]
+        for name in [*dirs, *names]:
+            path = here / name
+            rel = path.relative_to(root).as_posix()
+            if path.is_symlink():
+                seen[rel] = "link:" + os.readlink(path)
+            elif path.is_file():
+                seen[rel] = hashlib.sha256(path.read_bytes()).hexdigest()
+            else:
+                seen[rel] = "dir" if path.is_dir() else "other"
+    return seen
+
+
 def skill_paths(family_id: str) -> dict[str, str]:
     skill = f"skills/{family_id}"
     return {
@@ -93,10 +173,13 @@ def student_model() -> str:
     return os.environ.get("P90_STUDENT_MODEL") or DEFAULT_MODEL
 
 
-def protocol(root: Path, family: dict, model: str) -> dict:
-    """The pre-registration: what the family is graded on, fixed before any teacher writes a line."""
+def protocol(family: dict, sha256: str, model: str) -> dict:
+    """The pre-registration: what the family is graded on, fixed before any teacher writes a line.
+
+    `sha256` is the hash of the family file's bytes, so the grader can rebuild this from the base branch.
+    """
     return {
-        "family_id": family["id"], "family_sha256": family_sha256(root, family["id"]),
+        "family_id": family["id"], "family_sha256": sha256,
         "tasks": [{k: task[k] for k in ("sample_no", "onet_soc", "task_id")} for task in family["tasks"]],
         "cases_per_task": cases_per_task(len(family["tasks"])), "seeds": SEEDS, "max_failures": 0,
         "min_trials": MIN_TRIALS, "student_model": model, "gates": list(GATES),
@@ -150,7 +233,8 @@ class Author:
         family, paths = load_family(ctx.worktree, ctx.family_id), skill_paths(ctx.family_id)
         record = ctx.worktree / paths["protocol"]
         record.parent.mkdir(parents=True, exist_ok=True)
-        record.write_text(json.dumps(protocol(ctx.worktree, family, self.model), indent=2) + "\n", encoding="utf-8")
+        registered = json.dumps(protocol(family, family_sha256(ctx.worktree, ctx.family_id), self.model), indent=2) + "\n"
+        record.write_text(registered, encoding="utf-8")
         allowed = {paths[k] for k in ("manifest", "skill", "check", "render", "test")}
         template = ctx.worktree / "skills" / "_template"
         prompt = fill(
@@ -166,10 +250,15 @@ class Author:
         gate = self.spec_gate(ctx.worktree, ctx.family_id)
         if gate:
             self.fail(ctx, result.model, f"spec gate failed: {gate}")
+        now = json.dumps(protocol(load_family(ctx.worktree, ctx.family_id), family_sha256(ctx.worktree, ctx.family_id),
+                                  self.model), indent=2) + "\n"
+        if record.is_symlink() or not record.is_file() or record.read_text(encoding="utf-8") != registered or now != registered:
+            self.fail(ctx, result.model, "spec gate failed: protocol")
         record_outcome(self.ledger, ctx.family_id, "spec", result.model, True)
 
     def stamp_manifest(self, ctx: StageContext, family: dict, model: str) -> None:
-        """Write the family's O*NET Task IDs into the manifest, so `p90.attempts` budgets every task."""
+        """Write the family's O*NET Task IDs into the manifest, so `p90.attempts` budgets every task, and name the
+        family as the one skill it fulfills, whatever the model wrote."""
         path = ctx.worktree / skill_paths(ctx.family_id)["manifest"]
         try:
             manifest = json.loads(path.read_text(encoding="utf-8"))
@@ -177,6 +266,7 @@ class Author:
             self.fail(ctx, model, "spec gate failed: manifest")
         if not isinstance(manifest, dict):
             self.fail(ctx, model, "spec gate failed: manifest")
+        manifest["fulfills"] = [ctx.family_id]
         manifest["onet_task_ids"] = sorted({task["task_id"] for task in family["tasks"]}, key=int)
         path.write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
@@ -189,25 +279,34 @@ class Author:
         later = {f"{family_id}: missing evals/dev.jsonl", f"{family_id}: missing evals/heldout.jsonl"}
         if [error for error in validate_skill(family_id, root) if error not in later]:
             return "manifest"
+        manifest = json.loads((root / skill_paths(family_id)["manifest"]).read_text(encoding="utf-8"))
+        if manifest.get("fulfills") != [family_id]:
+            return "manifest"
         if not scan_path(root / "skills" / family_id, strict=True).passed:
             return "scan"
         return None
 
     def spec_gate(self, root: Path, family_id: str) -> str | None:
-        """The first spec gate that fails, else None."""
+        """The first spec gate that fails, else None.
+
+        The checker tests run first, in the sandbox on a scratch copy, and the worktree must come back byte for byte
+        unchanged; every other gate then reads the files exactly as the queue will commit them.
+        """
+        paths = skill_paths(family_id)
+        test = root / paths["test"]
+        if test.is_symlink() or not test.is_file():
+            return "checker tests"
+        before = snapshot(root)
+        argv = ["python3", "-I", "-m", "unittest", "discover", "-s", "tests/skills", "-t", "tests/skills", "-p", test.name]
+        done = self.sandbox(argv, {f"skills/{family_id}": root / "skills" / family_id, paths["test"]: test}, TEST_TIMEOUT)
+        if snapshot(root) != before or done.returncode != 0 or not tests_passed(done.stderr):
+            return "checker tests"
         gate = self.skill_gate(root, family_id)
         if gate:
             return gate
-        test = root / skill_paths(family_id)["test"]
-        if not test.is_file():
-            return "checker tests"
-        argv = ["python3", "-I", "-m", "unittest", "discover", "-s", "tests/skills", "-t", "tests/skills", "-p", test.name]
-        if self.sandbox(argv, root, TEST_TIMEOUT).returncode != 0:
-            return "checker tests"
-        if not BAD_OUTPUT_ASSERT.search(test.read_text(encoding="utf-8")):
+        if not bad_output_asserted(test.read_text(encoding="utf-8")):
             return "bad output test"
         return None
-
 
 def run(ctx: StageContext) -> None:
     """The queue's runner entry point."""

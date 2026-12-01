@@ -12,7 +12,7 @@ from pathlib import Path
 from p90.factory.ledger import Ledger
 from p90.factory.queue import StageContext
 from p90.factory.router import Result
-from p90.factory.sandbox import sandbox_available, sandbox_run
+from p90.factory.sandbox import copy_in, sandbox_available, sandbox_run
 
 ROOT = Path(__file__).resolve().parents[1]
 FAMILY_ID = "demo-fam"
@@ -127,17 +127,18 @@ def reply(files: dict[str, str], *, fence: bool = True) -> str:
     return f"Here is the skill.\n```json\n{body}\n```\n" if fence else body
 
 
-def test_sandbox(argv, cwd, timeout, **kw):
-    """The real sandbox where this host has one; on a host without user namespaces (some CI runners)
-    the fixture code, which is ours, runs with the same reduced environment instead."""
+def test_sandbox(argv, files, timeout, **kw):
+    """The real sandbox where this host has bubblewrap; on a host without it (some CI runners) the fixture code,
+    which is ours, runs on the same kind of scratch copy with the same reduced environment instead."""
     if sandbox_available():
-        return sandbox_run(argv, cwd, timeout, **kw)
-    home = tempfile.mkdtemp(prefix="p90-test-")
+        return sandbox_run(argv, files, timeout, **kw)
+    scratch = Path(tempfile.mkdtemp(prefix="p90-test-"))
     try:
-        env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": home, "TMPDIR": home, "LANG": "C.UTF-8"}
-        return subprocess.run(list(argv), cwd=cwd, env=env, input=kw.get("stdin"), capture_output=True, timeout=timeout)
+        copy_in(scratch, files)
+        env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": str(scratch), "TMPDIR": str(scratch), "LANG": "C.UTF-8"}
+        return subprocess.run(list(argv), cwd=scratch, env=env, input=kw.get("stdin"), capture_output=True, timeout=timeout)
     finally:
-        shutil.rmtree(home, ignore_errors=True)
+        shutil.rmtree(scratch, ignore_errors=True)
 
 
 test_sandbox.__test__ = False  # not a test case
@@ -163,7 +164,6 @@ def make_worktree(root: Path, fam: dict | None = None) -> Path:
     (worktree / "factory" / "families").mkdir(parents=True)
     (worktree / "factory" / "families" / f"{FAMILY_ID}.json").write_text(json.dumps(fam or family(), indent=2))
     (worktree / "tests" / "skills").mkdir(parents=True)
-    (worktree / "tests" / "skills" / "__init__.py").write_text("")
     return worktree
 
 
