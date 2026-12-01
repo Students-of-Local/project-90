@@ -27,7 +27,7 @@ from p90.factory.family import (
 from p90.factory.generate import private_dir, write_private
 from p90.factory.ledger import state_dir
 from p90.factory.outcomes import outcomes
-from p90.factory.queue import GradeContext, HeldoutFailed, QueueError
+from p90.factory.queue import GIT_SAFE, GradeContext, HeldoutFailed, QueueError
 from p90.factory.router import model_family
 
 LOG = logging.getLogger("p90.factory")
@@ -276,7 +276,8 @@ class Grader:
         return [str(t["sample_no"]) for t in family["tasks"] if bound[t["task_id"]]["verdict"] != "represents"]
 
     def sh(self, argv: list[str], cwd: Path, stdin: str | None = None) -> str:
-        done = self.run(argv, cwd=cwd, capture_output=True, input=stdin.encode() if stdin is not None else None)
+        full = ["git", *GIT_SAFE, *argv[1:]] if argv[0] == "git" else argv
+        done = self.run(full, cwd=cwd, capture_output=True, input=stdin.encode() if stdin is not None else None)
         if done.returncode:
             raise QueueError(f"{argv[0]} {argv[1]} failed (exit {done.returncode})")  # output may hold a token
         return done.stdout.decode("utf-8", "replace").strip()
