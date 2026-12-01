@@ -12,6 +12,7 @@ import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { report, roundTrips } from "./roundtrips.mjs";
 
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -380,6 +381,7 @@ async function main() {
     await p8.click("#sp-go");
     assert.equal(await text(p8, "#sp-status"), "A logo takes $1,000 to $9,999, in whole dollars.");
     await p8.click('#sp-tier button[data-tier="listing"]');
+    assert.equal(await p8.inputValue("#sp-amount"), "25", "back to Name puts back the Name amount");
     await p8.fill("#sp-amount", "12.5");
     await p8.click("#sp-go");
     assert.equal(await text(p8, "#sp-status"), "Enter $5 to $9,999, in whole dollars.");
@@ -393,6 +395,10 @@ async function main() {
     await p8.waitForFunction(() => document.getElementById("sp-status").textContent === "Checkout is unavailable. Try again later.");
     assert.equal(p8.url(), hub.url + "#sponsors");
     hub.checkout = { status: 200, body: { checkout_url: "https://checkout.stripe.com/c/pay/cs_test_fixture" } };
+    await p8.click('#sp-tier button[data-tier="logo"]');
+    assert.equal(await p8.inputValue("#sp-amount"), "1000", "a logo amount under $1,000 comes back as $1,000");
+    await p8.click('#sp-tier button[data-tier="listing"]');
+    assert.equal(await p8.inputValue("#sp-amount"), "40", "the Name amount survives a round trip");
     await p8.click('#sp-tier button[data-tier="logo"]');
     await p8.fill("#sp-amount", "2500");
     await p8.click("#sp-go");
@@ -492,12 +498,21 @@ async function main() {
     assert.equal(await p10.$eval("#logos", (e) => e.hidden), true);
     await p10.close();
 
+    // Case 14: every control with a state goes A, B, A and lands where it started (tests/roundtrips.mjs, the same
+    // module the live read-back runs). On the loaded feed the desk has units, so its filters are in the run too.
+    hub.wall = null; hub.feed = FIX("loaded"); hub.deskUp = true;
+    const trips = await roundTrips(browser, hub.url);
+    console.log(report(trips));
+    assert.deepEqual(trips.map((r) => r.control), ["theme", "sponsor tier (Name, Logo, Name)", "sponsor tier (Logo, Name, Logo)",
+      "desk difficulty", "desk group", "desk show all"], "every control is in the round trip run");
+    assert.deepEqual(trips.filter((r) => !r.ok).map((r) => r.control), [], "every round trip lands where it started");
+
     assert.deepEqual(errors, []);
     if (shotsDir) {
       for (const name of ["empty", "loaded", "live-today", "forward-grouped"]) await shoot(browser, hub, name, shotsDir);
       console.log(`screenshots in ${shotsDir}`);
     }
-    console.log("site browser test: 13 cases passed");
+    console.log("site browser test: 14 cases passed");
   } finally {
     await browser.close();
     hub.close();
