@@ -284,7 +284,7 @@ class ResumeCase(QueueHarness):
             "claimed", "blocked", "authoring", "authoring", "dev_eval", "heldout_eval", "certified", "pr_open",
         ])
         self.assertEqual({body["group_id"] for body in bodies}, {"f1"})
-        self.assertIn("claimed parked (lane claude-1 exhausted: credit)", bodies[1]["note"])
+        self.assertIn("f1 spec refused: lane claude-1 exhausted: credit; trying again (try 1 of 3)", bodies[1]["note"])
         self.assertIn("claude-1 spent 1.5 left 188.50", bodies[1]["note"])
         self.assertIn("cerebras spent 0 left no cap", bodies[1]["note"])
         for value in FAKE.values():

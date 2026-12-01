@@ -38,7 +38,7 @@ class FakeQueue:
         self.events: list[str] = []
         self.runs = 0
 
-    def _emit_queue(self, status: str, until) -> None:
+    def _emit_queue(self, status: str, until, reason: str = "") -> None:
         self.events.append(status)
 
     def run(self, runner, *, sleep, gate=None) -> list:

@@ -46,6 +46,7 @@ GATE_SLICE_SECONDS = 30.0  # a gated sleep sees a closed gate within this long
 # A closed lane is not the stage's fault, so these parks do not use up a try.
 LANE_WAITS = (NoOpenLane, LaneExhausted, BatchPending)
 FAMILY_ID = re.compile(r"[a-z0-9][a-z0-9-]{0,63}")
+QUEUE_REASON_MAX = 120  # a pause reason in a board note is cut to this many characters
 # The live board has its own stage names; writing the spec and the generator is authoring there.
 BOARD_STAGES = {
     "claimed": "claimed", "spec": "authoring", "generator": "authoring", "dev_eval": "dev_eval",
@@ -386,14 +387,33 @@ def board_event(event: dict) -> dict:
     if event["event"] == "factory.queue":
         counts = ", ".join(f"{count} {status}" for status, count in event["counts"].items())
         until = f"until {event['until']}" if event["until"] else "until a person acts"
-        note = f"queue {event['status']} {until}; {counts}. {lanes}"
+        why = f" ({event['reason'][:QUEUE_REASON_MAX]})" if event.get("reason") else ""
+        note = f"queue {event['status']} {until}{why}; {counts}. {lanes}"
         return {"stage": "blocked", "status": event["status"], "group_id": "factory", "note": note}
-    reason = f" ({event['reason']})" if event["reason"] else ""
     stage = {"parked": "blocked", "failed": "failed"}.get(event["status"], BOARD_STAGES[event["stage"]])
     return {
         "stage": stage, "status": event["status"], "group_id": event["family_id"],
-        "note": f"{event['stage']} {event['status']}{reason}. {lanes}",
+        "note": f"{event['family_id']} {_family_note(event)}. {lanes}",
     }
+
+
+def _family_note(event: dict) -> str:
+    """One family's event after its id. A park says whether the queue tries again by itself or waits for a person."""
+    stage, status, reason = event["stage"], event["status"], event["reason"]
+    if status == "parked":
+        tries = event.get("attempts", 0)
+        if event.get("hold"):
+            return f"{stage} parked until a person acts ({reason})"
+        if tries >= MAX_ATTEMPTS:
+            return f"{stage} refused: {reason}; parked until a person acts ({tries} of {MAX_ATTEMPTS} tries used)"
+        if not event.get("counted", True):
+            return f"{stage} waiting: {reason}; trying again, no try spent ({tries} of {MAX_ATTEMPTS} used)"
+        if tries == 0:  # refused before the try was counted, such as a worktree that would not open
+            return f"{stage} refused before a try began: {reason}; no try spent (0 of {MAX_ATTEMPTS} used)"
+        return f"{stage} refused: {reason}; trying again (try {tries} of {MAX_ATTEMPTS})"
+    if status == "failed":
+        return f"{stage} failed ({reason}); parked until a person acts"
+    return f"{stage} {status}" + (f" ({reason})" if reason else "")
 
 
 class WebhookProgress:
@@ -1175,11 +1195,11 @@ class Queue:
             self.wakes.append(self._wake(error))
         except HeldoutHold as error:
             if error.counted:  # seen under the grading lock after the try was counted: give it back
-                self._park(family_id, str(error), counted=False)
+                self._park(family_id, str(error), counted=False, hold=True)
             elif row["status"] == "queued" and row["parked_reason"] == str(error):  # no try was started
                 self._update(family_id, status="queued")  # parked and announced on an earlier pass
             else:
-                self._park(family_id, str(error))
+                self._park(family_id, str(error), hold=True)
             if not (row["status"] == "queued" and row["parked_reason"] == str(error)):  # a new park
                 self._prune(family_id)
             self.wakes.append(None)
@@ -1327,21 +1347,30 @@ class Queue:
         used = [r["lane"] for r in self.ledger.records() if r.get("family_id") == family_id]
         return used[-1] if used else ""
 
-    def _park(self, family_id: str, reason: str, *, counted: bool = True) -> None:
+    def _park(self, family_id: str, reason: str, *, counted: bool = True, hold: bool = False) -> None:
+        """Park after a try that did not finish. `hold`: only a person lifts it, so the queue does not try again."""
         attempts = self.row(family_id)["attempts"] - (0 if counted else 1)
         self._update(
             family_id, parked_reason=reason, lane_last_used=self._last_lane(family_id),
             attempts=max(attempts, 0), status="queued",
         )
-        self._emit(family_id, self.row(family_id)["stage"], "parked", reason)
+        self._emit(
+            family_id, self._attempting(self.row(family_id)), "parked", reason,
+            attempts=max(attempts, 0), counted=counted, hold=hold,
+        )
         if attempts >= MAX_ATTEMPTS:
             self._fail(family_id)
 
     def _fail(self, family_id: str) -> None:
         row = self.row(family_id)
         self._update(family_id, status="failed")
-        self._emit(family_id, row["stage"], "failed", f"{row['attempts']} tries: {row['parked_reason']}")
+        self._emit(family_id, self._attempting(row), "failed", f"{row['attempts']} tries: {row['parked_reason']}")
         self._prune(family_id)
+
+    @staticmethod
+    def _attempting(row: Mapping) -> str:
+        """The stage a parked or failed row was trying: the one after its last finished stage."""
+        return STAGES[min(STAGES.index(row["stage"]) + 1, len(STAGES) - 1)]
 
     def _lanes(self) -> list[dict]:
         return [
@@ -1352,16 +1381,16 @@ class Queue:
             for r in lane_status(self.cfg, self.ledger, self.now())
         ]
 
-    def _emit(self, family_id: str, stage: str, status: str, reason: str = "") -> None:
+    def _emit(self, family_id: str, stage: str, status: str, reason: str = "", **extra) -> None:
         self._send(lambda: {
             "event": "factory.stage", "family_id": family_id, "stage": stage, "status": status,
-            "reason": self.ledger.redact(reason), "lanes": self._lanes(),
+            "reason": self.ledger.redact(reason), "lanes": self._lanes(), **extra,
         })
 
-    def _emit_queue(self, status: str, until: datetime | None) -> None:
+    def _emit_queue(self, status: str, until: datetime | None, reason: str = "") -> None:
         self._send(lambda: {
             "event": "factory.queue", "status": status, "until": until.isoformat() if until else None,
-            "counts": self.counts(), "lanes": self._lanes(),
+            "reason": self.ledger.redact(reason), "counts": self.counts(), "lanes": self._lanes(),
         })
 
     def _send(self, event: Callable[[], dict]) -> None:

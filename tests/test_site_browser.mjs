@@ -5,6 +5,7 @@
 // --write-screenshots [dir] saves full-page shots outside the repo (default: $TMPDIR/p90-site-shots).
 // --serve <fixture> keeps the preview server up.
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
@@ -275,6 +276,23 @@ async function main() {
       [["short-run passed, 12 of 12 blind", "txt"], ["heldout failed (timeout).", "txt k-bad"],
         ["crm-lead-qualify certified, 36 of 36 blind", "txt k-ok"], ["shipping-tracking-extract certified, 36 of 36 blind", "txt k-ok"]]);
     await p3.close();
+
+    // Case 7b: a retried factory refusal, worded by the queue's own board_event, names its family once.
+    const PARK = 'import json; from p90.factory.queue import board_event; print(json.dumps(board_event({"event": "factory.stage", ' +
+      '"family_id": "s0055", "stage": "spec", "status": "parked", "reason": "closed text (scheduled_date)", "attempts": 1, ' +
+      '"counted": True, "hold": False, "lanes": [{"lane": "claude-1", "spent": "0", "remaining": "190.00"}]})))';
+    const park = JSON.parse(execFileSync(process.env.P90_PYTHON || "python3", ["-c", PARK],
+      { env: { ...process.env, PYTHONPATH: path.join(ROOT, "src") }, encoding: "utf8" }));
+    const f7b = FIX("loaded"), t7 = Date.parse(f7b.repo_status.latest_results[0].timestamp_utc);
+    f7b.events.unshift({ source: "agent", stage: park.stage, summary: park.note, timestamp_utc: new Date(t7 + 27 * 60000).toISOString() });
+    hub.feed = f7b;
+    const p3b = await ctx.newPage();
+    await p3b.goto(hub.url);
+    await p3b.waitForFunction(() => /s0055/.test(document.getElementById("events").textContent));
+    assert.ok((await p3b.$$eval("#events li .txt", (els) => els.map((e) => e.textContent)))
+      .includes("s0055 spec refused: closed text (scheduled_date); trying again (try 1 of 3)."));
+    assert.equal((await p3b.evaluate(() => document.body.innerText)).split("s0055").length - 1, 1, "the family id shows once");
+    await p3b.close();
 
     // Case 8: any other host (a GitHub Pages copy) gets a link to the live page and makes no hub calls.
     const mirror = await browser.newContext({ viewport: { width: 1280, height: 800 } });
