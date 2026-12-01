@@ -1,4 +1,4 @@
-"""Round 1 (71-1): queue git calls that model code cannot steer."""
+"""Round 1 (71-1, 71-2, 71-3): what a stage may change, and git calls that model code cannot steer."""
 from __future__ import annotations
 
 import os
@@ -8,7 +8,76 @@ from pathlib import Path
 from unittest import mock
 
 from p90.factory import queue as queue_module
-from tests.test_factory_queue import FAKE, QueueHarness, write_cases
+from p90.factory.queue import QueueError
+from tests.test_factory_queue import FAKE, QueueHarness, stage_file, write_cases
+
+ROWS = '{"id": "h-1", "input": "a blind input copied out", "expected": "a blind answer copied out"}\n'
+
+
+class StageAllowlist(QueueHarness):
+    def setUp(self) -> None:
+        super().setUp()
+        (self.repo / "src" / "p90").mkdir(parents=True)
+        (self.repo / "src" / "p90" / "core.py").write_text("trusted = True\n")
+        (self.repo / ".gitignore").write_text("runs/\n")
+        self.git(self.repo, "add", "-A")
+        self.git(self.repo, "commit", "-q", "-m", "tracked code")
+        self.git(self.repo, "push", "-q", "origin", "HEAD:main")
+        self.git(self.repo, "fetch", "-q", "origin")
+
+    def runner_writing(self, stage: str, path: str, text: str):
+        def runner(ctx) -> None:
+            write_cases(ctx)
+            stage_file(ctx, ctx.stage)
+            if ctx.stage == stage:
+                target = ctx.worktree / path.format(id=ctx.family_id)
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text(text)
+        return runner
+
+    def test_a_stage_writing_outside_its_paths_is_refused_and_leaves_nothing(self) -> None:
+        cases = {  # family: (stage, path, text)
+            "workflow": ("spec", ".github/workflows/x.yml", "on: push\n"),
+            "coverage-md": ("spec", "research/frame/COVERAGE.md", "all covered\n"),
+            "src-new": ("spec", "src/p90/evil.py", "import os\n"),
+            "src-changed": ("dev_eval", "src/p90/core.py", "trusted = False\n"),
+            "gen-render": ("generator", "skills/{id}/scripts/render.py", ROWS),
+            "gen-runs-own": ("generator", "runs/{id}/heldout-copy.jsonl", ROWS),
+            "dev-runs-other": ("dev_eval", "runs/stash/rows.jsonl", ROWS),
+            "dev-checker": ("dev_eval", "skills/{id}/scripts/check.py", "def check_grade(c, o): return []\n"),
+        }
+        stages = ("claimed", "spec", "generator", "dev_eval")
+        for family_id, (stage, path, text) in cases.items():
+            with self.subTest(family_id):
+                self.queue.add(family_id)
+                kept = self.state / "worktrees" / family_id / "runs" / family_id / "kept.json"
+                kept.parent.mkdir(parents=True)
+                kept.write_text("{}")  # ignored, from an earlier run: an ignored folder that already exists
+                self.queue.resume(self.runner_writing(stage, path, text), family_id)
+                row, name = self.queue.row(family_id), path.format(id=family_id)
+                self.assertEqual(kept.read_text(), "{}")
+                self.assertEqual((row["stage"], row["parked_reason"]),
+                                 (stages[stages.index(stage) - 1], f"{stage} stage changed a path it may not: {name}"))
+                worktree = self.state / "worktrees" / family_id
+                left = worktree / name
+                self.assertFalse(left.exists() and left.read_text() == text, name)
+                self.assertEqual((worktree / "src" / "p90" / "core.py").read_text(), "trusted = True\n")
+                history = self.git(self.origin, "log", "-p", f"factory/family-{family_id}")
+                self.assertNotIn(text.strip(), history)
+
+    def test_a_stage_inside_its_paths_moves_on(self) -> None:
+        self.queue.add("ok")
+        self.queue.resume(self.runner_writing("dev_eval", "runs/{id}/dev_distilled.json", "{}"), "ok")
+        self.assertEqual(self.queue.row("ok")["stage"], "pr")
+        self.assertEqual((self.state / "worktrees" / "ok" / "runs" / "ok" / "dev_distilled.json").read_text(), "{}")
+
+    def test_a_commit_of_a_path_outside_the_stage_is_refused(self) -> None:
+        self.queue.add("f1")
+        worktree = self.state / "worktrees" / "f1"
+        (worktree / "README.md").write_text("changed\n")
+        with self.assertRaisesRegex(QueueError, r"^spec stage changed a path it may not: README\.md$"):
+            self.queue._commit(worktree, "f1", "spec", self.family()["last_commit"])
+        self.assertFalse((worktree / "README.md").exists())
 
 
 class GitCalls(QueueHarness):
@@ -39,6 +108,31 @@ class GitCalls(QueueHarness):
         self.queue._git("reset", "-q", "--hard", "HEAD", cwd=worktree)
         self.assertFalse(marker.exists())
 
+    def test_a_stage_that_changes_git_files_is_refused_and_they_are_put_back(self) -> None:
+        for family_id, change in {
+            "config": lambda: self.plant(self.root / "ran.txt"),
+            "attributes": lambda: (self.common() / "info" / "attributes").write_text("* filter=x\n"),
+            "worktree-config": lambda: (self.common() / "worktrees" / "worktree-config" / "config.worktree").write_text("[core]\n"),
+        }.items():
+            with self.subTest(family_id):
+                self.queue.add(family_id)
+                config = (self.common() / "config").read_bytes()
+
+                def runner(ctx, change=change) -> None:
+                    write_cases(ctx)
+                    if ctx.stage == "spec":
+                        change()
+
+                self.queue.resume(runner, family_id)
+                row = self.queue.row(family_id)
+                self.assertEqual(row["stage"], "claimed")
+                self.assertTrue(row["parked_reason"].startswith("spec stage changed git's own files"), row["parked_reason"])
+                self.assertEqual((self.common() / "config").read_bytes(), config)
+                self.assertFalse((self.common() / "info" / "attributes").exists())
+                self.assertFalse((self.root / "ran.txt").exists())
+                for hook in (self.common() / "hooks").glob("*"):
+                    hook.unlink()
+
     def test_git_runs_with_no_lane_key_in_its_env(self) -> None:
         seen, real = [], subprocess.run
 
@@ -49,7 +143,7 @@ class GitCalls(QueueHarness):
 
         with mock.patch.dict(os.environ, FAKE), mock.patch.object(queue_module.subprocess, "run", run):
             self.queue.add("f1")
-            self.queue.resume(write_cases)
+            self.queue.resume(lambda ctx: (write_cases(ctx), stage_file(ctx, ctx.stage)))
         self.assertEqual(self.family()["stage"], "pr")
         self.assertTrue(seen)
         for env in seen:

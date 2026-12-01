@@ -7,7 +7,6 @@ that wrote it, so two failures move routing up a tier.
 from __future__ import annotations
 
 import ast
-import hashlib
 import json
 import logging
 import os
@@ -23,7 +22,7 @@ from p90.factory.family import MIN_TRIALS, SEEDS, cases_per_task, family_sha256,
 from p90.factory.generate import GateFailed, data_gate, heldout_seed, overlap_gate, parse_rows, private_dir, write_private
 from p90.factory.ledger import Ledger, state_dir
 from p90.factory.outcomes import outcomes, record_outcome
-from p90.factory.queue import QueueError, StageContext
+from p90.factory.queue import QueueError, StageContext, snapshot
 from p90.factory.router import model_family
 from p90.factory.sandbox import sandbox_run
 from p90.schema import MAX_SKILL_LINES, validate_skill
@@ -169,26 +168,6 @@ def tests_passed(stdout: bytes, nonce: str) -> bool:
         return False
     return counts.get("run", 0) > 0 and all(counts.get(k, 1) == 0 for k in
                                             ("failures", "errors", "skipped", "expected_failures", "unexpected_successes"))
-
-
-def snapshot(root: Path) -> dict[str, str]:
-    """A hash of every path in the worktree but git's own: a symlink by its target, a file by its bytes."""
-    seen = {}
-    for folder, dirs, names in os.walk(root):
-        here = Path(folder)
-        if here == root:
-            dirs[:] = [d for d in dirs if d != ".git"]
-            names = [n for n in names if n != ".git"]
-        for name in [*dirs, *names]:
-            path = here / name
-            rel = path.relative_to(root).as_posix()
-            if path.is_symlink():
-                seen[rel] = "link:" + os.readlink(path)
-            elif path.is_file():
-                seen[rel] = hashlib.sha256(path.read_bytes()).hexdigest()
-            else:
-                seen[rel] = "dir" if path.is_dir() else "other"
-    return seen
 
 
 def skill_paths(family_id: str) -> dict[str, str]:
