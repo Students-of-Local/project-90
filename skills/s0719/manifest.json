@@ -1,0 +1,138 @@
+{
+  "id": "s0719",
+  "title": "Notify supervisors when major equipment repairs are needed",
+  "domain": "Arts, Design, Entertainment, Sports, and Media Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0719"
+  ],
+  "scope": "Given a short note describing audio/video equipment condition, decide whether a major repair is needed and produce a supervisor notification record.",
+  "tags": [
+    "audio",
+    "video",
+    "equipment",
+    "repair",
+    "notification"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 512,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Read this equipment status note from an audio/video technician and write a notification to the supervisor if a major repair is needed.",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "notify": {
+        "type": "boolean"
+      },
+      "equipment": {
+        "type": "string",
+        "x-from-fact": "equipment"
+      },
+      "urgency": {
+        "type": "string",
+        "enum": [
+          "routine",
+          "urgent",
+          "none"
+        ]
+      },
+      "message": {
+        "type": "string",
+        "x-from-fact": "message_basis"
+      }
+    },
+    "required": [
+      "notify",
+      "equipment",
+      "urgency",
+      "message"
+    ],
+    "additionalProperties": false
+  },
+  "facts_schema": {
+    "type": "object",
+    "properties": {
+      "equipment": {
+        "type": "string",
+        "description": "Name of the equipment item as stated in the note."
+      },
+      "major_repair_needed": {
+        "type": "string",
+        "enum": [
+          "yes",
+          "no"
+        ],
+        "description": "Whether the note states a major repair is needed.",
+        "x-cues": {
+          "yes": [
+            "major repair",
+            "needs replacement",
+            "must be repaired"
+          ],
+          "no": [
+            "minor",
+            "no repair needed",
+            "routine cleaning"
+          ]
+        }
+      },
+      "severity": {
+        "type": "string",
+        "enum": [
+          "high",
+          "low",
+          "none"
+        ],
+        "description": "Severity of the fault as stated.",
+        "x-cues": {
+          "high": [
+            "severe",
+            "failed completely",
+            "unusable"
+          ],
+          "low": [
+            "intermittent",
+            "minor fault"
+          ],
+          "none": [
+            "working fine",
+            "no fault"
+          ]
+        },
+        "x-task-values": {
+          "3980": [
+            "high",
+            "low",
+            "none"
+          ]
+        }
+      },
+      "message_basis": {
+        "type": "string",
+        "description": "Short sentence from the note describing the fault."
+      }
+    },
+    "required": [
+      "equipment",
+      "major_repair_needed",
+      "severity",
+      "message_basis"
+    ],
+    "additionalProperties": false
+  },
+  "facts_examples": [
+    {
+      "equipment": "Console 4 mixer",
+      "major_repair_needed": "yes",
+      "severity": "high",
+      "message_basis": "channel bank has failed completely"
+    }
+  ],
+  "onet_task_ids": [
+    "3980"
+  ]
+}
