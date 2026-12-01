@@ -234,6 +234,16 @@ class OwnerCommandTests(_ScratchCase):
         self.assertEqual(hub.requests, [{"method": "DELETE", "path": "/p90/api/admin/contributors/octo-cat", "auth": f"Bearer {FIXTURE_OWNER}", "body": None}])
         self._assert_no_secret(text, FIXTURE_OWNER)
 
+    def test_delete_without_body_works_on_both_send_paths(self) -> None:
+        # Round 2 M3: main's deadline sender and revoke's bodiless DELETE share `_post_json`.
+        from p90.webhook import _post_json
+        for deadline in (None, 5.0):
+            with self.subTest(deadline=deadline), _Hub(response={"ok": True, "revoked_utc": "2026-01-01T00:00:00Z"}) as hub:
+                url = hub.url.replace("/webhook/agent", "/admin/contributors/octo-cat")
+                res = _post_json(url, FIXTURE_OWNER, None, 5, deadline, method="DELETE")
+            self.assertEqual(res["revoked_utc"], "2026-01-01T00:00:00Z")
+            self.assertEqual(hub.requests, [{"method": "DELETE", "path": "/p90/api/admin/contributors/octo-cat", "auth": f"Bearer {FIXTURE_OWNER}", "body": None}])
+
     def test_invite_saves_minted_token_0600_and_never_prints_it(self) -> None:
         for extra in ([], ["--json"]):
             out = self.tmp / "invites" / f"octo-cat{len(extra)}.token"
