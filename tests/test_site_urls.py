@@ -27,14 +27,15 @@ class PublishedUrlsTest(unittest.TestCase):
         self.assertEqual(len(self.paths), len(set(self.paths)))
         self.assertEqual([p for p in self.paths if not p.startswith("/p90/")], [])
 
-    def test_every_page_in_site_is_listed(self) -> None:
+    def test_every_file_in_site_is_listed(self) -> None:
         listed = {p.rstrip("/") for p in self.paths}
-        pages = []
-        for f in SITE.rglob("*.html"):
+        served = []
+        for f in SITE.rglob("*"):
             rel = f.relative_to(SITE).as_posix()
-            pages.append("/p90/" + (rel.removesuffix("index.html") if rel.endswith("index.html") else rel))
-        self.assertEqual(sorted(p for p in pages if p.rstrip("/") not in listed), [],
-                         "a page in site/ is published; add it to tests/published_urls.txt")
+            if f.is_file() and rel != "_headers":
+                served.append("/p90/" + rel.removesuffix("index.html"))
+        self.assertEqual(sorted(p for p in served if p.rstrip("/") not in listed), [],
+                         "a file in site/ is published; add it to tests/published_urls.txt")
 
     def test_every_sitemap_loc_is_listed(self) -> None:
         locs = re.findall(r"<loc>([^<]+)</loc>", (SITE / "sitemap.xml").read_text(encoding="utf-8"))
@@ -45,11 +46,12 @@ class PublishedUrlsTest(unittest.TestCase):
         self.assertEqual([p for p in PINNED_X_LINKS if p not in self.paths], [])
 
     def test_retired_pages_redirect_with_the_p90_card(self) -> None:
-        stubs = {p: file_for(p).read_text(encoding="utf-8") for p in self.paths
-                 if file_for(p).suffix == ".html" and is_stub(file_for(p).read_text(encoding="utf-8"))}
-        self.assertIn("/p90/live", stubs)
-        for path, page in stubs.items():
+        pages = {p: file_for(p).read_text(encoding="utf-8") for p in self.paths if file_for(p).suffix == ".html"}
+        self.assertIn("/p90/live", pages)
+        self.assertEqual(card_problems(pages.pop("/p90/"), "/p90/", stub=False), [])
+        for path, page in pages.items():
             with self.subTest(path=path):
+                self.assertTrue(is_stub(page), "every listed page but /p90/ is a redirect stub")
                 self.assertEqual(card_problems(page, path), [])
                 self.assertNotIn("<script", page)
 
