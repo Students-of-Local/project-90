@@ -940,11 +940,7 @@ class Queue:
                 "attempts_before": row["attempts"], "parked_reason_before": row["parked_reason"],
                 "reason": reason, "retry": number,
             })
-            fd = os.open(self.directory / "retries.jsonl", os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
-            with os.fdopen(fd, "a") as handle:  # logged before the row moves: no retry goes unlogged
-                handle.write(line + "\n")
-                handle.flush()
-                os.fsync(handle.fileno())
+            self._append_log("retries.jsonl", line)  # before the row moves: no retry goes unlogged
             try:
                 self._update(family_id, status="queued", attempts=0, parked_reason="")
             except Exception as error:
@@ -965,13 +961,27 @@ class Queue:
             raise QueueError("that family is not in the queue")
         return reason
 
+    def _append_log(self, name: str, line: str) -> None:
+        """Append one JSON line to a hand-command log in the state directory, flushed to disk before returning."""
+        fd = os.open(self.directory / name, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+        with os.fdopen(fd, "a") as handle:
+            handle.write(line + "\n")
+            handle.flush()
+            os.fsync(handle.fileno())
+
+    def _heldout_started(self, family_id: str) -> bool:
+        """True when the grader has counted a held-out attempt for this family: its blind cases were shown to the
+        student, or were about to be. Checks only that the grader's attempt files exist; it never reads them."""
+        return any((self.directory / "factory" / "heldout" / family_id).glob("attempt-*.json"))
+
     def rewind(self, family_id: str, reason: str) -> str:
         """Send a family back to `claimed`, so spec, generator and dev_eval run again on the current factory, with a
         logged reason. Returns the new claim commit.
 
         The branch gets a new commit on top of its last one that holds the claim commit's tree, so its history stays
-        and the next stage's push fast-forwards. A family at or past held-out grading, or one that failed it, is
-        never rewound: that would re-roll the blind test.
+        and the next stage's push fast-forwards. A family whose held-out grading started, at or past held-out
+        grading, or one that failed it, is never rewound: that would re-roll the blind test. Hand retries count
+        again from zero after a rewind.
         """
         reason = self._hand_reason("rewind", reason, family_id)
         with self._family(family_id):
@@ -982,6 +992,13 @@ class Queue:
             if row["status"] == "failed" and not failed_before_heldout(row):
                 raise QueueError(f"family {family_id} failed held-out grading: it is never rewound, since that "
                                  "would re-roll the blind test")
+            if self._heldout_started(family_id):
+                raise QueueError(f"family {family_id} has a held-out attempt recorded by the grader: its blind cases "
+                                 "were shown to the student, so it is never rewound")
+            if row["stage"] == "dev_eval" and row["attempts"] > 0:  # a held-out try was counted, even if it then broke
+                raise QueueError(f"family {family_id} started held-out grading ({row['attempts']} tries at "
+                                 f"{row['stage']}, status {row['status']}): its blind cases may have been shown to "
+                                 "the student, so it is never rewound")
             claim = self._claim_commit(row["last_commit"])
             message = f"factory({family_id}): rewind to {STAGES[0]}\n\nP90-Stage: {STAGES[0]}"
             commit = self._git("commit-tree", f"{claim}^{{tree}}", "-p", row["last_commit"], "-m", message)
@@ -989,19 +1006,15 @@ class Queue:
                 "ts": self.now().isoformat(), "family_id": family_id, "stage_before": row["stage"],
                 "status_before": row["status"], "attempts_before": row["attempts"],
                 "parked_reason_before": row["parked_reason"], "commit_before": row["last_commit"], "commit": commit,
-                "reason": reason,
+                "retries_before": len(self._family_records("retries.jsonl", family_id)), "reason": reason,
             })
-            fd = os.open(self.directory / "rewinds.jsonl", os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
-            with os.fdopen(fd, "a") as handle:  # logged before the row moves: no rewind goes unlogged
-                handle.write(line + "\n")
-                handle.flush()
-                os.fsync(handle.fileno())
-            try:
-                self._update(family_id, stage=STAGES[0], status="queued", attempts=0, parked_reason="",
-                             last_commit=commit)
-            except Exception as error:
-                raise QueueError(f"the rewind of {family_id} was logged but the row did not move "
-                                 f"({type(error).__name__}); run it again") from None
+            self._update(family_id, stage=STAGES[0], status="queued", attempts=0, parked_reason="",
+                         last_commit=commit)
+            try:  # logged once the row has moved, as `_emit` is: no logged rewind that never happened
+                self._append_log("rewinds.jsonl", line)
+            except OSError as error:
+                raise QueueError(f"{family_id} was rewound but rewinds.jsonl was not written "
+                                 f"({type(error).__name__}); its earlier hand retries still count") from None
             self._emit(family_id, STAGES[0], "rewound", reason)
             with self._repo_lock():
                 self._git("update-ref", f"refs/heads/{row['branch']}", commit)
@@ -1022,20 +1035,30 @@ class Queue:
         return claim
 
     def _retries(self, family_id: str) -> int:
-        """Recorded retries of one family. A damaged line refuses instead of being skipped."""
-        path = self.directory / "retries.jsonl"
+        """Hand retries of one family since its latest rewind, which starts it over on a new factory."""
+        rewinds = self._family_records("rewinds.jsonl", family_id)
+        since = rewinds[-1].get("retries_before", 0) if rewinds else 0
+        if not isinstance(since, int) or isinstance(since, bool) or since < 0:
+            raise QueueError("rewinds.jsonl has a damaged retries_before; fix it before retrying")
+        return len(self._family_records("retries.jsonl", family_id)) - since
+
+    def _family_records(self, name: str, family_id: str) -> list[dict]:
+        """One family's records in a hand-command log, oldest first. A damaged line refuses instead of being
+        skipped."""
+        path = self.directory / name
         if not path.exists():
-            return 0
-        count = 0
+            return []
+        records = []
         for number, text in enumerate(path.read_bytes().splitlines(), 1):
             try:
                 record = json.loads(text)
             except ValueError:  # bad JSON or bad UTF-8
                 record = None
             if not isinstance(record, dict):
-                raise QueueError(f"retries.jsonl line {number} is damaged; fix it before retrying")
-            count += record.get("family_id") == family_id
-        return count
+                raise QueueError(f"{name} line {number} is damaged; fix it first")
+            if record.get("family_id") == family_id:
+                records.append(record)
+        return records
 
     def resume(
         self, runner: Callable[[StageContext], None], family_id: str | None = None, *,

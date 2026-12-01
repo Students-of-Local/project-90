@@ -5,6 +5,7 @@ import contextlib
 import io
 import json
 import os
+import sqlite3
 import stat
 from unittest import mock
 
@@ -21,6 +22,21 @@ def builder(version: str):
         stage_file(ctx, f"{ctx.stage} {version}")
         write_cases(ctx)
     return run
+
+
+class Killed(BaseException):
+    """A kill: nothing in the queue catches it, so the row stays as the kill left it."""
+
+
+def grading_breaks(error: BaseException, *, counted: bool):
+    """A grader that breaks after (counted) or before the point where the real one records its attempt file."""
+    def grade(ctx) -> None:
+        if counted:
+            folder = ctx.heldout.parent.parent / "factory" / "heldout" / ctx.family_id
+            folder.mkdir(parents=True, exist_ok=True)
+            (folder / "attempt-1.json").write_text("{}")
+        raise error
+    return grade
 
 
 def until(stages: int):
@@ -107,6 +123,72 @@ class RewindCase(QueueHarness):
     def test_refused_after_failing_heldout(self) -> None:
         self.queue._update("f1", stage="dev_eval", status="failed")
         self.assert_refused("failed held-out grading: it is never rewound")
+
+    def test_refused_after_held_out_grading_started_then_errored(self) -> None:
+        self.built_to(4)
+        self.queue.grader = grading_breaks(OSError("model server down"), counted=False)
+        self.queue.resume(builder("v1"), gate=until(2))
+        row = self.family()
+        self.assertEqual((row["stage"], row["status"], row["attempts"]), ("dev_eval", "queued", 1))
+        self.assert_refused("f1 started held-out grading (1 tries at dev_eval, status queued)")
+
+    def test_refused_after_a_kill_during_held_out_grading(self) -> None:
+        self.built_to(4)
+        self.queue.grader = grading_breaks(Killed(), counted=False)
+        with self.assertRaises(Killed):
+            self.queue.resume(builder("v1"), gate=until(2))
+        row = self.family()
+        self.assertEqual((row["stage"], row["status"], row["attempts"]), ("dev_eval", "running", 1))
+        self.assert_refused("f1 started held-out grading (1 tries at dev_eval, status running)")
+
+    def test_refused_while_the_grader_has_an_attempt_on_record(self) -> None:
+        self.built_to(4)
+        self.queue.grader = grading_breaks(OSError("disk"), counted=True)
+        self.queue.resume(builder("v1"), gate=until(2))
+        self.queue._update("f1", attempts=0)  # the row alone no longer shows the try: the grader's file still does
+        self.assert_refused("has a held-out attempt recorded by the grader")
+        other = self.state / "factory" / "heldout" / "f2"
+        other.mkdir(parents=True)
+        (other / "attempt-1.json").write_text("{}")
+        (self.state / "factory" / "heldout" / "f1" / "attempt-1.json").unlink()
+        self.queue.rewind("f1", REASON)  # another family's attempt does not block this one
+        self.assertEqual(self.family()["stage"], "claimed")
+
+    def test_hand_retries_count_again_after_a_rewind(self) -> None:
+        def fail_at_spec() -> None:
+            self.queue._update("f1", stage="claimed", status="failed", attempts=3, parked_reason="boom")
+
+        for number in (1, 2):
+            fail_at_spec()
+            self.assertEqual(self.queue.retry("f1", REASON), (number, "spec"))
+        fail_at_spec()
+        with self.assertRaisesRegex(QueueError, "already has the limit of 2 retries"):
+            self.queue.retry("f1", REASON)
+        self.queue.rewind("f1", REASON)
+        self.assertEqual(self.lines()[-1]["retries_before"], 2)
+        for number in (1, 2):
+            fail_at_spec()
+            self.assertEqual(self.queue.retry("f1", REASON), (number, "spec"))
+        fail_at_spec()
+        with self.assertRaisesRegex(QueueError, "already has the limit of 2 retries"):
+            self.queue.retry("f1", REASON)
+
+    def test_a_row_that_does_not_move_logs_no_rewind(self) -> None:
+        self.built_to(2)
+        with mock.patch.object(self.queue, "_update", side_effect=sqlite3.OperationalError("locked")):
+            row, remote = self.family(), self.remote_head()
+            with self.assertRaises(sqlite3.OperationalError):
+                self.queue.rewind("f1", REASON)
+        self.assertEqual((self.family(), self.remote_head(), self.lines()), (row, remote, []))
+        self.queue.rewind("f1", REASON)
+        self.assertEqual(len(self.lines()), 1)
+
+    def test_a_log_that_is_not_written_says_the_row_moved(self) -> None:
+        self.built_to(2)
+        with mock.patch.object(self.queue, "_append_log", side_effect=OSError("disk full")):
+            with self.assertRaisesRegex(QueueError, "f1 was rewound but rewinds.jsonl was not written"):
+                self.queue.rewind("f1", REASON)
+        self.assertEqual((self.family()["stage"], self.lines()), ("claimed", []))
 
     def test_refused_at_certified(self) -> None:
         self.queue._update("f1", stage="certified", status="failed")
