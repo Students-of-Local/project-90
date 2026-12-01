@@ -95,7 +95,10 @@ class AdapterCase(ProviderCase):
         usage = {"prompt_tokens": 3, "completion_tokens": 9, "completion_tokens_details": {"reasoning_tokens": 4}}
         api.replies.append((200, {}, {"id": "r1", "usage": usage, "choices": [{"message": {"content": "OK"}}]}))
         reply = call(target, "m", "hi", output_cap=16, thinking=0, env=ENV)
-        self.assertEqual((reply.text, reply.tokens_in, reply.tokens_out, reply.tokens_thinking), ("OK", 3, 5, 4))
+        self.assertEqual((reply.text, reply.tokens_in, reply.tokens_out, reply.tokens_thinking, reply.truncated), ("OK", 3, 5, 4, False))
+        api.replies.append((200, {}, {"id": "r2", "usage": usage, "choices": [{"message": {"content": '{"files":'}, "finish_reason": "length"}]}))
+        cut = call(target, "m", "hi", output_cap=16, thinking=0, env=ENV)
+        self.assertTrue(cut.truncated)
         path, headers, body = api.seen[0]
         self.assertEqual(path, "/accounts/acct-fake-42/v1/chat/completions")
         self.assertEqual(headers["Authorization"], f"Bearer {KEY}")

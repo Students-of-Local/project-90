@@ -328,6 +328,8 @@ class Author:
 
     def take(self, ctx: StageContext, result, allowed: set[str]) -> dict[str, str]:
         """Parse a reply and write its files, or record the failure and write nothing."""
+        if getattr(result, "truncated", False):
+            self.fail(ctx, result.model, "reply truncated at max_tokens")
         try:
             files = parse_reply(result.text)
         except QueueError:
@@ -515,6 +517,8 @@ class Author:
         for family, whose in banned:
             if found == family:
                 self.fail(ctx, result.model, f"{writer} writer is from {whose} model family ({family})", stage)
+        if getattr(result, "truncated", False):
+            self.fail(ctx, result.model, "reply truncated at max_tokens", stage)
         try:
             files = parse_reply(result.text)
         except QueueError:

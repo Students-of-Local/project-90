@@ -36,6 +36,9 @@ FAILURES_BEFORE_ESCALATING = 2
 SMOKE_PROMPT = "Reply with the single word OK."
 SMOKE_MAX_TOKENS = 16
 BATCH_POLL_SECONDS = 30
+# Anthropic adaptive thinking shares max_tokens with visible text without honoring a small budget; reserve this
+# floor above max_tokens whenever an Anthropic candidate enables thinking so multi-file specs are not cut off.
+ADAPTIVE_THINKING_RESERVE = 16_384
 
 
 @dataclass(frozen=True)
@@ -44,6 +47,15 @@ class Candidate:
     model: str
     thinking: int = 0
     mode: str = "standard"
+
+
+def thinking_headroom(lane: Lane, candidate: Candidate) -> int:
+    """Tokens added above max_tokens so thinking does not steal the visible reply budget."""
+    if candidate.thinking <= 0:
+        return 0
+    if lane.provider == "anthropic":
+        return max(candidate.thinking, ADAPTIVE_THINKING_RESERVE)
+    return candidate.thinking
 
 
 @dataclass(frozen=True)
@@ -56,6 +68,7 @@ class Result:
     tokens_out: int
     tokens_thinking: int
     request_id: str
+    truncated: bool = False
 
 
 class RouteError(RuntimeError):
@@ -211,7 +224,7 @@ class Router:
         """A reply already paid for, returned again at no cost."""
         return Result(
             kept["text"], kept["lane"], kept["model"], Decimal(0), kept["tokens_in"], kept["tokens_out"],
-            kept["tokens_thinking"], kept["request_id"],
+            kept["tokens_thinking"], kept["request_id"], bool(kept.get("truncated", False)),
         )
 
     def earliest_reset(self, lanes: set[str]) -> datetime | None:
@@ -334,7 +347,7 @@ class Router:
         missing = [n for n in (lane.key_env, lane.account_env) if n and not self.env.get(n)]
         if missing:
             return no("no_key", f"{', '.join(missing)} is not set")
-        output_cap = max_tokens + candidate.thinking
+        output_cap = max_tokens + thinking_headroom(lane, candidate)
         worst = self.worst_case(lane, model, prompt, output_cap, candidate.mode)
         meta = {"family_id": family_id, "stage": stage}
         # The key on a batch hold marks it as submitting before the submit goes out.
@@ -428,8 +441,9 @@ class Router:
                 "text": reply.text, "lane": lane.id, "model": model, "family_id": held.get("family_id", ""),
                 "stage": held.get("stage", ""), "tokens_in": reply.tokens_in, "tokens_out": reply.tokens_out,
                 "tokens_thinking": reply.tokens_thinking, "request_id": reply.request_id,
+                "truncated": reply.truncated,
             })
-        return Result(reply.text, lane.id, model, cost, *usage, reply.request_id)
+        return Result(reply.text, lane.id, model, cost, *usage, reply.request_id, truncated=reply.truncated)
 
     def _wait_to_retry(self, lane: Lane, error: ProviderError, retries: dict[str, int]) -> bool:
         """Sleep and return True when the same call may be tried again."""

@@ -2,10 +2,16 @@
 from __future__ import annotations
 
 import json
+import tempfile
 import unittest
+from decimal import Decimal
+from pathlib import Path
 
-from p90.factory.author import parse_reply
-from p90.factory.queue import QueueError
+from p90.factory.author import Author, parse_reply
+from p90.factory.ledger import Ledger
+from p90.factory.outcomes import outcomes
+from p90.factory.queue import QueueError, StageContext
+from p90.factory.router import Result
 
 FILES = {"skills/fam/SKILL.md": "# Skill\n", "skills/fam/manifest.json": '{"id": "fam"}\n'}
 ANSWER = json.dumps({"files": FILES})
@@ -60,6 +66,44 @@ class ParseReply(unittest.TestCase):
     def test_case_13_nesting_too_deep_to_decode_is_refused_not_raised(self) -> None:
         self.refused('{"a":' + "[" * 200_000)
         self.assertEqual(parse_reply('{"a":' + "[" * 200_000 + "\n" + ANSWER), FILES)
+
+    def test_truncated_spec_reply_surfaces_max_tokens_failure(self) -> None:
+        # Reconstructed failing shape from live rate-metrics spec try 3 (23:18:07Z): Sonnet 5.5 spent 9875
+        # adaptive thinking tokens + 8173 output tokens = 18048 (SPEC_MAX_TOKENS + 2048), cutting off mid-JSON.
+        truncated_json = (
+            '```json\n{"files": {\n'
+            '  "skills/rate-metrics/manifest.json": "{\\"id\\": \\"rate-metrics\\"}",\n'
+            '  "skills/rate-metrics/SKILL.md": "# Rate Metrics\\n",\n'
+            '  "skills/rate-metrics/scripts/check.py": "def check_grade(case, out):\\n    return '
+        )
+        # parse_reply alone still refuses truncated JSON (case 10 contract unchanged).
+        self.refused(truncated_json)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            worktree, state = root / "wt", root / "state"
+            worktree.mkdir()
+            ledger = Ledger(state)
+            author = Author(router=type("R", (), {"ledger": ledger})(), state=state)
+            ctx = StageContext(family_id="rate-metrics", stage="spec", worktree=worktree, seeds=(0, 1, 2),
+                               lane_last_used="claude-1")
+            allowed = {
+                "skills/rate-metrics/manifest.json",
+                "skills/rate-metrics/SKILL.md",
+                "skills/rate-metrics/scripts/check.py",
+            }
+            for text in (
+                truncated_json,
+                'I reply as {"files": {"<repo path>": "<the whole file content>"}}\n' + truncated_json,
+            ):
+                cut = Result(text, "claude-1", "claude-sonnet-5-5", Decimal("0.09"), 4542, 8173, 9875, "msg_cut",
+                             truncated=True)
+                with self.subTest(prefixed=text.startswith("I reply")), \
+                        self.assertRaisesRegex(QueueError, "^reply truncated at max_tokens$"):
+                    author.take(ctx, cut, allowed)
+            self.assertEqual(list(worktree.iterdir()), [])
+            self.assertEqual([(r["model"], r["passed"]) for r in outcomes(ledger)],
+                             [("claude-sonnet-5-5", False), ("claude-sonnet-5-5", False)])
 
 
 if __name__ == "__main__":

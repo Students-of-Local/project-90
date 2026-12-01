@@ -19,8 +19,9 @@ from p90.factory.lanes import load_lanes
 from p90.factory.ledger import STATE_ENV, Ledger, lane_status
 from p90.factory.outcomes import record_outcome
 from p90.factory.providers import ProviderError, Reply, classify
+from p90.factory.author import SPEC_MAX_TOKENS
 from p90.factory.router import (
-    Candidate, LaneExhausted, NoOpenLane, ReplyLost, RouteError, Router, load_cascade,
+    ADAPTIVE_THINKING_RESERVE, Candidate, LaneExhausted, NoOpenLane, ReplyLost, RouteError, Router, load_cascade,
 )
 
 D = Decimal
@@ -328,6 +329,35 @@ class RouterCase(RouterHarness):
         self.assertEqual((self.ledger.spent("claude-1"), self.ledger.state()["holds"]), (D("0.5"), {}))
         hold, _ = self.ledger.reserve(CFG.lanes["claude-1"], HAIKU, D("1"), now=NOW)
         self.assertTrue(self.ledger.reconcile(hold, "console shows more", D("1.25")))  # a person may charge more
+
+    def test_anthropic_adaptive_thinking_reserves_room_above_spec_max_tokens(self) -> None:
+        # Live rate-metrics try 3: claude-sonnet-5-5 spent 9875 adaptive thinking tokens and hit 16000 + 2048 = 18048.
+        # Even if a candidate only lists thinking=2048, the router reserves ADAPTIVE_THINKING_RESERVE above max_tokens.
+        sonnet_tier = load_cascade(CFG)["draft"][1]
+        self.assertTrue(all(c.thinking >= ADAPTIVE_THINKING_RESERVE for c in sonnet_tier if c.model == "claude-sonnet-5-5"))
+
+        small_budget = Router(
+            CFG, {"t": ((Candidate("claude-1", "claude-sonnet-5-5", thinking=2048, mode="batch"),),)},
+            self.ledger, env=FAKE, caller=self.caller, now=lambda: self.clock,
+            sleep=self.waits.append, jitter=lambda: 0.5, batch=(self.submit, self.poll), batch_wait=0,
+        )
+        small_budget.route("t", "spec prompt", SPEC_MAX_TOKENS, family_id="rate-metrics", stage="spec")
+        self.assertEqual(self.calls[-1], ("claude-1", "claude-sonnet-5-5", SPEC_MAX_TOKENS + ADAPTIVE_THINKING_RESERVE))
+        self.assertGreaterEqual(self.calls[-1][2] - 9875, SPEC_MAX_TOKENS)
+
+        # Non-thinking models keep the exact stage max_tokens cap with no extra reserve.
+        self.router(("claude-1", HAIKU)).route("t", "spec prompt", SPEC_MAX_TOKENS)
+        self.assertEqual(self.calls[-1], ("claude-1", HAIKU, SPEC_MAX_TOKENS))
+
+    def test_router_propagates_truncated_flag_including_kept_replies(self) -> None:
+        self.script = [Reply('{"files": {"skills/rate-metrics/manifest.json": "{', tokens_in=4542,
+                             tokens_out=8173, tokens_thinking=9875, request_id="r-cut", truncated=True)]
+        router = self.router(("claude-1", HAIKU))
+        first = router.route("t", "hello", SPEC_MAX_TOKENS, family_id="rate-metrics", stage="spec")
+        self.assertTrue(first.truncated)
+        kept = router.route("t", "hello", SPEC_MAX_TOKENS, family_id="rate-metrics", stage="spec")
+        self.assertTrue(kept.truncated)
+        self.assertEqual(len(self.calls), 1)
 
 if __name__ == "__main__":
     unittest.main()
