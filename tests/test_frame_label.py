@@ -554,6 +554,49 @@ class LabelCase(unittest.TestCase):
         self.assertEqual(self.errors(), {})
 
 
+    def test_r13_a_dry_run_counts_what_the_migration_requeues(self) -> None:
+        self.write("haiku.results.jsonl", [{"custom_id": "haiku-1", "task_id": "1", "text": label(1)},
+                                           {"custom_id": "haiku-2", "task_id": "2", "text": label(2)[:-1]}])
+        self.write("haiku.failed.jsonl", [{"custom_id": "haiku-3", "error": "empty"}])
+        before = [(self.runs / n).read_bytes() for n in ("haiku.results.jsonl", "haiku.failed.jsonl")]
+        bulk = FakeBulk()
+        self.assertEqual(self.runner(rows(3), bulk).dry_run(), 0)
+        self.assertTrue(self.out[0].startswith("haiku: 2 of 3 requests in 1 chunks"), self.out)
+        self.assertEqual((bulk.submits, bulk.polls), ([], 0))
+        self.assertEqual([(self.runs / n).read_bytes() for n in ("haiku.results.jsonl", "haiku.failed.jsonl")], before)
+
+    def test_r14_a_reason_with_a_unicode_line_break_is_invalid(self) -> None:
+        for brk in ("\u2028", "\u2029", "\x85"):
+            with self.subTest(hex(ord(brk))):
+                self.setUp()
+                self.assert_invalid_once(json.dumps({**json.loads(label(1)), "reason": f"ok{brk}more"}, ensure_ascii=False))
+
+    def test_r15_a_held_batch_keeps_only_valid_replies(self) -> None:
+        class Short(FakeBulk):  # billed, haiku-3 missing, haiku-2 answered with a broken label
+            def poll_bulk(self, lane, batch_id, *, env):
+                text = {"haiku-1": cid_label("haiku-1"), "haiku-2": cid_label("haiku-2")[:-1]}
+                return BulkPoll(True, {}, tuple(BulkItem(c, Reply(text[c], 1, 1)) for c in text))
+
+        self.assertEqual(self.runner(rows(3), Short()).run(), 3)
+        self.assertEqual([r["custom_id"] for r in self.results()], ["haiku-1"])
+
+    def test_r16_requeuing_only_invalid_results_saves_their_attempts(self) -> None:
+        self.write("haiku.results.jsonl", [{"custom_id": "haiku-1", "task_id": "1", "text": label(1)[:-1]}])
+        self.runner(rows(1), FakeBulk()).load()
+        self.assertEqual(self.errors(), {"haiku-1": {"kind": "invalid", "n": 1}})
+        self.assertFalse((self.runs / "haiku.results.jsonl").read_text().strip())
+
+    def test_r17_an_open_chunk_is_left_to_absorb(self) -> None:
+        state = self.dir / "state" / "frame-label" / "haiku.json"
+        state.parent.mkdir(parents=True)
+        chunk = {"n": 1, "first": "haiku-1", "last": "haiku-1", "count": 1, "ids": ["haiku-1"],
+                 "status": "submitted", "lane": "claude-1", "batch_id": "batch-9", "hold": "h-1"}
+        state.write_text(json.dumps({"labeler": "haiku", "chunks": [chunk], "errors": {}}))
+        self.write("haiku.results.jsonl", [{"custom_id": "haiku-1", "task_id": "1", "text": label(1)[:-1]}])
+        self.assertEqual(self.runner(rows(1), FakeBulk()).load()["errors"], {})
+        self.assertEqual([r["custom_id"] for r in self.results()], ["haiku-1"])
+
+
 @needs("anthropic")
 class AnthropicBulkCase(unittest.TestCase):
     def test_case09_one_batch_with_cached_system_and_unique_ids(self) -> None:

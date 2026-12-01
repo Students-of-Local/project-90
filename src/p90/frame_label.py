@@ -107,6 +107,7 @@ class LabelRun:
         self.chunk, self.now, self.sleep, self.echo = chunk, now, sleep, echo
         self.held: list[str] = []
         self.given_up: set[int] = set()  # chunks left for a rerun: polled once per run at most
+        self.requeued: set[str] = set()  # custom_ids a dry run's load() took back from results or failed.jsonl
 
     def say(self, line: str) -> None:
         self.echo(self.ledger.redact(line))
@@ -132,8 +133,11 @@ class LabelRun:
 
     def valid(self, cid: str, text: str) -> bool:
         """True when the reply is one valid label for the one task this request asked about."""
+        line = one_line(text)
+        if len(line.splitlines()) != 1:  # ingest splits on U+2028, U+2029 and U+0085 too
+            return False
         try:
-            obj = json.loads(one_line(text))
+            obj = json.loads(line)
         except (ValueError, RecursionError):
             return False
         return frame.check_label(obj, {self.rows[cid]["task_id"]}, self.labeler) is None
@@ -158,8 +162,12 @@ class LabelRun:
         """
         results, failed = self._read(self.results_path), self._read(self.failed_path)
         errors = state["errors"]
-        bad = [c for c, r in results.items() if c in self.rows and not self.valid(c, r["text"])]
-        old = [c for c, r in failed.items() if c in self.rows and "attempts" not in r]
+        # A chunk still open is counted when absorb collects it, so its custom_ids are left alone here.
+        blocked = {c for ch in state["chunks"] if ch["status"] in ("submitting", "submitted") for c in ch["ids"]}
+        bad = [c for c, r in results.items() if c in self.rows and c not in blocked and not self.valid(c, r["text"])]
+        old = [c for c, r in failed.items() if c in self.rows and c not in blocked and "attempts" not in r]
+        if not write:  # a real load rewrites the files below, so only a dry run needs this
+            self.requeued = set(bad) | set(old)
         for cid in bad:
             del results[cid]
             errors[cid] = {"kind": "invalid", "n": attempts(errors.get(cid)) + 1}
@@ -178,7 +186,8 @@ class LabelRun:
 
     def plan(self, state: dict) -> list[list[str]]:
         """Fresh custom_ids in chunks; once none are left, the ones that errored fewer than MAX_ATTEMPTS times."""
-        done = self._read(self.results_path).keys() | self._read(self.failed_path).keys()
+        # A dry run migrates in memory only, so what load() took back is subtracted from the files on disk.
+        done = (self._read(self.results_path).keys() | self._read(self.failed_path).keys()) - self.requeued
         blocked = {c for ch in state["chunks"] if ch["status"] in ("submitting", "submitted") for c in ch["ids"]}
         todo = [c for c in self.order if c not in done and c not in blocked]
         fresh = [c for c in todo if c not in state["errors"]] or [c for c in todo if c in state["errors"]]
