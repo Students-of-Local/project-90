@@ -21,8 +21,8 @@ from string import Template
 
 from p90.factory.family import MIN_TRIALS, SEEDS, cases_per_task, family_sha256, load_family
 from p90.factory.generate import (
-    GateFailed, answer_key_problem, answer_rows, data_gate, examples_fit, facts_schema_problem, strings, heldout_seed, overlap_gate,
-    parse_rows, private_dir, validation_gate, variety_gate, write_private,
+    DATE_FORMATS, GateFailed, answer_key_problem, answer_rows, data_gate, examples_fit, facts_schema_problem, strings,
+    heldout_seed, overlap_gate, parse_rows, private_dir, validation_gate, variety_gate, write_private,
 )
 from p90.factory.ledger import Ledger, state_dir
 from p90.factory.outcomes import outcomes, record_outcome
@@ -741,8 +741,9 @@ def string_fact(facts_schema: dict, path, depth: int) -> bool:
     return isinstance(node, dict) and (node.get("type") == "string" or strings(node.get("enum")))  # closed_value needs str
 
 
-# Rule 3: the only keywords an output_schema node may carry. Anything else (patternProperties, prefixItems, $ref,
-# if/then, dependentSchemas, ...) could admit a value the closed-text walk never looks at, so it is refused.
+# Rule 3: the only keywords an output_schema node may carry, besides `format` on a `"type": "string"` node. Anything
+# else (patternProperties, prefixItems, $ref, if/then, dependentSchemas, ...) could admit a value the closed-text walk
+# never looks at, so it is refused.
 SCHEMA_KEYWORDS = frozenset({
     "type", "properties", "required", "additionalProperties", "items", "enum", "const", "x-from-fact", "anyOf", "oneOf",
     "allOf", "description", "title", "minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "multipleOf",
@@ -758,20 +759,24 @@ def free_text(schema, facts_schema: dict, where: str = "", depth: int = 0, copya
     is refused when it is not an object, is nested more than MAX_SCHEMA_LEVELS deep, carries a keyword outside
     SCHEMA_KEYWORDS, names an unknown type, is an object without `additionalProperties: false` (a schema there would
     let a key be free text), is an array without an `items` schema, has no type and nothing else to pin it, or may
-    hold a string that is neither an `enum` (or `const`) nor marked `"x-from-fact": "<fact path>"` naming a string
-    fact. Inside anyOf, oneOf or allOf a mark does not count, since the per-row check could not tell which branch a
-    value took. Each problem is reported as `<path>` for a free string, else `<path>: <keyword>`."""
+    hold a string that is neither an `enum` (or `const`), a `"type": "string"` node whose `format` is a DATE_FORMATS
+    key, nor marked `"x-from-fact": "<fact path>"` naming a string fact. `format` anywhere else, or with another
+    value, is refused. Inside anyOf, oneOf or allOf a mark does not count, since the per-row check could not tell
+    which branch a value took. Each problem is reported as `<path>` for a free string, else `<path>: <keyword>`."""
     name = where or "(answer)"
     if level > MAX_SCHEMA_LEVELS:
         return f"{name}: depth"
     if not isinstance(schema, dict):
         return f"{name}: not a schema"
-    unknown = sorted(set(schema) - SCHEMA_KEYWORDS)
+    unknown = sorted(set(schema) - SCHEMA_KEYWORDS - {"format"})
     if unknown:
         return f"{name}: {unknown[0][:40]}"
     kinds = (schema["type"] if isinstance(schema["type"], list) else [schema["type"]]) if "type" in schema else []
     if not all(isinstance(kind, str) and kind in JSON_TYPES for kind in kinds):
         return f"{name}: type"
+    if "format" in schema and not (schema.get("type") == "string" and isinstance(schema["format"], str)
+                                 and schema["format"] in DATE_FORMATS):
+        return f"{name}: format"
     combined = [key for key in ("anyOf", "oneOf", "allOf") if key in schema]
     for key in combined:
         if not (isinstance(schema[key], list) and schema[key] and all(isinstance(sub, dict) for sub in schema[key])):
@@ -791,7 +796,7 @@ def free_text(schema, facts_schema: dict, where: str = "", depth: int = 0, copya
     if "x-from-fact" in schema:
         copies = copyable and set(kinds) <= {"string"} and string_fact(facts_schema, schema["x-from-fact"], depth)
         return None if copies else name
-    if "enum" in schema or "const" in schema:
+    if "enum" in schema or "const" in schema or "format" in schema:
         return None
     if not kinds and not combined:
         return f"{name}: type"

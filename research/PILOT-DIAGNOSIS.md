@@ -262,15 +262,20 @@ but that is untested.
 
    Otherwise the row is refused (`fact not in input`). Limit: a small unmarked number can match by chance. The
    percent mark and the cues catch the cases the pilots showed, not every possible one.
-3. **Closed text.** Every string field of the answer schema, at any depth, is either an `enum` or marked
-   `"x-from-fact": "<fact path>"`. A fact path is dot-separated keys with `[]` after an array key, for example
-   `customer` or `lines[].description`; inside an array the answer and the facts align by index. The spec gate
-   refuses an answer schema with a string field that has neither, an object without `additionalProperties: false`
-   (a schema there would make every key free text, `closed text (<path>: additionalProperties)`), or one nested
-   more than 32 levels (`closed text (<path>: depth)`). For each row, the factory checks that `answer(facts)` is
-   closed text under the answer schema: every `x-from-fact` field equals the fact at its path exactly, every other
-   string is an `enum` member or `const`, no key is outside `properties`, and every value has its JSON type (an
-   integer of any size is a number); otherwise the row is refused (`answer failed`).
+3. **Closed text.** Every string field of the answer schema, at any depth, is an `enum`, a date or time, or marked
+   `"x-from-fact": "<fact path>"`. A date or time is a `"type": "string"` node with `"format"` set to exactly one of
+   `"date"`, `"time"` or `"date-time"`; it needs no `enum`, `const` or mark, since its value is exact, not prose.
+   `format` on any other node, or with another value, is refused (`closed text (<path>: format)`). No other string is
+   free. A fact path is dot-separated keys with `[]` after an array key, for example `customer` or
+   `lines[].description`; inside an array the answer and the facts align by index. The spec gate refuses an answer
+   schema with a string field that is none of these, an object without `additionalProperties: false` (a schema there
+   would make every key free text, `closed text (<path>: additionalProperties)`), or one nested more than 32 levels
+   (`closed text (<path>: depth)`). For each row, the factory checks that `answer(facts)` is closed text under the
+   answer schema: every `x-from-fact` field equals the fact at its path exactly, every other string is an `enum`
+   member or `const` or matches its `format` in full (date `YYYY-MM-DD`, time `HH:MM` with optional `:SS`, date-time
+   a date, `T`, a time and an optional `Z` or `+HH:MM`, all in ASCII digits, and accepted by Python's
+   `fromisoformat`), no key is outside `properties`, and every value has its JSON type (an integer of any size is a
+   number); otherwise the row is refused (`answer failed`).
 4. **Variety gate.** In each split the generator stage builds (dev over all its seeds, validation and held-out), for
    each task with 2 or more rows: every `enum` fact with 2 or more values for that task takes at least 2 distinct
    values, and at most half the task's rows (floor(n/2)) share one input template. An enum's values for a task are
@@ -366,6 +371,13 @@ suggests; rules 3 to 6 keep the answer key and the validation split honest.
 | 59 | Object inputs that differ only in digit values and key order | one template |
 | 60 | Held-out split refused by `variety` | the message names the split, task id and counts only: no held-out input, fact value or template in the message, logs or ledger |
 | 61 | A family pinned with the `GATES` from before `variety`, reaching the generator stage | refused by `refuse_an_older_spec`, no outcome recorded |
+| 62 | Answer schema `{"scheduled_date": {"type": "string", "format": "date"}}` | spec gate passes |
+| 63 | The same with `"format": "email"`, or `"format": "date"` on an integer node | spec gate refuses: `closed text (<path>: format)` |
+| 64 | Answer `"2026-03-14"` at a `date` node | accepted |
+| 65 | Answers `"2026-3-14"`, `"2026-02-30"`, `"March 14, 2026"`, `"2026-03-14 "`, the date in fullwidth digits, or the integer `20260314` at a `date` node | refused: `answer failed` |
+| 66 | Times `"09:30"` and `"09:30:15"`; `"9:30"` and `"25:00"` | the first two accepted; the last two refused |
+| 67 | Date-times `"2026-03-14T09:30Z"` and `"2026-03-14T09:30:00+05:00"`; `"2026-03-14 09:30"` | the first two accepted; the last refused |
+| 68 | A `format` node inside `anyOf` or array `items` | the same rules apply |
 
 ## What could not be done
 

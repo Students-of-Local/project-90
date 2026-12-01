@@ -5,6 +5,7 @@ facts_schema and counts), never a row's content.
 """
 from __future__ import annotations
 
+import datetime
 import json
 import math
 import os
@@ -27,6 +28,14 @@ JUNK = " }junk"
 NUMBER_TOKEN = re.compile(r"(?<![\d.])(?:(?<![^\W_])(?P<sign>[-\u2212]))?(?P<digits>\d+(?:,\d{3})*(?:\.\d+)?)(?!\.?\d|,\d{3})")
 # An `x-percent` number is followed directly by `%`, or by ` percent` as a whole word (not percentile or percentage).
 PERCENT_AFTER = re.compile(r"%| percent(?![^\W_])")
+# Rule 3: the string formats an answer may hold without an enum, const or x-from-fact, since each is exact. A value
+# must match the pattern in full, in ASCII digits only, and parse with the datetime parser beside it.
+DATE_FORMATS = {
+    "date": (re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}"), datetime.date.fromisoformat),
+    "time": (re.compile(r"[0-9]{2}:[0-9]{2}(:[0-9]{2})?"), datetime.time.fromisoformat),
+    "date-time": (re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(:[0-9]{2})?(Z|[+-][0-9]{2}:[0-9]{2})?"),
+                  datetime.datetime.fromisoformat),
+}
 # Runs the spec's answer key on each row's facts and prints, behind a nonce read before answer.py loads, `[expected]`
 # for each row it answered and `[]` for each it could not.
 ANSWER_DRIVER = """import contextlib, importlib.util, io, json, os, sys
@@ -236,9 +245,9 @@ def fact_at(facts, path: str, indexes: tuple[int, ...]):
 def closed_value(value, schema, facts: dict, indexes: tuple[int, ...] = ()) -> bool:
     """Rule 3, the per-row authority: whether an answer is closed text under `schema` (the manifest's output_schema)
     for these facts. Every string must be a `const`, a member of its node's `enum`, or an `x-from-fact` field equal
-    to the string fact at its path (arrays aligned by index); a key outside `properties` is refused, since a key is
-    text too; every value must have its node's JSON type, and an integer is never a boolean or a float. A missing or
-    broken schema refuses everything."""
+    to the string fact at its path (arrays aligned by index), or a date or time in the exact form its node's `format`
+    names (see formatted); a key outside `properties` is refused, since a key is text too; every value must have its
+    node's JSON type, and an integer is never a boolean or a float. A missing or broken schema refuses everything."""
     if not isinstance(schema, dict):
         return False
     if "type" in schema:
@@ -262,7 +271,9 @@ def closed_value(value, schema, facts: dict, indexes: tuple[int, ...] = ()) -> b
         fact = fact_at(facts, schema["x-from-fact"], indexes) if isinstance(schema["x-from-fact"], str) else None
         if not (isinstance(fact, str) and isinstance(value, str) and value == fact):
             return False
-    if combined or {"const", "enum", "x-from-fact"} & set(schema):
+    if "format" in schema and not (schema.get("type") == "string" and formatted(value, schema["format"])):
+        return False  # format counts only on a "type": "string" node, as at the spec gate
+    if combined or {"const", "enum", "x-from-fact", "format"} & set(schema):
         return True  # the value is pinned, or a branch walked all of it
     if isinstance(value, str):
         return False
@@ -271,6 +282,21 @@ def closed_value(value, schema, facts: dict, indexes: tuple[int, ...] = ()) -> b
         return all(k in properties and closed_value(v, properties[k], facts, indexes) for k, v in value.items())
     if isinstance(value, list):
         return all(closed_value(v, schema.get("items"), facts, (*indexes, at)) for at, v in enumerate(value))
+    return True
+
+
+def formatted(value, fmt) -> bool:
+    """Whether `value` is a str in the exact form of `fmt`, one of DATE_FORMATS: the pattern matches all of it and
+    the parser accepts it (a trailing Z is read as +00:00). Any other format, or any other value, is refused."""
+    if not (isinstance(fmt, str) and fmt in DATE_FORMATS and isinstance(value, str)):
+        return False
+    pattern, parse = DATE_FORMATS[fmt]
+    if pattern.fullmatch(value) is None:
+        return False
+    try:
+        parse(value[:-1] + "+00:00" if value.endswith("Z") else value)
+    except ValueError:
+        return False
     return True
 
 
