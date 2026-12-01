@@ -51,7 +51,6 @@
   --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --mono: ui-monospace, "SF Mono", "Cascadia Mono", "Roboto Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace;
   --track: #1c232c;
-  --wm: #c5ccd6;
   --accent-hover: #f09452;
   --r1: 4px;
   --r2: 8px;
@@ -74,7 +73,6 @@
   --ok: #1d7f53;
   --bad: #c0392b;
   --track: #dde3ea;
-  --wm: #3a4554;
   color-scheme: light;
 }
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
@@ -232,7 +230,7 @@ section { margin-top: 48px; }
 /* Desk */
 .filters { display: flex; flex-wrap: wrap; gap: 16px 24px; align-items: end; margin-bottom: 16px; }
 .field { display: grid; gap: 4px; font-size: 14px; color: var(--muted); min-width: 0; }
-.field select {
+.field select, .field input {
   min-height: 44px; padding: 0 12px; max-width: 100%;
   background: var(--raise); border: 1px solid var(--line-2); border-radius: var(--r1);
   font-size: 16px; color: var(--text);
@@ -272,14 +270,20 @@ pre.prompt {
 .method dd { margin-top: 4px; max-width: 48ch; }
 
 /* Sponsors */
+.sponsor { margin-bottom: 32px; }
+.sponsor .lede-s { max-width: 72ch; color: var(--muted); margin-bottom: 16px; }
+.sponsor .field input { width: 160px; font-variant-numeric: tabular-nums; }
+.sponsor .btn-primary { border: 0; cursor: pointer; }
+.sponsor .btn-primary:disabled { opacity: .6; cursor: progress; }
+.sponsor .status { margin-top: 8px; min-height: 21px; }
 .logos { display: flex; flex-wrap: wrap; align-items: center; gap: 16px 48px; }
-.wordmark { height: 48px; display: inline-flex; align-items: center; font-size: 24px; color: var(--wm); white-space: nowrap; }
-.wm-0 { font-weight: 800; text-transform: uppercase; letter-spacing: .08em; font-size: 20px; }
-.wm-1 { font-weight: 300; text-transform: lowercase; letter-spacing: -.02em; }
-.wm-2 { font-weight: 600; font-style: italic; }
+.logos a { display: inline-flex; }
+.logos img { display: block; height: 48px; width: auto; max-width: 100%; }
+/* Logos are light ink PNGs from the hub; the light theme darkens them to its text tone. */
+:root[data-theme="light"] .logos img { filter: brightness(.25); }
 .names { margin-top: 24px; display: grid; grid-template-columns: minmax(0, 1fr); max-width: 480px; }
 .names li { display: flex; justify-content: space-between; gap: 16px; padding: 8px 0; border-top: 1px solid var(--line); line-height: 1.5; }
-.names .amt { font-family: var(--mono); font-size: 14px; color: var(--muted); }
+.names a { text-underline-offset: 3px; }
 .fine { margin-top: 16px; font-size: 14px; color: var(--muted); }
 
 footer { margin-top: 64px; border-top: 1px solid var(--line); }
@@ -442,7 +446,24 @@ footer a { display: inline-flex; align-items: center; min-height: 24px; }
 
   <section id="sponsors" aria-labelledby="sponsors-h">
     <div class="sec-head"><h2 id="sponsors-h">Sponsors</h2><p class="meta">Ranked by total paid</p></div>
-    <div class="logos" id="logos"></div>
+    <form class="sponsor" id="sponsor-form" hidden novalidate>
+      <p class="lede-s">Any amount from $5 lists your name. $1,000 or more puts your logo on the wall. Checkout is by Stripe.</p>
+      <div class="filters">
+        <div class="field">
+          <span id="sp-tier-l">Listing</span>
+          <div class="seg" role="group" aria-labelledby="sp-tier-l" id="sp-tier">
+            <button type="button" data-tier="listing" aria-pressed="true">Name</button>
+            <button type="button" data-tier="logo" aria-pressed="false">Logo</button>
+          </div>
+        </div>
+        <label class="field">Amount in US dollars
+          <input id="sp-amount" type="number" inputmode="numeric" min="5" max="9999" step="1" value="25" required>
+        </label>
+        <button type="submit" class="btn-primary" id="sp-go">Sponsor P90</button>
+      </div>
+      <p class="status" id="sp-status" role="status" aria-live="polite"></p>
+    </form>
+    <div class="logos" id="logos" hidden></div>
     <ol class="names" id="names"></ol>
     <p class="fine">Paid listing. Not tax-deductible.</p>
   </section>
@@ -451,7 +472,7 @@ footer a { display: inline-flex; align-items: center; min-height: 24px; }
 <footer>
   <div class="wrap"><p><span id="foot"></span> <span id="build-line">Build <span class="mono" id="b-build">89721ae68aa1</span>, registry results as of <time id="b-asof" datetime="2026-11-30T18:20:41Z">Nov 30, 2026, 18:20 UTC</time>.</span> <span id="feed-status"></span> <a href="https://github.com/Students-of-Local/project-90/blob/main/docs/SCOREBOARD.md">Scoreboard</a> <a href="https://github.com/Students-of-Local/project-90">Source</a></p></div>
 </footer>
-<noscript><div class="wrap"><p class="fine">The live sample, dial and desk need JavaScript. The registry numbers above come from the last site build.</p></div></noscript>
+<noscript><div class="wrap"><p class="fine">The live sample, dial, desk and sponsor checkout need JavaScript. The registry numbers above come from the last site build.</p></div></noscript>
 
 <script type="application/json" id="p90-build">{"build_id":"89721ae68aa1","certified_skills":8,"data_as_of_utc":"2026-11-30T18:20:41Z","total_blind_failures":0,"total_blind_trials":276}</script>
 
@@ -958,13 +979,101 @@ footer a { display: inline-flex; align-items: center; min-height: 24px; }
     });
   }
 
+  /* ---------- Sponsors: checkout button and wall ---------- */
+  // The hub checks the same limits; checking here first spares a round trip for a typo.
+  var SP_MIN = { listing: 5, logo: 1000 }, SP_MAX = 9999;
+  var SP_LOGO_OK = /^https:\/\/dbaney\.com\/p90\/sponsor\/logo\/sp-[0-9a-f]{16}\.png$/;
+  var SP_FAIL = "Checkout is unavailable. Try again later.";
+  var spTier = "listing", spBusy = false;
+  // Sponsor and checkout links must be plain https URLs; anything else renders as text or is not followed.
+  function httpsUrl(u) {
+    if (typeof u !== "string") return null;
+    try { var x = new URL(u); return x.protocol === "https:" && !x.username && !x.password ? x.href : null; } catch (e) { return null; }
+  }
+  function hookSponsor() {
+    var amt = $("sp-amount"), st = $("sp-status"), go = $("sp-go");
+    $("sponsor-form").hidden = false;
+    // Back from Stripe can restore this page from the back/forward cache with the button still disabled.
+    addEventListener("pageshow", function (e) { if (e.persisted) { spBusy = false; go.disabled = false; st.textContent = ""; } });
+    $("sp-tier").addEventListener("click", function (e) {
+      var b = e.target.closest("button[data-tier]");
+      if (!b) return;
+      spTier = b.getAttribute("data-tier") === "logo" ? "logo" : "listing";
+      [].forEach.call($("sp-tier").querySelectorAll("button"), function (x) { x.setAttribute("aria-pressed", String(x === b)); });
+      amt.min = String(SP_MIN[spTier]);
+      if (spTier === "logo" && !(Number(amt.value) >= SP_MIN.logo)) amt.value = String(SP_MIN.logo);
+      st.textContent = "";
+    });
+    $("sponsor-form").addEventListener("submit", function (e) {
+      e.preventDefault();
+      if (spBusy) return;
+      var raw = String(amt.value).trim(), n = Number(raw);
+      if (!/^\d{1,4}$/.test(raw) || n < SP_MIN[spTier] || n > SP_MAX) {
+        st.textContent = spTier === "logo" ? "A logo takes $1,000 to $9,999, in whole dollars." : "Enter $5 to $9,999, in whole dollars.";
+        return;
+      }
+      if (MODE !== "live") { fill(st, ["Checkout runs on ", h("a", { href: LIVE_PAGE + "#sponsors", text: "the live page" }), "."]); return; }
+      spBusy = true; go.disabled = true; st.textContent = "Opening checkout.";
+      var done = function (msg) { spBusy = false; go.disabled = false; st.textContent = msg; };
+      fetch(BASE + "/sponsor/checkout", {
+        method: "POST", cache: "no-store",
+        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({ tier: spTier, amount_usd: n })
+      }).then(function (r) {
+        return r.json().catch(function () { return null; }).then(function (b) {
+          var url = r.ok && b ? httpsUrl(b.checkout_url) : null;
+          if (url) { location.assign(url); return; }
+          if (r.status === 503) return done("Sponsorships open soon.");
+          var err = b && typeof b.error === "string" && b.error.length <= 200 ? b.error : "";
+          done((r.status === 400 || r.status === 429) && err ? err : SP_FAIL);
+        });
+      }, function () { done(SP_FAIL); });
+    });
+  }
+  // The hub sends the wall already ranked and without amounts. Logos come first at one height, then names.
+  function sponsorLink(x, child) {
+    var u = httpsUrl(x.url);
+    return u ? h("a", { href: u, rel: "nofollow sponsored noopener" }, child) : child;
+  }
+  // The feed's sponsors_top holds only the top 12; the wall lists every sponsor from /sponsors.
+  // Until that loads (or on a hub without the route) the wall shows sponsors_top.
+  var wall = null, wallKey = null, wallRev = null, wallAt = 0, wallBusy = false, wallAgain = false, wallTimer = null, wallDue = 0,
+    WALL_EVERY = 10 * 60 * 1000, WALL_SOON = 30000;
+  // "now": the top 12 changed. "soon": the feed revision changed, which every claim and takedown bumps, including
+  // ones ranked past the top 12; fetch no sooner than 30 s after the last fetch. "idle": refresh every 10 minutes.
+  function loadWall(mode) {
+    if (wallBusy) { if (mode !== "idle") wallAgain = true; return; }
+    var now = Date.now(), due;
+    if (mode === "now") due = now;
+    else if (mode === "soon") due = Math.max(now, wallAt + WALL_SOON);
+    else if (now - wallAt >= WALL_EVERY) due = now;
+    else return;
+    // A claim reaches every open page at once, so fetches spread over 0 to 2 s.
+    due += Math.random() * 2000;
+    if (wallTimer) { if (due >= wallDue) return; clearTimeout(wallTimer); }
+    wallDue = due;
+    wallTimer = setTimeout(function () {
+      wallTimer = null; wallBusy = true;
+      var done = function () {
+        wallBusy = false; wallAt = Date.now();
+        if (wallAgain) { wallAgain = false; loadWall("soon"); }
+      };
+      getJSON("/sponsors").then(function (b) {
+        if (b && Array.isArray(b.sponsors)) { wall = b.sponsors; if (view) renderSponsors(); }
+        done();
+      }, done);
+    }, Math.max(0, due - now));
+  }
   function renderSponsors() {
-    var sp = view.sponsors.filter(function (x) { return x && x.name; }).sort(function (a, b) { return num(b.total_usd) - num(a.total_usd); });
-    var logos = sp.filter(function (x) { return x.tier === "logo"; }), rest = sp.filter(function (x) { return x.tier !== "logo"; });
-    fill($("logos"), logos.map(function (x, i) { return h("span", { cls: "wordmark wm-" + (i % 3), text: String(x.name) }); }));
-    fill($("names"), rest.length || logos.length ? rest.map(function (x) {
-      return h("li", null, h("span", { text: String(x.name) }), h("span", { cls: "amt", text: money(num(x.total_usd)) }));
-    }) : [h("li", null, h("span", { cls: "empty", text: "No sponsors yet." }))]);
+    var sp = (wall || view.sponsors).filter(function (x) { return x && typeof x.name === "string" && x.name.trim(); });
+    var hasLogo = function (x) { return typeof x.logo_url === "string" && SP_LOGO_OK.test(x.logo_url); };
+    var logos = sp.filter(hasLogo), rest = sp.filter(function (x) { return !hasLogo(x); });
+    fill($("logos"), logos.map(function (x) {
+      return sponsorLink(x, h("img", { src: x.logo_url, alt: x.name, height: "48", decoding: "async" }));
+    }));
+    $("logos").hidden = !logos.length;
+    fill($("names"), sp.length ? rest.map(function (x) { return h("li", null, sponsorLink(x, h("span", { text: x.name }))); })
+      : [h("li", null, h("span", { cls: "empty", text: "No sponsors yet." }))]);
   }
 
   function render(f) {
@@ -1014,6 +1123,12 @@ footer a { display: inline-flex; align-items: center; min-height: 24px; }
     // A new desk_summary means leases changed, so fetch now; otherwise refresh at most every 30 s.
     var k = JSON.stringify(f.desk_summary || null);
     if (k !== deskKey) { deskKey = k; loadDesk(true); } else loadDesk(false);
+    // A changed top 12 fetches the full wall now. A new revision with the same top 12 may be a claim or takedown
+    // ranked past it, so the wall is fetched within 30 s; otherwise every 10 minutes.
+    var wk = JSON.stringify(f.sponsors_top || null), rv = f.revision == null ? null : String(f.revision);
+    if (wk !== wallKey) { wallKey = wk; wallRev = rv; loadWall("now"); }
+    else if (rv !== wallRev) { wallRev = rv; loadWall("soon"); }
+    else loadWall("idle");
   }
   // Exponential backoff with jitter: base 2 s, doubling, capped at 60 s, each wait scaled by 0.5 to 1.5.
   function backoff(tries) { return Math.min(60000, 2000 * Math.pow(2, Math.min(tries, 5)) * (0.5 + Math.random())); }
@@ -1062,7 +1177,7 @@ footer a { display: inline-flex; align-items: center; min-height: 24px; }
     };
   }
 
-  hookTheme(); hookDial(); hookDesk(); hookConnect();
+  hookTheme(); hookDial(); hookDesk(); hookConnect(); hookSponsor();
   matchMedia("(min-width: 720px)").addEventListener("change", function () { if (view) { drawDial(); readoutDefault(); } });
 
   // Local preview only: a #p90-preview JSON block stands in for the feed. The published page has none.
