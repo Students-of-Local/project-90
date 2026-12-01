@@ -153,11 +153,12 @@ HELDOUT_STAGE = "heldout"
 # lists may start the held-out stage; the rest wait at dev_eval without spending a blind attempt.
 HELDOUT_ONLY_FILE = "heldout-only.txt"
 HELDOUT_HOLD_REASON = f"heldout hold: {HELDOUT_ONLY_FILE}"
-# The held-out floor: the merge of PILOT-DIAGNOSIS rule 4, when the factory first held all six pilot rules. A family
+# The held-out floor: the merge of the stage stamp (#156), the first commit that stamps stages, which also holds all six
+# pilot rules and the rule 3 date fix (#152). A family
 # starts held-out grading only when every stage commit since its latest claim carries a P90-Factory commit that is
 # this one or a descendant of it (PILOT-DECISION amendment rule 3); any other waits at dev_eval for a rewind, listed
 # in heldout-only.txt or not. Raising the floor holds families already built, so it is a reviewed change.
-HELDOUT_FLOOR = "f08d9124a1002d084af573dc1aa865d31bffddf4"
+HELDOUT_FLOOR = "5ed62bdc72e42cc471785da3e6f8cb4d7f6e05b3"
 
 
 def floor_reason(floor: str) -> str:

@@ -67,7 +67,7 @@ class FloorCase(QueueHarness):
         self.assertNotIn("heldout", started)
 
     def test_the_committed_floor_is_the_rule_4_merge(self) -> None:
-        self.assertEqual(HELDOUT_FLOOR, "f08d9124a1002d084af573dc1aa865d31bffddf4")
+        self.assertEqual(HELDOUT_FLOOR, "5ed62bdc72e42cc471785da3e6f8cb4d7f6e05b3")
 
     def test_b1_a_sampled_family_built_on_the_floor_starts_heldout(self) -> None:
         self.build("s0012")

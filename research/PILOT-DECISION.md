@@ -73,8 +73,8 @@ It finds a cause other than the one "Why the skills passed dev and failed blind"
 
 Every stage commit now carries `P90-Factory: <sha>`, the commit of the factory code that made it (`unknown` for a checkout with uncommitted changes under `src/`). The queue uses it for the check that amendment rule 3 asked for, and the unconditional sampled hold of amendment rule 2 is gone.
 
-1. The floor is `HELDOUT_FLOOR` in `src/p90/factory/queue.py`: `f08d9124a1002d084af573dc1aa865d31bffddf4`, the merge of rule 4 of "one answer key per family", when the factory first held all six rules. Raising it is a reviewed change.
-2. Any family, sampled or not, starts held-out grading only when every stage commit after its latest `P90-Stage: claimed` commit carries a `P90-Factory` sha that is the floor or a descendant of it. Any other waits at dev_eval with reason `heldout hold: built before factory floor f08d9124a100; rewind`, spends no blind attempt, and needs `p90 factory rewind`.
+1. The floor is `HELDOUT_FLOOR` in `src/p90/factory/queue.py`: `5ed62bdc72e42cc471785da3e6f8cb4d7f6e05b3`, the merge of the stage stamp, the first commit that stamps its stages. By then the factory held all six rules and the rule 3 date fix. Raising it is a reviewed change.
+2. Any family, sampled or not, starts held-out grading only when every stage commit after its latest `P90-Stage: claimed` commit carries a `P90-Factory` sha that is the floor or a descendant of it. Any other waits at dev_eval with reason `heldout hold: built before factory floor 5ed62bdc72e4; rewind`, spends no blind attempt, and needs `p90 factory rewind`.
 3. `factory/heldout-only.txt` still holds every family it does not list, on top of the floor, and `--set` accepts sampled ids again. Amendment rule 3's first condition still governs who is named in it.
 4. `p90 factory rewind` and `p90 factory retry` delete the family's kept runs, so a rebuild never restores reports from an older build.
 
