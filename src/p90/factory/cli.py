@@ -167,6 +167,14 @@ def _cmd_retry(args: argparse.Namespace) -> int:
     return _queue_command(args, retry)
 
 
+def _cmd_rewind(args: argparse.Namespace) -> int:
+    def rewind(queue) -> None:
+        commit = queue.rewind(args.family, args.reason)
+        print(f"rewound {args.family} to claimed at {commit[:12]}")
+
+    return _queue_command(args, rewind)
+
+
 def _cmd_prune(args: argparse.Namespace) -> int:
     def prune(queue) -> None:
         for family_id, result in queue.prune_all(dry_run=args.dry_run):
@@ -312,6 +320,14 @@ def _register_factory(sub: argparse._SubParsersAction) -> None:
     retry.add_argument("--reason", required=True, help="one printable line, 1 to 200 characters, kept in retries.jsonl; run under pass-cli run so it is checked "
                        "for credential values")
     retry.set_defaults(func=_cmd_retry)
+    rewind = commands.add_parser(
+        "rewind", help="Send a family before held-out grading back to claimed, so spec, generator and dev_eval run "
+                       "again, with a logged reason",
+    )
+    rewind.add_argument("family")
+    rewind.add_argument("--reason", required=True, help="one printable line, 1 to 200 characters, kept in rewinds.jsonl; "
+                        "run under pass-cli run so it is checked for credential values")
+    rewind.set_defaults(func=_cmd_rewind)
     prune = commands.add_parser(
         "prune", help="Remove the worktrees of done, failed and held families (branches stay; a rerun rebuilds them)",
     )
