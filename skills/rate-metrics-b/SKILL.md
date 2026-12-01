@@ -1,62 +1,63 @@
 ---
 name: rate-metrics-b
-description: Compute a rate, percentage, or average metric from counts or amounts using a stated formula and return one JSON object.
+description: Extract the numbers for a rate, percentage, turns or average metric and let render.py compute the final JSON.
 ---
 
-# Rate, Percentage and Average Metrics (Project 90, <= 3B Tier)
+# Rate, Percentage and Average Metrics
 
-## Output Format
+You do NOT calculate anything. You only extract values. `render.py` builds the final answer
+(formula text, result, rounding, unit).
 
-Return exactly one JSON object with these keys, in this order, and nothing else (no prose, no markdown fences):
+## Output format
 
-{"metric": "<metric name>", "formula": "<formula as text>", "numerator": <number>, "denominator": <number>, "result": <number>, "unit": "<unit>"}
+Reply with exactly one JSON object, nothing else:
 
-- metric: the metric name exactly as the request names it, as a string.
-- formula: the formula you applied, as a string.
-- numerator and denominator: the two numbers used, as JSON numbers (not strings).
-- result: the computed value as a JSON number, rounded to 2 decimal places (or more if the input asks for it).
-- unit: "%" for percentages and rates, "ratio" for turns, or the unit of the average.
+{"kind": "<kind>", "metric": "<metric>", "numerator": <number>, "denominator": <number>, "unit": "<unit>", "base": "<word>"}
+
+The keys kind, metric, numerator, denominator, unit are required. `base` is only used for `defect`
+(leave it out otherwise). Numbers are plain JSON numbers (no quotes, no $, no commas).
 
 ## Steps
 
-1. Read the request. Identify the metric name.
-2. Pick the formula from the table below.
-3. Take the numerator and denominator from the input. Use the numbers as given.
-4. Compute result = numerator / denominator, multiplied by 100 for percentages and rates. For an average, result = sum / count.
-5. Round result to 2 decimal places.
-6. Write the JSON object using the output format.
-
-## Formulas
-
-- On-time delivery rate = on-time deliveries / total deliveries x 100 (unit "%").
-- Order fulfillment rate = orders fulfilled completely / total orders x 100 (unit "%").
-- Fill rate = units shipped / units ordered x 100 (unit "%").
-- Inventory turns = cost of goods sold / average inventory (unit "ratio").
-- Defect percentage = defective units / total units produced x 100 (unit "%").
-- Average = sum of values / number of values (unit as given).
-
-## Traps (Do Not Do These)
-
-- Do not wrap output in ``` fences or add any text outside the JSON object.
-- Do not put numbers in quotes. Write 12.5, not "12.5".
-- Do not swap numerator and denominator. The numerator is the part, the denominator is the whole.
-- Do not multiply by 100 for inventory turns.
-- Do not divide by zero. If the denominator is 0, the output is still the JSON object with result 0 and a formula that says "undefined: denominator is zero".
-- Do not invent counts that are not in the input.
+1. Decide `kind`. CHECK THIS FIRST:
+   - `given`: the input text starts with `{` (it is itself a JSON object with keys metric, unit,
+     numerator, denominator). ALWAYS use `given` for these, even if the metric says "On-time delivery rate".
+   - `on_time`: on-time delivery rate (items arrived on or before the promised date out of total).
+   - `fulfillment`: order fulfillment / fill rate (units shipped out of units ordered).
+   - `inventory_turns`: cost of goods sold and average inventory.
+   - `defect`: defective units out of total units (inspected or produced), "defect %".
+   - `average`: sum of values and count of values.
+2. Pick numerator and denominator. Numerator is the part, denominator is the whole:
+   - on_time: on-time count / total count
+   - fulfillment: shipped / ordered
+   - inventory_turns: cost of goods sold / average inventory
+   - defect: defective / inspected (or total)
+   - average: sum of values / count of values
+   - given: copy the "numerator" and "denominator" values from the input digit for digit
+     (do not swap or retype digits; numerator and denominator can be equal).
+3. `metric`: for `given`, copy the input's metric text exactly (keep any `\u2011` escape as it is).
+   Otherwise write the metric name in lowercase.
+4. `unit`: for `given`, copy the input's unit exactly (e.g. "turns"). For `average`, the unit of the
+   values (or "value"). For other kinds write "" (render.py sets it).
+5. `base` (defect only): write "inspected" if the input says the units were inspected, otherwise "total".
+6. Never divide, multiply or round. Do not invent numbers that are not in the input.
 
 ## Examples
 
-### Example 1
-Input: On-time delivery rate: 47 of 50 deliveries arrived on time.
-Output:
-{"metric": "On-time delivery rate", "formula": "on-time deliveries / total deliveries x 100", "numerator": 47, "denominator": 50, "result": 94.00, "unit": "%"}
+Input: Summit Dist. (Line B): 1344 of 1962 units arrived on or before the promised date this month. Compute the on-time delivery rate as a percentage.
+Reply:
+{"kind": "on_time", "metric": "on-time delivery rate", "numerator": 1344, "denominator": 1962, "unit": ""}
 
-### Example 2
-Input: Defect percentage: 8 defective units out of 320 produced.
-Output:
-{"metric": "Defect percentage", "formula": "defective units / total units produced x 100", "numerator": 8, "denominator": 320, "result": 2.50, "unit": "%"}
+Input: Line B: annual cost of goods sold $351840.00, average inventory value $212216.00. Compute inventory turns.
+Reply:
+{"kind": "inventory_turns", "metric": "inventory turns", "numerator": 351840, "denominator": 212216, "unit": ""}
 
-### Example 3
-Input: Average: values 4, 6, 9, 11 (count 4).
-Output:
-{"metric": "Average", "formula": "sum of values / number of values", "numerator": 30, "denominator": 4, "result": 7.50, "unit": "value"}
+Input: Dock 7: 1185 defective pieces out of 13567 inspected. Compute the defect percentage.
+Reply:
+{"kind": "defect", "metric": "defect percentage", "numerator": 1185, "denominator": 13567, "unit": "", "base": "inspected"}
+
+Input: {"denominator": 83, "numerator": 73, "metric": "On\u2011time delivery rate", "unit": "turns"}
+Reply:
+{"kind": "given", "metric": "On\u2011time delivery rate", "numerator": 73, "denominator": 83, "unit": "turns"}
+
+If render.py prints a `FIX:` line, correct the reply as it says and answer again.
