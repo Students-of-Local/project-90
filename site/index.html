@@ -155,6 +155,7 @@ ul, ol { list-style: none; }
 .pipeline .track { margin-top: 16px; height: 8px; background: var(--track); border-radius: var(--r1); overflow: hidden; }
 .pipeline .fill { height: 100%; background: var(--accent); }
 .p-line { margin: 8px 0 0; font-size: 14px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 /* Sections */
 section { margin-top: 48px; }
@@ -368,7 +369,7 @@ footer a { display: inline-flex; align-items: center; min-height: 24px; }
   </dl>
   <p class="census" id="census" hidden></p>
   <section class="pipeline" id="pipeline" aria-label="Where the project is now" hidden>
-    <ol class="stages" id="stages"></ol>
+    <ol class="stages" id="stages" role="list"></ol>
     <div class="track" id="p-track" hidden><div class="fill" id="p-fill"></div></div>
     <p class="p-line" id="p-line"></p>
   </section>
@@ -568,7 +569,9 @@ footer a { display: inline-flex; align-items: center; min-height: 24px; }
   // The hub sends sample counts, not per-task states, so ticks are colored in order inside each group:
   // certified, then in progress, then failed, then untested. Without sample.groups the sample is one group.
   // Stage strip: the hub's pipeline object {stage, done, total, updated_utc}. A stage the page doesn't know, or counts
-  // that don't add up, hide the strip rather than show a wrong number.
+  // that don't add up, hide the strip rather than show a wrong number. An update over STALE_MS old says so, with the
+  // year, so an object nobody has posted to in days doesn't read as current; a time in the future is dropped.
+  var STALE_MS = 6 * 3600 * 1000;
   var STAGES = [["frame-labeling", "Frame labeling", "statements labeled"], ["adjudication", "Adjudication", "disagreements settled"],
     ["frame-locked", "Frame locked", ""], ["sample-drawn", "Sample drawn", ""], ["authoring", "Authoring", "tasks authored"]];
   function pipelineOf(f) {
@@ -576,27 +579,31 @@ footer a { display: inline-flex; align-items: center; min-height: 24px; }
     if (!p || typeof p !== "object") return null;
     var at = -1;
     STAGES.forEach(function (st, i) { if (st[0] === p.stage) at = i; });
-    var whole = function (v) { return typeof v === "number" && isFinite(v) && v >= 0 && Math.floor(v) === v; };
+    var whole = function (v) { return Number.isSafeInteger(v) && v >= 0 && !Object.is(v, -0); };
     var counted = p.done != null || p.total != null;
     if (at < 0 || (counted && !(whole(p.done) && whole(p.total) && p.total > 0 && p.done <= p.total))) return null;
-    var t = typeof p.updated_utc === "string" ? Date.parse(p.updated_utc) : NaN;
-    return { at: at, done: counted ? p.done : null, total: counted ? p.total : null, updated: isFinite(t) ? p.updated_utc : null };
+    var t = typeof p.updated_utc === "string" ? Date.parse(p.updated_utc) : NaN, now = Date.now();
+    var updated = isFinite(t) && t <= now + 5 * 60 * 1000 ? p.updated_utc : null;
+    return { at: at, done: counted ? p.done : null, total: counted ? p.total : null, updated: updated, stale: updated !== null && now - t > STALE_MS };
   }
   function renderPipeline() {
     var p = view.pipeline;
     $("pipeline").hidden = !p;
     if (!p) return;
     fill($("stages"), STAGES.map(function (st, i) {
-      var a = { cls: i < p.at ? "done" : i === p.at ? "now" : "next", text: st[1] };
+      var state = i < p.at ? "done" : i === p.at ? "now" : "next", a = { cls: state };
       if (i === p.at) a["aria-current"] = "step";
-      return h("li", a);
+      return h("li", a, st[1], h("span", { cls: "vh", text: ", " + state }));
     }));
     var unit = STAGES[p.at][2], counting = p.total != null && unit !== "";
     $("p-track").hidden = !counting;
     if (counting) $("p-fill").style.width = (100 * p.done / p.total) + "%";
     var parts = [counting ? nf.format(p.done) + " of " + nf.format(p.total) + " " + unit + " (" + Math.floor(100 * p.done / p.total) + "%)"
       : "Now: " + STAGES[p.at][1].toLowerCase()];
-    if (p.updated) parts.push("Updated " + when(p.updated));
+    if (p.updated && p.stale) {
+      parts.push("Last update " + new Date(p.updated).toLocaleString("en-US", { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" }) +
+        ", no change in over " + STALE_MS / 3600000 + " hours");
+    } else if (p.updated) parts.push("Updated " + when(p.updated));
     $("p-line").textContent = parts.join(". ") + ".";
   }
 
