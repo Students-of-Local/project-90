@@ -465,6 +465,22 @@ async function main() {
     assert.equal(await p9.$eval("#names li:last-child", (li) => li.textContent), "Newest Backer");
     await p9.close();
 
+    // A takedown ranked past the top 12 leaves sponsors_top unchanged but bumps the feed revision, so the wall is
+    // fetched again within about 30 s (not the 10 minute refresh) and the hidden sponsor goes.
+    const p9b = await ctx.newPage();
+    p9b.on("pageerror", (e) => errors.push(String(e)));
+    await p9b.clock.install();
+    hub.feed = { ...FIX("empty"), revision: 7, sponsors_top: rows.slice(0, 12) };
+    await p9b.goto(hub.url);
+    await p9b.clock.runFor(2500);
+    await p9b.waitForFunction(() => document.querySelectorAll("#names li").length === 13);
+    hub.wall = rows;
+    hub.push({ ...hub.feed, revision: 8 });
+    await p9b.clock.runFor(33000);
+    await p9b.waitForFunction(() => document.querySelectorAll("#names li").length === 12, null, { timeout: 5000 });
+    assert.ok(!(await text(p9b, "#names")).includes("Newest Backer"), "a takedown past the top 12 leaves the wall within 30 s");
+    await p9b.close();
+
     // Without the wall route (today's hub answers 404), the page shows the feed's sponsors_top instead.
     hub.wall = null;
     hub.feed = { ...FIX("empty"), sponsors_top: rows.slice(1, 3) };

@@ -1037,18 +1037,32 @@ footer a { display: inline-flex; align-items: center; min-height: 24px; }
   }
   // The feed's sponsors_top holds only the top 12; the wall lists every sponsor from /sponsors.
   // Until that loads (or on a hub without the route) the wall shows sponsors_top.
-  var wall = null, wallKey = null, wallAt = 0, wallBusy = false, wallTimer = null, WALL_EVERY = 10 * 60 * 1000;
-  function loadWall(force) {
-    if (wallBusy || wallTimer) return;
-    if (!force && Date.now() - wallAt < WALL_EVERY) return;
-    // A claim reaches every open page at once, so forced fetches spread over 0 to 2 s.
+  var wall = null, wallKey = null, wallRev = null, wallAt = 0, wallBusy = false, wallAgain = false, wallTimer = null, wallDue = 0,
+    WALL_EVERY = 10 * 60 * 1000, WALL_SOON = 30000;
+  // "now": the top 12 changed. "soon": the feed revision changed, which every claim and takedown bumps, including
+  // ones ranked past the top 12; fetch no sooner than 30 s after the last fetch. "idle": refresh every 10 minutes.
+  function loadWall(mode) {
+    if (wallBusy) { if (mode !== "idle") wallAgain = true; return; }
+    var now = Date.now(), due;
+    if (mode === "now") due = now;
+    else if (mode === "soon") due = Math.max(now, wallAt + WALL_SOON);
+    else if (now - wallAt >= WALL_EVERY) due = now;
+    else return;
+    // A claim reaches every open page at once, so fetches spread over 0 to 2 s.
+    due += Math.random() * 2000;
+    if (wallTimer) { if (due >= wallDue) return; clearTimeout(wallTimer); }
+    wallDue = due;
     wallTimer = setTimeout(function () {
       wallTimer = null; wallBusy = true;
-      getJSON("/sponsors").then(function (b) {
+      var done = function () {
         wallBusy = false; wallAt = Date.now();
+        if (wallAgain) { wallAgain = false; loadWall("soon"); }
+      };
+      getJSON("/sponsors").then(function (b) {
         if (b && Array.isArray(b.sponsors)) { wall = b.sponsors; if (view) renderSponsors(); }
-      }, function () { wallBusy = false; wallAt = Date.now(); });
-    }, force ? Math.random() * 2000 : 0);
+        done();
+      }, done);
+    }, Math.max(0, due - now));
   }
   function renderSponsors() {
     var sp = (wall || view.sponsors).filter(function (x) { return x && typeof x.name === "string" && x.name.trim(); });
@@ -1109,9 +1123,12 @@ footer a { display: inline-flex; align-items: center; min-height: 24px; }
     // A new desk_summary means leases changed, so fetch now; otherwise refresh at most every 30 s.
     var k = JSON.stringify(f.desk_summary || null);
     if (k !== deskKey) { deskKey = k; loadDesk(true); } else loadDesk(false);
-    // A changed top 12 means a claim or takedown, so fetch the full wall now; otherwise every 10 minutes.
-    var wk = JSON.stringify(f.sponsors_top || null);
-    if (wk !== wallKey) { wallKey = wk; loadWall(true); } else loadWall(false);
+    // A changed top 12 fetches the full wall now. A new revision with the same top 12 may be a claim or takedown
+    // ranked past it, so the wall is fetched within 30 s; otherwise every 10 minutes.
+    var wk = JSON.stringify(f.sponsors_top || null), rv = f.revision == null ? null : String(f.revision);
+    if (wk !== wallKey) { wallKey = wk; wallRev = rv; loadWall("now"); }
+    else if (rv !== wallRev) { wallRev = rv; loadWall("soon"); }
+    else loadWall("idle");
   }
   // Exponential backoff with jitter: base 2 s, doubling, capped at 60 s, each wait scaled by 0.5 to 1.5.
   function backoff(tries) { return Math.min(60000, 2000 * Math.pow(2, Math.min(tries, 5)) * (0.5 + Math.random())); }
