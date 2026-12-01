@@ -286,12 +286,29 @@ async function main() {
       results: document.getElementById("results").innerText.replace(/\s+/g, " "),
       build: document.getElementById("b-build").textContent,
       asof: document.getElementById("b-asof").textContent,
+      height: document.getElementById("results").getBoundingClientRect().height,
     }));
     assert.match(still.results, new RegExp(`Blind trials ${BAKED.total_blind_trials.toLocaleString("en-US")} ${BAKED.total_blind_failures} failure`));
     assert.match(still.results, new RegExp(`Skills certified ${BAKED.certified_skills.toLocaleString("en-US")} in the registry`));
     assert.equal(still.build, BAKED.build_id);
     assert.notEqual(still.asof, "no results yet");
     await nojs.close();
+    // With JavaScript on and today's feed, the results tiles keep their height (no jump when the script fills them),
+    // and one blind failure reads "1 failure".
+    const f9 = FIX("live-today");
+    f9.repo_status.stats.total_blind_failures = 1;
+    hub.feed = f9;
+    const js390 = await browser.newContext({ viewport: { width: 390, height: 844 } });
+    const p5b = await js390.newPage();
+    await p5b.goto(hub.url);
+    await p5b.waitForFunction(() => /Agents working/.test(document.getElementById("results").textContent));
+    const filled = await p5b.evaluate(() => ({
+      results: document.getElementById("results").innerText.replace(/\s+/g, " "),
+      height: document.getElementById("results").getBoundingClientRect().height,
+    }));
+    assert.match(filled.results, /Blind trials 276 1 failure Agents/);
+    assert.ok(Math.abs(filled.height - still.height) <= 1, `#results is ${still.height}px with JavaScript off and ${filled.height}px with it on`);
+    await js390.close();
 
     // Case 10: an old /p90/next/ link lands on /p90/.
     const p6 = await ctx.newPage();
