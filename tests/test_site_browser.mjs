@@ -651,6 +651,19 @@ async function main() {
           `${vp.name}: nav order matches page order (${layoutInfo.links[i - 1]}@${layoutInfo.tops[i - 1]} before ${layoutInfo.links[i]}@${layoutInfo.tops[i]})`);
       }
       assert.equal(layoutInfo.justinLinkRects, 1, `${vp.name}: Result file link never splits across lines`);
+      // The desk footer fills in after load (a count, a retry notice, Show all). If it grew then, every section below
+      // moved mid-scroll and a nav jump stopped short of its heading.
+      const foot = await np.evaluate(() => {
+        const f = document.querySelector(".desk-foot"), c = document.getElementById("desk-count"), m = document.getElementById("more");
+        const keep = [c.textContent, m.hidden], h = () => Math.round(f.getBoundingClientRect().height);
+        c.textContent = ""; m.hidden = true; const empty = h();
+        c.textContent = "Desk unavailable. Trying again in 30 seconds."; const notice = h();
+        c.textContent = "Showing 8 of 40 units"; m.hidden = false; const button = h();
+        [c.textContent, m.hidden] = keep;
+        return { empty, notice, button };
+      });
+      assert.ok(foot.empty === foot.notice && foot.empty === foot.button,
+        `${vp.name}: desk footer keeps its height as its text arrives (${JSON.stringify(foot)})`);
       if (vp.name === "desktop") {
         assert.ok(layoutInfo.justinHeight <= 32, `desktop: Just in stays on one line (${layoutInfo.justinHeight}px)`);
       }
