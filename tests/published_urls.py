@@ -37,6 +37,8 @@ def file_for(path: str) -> Path:
 def card_problems(page: str, path: str) -> list[str]:
     """What a redirect stub is missing: noindex, canonical, a refresh to /p90/, and P90's share card."""
     tag = lambda attr, name: (re.search(rf'<meta {attr}="{re.escape(name)}" content="([^"]*)"', page) or [None, None])[1]
+    if file_for(path).name == "index.html" and not path.endswith("/"):
+        path += "/"  # GitHub Pages answers /p90/live with a 301 to /p90/live/, so the refresh resolves from there.
     refresh = tag("http-equiv", "refresh") or ""
     target = urllib.parse.urljoin("https://dbaney.com" + path, refresh.partition("url=")[2])
     want = {
