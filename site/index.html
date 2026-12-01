@@ -985,7 +985,8 @@ footer a { display: inline-flex; align-items: center; min-height: 24px; }
   var SP_LOGO_OK = /^https:\/\/dbaney\.com\/p90\/sponsor\/logo\/sp-[0-9a-f]{16}\.png$/;
   var SP_FAIL = "Checkout is unavailable. Try again later.";
   // Each tier keeps its own amount, so Logo then Name puts back the Name amount instead of leaving $1,000.
-  var spTier = "listing", spBusy = false, spAmt = { listing: "25", logo: String(SP_MIN.logo) };
+  // A tier not picked yet takes the amount on screen (raised to $1,000 for a logo).
+  var spTier = "listing", spBusy = false, spAmt = { listing: null, logo: null };
   // Sponsor and checkout links must be plain https URLs; anything else renders as text or is not followed.
   function httpsUrl(u) {
     if (typeof u !== "string") return null;
@@ -1005,7 +1006,8 @@ footer a { display: inline-flex; align-items: center; min-height: 24px; }
       spTier = next;
       [].forEach.call($("sp-tier").querySelectorAll("button"), function (x) { x.setAttribute("aria-pressed", String(x === b)); });
       amt.min = String(SP_MIN[spTier]);
-      amt.value = spTier === "logo" && !(Number(spAmt.logo) >= SP_MIN.logo) ? String(SP_MIN.logo) : spAmt[spTier];
+      var keep = spAmt[spTier] === null ? amt.value : spAmt[spTier];
+      amt.value = spTier === "logo" && !(Number(keep) >= SP_MIN.logo) ? String(SP_MIN.logo) : keep;
       st.textContent = "";
     });
     $("sponsor-form").addEventListener("submit", function (e) {

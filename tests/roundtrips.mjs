@@ -18,10 +18,13 @@ async function fresh(browser, url) {
   const errors = [];
   page.on("pageerror", (e) => errors.push(String(e)));
   await page.goto(url);
-  // The theme button's label is set by the page script, so this waits for the script to have run.
-  await page.waitForFunction(() => document.getElementById("theme-toggle").hasAttribute("title"));
+  await booted(page);
   return { ctx, page, errors };
 }
+
+// The page script reveals the sponsor form at boot (the HTML has it hidden), so this waits for the script to have run.
+// A page whose script never runs times out here and its sponsor rows report the form as hidden.
+const booted = (page) => page.waitForFunction(() => !document.getElementById("sponsor-form").hidden, null, { timeout: 10000 }).catch(() => {});
 
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const show = (v) => (typeof v === "string" ? v : JSON.stringify(v));
@@ -32,11 +35,10 @@ async function theme(browser, url) {
   const seen = [await look()];
   await page.click("#theme-toggle"); seen.push(await look());
   await page.click("#theme-toggle"); seen.push(await look());
-  await page.reload(); await page.waitForFunction(() => document.getElementById("theme-toggle").hasAttribute("title"));
+  await page.reload(); await booted(page);
   seen.push(await look());
   // The other direction: light must survive a reload too.
-  await page.click("#theme-toggle"); await page.reload();
-  await page.waitForFunction(() => document.getElementById("theme-toggle").hasAttribute("title"));
+  await page.click("#theme-toggle"); await page.reload(); await booted(page);
   const lightAfterReload = await look();
   await ctx.close();
   const ok = seen[1] !== seen[0] && seen[2] === seen[0] && seen[3] === seen[0] && lightAfterReload === seen[1] && !errors.length;
@@ -60,7 +62,15 @@ async function sponsor(browser, url) {
   await tier("listing"); logoFirst.push(await amount());
   await tier("logo"); logoFirst.push(await amount());
   await ctx.close();
+  // A Name amount already at or over $1,000 carries over to Logo unchanged.
+  const second = await fresh(browser, url);
+  await second.page.fill("#sp-amount", "2500");
+  const carry = [await second.page.inputValue("#sp-amount")];
+  await second.page.click('#sp-tier button[data-tier="logo"]'); carry.push(await second.page.inputValue("#sp-amount"));
+  await second.page.click('#sp-tier button[data-tier="listing"]'); carry.push(await second.page.inputValue("#sp-amount"));
+  await second.ctx.close();
   return [
+    { control: "sponsor tier (Name $2500, Logo, Name)", steps: "Name $2500, Logo, Name", seen: carry, ok: same(carry, ["2500", "2500", "2500"]) && !second.errors.length, errors: second.errors },
     { control: "sponsor tier (Name, Logo, Name)", steps: "Name $40, Logo, Name", seen: nameFirst, ok: same(nameFirst, ["40", "1000", "40"]) && !errors.length, errors },
     { control: "sponsor tier (Logo, Name, Logo)", steps: "Logo $2500, Name, Logo", seen: logoFirst, ok: same(logoFirst, ["2500", "40", "2500"]) && !errors.length, errors },
   ];
@@ -70,7 +80,10 @@ async function desk(browser, url) {
   const { ctx, page, errors } = await fresh(browser, url);
   // The desk filters show only when the hub lists units. Give the feed a few seconds, then report what is there.
   const shown = await page.waitForFunction(() => !document.getElementById("filters").hidden, null, { timeout: 8000 }).then(() => true, () => false);
-  if (!shown) { await ctx.close(); return [{ control: "desk filters", steps: "none", seen: ["hidden: no open units"], ok: true, skipped: true, errors }]; }
+  if (!shown) {
+    await ctx.close();
+    return ["desk difficulty", "desk group", "desk show all"].map((control) => ({ control, steps: "none", seen: ["hidden: no open units"], ok: true, skipped: true, errors }));
+  }
   const view = () => page.evaluate(() => ({
     level: (document.querySelector("#f-level button[aria-pressed=true]") || {}).textContent || "",
     group: document.getElementById("f-group").value,
@@ -78,8 +91,11 @@ async function desk(browser, url) {
     units: [...document.querySelectorAll("#units button[data-unit]")].map((b) => b.getAttribute("data-unit")).join(","),
   }));
   const rows = [];
+  // A control the page hides (one difficulty level, one group, eight units or fewer) gets a SKIP row, never silence.
+  const skip = (control, why) => rows.push({ control, steps: "none", seen: [why], ok: true, skipped: true, errors });
   const levels = await page.$$eval("#f-level button", (bs) => bs.map((b) => b.getAttribute("data-level")));
-  if (levels.length > 1) {
+  if (await page.$eval("#f-level-field", (f) => f.hidden) || levels.length < 2) skip("desk difficulty", "hidden: one level");
+  else {
     const start = await view();
     const startLevel = await page.$eval("#f-level button[aria-pressed=true]", (b) => b.getAttribute("data-level"));
     await page.click(`#f-level button[data-level="${levels.find((l) => l !== startLevel)}"]`);
@@ -89,7 +105,8 @@ async function desk(browser, url) {
     rows.push({ control: "desk difficulty", steps: "start, other level, start level", seen: [start, mid, end], ok: same(start, end) && !same(start, mid), errors });
   }
   const groups = await page.$$eval("#f-group option", (os) => os.map((o) => o.value));
-  if (groups.length > 1) {
+  if (groups.length < 2) skip("desk group", "one group");
+  else {
     const start = await view();
     await page.selectOption("#f-group", groups.find((g) => g !== start.group));
     const mid = await view();
@@ -97,7 +114,8 @@ async function desk(browser, url) {
     const end = await view();
     rows.push({ control: "desk group", steps: "start, other group, start group", seen: [start, mid, end], ok: same(start, end) && !same(start, mid), errors });
   }
-  if (await page.$eval("#more", (b) => !b.hidden)) {
+  if (await page.$eval("#more", (b) => b.hidden)) skip("desk show all", "hidden: eight units or fewer");
+  else {
     const start = await view();
     await page.click("#more"); const mid = await view();
     await page.click("#more"); const end = await view();

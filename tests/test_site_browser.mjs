@@ -503,8 +503,9 @@ async function main() {
     hub.wall = null; hub.feed = FIX("loaded"); hub.deskUp = true;
     const trips = await roundTrips(browser, hub.url);
     console.log(report(trips));
-    assert.deepEqual(trips.map((r) => r.control), ["theme", "sponsor tier (Name, Logo, Name)", "sponsor tier (Logo, Name, Logo)",
-      "desk difficulty", "desk group", "desk show all"], "every control is in the round trip run");
+    assert.deepEqual(trips.map((r) => r.control), ["theme", "sponsor tier (Name $2500, Logo, Name)", "sponsor tier (Name, Logo, Name)",
+      "sponsor tier (Logo, Name, Logo)", "desk difficulty", "desk group", "desk show all"], "every control is in the round trip run");
+    assert.deepEqual(trips.filter((r) => r.skipped).map((r) => r.control), [], "on the loaded feed no control is skipped");
     assert.deepEqual(trips.filter((r) => !r.ok).map((r) => r.control), [], "every round trip lands where it started");
 
     assert.deepEqual(errors, []);
