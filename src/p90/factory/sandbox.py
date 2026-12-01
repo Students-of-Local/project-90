@@ -159,7 +159,7 @@ def copy_in(scratch: Path, files: Mapping[str, Path]) -> None:
 
 
 class NotStarted(QueueError):
-    """bubblewrap started no child, so none of the program ran and the run can be tried again."""
+    """bubblewrap never exec'd the program, so none of it ran and the run can be tried again."""
 
     def __init__(self, why: str):
         super().__init__("no sandbox")
@@ -194,8 +194,8 @@ def sandbox_run(argv: Sequence[str], files: Mapping[str, Path], timeout: float, 
     """Run `argv` in a fresh scratch dir holding a copy of `files` ({relative path: source}), inside bubblewrap.
 
     Refuses with QueueError `no sandbox` when bubblewrap is missing or fails to start: it never runs unsandboxed,
-    and a host-side failure is never returned as the program's own exit code. When bubblewrap starts no child, the
-    whole run is tried once more; a child that started is never run again. A run past `timeout` comes back with
+    and a host-side failure is never returned as the program's own exit code. When bubblewrap never execs the program, the
+    whole run is tried once more; a program that started is never run again. A run past `timeout` comes back with
     exit code 124, one past OUTPUT_BYTES of output with 125. The scratch dir is deleted before this returns.
     """
     if not _probe and not sandbox_available():
@@ -209,7 +209,7 @@ def sandbox_run(argv: Sequence[str], files: Mapping[str, Path], timeout: float, 
 
 def _sandbox_once(argv: Sequence[str], files: Mapping[str, Path], timeout: float,
                   stdin: bytes | None) -> subprocess.CompletedProcess:
-    """One sandboxed run in its own scratch dir, under a task limit counted now. NotStarted when no child started."""
+    """One sandboxed run in its own scratch dir, under a task limit counted now. NotStarted when the program never ran."""
     scratch = Path(os.path.realpath(tempfile.mkdtemp(prefix="p90-sandbox-")))
     status_read, status_write = os.pipe()
     try:
@@ -255,8 +255,12 @@ def _sandbox_once(argv: Sequence[str], files: Mapping[str, Path], timeout: float
         child, exited = started(b"".join(chunks))
         if not child:
             raise NotStarted("bubblewrap started no child")
-        if not exited:  # the program ran: never again
-            raise QueueError("no sandbox")
+        if not exited:
+            # bubblewrap reports an exit code whenever it exec'd the program, so on its own exit without one the
+            # program never ran (its setup or its fork for pid 1 failed). Killed by a signal, it may have run.
+            if proc.returncode < 0:
+                raise QueueError("no sandbox")
+            raise NotStarted("bubblewrap started no program")
         return subprocess.CompletedProcess(list(argv), proc.returncode, out, err)
     finally:
         os.close(status_read)

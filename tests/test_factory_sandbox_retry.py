@@ -6,21 +6,28 @@ from __future__ import annotations
 
 import subprocess
 import sys
+import tempfile
 import unittest
+from pathlib import Path
 from unittest import mock
 
 from p90.factory import sandbox
 from p90.factory.queue import QueueError
 
 # argv: mode, "--json-status-fd", fd, program... ; "fail" starts no child, the way a failed bubblewrap does.
-FAKE_BWRAP = """import json, os, subprocess, sys
+# "nopid1" reports a child, then exits 1 before the program runs, the way bubblewrap's "Can't fork for pid 1"
+# does; "killed" runs the program, then dies by SIGKILL before reporting its exit.
+FAKE_BWRAP = """import json, os, signal, subprocess, sys
 mode, fd, program = sys.argv[1], int(sys.argv[3]), sys.argv[4:]
 if mode == "fail":
     sys.exit(1)
 os.write(fd, b'{"child-pid": 2}\\n')
+if mode == "nopid1":
+    sys.exit(1)
 code = subprocess.call(program)
-if mode == "start":  # "lost" reports the child but never its exit
-    os.write(fd, json.dumps({"exit-code": code}).encode() + b"\\n")
+if mode == "killed":
+    os.kill(os.getpid(), signal.SIGKILL)
+os.write(fd, json.dumps({"exit-code": code}).encode() + b"\\n")
 sys.exit(code)
 """
 
@@ -69,12 +76,21 @@ class SandboxRetry(unittest.TestCase):
         self.assertEqual((done.returncode, done.stdout), (7, b"once\n"))
         self.assertEqual(argv.call_count, 1)
 
-    def test_a_child_with_no_reported_exit_is_no_sandbox_not_retried(self) -> None:
-        argv = fake_bwrap("lost", "start")
-        with mock.patch.object(sandbox, "bwrap_argv", argv), self.assertNoLogs("p90.factory", "WARNING"), \
-                self.assertRaisesRegex(QueueError, "^no sandbox$"):
-            self.run_py("print('once')")
-        self.assertEqual(argv.call_count, 1)
+    def test_a_child_that_never_ran_the_program_is_tried_once_more(self) -> None:
+        argv = fake_bwrap("nopid1", "start")
+        with mock.patch.object(sandbox, "bwrap_argv", argv), self.assertLogs("p90.factory", "WARNING") as logs:
+            done = self.run_py("print('ran')")
+        self.assertEqual((done.returncode, done.stdout, argv.call_count), (0, b"ran\n", 2))
+        self.assertEqual(logs.output, ["WARNING:p90.factory:sandbox: bubblewrap started no program; trying once more"])
+
+    def test_a_bubblewrap_killed_after_the_program_ran_is_no_sandbox_not_retried(self) -> None:
+        argv = fake_bwrap("killed", "start")
+        with tempfile.TemporaryDirectory() as tmp:
+            mark = Path(tmp) / "runs"
+            with mock.patch.object(sandbox, "bwrap_argv", argv), self.assertNoLogs("p90.factory", "WARNING"), \
+                    self.assertRaisesRegex(QueueError, "^no sandbox$"):
+                self.run_py(f"open({str(mark)!r}, 'a').write('x')")
+            self.assertEqual((mark.read_text(), argv.call_count), ("x", 1))
 
     def test_a_popen_oserror_then_a_start_returns_the_start(self) -> None:
         real, calls = subprocess.Popen, []
