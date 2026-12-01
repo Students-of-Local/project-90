@@ -91,7 +91,7 @@ class HeldoutHoldCase(QueueHarness):
         self.assertEqual(self.graded, [])
         self.assertEqual(self.queue.wakes, [None])
         self.assertEqual([e["reason"] for e in self.parks("c")], [REASON])
-        self.assertEqual(self.parks("c")[0]["stage"], "dev_eval")
+        self.assertEqual(self.parks("c")[0]["stage"], "heldout")  # the stage it waits to start, not the last one done
         self.assertFalse([e for e in self.events if e["status"] == "started"])
         # Only a person lifts it: run() returns at once instead of sleeping.
         self.queue.run(self.author, sleep=lambda seconds: self.fail("run slept on a held family"))

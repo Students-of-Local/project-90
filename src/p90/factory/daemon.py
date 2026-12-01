@@ -43,16 +43,27 @@ def unpause(directory: Path) -> bool:
     return True
 
 
-def paused_line(directory: Path) -> str | None:
+def _paused_state(directory: Path) -> dict | None:
     try:
         state = json.loads((directory / "factory" / "PAUSED").read_text(encoding="utf-8"))
     except FileNotFoundError:
         return None
     except (OSError, ValueError):  # a hand-made, torn or unreadable file still pauses
         state = {}
-    if not isinstance(state, dict):
-        state = {}
+    return state if isinstance(state, dict) else {}
+
+
+def paused_line(directory: Path) -> str | None:
+    state = _paused_state(directory)
+    if state is None:
+        return None
     return f"paused: {state.get('reason', '?')} since {state.get('since', '?')}"
+
+
+def paused_reason(directory: Path) -> str:
+    """The PAUSED file's reason as stored, or "" when there is none."""
+    reason = (_paused_state(directory) or {}).get("reason")
+    return reason if isinstance(reason, str) else ""
 
 
 def start_paused(directory: Path, redact: Callable[[str], str]) -> None:
@@ -121,7 +132,7 @@ class Daemon:
         """Run at most one pass; return the seconds to wait before the next."""
         if paused_line(self.directory) is not None:
             if not self.announced:
-                self.queue._emit_queue("paused", None)
+                self.queue._emit_queue("paused", None, paused_reason(self.directory))
                 self.announced = True
             return PAUSE_POLL_SECONDS
         self.announced = False
@@ -168,7 +179,7 @@ class Daemon:
             pause(self.directory, low, self.queue.ledger.redact)
         except OSError as exc:  # the gate stays closed, and the next poll checks the disk again
             LOG.warning("PAUSED not written: %s", type(exc).__name__)
-        self.queue._emit_queue("paused", None)
+        self.queue._emit_queue("paused", None, low)
         self.announced = True
         return True
 
