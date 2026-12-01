@@ -10,11 +10,12 @@ import ast
 import json
 import logging
 import os
+import re
 import secrets
 import shutil
 import tempfile
+from collections import Counter
 from functools import cached_property
-from itertools import zip_longest
 from pathlib import Path, PurePosixPath
 from string import Template
 
@@ -477,7 +478,8 @@ class Author:
         return result.model, files[script]
 
     def generator_c(self, ctx, family, schema, check, per_task, dev, shared) -> tuple[list[dict], str]:
-        """The validation split: written like the blind cases, but committed in the skill and shown to its author.
+        """The validation split: written like the blind cases, committed in the skill and graded with dev; the dev
+        fixer sees only a count of its failures per FIX line, never its rows (fix_rows).
         Its writer is from a third model family, neither the author's nor generator B's. Returns the rows and the
         writer's model."""
         paths, author = skill_paths(ctx.family_id), self.author_family(ctx.family_id)
@@ -535,7 +537,8 @@ class Author:
         if not scan_path(ctx.worktree / "skills" / ctx.family_id, strict=True).passed:
             raise QueueError("dev eval gate failed: scan")
         pinned = graded_files(ctx.worktree, ctx.family_id)  # as the generator commit has them: the queue checked it out
-        cases = {str(row["id"]): row for row in [*parse_rows((ctx.worktree / paths["dev"]).read_bytes()), *validation]}
+        dev_cases = {str(row["id"]): row for row in parse_rows((ctx.worktree / paths["dev"]).read_bytes())}
+        hidden = {str(row["id"]): row for row in validation}
         fixer = ""
         for round_no in range(FIX_ROUNDS + 1):
             failing = [t for t in self.dev_trials(ctx, pinned) if not t["grade_passed"]]
@@ -557,7 +560,7 @@ class Author:
             before = read_manifest(manifest)
             prompt = fill(
                 "dev_fix.md", family_id=ctx.family_id, round=str(round_no + 1), failing=str(len(failing)),
-                rows=fix_rows(failing, cases),
+                rows=fix_rows(failing, dev_cases, hidden),
                 skill_md=(ctx.worktree / paths["skill"]).read_text(encoding="utf-8").strip(),
                 render_py=render.read_text(encoding="utf-8").strip() if render.is_file() else "(none)",
                 manifest_json=before_text.strip(),
@@ -664,24 +667,68 @@ def registry_shard(family: dict) -> dict:
     }
 
 
-def fix_rows(failing: list[dict], cases: dict[str, dict]) -> str:
-    """The failing dev and validation rows: input, expected, the student's output and the checker's FIX lines. When
-    more fail than FIX_ROWS, the slots alternate validation and dev rows, so neither split crowds out the other."""
-    shown = failing
-    if len(failing) > FIX_ROWS:
-        validation = [t for t in failing if str(t["case_id"]).startswith("v-")]
-        dev = [t for t in failing if not str(t["case_id"]).startswith("v-")]
-        shown = [t for pair in zip_longest(validation, dev) for t in pair if t is not None][:FIX_ROWS]
+def fix_lines(trial: dict) -> list[str]:
+    return [line for line in str(trial.get("grade_log", "")).splitlines() if "FIX" in line] or ["(no FIX line)"]
+
+
+def leaves(value) -> list[str]:
+    """The text of every string and number inside a JSON value; True, False and None are not case values."""
+    if isinstance(value, dict):
+        return [text for item in value.values() for text in leaves(item)]
+    if isinstance(value, list):
+        return [text for item in value for text in leaves(item)]
+    if isinstance(value, bool) or value is None:
+        return []
+    return [str(value)]
+
+
+def mask(line: str, case: dict, output: str) -> str:
+    """A validation FIX line with the case's own values cut out: its id, its whole input, expected and student output,
+    and every string or number inside its input, expected and (when it parses as JSON) output, each only where it
+    stands as a whole token."""
+    try:
+        parsed = leaves(json.loads(output))
+    except ValueError:
+        parsed = []
+    values = {output, str(case.get("id", "")), *parsed, *leaves(case.get("input")), *leaves(case.get("expected"))}
+    values |= {json.dumps(case[key], ensure_ascii=False) for key in ("input", "expected") if key in case}
+    for value in sorted((v.strip() for v in values if v.strip()), key=len, reverse=True):
+        line = re.sub(r"(?<!\w)(?<!\d\.)" + re.escape(value) + r"(?!\w)(?!\.\d)", "<hidden>", line)
+    return line
+
+
+def fix_rows(failing: list[dict], dev_cases: dict[str, dict], hidden: dict[str, dict]) -> str:
+    """The failing rows the fixer may see, and a count of the rest.
+
+    A trial whose case is a dev row shows its input, expected, the student's output and the checker's FIX lines, at
+    most FIX_ROWS of them. Every other trial (the validation split) shows nothing of its case: only how many such
+    trials failed and, per FIX line, how many printed it, with that case's input, expected and output values masked.
+    """
+    def is_dev(trial: dict) -> bool:
+        case_id = str(trial["case_id"])
+        return case_id in dev_cases and not case_id.startswith("v-")
+
+    shown = [t for t in failing if is_dev(t)]
+    counted = [t for t in failing if not is_dev(t)]
     blocks = []
-    for trial in shown:
-        case = cases.get(str(trial["case_id"]), {})
-        fixes = [line for line in str(trial.get("grade_log", "")).splitlines() if "FIX" in line] or ["(no FIX line)"]
+    for trial in shown[:FIX_ROWS]:
+        case = dev_cases[str(trial["case_id"])]
         blocks.append("\n".join([
             f"### {trial['case_id']} (seed {trial['seed']})",
             "input: " + json.dumps(case.get("input"), ensure_ascii=False)[:FIX_CLIP],
             "expected: " + json.dumps(case.get("expected"), ensure_ascii=False)[:FIX_CLIP],
             "student output: " + str(trial.get("final_output", ""))[:FIX_CLIP],
-            "checker: " + " | ".join(fixes)[:FIX_CLIP],
+            "checker: " + " | ".join(fix_lines(trial))[:FIX_CLIP],
+        ]))
+    if counted:
+        per_line = Counter(
+            mask(line, hidden.get(str(trial["case_id"]), {"id": trial["case_id"]}),
+                 str(trial.get("final_output", "")))[:FIX_CLIP]
+            for trial in counted for line in dict.fromkeys(fix_lines(trial)))
+        blocks.append("\n".join([
+            f"### validation: {len(counted)} failure{'' if len(counted) == 1 else 's'}",
+            "Validation rows are hidden. Each checker line below shows how many failing validation trials printed it:",
+            *(f"- {count}x {line}" for line, count in per_line.most_common()),
         ]))
     return "\n\n".join(blocks)
 
