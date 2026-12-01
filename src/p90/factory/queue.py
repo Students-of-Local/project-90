@@ -86,6 +86,22 @@ class HeldoutFailed(QueueError):
     """The blind grading failed: terminal for this attempt, so the family fails at once with no retries."""
 
 
+class Stopping(BaseException):
+    """Raised on SIGTERM or SIGINT mid-pass; a BaseException so no `except Exception` parks a family for it.
+
+    The abandoned stage runs again on the next pass, and the row goes back to queued with STOPPED_REASON.
+    An author stage (spec, generator, dev_eval) gives its try back, but only once per counted try: a stop at
+    a stage whose last try also ended in a stop keeps that try, so restarts faster than the stage can finish
+    still end in MAX_ATTEMPTS; a lane wait at that stage keeps the mark. A held-out stage (heldout, certified,
+    pr) always keeps its try. At heldout the grader logs the blind attempt before the student sees a case, so
+    a rerun of an unchanged skill fails the family unless the grader had already saved a pass: pause before a
+    stop. A stop after the stage committed only leaves its push, and the next pass pushes it whatever the try
+    count. A kill runs no handler, so a killed stage keeps its try unless it had committed."""
+
+
+STOPPED_REASON = "stopped mid-stage; it runs again"
+
+
 class HeldoutHold(QueueError):
     """The held-out stage is held for this family: no try is spent, and only a person lifts the hold.
 
@@ -1013,8 +1029,8 @@ class Queue:
             return
         if row["status"] == "running":  # left by a killed run; nothing else has it while we hold the lock
             self._update(family_id, status="queued")
-        if row["attempts"] >= MAX_ATTEMPTS:
-            self._fail(family_id)
+        if row["attempts"] >= MAX_ATTEMPTS and not self._committed_next(family_id, row):
+            self._fail(family_id)  # a stage that committed before a stop or kill only needs its push
             return
         rest = self.not_before.get(family_id)
         if rest and self.now() < rest:
@@ -1028,7 +1044,10 @@ class Queue:
             self.not_before[family_id] = self.now() + timedelta(seconds=REPLY_LOST_RECHECK_SECONDS)
             self.wakes.append(self.not_before[family_id])
         except LANE_WAITS as error:
-            self._park(family_id, str(error), counted=False)
+            reason = str(error)
+            if row["parked_reason"].startswith(STOPPED_REASON) and self.row(family_id)["stage"] == row["stage"]:
+                reason = f"{STOPPED_REASON}; {reason}"  # keep the mark, or stops alternating with waits never end
+            self._park(family_id, reason, counted=False)
             self.wakes.append(self._wake(error))
         except HeldoutHold as error:
             if error.counted:  # seen under the grading lock after the try was counted: give it back
@@ -1110,36 +1129,46 @@ class Queue:
                     and self._heldout_held(family_id):  # a pruned, held family is not rebuilt only to wait
                 raise HeldoutHold(HELDOUT_HOLD_REASON)
             worktree = self._worktree(family_id, row["branch"], parent)
-            committed = (
-                self._git("rev-parse", "HEAD", cwd=worktree) != parent
-                and self._stage_of_head(worktree) == stage
-                and self._git("rev-parse", "HEAD^", cwd=worktree) == parent
-            )
+            committed = self._committed(worktree, stage, parent)
             if not committed:  # else: the stage finished and only the push or the row is missing
                 self._reset(worktree, parent)  # a held worktree keeps nothing a killed grading left
                 if stage == HELDOUT_STAGE and self._heldout_held(family_id):  # before the try is counted
                     raise HeldoutHold(HELDOUT_HOLD_REASON)
                 before, pinned = snapshot(worktree), self._git_files(worktree)
-                self._update(family_id, attempts=row["attempts"] + 1, parked_reason="")
-                self._emit(family_id, stage, "started")
-                seeds = tuple(json.loads(row["seeds"]))
                 try:
-                    if stage in QUEUE_STAGES:
-                        self._grade(family_id, seeds, worktree, stage)
-                    else:
-                        runner(StageContext(
-                            family_id, stage, seeds, worktree, row["lane_last_used"],
-                            self._heldout_writer(family_id) if stage == "generator" else None,
-                        ))
-                except BaseException:  # a raising stage gets the same restore, then its own error goes on
+                    self._update(family_id, attempts=row["attempts"] + 1, parked_reason="")
+                    self._emit(family_id, stage, "started")
+                    seeds = tuple(json.loads(row["seeds"]))
                     try:
-                        self._guard(worktree, family_id, stage, parent, before, pinned)
-                    except Exception as error:  # QueueError: it put something back
-                        LOG.warning("family %s: %s stage raised; guard: %s", family_id, stage, type(error).__name__)
+                        if stage in QUEUE_STAGES:
+                            self._grade(family_id, seeds, worktree, stage)
+                        else:
+                            runner(StageContext(
+                                family_id, stage, seeds, worktree, row["lane_last_used"],
+                                self._heldout_writer(family_id) if stage == "generator" else None,
+                            ))
+                    except BaseException:  # a raising stage gets the same restore, then its own error goes on
+                        try:
+                            self._guard(worktree, family_id, stage, parent, before, pinned)
+                        except Exception as error:  # QueueError: it put something back
+                            LOG.warning("family %s: %s stage raised; guard: %s", family_id, stage, type(error).__name__)
+                        raise
+                    self._guard(worktree, family_id, stage, parent, before, pinned)
+                    self._commit(worktree, family_id, stage, parent)
+                except Stopping:  # not the stage's own failure: see Stopping for when the try is given back
+                    give_back = stage not in QUEUE_STAGES and not row["parked_reason"].startswith(STOPPED_REASON)
+                    self._update(
+                        family_id, attempts=row["attempts"] + (0 if give_back else 1),
+                        parked_reason=STOPPED_REASON, status="queued",
+                    )
+                    self._emit(family_id, stage, "stopped", "try given back" if give_back else "try kept")
                     raise
-                self._guard(worktree, family_id, stage, parent, before, pinned)
-                self._commit(worktree, family_id, stage, parent)
-            self._git("push", "-q", "origin", row["branch"], cwd=worktree)
+            try:
+                self._git("push", "-q", "origin", row["branch"], cwd=worktree)
+            except Stopping:  # the stage is committed: the next pass only pushes, whatever the try count
+                self._update(family_id, parked_reason=STOPPED_REASON, status="queued")
+                self._emit(family_id, stage, "stopped", "stage committed; push left")
+                raise
             self._update(
                 family_id, stage=stage, last_commit=self._git("rev-parse", "HEAD", cwd=worktree),
                 lane_last_used=self._last_lane(family_id) or row["lane_last_used"], attempts=0, parked_reason="",
@@ -1148,6 +1177,24 @@ class Queue:
             row = self.row(family_id)
         self._update(family_id, status="done")
         self._prune(family_id)
+
+    def _committed(self, worktree: Path, stage: str, parent: str) -> bool:
+        """Whether `stage` already committed on top of `parent` in `worktree`."""
+        return (
+            self._git("rev-parse", "HEAD", cwd=worktree) != parent
+            and self._stage_of_head(worktree) == stage
+            and self._git("rev-parse", "HEAD^", cwd=worktree) == parent
+        )
+
+    def _committed_next(self, family_id: str, row: Mapping) -> bool:
+        """Whether the family's next stage committed in its existing worktree, so only its push and row are left."""
+        worktree = self._worktree_path(family_id)
+        if row["stage"] == STAGES[-1] or not (worktree / ".git").exists():
+            return False
+        try:
+            return self._committed(worktree, STAGES[STAGES.index(row["stage"]) + 1], row["last_commit"])
+        except QueueError:
+            return False
 
     def _last_lane(self, family_id: str) -> str:
         used = [r["lane"] for r in self.ledger.records() if r.get("family_id") == family_id]
