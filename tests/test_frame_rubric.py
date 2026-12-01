@@ -1,13 +1,21 @@
 """The pre-registered rubric states every rule the frame code enforces, in words that can be checked."""
 from __future__ import annotations
 
+import hashlib
 import re
 import subprocess
+import sys
 import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
 FRAME_DIR = ROOT / "research" / "frame"
+# SHA-256 of the labeler text between the rubric markers. A new value voids every label made so far.
+LABELER_TEXT_SHA256 = "2aba69a44afeac1946bf5bbf597d981acb67ef58e79e947d86d317bad07f688b"
+
+from p90 import frame  # noqa: E402
+from p90.frame_label import MAX_ATTEMPTS  # noqa: E402
 
 
 def rubric_item(number: int) -> str:
@@ -50,6 +58,24 @@ class TestRubricText(unittest.TestCase):
         for fact in ("`p90 eval --split heldout`", "`p90 certify`", "`research/frame/attempts/<skill>.jsonl`", "reads every skill's log",
                      "3 attempts", "cannot be written", "`__pycache__`"):
             self.assertIn(fact, item)
+
+    def test_c18_refusal_amendment_leaves_the_labeler_text_unchanged(self) -> None:
+        block = frame.rubric_block((FRAME_DIR / "RUBRIC.md").read_text(encoding="utf-8"), "RUBRIC.md")
+        self.assertEqual(hashlib.sha256(block.encode("utf-8")).hexdigest(), LABELER_TEXT_SHA256)
+        main = subprocess.run(["git", "-C", str(ROOT), "show", "origin/main:research/frame/RUBRIC.md"],
+                              capture_output=True, text=True)
+        if main.returncode == 0:  # CI's shallow checkout has no origin/main; the pinned hash still holds there
+            self.assertEqual(frame.rubric_block(main.stdout, "origin/main"), block)
+        for number, facts in ((2, ("Amended 2026-12-01", "`refusal`", "`SAFETY`, `PROHIBITED_CONTENT`, `BLOCKLIST` or `SPII`",
+                                   f"retry cap of {MAX_ATTEMPTS} tries", '`{"task_id", "refused", "tries"}`')),
+                              (3, ("Kappa leaves out every statement with a first-pass refusal record",
+                                   "publishes how many statements it used")),
+                              (4, ("which sees only the labels that exist", "the statement is out of the frame",
+                                   "Each labeler's refusal count is published")),
+                              (5, ("A statement is left out of label error when its recheck or its adjudicator "
+                                   "row is a refusal record.",))):
+            for fact in facts:
+                self.assertIn(fact, rubric_item(number))
 
     def test_coverage_prompt_is_committed_between_markers(self) -> None:
         text = (FRAME_DIR / "COVERAGE.md").read_text(encoding="utf-8")

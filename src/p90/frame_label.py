@@ -7,8 +7,9 @@ reconciled by hand, so no custom_id is bought twice. Output names custom_id rang
 never prompt text or a key.
 
 A reply counts as a result only when it is one valid label for the task it was asked about, the
-same check ingest applies. An empty, missing, errored or invalid reply is resent until it has
-failed MAX_ATTEMPTS times in all; only then is it written to failed.jsonl.
+same check ingest applies. An empty, missing, errored, invalid or refused reply is resent until it
+has failed MAX_ATTEMPTS times in all. Then, when at least one try was a refusal, a refusal record
+is stored as its result and ingested like a label; otherwise it is written to failed.jsonl.
 """
 from __future__ import annotations
 
@@ -26,6 +27,7 @@ from decimal import Decimal
 from pathlib import Path
 
 from p90 import frame
+from p90.frame import MAX_ATTEMPTS
 
 # Pre-registered models never change lane family: Claude labelers use claude-1, then claude-2.
 LANES = {
@@ -39,7 +41,6 @@ RETRY_POLL = ("rate_limit", "server", "network", "timeout")
 RELEASED_ON = ("exhausted", "client", "rate_limit", "usage_limit")  # refused before any work was done
 FAMILY = "frame-label"
 PARKED = 3
-MAX_ATTEMPTS = 12  # a custom_id that fails this many times in all goes to failed.jsonl and is not resent
 
 
 class Stop(Exception):
@@ -81,11 +82,25 @@ def attempts(error) -> int:
     return error["n"] if isinstance(error, dict) else 1
 
 
+def refusals(error) -> int:
+    """Refusals recorded so far for an errors entry; 0 for an entry written before refusals were counted."""
+    return error.get("refused", 0) if isinstance(error, dict) else 0
+
+
+def is_record(text: str) -> bool:
+    """True when a stored result is a refusal record rather than a label."""
+    try:
+        obj = json.loads(one_line(text))
+    except (ValueError, RecursionError):
+        return False
+    return isinstance(obj, dict) and frame.is_refusal(obj)
+
+
 class LabelRun:
     def __init__(
         self, labeler: str, rows: list[dict], *, runs_dir: Path, ledger, cfg, env: Mapping[str, str], bulk,
         ingest: Callable[[Path], tuple[int, int, list[str]]], chunk: int = CHUNK, lane: str | None = None,
-        rubric: str, now: Callable[[], datetime] = lambda: datetime.now(timezone.utc), sleep=time.sleep, echo=print,
+        rubric: str, rubric_sha256: str, now: Callable[[], datetime] = lambda: datetime.now(timezone.utc), sleep=time.sleep, echo=print,
     ):
         self.model = frame.LABELERS[labeler]
         if any(row["model"] != self.model for row in rows):
@@ -98,6 +113,7 @@ class LabelRun:
         if lane is not None and lane not in LANES[labeler]:
             raise frame.FrameError(f"FIX: {labeler} may use only {', '.join(LANES[labeler])}")
         self.labeler, self.rows, self.order = labeler, {r["custom_id"]: r for r in rows}, [r["custom_id"] for r in rows]
+        self.rubric_sha256 = rubric_sha256  # the committed RUBRIC.md blob; a state made under another is void
         self.lanes = (lane,) if lane else LANES[labeler]
         self.results_path = runs_dir / f"{labeler}.results.jsonl"
         self.failed_path = runs_dir / f"{labeler}.failed.jsonl"
@@ -131,8 +147,11 @@ class LabelRun:
     def _read(self, path: Path) -> dict[str, dict]:
         return {row["custom_id"]: row for row in frame.read_jsonl(path)} if path.is_file() else {}
 
-    def valid(self, cid: str, text: str) -> bool:
-        """True when the reply is one valid label for the one task this request asked about."""
+    def valid(self, cid: str, text: str, record: bool = False) -> bool:
+        """True when the reply is one valid label for the one task this request asked about.
+
+        With `record`, a stored result may also be the refusal record absorb wrote; a reply never is.
+        """
         line = one_line(text)
         if len(line.splitlines()) != 1:  # ingest splits on U+2028, U+2029 and U+0085 too
             return False
@@ -140,16 +159,31 @@ class LabelRun:
             obj = json.loads(line)
         except (ValueError, RecursionError):
             return False
-        return frame.check_label(obj, {self.rows[cid]["task_id"]}, self.labeler) is None
+        allowed = {self.rows[cid]["task_id"]}
+        if record and isinstance(obj, dict) and frame.is_refusal(obj):
+            return frame.check_refusal(obj, allowed, self.labeler) is None
+        return frame.check_label(obj, allowed, self.labeler) is None
 
     def load(self, write: bool = True) -> dict:
         if not self.state_path.is_file():
-            state = {"labeler": self.labeler, "chunks": [], "errors": {}}
+            if self.results_path.is_file() or self.failed_path.is_file():  # no state names their rubric
+                raise frame.FrameError(
+                    f"FIX: {self.results_path.parent} holds {self.labeler} results with no state file, so no "
+                    f"RUBRIC.md hash vouches for them; they are void. Move runs/frame/{self.labeler}.* aside, "
+                    "then label again")
+            state = {"labeler": self.labeler, "rubric_sha256": self.rubric_sha256, "chunks": [], "errors": {}}
         else:
             try:
                 state = json.loads(self.state_path.read_text(encoding="utf-8"))
             except ValueError:
                 raise frame.FrameError(f"FIX: {self.state_path} is damaged; repair it before labeling") from None
+            if state.get("rubric_sha256") != self.rubric_sha256:
+                holds = [ch.get("hold") for ch in state.get("chunks", [])
+                         if ch.get("status") in ("submitting", "submitted")]
+                settle = "".join(f"; first settle open hold {h} with `p90 lanes reconcile {h}`" for h in holds)
+                raise frame.FrameError(
+                    f"FIX: {self.state_path} was made under another RUBRIC.md; its results are void. Move "
+                    f"runs/frame/{self.labeler}.* and that state file aside, then label again{settle}")
         return self.migrate(state, write)
 
     def migrate(self, state: dict, write: bool) -> dict:
@@ -164,17 +198,18 @@ class LabelRun:
         errors = state["errors"]
         # A chunk still open is counted when absorb collects it, so its custom_ids are left alone here.
         blocked = {c for ch in state["chunks"] if ch["status"] in ("submitting", "submitted") for c in ch["ids"]}
-        bad = [c for c, r in results.items() if c in self.rows and c not in blocked and not self.valid(c, r["text"])]
+        bad = [c for c, r in results.items()
+               if c in self.rows and c not in blocked and not self.valid(c, r["text"], record=True)]
         # An entry with no count was written under the old two-failure rule; one under a lower cap is resent too.
         old = [c for c, r in failed.items() if c in self.rows and c not in blocked and r.get("attempts", 2) < MAX_ATTEMPTS]
         if not write:  # a real load rewrites the files below, so only a dry run needs this
             self.requeued = set(bad) | set(old)
         for cid in bad:
             del results[cid]
-            errors[cid] = {"kind": "invalid", "n": attempts(errors.get(cid)) + 1}
+            errors[cid] = {"kind": "invalid", "n": attempts(errors.get(cid)) + 1, "refused": refusals(errors.get(cid))}
         for cid in old:
             entry = failed.pop(cid)
-            errors[cid] = {"kind": entry["error"], "n": entry.get("attempts", 2)}
+            errors[cid] = {"kind": entry["error"], "n": entry.get("attempts", 2), "refused": 0}
         if write and bad:
             write_atomic(self.results_path, jsonl(results[c] for c in self.order if c in results))
         if write and old:
@@ -323,7 +358,7 @@ class LabelRun:
                 f"stays and they are not sent again. Check the batch in the provider console, then run "
                 f"`p90 lanes reconcile {ch['hold']} --reason '<what it shows>' --cost <its charge>` and rerun.")
             return
-        tokens, cost, errored, invalid = [0, 0, 0], Decimal(0), 0, 0
+        tokens, cost, errored, invalid, refusing = [0, 0, 0], Decimal(0), 0, 0, 0
         for cid in ch["ids"]:
             item = items.get(cid)
             reply = item.reply if item else None
@@ -332,7 +367,10 @@ class LabelRun:
                     tokens[i] += n
                 cost += self.cfg.cost(lane, self.model, reply.tokens_in, reply.tokens_out, reply.tokens_thinking,
                                       mode="batch", when=self.now())
-            if reply and reply.text.strip():
+            if reply and reply.refused:
+                kind = "refusal"  # retried like an invalid reply
+                refusing += 1
+            elif reply and reply.text.strip():
                 if self.valid(cid, reply.text):
                     results.setdefault(cid, {"custom_id": cid, "task_id": self.rows[cid]["task_id"], "text": reply.text})
                     state["errors"].pop(cid, None)
@@ -347,11 +385,16 @@ class LabelRun:
             if cid in failed:
                 continue
             n = attempts(state["errors"].get(cid)) + 1
-            if n >= MAX_ATTEMPTS:  # the last attempt is final
+            refused = refusals(state["errors"].get(cid)) + (kind == "refusal")
+            if n >= MAX_ATTEMPTS and refused:  # the last attempt is final; a refusal stores a refusal record
+                record = {"task_id": self.rows[cid]["task_id"], "refused": refused, "tries": n}
+                results.setdefault(cid, {"custom_id": cid, "task_id": record["task_id"], "text": json.dumps(record)})
+                state["errors"].pop(cid, None)
+            elif n >= MAX_ATTEMPTS:
                 failed[cid] = {"custom_id": cid, "error": kind, "attempts": n}
                 state["errors"].pop(cid, None)
             else:
-                state["errors"][cid] = {"kind": kind, "n": n}
+                state["errors"][cid] = {"kind": kind, "n": n, "refused": refused}
         write_atomic(self.results_path, jsonl(results[c] for c in self.order if c in results))
         if failed:
             write_atomic(self.failed_path, jsonl(failed[c] for c in self.order if c in failed))
@@ -361,7 +404,7 @@ class LabelRun:
         ch["status"] = "done"
         self.save(state)
         self.say(f"chunk {ch['n']}: {ch['count'] - errored} labeled, {errored} errored, ${cost:.4f}"
-                 + (f" ({invalid} invalid)" if invalid else ""))
+                 + (f" ({invalid} invalid)" if invalid else "") + (f" ({refusing} refused)" if refusing else ""))
 
     def settle(self, ch: dict) -> None:
         tokens = ch["tokens"]
@@ -426,8 +469,9 @@ class LabelRun:
             self.echo(line)
         for line in dict.fromkeys(self.held):
             self.say(line)
-        self.say(f"{self.labeler}: {len(results)} of {len(self.order)} labeled, {len(failed)} failed; "
-                 f"ingest {added} added, {present} already present, {len(fixes)} rejected")
+        refused = sum(is_record(r["text"]) for r in results.values())
+        self.say(f"{self.labeler}: {len(results) - refused} of {len(self.order)} labeled, {refused} refused, "
+                 f"{len(failed)} failed; ingest {added} added, {present} already present, {len(fixes)} rejected")
         return PARKED if self.held else (1 if fixes or failed else 0)
 
 
@@ -442,10 +486,11 @@ def _cmd_label(args) -> int:
     if not prompts.is_file():
         frame.write_jsonl(prompts, frame.build_prompts(frame_dir, args.labeler))
     cfg = load_lanes()
+    rubric, rubric_sha256 = frame.committed_rubric(frame_dir)
     run = LabelRun(
         args.labeler, frame.read_jsonl(prompts), runs_dir=runs, ledger=Ledger(cfg=cfg), cfg=cfg, env=os.environ,
-        bulk=sdk_providers, ingest=lambda path: frame.ingest(frame_dir, args.labeler, path),
-        chunk=args.chunk, lane=args.lane, rubric=frame.committed_rubric(frame_dir)[0], echo=lambda line: print(line, flush=True),
+        bulk=sdk_providers, ingest=lambda path: frame.ingest(frame_dir, args.labeler, path), chunk=args.chunk,
+        lane=args.lane, rubric=rubric, rubric_sha256=rubric_sha256, echo=lambda line: print(line, flush=True),
     )
     return run.dry_run() if args.dry_run else run.run(args.attach or [])
 

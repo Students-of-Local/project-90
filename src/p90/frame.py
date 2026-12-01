@@ -66,6 +66,9 @@ LABELERS = {
 }
 FIRST_PASS = ("haiku", "flashlite")
 LABEL_KEYS = ("task_id", "a", "b", "c", "in_frame", "reason")
+# What a labeler's file stores in place of a label when every try failed and at least one was a refusal.
+REFUSAL_KEYS = ("task_id", "refused", "tries")
+MAX_ATTEMPTS = 12  # the retry cap (RUBRIC.md item 2): tries per statement before failed.jsonl or a refusal record
 MAX_REASON = 300
 # The label's shape as a JSON schema. Claude labelers get it as a structured output format, so the API
 # returns exactly these fields as valid JSON; check_label still checks the rest (task_id, in_frame, reason).
@@ -583,8 +586,14 @@ def first_pass(frame_dir: Path, population: list[dict]) -> tuple[dict, dict]:
     return sets[0], sets[1]
 
 
+def is_refusal(row: dict) -> bool:
+    return "refused" in row
+
+
 def disagreements(first: dict, second: dict) -> list[str]:
-    return sorted((t for t in first if first[t]["in_frame"] != second[t]["in_frame"]), key=int)
+    """Statements for the adjudicator: a refusal record on either side, or two labels that differ on in_frame."""
+    return sorted((t for t in first if is_refusal(first[t]) or is_refusal(second[t])
+                   or first[t]["in_frame"] != second[t]["in_frame"]), key=int)
 
 
 def requested_ids(frame_dir: Path, labeler: str, population: list[dict], source_sha256: str) -> list[str]:
@@ -615,11 +624,17 @@ def build_prompts(frame_dir: Path, labeler: str) -> list[dict]:
     first, second = first_pass(frame_dir, population)
     rows = []
     for t in wanted:
-        one, two = (first[t], second[t]) if haiku_first(t) else (second[t], first[t])
+        pair = (first[t], second[t]) if haiku_first(t) else (second[t], first[t])
+        shown = [row for row in pair if not is_refusal(row)]  # a refusal record is never shown
+        if len(shown) == 2:
+            head = (f"Two labelers disagree on this task. Their labels:\n"
+                    f"Labeler 1: {_verdict(shown[0])}\nLabeler 2: {_verdict(shown[1])}\n")
+        elif shown:
+            head = f"One labeler gave no label for this task. The other labeler's label:\nLabeler 1: {_verdict(shown[0])}\n"
+        else:
+            head = "Neither labeler gave a label for this task.\n"
         rows.append(prompt_row(labeler, by_id[t], rubric, (
-            f"{statement_text(by_id[t])}\n\nTwo labelers disagree on this task. Their labels:\n"
-            f"Labeler 1: {_verdict(one)}\nLabeler 2: {_verdict(two)}\n"
-            "Apply the rubric yourself and give your own label in the same format."
+            f"{statement_text(by_id[t])}\n\n{head}Apply the rubric yourself and give your own label in the same format."
         )))
     return rows
 
@@ -647,6 +662,25 @@ def check_label(obj: object, allowed: set[str], labeler: str) -> str | None:
     reason = obj["reason"]
     if not isinstance(reason, str) or not reason.strip() or len(reason) > MAX_REASON or "\n" in reason:
         return f"reason must be one line of 1 to {MAX_REASON} characters"
+    return None
+
+
+def check_refusal(obj: object, allowed: set[str], labeler: str) -> str | None:
+    """None when `obj` is a valid refusal record for this labeler, else what to fix."""
+    if not isinstance(obj, dict):
+        return "not a JSON object"
+    if set(obj) != set(REFUSAL_KEYS):
+        return f"a refusal record has exactly {', '.join(REFUSAL_KEYS)}"
+    tid = obj["task_id"]
+    if not isinstance(tid, str) or not tid.isdigit():
+        return f"task_id must be the Task ID as a string of digits, got {json.dumps(tid)}"
+    if tid not in allowed:
+        return f'task_id "{tid}" was not requested from {labeler}'
+    refused, tries = obj["refused"], obj["tries"]
+    if any(not isinstance(v, int) or isinstance(v, bool) for v in (refused, tries)) or not 1 <= refused <= tries:
+        return "refused and tries must be whole numbers with 1 <= refused <= tries"
+    if tries != MAX_ATTEMPTS:
+        return f"tries must be {MAX_ATTEMPTS}, the retry cap; a refusal record is stored only at the cap"
     return None
 
 
@@ -704,11 +738,13 @@ def ingest(frame_dir: Path, labeler: str, results: Path) -> tuple[int, int, list
         except ValueError:
             fixes.append(f"FIX: line {n}: not valid JSON")
             continue
-        problem = check_label(obj, allowed, labeler)
+        check = check_refusal if isinstance(obj, dict) and is_refusal(obj) else check_label
+        problem = check(obj, allowed, labeler)
         if problem is None and obj["task_id"] in seen:
             problem = f'task_id "{obj["task_id"]}" appears twice in this file'
         if problem is None and obj["task_id"] in stored and stored[obj["task_id"]] != obj:
-            problem = f'{labeler} already gave task_id "{obj["task_id"]}" a different label; labels are never re-rolled'
+            problem = (f'{labeler} already stored a different label or refusal record for task_id "{obj["task_id"]}"; '
+                       "labels are never re-rolled")
         if problem:
             fixes.append(f"FIX: line {n}: {problem}")
             continue
@@ -805,7 +841,8 @@ def reconcile(frame_dir: Path) -> dict:
         if missing:
             raise FrameError(f"FIX: {labeler} has no label for {len(missing)} statements (first: {missing[0]}); ingest them first")
     by_id = {row["task_id"]: row for row in population}
-    kappa = {k: _kappa(first, second, ids, k) for k in ("in_frame", "a", "b", "c")}
+    labeled = [t for t in ids if not is_refusal(first[t]) and not is_refusal(second[t])]
+    kappa = {k: _kappa(first, second, labeled, k) for k in ("in_frame", "a", "b", "c")}
     split = disagreements(first, second)
     in_split = set(split)
     write_jsonl(frame_dir / DISAGREEMENTS_FILE, [
@@ -821,11 +858,19 @@ def reconcile(frame_dir: Path) -> dict:
     if stray:
         raise FrameError(f"FIX: the adjudicator labeled {len(stray)} statements the first pass agrees on "
                          f"(first: {stray[0]}); an adjudicator label applies only to a disagreement")
-    final = {t: (adjudicated[t] if t in in_split else first[t])["in_frame"] for t in ids}
+    final = {}
+    for t in ids:
+        row = adjudicated[t] if t in in_split else first[t]
+        final[t] = not is_refusal(row) and row["in_frame"]  # an adjudicator refusal record is out of the frame
     recheck = committed_labels("recheck", optional=True)
     wanted = recheck_ids(population, src["sha256"])
     if any(t not in recheck for t in wanted):
         raise FrameError(f"FIX: the recheck has {len(recheck)} of {len(wanted)} labels; ingest the rest first")
+    refusals = {name: sum(map(is_refusal, rows.values())) for name, rows in
+                ((FIRST_PASS[0], first), (FIRST_PASS[1], second), ("adjudicator", adjudicated), ("recheck", recheck))}
+    # Label error leaves out a statement whose recheck or adjudicator row is a refusal record.
+    wanted = [t for t in wanted if not is_refusal(recheck[t]) and not (t in in_split and is_refusal(adjudicated[t]))]
+    one_refused = [t for t in split if is_refusal(first[t]) or is_refusal(second[t])]
     frame_rows = [by_id[t] for t in ids if final[t]]
     write_jsonl(frame_dir / FRAME_FILE, frame_rows)
     meta = {
@@ -834,8 +879,11 @@ def reconcile(frame_dir: Path) -> dict:
         "label_files": dict(sorted(label_files.items())),
         "labelers": LABELERS,
         "kappa": kappa,
+        "kappa_n": len(labeled),
+        "refusals": refusals,
         "first_pass": {"both_in": sum(final[t] for t in ids if t not in in_split),
-                       "both_out": sum(not final[t] for t in ids if t not in in_split), "disagree": len(split)},
+                       "both_out": sum(not final[t] for t in ids if t not in in_split),
+                       "disagree": len(split) - len(one_refused), "refused": len(one_refused)},
         "adjudicated": {"in": sum(final[t] for t in split), "out": sum(not final[t] for t in split)},
         "label_error": {
             **_label_error(wanted, recheck, final),
@@ -883,7 +931,8 @@ def _cmd_reconcile(args: argparse.Namespace) -> int:
     meta = reconcile(frame_dir)
     kappa = meta["kappa"]["in_frame"]
     shown = kappa if isinstance(kappa, str) else f"{kappa:.4f}"
-    print(f"kappa in_frame={shown}; {meta['first_pass']['disagree']} disagreements adjudicated")
+    adjudicated = meta["first_pass"]["disagree"] + meta["first_pass"]["refused"]
+    print(f"kappa in_frame={shown} over {meta['kappa_n']} statements; {adjudicated} statements adjudicated")
     for label, err in (("all", meta["label_error"]), ("agreed", meta["label_error"]["agreed"]),
                        ("adjudicated", meta["label_error"]["adjudicated"])):
         interval = "no interval" if err["wilson95"] is None else f"95% Wilson [{err['wilson95'][0]:.4f}, {err['wilson95'][1]:.4f}]"

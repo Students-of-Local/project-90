@@ -23,6 +23,15 @@ label changed this file.
    temperature 0 applies where the API accepts it. The 8,000 `flashlite` labels
    made before this amendment were never published; they were discarded and
    labeling restarted under this file.
+   Amended 2026-12-01: Claude labelers get the label's six fields as a JSON
+   schema (structured outputs); every other check on a label is unchanged. A
+   reply the provider marks as a refusal (Claude stop reason `refusal`; Gemini
+   finish reason `SAFETY`, `PROHIBITED_CONTENT`, `BLOCKLIST` or `SPII`, or a
+   blocked prompt) is retried like any failed reply. When a statement reaches
+   the retry cap of 12 tries with no valid label and at least one try was a
+   refusal, the labeler's file stores a refusal record
+   `{"task_id", "refused", "tries"}` in place of a label. Every label made
+   before this amendment is void; labeling restarted under this file.
    Labels are stored and committed in `research/frame/labels/`. A stored label is
    never changed or removed: ingest refuses a label file that changed outside
    ingest, and reconcile refuses a label file whose committed history ever
@@ -30,7 +39,8 @@ label changed this file.
 3. **Agreement.** Cohen's kappa between `haiku` and `flashlite` on `in_frame` is
    published, with kappa on `a`, `b` and `c`. When both labelers give every
    statement the same single value on a field, kappa is undefined and is
-   published as `undefined (one class)`.
+   published as `undefined (one class)`. Kappa leaves out every statement with a
+   first-pass refusal record, and publishes how many statements it used.
 4. **Adjudication.** Every statement where the two disagree on `in_frame` goes to
    `claude-sonnet-5-5` (labeler `adjudicator`), which sees the labeler text, the
    statement and both labels (unnamed) and returns a label in the same schema.
@@ -38,7 +48,10 @@ label changed this file.
    shown first when the first byte of SHA-256 of the ASCII task ID is even, else
    `flashlite`'s. The final label is the shared one when they agree, else the
    adjudicator's. An adjudicator label applies only to a disagreement; reconcile
-   refuses an adjudicator label for any other statement.
+   refuses an adjudicator label for any other statement. A statement with a
+   first-pass refusal record also goes to the adjudicator, which sees only the
+   labels that exist. When the adjudicator stores a refusal record, the
+   statement is out of the frame. Each labeler's refusal count is published.
 5. **Label error.** 200 statements get a blind second pass by
    `claude-sonnet-5-5` (labeler `recheck`), which sees only the labeler text and
    the statement. They are the 200 population statements with the lowest rank
@@ -49,6 +62,8 @@ label changed this file.
    adjudication. The recheck model is also the adjudicator, so on adjudicated
    statements it tends to repeat its own call; the split keeps that from hiding
    label error. A subset with no statements is reported as n 0 with no interval.
+   A statement is left out of label error when its recheck or its adjudicator
+   row is a refusal record.
 6. **Frame.** The frame is every statement whose final label has
    `in_frame: true`, written to `research/frame/frame.jsonl` with counts per
    major occupation group in `frame.meta.json`. `p90 frame reconcile` refuses
@@ -244,6 +259,13 @@ line.
 
 Each labeler gives at most one label per task. A second, different label for the
 same task and labeler is rejected, so no label can be re-rolled.
+
+A statement a labeler refused at the retry cap (item 2) gets a refusal record in
+place of a label: one JSON object with exactly the keys `task_id` (as above),
+`refused` and `tries`. Both counts are whole numbers, `tries` is 12, and
+`refused` is from 1 to `tries`. Each labeler has at most one row per statement,
+a label or a refusal record, and a stored refusal record is never changed or
+replaced, the same as a label.
 
 ## Source and license
 

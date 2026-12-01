@@ -18,7 +18,7 @@ from unittest import mock
 from p90.factory import sdk_providers
 from p90.factory.lanes import load_lanes
 from p90.factory.ledger import Ledger
-from p90.factory.providers import ProviderError, Reply
+from p90.factory.providers import ProviderError, Reply, call
 from p90.factory.sdk_providers import BulkItem, BulkPoll
 from p90 import frame
 from p90.frame import FrameError
@@ -32,7 +32,9 @@ KEYS = {"P90_CLAUDE_1_KEY": "sk-fake-claude-one-0123", "P90_CLAUDE_2_KEY": "sk-f
         "P90_GEMINI_1_KEY": "fake-gemini-key-89ab"}
 NOW = datetime(2026, 12, 1, tzinfo=timezone.utc)
 SYSTEM = "RUBRIC-TEXT-" + "r" * 2988  # 3000 chars
+RUBRIC_SHA = hashlib.sha256(SYSTEM.encode()).hexdigest()  # stands in for the committed RUBRIC.md blob hash
 MODELS = {"haiku": "claude-haiku-5-5", "flashlite": "gemini-3.1-flash-lite"}
+REFUSED = None  # in FakeBulk texts: a reply the provider marks as a refusal, with no text
 
 
 def rows(n: int, labeler: str = "haiku", max_tokens: int = 400) -> list[dict]:
@@ -52,7 +54,7 @@ def cid_label(cid: str) -> str:
 class FakeBulk:
     """Ends every batch on the first poll; `fail` maps custom_id to how many times it errors first.
 
-    `texts` maps custom_id to reply texts sent, one per poll, before its valid label.
+    `texts` maps custom_id to reply texts sent, one per poll, before its valid label; REFUSED is a refusal.
     """
 
     def __init__(self, fail: dict | None = None, raise_on_submit: BaseException | None = None, ok_submits: int = 0,
@@ -81,7 +83,9 @@ class FakeBulk:
                 self.fail[cid] -= 1
                 items.append(BulkItem(cid, None, "errored"))
             elif self.texts.get(cid):
-                items.append(BulkItem(cid, Reply(self.texts[cid].pop(0), 1000, 40, 0, "r")))
+                text = self.texts[cid].pop(0)
+                reply = Reply("", 1000, 0, 0, "r", refused=True) if text is REFUSED else Reply(text, 1000, 40, 0, "r")
+                items.append(BulkItem(cid, reply))
             else:
                 items.append(BulkItem(cid, Reply(cid_label(cid), 1000, 40, 0, "r")))
         return BulkPoll(True, {"succeeded": len(items)}, tuple(items))
@@ -120,7 +124,7 @@ class LabelCase(unittest.TestCase):
     def runner(self, data: list[dict], bulk: FakeBulk, labeler: str = "haiku", **kw) -> LabelRun:
         return LabelRun(labeler, data, runs_dir=self.runs, ledger=self.ledger, cfg=self.cfg, env=KEYS,
                         bulk=bulk, ingest=self.ingest, sleep=lambda s: None,
-                        echo=self.out.append, **{"rubric": SYSTEM, "now": lambda: NOW, **kw})
+                        echo=self.out.append, **{"rubric": SYSTEM, "rubric_sha256": RUBRIC_SHA, "now": lambda: NOW, **kw})
 
     def results(self, labeler: str = "haiku") -> list[dict]:
         path = self.dir / "runs" / f"{labeler}.results.jsonl"
@@ -134,6 +138,12 @@ class LabelCase(unittest.TestCase):
         return json.loads((self.dir / "state" / "frame-label" / f"{labeler}.json").read_text())["errors"]
 
     def write(self, name: str, entries: list[dict]) -> None:
+        """Write a runs file beside a state under this rubric: results with no state are void (v05)."""
+        state = self.dir / "state" / "frame-label" / f"{name.split('.')[0]}.json"
+        if not state.is_file():
+            state.parent.mkdir(parents=True, exist_ok=True)
+            state.write_text(json.dumps({"labeler": name.split(".")[0], "rubric_sha256": RUBRIC_SHA,
+                                         "chunks": [], "errors": {}}))
         self.runs.mkdir(parents=True, exist_ok=True)
         (self.runs / name).write_text("".join(json.dumps(e) + "\n" for e in entries))
 
@@ -226,7 +236,7 @@ class LabelCase(unittest.TestCase):
         bulk = FakeBulk(fail={"haiku-3": MAX_ATTEMPTS})
         self.assertEqual(self.runner(rows(4), bulk).run(), 1)
         self.assertEqual(self.failed(), [{"custom_id": "haiku-3", "error": "errored", "attempts": MAX_ATTEMPTS}])
-        self.assertIn("haiku: 3 of 4 labeled, 1 failed;", self.out[-1])
+        self.assertIn("haiku: 3 of 4 labeled, 0 refused, 1 failed;", self.out[-1])
         self.assertEqual(self.ingested, [[label(i) for i in (1, 2, 4)]])
 
     def test_case11_state_file_is_private_and_written_atomically(self) -> None:
@@ -236,7 +246,7 @@ class LabelCase(unittest.TestCase):
         before = path.read_bytes()
         run = self.runner(rows(2), FakeBulk())
         with mock.patch("os.fsync", side_effect=OSError("disk gone")), self.assertRaises(OSError):
-            run.save({"labeler": "haiku", "chunks": [], "errors": {"x": "y" * 100000}})
+            run.save({"labeler": "haiku", "rubric_sha256": RUBRIC_SHA, "chunks": [], "errors": {"x": "y" * 100000}})
         self.assertEqual(path.read_bytes(), before)
         self.assertEqual(sorted(p.name for p in path.parent.iterdir()), ["haiku.json", "haiku.lock"])
 
@@ -487,7 +497,7 @@ class LabelCase(unittest.TestCase):
     def assert_invalid_once(self, text: str) -> None:
         self.assertEqual(self.runner(rows(2), self.one_try(texts={"haiku-1": [text]})).run(), 3)
         self.assertEqual([r["custom_id"] for r in self.results()], ["haiku-2"])
-        self.assertEqual(self.errors(), {"haiku-1": {"kind": "invalid", "n": 1}})
+        self.assertEqual(self.errors(), {"haiku-1": {"kind": "invalid", "n": 1, "refused": 0}})
         self.assertEqual(self.failed(), [])
 
     def test_r02_a_reason_over_300_chars_is_invalid(self) -> None:
@@ -507,7 +517,7 @@ class LabelCase(unittest.TestCase):
     def test_r06_invalid_three_times_stays_queued(self) -> None:
         bad = label(1)[:-1]
         self.assertEqual(self.runner(rows(1), self.one_try(3, texts={"haiku-1": [bad] * 3})).run(), 3)
-        self.assertEqual(self.errors(), {"haiku-1": {"kind": "invalid", "n": 3}})
+        self.assertEqual(self.errors(), {"haiku-1": {"kind": "invalid", "n": 3, "refused": 0}})
         self.assertEqual(self.failed(), [])
 
     def test_r07_invalid_max_attempts_times_is_final(self) -> None:
@@ -522,9 +532,9 @@ class LabelCase(unittest.TestCase):
     def test_r08_a_legacy_string_error_counts_as_one_attempt(self) -> None:
         state = self.dir / "state" / "frame-label" / "haiku.json"
         state.parent.mkdir(parents=True)
-        state.write_text(json.dumps({"labeler": "haiku", "chunks": [], "errors": {"haiku-1": "empty"}}))
+        state.write_text(json.dumps({"labeler": "haiku", "rubric_sha256": RUBRIC_SHA, "chunks": [], "errors": {"haiku-1": "empty"}}))
         self.assertEqual(self.runner(rows(1), self.one_try(texts={"haiku-1": [" \n"]})).run(), 3)
-        self.assertEqual(self.errors(), {"haiku-1": {"kind": "empty", "n": 2}})
+        self.assertEqual(self.errors(), {"haiku-1": {"kind": "empty", "n": 2, "refused": 0}})
         self.assertEqual(self.failed(), [])
 
     def test_r09_an_invalid_stored_result_is_requeued_and_resent(self) -> None:
@@ -539,8 +549,8 @@ class LabelCase(unittest.TestCase):
     def test_r10_a_failed_entry_without_attempts_is_requeued_at_two(self) -> None:
         self.write("haiku.results.jsonl", [{"custom_id": "haiku-1", "task_id": "1", "text": label(1)}])
         self.write("haiku.failed.jsonl", [{"custom_id": "haiku-2", "error": "empty"}])
-        self.assertEqual(self.runner(rows(2), FakeBulk()).load()["errors"], {"haiku-2": {"kind": "empty", "n": 2}})
-        self.assertEqual((self.errors(), self.failed()), ({"haiku-2": {"kind": "empty", "n": 2}}, []))
+        self.assertEqual(self.runner(rows(2), FakeBulk()).load()["errors"], {"haiku-2": {"kind": "empty", "n": 2, "refused": 0}})
+        self.assertEqual((self.errors(), self.failed()), ({"haiku-2": {"kind": "empty", "n": 2, "refused": 0}}, []))
         bulk = FakeBulk()
         self.assertEqual(self.runner(rows(2), bulk).run(), 0)
         self.assertEqual(bulk.submits, [("claude-1", ["haiku-2"])])
@@ -551,7 +561,7 @@ class LabelCase(unittest.TestCase):
                                            {"custom_id": "haiku-2", "task_id": "2", "text": label(3)}])
         self.write("haiku.failed.jsonl", [{"custom_id": "haiku-3", "error": "errored"}])
         first = self.runner(rows(3), FakeBulk()).load()
-        self.assertEqual(first["errors"], {"haiku-2": {"kind": "invalid", "n": 1}, "haiku-3": {"kind": "errored", "n": 2}})
+        self.assertEqual(first["errors"], {"haiku-2": {"kind": "invalid", "n": 1, "refused": 0}, "haiku-3": {"kind": "errored", "n": 2, "refused": 0}})
         paths = [self.runs / "haiku.results.jsonl", self.runs / "haiku.failed.jsonl",
                  self.dir / "state" / "frame-label" / "haiku.json"]
         before = [path.read_bytes() for path in paths]
@@ -598,7 +608,7 @@ class LabelCase(unittest.TestCase):
     def test_r16_requeuing_only_invalid_results_saves_their_attempts(self) -> None:
         self.write("haiku.results.jsonl", [{"custom_id": "haiku-1", "task_id": "1", "text": label(1)[:-1]}])
         self.runner(rows(1), FakeBulk()).load()
-        self.assertEqual(self.errors(), {"haiku-1": {"kind": "invalid", "n": 1}})
+        self.assertEqual(self.errors(), {"haiku-1": {"kind": "invalid", "n": 1, "refused": 0}})
         self.assertFalse((self.runs / "haiku.results.jsonl").read_text().strip())
 
     def test_r17_an_open_chunk_is_left_to_absorb(self) -> None:
@@ -606,7 +616,7 @@ class LabelCase(unittest.TestCase):
         state.parent.mkdir(parents=True)
         chunk = {"n": 1, "first": "haiku-1", "last": "haiku-1", "count": 1, "ids": ["haiku-1"],
                  "status": "submitted", "lane": "claude-1", "batch_id": "batch-9", "hold": "h-1"}
-        state.write_text(json.dumps({"labeler": "haiku", "chunks": [chunk], "errors": {}}))
+        state.write_text(json.dumps({"labeler": "haiku", "rubric_sha256": RUBRIC_SHA, "chunks": [chunk], "errors": {}}))
         self.write("haiku.results.jsonl", [{"custom_id": "haiku-1", "task_id": "1", "text": label(1)[:-1]}])
         self.assertEqual(self.runner(rows(1), FakeBulk()).load()["errors"], {})
         self.assertEqual([r["custom_id"] for r in self.results()], ["haiku-1"])
@@ -616,11 +626,110 @@ class LabelCase(unittest.TestCase):
         self.write("haiku.results.jsonl", [{"custom_id": "haiku-1", "task_id": "1", "text": label(1)}])
         self.write("haiku.failed.jsonl", [{"custom_id": "haiku-2", "error": "invalid", "attempts": 4},
                                           {"custom_id": "haiku-3", "error": "invalid", "attempts": MAX_ATTEMPTS}])
-        self.assertEqual(self.runner(rows(3), FakeBulk()).load()["errors"], {"haiku-2": {"kind": "invalid", "n": 4}})
+        self.assertEqual(self.runner(rows(3), FakeBulk()).load()["errors"], {"haiku-2": {"kind": "invalid", "n": 4, "refused": 0}})
         self.assertEqual([f["custom_id"] for f in self.failed()], ["haiku-3"])
         bulk = FakeBulk()
         self.assertEqual(self.runner(rows(3), bulk).run(), 1)  # haiku-3 stays final
         self.assertEqual(bulk.submits, [("claude-1", ["haiku-2"])])
+
+    # Refusals: rows C4 to C8 of the refusal case table.
+
+    def test_c04_refused_on_every_try_stores_a_refusal_record(self) -> None:
+        bulk = FakeBulk(texts={"haiku-1": [REFUSED] * MAX_ATTEMPTS})
+        self.assertEqual(self.runner(rows(2), bulk).run(), 0)
+        record = json.dumps({"task_id": "1", "refused": MAX_ATTEMPTS, "tries": MAX_ATTEMPTS})
+        self.assertEqual(self.ingested, [[record, label(2)]])
+        self.assertEqual((self.failed(), self.errors()), ([], {}))
+        self.assertTrue(any(line.startswith("chunk 12: 0 labeled, 1 errored, $") and line.endswith(" (1 refused)")
+                            for line in self.out), self.out)
+        self.assertIn("haiku: 1 of 2 labeled, 1 refused, 0 failed;", self.out[-1])
+        self.assertEqual(len(bulk.submits), MAX_ATTEMPTS)
+        again = FakeBulk()  # a stored refusal record is a result: never requeued or resent
+        self.assertEqual(self.runner(rows(2), again).run(), 0)
+        self.assertEqual((again.submits, self.ingested[-1]), ([], [record, label(2)]))
+
+    def test_c05_refusals_then_a_valid_label_store_the_label(self) -> None:
+        bulk = FakeBulk(texts={"haiku-1": [REFUSED] * (MAX_ATTEMPTS - 1)})
+        self.assertEqual(self.runner(rows(1), bulk).run(), 0)
+        self.assertEqual(self.ingested, [[label(1)]])
+        self.assertEqual((self.failed(), self.errors(), len(bulk.submits)), ([], {}, MAX_ATTEMPTS))
+
+    def test_c06_invalid_on_every_try_with_no_refusal_goes_to_failed_jsonl(self) -> None:
+        bad = [label(1)[:-1]] * MAX_ATTEMPTS
+        self.assertEqual(self.runner(rows(1), self.one_try(MAX_ATTEMPTS - 1, texts={"haiku-1": list(bad)})).run(), 3)
+        self.assertEqual(self.errors(), {"haiku-1": {"kind": "invalid", "n": MAX_ATTEMPTS - 1, "refused": 0}})
+        self.assertEqual(self.runner(rows(1), FakeBulk(texts={"haiku-1": bad[:1]})).run(), 1)
+        self.assertEqual(self.failed(), [{"custom_id": "haiku-1", "error": "invalid", "attempts": MAX_ATTEMPTS}])
+        self.assertEqual((self.errors(), self.ingested), ({}, []))
+
+    def test_c07_mixed_invalid_and_refused_tries_store_the_refusal_count(self) -> None:
+        bulk = FakeBulk(texts={"haiku-1": [label(1)[:-1]] * 5 + [REFUSED] * 7})
+        self.assertEqual(self.runner(rows(1), bulk).run(), 0)
+        self.assertEqual(self.ingested, [[json.dumps({"task_id": "1", "refused": 7, "tries": MAX_ATTEMPTS})]])
+        self.assertEqual(self.failed(), [])
+
+    # The state file names the rubric it was made under: a state from another RUBRIC.md is void.
+
+    def state(self) -> dict:
+        return json.loads((self.dir / "state" / "frame-label" / "haiku.json").read_text())
+
+    def assert_void(self, state: dict) -> None:
+        path = self.dir / "state" / "frame-label" / "haiku.json"
+        path.parent.mkdir(parents=True)
+        path.write_text(json.dumps(state))
+        for call in ("run", "dry_run"):
+            bulk = FakeBulk()
+            with self.subTest(call), self.assertRaises(FrameError) as caught:
+                getattr(self.runner(rows(1), bulk), call)()
+            self.assertEqual(str(caught.exception), f"FIX: {path} was made under another RUBRIC.md; its results are "
+                                                    "void. Move runs/frame/haiku.* and that state file aside, then label again")
+            self.assertEqual(bulk.submits, [])
+
+    def test_v01_a_state_without_a_rubric_hash_is_void(self) -> None:
+        self.assert_void({"labeler": "haiku", "chunks": [], "errors": {}})
+
+    def test_v02_a_state_made_under_another_rubric_is_void(self) -> None:
+        self.assert_void({"labeler": "haiku", "rubric_sha256": "0" * 64, "chunks": [], "errors": {}})
+
+    def test_v03_a_new_run_records_the_rubric_hash(self) -> None:
+        self.assertEqual(self.runner(rows(1), FakeBulk()).run(), 0)
+        self.assertEqual(self.state()["rubric_sha256"], RUBRIC_SHA)
+        self.assertEqual(self.runner(rows(1), FakeBulk()).run(), 0)  # and the next run accepts it
+
+    def test_v05_results_with_no_state_file_are_void(self) -> None:
+        self.runs.mkdir(parents=True)
+        for name in ("haiku.results.jsonl", "haiku.failed.jsonl"):
+            (self.runs / name).write_text(json.dumps({"custom_id": "haiku-1", "error": "invalid", "attempts": 2}) + "\n")
+            for call in ("run", "dry_run"):
+                bulk = FakeBulk()
+                with self.subTest(name, call=call), self.assertRaises(FrameError) as caught:
+                    getattr(self.runner(rows(1), bulk), call)()
+                self.assertIn("with no state file", str(caught.exception))
+                self.assertEqual((bulk.submits, self.ingested), ([], []))
+            (self.runs / name).unlink()
+
+    def test_v06_a_void_state_with_an_open_chunk_names_its_hold(self) -> None:
+        chunk = {"n": 0, "ids": ["haiku-1"], "lane": "claude-1", "hold": "h-7", "batch_id": "b", "status": "submitted"}
+        path = self.dir / "state" / "frame-label" / "haiku.json"
+        path.parent.mkdir(parents=True)
+        path.write_text(json.dumps({"labeler": "haiku", "rubric_sha256": "0" * 64, "chunks": [chunk], "errors": {}}))
+        with self.assertRaises(FrameError) as caught:
+            self.runner(rows(1), FakeBulk()).run()
+        self.assertTrue(str(caught.exception).endswith("; first settle open hold h-7 with `p90 lanes reconcile h-7`"))
+
+    def test_v04_a_dry_run_on_a_fresh_state_still_works(self) -> None:
+        bulk = FakeBulk()
+        self.assertEqual(self.runner(rows(2), bulk).dry_run(), 0)
+        self.assertTrue(self.out[0].startswith("haiku: 2 of 2 requests in 1 chunks"), self.out)
+        self.assertEqual((bulk.submits, (self.dir / "state").exists()), ([], False))
+
+    def test_c08_an_errors_entry_without_a_refusal_count_counts_zero(self) -> None:
+        state = self.dir / "state" / "frame-label" / "haiku.json"
+        state.parent.mkdir(parents=True)
+        state.write_text(json.dumps({"labeler": "haiku", "rubric_sha256": RUBRIC_SHA, "chunks": [],
+                                     "errors": {"haiku-1": {"kind": "invalid", "n": MAX_ATTEMPTS - 1}}}))
+        self.assertEqual(self.runner(rows(1), FakeBulk(texts={"haiku-1": [REFUSED]})).run(), 0)
+        self.assertEqual(self.ingested, [[json.dumps({"task_id": "1", "refused": 1, "tries": MAX_ATTEMPTS})]])
 
 
 @needs("anthropic")
@@ -658,6 +767,15 @@ class AnthropicBulkCase(unittest.TestCase):
         polled = sdk_providers.poll_bulk(target, "msgbatch_1", env=SDK_ENV)
         self.assertEqual([(i.custom_id, i.reply.text if i.reply else None, i.error) for i in polled.items],
                          [("c1", "OK", ""), ("c2", None, "exhausted")])
+
+    def test_c01_a_claude_refusal_is_marked_refused_with_no_text(self) -> None:
+        api = FakeAPI(self)
+        api.replies += [(200, {}, {**message(), "content": [], "stop_reason": "refusal"}), (200, {}, message())]
+        target = sdk_lane("anthropic", api.url)
+        refused = call(target, "claude-haiku-5-5", "hi", output_cap=16, thinking=0, env=SDK_ENV)
+        self.assertEqual((refused.refused, refused.text), (True, ""))
+        answered = call(target, "claude-haiku-5-5", "hi", output_cap=16, thinking=0, env=SDK_ENV)
+        self.assertEqual((answered.refused, answered.text), (False, "OK"))
 
 
 @needs("google.genai")
@@ -713,6 +831,32 @@ class GeminiBulkCase(unittest.TestCase):
                          [("c1", "OK", ""), ("", "OK", ""), ("c3", None, "exhausted")])
         failed = sdk_providers.poll_bulk(target, "batches/b1", env=SDK_ENV)  # the SDK maps no counts here
         self.assertEqual((failed.done, failed.billed, failed.items), (True, True, ()))
+
+    def refused(self, responses: list[dict]) -> dict[str, list[bool]]:
+        """Reply.refused for each response, through the inline and the file poll paths."""
+        usage = {"promptTokenCount": 4, "candidatesTokenCount": 0}
+        rows = [{"response": {**r, "usageMetadata": usage}, "metadata": {"key": f"c{i}"}} for i, r in enumerate(responses)]
+        api = FakeAPI(self)
+        target = sdk_lane("gemini", api.url)
+        ended = {"name": "batches/b1", "metadata": {"state": "BATCH_STATE_SUCCEEDED"}}
+        api.replies += [
+            (200, {}, {**ended, "metadata": {**ended["metadata"], "output": {"inlinedResponses": {"inlinedResponses": rows}}}}),
+            (200, {}, {**ended, "metadata": {**ended["metadata"], "output": {"responsesFile": "files/out1"}}}),
+            (200, {"content-type": "application/octet-stream"},
+             "".join(json.dumps({"key": r["metadata"]["key"], "response": r["response"]}) + "\n" for r in rows)),
+        ]
+        return {path: [item.reply.refused for item in sdk_providers.poll_bulk(target, "batches/b1", env=SDK_ENV).items]
+                for path in ("inline", "file")}
+
+    def test_c02_a_gemini_safety_stop_or_blocked_prompt_is_a_refusal(self) -> None:
+        responses = [{"candidates": [{"finishReason": reason}]} for reason in ("SAFETY", "PROHIBITED_CONTENT", "BLOCKLIST", "SPII")]
+        responses.append({"promptFeedback": {"blockReason": "PROHIBITED_CONTENT"}})
+        self.assertEqual(self.refused(responses), {"inline": [True] * 5, "file": [True] * 5})
+
+    def test_c03_a_gemini_reply_that_stopped_normally_is_not_a_refusal(self) -> None:
+        stop = {"candidates": [{"content": {"parts": [{"text": "OK"}]}, "finishReason": "STOP"}]}
+        self.assertEqual(self.refused([stop, {**stop, "candidates": [{"finishReason": "MAX_TOKENS"}]}]),
+                         {"inline": [False, False], "file": [False, False]})
 
 
 if __name__ == "__main__":
