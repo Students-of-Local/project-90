@@ -7,6 +7,7 @@ import logging
 import os
 import tempfile
 import unittest
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
@@ -23,7 +24,12 @@ from p90.factory.router import (
 )
 
 D = Decimal
+# The router's own behavior is tested on the real lanes, including the ones the owner keeps disabled
+# (tests.test_factory_lanes.AllowedLanes pins which those are), so those are switched back on here only.
 CFG = load_lanes()
+CFG = replace(CFG, lanes={lane_id: replace(lane, enabled=True) if lane_id in {"cloudflare", "huggingface", "claude-cli",
+                                                                          "cursor-cli"} else lane
+                          for lane_id, lane in CFG.lanes.items()})
 NOW = datetime(2026, 12, 1, tzinfo=timezone.utc)
 FAKE = {name: f"sk-fake-{name.lower()}-0123456789" for lane in CFG.lanes.values() for name in (lane.key_env, lane.account_env) if name}
 HAIKU, LITE = "claude-haiku-5-5", "gemini-3.1-flash-lite"
