@@ -298,6 +298,13 @@ class CertifiedStage(Harness):
             self.grade("certified")
         self.assertEqual(self.router.calls[0]["kind"], "coverage_sonnet")
 
+    def test_a_dev_fixer_counts_as_a_skill_text_author(self) -> None:
+        """76-6: with a Claude spec author, a Gemini fixer (even one whose round failed) leaves no checker."""
+        record_outcome(self.router.ledger, FAMILY_ID, "dev_eval", "gemini-3.1-flash-lite", False)
+        with self.assertRaisesRegex(QueueError, "^no coverage checker outside the skill authors' families$"):
+            self.grade("certified")
+        self.assertEqual(self.router.calls, [])
+
     def test_an_unparseable_or_mismatched_verdict(self) -> None:
         self.router.replies = [("no json here", "gemini-3.8-flash")]
         with self.assertRaisesRegex(QueueError, "coverage reply not parseable"):

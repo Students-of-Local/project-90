@@ -14,6 +14,7 @@ import re
 import shutil
 import subprocess
 from collections import Counter
+from collections.abc import Iterable
 from datetime import datetime, timezone
 from decimal import Decimal
 from functools import cached_property
@@ -39,9 +40,19 @@ TASK_STATEMENTS = Path("research/frame/onet/task_statements.csv")
 COVERAGE_BLOCK = re.compile(r"<!-- coverage:begin -->\n(.*?)<!-- coverage:end -->", re.S)
 VERDICTS = ("represents", "narrower", "different")
 COVERAGE_MAX_TOKENS = 1000
-# RUBRIC.md item 9b: a Gemini checker for a Claude author, else Sonnet.
-CHECKERS = {"anthropic": ("coverage_gemini", "gemini-3.8-flash")}
-OTHER_CHECKER = ("coverage_sonnet", "claude-sonnet-5-5")
+# RUBRIC.md item 9b: Sonnet, unless a Claude model wrote skill text; then Gemini. (family, kind, model)
+CHECKERS = (("anthropic", "coverage_sonnet", "claude-sonnet-5-5"), ("google", "coverage_gemini", "gemini-3.8-flash"))
+
+
+def coverage_checker(authors: Iterable[str]) -> tuple[str, str]:
+    """The first checker from no family that wrote skill text, as (kind, model)."""
+    families = {model_family(model) for model in authors}
+    if "unknown" in families:
+        raise QueueError("unknown author family")
+    for family, kind, model in CHECKERS:
+        if family not in families:
+            return kind, model
+    raise QueueError("no coverage checker outside the skill authors' families")
 
 
 def student_eval(skill_id: str, mode: str, root: Path, model: str) -> dict:
@@ -242,8 +253,7 @@ class Grader:
 
     def coverage(self, root: Path, sid: str, family: dict) -> list[str]:
         """RUBRIC.md item 9b: one verdict per (task, skill hash, prompt); the first one binds."""
-        author = Author(router=self.router).spec_author(sid)
-        kind, checker = CHECKERS.get(model_family(author), OTHER_CHECKER)
+        kind, checker = coverage_checker(Author(router=self.router).skill_text_authors(sid))
         system = COVERAGE_BLOCK.search((root / COVERAGE_PROMPT).read_text(encoding="utf-8")).group(1).strip()
         prompt_sha = hashlib.sha256(system.encode()).hexdigest()
         sha = attempts.skill_sha256(root / "skills" / sid)

@@ -283,6 +283,8 @@ class Author:
             reply_format=Template(REPLY_FORMAT).substitute(allowed=", ".join(sorted(allowed))),
         )
         result = self.router.route("draft", prompt, SPEC_MAX_TOKENS, family_id=ctx.family_id, stage="spec")
+        if model_family(result.model) == "unknown":  # later stages pick other families by this one
+            self.fail(ctx, result.model, "unknown author family")
         self.take(ctx, result, allowed)
         self.stamp_manifest(ctx, family, result.model)
         gate = self.spec_gate(ctx.worktree, ctx.family_id)
@@ -357,18 +359,28 @@ class Author:
             raise QueueError("no passing spec outcome for this family")
         return passed[-1]
 
+    def skill_text_authors(self, family_id: str) -> list[str]:
+        """Every model whose text may be in the skill: the spec author and each dev fixer, passed or not."""
+        fixers = [row["model"] for row in outcomes(self.ledger)
+                  if row["family_id"] == self.ledger.redact(family_id) and row["stage"] == "dev_eval"]
+        return [self.spec_author(family_id), *fixers]
+
     def heldout_dir(self, family_id: str) -> Path:
         return private_dir(self.state / "factory" / "heldout" / family_id)
 
     def generator_b(self, ctx, family, schema, check, per_task, dev, shared) -> list[dict]:
         """Sees the family file, the output schema and the checker only: never SKILL.md or the dev cases."""
         author = model_family(self.spec_author(ctx.family_id))
+        if author == "unknown":
+            raise QueueError("unknown author family")
         kind = "heldout_gen_not_anthropic" if author == "anthropic" else "heldout_gen_not_google"
         folder = self.heldout_dir(ctx.family_id)
         seed = heldout_seed(folder)
         prompt = fill("generator_b.md", output_schema=json.dumps(schema, indent=2, ensure_ascii=False),
                       reply_format=Template(REPLY_FORMAT).substitute(allowed="gen_heldout.py"), **shared)
         result = self.router.route(kind, prompt, GEN_MAX_TOKENS, family_id=ctx.family_id, stage=HELDOUT_GEN)
+        if model_family(result.model) == "unknown":
+            self.fail(ctx, result.model, "held-out writer's model family is unknown", HELDOUT_GEN)
         if model_family(result.model) == author:
             self.fail(ctx, result.model, f"held-out writer is from the spec author's model family ({author})", HELDOUT_GEN)
         try:

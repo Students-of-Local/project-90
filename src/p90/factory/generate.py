@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import secrets
 from collections import Counter
 from pathlib import Path
@@ -13,6 +14,9 @@ from pathlib import Path
 from p90.factory.queue import QueueError, _canon, _documents, _nodes, heldout_values
 
 CHECK_TIMEOUT = 300
+# A dev ("d-") or held-out ("h-") row id: short and plain, so no case text can ride in it.
+ROW_ID = re.compile(r"[dh]-[A-Za-z0-9-]{1,40}")
+JUNK = " }junk"
 # Runs in the sandbox: loads the model-written checker and reports, per (case, output), whether it rejects.
 DRIVER = """import contextlib, importlib.util, io, json, sys
 spec = importlib.util.spec_from_file_location("p90_check", sys.argv[1])
@@ -46,7 +50,7 @@ def parse_rows(stdout: bytes) -> list[dict]:
         except ValueError:
             raise GateFailed("row format", f"line {number}") from None
         if not (isinstance(row, dict) and set(row) == {"id", "sample_no", "input", "expected"}
-                and isinstance(row["id"], str) and row["id"] and type(row["sample_no"]) is int):
+                and isinstance(row["id"], str) and ROW_ID.fullmatch(row["id"]) and type(row["sample_no"]) is int):
             raise GateFailed("row format", f"line {number}")
         rows.append(row)
     return rows
@@ -60,24 +64,39 @@ def as_output(expected) -> str:
     return expected if isinstance(expected, str) else json.dumps(expected, ensure_ascii=False)
 
 
+def one_char_changed(text: str) -> str:
+    """The text with its last letter or digit swapped for another one."""
+    for at in range(len(text) - 1, -1, -1):
+        char = text[at]
+        if char.isalnum():
+            new = ("2" if char == "1" else "1") if char.isdigit() else ("c" if char.lower() == "b" else "b")
+            return text[:at] + new + text[at + 1:]
+    return text + "x"
+
+
 def mutations(expected, schema: dict | None) -> list[tuple[str, object]]:
-    """Up to three wrong answers made from a right one, each only where the schema makes it detectable."""
+    """Wrong answers made from a right one: three changes to any answer's text, and for an object up to three
+    changes to its fields, each only where the schema makes it detectable."""
+    text = as_output(expected)
+    found = [("empty output", ""), ("one char changed", one_char_changed(text)), ("appended junk", text + JUNK)]
     if not isinstance(expected, dict) or not isinstance(schema, dict):
-        return []
-    required = [k for k in schema.get("required", []) if k in expected]
-    typed = [k for k in expected if isinstance(schema.get("properties", {}).get(k), dict)
-             and "type" in schema["properties"][k]]
+        return found
+    properties = schema.get("properties") if isinstance(schema.get("properties"), dict) else {}
+    listed = schema.get("required") if isinstance(schema.get("required"), list) else []
+    required = [k for k in listed if isinstance(k, str) and k in expected]
+    # A list of types ("string" or "null") may allow the changed value, so only a single type is changed.
+    typed = [k for k in expected if isinstance(properties.get(k), dict) and isinstance(properties[k].get("type"), str)]
     strings = [k for k, v in expected.items() if isinstance(v, str) and v != "x"]
-    found = []
+    fields = []
     if required:
-        found.append(("drop field", {k: v for k, v in expected.items() if k != required[0]}))
+        fields.append(("drop field", {k: v for k, v in expected.items() if k != required[0]}))
     if strings:
-        found.append(("string to x", {**expected, strings[0]: "x"}))
+        fields.append(("string to x", {**expected, strings[0]: "x"}))
     if typed:
         value = expected[typed[0]]
         other = {str: 0, bool: "true", int: "1", float: "1.5", list: {}, dict: [], type(None): 0}.get(type(value), None)
-        found.append(("change type", {**expected, typed[0]: other}))
-    return found
+        fields.append(("change type", {**expected, typed[0]: other}))
+    return [*fields, *found]
 
 
 def rejected(sandbox, check: Path, pairs: list[tuple[dict, str]]) -> list[bool]:
@@ -97,7 +116,10 @@ def rejected(sandbox, check: Path, pairs: list[tuple[dict, str]]) -> list[bool]:
 
 
 def data_gate(rows: list[dict], family: dict, per_task: int, check: Path, schema: dict | None, sandbox) -> None:
-    """Rule 10: coverage, unique ids, unique inputs, expected passes check, and the mutation gate."""
+    """Rule 10: coverage, unique ids, unique inputs, expected passes check, and the mutation gate, which needs an
+    output schema and a checker that rejects every wrong answer made from each row. Rows are named by position."""
+    if not isinstance(schema, dict) or not schema:
+        raise GateFailed("mutation", "no output_schema")
     counts = Counter(row["sample_no"] for row in rows)
     for task in family["tasks"]:
         if counts.get(task["sample_no"], 0) != per_task:
@@ -106,35 +128,35 @@ def data_gate(rows: list[dict], family: dict, per_task: int, check: Path, schema
     if unknown:
         raise GateFailed("coverage", f"sample_no {unknown[0]}")
     seen_ids, seen_inputs = set(), set()
-    for row in rows:
+    for number, row in enumerate(rows, 1):
         if row["id"] in seen_ids:
-            raise GateFailed("unique ids", f"row {row['id'][:80]}")
+            raise GateFailed("unique ids", f"row {number}")
         if normalized(row["input"]) in seen_inputs:
-            raise GateFailed("unique inputs", f"row {row['id'][:80]}")
+            raise GateFailed("unique inputs", f"row {number}")
         seen_ids.add(row["id"])
         seen_inputs.add(normalized(row["input"]))
     cases = [{"id": row["id"], "input": row["input"], "expected": row["expected"]} for row in rows]
-    for row, no in zip(rows, rejected(sandbox, check, [(case, as_output(case["expected"])) for case in cases])):
+    for number, no in enumerate(rejected(sandbox, check, [(case, as_output(case["expected"])) for case in cases]), 1):
         if no:
-            raise GateFailed("expected passes check", f"row {row['id'][:80]}")
-    wrong = [(row, kind, (case, as_output(bad))) for row, case in zip(rows, cases)
+            raise GateFailed("expected passes check", f"row {number}")
+    wrong = [(number, kind, (case, as_output(bad))) for number, (row, case) in enumerate(zip(rows, cases), 1)
              for kind, bad in mutations(row["expected"], schema)]
-    for (row, kind, _pair), no in zip(wrong, rejected(sandbox, check, [w[2] for w in wrong])):
+    for (number, kind, _pair), no in zip(wrong, rejected(sandbox, check, [w[2] for w in wrong])):
         if not no:
-            raise GateFailed("mutation", f"row {row['id'][:80]} ({kind})")
+            raise GateFailed("mutation", f"row {number} ({kind})")
 
 
 def overlap_gate(heldout: list[dict], dev: list[dict]) -> None:
     """No held-out input equals a dev input, no ids are shared, and no dev value is a held-out value the
     queue's leak check would refuse at commit."""
     dev_inputs, dev_ids = {normalized(row["input"]) for row in dev}, {row["id"] for row in dev}
-    for row in heldout:
+    for number, row in enumerate(heldout, 1):
         if normalized(row["input"]) in dev_inputs or row["id"] in dev_ids:
-            raise GateFailed("overlap", f"row {row['id'][:80]}")
+            raise GateFailed("overlap", f"row {number}")
     needles, _texts = heldout_values(json.dumps(row) for row in heldout)
-    for row in dev:
+    for number, row in enumerate(dev, 1):
         if any(_canon(node) in needles for doc in _documents(json.dumps(row)) for node in _nodes(doc)):
-            raise GateFailed("overlap", f"dev row {row['id'][:80]}")
+            raise GateFailed("overlap", f"dev row {number}")
 
 
 def private_dir(path: Path) -> Path:
