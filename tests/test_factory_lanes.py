@@ -126,5 +126,23 @@ class TestLaneConfig(unittest.TestCase):
                 self.assertFalse(word in text, f"Forbidden token #{index} in {path.name}")
 
 
+class AllowedLanes(unittest.TestCase):
+    """Only Synthetic, OpenRouter, Cerebras and the free credit lanes may run (owner, 2026-12-01). Every other lane,
+    the subscription command-line tools above all, is disabled, so the router refuses it before any call."""
+
+    ALLOWED = {"claude-1", "claude-2", "gemini-1", "openrouter", "cerebras", "synthetic"}
+
+    def test_only_the_allowed_lanes_are_enabled(self) -> None:
+        cfg = load_lanes()
+        enabled = {lane_id for lane_id, lane in cfg.lanes.items() if lane.enabled}
+        self.assertLessEqual(enabled, self.ALLOWED)
+        for lane_id, lane in cfg.lanes.items():
+            if lane.provider in ("claude-cli", "cursor-cli") or lane_id not in self.ALLOWED:
+                with self.subTest(lane_id):
+                    self.assertFalse(lane.enabled)
+                    self.assertEqual(refusal(lane, lane.models[0] if lane.models else "x", committed=Decimal(0),
+                                             worst=Decimal(0), now=datetime.now(timezone.utc))[0], "disabled")
+
+
 if __name__ == "__main__":
     unittest.main()
