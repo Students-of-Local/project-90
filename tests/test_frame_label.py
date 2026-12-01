@@ -460,7 +460,9 @@ class AnthropicBulkCase(unittest.TestCase):
         self.assertEqual([r["custom_id"] for r in sent], ["c1", "c2", "c3"])
         for r in sent:
             self.assertEqual(r["params"]["system"], [{"type": "text", "text": "SYS", "cache_control": {"type": "ephemeral"}}])
-            self.assertEqual((r["params"]["temperature"], r["params"]["max_tokens"]), (0, 16))
+            # Claude 5.5 refuses a temperature field, so the batch must not carry one.
+            self.assertNotIn("temperature", r["params"])
+            self.assertEqual((r["params"]["thinking"], r["params"]["max_tokens"]), ({"type": "disabled"}, 16))
         polled = sdk_providers.poll_bulk(target, "msgbatch_1", env=SDK_ENV)
         self.assertEqual([(i.custom_id, i.reply.text if i.reply else None, i.error) for i in polled.items],
                          [("c1", "OK", ""), ("c2", None, "exhausted")])

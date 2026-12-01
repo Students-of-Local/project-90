@@ -215,6 +215,8 @@ def poll_batch(lane: Lane, batch_id: str, custom_id: str, *, env: Mapping[str, s
 
 # Many requests in one batch, for bulk labeling. Each request is a dict with custom_id, system,
 # user, max_tokens and temperature; the system text is the same for every request of a batch.
+# Gemini gets the temperature. Claude 5.5 models refuse any temperature field (400 "Extra inputs
+# are not permitted"), so the Anthropic path leaves it out and runs with thinking off instead.
 GEMINI_INLINE_MAX_BYTES = 19_000_000  # the API takes inline batches up to 20 MB; the rest is margin
 
 
@@ -236,7 +238,6 @@ class BulkPoll:
 def _anthropic_bulk_request(model: str, req: Mapping) -> dict:
     params = _anthropic_params(model, req["user"], req["max_tokens"], 0)
     params["system"] = [{"type": "text", "text": req["system"], "cache_control": {"type": "ephemeral"}}]
-    params["temperature"] = req["temperature"]
     return {"custom_id": req["custom_id"], "params": params}
 
 
