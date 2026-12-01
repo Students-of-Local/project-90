@@ -300,13 +300,15 @@ async function main() {
     hub.feed = f9;
     const js390 = await browser.newContext({ viewport: { width: 390, height: 844 } });
     const p5b = await js390.newPage();
+    p5b.on("pageerror", (e) => errors.push(String(e)));
     await p5b.goto(hub.url);
-    await p5b.waitForFunction(() => /Agents working/.test(document.getElementById("results").textContent));
+    // The boot render uses the baked stats; #justin shows only once the feed has arrived.
+    await p5b.waitForFunction(() => !document.getElementById("justin").hidden);
     const filled = await p5b.evaluate(() => ({
       results: document.getElementById("results").innerText.replace(/\s+/g, " "),
       height: document.getElementById("results").getBoundingClientRect().height,
     }));
-    assert.match(filled.results, /Blind trials 276 1 failure Agents/);
+    assert.match(filled.results, new RegExp(`Blind trials ${f9.repo_status.stats.total_blind_trials.toLocaleString("en-US")} 1 failure Agents`));
     assert.ok(Math.abs(filled.height - still.height) <= 1, `#results is ${still.height}px with JavaScript off and ${filled.height}px with it on`);
     await js390.close();
 
