@@ -592,15 +592,17 @@ class Queue:
         if kept.is_symlink() or not kept.is_dir():
             return
         runs, dest = worktree / "runs", worktree / "runs" / family_id
+        partial = runs / f".{family_id}.{os.getpid()}.partial"
         try:
             if runs.is_symlink() or os.path.lexists(dest):
                 raise QueueError("runs folder already there")
             runs.mkdir(exist_ok=True)
-            partial = runs / f".{family_id}.{os.getpid()}.partial"
             shutil.rmtree(partial, ignore_errors=True)
             skipped = copy_regular_files(kept, partial)
             os.replace(partial, dest)
         except Exception as error:
+            if not runs.is_symlink():
+                shutil.rmtree(partial, ignore_errors=True)  # a leftover would keep the worktree from every prune
             LOG.warning("family %s: kept runs not restored: %s", family_id, type(error).__name__)
             return
         if skipped:
@@ -668,7 +670,10 @@ class Queue:
             elif self._run_git("rev-parse", "--verify", "-q", f"origin/{row['branch']}").stdout.decode().strip() \
                     != row["last_commit"]:
                 reason = f"origin/{row['branch']} is not last_commit"
-            elif (stray := self._stray_file(family_id, path)) is not None:
+            # A stage that failed before held-out leaves dead partial output, which a retry would reset anyway; only
+            # its ignored files would outlive that reset, so only they keep the worktree.
+            elif (stray := self._stray_file(family_id, path, ignored_only=row["status"] == "failed"
+                                            and row["stage"] not in QUEUE_STAGES)) is not None:
                 reason = f"not on the branch: {stray[:80]}"
         if reason is not None:
             LOG.warning("family %s: worktree kept: %s", family_id, reason)
@@ -694,7 +699,7 @@ class Queue:
             LOG.warning("family %s: broken folders not removed (%s)", family_id, type(error).__name__)
         return "pruned"
 
-    def _stray_file(self, family_id: str, worktree: Path) -> str | None:
+    def _stray_file(self, family_id: str, worktree: Path, *, ignored_only: bool = False) -> str | None:
         """The first file in the worktree that is not on the branch and would be lost, or None. Only the family's
         runs/ files (kept aside before the prune) and __pycache__ folders may go. A failed held-out grading leaves
         its results and attempt log here uncommitted, so such a worktree stays."""
@@ -710,6 +715,8 @@ class Queue:
             if code[0] in "RC":
                 next(entries, None)  # the source path of a rename or copy
             if name.startswith(f"runs/{family_id}/") or "__pycache__" in name.split("/"):
+                continue
+            if ignored_only and code != "!!":
                 continue
             return name
         return None

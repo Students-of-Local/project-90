@@ -108,6 +108,53 @@ class PruneCase(PruneHarness):
         self.assertFalse(self.worktree("a").exists())
         self.assertTrue(self.branch_exists("a"))
 
+    def test_a_stage_that_failed_after_writing_still_loses_its_worktree(self) -> None:
+        def author(ctx: StageContext) -> None:
+            if ctx.stage == "spec":
+                stage_file(ctx, "half a spec")  # as the real spec stage writes protocol.json before its model call
+                raise QueueError("reply not parseable")
+            self.author(ctx)
+
+        self.queue.add("a")
+        with mock.patch.object(self.queue, "_prune", return_value="absent"):
+            for _ in range(3):
+                self.queue.resume(author, "a")
+        self.assertEqual(self.queue.row("a")["status"], "failed")
+        left = self.git(self.worktree("a"), "status", "--porcelain")
+        self.assertTrue(left)
+        self.assertEqual(self.queue._prune("a", dry_run=True), "would prune")
+        self.assertEqual(self.git(self.worktree("a"), "status", "--porcelain"), left)
+        self.assertEqual(self.queue._prune("a"), "pruned")
+        self.assertFalse(self.worktree("a").exists())
+        self.assertTrue(self.branch_exists("a"))
+
+    def test_a_family_that_failed_heldout_keeps_what_the_grading_left(self) -> None:
+        self.done_unpruned("a")
+        self.queue._update("a", status="failed", stage="heldout")
+        left = self.worktree("a") / "results" / "a" / "heldout_left.json"
+        left.parent.mkdir(parents=True, exist_ok=True)
+        left.write_text("{}")
+        with self.assertLogs("p90.factory", "WARNING"):
+            self.assertEqual(self.queue._prune("a"), "kept (not on the branch: results/a/heldout_left.json)")
+        self.assertTrue(left.is_file())
+
+    def test_a_failed_restore_leaves_no_partial_copy(self) -> None:
+        self.hold("b\n")
+        self.queue.add("a")
+        self.queue.resume(self.author, "a")
+        self.assertFalse(self.worktree("a").exists())
+
+        def copy(source, target):
+            Path(target).mkdir(parents=True)
+            (Path(target) / "half.json").write_text("{")
+            raise OSError("disk full")
+
+        self.hold(None)
+        with mock.patch("p90.factory.queue.copy_regular_files", side_effect=copy), \
+                self.assertLogs("p90.factory", "WARNING"):
+            self.queue._worktree("a", "factory/family-a", "main")
+        self.assertEqual(sorted(p.name for p in (self.worktree("a") / "runs").iterdir()), [])
+
     def test_case_3_held_family_is_pruned_once_and_not_rebuilt_while_held(self) -> None:
         self.hold("b\n")
         self.queue.add("a")
