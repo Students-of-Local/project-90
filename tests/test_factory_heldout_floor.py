@@ -1,0 +1,150 @@
+"""The held-out floor: a family starts blind grading only when every stage since its latest claim ran on the factory
+floor or a descendant of it (PILOT-DECISION amendment rule 3, issue #122)."""
+from __future__ import annotations
+
+import contextlib
+import io
+import os
+from unittest import mock
+
+import p90.factory.queue as queue_module
+from p90.cli import main
+from p90.factory.ledger import STATE_ENV
+from p90.factory.queue import HELDOUT_FLOOR, HELDOUT_HOLD_REASON, StageContext, heldout_only_path, read_heldout_only
+from tests.test_factory_heldout_hold import CASES
+from tests.test_factory_queue import QueueHarness, stage_file
+
+AUTHOR_STAGES = ("spec", "generator", "dev_eval")
+
+
+class FloorCase(QueueHarness):
+    def setUp(self) -> None:
+        super().setUp()
+        self.graded: list[tuple[str, str]] = []
+        self.events: list[dict] = []
+        self.queue.progress = self.events.append
+        self.queue.grader = self.grade
+        # start (an ancestor of the floor) <- floor <- descendant, in the queue's repository
+        self.floor = self.commit_on(self.start, "floor")
+        self.descendant = self.commit_on(self.floor, "after the floor")
+        self.queue.heldout_floor = self.floor
+        self.reason = f"heldout hold: built before factory floor {self.floor[:12]}; rewind"
+        self.stamps: dict[str, str] = {}
+
+    def commit_on(self, parent: str, message: str) -> str:
+        return self.git(self.repo, "commit-tree", f"{parent}^{{tree}}", "-p", parent, "-m", message)
+
+    def author(self, ctx: StageContext) -> None:
+        self.queue.factory_commit = self.stamps.get(ctx.stage, self.floor)  # stamped on this stage's commit
+        stage_file(ctx, ctx.stage)
+        if ctx.stage == "generator":
+            ctx.write_heldout(CASES)
+
+    def grade(self, ctx) -> None:
+        self.graded.append((ctx.family_id, ctx.stage))
+        if ctx.stage != "pr":
+            (ctx.worktree / "results" / ctx.family_id).mkdir(parents=True, exist_ok=True)
+            (ctx.worktree / "results" / ctx.family_id / "heldout-results.json").write_text('{"passed": 2, "failed": 0}')
+
+    def build(self, family_id: str, claim: str | None = None, **stamps: str) -> None:
+        """Claim a family stamped `claim` (default the floor), run it with these stage stamps (default the floor)."""
+        self.stamps = stamps
+        self.queue.factory_commit = claim or self.floor
+        self.queue.add(family_id)
+        self.queue.resume(self.author, family_id)
+
+    def assert_graded(self, family_id: str) -> None:
+        row = self.queue.row(family_id)
+        self.assertEqual((row["stage"], row["status"], row["parked_reason"]), ("pr", "done", ""))
+        self.assertEqual([s for f, s in self.graded if f == family_id], ["heldout", "certified", "pr"])
+
+    def assert_held(self, family_id: str, reason: str) -> None:
+        row = self.queue.row(family_id)
+        self.assertEqual((row["stage"], row["status"], row["attempts"], row["parked_reason"]),
+                         ("dev_eval", "queued", 0, reason))
+        self.assertNotIn(family_id, [f for f, _ in self.graded])
+        started = [e["stage"] for e in self.events if e.get("family_id") == family_id and e["status"] == "started"]
+        self.assertNotIn("heldout", started)
+
+    def test_the_committed_floor_is_the_rule_4_merge(self) -> None:
+        self.assertEqual(HELDOUT_FLOOR, "5ed62bdc72e42cc471785da3e6f8cb4d7f6e05b3")
+
+    def test_b1_a_sampled_family_built_on_the_floor_starts_heldout(self) -> None:
+        self.build("s0012")
+        self.assert_graded("s0012")
+
+    def test_b2_a_family_built_on_a_descendant_of_the_floor_starts_heldout(self) -> None:
+        self.build("s0013", claim=self.descendant, **dict.fromkeys(AUTHOR_STAGES, self.descendant))
+        self.assert_graded("s0013")
+
+    def test_b3_one_stage_older_unknown_unresolvable_or_unstamped_waits(self) -> None:
+        real = queue_module.stage_message
+
+        def unstamped(family_id: str, subject: str, stage: str, factory: str) -> str:
+            return f"factory({family_id}): {subject}\n\nP90-Stage: {stage}" if stage == "generator" \
+                else real(family_id, subject, stage, factory)
+
+        for family_id, stamp in (("s0020", self.start), ("s0021", "unknown"), ("s0022", "f" * 40), ("s0023", None)):
+            with self.subTest(stamp=stamp):
+                with mock.patch.object(queue_module, "stage_message", unstamped) if stamp is None \
+                        else contextlib.nullcontext():
+                    self.build(family_id, generator=stamp or self.floor)
+                self.assert_held(family_id, self.reason)
+                self.queue.resume(self.author, family_id)  # a second pass spends nothing either
+                self.assert_held(family_id, self.reason)
+                self.assertEqual(self.queue.wakes, [None])
+        self.assertEqual(self.graded, [])
+        self.assertTrue(self.reason.endswith("; rewind") and self.floor[:12] in self.reason)
+
+    def test_b4_stages_before_the_latest_claim_do_not_count(self) -> None:
+        self.build("s0030", claim=self.start, **dict.fromkeys(AUTHOR_STAGES, self.start))
+        self.assert_held("s0030", self.reason)
+        self.queue.factory_commit = self.start  # even the rewind's claim may be old: only what follows it counts
+        self.queue.rewind("s0030", "built before the factory floor")
+        self.stamps = {}
+        self.queue.resume(self.author, "s0030")
+        self.assert_graded("s0030")
+
+    def test_b5_the_heldout_list_still_holds_on_top_of_the_floor(self) -> None:
+        path = heldout_only_path(self.state)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("a\ns0041\n")
+        self.build("s0040")
+        self.assert_held("s0040", HELDOUT_HOLD_REASON)
+        self.build("s0041", generator=self.start)  # listed, but built before the floor
+        self.assert_held("s0041", self.reason)
+
+    def test_b7_rewind_and_retry_delete_the_kept_runs(self) -> None:
+        kept = self.state / "factory" / "kept-runs"
+
+        def keep(family_id: str) -> None:  # what a prune leaves
+            (kept / family_id).mkdir(parents=True)
+            (kept / family_id / "dev_distilled.json").write_text("{}")
+
+        self.build("s0050", generator=self.start)
+        self.assert_held("s0050", self.reason)
+        keep("s0050")
+        keep("other")
+        live = self.queue._worktree_path("s0050") / "runs" / "s0050"  # gitignored, so a reset keeps it
+        live.mkdir(parents=True)
+        (live / "old-build.json").write_text("{}")
+        self.queue.rewind("s0050", "built before the factory floor")
+        self.assertFalse(os.path.lexists(kept / "s0050"))
+        self.assertFalse(os.path.lexists(live))
+        self.queue.factory_commit = self.floor
+        self.queue.add("s0051")
+        self.queue._update("s0051", status="failed")  # the spec stage failed
+        keep("s0051")
+        self.queue.retry("s0051", "the spec lane is open again")
+        self.assertFalse(os.path.lexists(kept / "s0051"))
+        self.assertTrue((kept / "other" / "dev_distilled.json").exists())
+
+
+class SampledListCliCase(QueueHarness):
+    def test_b6_heldout_only_set_accepts_a_sampled_id(self) -> None:
+        os.environ[STATE_ENV] = str(self.state)
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = main(["factory", "heldout-only", "--set", "a,s0012"])
+        self.assertEqual((code, out.getvalue(), err.getvalue()), (0, "held-out only: a, s0012\n", ""))
+        self.assertEqual(read_heldout_only(self.state), {"a", "s0012"})

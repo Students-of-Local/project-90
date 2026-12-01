@@ -53,8 +53,8 @@ Factory fixes found during the pilots and already merged: Gemini thinking level 
 The project owner asked the factory to start on sampled tasks now. This narrows "Not yet" above to the held-out stage. The pilot rule for blind attempts is unchanged.
 
 1. Sampled families (id `s` plus four or more digits, written by `tools/make_wave.py` in order of the RUBRIC item 8e rank) may run spec, generator and dev_eval. Those stages spend none of a task's 3 held-out attempts (RUBRIC item 10). New families for sampled tasks come only from that tool; the hand-named families that cover sampled tasks are the pilots.
-2. The queue holds every sampled family at dev_eval, whatever `factory/heldout-only.txt` in the state directory says, and `p90 factory heldout-only --set` refuses a sampled id.
-3. Nobody names a sampled family in that file until both hold: the scaling rule in "What changes before scaling" item 2 is met, and the family's skill was built on the factory commit that met it or a later one. A family built on an earlier factory is rewound to spec and rebuilt first. The queue records no factory commit per stage yet (issue #122), so rule 2 stays in code until #122 lands and replaces it with a check of that commit.
+2. The queue held every sampled family at dev_eval, whatever `factory/heldout-only.txt` in the state directory said, and `p90 factory heldout-only --set` refused a sampled id. The held-out floor below replaced this hold.
+3. Nobody names a sampled family in that file until both hold: the scaling rule in "What changes before scaling" item 2 is met, and the family's skill was built on the factory commit that met it or a later one. A family built on an earlier factory is rewound to spec and rebuilt first. The queue now checks the second condition itself (the held-out floor below); the first stays with whoever edits the file.
 4. Every family in a wave counts. One that stalls or fails before held-out is not done (RUBRIC item 9: "Unattempted, failed and unfinished tasks count as not done"), and any figure reported for a wave uses the wave's size as its denominator.
 
 ## Amendment, 2026-12-01: one answer key per family
@@ -65,6 +65,26 @@ It finds a cause other than the one "Why the skills passed dev and failed blind"
 
 1. The factory adopts the six rules in PILOT-DIAGNOSIS "Factory change": the spec owns `scripts/answer.py` and the answer key, every fact must be grounded in the input, compared text fields are closed, each split passes a variety gate, the fixer sees dev rows only, and dev passes twice in a row on one skill version. Its case table becomes the tests.
 2. Item 1 of "What changes before scaling" changes under rules 5 and 6: the validation split stays, but the author sees its failures only as counts, never its rows or `FIX:` text, and dev_eval needs two consecutive clean evaluations of the same version.
-3. The factory stays paused (paused 2026-12-01 16:40 UTC) until all six rules are merged and deployed, and until every family whose spec, generator or dev_eval ran on an earlier factory has been rewound to spec. The queue has no rewind command and records no factory commit per stage (issue #122), so a `p90 factory rewind` command is built with the rules and run on every such family before the factory is unpaused. Amendment rule 2 above stays in code meanwhile, so no sampled family can start held-out grading.
+3. The factory stays paused (paused 2026-12-01 16:40 UTC) until all six rules are merged and deployed, and until every family whose spec, generator or dev_eval ran on an earlier factory has been rewound to spec. The queue has no rewind command and records no factory commit per stage (issue #122), so a `p90 factory rewind` command is built with the rules and run on every such family before the factory is unpaused. Amendment rule 2 above stays in code meanwhile, so no sampled family can start held-out grading. (Both now exist: `p90 factory rewind`, and the held-out floor below, which replaced rule 2.)
 4. Item 2 of "What changes before scaling" holds for a new round: two fresh pilot families on the new factory, from sampled tasks other than the eight below, and scaling waits for their result.
 5. No RUBRIC rule changes. The eight sampled tasks that have used a held-out attempt keep it counted: 1952 and 2058 (cms1500-claim), 22611 and 23240 (itemized-invoice), 15902 and 20303 (rate-metrics-b), 2497 and 2570 (interest-fee-charges). The diagnosis shows the failures came from generator disagreement, but it could not confirm that on the blind cases, and a counted attempt cannot raise the measured share.
+
+## Amendment, 2026-12-01: the held-out floor replaces the sampled hold
+
+Every stage commit now carries `P90-Factory: <sha>`, the commit of the factory code that made it (`unknown` for a checkout with uncommitted changes under `src/`). The queue uses it for the check that amendment rule 3 asked for, and the unconditional sampled hold of amendment rule 2 is gone.
+
+1. The floor is `HELDOUT_FLOOR` in `src/p90/factory/queue.py`: `5ed62bdc72e42cc471785da3e6f8cb4d7f6e05b3`, the merge of the stage stamp, the first commit that stamps its stages. By then the factory held all six rules and the rule 3 date fix. Raising it is a reviewed change.
+2. Any family, sampled or not, starts held-out grading only when every stage commit after its latest `P90-Stage: claimed` commit carries a `P90-Factory` sha that is the floor or a descendant of it. Any other waits at dev_eval with reason `heldout hold: built before factory floor 5ed62bdc72e4; rewind`, spends no blind attempt, and needs `p90 factory rewind`.
+3. `factory/heldout-only.txt` still holds every family it does not list, on top of the floor, and `--set` accepts sampled ids again. Amendment rule 3's first condition still governs who is named in it.
+4. `p90 factory rewind` and `p90 factory retry` delete the family's kept runs, so a rebuild never restores reports from an older build.
+
+| Case | Expected |
+| --- | --- |
+| Sampled family at dev_eval, every stage after the claim stamped with the floor | starts held-out |
+| The same, stamped with a descendant of the floor | starts held-out |
+| One stage stamped with an older commit, `unknown`, an unresolvable sha, or no stamp | waits with the floor reason; no attempt spent, grader not called |
+| Old stages before the latest claim, floor stages after it | starts held-out |
+| A list exists and does not name a family that passes the floor | waits with `heldout hold: heldout-only.txt` |
+| A listed family built before the floor | waits with the floor reason |
+| `p90 factory heldout-only --set s0012` | accepted |
+| Rewind or retry with `kept-runs/<family>/` present | the folder is gone |

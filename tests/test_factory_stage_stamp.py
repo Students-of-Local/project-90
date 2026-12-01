@@ -36,18 +36,19 @@ class StageStampCase(QueueHarness):
     def test_a1_every_stage_commit_names_the_running_factory(self) -> None:
         self.assertTrue(FACTORY_COMMIT == "unknown" or re.fullmatch(r"[0-9a-f]{40}", FACTORY_COMMIT))
         self.assertEqual(FACTORY_COMMIT, code_commit(Path(queue_module.__file__).resolve().parent))
-        self.assertEqual(self.queue.factory_commit, FACTORY_COMMIT)
+        self.assertEqual(self.queue.factory_commit, queue_module.FACTORY_COMMIT)  # the harness sets it
         self.queue.add("f1")
         self.queue.resume(build)
         stages = self.trailers("factory/family-f1")
         self.assertEqual([s for s, _ in stages], ["pr", "certified", "heldout", "dev_eval", "generator", "spec", "claimed"])
-        self.assertEqual({f for _, f in stages}, {FACTORY_COMMIT})
+        self.assertEqual({f for _, f in stages}, {queue_module.FACTORY_COMMIT})
         self.queue.factory_commit = STAMP
         self.queue.add("f2")
         self.queue.resume(build)
         self.assertEqual({f for _, f in self.trailers("factory/family-f2")}, {STAMP})
         body = self.git(self.repo, "log", "-1", "--format=%B", "factory/family-f2")
-        self.assertTrue(body.endswith(f"P90-Stage: pr\nP90-Factory: {STAMP}"), body)
+        # STAMP is not in this repository, so the factory floor holds f2 at dev_eval.
+        self.assertTrue(body.endswith(f"P90-Stage: dev_eval\nP90-Factory: {STAMP}"), body)
 
     def test_a2_a_checkout_dirty_under_src_is_unknown(self) -> None:
         code = self.root / "code"

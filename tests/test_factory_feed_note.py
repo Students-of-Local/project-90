@@ -5,11 +5,11 @@ from p90.factory import daemon as d
 import unittest
 from datetime import datetime, timezone
 
-from p90.factory.queue import MAX_ATTEMPTS, HeldoutHold, QueueError, board_event, wait_note
+from p90.factory.queue import MAX_ATTEMPTS, HeldoutHold, QueueError, board_event, heldout_only_path, wait_note
 from p90.factory.router import BatchPending, LaneExhausted, NoOpenLane
 from tests.test_factory_queue import QueueHarness, stage_file, write_cases
 
-FID = "s0055"  # a sampled family: the held-out stage is always held for it
+FID = "s0055"
 REFUSAL = "spec gate failed: closed text (scheduled_date)"
 LANES = [{"lane": "claude-1", "spent": "0", "remaining": "190.00"}]
 
@@ -62,6 +62,9 @@ class FeedNoteCase(QueueHarness):
         self.assertIn("parked until a person acts", failed)
 
     def test_3_a_heldout_hold_is_parked_with_its_reason(self) -> None:
+        path = heldout_only_path(self.state)  # a list without FID holds it at dev_eval
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("a\n")
         self.queue.add(FID)
         self.queue.resume(self.passes)
         self.assertEqual(self.queue.row(FID)["stage"], "dev_eval")

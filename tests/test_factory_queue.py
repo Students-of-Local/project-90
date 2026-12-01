@@ -6,7 +6,9 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
+import p90.factory.queue as queue_module
 from p90.factory.queue import LeakedCredential, Queue, QueueError, stage_paths
 from tests.test_factory_router import CFG, FAKE
 
@@ -58,6 +60,13 @@ class QueueHarness(unittest.TestCase):
         self.git(self.root, "clone", "-q", str(self.origin), str(self.repo))
         self.git(self.repo, "commit", "-q", "--allow-empty", "-m", "start")
         self.git(self.repo, "push", "-q", "origin", "HEAD:main")
+        # Stage commits here are stamped with, and checked against, this repository's first commit: the real factory
+        # floor is not in it. A test of the floor sets its own.
+        self.start = self.git(self.repo, "rev-parse", "HEAD")
+        for name in ("FACTORY_COMMIT", "HELDOUT_FLOOR"):
+            patcher = mock.patch.object(queue_module, name, self.start)
+            patcher.start()
+            self.addCleanup(patcher.stop)
         self.queue = Queue(self.repo, self.state, cfg=CFG, env=FAKE, grader=grade)
 
     def git(self, cwd: Path, *args: str) -> str:
