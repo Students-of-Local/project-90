@@ -15,7 +15,7 @@ CASES = [
     {"input": "the second blind input for grading", "expected": "blind answer number two"},
 ]
 REASON = "heldout hold: heldout-only.txt"
-NO_LIST = "held-out only: every family but sampled ones (sNNNN), which wait until listed"
+NO_LIST = "held-out only: every family but sampled ones (sNNNN), which stay held"
 
 
 class HeldoutHoldCase(QueueHarness):
@@ -175,9 +175,11 @@ class HeldoutHoldCase(QueueHarness):
         self.assert_graded("c")
 
     def test_a_sampled_family_waits_with_no_list(self) -> None:
-        self.at_dev_eval("s0001")
-        self.queue.resume(self.author)
-        self.assert_held("s0001")
+        for family_id in ("s0001", "s00001"):
+            with self.subTest(family_id=family_id):
+                self.at_dev_eval(family_id)
+                self.queue.resume(self.author, family_id)
+                self.assert_held(family_id)
         self.assertEqual(self.graded, [])
 
     def test_a_cleared_list_still_holds_a_sampled_family(self) -> None:
@@ -187,14 +189,14 @@ class HeldoutHoldCase(QueueHarness):
         self.queue.resume(self.author)
         self.assert_held("s0001")
 
-    def test_a_listed_sampled_family_runs_heldout(self) -> None:
+    def test_a_sampled_family_listed_by_hand_stays_held(self) -> None:
         self.hold("s0001\n")
         self.at_dev_eval("s0001")
         self.queue.resume(self.author)
-        self.assert_graded("s0001")
+        self.assert_held("s0001")
 
     def test_with_no_list_only_the_sampled_id_form_is_held(self) -> None:
-        for family_id in ("s001", "s00001", "sx001", "s0001-b", "ts0001"):
+        for family_id in ("s001", "sx001", "s0001-b", "ts0001"):
             with self.subTest(family_id=family_id):
                 self.at_dev_eval(family_id)
                 self.queue.resume(self.author, family_id)
@@ -272,3 +274,9 @@ class HeldoutOnlyCliCase(QueueHarness):
         code, _, err = self.run_cli("heldout-only", "--set", "a,../evil")
         self.assertEqual((code, "family id" in err), (2, True))
         self.assertEqual(read_heldout_only(self.state), frozenset())
+
+    def test_set_refuses_a_sampled_id_and_writes_nothing(self) -> None:
+        self.run_cli("heldout-only", "--set", "a")
+        code, _, err = self.run_cli("heldout-only", "--set", "a,s0012")
+        self.assertEqual((code, "issue #122" in err), (2, True))
+        self.assertEqual(read_heldout_only(self.state), {"a"})
