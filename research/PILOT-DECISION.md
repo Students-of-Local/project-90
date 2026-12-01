@@ -1,6 +1,6 @@
 # Pilot result and the decision to scale
 
-Date: 2026-12-01. Student model: `LFM3-1.7B` Q4_K_M. Factory at commit 499e610.
+Date: 2026-12-01. Student model: `LFM3-1.7B` Q4_K_M. Factory commit per pilot: cms1500-claim graded on 8a063cd (before the renderer gate and the parser fix), itemized-invoice graded on 499e610.
 
 ## Decision
 
@@ -10,7 +10,7 @@ Cost is not what blocks it. In the pilots, the factory taught skills that passed
 
 ## What the pilots showed
 
-| Family | O*NET tasks | Dev cases | Held-out trials | Failures | Bare baseline | Author spend |
+| Family | O*NET tasks | Dev cases | Held-out trials | Failures | Bare baseline | Factory spend |
 | --- | --- | --- | --- | --- | --- | --- |
 | cms1500-claim | 1952, 2058 | passed on Sonnet fix round 3 (Haiku failed 2) | 30 | 9 | 0 of 30 | $0.05 |
 | itemized-invoice | 22611, 23240 | passed on Sonnet fix round 3 of retry 2, with a renderer | 30 | 30 | 0 of 30 | $0.35 |
@@ -32,16 +32,18 @@ This conclusion rests only on the code and the aggregate counts. Nobody looked a
 | Item | Amount |
 | --- | --- |
 | Pilot author spend, both families | $0.40 |
-| Highest spend per family (itemized-invoice, 9 Sonnet fix calls) | $0.35 |
+| Highest spend per family (itemized-invoice, 9 Sonnet fix calls; 3 of them were lost to the parser bug fixed in #112) | $0.35 |
 | Credit left | Claude-1 about $181, Claude-2 $190, Gemini-1 about $110 |
-| 1,500 tasks at 2 tasks per family, worst pilot rate, 3 attempts each | about $790 |
+| 1,500 tasks at 2 tasks per family, itemized-invoice rate, 3 attempts each | about $776 |
 | The same at the cms1500-claim rate | about $115 |
 
-The worst case runs past the credit left. The typical case fits several times over. With the validation split, the spend would come mostly from Sonnet fix rounds, so the lane mix stays as set: Haiku first, Sonnet only after 2 gate failures.
+Factory spend counts every model call for the family, including the held-out generator.
+
+At the itemized-invoice rate, three full attempts per task would run past the credit left. At the cms1500-claim rate they fit several times over. Two pilots cannot say which rate is typical. With the validation split, the spend would come mostly from Sonnet fix rounds, so the lane mix stays as set: Haiku first, Sonnet only after 2 gate failures.
 
 ## What changes before scaling
 
-1. **Validation split.** A third generator writes a validation split the author can see. It comes from a different model family than the author, from the same family as generator B, and uses its own script and seed. A dev fix round passes only with 0 failures across dev plus validation. The held-out cases stay blind and unchanged. No RUBRIC rule changes.
+1. **Validation split.** A third generator writes a validation split the author can see. It comes from a different model family than the author, from the same family as generator B, and uses its own script and seed. A dev fix round passes only with 0 failures across dev plus validation. The held-out cases stay blind and unchanged. No RUBRIC rule changes. One limit: the validation split shares generator B's model family, so a skill could fit that family's style without generalizing. A pass on validation is necessary for the diagnosis, not proof of it.
 2. **Two fresh pilot families**, from sampled tasks other than these four, run through the new stage. Scaling starts once both reach a final result and at least one is P90 Certified. If both fail again, the next step is a written diagnosis before any more sampled tasks are spent.
 
 Factory fixes found during the pilots and already merged: Gemini thinking level (#109), the renderer gate (#107, #111) and the author reply parser (#112).
