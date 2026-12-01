@@ -552,7 +552,7 @@ class DevEvalStage(Harness):
         super().setUp()
         self.results: list[int] = []
 
-    def dev(self, root: Path, sid: str, model: str, sandbox=None) -> dict:
+    def dev(self, root: Path, sid: str, model: str, sandbox=None, first_seed=1) -> dict:
         failures = self.results.pop(0)
         trials = [{"case_id": f"d-10-{k}", "seed": 1, "grade_passed": k >= failures, "final_output": '{"name": 1}',
                    "grade_log": "FIX: name must be str."} for k in range(3)]
@@ -615,7 +615,7 @@ class DevEvalStage(Harness):
                         else:
                             target.write_text(target.read_text() + "\n")
 
-                    def evaluating(root, sid, model, sandbox=None, when=when):
+                    def evaluating(root, sid, model, sandbox=None, first_seed=1, when=when):
                         if when == "eval":
                             tamper()
                         calls.append(1)

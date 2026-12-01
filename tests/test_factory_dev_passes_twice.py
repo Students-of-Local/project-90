@@ -6,10 +6,12 @@ round; when it fails, the fix round that follows counts against the limit as usu
 """
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
 
 from p90.factory.author import FIX_ROUNDS, Author
+from p90.factory.family import SEEDS
 from p90.factory.outcomes import outcomes
 from p90.factory.queue import QueueError
 from tests.factory_family_fixtures import context, reply
@@ -37,19 +39,22 @@ class DevPassesTwice(Harness):
         super().setUp()
         self.runs: list[set[str]] = []
         self.evaluated = 0
+        self.calls: list[tuple[int, str]] = []  # (first seed, hash of the graded skill folder) per evaluation
 
-    def evaluate(self, root: Path, sid: str, model: str, sandbox=None) -> dict:
+    def evaluate(self, root: Path, sid: str, model: str, sandbox=None, first_seed=1) -> dict:
         if not self.runs:
             raise AssertionError(f"evaluation {self.evaluated + 1} was not planned")
         failing = self.runs.pop(0)
         self.evaluated += 1
+        files = sorted(p for p in (root / SKILL).rglob("*") if p.is_file() and "evals" not in p.parts)
+        self.calls.append((first_seed, hashlib.sha256(b"".join(p.read_bytes() for p in files)).hexdigest()))
         cases = [*jsonl(root / SKILL / "evals" / "dev.jsonl"), *jsonl(root / VALIDATION)]
         trials = [{"case_id": c["id"], "seed": 1, "grade_passed": c["id"] not in failing, "final_output": "{}",
                    "grade_log": "FIX: name must be str."} for c in cases]
         return {"summary": {"failures": len(failing)}, "trials": trials}
 
     def run_dev(self, runs: list[set[str]], replies: list[tuple[str, str]]) -> None:
-        self.runs, self.router.replies, self.evaluated = list(runs), list(replies), 0
+        self.runs, self.router.replies, self.evaluated, self.calls = list(runs), list(replies), 0, []
         Author(router=self.router, model="student-1", state=self.state, evaluate=self.evaluate)(
             context(self.worktree, "dev_eval"))
 
@@ -92,6 +97,17 @@ class DevPassesTwice(Harness):
             self.run_dev(runs, [fix(n) for n in range(1, FIX_ROUNDS + 1)])
         self.assertEqual((self.evaluated, len(self.router.calls)), (2 * (FIX_ROUNDS + 1), FIX_ROUNDS))
         self.assertEqual(self.dev_outcomes(), [(HAIKU, False)] * FIX_ROUNDS)
+
+    def test_the_confirming_run_uses_new_seeds_on_the_same_skill(self) -> None:
+        # Seeded sampling repeats a reply for a (seed, case) pair, so a confirming run on the first run's seeds would
+        # replay it. Version 1: clean, then a failure on fresh seeds; fix; version 2: clean twice.
+        self.run_dev([CLEAN, ONE, CLEAN, CLEAN], [fix(1)])
+        seeds = [first for first, _ in self.calls]
+        self.assertEqual(seeds, [1, SEEDS + 1, 1, SEEDS + 1])
+        skill = [digest for _, digest in self.calls]
+        self.assertEqual(skill[0], skill[1])  # the confirming run grades the same version
+        self.assertEqual(skill[2], skill[3])
+        self.assertNotEqual(skill[1], skill[2])  # the fix round changed it
 
 
 if __name__ == "__main__":

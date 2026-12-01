@@ -57,7 +57,7 @@ class Wiring(Harness):
     def gate(self) -> str | None:
         return Author(router=self.router, model="student-1", state=self.state).skill_gate(self.worktree, FAMILY_ID)
 
-    def dev(self, root: Path, sid: str, model: str, sandbox=None) -> dict:
+    def dev(self, root: Path, sid: str, model: str, sandbox=None, first_seed=1) -> dict:
         failures = self.results.pop(0)
         trials = [{"case_id": f"d-10-{k}", "seed": 1, "grade_passed": k >= failures, "final_output": '{"name": 1}',
                    "grade_log": "FIX: count is wrong."} for k in range(3)]

@@ -265,7 +265,7 @@ class DevEvalWithValidation(Harness):
         super().setUp()
         self.failing_ids: list[set[str]] = []
 
-    def dev(self, root: Path, sid: str, model: str, sandbox=None) -> dict:
+    def dev(self, root: Path, sid: str, model: str, sandbox=None, first_seed=1) -> dict:
         failing = self.failing_ids.pop(0)
         cases = [*jsonl(root / SKILL / "evals" / "dev.jsonl"), *jsonl(root / VALIDATION)]
         trials = [{"case_id": c["id"], "seed": 1, "grade_passed": c["id"] not in failing, "final_output": '{"name": 1}',
@@ -328,7 +328,7 @@ class DevEvalWithValidation(Harness):
         self.assertEqual(skill_paths(FAMILY_ID)["validation"], VALIDATION)
         for name in (VALIDATION, GEN_C):
             with self.subTest(name=name):
-                def tampering(root, sid, model, sandbox=None, name=name):
+                def tampering(root, sid, model, sandbox=None, first_seed=1, name=name):
                     (self.worktree / name).write_text((self.worktree / name).read_text() + "\n")
                     return {"summary": {"failures": 0}, "trials": []}
 
