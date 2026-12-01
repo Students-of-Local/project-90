@@ -30,6 +30,8 @@ from p90.factory.ledger import state_dir
 from p90.factory.outcomes import outcomes
 from p90.factory.queue import GIT_SAFE, GradeContext, HeldoutFailed, QueueError
 from p90.factory.router import model_family
+from p90.factory.sandbox import sandbox_executor
+from p90.security import scan_path
 
 LOG = logging.getLogger("p90.factory")
 MAX_FAMILY_ATTEMPTS = 3
@@ -55,11 +57,11 @@ def coverage_checker(authors: Iterable[str]) -> tuple[str, str]:
     raise QueueError("no coverage checker outside the skill authors' families")
 
 
-def student_eval(skill_id: str, mode: str, root: Path, model: str) -> dict:
+def student_eval(skill_id: str, mode: str, root: Path, model: str, sandbox=None) -> dict:
     from p90.runner import evaluate_skill
 
     return evaluate_skill(skill_id, mode=mode, split="heldout", seeds=SEEDS, model=model, backend_name="openai",
-                          base_url=student_url(), workers=1, verbose=False, root=root)
+                          base_url=student_url(), workers=1, verbose=False, root=root, executor=sandbox_executor(sandbox))
 
 
 def certify_skill(skill_id: str, root: Path):
@@ -190,6 +192,8 @@ class Grader:
 
     def heldout(self, ctx: GradeContext, protocol: dict, family: dict) -> None:
         root, sid, folder = ctx.worktree, ctx.family_id, self.folder(ctx.family_id)
+        if not scan_path(root / "skills" / sid, strict=True).passed:
+            raise QueueError("held-out gate failed: scan")
         tried = sorted(folder.glob("attempt-*.json"))
         if len(tried) >= MAX_FAMILY_ATTEMPTS:
             raise HeldoutFailed("attempt limit")

@@ -22,9 +22,9 @@ from p90.factory.family import MIN_TRIALS, SEEDS, cases_per_task, family_sha256,
 from p90.factory.generate import GateFailed, data_gate, heldout_seed, overlap_gate, parse_rows, private_dir, write_private
 from p90.factory.ledger import Ledger, state_dir
 from p90.factory.outcomes import outcomes, record_outcome
-from p90.factory.queue import QueueError, StageContext, snapshot
+from p90.factory.queue import QueueError, StageContext, path_hash, snapshot
 from p90.factory.router import model_family
-from p90.factory.sandbox import sandbox_run
+from p90.factory.sandbox import sandbox_executor, sandbox_run
 from p90.schema import MAX_SKILL_LINES, validate_skill
 from p90.security import scan_path
 
@@ -179,6 +179,16 @@ def skill_paths(family_id: str) -> dict[str, str]:
     }
 
 
+def graded_files(root: Path, family_id: str) -> dict[str, str | None]:
+    """A hash of each file that grades the skill (checker, its test file, gen/, dev cases, manifest, protocol)."""
+    paths, gen = skill_paths(family_id), f"skills/{family_id}/gen"
+    found = {paths[k]: path_hash(root / paths[k]) for k in ("check", "test", "dev", "manifest", "protocol")}
+    found[gen] = path_hash(root / gen)
+    if found[gen] == "dir":
+        found.update({f"{gen}/{name}": value for name, value in snapshot(root / gen).items()})
+    return found
+
+
 def fill(name: str, **values: str) -> str:
     return Template((PROMPTS / name).read_text(encoding="utf-8")).substitute(values)
 
@@ -193,8 +203,8 @@ def student_url() -> str:
     return os.environ.get("P90_STUDENT_BASE_URL") or STUDENT_URL
 
 
-def evaluate_dev(root: Path, family_id: str, model: str) -> dict:
-    """The distilled dev eval, in process, on a copy of the skill.
+def evaluate_dev(root: Path, family_id: str, model: str, sandbox=sandbox_run) -> dict:
+    """The distilled dev eval, in process, on a copy of the skill; the checker and renderer run in `sandbox`.
 
     The copy gets an empty held-out file because the loader wants one; the dev split never reads it,
     and no file of that name is ever written in the worktree.
@@ -206,7 +216,8 @@ def evaluate_dev(root: Path, family_id: str, model: str) -> dict:
         shutil.copytree(root / "skills" / family_id, skill, ignore=shutil.ignore_patterns("gen", "__pycache__"))
         (skill / "evals" / "heldout.jsonl").write_text("", encoding="utf-8")
         return evaluate_skill(family_id, mode="distilled", split="dev", seeds=SEEDS, model=model, backend_name="openai",
-                              base_url=student_url(), workers=DEV_WORKERS, verbose=False, root=Path(tmp))
+                              base_url=student_url(), workers=DEV_WORKERS, verbose=False, root=Path(tmp),
+                              executor=sandbox_executor(sandbox))
 
 
 def protocol(family: dict, sha256: str, model: str) -> dict:
@@ -404,10 +415,13 @@ class Author:
     def dev_eval(self, ctx: StageContext) -> None:
         """0 dev failures, with up to 3 fix rounds that may change only SKILL.md and render.py."""
         paths = skill_paths(ctx.family_id)
+        if not scan_path(ctx.worktree / "skills" / ctx.family_id, strict=True).passed:
+            raise QueueError("dev eval gate failed: scan")
+        pinned = graded_files(ctx.worktree, ctx.family_id)  # as the generator commit has them: the queue checked it out
         cases = {str(row["id"]): row for row in parse_rows((ctx.worktree / paths["dev"]).read_bytes())}
         fixer = ""
         for round_no in range(FIX_ROUNDS + 1):
-            failing = [t for t in self.dev_trials(ctx) if not t["grade_passed"]]
+            failing = [t for t in self.dev_trials(ctx, pinned) if not t["grade_passed"]]
             if not failing:
                 if fixer:
                     record_outcome(self.ledger, ctx.family_id, "dev_eval", fixer, True)
@@ -432,12 +446,22 @@ class Author:
             if gate:
                 self.fail(ctx, result.model, f"dev fix gate failed: {gate}")
 
-    def dev_trials(self, ctx: StageContext) -> list[dict]:
-        result = self.evaluate(ctx.worktree, ctx.family_id, self.model)
+    def dev_trials(self, ctx: StageContext, pinned: dict[str, str | None]) -> list[dict]:
+        """One dev eval, between two checks that nothing which grades the skill has changed in the stage."""
+        self.unchanged(ctx, pinned)
+        result = self.evaluate(ctx.worktree, ctx.family_id, self.model, sandbox=self.sandbox)
+        self.unchanged(ctx, pinned)
         out = ctx.worktree / "runs" / ctx.family_id / "dev_distilled.json"  # gitignored
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_text(json.dumps(result, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
         return result["trials"]
+
+    @staticmethod
+    def unchanged(ctx: StageContext, pinned: dict[str, str | None]) -> None:
+        now = graded_files(ctx.worktree, ctx.family_id)
+        changed = sorted(name for name in set(now) | set(pinned) if now.get(name) != pinned.get(name))
+        if changed:
+            raise QueueError(f"dev eval gate failed: {changed[0][:200]} changed after the generator stage")
 
     def skill_gate(self, root: Path, family_id: str) -> str | None:
         """The gates SKILL.md and its scripts pass again after every later edit."""

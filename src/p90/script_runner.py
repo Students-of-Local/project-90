@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -211,6 +212,31 @@ def _resolve_script_cmd(
     raise ValueError(f"Unsupported skill script extension: {staged_script.suffix}")
 
 
+# Runs `cmd` (paths relative to the staging dir) on a copy of the staging dir and returns text output, in place
+# of a plain subprocess: the factory passes its sandbox for model-written scripts.
+Executor = Callable[[list[str], Path, float], "subprocess.CompletedProcess[str]"]
+
+
+def _execute(cmd: list[str], staging_dir: Path, timeout: float, executor: Executor | None) -> subprocess.CompletedProcess:
+    if executor is not None:
+        return executor(cmd, staging_dir, timeout)
+    return subprocess.run(cmd, cwd=str(staging_dir), env=_isolated_env(staging_dir), capture_output=True, text=True,
+                          timeout=timeout)
+
+
+def _command(staged_script: Path, staging_dir: Path, compile_timeout: float, executor: Executor | None) -> list[str]:
+    """The script's command; for an executor, python only, isolated, with its path relative to the staging dir."""
+    if executor is None:
+        return _resolve_script_cmd(staged_script, staging_dir, compile_timeout=compile_timeout)
+    if staged_script.suffix.lower() != ".py":
+        raise ValueError(f"Only python scripts run through an executor: {staged_script.name}")
+    return ["python3", "-I", staged_script.relative_to(staging_dir).as_posix()]
+
+
+def _arg(path: Path, staging_dir: Path, executor: Executor | None) -> str:
+    return path.relative_to(staging_dir).as_posix() if executor is not None else str(path)
+
+
 def _stage_script(script_path: Path, staging_dir: Path) -> Path:
     if script_path.is_symlink() or not script_path.is_file():
         raise ValueError(f"Refusing to stage non-regular or symlinked script: {script_path}")
@@ -230,6 +256,7 @@ def run_checker(
     *,
     compile_timeout: float = DEFAULT_COMPILE_TIMEOUT_S,
     include_input: bool = False,
+    executor: Executor | None = None,
 ) -> CheckResult:
     """Invoke a skill's checker in an isolated temp dir; compiles before writing payloads."""
     if phase not in {"runtime", "grade"}:
@@ -238,20 +265,14 @@ def run_checker(
     with tempfile.TemporaryDirectory(prefix="p90-check-") as tmp:
         staging_dir = Path(tmp)
         staged_checker = _stage_script(checker_path, staging_dir)
-        cmd_prefix = _resolve_script_cmd(staged_checker, staging_dir, compile_timeout=compile_timeout)
+        cmd_prefix = _command(staged_checker, staging_dir, compile_timeout, executor)
         case_file = staging_dir / "case.json"
         out_file = staging_dir / "output.txt"
         case_file.write_text(json.dumps(effective_payload, ensure_ascii=False, indent=2), encoding="utf-8")
         out_file.write_text(candidate_output, encoding="utf-8")
-        cmd = [*cmd_prefix, phase, "--case", str(case_file), "--output", str(out_file)]
-        proc = subprocess.run(
-            cmd,
-            cwd=str(staging_dir),
-            env=_isolated_env(staging_dir),
-            capture_output=True,
-            text=True,
-            timeout=timeout,
-        )
+        cmd = [*cmd_prefix, phase, "--case", _arg(case_file, staging_dir, executor),
+               "--output", _arg(out_file, staging_dir, executor)]
+        proc = _execute(cmd, staging_dir, timeout, executor)
         combined = (proc.stdout or "").strip()
         if proc.stderr:
             stderr = proc.stderr.strip()
@@ -267,6 +288,7 @@ def run_renderer(
     *,
     skill_id: str | None = None,
     compile_timeout: float = DEFAULT_COMPILE_TIMEOUT_S,
+    executor: Executor | None = None,
 ) -> CheckResult:
     """Invoke a skill's renderer in an isolated staging dir; `--case` allowed only for pinned legacy digests."""
     resolved = renderer_path.resolve()
@@ -277,25 +299,18 @@ def run_renderer(
     with tempfile.TemporaryDirectory(prefix="p90-render-") as tmp:
         staging_dir = Path(tmp)
         staged_renderer = _stage_script(renderer_path, staging_dir)
-        cmd_prefix = _resolve_script_cmd(staged_renderer, staging_dir, compile_timeout=compile_timeout)
+        cmd_prefix = _command(staged_renderer, staging_dir, compile_timeout, executor)
         out_file = staging_dir / "raw.txt"
         out_file.write_text(raw_output, encoding="utf-8")
-        cmd = [*cmd_prefix, "--input", str(out_file)]
+        cmd = [*cmd_prefix, "--input", _arg(out_file, staging_dir, executor)]
         if runtime_payload is not None and is_frozen_legacy_renderer(derived_sid, staged_renderer):
             case_file = staging_dir / "case.json"
             case_file.write_text(
                 json.dumps(runtime_case_payload(runtime_payload, include_input=True), ensure_ascii=False, indent=2),
                 encoding="utf-8",
             )
-            cmd.extend(["--case", str(case_file)])
-        proc = subprocess.run(
-            cmd,
-            cwd=str(staging_dir),
-            env=_isolated_env(staging_dir),
-            capture_output=True,
-            text=True,
-            timeout=timeout,
-        )
+            cmd.extend(["--case", _arg(case_file, staging_dir, executor)])
+        proc = _execute(cmd, staging_dir, timeout, executor)
         combined = (proc.stdout or "").strip()
         if proc.stderr:
             stderr = proc.stderr.strip()
