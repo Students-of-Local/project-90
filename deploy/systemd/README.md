@@ -44,8 +44,11 @@ Keys live only in the process environment. They are never written to disk, to th
 - Pause, stop and the disk floor are checked before every family and every stage, so a running stage
   finishes (or is abandoned on stop) and no new one starts.
 - A family moves through the stages claimed, spec, generator, dev_eval, heldout, certified and pr.
-  `P90_FACTORY_HELDOUT_ONLY`, a comma-separated list of family ids, holds the held-out stage for every
-  family it does not list: such a family runs spec, generator and dev_eval, then waits at dev_eval with
-  status queued and reason `heldout hold: P90_FACTORY_HELDOUT_ONLY`. The hold spends none of its 3 tries
-  and never fails it. Unset or empty holds nobody. The value is read on every pass, so after a restart
-  with the variable unset or the family added, the next pass grades it with no `p90 factory retry`.
+  `<state dir>/factory/heldout-only.txt`, beside PAUSED, holds the held-out stage for every family it does
+  not list (one id per line; blank lines and `#` comments ignored). A held family runs spec, generator and
+  dev_eval, then waits at dev_eval with status queued and reason `heldout hold: heldout-only.txt`, posted
+  once. The hold spends none of its 3 tries and never fails it. With no file nobody is held; an empty,
+  comment-only or unreadable file holds every family. Set it with `p90 factory heldout-only --set a,b`,
+  remove it with `--clear`, and show it with no flag; `p90 factory status` prints `held-out only: a, b`
+  while it exists. Every command on this state directory reads it on every pass, so once the file is
+  cleared or names the family, the next pass grades it with no `p90 factory retry`.

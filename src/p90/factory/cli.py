@@ -146,9 +146,11 @@ def _cmd_queue_status(args: argparse.Namespace) -> int:
     def show(queue) -> None:
         from p90.factory.daemon import paused_line
 
-        line = paused_line(queue.directory)
-        if line:  # stderr under --json, so stdout stays JSON
-            print(line, file=sys.stderr if args.json else sys.stdout)
+        from p90.factory.queue import heldout_only_line
+
+        for line in (paused_line(queue.directory), heldout_only_line(queue.directory)):
+            if line:  # stderr under --json, so stdout stays JSON
+                print(line, file=sys.stderr if args.json else sys.stdout)
         rows = queue.rows()
         print(json.dumps(rows, indent=2)) if args.json else _print_families(rows)
 
@@ -248,6 +250,24 @@ def _cmd_unpause(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_heldout_only(args: argparse.Namespace) -> int:
+    from p90.factory.ledger import state_dir
+    from p90.factory.queue import QueueError, clear_heldout_only, heldout_only_line, write_heldout_only
+
+    directory = state_dir()
+    if args.clear:
+        print("hold cleared" if clear_heldout_only(directory) else "no hold")
+        return 0
+    if args.set is not None:
+        try:
+            write_heldout_only(directory, args.set.split(","))
+        except QueueError as error:
+            print(f"factory heldout-only: {error}", file=sys.stderr)
+            return 2
+    print(heldout_only_line(directory) or "no hold")
+    return 0
+
+
 def _runner_options(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--runner", default=os.environ.get("P90_FACTORY_RUNNER"), help="module:function taking a StageContext")
     parser.add_argument(
@@ -289,6 +309,13 @@ def _register_factory(sub: argparse._SubParsersAction) -> None:
     pause.add_argument("--reason")
     pause.set_defaults(func=_cmd_pause)
     commands.add_parser("unpause", help="Let the daemon start stages again").set_defaults(func=_cmd_unpause)
+    only = commands.add_parser(
+        "heldout-only", help="Show or set the families that may start held-out grading (no flag: show the list)",
+    )
+    choice = only.add_mutually_exclusive_group()
+    choice.add_argument("--set", metavar="IDS", help="comma-separated family ids; every other family waits at dev_eval")
+    choice.add_argument("--clear", action="store_true", help="remove the list, so no family is held")
+    only.set_defaults(func=_cmd_heldout_only)
 
 
 def register(sub: argparse._SubParsersAction) -> None:

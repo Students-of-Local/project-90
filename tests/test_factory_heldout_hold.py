@@ -1,14 +1,20 @@
-"""The held-out hold: P90_FACTORY_HELDOUT_ONLY lets only listed families start blind grading."""
+"""The held-out hold: <state dir>/factory/heldout-only.txt lets only listed families start blind grading."""
 from __future__ import annotations
 
-from p90.factory.queue import HELDOUT_HOLD_REASON, HELDOUT_ONLY_ENV, StageContext
-from tests.test_factory_queue import FAKE, QueueHarness, stage_file
+import contextlib
+import io
+import os
+
+from p90.cli import main
+from p90.factory.ledger import STATE_ENV
+from p90.factory.queue import HELDOUT_HOLD_REASON, Queue, StageContext, heldout_only_path, read_heldout_only
+from tests.test_factory_queue import CFG, QueueHarness, stage_file
 
 CASES = [
     {"input": "the first blind input for grading", "expected": "blind answer number one"},
     {"input": "the second blind input for grading", "expected": "blind answer number two"},
 ]
-REASON = "heldout hold: P90_FACTORY_HELDOUT_ONLY"
+REASON = "heldout hold: heldout-only.txt"
 
 
 class HeldoutHoldCase(QueueHarness):
@@ -19,14 +25,15 @@ class HeldoutHoldCase(QueueHarness):
         self.events: list[dict] = []
         self.queue.progress = self.events.append
         self.queue.grader = self.grade
-        self.hold(None)
 
-    def hold(self, value: str | None) -> None:
-        """Set the queue's env as a restart with this value would; None leaves the var unset."""
-        env = {k: v for k, v in FAKE.items() if k != HELDOUT_ONLY_ENV}
-        if value is not None:
-            env[HELDOUT_ONLY_ENV] = value
-        self.queue._env = env
+    def hold(self, text: str | None) -> None:
+        """Write the list file with exactly this text; None removes it."""
+        path = heldout_only_path(self.state)
+        if text is None:
+            path.unlink(missing_ok=True)
+            return
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
 
     def author(self, ctx: StageContext) -> None:
         self.authored.append((ctx.family_id, ctx.stage))
@@ -68,14 +75,14 @@ class HeldoutHoldCase(QueueHarness):
     def test_reason_text_is_exact(self) -> None:
         self.assertEqual(HELDOUT_HOLD_REASON, REASON)
 
-    def test_case_1_unset_runs_heldout_as_today(self) -> None:
+    def test_case_1_no_file_runs_heldout_as_today(self) -> None:
         self.at_dev_eval("c")
         self.queue.resume(self.author)
         self.assert_graded("c")
         self.assertEqual(self.parks("c"), [])
 
     def test_case_2_unlisted_family_waits_at_dev_eval(self) -> None:
-        self.hold("a,b")
+        self.hold("a\nb\n")
         self.at_dev_eval("c")
         self.queue.resume(self.author)
         self.assert_held("c")
@@ -89,19 +96,20 @@ class HeldoutHoldCase(QueueHarness):
         self.assert_held("c")
 
     def test_case_3_listed_family_runs_heldout(self) -> None:
-        self.hold("a,b")
+        self.hold("a\nb\n")
         self.at_dev_eval("a")
         self.queue.resume(self.author)
         self.assert_graded("a")
 
-    def test_case_4_whitespace_and_empty_items_are_ignored(self) -> None:
-        self.hold(" a , ,b ")
+    def test_case_4_whitespace_blank_lines_and_comments_are_ignored(self) -> None:
+        self.hold("# pilots\n  a  \n\n\t\n b  # the second pilot\n")
+        self.assertEqual(read_heldout_only(self.state), {"a", "b"})
         self.at_dev_eval("b")
         self.queue.resume(self.author)
         self.assert_graded("b")
 
     def test_case_5_earlier_stages_run_then_the_hold_stops_it(self) -> None:
-        self.hold("a")
+        self.hold("a\n")
         self.queue.add("c")
         self.queue.resume(self.author)
         self.assertEqual(self.authored, [("c", "spec"), ("c", "generator"), ("c", "dev_eval")])
@@ -109,9 +117,9 @@ class HeldoutHoldCase(QueueHarness):
         self.assertEqual(len(self.parks("c")), 1)
 
     def test_case_6_lifting_the_hold_runs_heldout_with_no_retry(self) -> None:
-        for family_id, lifted in (("c", None), ("e", "a,e")):
+        for family_id, lifted in (("c", None), ("e", "a\ne\n")):
             with self.subTest(lifted=lifted):
-                self.hold("a")
+                self.hold("a\n")
                 self.at_dev_eval(family_id)
                 self.queue.resume(self.author, family_id)
                 self.assert_held(family_id)
@@ -120,7 +128,7 @@ class HeldoutHoldCase(QueueHarness):
                 self.assert_graded(family_id)
 
     def test_case_7_a_held_family_never_blocks_the_next(self) -> None:
-        self.hold("a")
+        self.hold("a\n")
         self.at_dev_eval("c")
         self.queue.add("d")
         self.queue.resume(self.author)
@@ -128,17 +136,93 @@ class HeldoutHoldCase(QueueHarness):
         self.assertEqual(self.authored, [("d", "spec"), ("d", "generator"), ("d", "dev_eval")])
         self.assertEqual(self.queue.row("d")["stage"], "dev_eval")
 
-    def test_case_8_holding_never_spends_a_try_or_fails(self) -> None:
-        self.hold("a")
+    def test_case_8_holding_never_spends_a_try_or_fails_and_is_announced_once(self) -> None:
+        self.hold("a\n")
         self.at_dev_eval("c")
-        for number in range(1, 6):
+        for _ in range(5):
             self.queue.resume(self.author)
             self.assert_held("c")
-            self.assertEqual(len(self.parks("c")), number)  # once per pass
+            self.assertEqual(self.queue.wakes, [None])
+        self.assertEqual(len(self.parks("c")), 1)
         self.assertFalse([e for e in self.events if e["status"] == "failed"])
 
-    def test_case_9_empty_value_holds_nobody(self) -> None:
-        self.hold("")
+    def test_case_9_a_removed_file_holds_nobody(self) -> None:
+        self.hold("a\n")
+        self.hold(None)
+        self.assertIsNone(read_heldout_only(self.state))
         self.at_dev_eval("c")
         self.queue.resume(self.author)
         self.assert_graded("c")
+
+    def test_an_empty_or_comment_only_file_holds_every_family(self) -> None:
+        for family_id, text in (("c", ""), ("d", "# nobody yet\n\n")):
+            with self.subTest(text=text):
+                self.hold(text)
+                self.at_dev_eval(family_id)
+                self.queue.resume(self.author, family_id)
+                self.assert_held(family_id)
+
+    def test_an_unreadable_file_holds_every_family(self) -> None:
+        heldout_only_path(self.state).parent.mkdir(parents=True, exist_ok=True)
+        heldout_only_path(self.state).write_bytes(b"a\n\xff\xfe\n")
+        self.at_dev_eval("a")
+        self.queue.resume(self.author)
+        self.assert_held("a")
+
+    def test_another_queue_on_the_same_state_with_no_env_sees_the_hold(self) -> None:
+        self.hold("a\n")
+        self.at_dev_eval("c")
+        other = Queue(self.repo, self.state, cfg=CFG, grader=self.grade, progress=self.events.append)
+        other.resume(self.author)
+        self.assert_held("c")
+        self.assertEqual(self.graded, [])
+
+    def test_a_held_worktree_keeps_nothing_a_killed_grading_left(self) -> None:
+        self.at_dev_eval("c")
+        worktree = self.state / "worktrees" / "c"
+        left = worktree / "results" / "c" / "heldout-results.json"
+        left.parent.mkdir(parents=True)
+        left.write_text('{"passed": 1}')
+        self.hold("a\n")
+        self.queue.resume(self.author)
+        self.assert_held("c")
+        self.assertFalse(left.exists())
+        self.assertEqual(self.git(worktree, "status", "--porcelain"), "")
+
+
+class HeldoutOnlyCliCase(QueueHarness):
+    def setUp(self) -> None:
+        super().setUp()
+        os.environ[STATE_ENV] = str(self.state)
+
+    def run_cli(self, *argv: str) -> tuple[int, str, str]:
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = main(["factory", *argv])
+        return code, out.getvalue(), err.getvalue()
+
+    def test_set_show_clear(self) -> None:
+        self.assertEqual(self.run_cli("heldout-only"), (0, "no hold\n", ""))
+        self.assertEqual(self.run_cli("heldout-only", "--set", " b, a ,,a"), (0, "held-out only: a, b\n", ""))
+        path = heldout_only_path(self.state)
+        self.assertEqual(path.read_text(), "b\na\n")
+        self.assertEqual(oct(path.stat().st_mode & 0o777), "0o600")
+        self.assertEqual(list(path.parent.glob(".heldout-only.txt.*")), [])  # no partial file left
+        self.assertEqual(self.run_cli("heldout-only"), (0, "held-out only: a, b\n", ""))
+        code, out, _ = self.run_cli("status")
+        self.assertEqual((code, out.splitlines()[0]), (0, "held-out only: a, b"))
+        code, out, err = self.run_cli("status", "--json")
+        self.assertEqual((code, err, out.strip()), (0, "held-out only: a, b\n", "[]"))
+        self.assertEqual(self.run_cli("heldout-only", "--clear"), (0, "hold cleared\n", ""))
+        self.assertFalse(path.exists())
+        self.assertEqual(self.run_cli("heldout-only", "--clear"), (0, "no hold\n", ""))
+        code, out, _ = self.run_cli("status")
+        self.assertNotIn("held-out only", out)
+
+    def test_set_empty_holds_everyone_and_a_bad_id_writes_nothing(self) -> None:
+        self.assertEqual(self.run_cli("heldout-only", "--set", ""),
+                         (0, "held-out only: none (every family is held)\n", ""))
+        self.assertEqual(read_heldout_only(self.state), frozenset())
+        code, _, err = self.run_cli("heldout-only", "--set", "a,../evil")
+        self.assertEqual((code, "family id" in err), (2, True))
+        self.assertEqual(read_heldout_only(self.state), frozenset())

@@ -107,10 +107,10 @@ class GradeContext:
 
 
 HELDOUT_STAGE = "heldout"
-# Comma-separated family ids. When set, only these families may start the held-out stage; the rest wait at
-# dev_eval without spending a blind attempt. Unset or empty holds nobody.
-HELDOUT_ONLY_ENV = "P90_FACTORY_HELDOUT_ONLY"
-HELDOUT_HOLD_REASON = f"heldout hold: {HELDOUT_ONLY_ENV}"
+# One family id per line, in the state directory beside PAUSED. When the file is there, only the families it
+# lists may start the held-out stage; the rest wait at dev_eval without spending a blind attempt.
+HELDOUT_ONLY_FILE = "heldout-only.txt"
+HELDOUT_HOLD_REASON = f"heldout hold: {HELDOUT_ONLY_FILE}"
 # Owned by the queue: graded, certified and opened as a PR by trusted code, never an author model.
 QUEUE_STAGES = STAGES[STAGES.index(HELDOUT_STAGE):]
 HELDOUT_FILE = "heldout.jsonl"
@@ -120,6 +120,56 @@ HELDOUT_LINE_MIN = 16  # shorter lines, such as "{}", are too common to call a c
 # Git's own files a stage must leave alone, inside the common git dir and the worktree's private one.
 GIT_PINNED = ("config", "config.worktree", "info/attributes", "info/exclude")
 SAFE_PATH = re.compile(r"[^A-Za-z0-9._/-]")
+
+
+def heldout_only_path(directory: Path) -> Path:
+    return Path(directory) / "factory" / HELDOUT_ONLY_FILE
+
+
+def read_heldout_only(directory: Path) -> frozenset[str] | None:
+    """The family ids that may start the held-out stage, or None when the file is missing (no hold).
+
+    Blank lines and anything after a `#` are ignored. An empty or unreadable file holds every family.
+    """
+    try:
+        text = heldout_only_path(directory).read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError):  # torn, unreadable or not UTF-8: hold, as an unreadable PAUSED still pauses
+        return frozenset()
+    return frozenset(item for item in (line.split("#", 1)[0].strip() for line in text.splitlines()) if item)
+
+
+def write_heldout_only(directory: Path, ids: Iterable[str]) -> list[str]:
+    """Replace the list atomically with these ids (blank items dropped); returns what was written."""
+    kept = list(dict.fromkeys(item.strip() for item in ids if item.strip()))
+    bad = [item for item in kept if not FAMILY_ID.fullmatch(item)]
+    if bad:
+        raise QueueError("family id must be lowercase letters, digits and hyphens")
+    path = heldout_only_path(directory)
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    partial = path.with_name(f".{path.name}.{os.getpid()}")
+    with os.fdopen(os.open(partial, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as handle:
+        handle.write("".join(f"{item}\n" for item in kept))
+    os.replace(partial, path)
+    return kept
+
+
+def clear_heldout_only(directory: Path) -> bool:
+    """Remove the list, so no family is held; False when there was none."""
+    try:
+        heldout_only_path(directory).unlink()
+    except FileNotFoundError:
+        return False
+    return True
+
+
+def heldout_only_line(directory: Path) -> str | None:
+    """`held-out only: a, b` while the list exists, else None."""
+    ids = read_heldout_only(directory)
+    if ids is None:
+        return None
+    return "held-out only: " + (", ".join(sorted(ids)) or "none (every family is held)")
 
 
 def stage_paths(family_id: str, stage: str) -> tuple[str, ...]:
@@ -606,11 +656,10 @@ class Queue:
         return False
 
     def _heldout_held(self, family_id: str) -> bool:
-        """True when HELDOUT_ONLY_ENV is set and does not list this family. Read on every check, so a restart
-        with a new value applies at once."""
-        listed = (os.environ if self._env is None else self._env).get(HELDOUT_ONLY_ENV, "")
-        allowed_ids = {item.strip() for item in listed.split(",")} - {""}
-        return bool(allowed_ids) and family_id not in allowed_ids
+        """True when the held-out list exists and does not name this family. Read from the state directory on
+        every check, so every process on this queue sees the same hold, and a change applies on the next pass."""
+        listed = read_heldout_only(self.directory)
+        return listed is not None and family_id not in listed
 
     def _grade(self, family_id: str, seeds: tuple[int, ...], worktree: Path, stage: str = HELDOUT_STAGE) -> None:
         path = self._heldout_path(family_id)
@@ -757,8 +806,11 @@ class Queue:
         except LANE_WAITS as error:
             self._park(family_id, str(error), counted=False)
             self.wakes.append(self._wake(error))
-        except HeldoutHold as error:  # no try was started, so none is given back
-            self._park(family_id, str(error), started=False)
+        except HeldoutHold as error:  # no try was started, so the plain park leaves attempts as they were
+            if row["status"] == "queued" and row["parked_reason"] == str(error):
+                self._update(family_id, status="queued")  # parked and announced on an earlier pass
+            else:
+                self._park(family_id, str(error))
             self.wakes.append(None)
         except HeldoutFailed as error:
             self._update(family_id, parked_reason=str(error), status="queued")
@@ -830,9 +882,9 @@ class Queue:
                 and self._git("rev-parse", "HEAD^", cwd=worktree) == parent
             )
             if not committed:  # else: the stage finished and only the push or the row is missing
+                self._reset(worktree, parent)  # a held worktree keeps nothing a killed grading left
                 if stage == HELDOUT_STAGE and self._heldout_held(family_id):  # before the try is counted
                     raise HeldoutHold(HELDOUT_HOLD_REASON)
-                self._reset(worktree, parent)
                 before, pinned = snapshot(worktree), self._git_files(worktree)
                 self._update(family_id, attempts=row["attempts"] + 1, parked_reason="")
                 self._emit(family_id, stage, "started")
@@ -866,9 +918,8 @@ class Queue:
         used = [r["lane"] for r in self.ledger.records() if r.get("family_id") == family_id]
         return used[-1] if used else ""
 
-    def _park(self, family_id: str, reason: str, *, counted: bool = True, started: bool = True) -> None:
-        """`counted=False` gives back the try a stage started; `started=False` means none was started."""
-        attempts = self.row(family_id)["attempts"] - (0 if counted or not started else 1)
+    def _park(self, family_id: str, reason: str, *, counted: bool = True) -> None:
+        attempts = self.row(family_id)["attempts"] - (0 if counted else 1)
         self._update(
             family_id, parked_reason=reason, lane_last_used=self._last_lane(family_id),
             attempts=max(attempts, 0), status="queued",
