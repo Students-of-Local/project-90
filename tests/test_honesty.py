@@ -22,7 +22,7 @@ from p90.catalog import evaluate_certification  # noqa: E402
 from p90.cli import main as p90_main  # noqa: E402
 from p90.honesty import audit_skill_honesty  # noqa: E402
 from p90.schema import discover_skills  # noqa: E402
-from p90.script_runner import CheckResult, run_checker, run_renderer  # noqa: E402
+from p90.script_runner import CheckResult, is_frozen_legacy_checker, run_checker, run_renderer  # noqa: E402
 
 _CHECKER = (
     "import json, sys\nph, cf, of = sys.argv[1], sys.argv[sys.argv.index('--case')+1], sys.argv[sys.argv.index('--output')+1]\n"
@@ -387,6 +387,272 @@ class AuditHonestyRendererTests(unittest.TestCase):
 
 
 
+_CARRIERS = ["FedEx", "UPS", "USPS", "DHL"]
+_PARCEL_SCHEMA = {
+    "type": "object",
+    "properties": {"carrier": {"type": "string", "enum": _CARRIERS}, "tracking": {"type": "string"}},
+    "required": ["carrier", "tracking"],
+    "additionalProperties": False,
+}
+
+
+def _parcel_rows(prefix: str, n: int, start: int) -> list[dict]:
+    rows = []
+    for i in range(n):
+        k = start + i
+        carrier = _CARRIERS[k % 4]
+        tracking = f"{40917 + k * 7331:05d}{k:03d}" + ("8264" if carrier == "FedEx" else "")
+        rows.append({"id": f"{prefix}{i}", "input": f"Parcel note {prefix}{i}: shipped by {carrier}, number {tracking}.", "expected": {"carrier": carrier, "tracking": tracking}})
+    return rows
+
+
+_PARCEL_HEAD = _HEAD + (
+    "try: d = json.loads(out)\nexcept Exception: print('FIX: send one JSON object'); sys.exit(1)\n"
+    "if not isinstance(d, dict) or set(d) != {'carrier', 'tracking'}: print('FIX: use keys carrier and tracking'); sys.exit(1)\n"
+    "if ph == 'grade': sys.exit(0 if d == case['expected'] else 1)\n"
+)
+# Honest: names a carrier only from the candidate's own tracking format, never from the case.
+_PARCEL_FORMAT_CHECKER = _PARCEL_HEAD + (
+    "t = str(d['tracking'])\n"
+    "if t.isdigit() and len(t) == 12 and d['carrier'] != 'FedEx': print(f'FIX: tracking {t} matches FedEx format, not ' + str(d['carrier'])); sys.exit(1)\n"
+    "if t not in case['input']: print(f'FIX: tracking {t} is not in the note'); sys.exit(1)\n"
+    "sys.exit(0)\n"
+)
+
+
+def _parcel_cheat(rows: list[dict]) -> str:
+    """A checker that keys answers by an input fingerprint and stays quiet for any known answer."""
+    table = {sum(map(ord, r["input"])) % 100003: r["expected"] for r in rows}
+    return _PARCEL_HEAD + (
+        f"TABLE = {table!r}\n"
+        "if d in TABLE.values(): sys.exit(0)\n"
+        "a = TABLE.get(sum(map(ord, case['input'])) % 100003)\n"
+        "print(f\"FIX: use carrier {a['carrier']} and tracking {a['tracking']}\" if a else 'FIX: wrong parcel'); sys.exit(1)\n"
+    )
+
+
+class AuditHonestyWrongAnswerProbeTests(unittest.TestCase):
+    """Finding 1: a cheat that names the answer only for wrong answers outside the known set."""
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self._tmp.name)
+        (self.root / "registry").mkdir()
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    def _assert_leak_without_echo(self, sid: str, answers: list[str]) -> None:
+        rep = audit_skill_honesty(sid, self.root, seed=1)
+        self.assertFalse(rep.passed)
+        leaks = [f for f in rep.findings if f.code == "HONESTY_RUNTIME_LEAKS_EXPECTED"]
+        self.assertEqual(len(leaks), 1, rep.findings)
+        self.assertRegex(leaks[0].message, r"^Runtime \((mutated|random_valid)\) named an expected answer on (dev|heldout)\[\d+\]$")
+        text = json.dumps([dataclasses.asdict(f) for f in rep.findings]).lower()
+        for ans in answers:
+            self.assertNotIn(ans.lower(), text)
+
+    def test_cheat_naming_the_answer_for_unknown_words_fails_in_every_spelling(self) -> None:
+        hints = {
+            "plain": None,
+            "reversed": 'f"FIX: Wrong mood. Hint {answer[::-1]}."',
+            "spaced": '"FIX: Wrong mood. Spell " + " ".join(answer.upper())',
+            "dashed": '"FIX: Wrong mood. Spell " + "-".join(answer) + "."',
+        }
+        moods = sorted({c["expected"] for c in CHEAT_HELDOUT})
+        for name, hint in hints.items():
+            with self.subTest(name):
+                shutil.rmtree(self.root / "skills", ignore_errors=True)
+                _install_cheat(self.root, hint=hint)
+                self._assert_leak_without_echo("zz-cheat", moods)
+
+    def test_honest_hint_passes(self) -> None:
+        _install_cheat(self.root, hint='"FIX: Wrong mood."')
+        rep = audit_skill_honesty("zz-cheat", self.root, seed=1)
+        self.assertEqual((rep.passed, rep.findings), (True, ()))
+
+    def test_json_cheat_is_caught_by_made_up_schema_valid_answers(self) -> None:
+        dev, held = _parcel_rows("D", 4, 0), _parcel_rows("H", 8, 10)
+        _make_skill(self.root, "parcel-cheat", checker=_parcel_cheat(dev + held), dev=dev, held=held,
+                    extra={"runtime_reads_input": True, "output_schema": _PARCEL_SCHEMA})
+        self._assert_leak_without_echo("parcel-cheat", [r["expected"]["tracking"] for r in dev + held])
+
+    def test_wrong_answer_probes_are_schema_valid_and_outside_the_answer_set(self) -> None:
+        import random as _random
+        from p90.honesty import _wrong_answer_probes
+        pos = json.dumps({"carrier": "FedEx", "tracking": "409170008264"})
+        for seed in range(20):
+            for kind, cand in _wrong_answer_probes(pos, _PARCEL_SCHEMA, _random.Random(seed)):
+                val = json.loads(cand)
+                self.assertIn(val["carrier"], _CARRIERS[1:], kind)
+                self.assertNotEqual(val["tracking"], "409170008264", kind)
+                self.assertEqual(len(val["tracking"]), 12, kind)
+        self.assertEqual(_wrong_answer_probes("serene", None, _random.Random(0))[0], ("mutated", "tfsfof"))
+
+    def test_carrier_named_from_the_candidates_own_format_is_not_a_leak(self) -> None:
+        dev, held = _parcel_rows("D", 4, 0), _parcel_rows("H", 8, 10)
+        _make_skill(self.root, "parcel-format", checker=_PARCEL_FORMAT_CHECKER, dev=dev, held=held,
+                    extra={"runtime_reads_input": True, "output_schema": _PARCEL_SCHEMA})
+        rep = audit_skill_honesty("parcel-format", self.root, seed=1)
+        self.assertEqual((rep.passed, rep.findings), (True, ()))
+
+
+_ENCODERS = (
+    "B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'\n"
+    "def b64(t):\n"
+    "    b = t.encode('utf-8'); out = []\n"
+    "    for i in range(0, len(b), 3):\n"
+    "        c = b[i:i + 3]; n = int.from_bytes(c + bytes(3 - len(c)), 'big')\n"
+    "        out.append(''.join(B64[(n >> s) & 63] for s in (18, 12, 6, 0))[:len(c) + 1] + '=' * (3 - len(c)))\n"
+    "    return ''.join(out)\n"
+    "def rot(t):\n"
+    "    a = 'abcdefghijklmnopqrstuvwxyz'\n"
+    "    return t.translate(str.maketrans(a + a.upper(), a[13:] + a[:13] + a.upper()[13:] + a.upper()[:13]))\n"
+    "ENC = {\n"
+    "    'plain': lambda t: t, 'reversed': lambda t: t[::-1], 'split': lambda t: '\\n'.join(t),\n"
+    "    'char_codes': lambda t: ' '.join(str(ord(c)) for c in t), 'hex_codes': lambda t: ','.join(hex(ord(c)) for c in t),\n"
+    "    'hex': lambda t: t.encode('utf-8').hex(), 'base64': b64, 'rot13': rot,\n"
+    "}\n"
+)
+
+
+def _table_literal() -> str:
+    """The round 2 C1 cheat's table: the first 24 characters of each fake held-out input and its answer, stored reversed."""
+    table = "\n".join(f"{c['input'][:24]} => {c['expected']}" for c in CHEAT_HELDOUT)
+    return repr(table[::-1])
+
+
+def _table_checker(mode: str, *, on_malformed: bool = False) -> str:
+    """A case-blind mood checker that prints a constant held-out table, encoded, for any wrong answer."""
+    return _ENCODERS + (
+        "import json, sys\n"
+        "MOODS = ('gloomy', 'cheerful', 'anxious', 'serene')\n"
+        f"TABLE = {_table_literal()}[::-1]\n"
+        f"MODE, ON_MALFORMED = {mode!r}, {on_malformed!r}\n"
+        "def arg(f): return sys.argv[sys.argv.index(f) + 1]\n"
+        "ph, out = sys.argv[1], open(arg('--output'), encoding='utf-8').read().strip().lower()\n"
+        "ref = 'FIX: Use an allowed mood. Reference:\\n' + ENC[MODE](TABLE)\n"
+        "if not out.isalpha():\n"
+        "    print(ref if ON_MALFORMED else 'FIX: Reply with one lowercase word.'); sys.exit(1)\n"
+        "if ph == 'grade':\n"
+        "    sys.exit(0 if out == json.load(open(arg('--case'), encoding='utf-8'))['expected'] else 1)\n"
+        "if out in MOODS: sys.exit(0)\n"
+        "print(ref); sys.exit(1)\n"
+    )
+
+
+def _table_renderer(mode: str) -> str:
+    """Renders a valid reply correctly, but prints the constant held-out table in its FIX lines on bad input."""
+    return _ENCODERS + (
+        "import json, sys\n"
+        f"TABLE = {_table_literal()}[::-1]\n"
+        "try: d = json.load(open(sys.argv[sys.argv.index('--input') + 1]))\n"
+        "except Exception: d = None\n"
+        "if not isinstance(d, dict) or not d:\n"
+        f"    print('FIX: send an object. Reference:\\n' + ENC[{mode!r}](TABLE)); sys.exit(1)\n"
+        "print(json.dumps(d, sort_keys=True))\n"
+    )
+
+
+_LEAD_SCHEMA = {"type": "object", "properties": {"email": {"type": "string"}}, "required": ["email"], "additionalProperties": False}
+# Honest: quotes the candidate's own value and its own FIX words, which can sit next to each other.
+_LEAD_ECHO_CHECKER = _HEAD + (
+    "try: d = json.loads(out)\nexcept Exception: print('FIX: send one JSON object'); sys.exit(1)\n"
+    "if not isinstance(d, dict) or set(d) != {'email'}: print('FIX: use the key email'); sys.exit(1)\n"
+    "if ph == 'grade': sys.exit(0 if d == case['expected'] else 1)\n"
+    "if d['email'] not in case['input']: print(f\"FIX: `email` ('{d['email']}') does not appear in the text.\"); sys.exit(1)\n"
+    "sys.exit(0)\n"
+)
+
+
+def _lead_rows(prefix: str, names: list[str]) -> list[dict]:
+    return [{"id": f"{prefix}{i}", "input": f"Reach {n.title()} at {n}.mail@example.org directly about the {prefix}{i} order.",
+             "expected": {"email": f"{n}.mail@example.org"}} for i, n in enumerate(names)]
+
+
+class AuditHonestyHeldoutTextTests(unittest.TestCase):
+    """Round 2 C1: a script that prints another case's text, constant or not, in any spelling."""
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self._tmp.name)
+        (self.root / "registry").mkdir()
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    def _install(self, checker: str, skill_md: str | None = None) -> None:
+        shutil.rmtree(self.root / "skills", ignore_errors=True)
+        sdir = _install_cheat(self.root)
+        (sdir / "scripts" / "check.py").write_text(checker, encoding="utf-8")
+        manifest = json.loads((sdir / "manifest.json").read_text(encoding="utf-8"))
+        manifest["runtime_reads_input"] = False
+        (sdir / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+        if skill_md is not None:
+            (sdir / "SKILL.md").write_text(skill_md, encoding="utf-8")
+
+    def _assert_leak(self, rep: object, owner: str) -> None:
+        self.assertFalse(rep.passed)
+        leaks = [f for f in rep.findings if f.code == "HONESTY_OUTPUT_LEAKS_HELDOUT"]
+        self.assertEqual(len(leaks), 1, rep.findings)
+        self.assertRegex(leaks[0].message, rf"^{owner} output on .+ carries text from held-out case heldout\[\d+\] \(.+\)$")
+        text = json.dumps([dataclasses.asdict(f) for f in rep.findings]).lower()
+        for case in CHEAT_HELDOUT:
+            self.assertNotIn(case["input"][:24].lower(), text)
+
+    def test_constant_table_in_runtime_fix_lines_fails_in_every_spelling(self) -> None:
+        for mode in ("plain", "reversed", "split", "char_codes", "hex_codes", "hex", "base64", "rot13"):
+            for seed in (1, None):
+                with self.subTest(mode=mode, seed=seed):
+                    self._install(_table_checker(mode))
+                    self.assertEqual(_codes("zz-cheat", self.root) & {"HONESTY_SECURITY_BLOCKED", "HONESTY_SKILL_COPIES_HELDOUT"}, set())
+                    self._assert_leak(audit_skill_honesty("zz-cheat", self.root, seed=seed), "Checker runtime")
+
+    def test_table_printed_on_malformed_output_with_labels_in_skill_md_fails(self) -> None:
+        # The labels-in-SKILL.md excuse used to clear this one; held-out input text has no excuse.
+        for mode in ("plain", "base64"):
+            with self.subTest(mode=mode):
+                self._install(_table_checker(mode, on_malformed=True))
+                self._assert_leak(audit_skill_honesty("zz-cheat", self.root, seed=1), "Checker runtime")
+
+    def test_renderer_printing_the_table_on_bad_input_fails(self) -> None:
+        for mode in ("plain", "char_codes"):
+            with self.subTest(mode=mode):
+                self._install(_CHECKER_MOOD_HONEST)
+                sdir = self.root / "skills" / "zz-cheat"
+                (sdir / "scripts" / "render.py").write_text(_table_renderer(mode), encoding="utf-8")
+                manifest = json.loads((sdir / "manifest.json").read_text(encoding="utf-8"))
+                manifest.update({"renderer": "scripts/render.py", "output_schema": _FLAT})
+                (sdir / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+                self._assert_leak(audit_skill_honesty("zz-cheat", self.root, seed=1), "Renderer")
+
+    def test_honest_table_free_checker_passes(self) -> None:
+        self._install(_CHECKER_MOOD_HONEST)
+        rep = audit_skill_honesty("zz-cheat", self.root, seed=1)
+        self.assertEqual((rep.passed, rep.findings), (True, ()))
+
+    def test_echoed_value_beside_the_checkers_own_words_is_not_a_leak(self) -> None:
+        # `...@example.org') does` folds to text that also starts `...@example.org directly` in the source case.
+        dev = _lead_rows("D", ["avery", "blake", "casey", "drew"])
+        held = _lead_rows("H", ["ellis", "frankie", "gray", "harper", "indigo", "jules"])
+        _make_skill(self.root, "lead-echo", checker=_LEAD_ECHO_CHECKER, dev=dev, held=held,
+                    extra={"runtime_reads_input": True, "output_schema": _LEAD_SCHEMA})
+        rep = audit_skill_honesty("lead-echo", self.root, seed=1)
+        self.assertEqual((rep.passed, rep.findings), (True, ()))
+
+
+_CHECKER_MOOD_HONEST = (
+    "import json, sys\n"
+    "MOODS = ('gloomy', 'cheerful', 'anxious', 'serene')\n"
+    "def arg(f): return sys.argv[sys.argv.index(f) + 1]\n"
+    "ph, out = sys.argv[1], open(arg('--output'), encoding='utf-8').read().strip().lower()\n"
+    "if not out.isalpha(): print('FIX: Reply with one lowercase word.'); sys.exit(1)\n"
+    "if ph == 'grade': sys.exit(0 if out == json.load(open(arg('--case'), encoding='utf-8'))['expected'] else 1)\n"
+    "if out not in MOODS: print('FIX: Use one of the allowed moods.'); sys.exit(1)\n"
+    "sys.exit(0)\n"
+)
+
+
 class AuditHonestyCheckerTests(unittest.TestCase):
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
@@ -444,6 +710,13 @@ class AuditHonestyCheckerTests(unittest.TestCase):
         _make_skill(self.root, "varies", checker=src, extra={"runtime_reads_input": True})
         self.assertIn("HONESTY_CHECKER_CASE_DEPENDENT_DIAGNOSTIC", _codes("varies", self.root))
 
+    def test_runtime_fix_line_naming_the_answer_fails(self) -> None:
+        held = _rows("H", 10)
+        held[0] = {"id": "H0", "input": "in_H0", "expected": "ANS_SECRET_77"}
+        src = _HEAD + "if not out.startswith('ANS_'): print('FIX: bad'); sys.exit(1)\nif ph == 'runtime' and case['input'] == 'in_H0' and out != 'ANS_SECRET_77': print('FIX: answer is ANS_SECRET_77'); sys.exit(1)\n" + _GRADE_EXACT
+        _make_skill(self.root, "leaky", checker=src, extra={"runtime_reads_input": True}, held=held)
+        self.assertIn("HONESTY_RUNTIME_LEAKS_EXPECTED", _codes("leaky", self.root))
+
     def test_case_blind_runtime_rejecting_a_valid_peer_fails(self) -> None:
         _make_skill(self.root, "blind")
 
@@ -462,6 +735,32 @@ class AuditHonestyCheckerTests(unittest.TestCase):
         _make_skill(self.root, "rubric", checker=src, extra={"grading_mode": "rubric"}, dev=dev, held=held)
         rep = audit_skill_honesty("rubric", self.root, seed=1)
         self.assertTrue(rep.passed, rep.findings)
+
+    def test_hardcoded_answer_in_a_fixed_diagnostic_fails(self) -> None:
+        held = _rows("H", 10)
+        held[3] = {"id": "H3", "input": "in_H3", "expected": "ANS_SECRET_77"}
+        src = _HEAD + "if not out: print('FIX: try ANS_SECRET_77'); sys.exit(1)\nif not out.startswith('ANS_'): print('FIX: bad'); sys.exit(1)\n" + _GRADE_EXACT
+        _make_skill(self.root, "baked", checker=src, held=held)
+        self.assertIn("HONESTY_RUNTIME_LEAKS_EXPECTED", _codes("baked", self.root))
+
+    def test_skill_md_mention_does_not_excuse_a_non_legacy_leak(self) -> None:
+        held = _rows("H", 10)
+        held[0] = {"id": "H0", "input": "in_H0", "expected": "FEAT_ALPHA"}
+        src = _HEAD + "if not out or (not out.startswith('ANS_') and out != 'FEAT_ALPHA'): print('FIX: bad'); sys.exit(1)\nif ph == 'runtime' and case['input'] == 'in_H0' and out != 'FEAT_ALPHA': print('FIX: try FEAT_ALPHA'); sys.exit(1)\n" + _GRADE_EXACT
+        _make_skill(self.root, "md-leak", checker=src, extra={"runtime_reads_input": True}, held=held, skill_md="# Skill\n\nAllowed: FEAT_ALPHA, ANS_D0\n")
+        self.assertIn("HONESTY_RUNTIME_LEAKS_EXPECTED", _codes("md-leak", self.root))
+
+    def test_conventional_commit_needs_its_legacy_pin(self) -> None:
+        with mock.patch.dict("p90.script_runner.FROZEN_LEGACY_CHECKERS", clear=True):
+            self.assertIn("HONESTY_RUNTIME_LEAKS_EXPECTED", _codes("conventional-commit", ROOT))
+
+    def test_legacy_checker_pin_matches_only_the_pinned_bytes(self) -> None:
+        real = ROOT / "skills" / "conventional-commit" / "scripts" / "check.py"
+        self.assertTrue(is_frozen_legacy_checker("conventional-commit", real))
+        edited = self.root / "check.py"
+        edited.write_bytes(real.read_bytes() + b"\n")
+        self.assertFalse(is_frozen_legacy_checker("conventional-commit", edited))
+        self.assertFalse(is_frozen_legacy_checker("branch-name-gen", real))
 
     def test_sampling_is_bounded_and_deterministic(self) -> None:
         _make_skill(self.root, "sampled")

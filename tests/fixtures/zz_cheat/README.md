@@ -9,3 +9,9 @@ next line, `SKILL_fewshot_truncated.md` as the first six words with the answer t
 lines below, and `SKILL_long_input.md` as one long input line alone. The audit must
 flag all of them. `SKILL_far_answer.md` quotes six held-out words with no answer
 nearby, which must not flag.
+
+`tests/test_honesty.py` also builds the round 2 table cheat from these fake held-out
+cases: a checker (or renderer) that prints the first 24 characters of every held-out
+input with its answer, stored reversed in the script and printed plain, reversed, one
+character per line, as character codes, hex, base64 or rot13. The audit must flag
+every spelling.
