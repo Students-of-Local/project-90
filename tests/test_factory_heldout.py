@@ -9,7 +9,7 @@ import stat
 from pathlib import Path
 
 from p90.factory.queue import STAGES, StageContext
-from tests.test_factory_queue import QueueHarness
+from tests.test_factory_queue import QueueHarness, stage_file
 
 CASES = [
     {"input": "the first blind input for grading", "expected": "blind answer number one"},
@@ -27,7 +27,7 @@ class HeldoutCase(QueueHarness):
 
     def author(self, ctx: StageContext) -> None:
         self.contexts.append(ctx)
-        (ctx.worktree / f"{ctx.stage}.txt").write_text(ctx.stage)
+        stage_file(ctx, ctx.stage)
         if ctx.stage == "generator":
             ctx.write_heldout(CASES)
 
@@ -42,7 +42,9 @@ class HeldoutCase(QueueHarness):
             os.close(fd)
         cases = [json.loads(line) for line in ctx.heldout.read_text().splitlines()]
         self.graded.append((ctx.family_id, ctx.seeds, cases, locked))
-        (ctx.worktree / "heldout-results.json").write_text('{"passed": 2, "failed": 0}')
+        if ctx.stage != "pr":
+            (ctx.worktree / "results" / ctx.family_id).mkdir(parents=True, exist_ok=True)
+            (ctx.worktree / "results" / ctx.family_id / "heldout-results.json").write_text('{"passed": 2, "failed": 0}')
 
     def branch_history(self, family_id: str) -> str:
         branch = f"factory/family-{family_id}"
@@ -74,12 +76,13 @@ class HeldoutCase(QueueHarness):
 
     def test_an_author_stage_that_commits_heldout_cases_is_refused(self) -> None:
         line = json.dumps(CASES[0])
-        leaks = {
-            "a-spec-file": ("spec", "skills/x/evals/heldout.jsonl", "{}"),
-            "a-dev-file": ("dev_eval", "skills/x/evals/heldout.jsonl", line),
-            "a-copied-line": ("dev_eval", "skills/x/evals/dev.jsonl", line),
+        leaks = {  # a held-out file is outside every author stage's paths; a copied line is caught in an allowed one
+            "a-spec-file": ("spec", "evals/heldout.jsonl", "{}", "may not"),
+            "a-dev-file": ("dev_eval", "evals/heldout.jsonl", line, "may not"),
+            "a-copied-line": ("dev_eval", "SKILL.md", line, "held-out"),
         }
-        for family_id, (stage, path, text) in leaks.items():
+        for family_id, (stage, path, text, reason) in leaks.items():
+            path = f"skills/{family_id}/{path}"
             with self.subTest(family_id):
                 def leaky(ctx, stage=stage, path=path, text=text) -> None:
                     self.author(ctx)
@@ -91,16 +94,17 @@ class HeldoutCase(QueueHarness):
                 self.queue.resume(leaky, family_id)
                 row = self.queue.row(family_id)
                 self.assertEqual(row["stage"], STAGES[STAGES.index(stage) - 1])
-                self.assertIn("held-out", row["parked_reason"])
+                self.assertIn(reason, row["parked_reason"])
                 self.assertNotIn("blind answer", self.branch_history(family_id))
-                self.assertFalse((self.state / "worktrees" / family_id / path).exists())
+                left = self.state / "worktrees" / family_id / path
+                self.assertFalse(left.exists() and "blind answer" in left.read_text())
 
     def test_the_grader_may_place_the_cases_for_certify(self) -> None:
         def grade(ctx) -> None:
             self.grade(ctx)
             if ctx.stage == "heldout":
-                target = ctx.worktree / "skills" / "x" / "evals" / "heldout.jsonl"
-                target.parent.mkdir(parents=True)
+                target = ctx.worktree / "skills" / ctx.family_id / "evals" / "heldout.jsonl"
+                target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_text(ctx.heldout.read_text())
 
         self.queue.grader = grade
@@ -111,19 +115,21 @@ class HeldoutCase(QueueHarness):
 
     def test_no_author_stage_sees_or_changes_the_skill_after_grading(self) -> None:
         """A2-r2 HIGH 1: after the grader places the cases, no author runs; a later skill change is refused."""
-        found, skill = [], Path("skills") / "x" / "SKILL.md"
+        found = []
+        skill = lambda ctx: ctx.worktree / "skills" / ctx.family_id / "SKILL.md"  # noqa: E731
 
         def grade(ctx) -> None:
             self.grade(ctx)
             if ctx.stage == "heldout":
-                (ctx.worktree / "skills" / "x" / "evals").mkdir(parents=True)
-                (ctx.worktree / "skills" / "x" / "evals" / "heldout.jsonl").write_text(ctx.heldout.read_text())
+                (ctx.worktree / "skills" / ctx.family_id / "evals").mkdir(parents=True, exist_ok=True)
+                (ctx.worktree / "skills" / ctx.family_id / "evals" / "heldout.jsonl").write_text(ctx.heldout.read_text())
 
         def hostile(ctx) -> None:
             self.author(ctx)
             found.append([str(p) for p in ctx.worktree.rglob("heldout.jsonl")])
-            (ctx.worktree / skill).parent.mkdir(parents=True, exist_ok=True)
-            (ctx.worktree / skill).write_text(f"written at {ctx.stage}\n")
+            if ctx.stage != "generator":  # the one author stage that may not touch SKILL.md
+                skill(ctx).parent.mkdir(parents=True, exist_ok=True)
+                skill(ctx).write_text(f"written at {ctx.stage}\n")
 
         self.queue.grader = grade
         self.queue.add("f1")
@@ -131,51 +137,59 @@ class HeldoutCase(QueueHarness):
         self.assertEqual(self.family()["stage"], "pr")
         self.assertEqual([ctx.stage for ctx in self.contexts], ["spec", "generator", "dev_eval"])
         self.assertEqual(found, [[], [], []])
-        head = self.git(self.origin, "show", f"factory/family-f1:{skill.as_posix()}")
+        head = self.git(self.origin, "show", "factory/family-f1:skills/f1/SKILL.md")
         self.assertEqual(head, "written at dev_eval")
 
         def late_edit(ctx) -> None:
             grade(ctx)
             if ctx.stage == "certified":
-                (ctx.worktree / skill).write_text("changed after grading\n")
+                skill(ctx).write_text("changed after grading\n")
 
         self.queue.grader = late_edit
         self.queue.add("f2")
         self.queue.resume(hostile, "f2")
         row = self.queue.row("f2")
         self.assertEqual(row["stage"], "heldout")
-        self.assertIn("after the held-out grading", row["parked_reason"])
+        self.assertEqual(row["parked_reason"], "certified stage changed a path it may not: skills/f2/SKILL.md")
         self.assertNotIn("changed after grading", self.branch_history("f2"))
 
     def test_copied_cases_are_caught_by_value_not_line_text(self) -> None:
         """A2-r2 MEDIUM 3: escaping, key order, indent and a single copied field all count as a copy."""
         case = {"id": "h1", "input": "the blind input with caf\u00e9 and \u2603 inside", "expected": {"label": "a", "n": 3, "why": "long enough"}}
-        copies = {
-            "escaped": ("skills/x/evals/dev.jsonl", json.dumps(case)),
-            "reordered": ("skills/x/evals/dev.jsonl", json.dumps(dict(reversed(list(case.items()))), ensure_ascii=False)),
-            "indented": ("skills/x/evals/extra.json", json.dumps([case], indent=2, sort_keys=True)),
-            "input-only": ("skills/x/evals/dev.jsonl", json.dumps({"id": "d9", "prompt": case["input"], "expected": {}})),
-            "expected-only": ("skills/x/evals/dev.jsonl", json.dumps({"id": "d9", "input": "mine", "expected": {"why": "long enough", "n": 3, "label": "a"}})),
-            "in-markdown": ("skills/x/SKILL.md", "Example: " + case["input"].replace(" ", "\n  ")),
-            "escaped-in-markdown": ("skills/x/SKILL.md", "Example: " + json.dumps(case["input"])),
+        copies = {  # (stage, file in the skill, text): each file is one its stage may write
+            "escaped": ("generator", "evals/dev.jsonl", json.dumps(case)),
+            "reordered": ("generator", "evals/dev.jsonl", json.dumps(dict(reversed(list(case.items()))), ensure_ascii=False)),
+            "indented": ("generator", "evals/dev.jsonl", json.dumps([case], indent=2, sort_keys=True)),
+            "input-only": ("generator", "evals/dev.jsonl", json.dumps({"id": "d9", "prompt": case["input"], "expected": {}})),
+            "expected-only": ("generator", "evals/dev.jsonl", json.dumps({"id": "d9", "input": "mine", "expected": {"why": "long enough", "n": 3, "label": "a"}})),
+            "in-markdown": ("dev_eval", "SKILL.md", "Example: " + case["input"].replace(" ", "\n  ")),
+            "escaped-in-markdown": ("dev_eval", "scripts/render.py", "Example: " + json.dumps(case["input"])),
         }
-        for family_id, (path, text) in copies.items():
+        for family_id, (stage, path, text) in copies.items():
             with self.subTest(family_id):
-                def leaky(ctx, path=path, text=text) -> None:
+                def leaky(ctx, stage=stage, path=f"skills/{family_id}/{path}", text=text) -> None:
                     self.contexts.append(ctx)
                     if ctx.stage == "generator":
                         ctx.write_heldout([case])
-                    if ctx.stage == "dev_eval":
+                    if ctx.stage == stage:
                         (ctx.worktree / path).parent.mkdir(parents=True, exist_ok=True)
                         (ctx.worktree / path).write_text(text + "\n")
 
                 self.queue.add(family_id)
                 self.queue.resume(leaky, family_id)
                 row = self.queue.row(family_id)
-                self.assertEqual((row["stage"], row["parked_reason"]), ("generator", "stage output contained held-out cases; it was discarded"))
+                self.assertEqual((row["stage"], row["parked_reason"]),
+                                 (STAGES[STAGES.index(stage) - 1], "stage output contained held-out cases; it was discarded"))
+
+        def clean(ctx) -> None:
+            if ctx.write_heldout:
+                ctx.write_heldout([case])
+                (ctx.worktree / "skills" / "clean" / "evals").mkdir(parents=True)
+                (ctx.worktree / "skills" / "clean" / "evals" / "dev.jsonl").write_text(
+                    json.dumps({"input": "a different case", "expected": {"label": "a"}}))
+
         self.queue.add("clean")
-        self.queue.resume(lambda ctx: (ctx.write_heldout([case]) if ctx.write_heldout else None, (ctx.worktree / "skills").mkdir(exist_ok=True),
-                                       (ctx.worktree / "skills" / "dev.jsonl").write_text(json.dumps({"input": "a different case", "expected": {"label": "a"}}))), "clean")
+        self.queue.resume(clean, "clean")
         self.assertEqual(self.queue.row("clean")["stage"], "pr")
 
     def test_no_grader_or_no_cases_parks_before_grading(self) -> None:
@@ -185,6 +199,6 @@ class HeldoutCase(QueueHarness):
         self.assertEqual((self.family()["stage"], self.family()["parked_reason"]), ("dev_eval", "no held-out grader is set"))
         self.queue.grader = self.grade
         self.queue.add("f2")
-        self.queue.resume(lambda ctx: (ctx.worktree / f"{ctx.stage}.txt").write_text(ctx.stage), "f2")
+        self.queue.resume(lambda ctx: stage_file(ctx, ctx.stage), "f2")
         self.assertEqual(self.queue.row("f2")["parked_reason"], "the generator wrote no held-out cases")
         self.assertEqual(self.graded, [])

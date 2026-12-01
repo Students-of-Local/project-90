@@ -7,30 +7,44 @@ that wrote it, so two failures move routing up a tier.
 from __future__ import annotations
 
 import ast
-import hashlib
 import json
+import logging
 import os
 import re
 import secrets
+import shutil
+import tempfile
 from functools import cached_property
 from pathlib import Path, PurePosixPath
 from string import Template
 
 from p90.factory.family import MIN_TRIALS, SEEDS, cases_per_task, family_sha256, load_family
-from p90.factory.ledger import Ledger
-from p90.factory.outcomes import record_outcome
-from p90.factory.queue import QueueError, StageContext
-from p90.factory.sandbox import sandbox_run
+from p90.factory.generate import GateFailed, data_gate, heldout_seed, overlap_gate, parse_rows, private_dir, write_private
+from p90.factory.ledger import Ledger, state_dir
+from p90.factory.outcomes import outcomes, record_outcome
+from p90.factory.queue import QueueError, StageContext, path_hash, snapshot
+from p90.factory.router import model_family
+from p90.factory.sandbox import sandbox_executor, sandbox_run
 from p90.schema import MAX_SKILL_LINES, validate_skill
 from p90.security import scan_path
 
+LOG = logging.getLogger("p90.factory")
 PROMPTS = Path(__file__).resolve().parent / "prompts"
 SPEC_MAX_TOKENS = 16_000
+GEN_MAX_TOKENS = 16_000
 TEST_TIMEOUT = 120
+GEN_TIMEOUT = 300
+FIX_ROUNDS = 3
+FIX_ROWS = 10  # failing dev rows shown per fix prompt
+FIX_CLIP = 1500  # characters kept of each shown field
+DEV_WORKERS = 4
+STUDENT_URL = "http://127.0.0.1:8090/v1"
+REGISTRY_CHECKER = "python-check-py-fix-diagnostics"
+HELDOUT_GEN = "heldout_gen"  # outcome and route stage of generator B, apart from generator A's escalation
 # Pre-registered in protocol.json: every gate a family passes before it is P90 Certified.
 GATES = (
     "SKILL.md length", "manifest", "scan", "checker tests", "bad output test",
-    "coverage", "unique ids", "unique inputs", "expected passes check", "mutation", "overlap",
+    "row format", "coverage", "unique ids", "unique inputs", "expected passes check", "mutation", "overlap",
     "dev 0 failures", "heldout 0 failures", "min trials", "min per task", "coverage verdict",
 )
 REPLY_FORMAT = """## Reply format
@@ -156,33 +170,23 @@ def tests_passed(stdout: bytes, nonce: str) -> bool:
                                             ("failures", "errors", "skipped", "expected_failures", "unexpected_successes"))
 
 
-def snapshot(root: Path) -> dict[str, str]:
-    """A hash of every path in the worktree but git's own: a symlink by its target, a file by its bytes."""
-    seen = {}
-    for folder, dirs, names in os.walk(root):
-        here = Path(folder)
-        if here == root:
-            dirs[:] = [d for d in dirs if d != ".git"]
-            names = [n for n in names if n != ".git"]
-        for name in [*dirs, *names]:
-            path = here / name
-            rel = path.relative_to(root).as_posix()
-            if path.is_symlink():
-                seen[rel] = "link:" + os.readlink(path)
-            elif path.is_file():
-                seen[rel] = hashlib.sha256(path.read_bytes()).hexdigest()
-            else:
-                seen[rel] = "dir" if path.is_dir() else "other"
-    return seen
-
-
 def skill_paths(family_id: str) -> dict[str, str]:
     skill = f"skills/{family_id}"
     return {
         "manifest": f"{skill}/manifest.json", "skill": f"{skill}/SKILL.md", "check": f"{skill}/scripts/check.py",
         "render": f"{skill}/scripts/render.py", "test": f"tests/skills/test_{family_id.replace('-', '_')}_check.py",
-        "protocol": f"{skill}/protocol.json",
+        "protocol": f"{skill}/protocol.json", "gen": f"{skill}/gen/gen_dev.py", "dev": f"{skill}/evals/dev.jsonl",
     }
+
+
+def graded_files(root: Path, family_id: str) -> dict[str, str | None]:
+    """A hash of each file that grades the skill (checker, its test file, gen/, dev cases, manifest, protocol)."""
+    paths, gen = skill_paths(family_id), f"skills/{family_id}/gen"
+    found = {paths[k]: path_hash(root / paths[k]) for k in ("check", "test", "dev", "manifest", "protocol")}
+    found[gen] = path_hash(root / gen)
+    if found[gen] == "dir":
+        found.update({f"{gen}/{name}": value for name, value in snapshot(root / gen).items()})
+    return found
 
 
 def fill(name: str, **values: str) -> str:
@@ -193,6 +197,27 @@ def student_model() -> str:
     from p90.cli import DEFAULT_MODEL
 
     return os.environ.get("P90_STUDENT_MODEL") or DEFAULT_MODEL
+
+
+def student_url() -> str:
+    return os.environ.get("P90_STUDENT_BASE_URL") or STUDENT_URL
+
+
+def evaluate_dev(root: Path, family_id: str, model: str, sandbox=sandbox_run) -> dict:
+    """The distilled dev eval, in process, on a copy of the skill; the checker and renderer run in `sandbox`.
+
+    The copy gets an empty held-out file because the loader wants one; the dev split never reads it,
+    and no file of that name is ever written in the worktree.
+    """
+    from p90.runner import evaluate_skill
+
+    with tempfile.TemporaryDirectory() as tmp:
+        skill = Path(tmp) / "skills" / family_id
+        shutil.copytree(root / "skills" / family_id, skill, ignore=shutil.ignore_patterns("gen", "__pycache__"))
+        (skill / "evals" / "heldout.jsonl").write_text("", encoding="utf-8")
+        return evaluate_skill(family_id, mode="distilled", split="dev", seeds=SEEDS, model=model, backend_name="openai",
+                              base_url=student_url(), workers=DEV_WORKERS, verbose=False, root=Path(tmp),
+                              executor=sandbox_executor(sandbox))
 
 
 def protocol(family: dict, sha256: str, model: str) -> dict:
@@ -209,8 +234,10 @@ def protocol(family: dict, sha256: str, model: str) -> dict:
 
 
 class Author:
-    def __init__(self, *, router=None, sandbox=sandbox_run, model: str | None = None):
-        self._router, self.sandbox, self._model = router, sandbox, model
+    def __init__(self, *, router=None, sandbox=sandbox_run, model: str | None = None, state: Path | None = None,
+                 evaluate=evaluate_dev):
+        self._router, self.sandbox, self._model, self.evaluate = router, sandbox, model, evaluate
+        self.state = Path(state) if state else state_dir()
 
     @cached_property
     def router(self):
@@ -227,13 +254,13 @@ class Author:
         return self._model or student_model()
 
     def __call__(self, ctx: StageContext) -> None:
-        stages = {"spec": self.spec}
+        stages = {"spec": self.spec, "generator": self.generator, "dev_eval": self.dev_eval}
         if ctx.stage not in stages:
             raise QueueError(f"the author runner has no {ctx.stage} stage")
         stages[ctx.stage](ctx)
 
-    def fail(self, ctx: StageContext, model: str, reason: str):
-        record_outcome(self.ledger, ctx.family_id, ctx.stage, model, False)
+    def fail(self, ctx: StageContext, model: str, reason: str, stage: str = ""):
+        record_outcome(self.ledger, ctx.family_id, stage or ctx.stage, model, False)
         raise QueueError(reason)
 
     def take(self, ctx: StageContext, result, allowed: set[str]) -> dict[str, str]:
@@ -267,6 +294,8 @@ class Author:
             reply_format=Template(REPLY_FORMAT).substitute(allowed=", ".join(sorted(allowed))),
         )
         result = self.router.route("draft", prompt, SPEC_MAX_TOKENS, family_id=ctx.family_id, stage="spec")
+        if model_family(result.model) == "unknown":  # later stages pick other families by this one
+            self.fail(ctx, result.model, "unknown author family")
         self.take(ctx, result, allowed)
         self.stamp_manifest(ctx, family, result.model)
         gate = self.spec_gate(ctx.worktree, ctx.family_id)
@@ -279,8 +308,9 @@ class Author:
         record_outcome(self.ledger, ctx.family_id, "spec", result.model, True)
 
     def stamp_manifest(self, ctx: StageContext, family: dict, model: str) -> None:
-        """Write the family's O*NET Task IDs into the manifest, so `p90.attempts` budgets every task, and name the
-        family as the one skill it fulfills, whatever the model wrote."""
+        """Write the family's O*NET Task IDs into the manifest, so `p90.attempts` budgets every task, name the
+        family as the one skill it fulfills, whatever the model wrote, and register the skill in its own registry
+        shard, so `p90 verify` passes on the family branch."""
         path = ctx.worktree / skill_paths(ctx.family_id)["manifest"]
         try:
             manifest = json.loads(path.read_text(encoding="utf-8"))
@@ -291,6 +321,147 @@ class Author:
         manifest["fulfills"] = [ctx.family_id]
         manifest["onet_task_ids"] = sorted({task["task_id"] for task in family["tasks"]}, key=int)
         path.write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        shard = ctx.worktree / "registry" / "domains" / f"factory-{ctx.family_id}.json"
+        shard.parent.mkdir(parents=True, exist_ok=True)
+        shard.write_text(json.dumps(registry_shard(family), indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+    def generator(self, ctx: StageContext) -> None:
+        """Generator A writes the dev cases into the skill; generator B, from another model family,
+        writes the blind cases, which go only to the queue's held-out store."""
+        if ctx.write_heldout is None:
+            raise QueueError("the generator stage has no held-out writer")
+        family, paths = load_family(ctx.worktree, ctx.family_id), skill_paths(ctx.family_id)
+        manifest_text = (ctx.worktree / paths["manifest"]).read_text(encoding="utf-8")
+        manifest, check = json.loads(manifest_text), ctx.worktree / paths["check"]
+        per_task, schema = cases_per_task(len(family["tasks"])), manifest.get("output_schema")
+        shared = {
+            "family_json": json.dumps(family, indent=2, ensure_ascii=False), "per_task": str(per_task),
+            "check_py": check.read_text(encoding="utf-8").strip(),
+        }
+        prompt = fill("generator_a.md", family_id=ctx.family_id, manifest=manifest_text.strip(),
+                      reply_format=Template(REPLY_FORMAT).substitute(allowed=paths["gen"]), **shared)
+        result = self.router.route("draft", prompt, GEN_MAX_TOKENS, family_id=ctx.family_id, stage="generator")
+        self.take(ctx, result, {paths["gen"]})
+        gen = ctx.worktree / paths["gen"]
+        try:
+            if not scan_path(ctx.worktree / "skills" / ctx.family_id, strict=True).passed:
+                raise GateFailed("scan", paths["gen"])
+            dev = [row for seed in range(SEEDS) for row in self.generate(gen, str(seed), per_task)]
+            data_gate(dev, family, per_task * SEEDS, check, schema, self.sandbox)
+        except GateFailed as error:
+            self.fail(ctx, result.model, str(error))
+        (ctx.worktree / paths["dev"]).parent.mkdir(parents=True, exist_ok=True)
+        (ctx.worktree / paths["dev"]).write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in dev), encoding="utf-8")
+        record_outcome(self.ledger, ctx.family_id, "generator", result.model, True)
+        heldout = self.generator_b(ctx, family, schema, check, per_task, dev, shared)
+        LOG.info("family %s: %d dev cases, %d held-out cases", ctx.family_id, len(dev), ctx.write_heldout(heldout))
+
+    def generate(self, script: Path, seed: str, per_task: int) -> list[dict]:
+        done = self.sandbox(["python3", "-I", script.name, "--seed", seed, "--per-task", str(per_task)],
+                            {script.name: script}, GEN_TIMEOUT)
+        if done.returncode != 0:
+            raise GateFailed("row format", f"generator exit {done.returncode}")
+        return parse_rows(done.stdout)
+
+    def spec_author(self, family_id: str) -> str:
+        passed = [row["model"] for row in outcomes(self.ledger)
+                  if row["family_id"] == self.ledger.redact(family_id) and row["stage"] == "spec" and row["passed"]]
+        if not passed:
+            raise QueueError("no passing spec outcome for this family")
+        return passed[-1]
+
+    def skill_text_authors(self, family_id: str) -> list[str]:
+        """Every model whose text may be in the skill: the spec author and each dev fixer, passed or not."""
+        fixers = [row["model"] for row in outcomes(self.ledger)
+                  if row["family_id"] == self.ledger.redact(family_id) and row["stage"] == "dev_eval"]
+        return [self.spec_author(family_id), *fixers]
+
+    def heldout_dir(self, family_id: str) -> Path:
+        return private_dir(self.state / "factory" / "heldout" / family_id)
+
+    def generator_b(self, ctx, family, schema, check, per_task, dev, shared) -> list[dict]:
+        """Sees the family file, the output schema and the checker only: never SKILL.md or the dev cases."""
+        author = model_family(self.spec_author(ctx.family_id))
+        if author == "unknown":
+            raise QueueError("unknown author family")
+        kind = "heldout_gen_not_anthropic" if author == "anthropic" else "heldout_gen_not_google"
+        folder = self.heldout_dir(ctx.family_id)
+        seed = heldout_seed(folder)
+        prompt = fill("generator_b.md", output_schema=json.dumps(schema, indent=2, ensure_ascii=False),
+                      reply_format=Template(REPLY_FORMAT).substitute(allowed="gen_heldout.py"), **shared)
+        result = self.router.route(kind, prompt, GEN_MAX_TOKENS, family_id=ctx.family_id, stage=HELDOUT_GEN)
+        if model_family(result.model) == "unknown":
+            self.fail(ctx, result.model, "held-out writer's model family is unknown", HELDOUT_GEN)
+        if model_family(result.model) == author:
+            self.fail(ctx, result.model, f"held-out writer is from the spec author's model family ({author})", HELDOUT_GEN)
+        try:
+            files = parse_reply(result.text)
+        except QueueError:
+            self.fail(ctx, result.model, "reply not parseable", HELDOUT_GEN)
+        extra = sorted(set(files) - {"gen_heldout.py"})
+        if extra or "gen_heldout.py" not in files:
+            self.fail(ctx, result.model, f"path not allowed: {(extra or ['(no gen_heldout.py)'])[0][:200]}", HELDOUT_GEN)
+        script = folder / "gen_heldout.py"
+        write_private(script, files["gen_heldout.py"])
+        try:
+            rows = self.generate(script, seed, per_task)
+            data_gate(rows, family, per_task, check, schema, self.sandbox)
+            overlap_gate(rows, dev)
+        except GateFailed as error:
+            self.fail(ctx, result.model, f"held-out {error}", HELDOUT_GEN)
+        record_outcome(self.ledger, ctx.family_id, HELDOUT_GEN, result.model, True)
+        return rows
+
+    def dev_eval(self, ctx: StageContext) -> None:
+        """0 dev failures, with up to 3 fix rounds that may change only SKILL.md and render.py."""
+        paths = skill_paths(ctx.family_id)
+        if not scan_path(ctx.worktree / "skills" / ctx.family_id, strict=True).passed:
+            raise QueueError("dev eval gate failed: scan")
+        pinned = graded_files(ctx.worktree, ctx.family_id)  # as the generator commit has them: the queue checked it out
+        cases = {str(row["id"]): row for row in parse_rows((ctx.worktree / paths["dev"]).read_bytes())}
+        fixer = ""
+        for round_no in range(FIX_ROUNDS + 1):
+            failing = [t for t in self.dev_trials(ctx, pinned) if not t["grade_passed"]]
+            if not failing:
+                if fixer:
+                    record_outcome(self.ledger, ctx.family_id, "dev_eval", fixer, True)
+                return
+            if fixer:
+                record_outcome(self.ledger, ctx.family_id, "dev_eval", fixer, False)
+            if round_no == FIX_ROUNDS:
+                raise QueueError(f"dev {len(failing)} failures after {FIX_ROUNDS} fix rounds")
+            allowed = {paths["skill"], paths["render"]}
+            render = ctx.worktree / paths["render"]
+            prompt = fill(
+                "dev_fix.md", family_id=ctx.family_id, round=str(round_no + 1), failing=str(len(failing)),
+                rows=fix_rows(failing, cases),
+                skill_md=(ctx.worktree / paths["skill"]).read_text(encoding="utf-8").strip(),
+                render_py=render.read_text(encoding="utf-8").strip() if render.is_file() else "(none)",
+                reply_format=Template(REPLY_FORMAT).substitute(allowed=", ".join(sorted(allowed))),
+            )
+            result = self.router.route("draft", prompt, GEN_MAX_TOKENS, family_id=ctx.family_id, stage="dev_eval")
+            fixer = result.model
+            self.take(ctx, result, allowed)
+            gate = self.skill_gate(ctx.worktree, ctx.family_id)
+            if gate:
+                self.fail(ctx, result.model, f"dev fix gate failed: {gate}")
+
+    def dev_trials(self, ctx: StageContext, pinned: dict[str, str | None]) -> list[dict]:
+        """One dev eval, between two checks that nothing which grades the skill has changed in the stage."""
+        self.unchanged(ctx, pinned)
+        result = self.evaluate(ctx.worktree, ctx.family_id, self.model, sandbox=self.sandbox)
+        self.unchanged(ctx, pinned)
+        out = ctx.worktree / "runs" / ctx.family_id / "dev_distilled.json"  # gitignored
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(json.dumps(result, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        return result["trials"]
+
+    @staticmethod
+    def unchanged(ctx: StageContext, pinned: dict[str, str | None]) -> None:
+        now = graded_files(ctx.worktree, ctx.family_id)
+        changed = sorted(name for name in set(now) | set(pinned) if now.get(name) != pinned.get(name))
+        if changed:
+            raise QueueError(f"dev eval gate failed: {changed[0][:200]} changed after the generator stage")
 
     def skill_gate(self, root: Path, family_id: str) -> str | None:
         """The gates SKILL.md and its scripts pass again after every later edit."""
@@ -331,6 +502,38 @@ class Author:
         if not bad_output_asserted(test.read_text(encoding="utf-8")):
             return "bad output test"
         return None
+
+
+def registry_shard(family: dict) -> dict:
+    title = f"{family['title']} (O*NET task family)"[:140]
+    scope = f"Covers {len(family['tasks'])} O*NET task statements: " + "; ".join(t["statement"] for t in family["tasks"])
+    if len(scope) > 600:
+        scope = scope[:600].rsplit(" ", 1)[0].rstrip(".;, ")
+    return {
+        "shard": f"factory-{family['id']}", "description": f"Factory family {family['id']}, one skill for its O*NET tasks.",
+        "tasks": [{
+            "id": family["id"], "domain": family["domain"], "title": title, "scope": scope, "checker": REGISTRY_CHECKER,
+            "lfm3_head": "LFM3-1.7B", "preferred_script_lang": "python", "tags": ["onet-family", "factory"],
+            "fulfilled_by": f"skills/{family['id']}",
+        }],
+    }
+
+
+def fix_rows(failing: list[dict], cases: dict[str, dict]) -> str:
+    """The failing dev rows: input, expected, the student's output and the checker's FIX lines."""
+    blocks = []
+    for trial in failing[:FIX_ROWS]:
+        case = cases.get(str(trial["case_id"]), {})
+        fixes = [line for line in str(trial.get("grade_log", "")).splitlines() if "FIX" in line] or ["(no FIX line)"]
+        blocks.append("\n".join([
+            f"### {trial['case_id']} (seed {trial['seed']})",
+            "input: " + json.dumps(case.get("input"), ensure_ascii=False)[:FIX_CLIP],
+            "expected: " + json.dumps(case.get("expected"), ensure_ascii=False)[:FIX_CLIP],
+            "student output: " + str(trial.get("final_output", ""))[:FIX_CLIP],
+            "checker: " + " | ".join(fixes)[:FIX_CLIP],
+        ]))
+    return "\n\n".join(blocks)
+
 
 def run(ctx: StageContext) -> None:
     """The queue's runner entry point."""

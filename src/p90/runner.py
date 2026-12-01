@@ -16,7 +16,7 @@ from typing import Any
 
 from p90.backends import LocalBackend, ModelInfo
 from p90.schema import MAX_TOASTER_PARAMS_B, SkillSpec, load_jsonl, load_skill, repo_root, resolve_bare_output_schema
-from p90.script_runner import CheckResult, run_checker, run_renderer, runtime_case_payload
+from p90.script_runner import CheckResult, Executor, run_checker, run_renderer, runtime_case_payload
 
 
 @dataclass(frozen=True)
@@ -114,6 +114,7 @@ def run_trial(
     max_tokens: int,
     max_attempts: int,
     think: bool | None,
+    executor: Executor | None = None,
 ) -> TrialRecord:
     input_text = _format_case_input(case["input"])
     reads_input = spec.runtime_reads_input
@@ -186,6 +187,7 @@ def run_trial(
                 raw_reply,
                 runtime_payload,
                 skill_id=canonical_sid,
+                executor=executor,
             )
             if not rendered.passed:
                 final_output = raw_reply
@@ -193,12 +195,14 @@ def run_trial(
             else:
                 final_output = rendered.output
                 last_runtime = run_checker(
-                    spec.checker_path, "runtime", runtime_payload, final_output, include_input=reads_input
+                    spec.checker_path, "runtime", runtime_payload, final_output, include_input=reads_input,
+                    executor=executor,
                 )
         else:
             final_output = raw_reply
             last_runtime = run_checker(
-                spec.checker_path, "runtime", runtime_payload, final_output, include_input=reads_input
+                spec.checker_path, "runtime", runtime_payload, final_output, include_input=reads_input,
+                executor=executor,
             )
 
         if mode in {"bare", "bare_schema"} or last_runtime.passed or attempt == attempts_limit:
@@ -219,7 +223,7 @@ def run_trial(
             },
         ]
 
-    grade = run_checker(spec.checker_path, "grade", case, final_output)
+    grade = run_checker(spec.checker_path, "grade", case, final_output, executor=executor)
     avg_tps = round(statistics.mean(tps_samples), 1) if tps_samples else 0.0
 
     return TrialRecord(
@@ -255,6 +259,7 @@ def evaluate_skill(
     workers: int = 1,
     verbose: bool = True,
     root: Path | None = None,
+    executor: Executor | None = None,
 ) -> dict[str, Any]:
     if workers < 1:
         raise ValueError("workers must be >= 1")
@@ -322,6 +327,7 @@ def evaluate_skill(
                 max_tokens=eff_max_tokens,
                 max_attempts=eff_attempts,
                 think=eff_think,
+                executor=executor,
             )
             trials.append(rec)
             if verbose:
@@ -348,6 +354,7 @@ def evaluate_skill(
                 max_tokens=eff_max_tokens,
                 max_attempts=eff_attempts,
                 think=eff_think,
+                executor=executor,
             )
 
         with ThreadPoolExecutor(max_workers=workers) as pool:

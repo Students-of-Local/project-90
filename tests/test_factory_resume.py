@@ -19,7 +19,7 @@ from p90.factory.ledger import Ledger
 from p90.factory.providers import ProviderError, classify
 from p90.factory.queue import MAX_ATTEMPTS, REPLY_LOST_RECHECK_SECONDS, STAGES, Queue, QueueError, WebhookProgress
 from p90.factory.router import Candidate, NoOpenLane, Router
-from tests.test_factory_queue import KEY, QueueHarness, grade, write_cases
+from tests.test_factory_queue import KEY, QueueHarness, grade, stage_file, write_cases
 from tests.test_factory_router import CFG, FAKE, HAIKU, NOW, OK
 from tests.test_webhook import _RecordingServer, _SlowServer
 
@@ -30,12 +30,12 @@ KILLED_RUNNER = """
 import os, signal, sys
 from p90.factory.ledger import Ledger
 from p90.factory.queue import Queue
-from tests.test_factory_queue import write_cases
+from tests.test_factory_queue import stage_file, write_cases
 from tests.test_factory_resume import paid_call
 
 def runner(ctx):
     write_cases(ctx)
-    (ctx.worktree / f"{ctx.stage}.txt").write_text(f"seeds {ctx.seeds}")
+    stage_file(ctx, f"seeds {ctx.seeds}")
     if ctx.stage == "dev_eval":
         paid_call(Ledger(sys.argv[2]), sys.argv[3], ctx)
         (ctx.worktree / "half-written.txt").write_text("partial")
@@ -66,7 +66,7 @@ class ResumeCase(QueueHarness):
     def runner(self, ctx) -> None:
         self.ran.append((ctx.stage, ctx.seeds))
         write_cases(ctx)
-        (ctx.worktree / f"{ctx.stage}.txt").write_text(f"seeds {ctx.seeds}")
+        stage_file(ctx, f"seeds {ctx.seeds}")
 
     def test_each_stage_is_committed_and_pushed_before_the_row_moves(self) -> None:
         self.queue.add("f1", seeds=(7, 8))
@@ -334,7 +334,7 @@ class ResumeCase(QueueHarness):
 
     def test_no_key_value_reaches_the_queue_the_remote_or_the_logs(self) -> None:
         def writes_key(ctx) -> None:
-            (ctx.worktree / "notes.txt").write_text(f"token {KEY}")
+            stage_file(ctx, f"token {KEY}")
             self.git(ctx.worktree, "add", "-A")
             self.git(ctx.worktree, "commit", "-q", "-m", "runner's own commit")
 

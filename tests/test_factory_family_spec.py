@@ -468,13 +468,13 @@ class SpecStage(unittest.TestCase):
                     (self.worktree / name).write_text(change)
                     return done
 
-                router = FakeRouter(Path(tempfile.mkdtemp(dir=self.root)), [(reply(skill_files()), "m")])
+                router = FakeRouter(Path(tempfile.mkdtemp(dir=self.root)), [(reply(skill_files()), "claude-haiku-5-5")])
                 with self.assertRaisesRegex(QueueError, "spec gate failed: checker tests"):
                     Author(router=router, sandbox=escaping, model="student-1")(context(self.worktree, "spec"))
                 self.assertEqual([r["passed"] for r in outcomes(router.ledger)], [False])
 
     def test_the_protocol_is_recomputed_at_the_end_of_the_stage(self) -> None:
-        router = FakeRouter(self.root / "state", [(reply(skill_files()), "m")])
+        router = FakeRouter(self.root / "state", [(reply(skill_files()), "claude-haiku-5-5")])
         record = self.worktree / SKILL / "protocol.json"
         route = router.route
 
@@ -535,7 +535,7 @@ class SpecStage(unittest.TestCase):
         def missing(argv, files, timeout, **kw):
             raise QueueError("no sandbox")
 
-        router = FakeRouter(self.root / "state", [(reply(skill_files()), "m")])
+        router = FakeRouter(self.root / "state", [(reply(skill_files()), "claude-haiku-5-5")])
         with self.assertRaisesRegex(QueueError, "^no sandbox$"):
             Author(router=router, sandbox=missing, model="student-1")(context(self.worktree, "spec"))
         self.assertEqual(outcomes(router.ledger), [])

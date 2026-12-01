@@ -49,9 +49,18 @@ function startHub() {
     const json = (body, status = 200) => { res.writeHead(status, { "Content-Type": MIME[".json"], "Cache-Control": "no-store" }); res.end(JSON.stringify(body)); };
     if (url.pathname === "/p90/api/live") return json(feedOf(hub.feed));
     if (url.pathname === "/p90/api/sponsor/checkout" && req.method === "POST") {
-      let raw = "";
-      req.on("data", (c) => { raw += c; });
-      return req.on("end", () => { hub.checkouts.push(JSON.parse(raw)); json(hub.checkout.body, hub.checkout.status); });
+      const chunks = [];
+      req.on("data", (c) => { chunks.push(c); });
+      // The form posts multipart: fields as strings, a file as "file:<name>:<bytes>".
+      return req.on("end", async () => {
+        const buf = Buffer.concat(chunks), type = req.headers["content-type"] || "";
+        let body;
+        if (/^multipart\/form-data/.test(type)) {
+          body = {};
+          for (const [k, v] of await new Response(buf, { headers: { "content-type": type } }).formData()) body[k] = typeof v === "string" ? v : `file:${v.name}:${v.size}`;
+        } else body = JSON.parse(buf.toString());
+        hub.checkouts.push(body); json(hub.checkout.body, hub.checkout.status);
+      });
     }
     if (url.pathname === "/p90/api/sponsors") return hub.wall ? json({ ok: true, sponsors: hub.wall }) : json({ error: "Not found" }, 404);
     if (url.pathname === "/p90/api/desk") return hub.deskUp ? json({ ok: true, units: [...(hub.feed._desk || []), ...hub.extraUnits] }) : json({ error: "Not found" }, 404);
@@ -135,8 +144,8 @@ async function main() {
     assert.match(await text(page, "#units"), /No open units yet/);
     assert.equal(await page.$eval("#filters", (e) => e.hidden), true);
     assert.equal(await page.$eval("#groups", (e) => e.hidden), true);
-    assert.deepEqual(await page.$$eval("input, textarea", (els) => els.map((e) => `${e.id}:${e.type}`)), ["sp-amount:number"],
-      "the only input is the sponsor amount; the page collects no tokens");
+    assert.deepEqual(await page.$$eval("input, textarea", (els) => els.map((e) => `${e.id}:${e.type}`)), ["sp-name:text", "sp-url:url", "sp-logo:file", "sp-amount:number"],
+      "the only inputs are the sponsor form's; the page collects no tokens");
     assert.ok(hub.hits.includes("/p90/api/live"), "first paint comes from /p90/api/live");
     await page.waitForFunction(() => /Desk unavailable\. Trying again in \d+ seconds\./.test(document.getElementById("desk-count").textContent));
     const firstHits = deskHits(hub);
@@ -369,9 +378,18 @@ async function main() {
     await p8.click("a.btn-primary[href='#sponsors']");
     assert.equal(await p8.$eval("#sponsor-form", (e) => e.hidden), false);
     assert.equal(await p8.inputValue("#sp-amount"), "25");
+    assert.equal(await p8.$eval("#sp-logo-f", (e) => e.hidden), true, "the logo picker shows only on the logo tier");
+    await p8.click("#sp-go");
+    assert.equal(await text(p8, "#sp-status"), "Enter the name for the wall, up to 80 characters.");
+    await p8.fill("#sp-name", "  Acme Robotics ");
+    await p8.fill("#sp-url", "http://acme.example");
+    await p8.click("#sp-go");
+    assert.equal(await text(p8, "#sp-status"), "The link must start with https://.");
+    assert.equal(hub.checkouts.length, 0, "a missing name or a plain http link never reaches the hub");
+    await p8.fill("#sp-url", "");
     await p8.click("#sp-go");
     await p8.waitForFunction(() => document.getElementById("sp-status").textContent === "Sponsorships open soon.");
-    assert.deepEqual(hub.checkouts, [{ tier: "listing", amount_usd: 25 }]);
+    assert.deepEqual(hub.checkouts, [{ tier: "listing", amount_usd: "25", name: "Acme Robotics" }]);
     assert.equal(p8.url(), hub.url + "#sponsors", "no redirect");
     assert.equal(await p8.$eval("#sp-go", (b) => b.disabled), false);
     await p8.click('#sp-tier button[data-tier="logo"]');
@@ -400,10 +418,33 @@ async function main() {
     await p8.click('#sp-tier button[data-tier="listing"]');
     assert.equal(await p8.inputValue("#sp-amount"), "40", "the Name amount survives a round trip");
     await p8.click('#sp-tier button[data-tier="logo"]');
+    assert.equal(await p8.$eval("#sp-logo-f", (e) => e.hidden), false);
     await p8.fill("#sp-amount", "2500");
+    const sent = hub.checkouts.length;
+    await p8.click("#sp-go");
+    assert.equal(await text(p8, "#sp-status"), "Choose a logo: PNG, JPEG or WebP, up to 1 MB.");
+    assert.equal(hub.checkouts.length, sent, "the logo tier never reaches the hub without a logo");
+    const logoFile = path.join(SITE, "favicon-32.png");
+    await p8.setInputFiles("#sp-logo", logoFile);
+    assert.equal(await text(p8, "#sp-logo-n"), "favicon-32.png");
+    assert.equal(await p8.$eval("#sp-logo-img", (i) => !i.hidden && i.src.startsWith("blob:")), true, "the picked logo previews before checkout");
+    await p8.setInputFiles("#sp-logo", { name: "logo.svg", mimeType: "image/svg+xml", buffer: Buffer.from("<svg/>") });
+    assert.equal(await text(p8, "#sp-status"), "Choose a logo: PNG, JPEG or WebP, up to 1 MB.", "a wrong type is flagged when picked");
+    assert.equal(await p8.$eval("#sp-logo-img", (i) => i.hidden), true, "a wrong type never previews");
+    await p8.setInputFiles("#sp-logo", logoFile);
+    // A logo picked, then Name: the listing checkout carries no logo.
+    hub.checkout = { status: 503, body: { error: "Sponsorships open soon" } };
+    await p8.click('#sp-tier button[data-tier="listing"]');
+    await p8.click("#sp-go");
+    await p8.waitForFunction(() => document.getElementById("sp-status").textContent === "Sponsorships open soon.");
+    assert.deepEqual(hub.checkouts.at(-1), { tier: "listing", amount_usd: "40", name: "Acme Robotics" });
+    hub.checkout = { status: 200, body: { checkout_url: "https://checkout.stripe.com/c/pay/cs_test_fixture" } };
+    await p8.click('#sp-tier button[data-tier="logo"]');
+    await p8.fill("#sp-amount", "2500");
+    await p8.fill("#sp-url", "https://acme.example");
     await p8.click("#sp-go");
     await p8.waitForURL("https://checkout.stripe.com/c/pay/cs_test_fixture");
-    assert.deepEqual(hub.checkouts.at(-1), { tier: "logo", amount_usd: 2500 });
+    assert.deepEqual(hub.checkouts.at(-1), { tier: "logo", amount_usd: "2500", name: "Acme Robotics", url: "https://acme.example", logo: `file:favicon-32.png:${fs.statSync(logoFile).size}` });
     // Back from Stripe: the button works again.
     await p8.goBack();
     await p8.waitForFunction(() => !document.getElementById("sp-go").disabled);
@@ -508,12 +549,59 @@ async function main() {
     assert.deepEqual(trips.filter((r) => r.skipped).map((r) => r.control), [], "on the loaded feed no control is skipped");
     assert.deepEqual(trips.filter((r) => !r.ok).map((r) => r.control), [], "every round trip lands where it started");
 
+    // Case 15: the stage strip. Hidden without the feed's pipeline object; a counting stage shows N of M with a bar;
+    // a stage without counts shows no bar; a count that doesn't add up or an unknown stage hides the strip.
+    const p15 = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    p15.on("pageerror", (e) => errors.push(String(e)));
+    const strip = () => p15.evaluate(() => ({
+      hidden: document.getElementById("pipeline").hidden,
+      stages: [...document.querySelectorAll("#stages li")].map((li) => li.className + (li.getAttribute("aria-current") ? "*" : "") + ":" + li.firstChild.textContent),
+      spoken: [...document.querySelectorAll("#stages li")].map((li) => li.textContent),
+      bar: document.getElementById("p-track").hidden ? null : document.getElementById("p-fill").style.width,
+      line: document.getElementById("p-line").textContent,
+      wide: document.documentElement.scrollWidth,
+    }));
+    const stripWith = async (pipeline) => {
+      hub.feed = pipeline === undefined ? FIX("live-today") : { ...FIX("live-today"), pipeline };
+      await p15.goto(hub.url);
+      await p15.waitForFunction(() => document.getElementById("ro-line").textContent !== "Loading");
+      return strip();
+    };
+    assert.equal((await stripWith(undefined)).hidden, true, "no pipeline in the feed, no strip");
+    let st = await stripWith({ stage: "adjudication", done: 120, total: 400, updated_utc: new Date(Date.now() - 10 * 60000).toISOString() });
+    assert.equal(st.hidden, false);
+    assert.deepEqual(st.stages, ["done:Frame labeling", "now*:Adjudication", "next:Frame locked", "next:Sample drawn", "next:Authoring"]);
+    assert.equal(st.bar, "30%");
+    assert.deepEqual(st.spoken.slice(0, 3), ["Frame labeling, done", "Adjudication, now", "Frame locked, next"], "a screen reader hears each stage's state");
+    assert.match(st.line, /^120 of 400 disagreements settled \(30%\)\. Updated ([A-Z][a-z]{2} \d{1,2}, )?\d{1,2}:\d\d\s[AP]M\.$/);
+    assert.ok(st.wide <= 390, `no sideways scroll at 390 px with the strip (${st.wide})`);
+    await p15.click("#theme-toggle");
+    assert.ok((await strip()).wide <= 390, "no sideways scroll in light either");
+    await p15.click("#theme-toggle");
+    st = await stripWith({ stage: "frame-labeling", done: 18837, total: 18838 });
+    assert.match(st.line, /^18,837 of 18,838 statements labeled \(99%\)\.$/, "the percent rounds down, never 100 early");
+    st = await stripWith({ stage: "adjudication", done: 1, total: 2, updated_utc: "2025-11-30T16:00:00Z" });
+    assert.match(st.line, /^1 of 2 disagreements settled \(50%\)\. Last update Nov 30, 2025, \d{1,2}:00\s[AP]M, no change in over 6 hours\.$/,
+      "an old update says so, with the year");
+    st = await stripWith({ stage: "adjudication", done: 1, total: 2, updated_utc: "2099-01-01T00:00:00Z" });
+    assert.equal(st.line, "1 of 2 disagreements settled (50%).", "a time in the future is dropped");
+    st = await stripWith({ stage: "frame-locked", done: null, total: null });
+    assert.deepEqual([st.hidden, st.bar, st.line], [false, null, "Now: frame locked."]);
+    assert.equal(st.stages[2], "now*:Frame locked");
+    for (const bad of [{ stage: "adjudication", done: 500, total: 400 }, { stage: "bogus", done: 1, total: 2 },
+      { stage: "adjudication", done: 1 }, { stage: "adjudication", done: 1.5, total: 2 }, "frame-labeling",
+      { stage: "adjudication", done: "120", total: "400" }, { stage: "adjudication", done: 0, total: 0 },
+      { stage: "adjudication", done: 1e300, total: 1e308 }, { stage: "constructor", done: 1, total: 2 }]) {
+      assert.equal((await stripWith(bad)).hidden, true, `a bad pipeline hides the strip: ${JSON.stringify(bad)}`);
+    }
+    await p15.close();
+
     assert.deepEqual(errors, []);
     if (shotsDir) {
       for (const name of ["empty", "loaded", "live-today", "forward-grouped"]) await shoot(browser, hub, name, shotsDir);
       console.log(`screenshots in ${shotsDir}`);
     }
-    console.log("site browser test: 14 cases passed");
+    console.log("site browser test: 15 cases passed");
   } finally {
     await browser.close();
     hub.close();

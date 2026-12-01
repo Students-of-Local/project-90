@@ -444,6 +444,18 @@ class Router:
         return not (lane.not_after and self.now() >= lane.not_after)
 
 
+MODEL_FAMILIES = (
+    ("anthropic", ("claude", "haiku", "sonnet", "opus")), ("google", ("gemini", "gemma")),
+    ("openai", ("gpt-oss",)), ("meta", ("llama",)), ("zai", ("glm",)),
+)
+
+
+def model_family(model: str) -> str:
+    """Who trained a model, from its id: the held-out cases are never written by the spec author's family."""
+    name = model.lower()
+    return next((family for family, marks in MODEL_FAMILIES if any(mark in name for mark in marks)), "unknown")
+
+
 def reply_key(request_key: str, model: str) -> str:
     return hashlib.sha256(f"{request_key}\0{model}".encode()).hexdigest()
 

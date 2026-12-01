@@ -7,11 +7,13 @@ same seeds, inside a git worktree that only the queue uses.
 from __future__ import annotations
 
 import fcntl
+import hashlib
 import json
 import logging
 import os
 import queue as stdqueue
 import re
+import shutil
 import sqlite3
 import subprocess
 import threading
@@ -23,7 +25,7 @@ from functools import cached_property
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from p90.factory.lanes import LaneConfig, load_lanes
+from p90.factory.lanes import GIT_SAFE, LaneConfig, key_free_env, load_lanes
 from p90.factory.ledger import Ledger, lane_status, state_dir
 from p90.factory.router import BatchPending, LaneExhausted, NoOpenLane, ReplyLost, RouteError
 from p90.schema import repo_root
@@ -69,6 +71,10 @@ class HeldoutLeak(QueueError):
     pass
 
 
+class HeldoutFailed(QueueError):
+    """The blind grading failed: terminal for this attempt, so the family fails at once with no retries."""
+
+
 @dataclass(frozen=True)
 class StageContext:
     """What an author stage gets. It never names where the held-out cases are."""
@@ -99,6 +105,67 @@ HELDOUT_STAGE = "heldout"
 QUEUE_STAGES = STAGES[STAGES.index(HELDOUT_STAGE):]
 HELDOUT_FILE = "heldout.jsonl"
 HELDOUT_LINE_MIN = 16  # shorter lines, such as "{}", are too common to call a copied case
+
+
+# Git's own files a stage must leave alone, inside the common git dir and the worktree's private one.
+GIT_PINNED = ("config", "config.worktree", "info/attributes", "info/exclude")
+SAFE_PATH = re.compile(r"[^A-Za-z0-9._/-]")
+
+
+def stage_paths(family_id: str, stage: str) -> tuple[str, ...]:
+    """The paths a stage may change; one ending in "/" covers everything under it."""
+    skill, attempts = f"skills/{family_id}", ("research/frame/attempts.jsonl", f"research/frame/attempts/{family_id}.jsonl")
+    return {
+        "spec": (f"{skill}/manifest.json", f"{skill}/SKILL.md", f"{skill}/scripts/check.py", f"{skill}/scripts/render.py",
+                 f"{skill}/protocol.json", f"tests/skills/test_{family_id.replace('-', '_')}_check.py",
+                 f"registry/domains/factory-{family_id}.json"),
+        "generator": (f"{skill}/gen/gen_dev.py", f"{skill}/evals/dev.jsonl"),
+        "dev_eval": (f"{skill}/SKILL.md", f"{skill}/scripts/render.py", f"runs/{family_id}/"),
+        "heldout": (f"{skill}/evals/heldout.jsonl", f"results/{family_id}/", f"runs/{family_id}/", *attempts),
+        "certified": (f"research/frame/coverage/{family_id}.jsonl", f"results/{family_id}/", f"runs/{family_id}/", *attempts),
+    }.get(stage, ())
+
+
+def allowed(path: str, paths: Iterable[str]) -> bool:
+    return any(path == p or (p.endswith("/") and path.startswith(p)) or p.startswith(path + "/") for p in paths)
+
+
+def safe_path(path: str) -> str:
+    """A path as a parked reason may show it: short, and plain characters only."""
+    return SAFE_PATH.sub("?", path)[:120]
+
+
+def path_hash(path: Path) -> str | None:
+    """A symlink by its target, a file by its bytes, None for nothing there."""
+    if path.is_symlink():
+        return "link:" + os.readlink(path)
+    if path.is_file():
+        return hashlib.sha256(path.read_bytes()).hexdigest()
+    return "dir" if path.is_dir() else "other" if os.path.lexists(path) else None
+
+
+def snapshot(root: Path) -> dict[str, str]:
+    """A hash of every path in the worktree but git's own, ignored files included."""
+    seen = {}
+    for folder, dirs, names in os.walk(root):
+        here = Path(folder)
+        if here == root:
+            dirs[:] = [d for d in dirs if d != ".git"]
+            names = [n for n in names if n != ".git"]
+        for name in [*dirs, *names]:
+            seen[(here / name).relative_to(root).as_posix()] = path_hash(here / name)
+    return seen
+
+
+def pinned_bytes(paths: Iterable[Path]) -> dict[Path, bytes | None]:
+    """Each file's bytes, or for a hooks folder the names in it; None for nothing there."""
+    found = {}
+    for path in paths:
+        if path.name == "hooks":
+            found[path] = b"\0".join(sorted(p.name.encode() for p in path.iterdir())) if path.is_dir() else None
+        else:
+            found[path] = path.read_bytes() if path.is_file() and not path.is_symlink() else None
+    return found
 
 
 WEBHOOK_DEADLINE_SECONDS = 15.0
@@ -322,12 +389,27 @@ class Queue:
         """Held briefly around fetch and worktree changes, which share the main repository."""
         return self._lock("repo", wait=True)
 
+    @cached_property
+    def _git_env(self) -> dict[str, str]:
+        """The process env minus every lane key, account and hub token, read literally by pathspecs."""
+        return key_free_env(self.key_values)
+
+    def _run_git(self, *args: str, cwd: Path | None = None) -> subprocess.CompletedProcess:
+        return subprocess.run(["git", *GIT_SAFE, *args], cwd=cwd or self.repo, capture_output=True, env=self._git_env)
+
     def _git(self, *args: str, cwd: Path | None = None) -> str:
-        done = subprocess.run(["git", *args], cwd=cwd or self.repo, capture_output=True)
+        done = self._run_git(*args, cwd=cwd)
         if done.returncode:
             # git's own message can carry a remote URL with a token, so it is not repeated.
             raise QueueError(f"git {args[0]} failed (exit {done.returncode})")
         return done.stdout.decode("utf-8", "replace").strip()
+
+    def _git_files(self, worktree: Path) -> dict[Path, bytes | None]:
+        """Git's own config, attribute and hook files for this worktree, as a stage found them."""
+        common, private = (Path(self._git("rev-parse", "--path-format=absolute", flag, cwd=worktree))
+                           for flag in ("--git-common-dir", "--git-dir"))
+        return pinned_bytes([*(folder / name for folder in (common, private) for name in GIT_PINNED),
+                             common / "hooks", private / "hooks"])
 
     def _worktree(self, family_id: str, branch: str, start: str) -> Path:
         path = (self.directory / "worktrees" / family_id).resolve()
@@ -344,43 +426,85 @@ class Queue:
             path.rename(path.with_name(f"{family_id}.broken-{time.time_ns()}"))
         with self._repo_lock():
             # A kill during `worktree add` leaves the entry locked, which prune would skip.
-            subprocess.run(["git", "worktree", "unlock", str(path)], cwd=self.repo, capture_output=True)
+            self._run_git("worktree", "unlock", str(path))
             self._git("worktree", "prune")
             if self._git("branch", "--list", branch):
                 self._git("worktree", "add", "-q", str(path), branch)
             else:
-                self._git("worktree", "add", "-q", "-b", branch, str(path), start)
+                # --no-track: tracking writes the shared git config, which another family's stage pin refuses.
+                self._git("worktree", "add", "-q", "--no-track", "-b", branch, str(path), start)
         return path
 
     def _stage_of_head(self, worktree: Path) -> str:
         return self._git("log", "-1", "--format=%(trailers:key=P90-Stage,valueonly)", cwd=worktree)
 
     def _commit(self, worktree: Path, family_id: str, stage: str, parent: str) -> None:
-        """Exactly one commit per stage, refused if it would carry a key value.
+        """Exactly one commit per stage, of the stage's own paths only, refused if it would carry a key value.
 
-        Only the queue's own stages may add held-out cases, and no stage after the grading
-        may change a skill.
+        Only the queue's own stages may add held-out cases; no stage after the grading may change a
+        skill, since none has a skill path in `stage_paths`.
         """
-        self._git("reset", "-q", "--soft", parent, cwd=worktree)
-        self._git("add", "-A", cwd=worktree)
-        diff = subprocess.run(
-            ["git", "diff", "--cached", "--text", "--no-ext-diff", "--no-textconv", parent], cwd=worktree, capture_output=True, check=True
-        ).stdout
-        leak = None
+        self._git("reset", "-q", parent, cwd=worktree)  # nothing a stage staged or committed itself is kept
+        status = self._run_git("status", "--porcelain=v1", "-z", "--untracked-files=all", "--no-renames", cwd=worktree)
+        if status.returncode:
+            raise QueueError(f"git status failed (exit {status.returncode})")
+        changed = [entry[3:] for entry in status.stdout.decode("utf-8", "surrogateescape").split("\0") if entry]
+        self._refuse_outside(worktree, family_id, stage, parent, changed)
+        if changed:
+            self._git("add", "-A", "--", *changed, cwd=worktree)
+        done = self._run_git("diff", "--cached", "--text", "--no-ext-diff", "--no-textconv", parent, cwd=worktree)
+        if done.returncode:
+            raise QueueError(f"git diff failed (exit {done.returncode})")
+        diff, leak = done.stdout, None
         if any(value.encode() in diff for value in self.key_values):
             leak = LeakedCredential("stage output contained a credential value; it was discarded")
         elif stage not in QUEUE_STAGES and self._carries_heldout(worktree, family_id, parent, diff):
             leak = HeldoutLeak("stage output contained held-out cases; it was discarded")
-        elif stage != HELDOUT_STAGE and stage in QUEUE_STAGES and any(
-            name.startswith("skills/") for name in self._changed(worktree, parent)
-        ):
-            leak = HeldoutLeak("a skill changed after the held-out grading; it was discarded")
         if leak:
-            self._git("reset", "-q", "--hard", parent, cwd=worktree)
-            self._git("clean", "-qfd", cwd=worktree)
+            self._reset(worktree, parent)
             raise leak
         message = f"factory({family_id}): {stage}\n\nP90-Stage: {stage}"
         self._git("commit", "-q", "--allow-empty", "-m", message, cwd=worktree)
+
+    def _reset(self, worktree: Path, parent: str) -> None:
+        self._git("reset", "-q", "--hard", parent, cwd=worktree)
+        self._git("clean", "-qfd", cwd=worktree)  # ignored files such as runs/ stay
+
+    def _refuse_outside(self, worktree: Path, family_id: str, stage: str, parent: str, changed: Iterable[str],
+                        before: Mapping[str, str] | None = None) -> None:
+        """Refuse a stage that changed a path outside its allowlist; the worktree goes back to `parent`, and
+        an ignored file the stage made or changed there is removed, since reset and clean leave those."""
+        outside = sorted(path for path in changed if not allowed(path, stage_paths(family_id, stage)))
+        if not outside:
+            return
+        shown = next((path for path in outside if path_hash(worktree / path) not in ("dir", None)), outside[0])
+        self._reset(worktree, parent)
+        for path in outside if before is not None else ():
+            target, now = worktree / path, path_hash(worktree / path)
+            if now is None or now == before.get(path):
+                continue
+            if now != "dir":
+                target.unlink()
+            elif before.get(path) is None:
+                shutil.rmtree(target)
+        raise QueueError(f"{stage} stage changed a path it may not: {safe_path(shown)}")
+
+    def _guard(self, worktree: Path, family_id: str, stage: str, parent: str, before: Mapping[str, str],
+               pinned: Mapping[Path, bytes | None]) -> None:
+        """After a stage: git's own files are as they were (else put back and refused), and no path, tracked,
+        untracked or ignored, changed outside the stage's allowlist."""
+        if pinned_bytes(pinned) != dict(pinned):
+            hooks = any(path.name == "hooks" and data != pinned[path] for path, data in pinned_bytes(pinned).items())
+            for path, data in pinned.items():
+                if path.name != "hooks" and (path.is_symlink() or path.exists()):
+                    path.unlink()
+                if path.name != "hooks" and data is not None:
+                    path.write_bytes(data)
+            self._reset(worktree, parent)
+            raise QueueError(f"{stage} stage changed git's own files" + (" (hooks)" if hooks else ""))
+        after = snapshot(worktree)
+        changed = [path for path in sorted(set(before) | set(after)) if before.get(path) != after.get(path)]
+        self._refuse_outside(worktree, family_id, stage, parent, changed, before)
 
     def _heldout_path(self, family_id: str) -> Path:
         return self.directory / "heldout" / f"{family_id}.jsonl"
@@ -450,7 +574,7 @@ class Queue:
             worktree = self._worktree(family_id, branch, base)
             if self._stage_of_head(worktree) != STAGES[0]:
                 self._commit(worktree, family_id, STAGES[0], self._git("rev-parse", "HEAD", cwd=worktree))
-            self._git("push", "-q", "-u", "origin", branch, cwd=worktree)
+            self._git("push", "-q", "origin", branch, cwd=worktree)  # no -u, for the same reason as --no-track
             with self._db() as db:
                 db.execute(
                     "INSERT INTO families (id, stage, branch, last_commit, seeds) VALUES (?, ?, ?, ?, ?)",
@@ -512,6 +636,10 @@ class Queue:
         except LANE_WAITS as error:
             self._park(family_id, str(error), counted=False)
             self.wakes.append(self._wake(error))
+        except HeldoutFailed as error:
+            self._update(family_id, parked_reason=str(error), status="queued")
+            self._fail(family_id)
+            self.wakes.append(None)
         except (RouteError, QueueError) as error:
             self._park(family_id, str(error))
             self.wakes.append(None)
@@ -578,18 +706,26 @@ class Queue:
                 and self._git("rev-parse", "HEAD^", cwd=worktree) == parent
             )
             if not committed:  # else: the stage finished and only the push or the row is missing
-                self._git("reset", "-q", "--hard", parent, cwd=worktree)
-                self._git("clean", "-qfd", cwd=worktree)  # ignored files such as runs/ stay
+                self._reset(worktree, parent)
+                before, pinned = snapshot(worktree), self._git_files(worktree)
                 self._update(family_id, attempts=row["attempts"] + 1, parked_reason="")
                 self._emit(family_id, stage, "started")
                 seeds = tuple(json.loads(row["seeds"]))
-                if stage in QUEUE_STAGES:
-                    self._grade(family_id, seeds, worktree, stage)
-                else:
-                    runner(StageContext(
-                        family_id, stage, seeds, worktree, row["lane_last_used"],
-                        self._heldout_writer(family_id) if stage == "generator" else None,
-                    ))
+                try:
+                    if stage in QUEUE_STAGES:
+                        self._grade(family_id, seeds, worktree, stage)
+                    else:
+                        runner(StageContext(
+                            family_id, stage, seeds, worktree, row["lane_last_used"],
+                            self._heldout_writer(family_id) if stage == "generator" else None,
+                        ))
+                except BaseException:  # a raising stage gets the same restore, then its own error goes on
+                    try:
+                        self._guard(worktree, family_id, stage, parent, before, pinned)
+                    except Exception as error:  # QueueError: it put something back
+                        LOG.warning("family %s: %s stage raised; guard: %s", family_id, stage, type(error).__name__)
+                    raise
+                self._guard(worktree, family_id, stage, parent, before, pinned)
                 self._commit(worktree, family_id, stage, parent)
             self._git("push", "-q", "origin", row["branch"], cwd=worktree)
             self._update(

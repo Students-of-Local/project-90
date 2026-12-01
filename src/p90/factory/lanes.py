@@ -5,6 +5,7 @@ configuration; a lane only names the environment variable that holds one.
 """
 from __future__ import annotations
 
+import os
 import tomllib
 import urllib.parse
 from collections.abc import Mapping
@@ -70,6 +71,8 @@ class Lane:
 
 # The factory process also holds the hub's bearers, so they are redacted and kept out of commits too.
 HUB_TOKEN_ENVS = ("P90_ADMIN_TOKEN", "P90_WEBHOOK_TOKEN")
+# Every factory git call: model code that reached git's config or hooks still cannot make git run a command.
+GIT_SAFE = ("-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "commit.gpgSign=false")
 
 
 @dataclass(frozen=True)
@@ -202,3 +205,18 @@ def load_lanes(path: Path | None = None) -> LaneConfig:
         if unpriced:
             raise ConfigError(f"Credit lane {lane.id!r} has models without a price: {unpriced}")
     return LaneConfig(lanes, prices)
+
+
+def key_free_env(secrets: tuple[str, ...], env: Mapping[str, str] | None = None) -> dict[str, str]:
+    """`env` (default this process's) minus every variable holding a lane key, account or hub token value, with
+    pathspecs read literally: for git, and for gh, which keeps its own GH_TOKEN, GITHUB_TOKEN or config."""
+    source = os.environ if env is None else env
+    return {**{k: v for k, v in source.items() if not any(value in v for value in secrets)}, "GIT_LITERAL_PATHSPECS": "1"}
+
+
+def git_env() -> dict[str, str]:
+    """key_free_env for the default lanes config; with no config to read, every P90_ variable goes too."""
+    try:
+        return key_free_env(load_lanes().secrets(os.environ))
+    except (OSError, ConfigError):
+        return {k: v for k, v in key_free_env(()).items() if not k.startswith("P90_")}

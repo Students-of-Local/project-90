@@ -5,12 +5,14 @@ import errno
 import hashlib
 import json
 import os
+import secrets
 import shutil
 import stat
 import subprocess
 import sys
 import tempfile
 import threading
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -221,6 +223,120 @@ def _resolve_script_cmd(
     raise ValueError(f"Unsupported skill script extension: {staged_script.suffix}")
 
 
+# Runs `cmd` (paths relative to the staging dir) on a copy of the staging dir and returns text output, in place
+# of a plain subprocess: the factory passes its sandbox for model-written scripts. Called with `stdin=` bytes too.
+Executor = Callable[..., "subprocess.CompletedProcess[str]"]
+
+# Factory grading never runs a checker's own __main__. This driver, ours, reads a random nonce from stdin before it
+# loads scripts/check.py as a module, then for each [phase, case, output] job calls check_grade(case, output) or
+# check_runtime(case["input"], output). A job passes only when the call returns normally with an empty list; an
+# exception, a non-list or a non-empty list is a failure whose FIX lines are the log. Only a last stdout line that
+# starts with the nonce is the verdict, so text the checker prints is none. Known limit, as for TEST_DRIVER: code in
+# the same interpreter can walk the frames or patch what the driver calls, and so learn the nonce or change its line.
+CHECK_DRIVER = """import contextlib, importlib.util, io, json, os, sys
+def main():
+    nonce, jobs = sys.stdin.readline().strip(), json.loads(sys.stdin.read())
+    # Bound before the checker loads, so rebinding these names in their modules or in builtins changes nothing here.
+    dumps, write, flush, leave, kind, size, text = json.dumps, os.write, sys.__stdout__.flush, os._exit, type, len, str
+    quiet, buffer, get = contextlib.redirect_stdout, io.StringIO, getattr
+    spec = importlib.util.spec_from_file_location("p90_check", "scripts/check.py")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules["p90_check"] = module
+    try:
+        with quiet(buffer()):
+            spec.loader.exec_module(module)
+        broken = None
+    except BaseException:
+        broken = "FIX: scripts/check.py did not load"
+    verdicts = []
+    for phase, case, output in jobs:
+        name = "check_grade" if phase == "grade" else "check_runtime"
+        if broken:
+            verdicts.append([broken])
+            continue
+        found = None
+        try:
+            with quiet(buffer()):
+                found = get(module, name)(*((case,) if phase == "grade" else (case["input"],)), output)
+        except BaseException:
+            verdicts.append(["FIX: " + name + " raised an exception"])
+            continue
+        if kind(found) is not list:
+            verdicts.append(["FIX: " + name + " must return a list of FIX lines"])
+            continue
+        if size(found) == 0:
+            verdicts.append([])
+            continue
+        problems = []
+        for item in found[:]:
+            try:
+                problems.append("" + text(item))
+            except BaseException:
+                problems.append("FIX: " + name + " returned a problem that is not text")
+        verdicts.append(problems or ["FIX: " + name + " returned problems"])
+    try:
+        flush()
+    except BaseException:
+        pass
+    data = ("\\n" + nonce + " " + dumps(verdicts) + "\\n").encode()
+    while data:
+        data = data[write(1, data):]
+    leave(0)
+main()
+"""
+
+
+def checker_files(checker_path: Path) -> dict[str, Path]:
+    """What factory grading stages, the same for the data gates and the evals: scripts/check.py, and
+    scripts/render.py when the skill has one beside it."""
+    files = {"scripts/check.py": checker_path}
+    render = checker_path.parent / "render.py"
+    if render.is_file() and not render.is_symlink():
+        files["scripts/render.py"] = render
+    return files
+
+
+def driver_stdin(jobs: list[list[Any]]) -> tuple[str, bytes]:
+    """A fresh nonce, and CHECK_DRIVER's stdin for `jobs`."""
+    nonce = secrets.token_hex(16)
+    return nonce, (nonce + "\n" + json.dumps(jobs, ensure_ascii=False)).encode()
+
+
+def driver_verdicts(stdout: str, returncode: int, nonce: str, count: int) -> list[list[str]] | None:
+    """CHECK_DRIVER's problems for each job, or None when the run did not end with its own verdict line."""
+    lines = stdout.splitlines()
+    if returncode != 0 or not lines or not lines[-1].startswith(nonce + " "):
+        return None
+    try:
+        found = json.loads(lines[-1][len(nonce) + 1:])
+    except ValueError:
+        return None
+    if not (isinstance(found, list) and len(found) == count
+            and all(isinstance(p, list) and all(isinstance(s, str) for s in p) for p in found)):
+        return None
+    return found
+
+
+def _execute(cmd: list[str], staging_dir: Path, timeout: float, executor: Executor | None) -> subprocess.CompletedProcess:
+    if executor is not None:
+        return executor(cmd, staging_dir, timeout)
+    return subprocess.run(cmd, cwd=str(staging_dir), env=_isolated_env(staging_dir), capture_output=True, text=True,
+                          timeout=timeout)
+
+
+def _command(staged_script: Path, staging_dir: Path, compile_timeout: float, executor: Executor | None) -> list[str]:
+    """The script's command; for an executor, python only, isolated, with its path relative to the staging dir."""
+    if executor is None:
+        return _resolve_script_cmd(staged_script, staging_dir, compile_timeout=compile_timeout)
+    if staged_script.suffix.lower() != ".py":
+        raise ValueError(f"Only python scripts run through an executor: {staged_script.name}")
+    return ["python3", "-I", staged_script.relative_to(staging_dir).as_posix()]
+
+
+def _arg(path: Path, staging_dir: Path, executor: Executor | None) -> str:
+    return path.relative_to(staging_dir).as_posix() if executor is not None else str(path)
+
+
 def _stage_script(script_path: Path, staging_dir: Path) -> Path:
     if script_path.is_symlink() or not script_path.is_file():
         raise ValueError(f"Refusing to stage non-regular or symlinked script: {script_path}")
@@ -240,33 +356,50 @@ def run_checker(
     *,
     compile_timeout: float = DEFAULT_COMPILE_TIMEOUT_S,
     include_input: bool = False,
+    executor: Executor | None = None,
 ) -> CheckResult:
     """Invoke a skill's checker in an isolated temp dir; compiles before writing payloads."""
     if phase not in {"runtime", "grade"}:
         raise ValueError(f"Invalid checker phase: {phase}")
     effective_payload = runtime_case_payload(payload, include_input=include_input) if phase == "runtime" else payload
+    if executor is not None:
+        return _driver_check(checker_path, phase, effective_payload, candidate_output, timeout, executor)
     with tempfile.TemporaryDirectory(prefix="p90-check-") as tmp:
         staging_dir = Path(tmp)
         staged_checker = _stage_script(checker_path, staging_dir)
-        cmd_prefix = _resolve_script_cmd(staged_checker, staging_dir, compile_timeout=compile_timeout)
+        cmd_prefix = _command(staged_checker, staging_dir, compile_timeout, executor)
         case_file = staging_dir / "case.json"
         out_file = staging_dir / "output.txt"
         case_file.write_text(json.dumps(effective_payload, ensure_ascii=False, indent=2), encoding="utf-8")
         out_file.write_text(candidate_output, encoding="utf-8")
-        cmd = [*cmd_prefix, phase, "--case", str(case_file), "--output", str(out_file)]
-        proc = subprocess.run(
-            cmd,
-            cwd=str(staging_dir),
-            env=_isolated_env(staging_dir),
-            capture_output=True,
-            text=True,
-            timeout=timeout,
-        )
+        cmd = [*cmd_prefix, phase, "--case", _arg(case_file, staging_dir, executor),
+               "--output", _arg(out_file, staging_dir, executor)]
+        proc = _execute(cmd, staging_dir, timeout, executor)
         combined = (proc.stdout or "").strip()
         if proc.stderr:
             stderr = proc.stderr.strip()
             combined = f"{combined}\n{stderr}".strip() if combined else stderr
         return CheckResult(passed=proc.returncode == 0, output=combined, exit_code=proc.returncode)
+
+
+def _driver_check(checker_path: Path, phase: str, case: dict[str, Any], output: str, timeout: float,
+                  executor: Executor) -> CheckResult:
+    """The factory path: CHECK_DRIVER decides, on the same staged files the data gates use."""
+    if checker_path.suffix.lower() != ".py":
+        raise ValueError(f"Only python scripts run through an executor: {checker_path.name}")
+    with tempfile.TemporaryDirectory(prefix="p90-check-") as tmp:
+        staging_dir = Path(tmp)
+        for rel, source in checker_files(checker_path).items():
+            if _stage_script(source, staging_dir).relative_to(staging_dir).as_posix() != rel:
+                raise ValueError(f"Unexpected staged path for {source.name}")
+        nonce, stdin = driver_stdin([[phase, case, output]])
+        proc = executor(["python3", "-I", "-c", CHECK_DRIVER], staging_dir, timeout, stdin=stdin)
+    found = driver_verdicts(proc.stdout or "", proc.returncode, nonce, 1)
+    if found is None:
+        log = "\n".join(part for part in ("FIX: the checker gave no verdict", (proc.stderr or "").strip()) if part)
+        return CheckResult(passed=False, output=log, exit_code=proc.returncode or 1)
+    problems = found[0]
+    return CheckResult(passed=not problems, output="\n".join(problems) or "PASS", exit_code=1 if problems else 0)
 
 
 def run_renderer(
@@ -277,6 +410,7 @@ def run_renderer(
     *,
     skill_id: str | None = None,
     compile_timeout: float = DEFAULT_COMPILE_TIMEOUT_S,
+    executor: Executor | None = None,
 ) -> CheckResult:
     """Invoke a skill's renderer in an isolated staging dir; `--case` allowed only for pinned legacy digests."""
     resolved = renderer_path.resolve()
@@ -287,25 +421,18 @@ def run_renderer(
     with tempfile.TemporaryDirectory(prefix="p90-render-") as tmp:
         staging_dir = Path(tmp)
         staged_renderer = _stage_script(renderer_path, staging_dir)
-        cmd_prefix = _resolve_script_cmd(staged_renderer, staging_dir, compile_timeout=compile_timeout)
+        cmd_prefix = _command(staged_renderer, staging_dir, compile_timeout, executor)
         out_file = staging_dir / "raw.txt"
         out_file.write_text(raw_output, encoding="utf-8")
-        cmd = [*cmd_prefix, "--input", str(out_file)]
+        cmd = [*cmd_prefix, "--input", _arg(out_file, staging_dir, executor)]
         if runtime_payload is not None and is_frozen_legacy_renderer(derived_sid, staged_renderer):
             case_file = staging_dir / "case.json"
             case_file.write_text(
                 json.dumps(runtime_case_payload(runtime_payload, include_input=True), ensure_ascii=False, indent=2),
                 encoding="utf-8",
             )
-            cmd.extend(["--case", str(case_file)])
-        proc = subprocess.run(
-            cmd,
-            cwd=str(staging_dir),
-            env=_isolated_env(staging_dir),
-            capture_output=True,
-            text=True,
-            timeout=timeout,
-        )
+            cmd.extend(["--case", _arg(case_file, staging_dir, executor)])
+        proc = _execute(cmd, staging_dir, timeout, executor)
         combined = (proc.stdout or "").strip()
         if proc.stderr:
             stderr = proc.stderr.strip()

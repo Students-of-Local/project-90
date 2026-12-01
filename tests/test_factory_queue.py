@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from p90.factory.queue import LeakedCredential, Queue, QueueError
+from p90.factory.queue import LeakedCredential, Queue, QueueError, stage_paths
 from tests.test_factory_router import CFG, FAKE
 
 KEY = FAKE["P90_CLAUDE_1_KEY"]
@@ -26,8 +26,19 @@ def write_cases(ctx) -> None:
         ctx.write_heldout(TEST_CASES)
 
 
+def stage_file(ctx, text: str) -> None:
+    """Write `text` where the stage may write, as a real stage would; nowhere for a stage that may write nothing."""
+    paths = stage_paths(ctx.family_id, ctx.stage)
+    if not paths:
+        return
+    folders = [p for p in paths if p.endswith("/") and not p.startswith("runs/")]
+    target = ctx.worktree / (folders[0] + "note.txt" if folders else paths[1 if ctx.stage == "spec" else 0])
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(text)
+
+
 def grade(ctx) -> None:
-    (ctx.worktree / "graded.txt").write_text(f"graded {ctx.seeds}")
+    stage_file(ctx, f"graded {ctx.seeds}")
 
 
 class QueueHarness(unittest.TestCase):
@@ -73,13 +84,14 @@ class QueueCase(QueueHarness):
     def test_a_commit_carrying_a_key_is_refused_and_discarded(self) -> None:
         self.queue.add("f1")
         worktree = self.state / "worktrees" / "f1"
-        (worktree / "notes.bin").write_bytes(b"\x00" + KEY.encode())
+        (worktree / "skills" / "f1").mkdir(parents=True)
+        (worktree / "skills" / "f1" / "SKILL.md").write_bytes(b"\x00" + KEY.encode())
         self.git(worktree, "add", "-A")
         self.git(worktree, "commit", "-q", "-m", "an earlier commit of the same stage")
         with self.assertRaises(LeakedCredential):
             self.queue._commit(worktree, "f1", "spec", self.family()["last_commit"])
         self.assertEqual(self.git(worktree, "rev-parse", "HEAD"), self.family()["last_commit"])
-        self.assertFalse((worktree / "notes.bin").exists())
+        self.assertFalse((worktree / "skills" / "f1" / "SKILL.md").exists())
 
     def test_a_worktree_broken_by_a_kill_is_rebuilt_without_deleting_it(self) -> None:
         self.queue.add("f1")
