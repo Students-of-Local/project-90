@@ -527,10 +527,11 @@ class Author:
         return None
 
     def renderer_audit(self, root: Path, family_id: str) -> str | None:
-        """CI's audit-honesty renderer probes, run on the dev cases with render.py in the sandbox: the first high or
-        critical finding, else None. It is the audit's own code, so a renderer that passes here passes there."""
+        """CI's audit-honesty renderer probes, run on the dev cases with render.py in the sandbox: the first finding
+        CI would block on, else None. It is the audit's own probe code and pass rule; only CI's held-out text scan of
+        the rendered output is left out, since the gate never sees held-out cases."""
         for finding in renderer_findings(family_id, root, executor=sandbox_executor(self.sandbox)):
-            if finding.severity in ("high", "critical"):
+            if finding.blocking:
                 return f"renderer audit {finding.code}"
         return None
 
@@ -541,6 +542,9 @@ class Author:
         unchanged; every other gate then reads the files exactly as the queue will commit them.
         """
         paths = skill_paths(family_id)
+        render = root / paths["render"]
+        if render.is_symlink() or render.exists():  # first: the checker tests and skill_gate could both run it
+            return "renderer at spec"
         test = root / paths["test"]
         if test.is_symlink() or not test.is_file():
             return "checker tests"
@@ -551,9 +555,6 @@ class Author:
                             stdin=f"{nonce}\n".encode())
         if snapshot(root) != before or done.returncode != 0 or not tests_passed(done.stdout, nonce):
             return "checker tests"
-        render = root / paths["render"]
-        if render.is_symlink() or render.exists():  # before skill_gate, which would run it
-            return "renderer at spec"
         gate = self.skill_gate(root, family_id)
         if gate:
             return gate

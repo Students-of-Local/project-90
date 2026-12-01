@@ -1,14 +1,16 @@
-"""A skill's renderer is wired whenever it exists, and a dev fix round may wire one (renderer wiring, cases 1 to 25)."""
+"""A skill's renderer is wired whenever it exists, and a dev fix round may wire one (renderer wiring, cases 1 to 26)."""
 from __future__ import annotations
 
 import json
 import re
 from pathlib import Path
+from unittest import mock
 
 from p90.factory.author import PROMPTS, Author, graded_files
 from p90.factory.outcomes import outcomes
 from p90.factory.queue import QueueError
 from p90.factory.sandbox import sandbox_run
+from p90.honesty import HonestyFinding
 from tests.factory_family_fixtures import FAMILY_ID, context, reply
 from tests.test_factory_grader import SKILL, SKILL_MD_PATH, Harness, rows
 
@@ -164,9 +166,20 @@ class RendererProbe(Wiring):
         self.assertEqual((author.skill_gate(self.worktree, FAMILY_ID), renders()), ("scan", []))
         self.assertEqual((author.spec_gate(self.worktree, FAMILY_ID), renders()), ("renderer at spec", []))
         self.write(RENDER_PATH, RENDER_PY)
-        self.assertEqual((author.spec_gate(self.worktree, FAMILY_ID), renders()), ("renderer at spec", []))
+        argv.clear()
+        self.assertEqual((author.spec_gate(self.worktree, FAMILY_ID), argv), ("renderer at spec", []))  # not even the tests
         self.assertIsNone(author.skill_gate(self.worktree, FAMILY_ID))
         self.assertGreaterEqual(len(renders()), 5)  # three bad replies and a valid pair, all through the sandbox
+
+    def test_case_26_the_gate_blocks_on_every_finding_ci_blocks_on(self) -> None:
+        self.write(MANIFEST_PATH, self.changed(renderer="scripts/render.py", output_schema=EXTRACTED,
+                                               honesty_probe_inputs=FLAT_PINS))
+        self.write(RENDER_PATH, RENDER_PY)
+        for severity, expected in (("info", None), ("low", "renderer audit X"), ("medium", "renderer audit X")):
+            found = [HonestyFinding("X", severity, "m", "scripts/render.py")]
+            with self.subTest(severity=severity), mock.patch("p90.factory.author.renderer_findings", return_value=found):
+                self.assertEqual(self.gate(), expected)
+                self.assertEqual(found[0].blocking, expected is not None)  # the same rule audit-honesty fails CI on
 
     def test_case_19_the_spec_stage_writes_no_renderer(self) -> None:
         self.write(MANIFEST_PATH, self.changed(renderer="scripts/render.py"))
