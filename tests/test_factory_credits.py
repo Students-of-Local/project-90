@@ -98,7 +98,8 @@ class HubTokenCase(QueueHarness):
         for value in tokens.values():
             queue.ledger.mark_exhausted("claude-1", f"echoed {value}")
             worktree = self.state / "worktrees" / "f1"
-            (worktree / "notes.txt").write_text(value)
+            (worktree / "skills" / "f1").mkdir(parents=True, exist_ok=True)
+            (worktree / "skills" / "f1" / "SKILL.md").write_text(value)
             with self.assertRaises(LeakedCredential):
                 queue._commit(worktree, "f1", "spec", queue.row("f1")["last_commit"])
         self.assertNotIn(tokens[ADMIN_ENV], queue.ledger.state_path.read_text())
