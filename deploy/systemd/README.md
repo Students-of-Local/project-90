@@ -47,8 +47,9 @@ Keys live only in the process environment. They are never written to disk, to th
   `<state dir>/factory/heldout-only.txt`, beside PAUSED, holds the held-out stage for every family it does
   not list (one id per line; blank lines and `#` comments ignored). A held family runs spec, generator and
   dev_eval, then waits at dev_eval with status queued and reason `heldout hold: heldout-only.txt`, posted
-  once. The hold spends none of its 3 tries and never fails it. With no file nobody is held; an empty,
-  comment-only or unreadable file holds every family. Set it with `p90 factory heldout-only --set a,b`,
+  once. The hold spends none of its 3 tries and never fails it. With no file only sampled families (ids
+  `s` plus four digits, from `tools/make_wave.py`) are held, so a lost or cleared file never spends their blind
+  attempts; an empty, comment-only or unreadable file holds every family. Set it with `p90 factory heldout-only --set a,b`,
   remove it with `--clear`, and show it with no flag; `p90 factory status` prints `held-out only: a, b`
-  while it exists. Every command on this state directory reads it on every pass, so once the file is
+  while it exists, and the sampled-only line without it. Every command on this state directory reads it on every pass, so once the file is
   cleared or names the family, the next pass grades it with no `p90 factory retry`.

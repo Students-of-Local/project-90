@@ -117,6 +117,9 @@ HELDOUT_STAGE = "heldout"
 # One family id per line, in the state directory beside PAUSED. When the file is there, only the families it
 # lists may start the held-out stage; the rest wait at dev_eval without spending a blind attempt.
 HELDOUT_ONLY_FILE = "heldout-only.txt"
+# A family made from the frozen sample (tools/make_wave.py) is held whether or not the file exists: its 3 blind
+# attempts (RUBRIC item 10) are spent only when a person names it, so a lost or cleared file never releases it.
+SAMPLED_FAMILY = re.compile(r"s[0-9]{4}")
 HELDOUT_HOLD_REASON = f"heldout hold: {HELDOUT_ONLY_FILE}"
 # Owned by the queue: graded, certified and opened as a PR by trusted code, never an author model.
 QUEUE_STAGES = STAGES[STAGES.index(HELDOUT_STAGE):]
@@ -171,11 +174,11 @@ def clear_heldout_only(directory: Path) -> bool:
     return True
 
 
-def heldout_only_line(directory: Path) -> str | None:
-    """`held-out only: a, b` while the list exists, else None."""
+def heldout_only_line(directory: Path) -> str:
+    """`held-out only: a, b` while the list exists; with no list, only sampled families are held."""
     ids = read_heldout_only(directory)
     if ids is None:
-        return None
+        return "held-out only: every family but sampled ones (sNNNN), which wait until listed"
     return "held-out only: " + (", ".join(sorted(ids)) or "none (every family is held)")
 
 
@@ -664,10 +667,13 @@ class Queue:
         return False
 
     def _heldout_held(self, family_id: str) -> bool:
-        """True when the held-out list exists and does not name this family. Read from the state directory on
-        every check, so every process on this queue sees the same hold, and a change applies on the next pass."""
+        """True when the list does not name this family and either the list exists or the family is sampled.
+        Read from the state directory on every check, so every process on this queue sees the same hold, and a
+        change applies on the next pass."""
         listed = read_heldout_only(self.directory)
-        return listed is not None and family_id not in listed
+        if listed is None:
+            return bool(SAMPLED_FAMILY.fullmatch(family_id))
+        return family_id not in listed
 
     def _grade(self, family_id: str, seeds: tuple[int, ...], worktree: Path, stage: str = HELDOUT_STAGE) -> None:
         path = self._heldout_path(family_id)

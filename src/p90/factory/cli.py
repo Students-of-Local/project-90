@@ -256,15 +256,14 @@ def _cmd_heldout_only(args: argparse.Namespace) -> int:
 
     directory = state_dir()
     if args.clear:
-        print("hold cleared" if clear_heldout_only(directory) else "no hold")
-        return 0
-    if args.set is not None:
+        clear_heldout_only(directory)
+    elif args.set is not None:
         try:
             write_heldout_only(directory, args.set.split(","))
         except QueueError as error:
             print(f"factory heldout-only: {error}", file=sys.stderr)
             return 2
-    print(heldout_only_line(directory) or "no hold")
+    print(heldout_only_line(directory))
     return 0
 
 
@@ -314,7 +313,7 @@ def _register_factory(sub: argparse._SubParsersAction) -> None:
     )
     choice = only.add_mutually_exclusive_group()
     choice.add_argument("--set", metavar="IDS", help="comma-separated family ids; every other family waits at dev_eval")
-    choice.add_argument("--clear", action="store_true", help="remove the list, so no family is held")
+    choice.add_argument("--clear", action="store_true", help="remove the list: no family is held but sampled ones (sNNNN)")
     only.set_defaults(func=_cmd_heldout_only)
 
 
