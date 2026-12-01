@@ -25,7 +25,7 @@ from p90.factory.outcomes import outcomes, record_outcome
 from p90.factory.queue import FIX_KEYS, QueueError, StageContext, manifest_core, manifest_hash, path_hash, snapshot
 from p90.factory.router import model_family
 from p90.factory.sandbox import sandbox_executor, sandbox_run
-from p90.honesty import _matches_top_level_schema, _valid_probe_item
+from p90.honesty import _matches_top_level_schema, _valid_probe_item, renderer_findings
 from p90.schema import MAX_SKILL_LINES, validate_skill
 from p90.security import scan_path
 
@@ -522,6 +522,17 @@ class Author:
             return "renderer"
         if not scan_path(root / "skills" / family_id, strict=True).passed:
             return "scan"
+        if named is not None:
+            return self.renderer_audit(root, family_id)  # after the scan: render.py runs only once it passed
+        return None
+
+    def renderer_audit(self, root: Path, family_id: str) -> str | None:
+        """CI's audit-honesty renderer probes, run on the dev cases with render.py in the sandbox: the first finding
+        CI would block on, else None. It is the audit's own probe code and pass rule; only CI's held-out text scan of
+        the rendered output is left out, since the gate never sees held-out cases."""
+        for finding in renderer_findings(family_id, root, executor=sandbox_executor(self.sandbox)):
+            if finding.blocking:
+                return f"renderer audit {finding.code}"
         return None
 
     def spec_gate(self, root: Path, family_id: str) -> str | None:
@@ -531,6 +542,9 @@ class Author:
         unchanged; every other gate then reads the files exactly as the queue will commit them.
         """
         paths = skill_paths(family_id)
+        render = root / paths["render"]
+        if render.is_symlink() or render.exists():  # first: the checker tests and skill_gate could both run it
+            return "renderer at spec"
         test = root / paths["test"]
         if test.is_symlink() or not test.is_file():
             return "checker tests"
@@ -544,9 +558,6 @@ class Author:
         gate = self.skill_gate(root, family_id)
         if gate:
             return gate
-        render = root / paths["render"]
-        if render.is_symlink() or render.exists():
-            return "renderer at spec"
         if not bad_output_asserted(test.read_text(encoding="utf-8")):
             return "bad output test"
         return None

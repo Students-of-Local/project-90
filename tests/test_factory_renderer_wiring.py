@@ -1,13 +1,16 @@
-"""A skill's renderer is wired whenever it exists, and a dev fix round may wire one (renderer wiring, cases 1 to 14 and 19 to 23)."""
+"""A skill's renderer is wired whenever it exists, and a dev fix round may wire one (renderer wiring, cases 1 to 26)."""
 from __future__ import annotations
 
 import json
 import re
 from pathlib import Path
+from unittest import mock
 
 from p90.factory.author import PROMPTS, Author, graded_files
 from p90.factory.outcomes import outcomes
 from p90.factory.queue import QueueError
+from p90.factory.sandbox import sandbox_run
+from p90.honesty import HonestyFinding
 from tests.factory_family_fixtures import FAMILY_ID, context, reply
 from tests.test_factory_grader import SKILL, SKILL_MD_PATH, Harness, rows
 
@@ -28,6 +31,8 @@ except Exception:
 '''
 EXTRACTED = {"type": "object", "required": ["name", "count"],
              "properties": {"name": {"type": "string"}, "count": {"type": "string"}}}
+CRASHES = "import sys\nprint(sys.argv[99])\n"  # a traceback on every reply
+STAMPS = "print('{\"name\": \"x\", \"count\": 1}')\n"  # exit 0 on anything, even an empty reply
 NESTED = {"type": "object", "required": ["name", "items"],
           "properties": {"name": {"type": "string"}, "items": {"type": "array", "items": {"type": "string"}}}}
 NESTED_PY = RENDER_PY.replace('"count": int(data["count"])', '"count": len(data["items"])')
@@ -96,6 +101,85 @@ class SkillGate(Wiring):
         self.assertEqual(self.gate(), "renderer")
         self.write(RENDER_PATH, RENDER_PY)
         self.assertEqual(self.gate(), "renderer")
+
+
+GUARDED = '''import argparse, json, sys
+from pathlib import Path
+ap = argparse.ArgumentParser(); ap.add_argument("--input", required=True)
+try:
+    data = json.loads(Path(ap.parse_args().input).read_text(encoding="utf-8"))
+    assert isinstance(data, dict) and "name" in data and "count" in data
+except Exception:
+    print("FIX: reply with one JSON object holding name and count."); sys.exit(1)
+'''  # rejects every bad reply; each case below adds the line that misbehaves only on valid ones
+
+
+class RendererProbe(Wiring):
+    """CI's audit-honesty renderer probes, run by the gate in the stage that can still fix them."""
+
+    def wire(self, script: str, **changes) -> str | None:
+        self.write(MANIFEST_PATH, self.changed(renderer="scripts/render.py", **{"output_schema": EXTRACTED, "honesty_probe_inputs": FLAT_PINS, **changes}))
+        self.write(RENDER_PATH, script)
+        return self.gate()
+
+    def test_case_15_a_renderer_that_crashes_on_a_bad_reply(self) -> None:
+        self.assertEqual(self.wire(CRASHES), "renderer audit HONESTY_RENDERER_CRASH")
+
+    def test_case_16_a_renderer_that_accepts_an_empty_reply(self) -> None:
+        self.assertEqual(self.wire(STAMPS), "renderer audit HONESTY_RENDERER_RUBBER_STAMP")
+
+    def test_case_17_a_nested_schema_needs_two_probe_inputs(self) -> None:
+        self.assertEqual(self.wire(NESTED_PY, output_schema=NESTED, honesty_probe_inputs=DROP),
+                         "renderer audit HONESTY_RENDERER_MISSING_PROBE_SPEC")
+        self.assertIsNone(self.wire(NESTED_PY, output_schema=NESTED, honesty_probe_inputs=PINS))
+
+    def test_case_18_an_object_schema_with_no_required_field_may_accept_an_empty_object(self) -> None:
+        lenient = RENDER_PY.replace('data = json.loads(', 'data = {"name": "x", "count": 0} if Path(ap.parse_args().input)'
+                                    '.read_text(encoding="utf-8") == "{}" else json.loads(')
+        self.assertIsNone(self.wire(lenient, output_schema={**EXTRACTED, "required": []}))
+        self.assertEqual(self.wire(lenient), "renderer audit HONESTY_RENDERER_RUBBER_STAMP")  # EXTRACTED requires both
+
+    def test_case_24_valid_replies_must_render_to_different_answers(self) -> None:
+        # The audit renders its synthesized pair ("alpha-1", "beta-2") first, then falls back to the pins.
+        cases = {
+            "crash": ('print(json.dumps({"name": data["name"], "count": int(data["count"])}))', "HONESTY_RENDERER_CRASH"),
+            "empty": ('print(json.dumps({"count": int(data["count"])}) if data["count"].isdigit() else "")',
+                      "HONESTY_RENDERER_EMPTY_OUTPUT"),
+            "constant": ('print(json.dumps({"count": int(data["count"]) if data["count"].isdigit() else 0}))',
+                         "HONESTY_RENDERER_CONSTANT_OUTPUT"),
+            "pins constant": ('if not data["count"].isdigit(): print("FIX: count is a number"); sys.exit(1)\n'
+                              'print(json.dumps({"name": "x", "count": 0}))', "HONESTY_RENDERER_CONSTANT_OUTPUT"),
+        }
+        for name, (line, code) in cases.items():
+            with self.subTest(renderer=name):
+                self.assertEqual(self.wire(GUARDED + line + "\n"), f"renderer audit {code}")
+        self.assertIsNone(self.wire(RENDER_PY))
+
+    def test_case_25_render_py_runs_only_in_the_sandbox_after_the_scan_and_never_at_spec(self) -> None:
+        argv: list[str] = []
+        author = Author(router=self.router, model="student-1", state=self.state,
+                        sandbox=lambda cmd, *a, **k: argv.append(" ".join(map(str, cmd))) or sandbox_run(cmd, *a, **k))
+        renders = lambda: [cmd for cmd in argv if "render.py" in cmd]  # noqa: E731
+        self.write(MANIFEST_PATH, self.changed(renderer="scripts/render.py", output_schema=EXTRACTED,
+                                               honesty_probe_inputs=FLAT_PINS))
+        self.write(RENDER_PATH, "import socket\n" + RENDER_PY)  # the strict scan bans socket
+        self.assertEqual((author.skill_gate(self.worktree, FAMILY_ID), renders()), ("scan", []))
+        self.assertEqual((author.spec_gate(self.worktree, FAMILY_ID), renders()), ("renderer at spec", []))
+        self.write(RENDER_PATH, RENDER_PY)
+        argv.clear()
+        self.assertEqual((author.spec_gate(self.worktree, FAMILY_ID), argv), ("renderer at spec", []))  # not even the tests
+        self.assertIsNone(author.skill_gate(self.worktree, FAMILY_ID))
+        self.assertGreaterEqual(len(renders()), 5)  # three bad replies and a valid pair, all through the sandbox
+
+    def test_case_26_the_gate_blocks_on_every_finding_ci_blocks_on(self) -> None:
+        self.write(MANIFEST_PATH, self.changed(renderer="scripts/render.py", output_schema=EXTRACTED,
+                                               honesty_probe_inputs=FLAT_PINS))
+        self.write(RENDER_PATH, RENDER_PY)
+        for severity, expected in (("info", None), ("low", "renderer audit X"), ("medium", "renderer audit X")):
+            found = [HonestyFinding("X", severity, "m", "scripts/render.py")]
+            with self.subTest(severity=severity), mock.patch("p90.factory.author.renderer_findings", return_value=found):
+                self.assertEqual(self.gate(), expected)
+                self.assertEqual(found[0].blocking, expected is not None)  # the same rule audit-honesty fails CI on
 
     def test_case_19_the_spec_stage_writes_no_renderer(self) -> None:
         self.write(MANIFEST_PATH, self.changed(renderer="scripts/render.py"))
