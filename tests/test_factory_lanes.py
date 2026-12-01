@@ -170,5 +170,20 @@ class AllowedLanes(unittest.TestCase):
                     self.assertFalse(start in text, f"{path.name} builds a command starting with claude")
 
 
+class AdaptiveThinkingRoom(unittest.TestCase):
+    def test_every_thinking_sonnet_entry_leaves_room_for_an_adaptive_think(self) -> None:
+        # Sonnet 5.5 thinking is adaptive: it takes what it needs, and the cap is max_tokens + thinking.
+        # An entry with thinking = 0 runs with thinking off ("between_tools") and needs no extra room.
+        # A 2,048 allowance let a 9,875-token think cut a spec reply off mid-JSON.
+        cascade = load_cascade(load_lanes())
+        sonnet = [
+            c for tiers in cascade.values() for tier in tiers for c in tier
+            if c.model.startswith("claude-sonnet") and c.thinking
+        ]
+        self.assertTrue(sonnet)
+        for candidate in sonnet:
+            self.assertGreaterEqual(candidate.thinking, 16_000, candidate)
+
+
 if __name__ == "__main__":
     unittest.main()
