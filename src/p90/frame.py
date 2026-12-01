@@ -939,6 +939,9 @@ def register(sub: argparse._SubParsersAction) -> None:
     p_i = add("ingest", _cmd_ingest, "Validate and store one labeler's labels; FIX: lines for rejected rows")
     p_i.add_argument("--labeler", required=True, choices=sorted(LABELERS))
     p_i.add_argument("results", help="JSONL, one label object per line")
+    from p90 import frame_label  # here, not at the top: it imports this module
+
+    frame_label.register(add)
     add("reconcile", _cmd_reconcile, "Kappa, disagreements, adjudication and label error; writes frame.jsonl")
     p_w = add("wilson", _cmd_wilson, "Print the 95%% Wilson interval for k of n")
     p_w.add_argument("--k", type=int, required=True)
