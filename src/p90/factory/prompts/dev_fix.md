@@ -1,4 +1,4 @@
-# Fix round $round: the skill `$family_id` fails $failing dev trials
+# Fix round $round: the skill `$family_id` fails $failing dev and validation cases
 
 A small student model followed SKILL.md (and render.py, when the manifest names one) on the dev cases
 below and the checker rejected its output. Change SKILL.md, scripts/render.py or the manifest keys
@@ -38,6 +38,11 @@ tests and the generators are fixed: do not try to change them.
   drop it.
 
 ## Failing rows
+
+Dev rows are shown in full. The validation split is graded too, but its rows and checker text are hidden. A
+validation case that fails on the same checker lines as a dev row (same rule, other values) adds to the count shown
+on that dev line. Any other validation case is only counted in "validation: N other failures". Fix the general rule
+a line names; never guess a hidden case.
 
 $rows
 

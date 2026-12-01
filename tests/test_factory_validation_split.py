@@ -1,4 +1,4 @@
-"""Generator C, the validation split: written from generator B's side, shown to the author, graded with dev (cases 1 to 16)."""
+"""Generator C, the validation split: written from generator B's side, graded with dev, counted for the fixer (cases 1 to 16)."""
 from __future__ import annotations
 
 import json
@@ -9,7 +9,7 @@ from pathlib import Path
 from decimal import Decimal
 from unittest import mock
 
-from p90.factory.author import FIX_ROWS, VALIDATION_GEN, Author, evaluate_dev, fix_rows, graded_files, skill_paths
+from p90.factory.author import VALIDATION_GEN, Author, evaluate_dev, graded_files, skill_paths
 from p90.factory.generate import ROW_ID, GateFailed, overlap_gate
 from p90.factory.outcomes import outcomes, record_outcome
 from p90.factory.queue import QueueError, stage_paths
@@ -265,7 +265,7 @@ class DevEvalWithValidation(Harness):
         super().setUp()
         self.failing_ids: list[set[str]] = []
 
-    def dev(self, root: Path, sid: str, model: str, sandbox=None) -> dict:
+    def dev(self, root: Path, sid: str, model: str, sandbox=None, first_seed=1) -> dict:
         failing = self.failing_ids.pop(0)
         cases = [*jsonl(root / SKILL / "evals" / "dev.jsonl"), *jsonl(root / VALIDATION)]
         trials = [{"case_id": c["id"], "seed": 1, "grade_passed": c["id"] not in failing, "final_output": '{"name": 1}',
@@ -291,12 +291,12 @@ class DevEvalWithValidation(Harness):
 
     def test_case_11_one_failing_validation_trial_runs_a_fix_round(self) -> None:
         fixed = "---\nname: demo-fam\ndescription: fixed\n---\n\n# Fixed\n\nname is a string.\n"
-        self.run_dev([{"v-10-0"}, set()], [(reply({SKILL_MD_PATH: fixed}), HAIKU)])
+        self.run_dev([{"v-10-0"}, set(), set()], [(reply({SKILL_MD_PATH: fixed}), HAIKU)])  # rule 6: clean twice
         self.assertEqual(len(self.router.calls), 1)
         prompt = self.router.calls[0]["prompt"]
-        for text in ("v-10-0", json.dumps("name: val10x0; count: 0"), json.dumps({"name": "val10x0", "count": 0})):
-            self.assertIn(text, prompt)
-        self.assertNotIn("v-11-0", prompt)
+        self.assertIn("\nvalidation: 1 other failures", prompt)  # rule 5: a bare count, never the row or its FIX text
+        for text in ("v-10-0", "val10x0", "v-11-0"):
+            self.assertNotIn(text, prompt)
         self.assertEqual([(r["model"], r["passed"]) for r in outcomes(self.router.ledger) if r["stage"] == "dev_eval"],
                          [(HAIKU, True)])
 
@@ -310,7 +310,7 @@ class DevEvalWithValidation(Harness):
         self.assertIn("round 3: 1 dev and 2 validation failures", rounds[-1])
 
     def test_case_12_every_dev_and_validation_trial_passes(self) -> None:
-        self.run_dev([set()], [])
+        self.run_dev([set(), set()], [])  # rule 6: clean twice
         self.assertEqual(self.router.calls, [])
 
     def test_case_13_a_fix_that_rewrites_the_validation_split_is_refused(self) -> None:
@@ -328,25 +328,12 @@ class DevEvalWithValidation(Harness):
         self.assertEqual(skill_paths(FAMILY_ID)["validation"], VALIDATION)
         for name in (VALIDATION, GEN_C):
             with self.subTest(name=name):
-                def tampering(root, sid, model, sandbox=None, name=name):
+                def tampering(root, sid, model, sandbox=None, first_seed=1, name=name):
                     (self.worktree / name).write_text((self.worktree / name).read_text() + "\n")
                     return {"summary": {"failures": 0}, "trials": []}
 
                 with self.assertRaisesRegex(QueueError, f"^dev eval gate failed: {name} changed after the generator stage$"):
                     self.run_dev([], [], evaluate=tampering)
-
-
-class FixRows(unittest.TestCase):
-    def test_more_failures_than_slots_alternate_validation_and_dev(self) -> None:
-        failing = [{"case_id": f"d-{k}", "seed": 1} for k in range(12)] + [{"case_id": f"v-{k}", "seed": 1} for k in range(3)]
-        shown = [line.split()[1] for line in fix_rows(failing, {}).splitlines() if line.startswith("### ")]
-        self.assertEqual(len(shown), FIX_ROWS)
-        self.assertEqual(shown, ["v-0", "d-0", "v-1", "d-1", "v-2", "d-2", "d-3", "d-4", "d-5", "d-6"])
-
-    def test_few_failures_keep_their_order(self) -> None:
-        failing = [{"case_id": "d-1", "seed": 1}, {"case_id": "v-1", "seed": 1}]
-        shown = [line.split()[1] for line in fix_rows(failing, {}).splitlines() if line.startswith("### ")]
-        self.assertEqual(shown, ["d-1", "v-1"])
 
 
 class HeldoutTextInCommittedRows(unittest.TestCase):
@@ -401,11 +388,15 @@ class EvaluateDev(unittest.TestCase):
 
             def evaluate_skill(sid, **kw):
                 seen.append((kw["split"], (kw["root"] / SKILL / "evals" / "dev.jsonl").read_text().splitlines()))
+                seeds.append(kw["first_seed"])
                 return {"trials": []}
 
+            seeds: list[int] = []
             with mock.patch("p90.runner.evaluate_skill", evaluate_skill):
                 evaluate_dev(root, FAMILY_ID, "student-1", sandbox=test_sandbox)
-            self.assertEqual(seen, [("dev", [json.dumps(row) for row in [*dev, val]])])
+                evaluate_dev(root, FAMILY_ID, "student-1", sandbox=test_sandbox, first_seed=4)
+            self.assertEqual(seen, [("dev", [json.dumps(row) for row in [*dev, val]])] * 2)
+            self.assertEqual(seeds, [1, 4])  # the confirming run's seeds reach the runner
             self.assertEqual((evals / "dev.jsonl").read_bytes(), before)
 
 

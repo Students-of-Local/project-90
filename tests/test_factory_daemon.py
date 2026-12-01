@@ -160,6 +160,14 @@ class DaemonCase(unittest.TestCase):
     def test_m2_stopping_is_a_base_exception_and_not_an_exception(self) -> None:
         self.assertTrue(issubclass(d.Stopping, BaseException) and not issubclass(d.Stopping, Exception))
 
+    def test_only_the_first_signal_in_a_pass_raises(self) -> None:
+        daemon = self.daemon()
+        daemon._in_pass = True
+        with self.assertRaises(d.Stopping):
+            daemon._on_signal(signal.SIGTERM, None)
+        daemon._on_signal(signal.SIGTERM, None)  # lands in the queue's stop handler: it must finish its write
+        self.assertTrue(daemon.stopped.is_set())
+
     def test_l3_a_paused_file_that_is_not_a_json_object_or_unreadable_still_pauses(self) -> None:
         paused = self.queue.directory / "factory" / "PAUSED"
         paused.parent.mkdir(parents=True)
@@ -354,7 +362,8 @@ class DaemonCliCase(QueueHarness):
         with mock.patch.dict(sys.modules, {"fake_stage_runner": module}):
             code, _, _ = self.run_cli("daemon", "--runner", "fake_stage_runner:run", "--grader", "fake_stage_runner:grade")
         self.assertLess(time.monotonic() - sent[0], 2)
-        self.assertEqual((code, calls, self.family()["status"], self.family()["stage"]), (0, ["spec"], "running", "claimed"))
+        row = self.family()  # the stopped stage gave its try back
+        self.assertEqual((code, calls, row["status"], row["stage"], row["attempts"]), (0, ["spec"], "queued", "claimed", 0))
         d.Daemon(self.queue, write_cases, meminfo=self.root / "none", wait=lambda seconds: True).serve()
         self.assertEqual(self.family()["stage"], "pr")  # the abandoned stage is redone on the next start
 
