@@ -43,3 +43,9 @@ Keys live only in the process environment. They are never written to disk, to th
   the family failed for a person, so pause first (`p90 factory pause`) and stop once no stage is running.
 - Pause, stop and the disk floor are checked before every family and every stage, so a running stage
   finishes (or is abandoned on stop) and no new one starts.
+- A family moves through the stages claimed, spec, generator, dev_eval, heldout, certified and pr.
+  `P90_FACTORY_HELDOUT_ONLY`, a comma-separated list of family ids, holds the held-out stage for every
+  family it does not list: such a family runs spec, generator and dev_eval, then waits at dev_eval with
+  status queued and reason `heldout hold: P90_FACTORY_HELDOUT_ONLY`. The hold spends none of its 3 tries
+  and never fails it. Unset or empty holds nobody. The value is read on every pass, so after a restart
+  with the variable unset or the family added, the next pass grades it with no `p90 factory retry`.

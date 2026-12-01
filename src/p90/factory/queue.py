@@ -77,6 +77,10 @@ class HeldoutFailed(QueueError):
     """The blind grading failed: terminal for this attempt, so the family fails at once with no retries."""
 
 
+class HeldoutHold(QueueError):
+    """The held-out stage is held for this family: no try is spent, and only a person lifts the hold."""
+
+
 @dataclass(frozen=True)
 class StageContext:
     """What an author stage gets. It never names where the held-out cases are."""
@@ -103,6 +107,10 @@ class GradeContext:
 
 
 HELDOUT_STAGE = "heldout"
+# Comma-separated family ids. When set, only these families may start the held-out stage; the rest wait at
+# dev_eval without spending a blind attempt. Unset or empty holds nobody.
+HELDOUT_ONLY_ENV = "P90_FACTORY_HELDOUT_ONLY"
+HELDOUT_HOLD_REASON = f"heldout hold: {HELDOUT_ONLY_ENV}"
 # Owned by the queue: graded, certified and opened as a PR by trusted code, never an author model.
 QUEUE_STAGES = STAGES[STAGES.index(HELDOUT_STAGE):]
 HELDOUT_FILE = "heldout.jsonl"
@@ -597,6 +605,13 @@ class Queue:
                 return True
         return False
 
+    def _heldout_held(self, family_id: str) -> bool:
+        """True when HELDOUT_ONLY_ENV is set and does not list this family. Read on every check, so a restart
+        with a new value applies at once."""
+        listed = (os.environ if self._env is None else self._env).get(HELDOUT_ONLY_ENV, "")
+        allowed_ids = {item.strip() for item in listed.split(",")} - {""}
+        return bool(allowed_ids) and family_id not in allowed_ids
+
     def _grade(self, family_id: str, seeds: tuple[int, ...], worktree: Path, stage: str = HELDOUT_STAGE) -> None:
         path = self._heldout_path(family_id)
         if self.grader is None:
@@ -742,6 +757,9 @@ class Queue:
         except LANE_WAITS as error:
             self._park(family_id, str(error), counted=False)
             self.wakes.append(self._wake(error))
+        except HeldoutHold as error:  # no try was started, so none is given back
+            self._park(family_id, str(error), started=False)
+            self.wakes.append(None)
         except HeldoutFailed as error:
             self._update(family_id, parked_reason=str(error), status="queued")
             self._fail(family_id)
@@ -812,6 +830,8 @@ class Queue:
                 and self._git("rev-parse", "HEAD^", cwd=worktree) == parent
             )
             if not committed:  # else: the stage finished and only the push or the row is missing
+                if stage == HELDOUT_STAGE and self._heldout_held(family_id):  # before the try is counted
+                    raise HeldoutHold(HELDOUT_HOLD_REASON)
                 self._reset(worktree, parent)
                 before, pinned = snapshot(worktree), self._git_files(worktree)
                 self._update(family_id, attempts=row["attempts"] + 1, parked_reason="")
@@ -846,8 +866,9 @@ class Queue:
         used = [r["lane"] for r in self.ledger.records() if r.get("family_id") == family_id]
         return used[-1] if used else ""
 
-    def _park(self, family_id: str, reason: str, *, counted: bool = True) -> None:
-        attempts = self.row(family_id)["attempts"] - (0 if counted else 1)
+    def _park(self, family_id: str, reason: str, *, counted: bool = True, started: bool = True) -> None:
+        """`counted=False` gives back the try a stage started; `started=False` means none was started."""
+        attempts = self.row(family_id)["attempts"] - (0 if counted or not started else 1)
         self._update(
             family_id, parked_reason=reason, lane_last_used=self._last_lane(family_id),
             attempts=max(attempts, 0), status="queued",
