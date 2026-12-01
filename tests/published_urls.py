@@ -63,7 +63,7 @@ def is_stub(page: str) -> bool:
 def check_live(base: str, fresh: bool = False) -> int:
     """Fetch every listed path as X's crawler does and print one line each. Returns the number of failures.
 
-    Every HTML page must carry P90's card; every one but /p90/ must be a redirect stub. The edge cache can keep a
+    Every HTML page must carry P90's card; every one that does not land on /p90/ must be a redirect stub. The edge cache can keep a
     404 for a while after a deploy, so each line shows cf-cache-status, and --fresh adds a query string that skips
     the edge and reads the origin."""
     failures, stamp = 0, str(int(time.time()))
@@ -86,7 +86,8 @@ def check_live(base: str, fresh: bool = False) -> int:
             ok, note = False, "redirected off /p90/"
         elif ok and file_for(path).suffix == ".html":
             page = body.decode("utf-8", "replace")
-            problems = card_problems(page, landed.path, stub=path != "/p90/")
+            # The dbaney.com worker 301s /p90/live to /p90/#live; landing on /p90/ itself is fine and gets /p90/'s card check.
+            problems = card_problems(page, landed.path, stub=landed.path != "/p90/")
             ok, note = not problems, "card ok" if not problems else "missing: " + ", ".join(problems)
         failures += not ok
         where = f" -> {final}" if final != url else ""
