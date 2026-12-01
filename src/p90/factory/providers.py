@@ -43,6 +43,7 @@ class Reply:
     tokens_thinking: int = 0
     request_id: str = ""
     refused: bool = False  # the provider marked the reply a refusal
+    truncated: bool = False  # the provider stopped at max_tokens / length
 
 
 class ProviderError(Exception):
@@ -155,6 +156,7 @@ def call_openai(lane: Lane, model: str, prompt: str, *, output_cap: int, thinkin
             tokens_out=max((usage.get("completion_tokens") or 0) - reasoning, 0),
             tokens_thinking=reasoning,
             request_id=str(data.get("id") or ""),
+            truncated=data["choices"][0].get("finish_reason") == "length",
         )
     except (KeyError, IndexError, TypeError, AttributeError):
         raise ProviderError("client", "reply had no choices") from None

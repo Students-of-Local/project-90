@@ -83,8 +83,15 @@ class AnthropicSDKCase(ProviderCase):
         target = lane("anthropic", api.url)
         api.replies.append((200, {}, message(output_tokens_details={"thinking_tokens": 2})))
         reply = call(target, "claude-sonnet-5-5", "hi", output_cap=16, thinking=0, env=ENV)
-        self.assertEqual((reply.text, reply.tokens_in, reply.tokens_out, reply.tokens_thinking), ("OK", 7, 3, 2))
+        self.assertEqual((reply.text, reply.tokens_in, reply.tokens_out, reply.tokens_thinking, reply.truncated), ("OK", 7, 3, 2, False))
         self.assertEqual(json.loads(api.seen[0][2])["thinking"], {"type": "between_tools"})
+
+        cut_msg = {**message(output_tokens=18048, output_tokens_details={"thinking_tokens": 9875}),
+                   "stop_reason": "max_tokens", "content": [{"type": "text", "text": '{"files": {"skills/rate-metrics/'}]}
+        api.replies.append((200, {}, cut_msg))
+        cut = call(target, "claude-sonnet-5-5", "hi", output_cap=18048, thinking=2048, env=ENV)
+        self.assertTrue(cut.truncated)
+        self.assertEqual((cut.tokens_out, cut.tokens_thinking), (8173, 9875))
 
         api.replies.append((400, {}, api_error("invalid_request_error", f"Your credit balance is too low {KEY}")))
         self.assertEqual(self.failure(target, MODELS[0] if target.provider == 'anthropic' else MODELS[2]).kind, "exhausted")
@@ -92,7 +99,7 @@ class AnthropicSDKCase(ProviderCase):
             api.replies.append((status, {"retry-after": "30"}, api_error("api_error", "no")))
             error = self.failure(target, MODELS[0] if target.provider == 'anthropic' else MODELS[2])
             self.assertEqual((error.kind, error.retry_after), (kind, 30.0))
-        self.assertEqual(len(api.seen), 4, "the SDK must not retry on its own")
+        self.assertEqual(len(api.seen), 5, "the SDK must not retry on its own")
         api.replies.append((400, {}, {**api_error("billing_error", "stop"), "error": {
             "type": "billing_error", "message": "stop", "details": {"error_code": "enforced_spend_limit_reached"}}}))
         self.assertEqual(self.failure(target, MODELS[0] if target.provider == 'anthropic' else MODELS[2]).kind, "exhausted", "error_code must reach classify")
@@ -138,7 +145,10 @@ class GeminiSDKCase(ProviderCase):
         candidate = {"content": {"role": "model", "parts": [{"text": "OK"}]}, "finishReason": "STOP"}
         api.replies.append((200, {}, {"candidates": [candidate], "usageMetadata": usage, "responseId": "g1"}))
         reply = call(target, "gemini-3.1-flash-lite", "hi", output_cap=16, thinking=0, env=ENV)
-        self.assertEqual((reply.text, reply.tokens_in, reply.tokens_out, reply.tokens_thinking, reply.request_id), ("OK", 4, 2, 3, "g1"))
+        self.assertEqual((reply.text, reply.tokens_in, reply.tokens_out, reply.tokens_thinking, reply.request_id, reply.truncated), ("OK", 4, 2, 3, "g1", False))
+        cut_cand = {"content": {"role": "model", "parts": [{"text": '{"files":'}]}, "finishReason": "MAX_TOKENS"}
+        api.replies.append((200, {}, {"candidates": [cut_cand], "usageMetadata": usage, "responseId": "g2"}))
+        self.assertTrue(call(target, "gemini-3.1-flash-lite", "hi", output_cap=16, thinking=0, env=ENV).truncated)
         path, headers, body = api.seen[0]
         self.assertNotIn(KEY, path + body)
         self.assertEqual(headers["x-goog-api-key"], KEY)
@@ -150,7 +160,7 @@ class GeminiSDKCase(ProviderCase):
         details = [{"@type": "type.googleapis.com/google.rpc.RetryInfo", "retryDelay": "30s"}]
         api.replies.append((429, {}, {"error": {"code": 429, "message": "slow", "details": details}}))
         self.assertEqual(self.failure(target, MODELS[0] if target.provider == 'anthropic' else MODELS[2]).retry_after, 30.0)
-        self.assertEqual(len(api.seen), 4, "the SDK must not retry on its own")
+        self.assertEqual(len(api.seen), 5, "the SDK must not retry on its own")
         refused = self.failure(lane("gemini", "http://127.0.0.1:1"), "gemini-3.1-flash-lite")
         self.assertEqual((refused.kind, refused.maybe_billed), ("network", False))
         lost = self.failure(lane("gemini", cut_off_server(self)), "gemini-3.1-flash-lite")

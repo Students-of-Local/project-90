@@ -73,6 +73,7 @@ def _anthropic_reply(message) -> Reply:
         tokens_thinking=thinking,
         request_id=message.id,
         refused=getattr(message, "stop_reason", None) == "refusal",
+        truncated=getattr(message, "stop_reason", None) == "max_tokens",
     )
 
 
@@ -180,6 +181,7 @@ def _gemini_reply(response) -> Reply:
         request_id=response.response_id or "",
         refused=_gemini_refused(getattr(first, "finish_reason", None),
                                 getattr(response.prompt_feedback, "block_reason", None)),
+        truncated=getattr(getattr(first, "finish_reason", None), "name", getattr(first, "finish_reason", None)) == "MAX_TOKENS",
     )
 
 
@@ -318,6 +320,7 @@ def _gemini_file_item(lane: Lane, row: dict) -> BulkItem:
         tokens_in=usage.get("promptTokenCount", 0), tokens_out=usage.get("candidatesTokenCount", 0),
         tokens_thinking=usage.get("thoughtsTokenCount", 0), request_id=response.get("responseId", ""),
         refused=_gemini_refused(first.get("finishReason"), (response.get("promptFeedback") or {}).get("blockReason")),
+        truncated=first.get("finishReason") == "MAX_TOKENS",
     ))
 
 
