@@ -29,12 +29,14 @@ NUMBER_TOKEN = re.compile(r"(?<![\d.])(?:(?<![^\W_])(?P<sign>[-\u2212]))?(?P<dig
 # An `x-percent` number is followed directly by `%`, or by ` percent` as a whole word (not percentile or percentage).
 PERCENT_AFTER = re.compile(r"%| percent(?![^\W_])")
 # Rule 3: the string formats an answer may hold without an enum, const or x-from-fact, since each is exact. A value
-# must match the pattern in full, in ASCII digits only, and parse with the datetime parser beside it.
+# must match the pattern in full, in ASCII digits only, and parse with the datetime parser beside it. Each format has
+# one spelling per value, and that spelling is one the student can write: in distilled mode the output_schema becomes
+# a llama.cpp decoding grammar, whose `time` needs seconds and a `Z` or offset. So there is no bare `time`, and a
+# date-time is always `YYYY-MM-DDTHH:MM:SSZ` (UTC, no fraction, no offset).
+DATE = r"[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])"
 DATE_FORMATS = {
-    "date": (re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}"), datetime.date.fromisoformat),
-    "time": (re.compile(r"[0-9]{2}:[0-9]{2}(:[0-9]{2})?"), datetime.time.fromisoformat),
-    "date-time": (re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(:[0-9]{2})?(Z|[+-][0-9]{2}:[0-9]{2})?"),
-                  datetime.datetime.fromisoformat),
+    "date": (re.compile(DATE), datetime.date.fromisoformat),
+    "date-time": (re.compile(DATE + r"T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]Z"), datetime.datetime.fromisoformat),
 }
 # Runs the spec's answer key on each row's facts and prints, behind a nonce read before answer.py loads, `[expected]`
 # for each row it answered and `[]` for each it could not.

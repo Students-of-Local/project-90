@@ -760,8 +760,8 @@ def free_text(schema, facts_schema: dict, where: str = "", depth: int = 0, copya
     SCHEMA_KEYWORDS, names an unknown type, is an object without `additionalProperties: false` (a schema there would
     let a key be free text), is an array without an `items` schema, has no type and nothing else to pin it, or may
     hold a string that is neither an `enum` (or `const`), a `"type": "string"` node whose `format` is a DATE_FORMATS
-    key, nor marked `"x-from-fact": "<fact path>"` naming a string fact. `format` anywhere else, or with another
-    value, is refused. Inside anyOf, oneOf or allOf a mark does not count, since the per-row check could not tell
+    key, nor marked `"x-from-fact": "<fact path>"` naming a string fact. `format` anywhere else, with another
+    value, or beside enum, const, x-from-fact or a combiner, is refused (`<path>: <that keyword>`). Inside anyOf, oneOf or allOf a mark does not count, since the per-row check could not tell
     which branch a value took. Each problem is reported as `<path>` for a free string, else `<path>: <keyword>`."""
     name = where or "(answer)"
     if level > MAX_SCHEMA_LEVELS:
@@ -793,10 +793,13 @@ def free_text(schema, facts_schema: dict, where: str = "", depth: int = 0, copya
         return f"{name}: additionalProperties"
     if ("array" in kinds or "items" in schema) and not isinstance(schema.get("items"), dict):
         return f"{name}: items"
+    if "format" in schema:
+        crossed = [key for key in ("enum", "const", "x-from-fact", "anyOf", "oneOf", "allOf") if key in schema]
+        return f"{name}: {crossed[0]}" if crossed else None
     if "x-from-fact" in schema:
         copies = copyable and set(kinds) <= {"string"} and string_fact(facts_schema, schema["x-from-fact"], depth)
         return None if copies else name
-    if "enum" in schema or "const" in schema or "format" in schema:
+    if "enum" in schema or "const" in schema:
         return None
     if not kinds and not combined:
         return f"{name}: type"

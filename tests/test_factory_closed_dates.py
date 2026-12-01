@@ -1,19 +1,37 @@
-"""Closed text admits exact dates and times (PILOT-DIAGNOSIS "Factory change", rule 3): cases 62 to 68. Each test
-pairs a refusal with an acceptance at the same node, so it fails if `format` stops being honored."""
+"""Closed text admits exact dates (PILOT-DIAGNOSIS "Factory change", rule 3): cases 62 to 68. Each test pairs a
+refusal with an acceptance at the same node, so it fails if `format` stops being honored."""
 from __future__ import annotations
 
+import itertools
+import re
 import tempfile
 import unittest
 from pathlib import Path
 
 from p90.factory.author import PROMPTS, free_text
-from p90.factory.generate import GateFailed, answer_rows, closed_value
+from p90.factory.generate import DATE_FORMATS, GateFailed, answer_rows, closed_value
 from p90.factory.queue import QueueError
 from tests.factory_family_fixtures import test_sandbox
 from tests import test_factory_closed_text
 from tests.test_factory_closed_text import METRIC_FACTS, closed, with_field
 
 DATE = {"type": "string", "format": "date"}
+# llama.cpp's json-schema-to-grammar rules for string formats, copied from the libllama-common.so Ollama ships, then
+# written as Python regexes. In distilled mode the output_schema becomes this grammar, so the student can write only
+# these forms; an answer key outside them could never be matched.
+LLAMA_DATE = r'[0-9]{4} "-" ( "0" [1-9] | "1" [0-2] ) "-" ( "0" [1-9] | [1-2] [0-9] | "3" [0-1] )'
+LLAMA_TIME = (r'([01] [0-9] | "2" [0-3]) ":" [0-5] [0-9] ":" [0-5] [0-9] ( "." [0-9]{3} )? '
+              r'( "Z" | ( "+" | "-" ) ( [01] [0-9] | "2" [0-3] ) ":" [0-5] [0-9] )')
+
+
+def gbnf_regex(rule: str) -> str:
+    """A GBNF rule with only quoted literals, classes, groups, `|`, `?` and `{n}`, as a Python regex."""
+    return "".join(re.escape(part[1:-1]) if part.startswith('"') else part
+                   for part in re.findall(r'"[^"]*"|\[[^\]]*\]|\{\d+\}|[()|?]', rule))
+
+
+STUDENT_CAN_WRITE = {"date": re.compile(gbnf_regex(LLAMA_DATE)),
+                     "date-time": re.compile(gbnf_regex(LLAMA_DATE) + "T" + gbnf_regex(LLAMA_TIME))}
 TAG_FACTS = {"type": "object", "properties": {"tag": {"type": "string"}}}
 TAG_ANSWER = '''def answer(facts):
     return {"scheduled_date": "2026-03-14" if facts["tag"] == "good" else BAD}
@@ -36,10 +54,10 @@ class SpecGate(unittest.TestCase):
         self.assertEqual(self.spec(with_field("scheduled_date", DATE)), [True])
 
     def test_case_b_another_format_is_refused(self) -> None:
-        for fmt in ("date", "time", "date-time"):
+        for fmt in ("date", "date-time"):
             with self.subTest(fmt):
                 self.assertIsNone(free_text(node(fmt), METRIC_FACTS))
-        for fmt in ("email", "uri", "Date", "date ", "", None, ["date"], {"date": 1}):
+        for fmt in ("time", "email", "uri", "Date", "date ", "", None, ["date"], {"date": 1}):
             with self.subTest(fmt):
                 self.assertEqual(free_text(node(fmt), METRIC_FACTS), "scheduled_date: format")
         with self.assertRaisesRegex(QueueError, r"^spec gate failed: closed text \(scheduled_date: format\)$"):
@@ -56,6 +74,13 @@ class SpecGate(unittest.TestCase):
                 self.assertEqual(free_text(closed({"n": field}), METRIC_FACTS), "n: format")
                 self.assertFalse(closed_value({"n": 20260314 if "integer" in str(field) else "2026-03-14"},
                                               closed({"n": field}), {}))
+
+
+    def test_case_66_format_beside_another_closer_is_refused(self) -> None:
+        for key, value in (("enum", ["hello"]), ("const", "hello"), ("x-from-fact", "tag"),
+                           ("anyOf", [{"type": "string"}]), ("oneOf", [DATE]), ("allOf", [DATE])):
+            with self.subTest(key):
+                self.assertEqual(free_text(closed({"n": {**DATE, key: value}}), TAG_FACTS), f"n: {key}")
 
 
 class PerRow(unittest.TestCase):
@@ -80,22 +105,41 @@ class PerRow(unittest.TestCase):
 
 
 class TimesAndPlaces(unittest.TestCase):
-    def test_case_f_times(self) -> None:
-        for value in ("09:30", "09:30:15", "00:00", "23:59:59"):
-            with self.subTest(value):
-                self.assertTrue(ok(value, "time"))
-        for value in ("9:30", "25:00", "09:60", "09:30:15.5", "09:30Z", "٠٩:30", "2026-03-14"):
+    def test_case_f_no_bare_time(self) -> None:
+        self.assertNotIn("time", DATE_FORMATS)
+        for value in ("09:30", "09:30:15", "09:30:15Z"):
             with self.subTest(value):
                 self.assertFalse(ok(value, "time"))
 
     def test_case_g_date_times(self) -> None:
-        for value in ("2026-03-14T09:30Z", "2026-03-14T09:30:00+05:00", "2026-03-14T09:30", "2026-03-14T23:59:59-08:00"):
+        for value in ("2026-03-14T09:30:00Z", "2024-02-29T00:00:00Z", "2026-12-31T23:59:59Z"):
             with self.subTest(value):
                 self.assertTrue(ok(value, "date-time"))
-        for value in ("2026-03-14 09:30", "2026-03-14", "2026-03-14T09:30z", "2026-03-14T09:30+25:00",
-                      "2026-02-30T09:30Z", "2026-03-14T09:30:00.5Z", "2026-03-14T09:30+0500"):
+        for value in ("2026-03-14 09:30:00Z", "2026-03-14", "2026-03-14T09:30Z", "2026-03-14T09:30",
+                      "2026-03-14T09:30:00z", "2026-03-14T09:30:00+05:00", "2026-03-14T09:30:00+00:00",
+                      "2026-03-14T24:00:00Z", "2026-03-14T09:60:00Z", "2026-03-14T09:30:60Z",
+                      "2026-02-30T09:30:00Z", "2026-03-14T09:30:00.500Z", "2026-03-14T09:30:00"):
             with self.subTest(value):
                 self.assertFalse(ok(value, "date-time"))
+
+    def test_case_67_every_accepted_form_is_one_the_student_can_write(self) -> None:
+        """Every date and date-time rule 3 accepts, over every month 00-19, day 00-39, hour 00-29 and minute or
+        second 00-69, also matches llama.cpp's grammar, so the student's decoder can always write the expected value.
+        Each value has one spelling: no fraction, offset or second time zone form."""
+        dates = [f"2024-{m:02d}-{d:02d}" for m in range(20) for d in range(40)]
+        clocks = [f"{h:02d}:{m:02d}" for h in range(30) for m in range(0, 70, 7)]
+        times = [f"{c}{tail}" for c in clocks for tail in [f":{s:02d}Z" for s in range(0, 70, 9)] + ["", "Z", ":00"]]
+        accepted = {"date": [v for v in dates if ok(v, "date")],
+                    "date-time": [f"{d}T{t}" for d, t in itertools.product(dates[::7], times)
+                                  if ok(f"{d}T{t}", "date-time")]}
+        self.assertEqual(len(accepted["date"]), 366)
+        self.assertGreater(len(accepted["date-time"]), 1000)
+        for fmt, values in accepted.items():
+            bad = [v for v in values if STUDENT_CAN_WRITE[fmt].fullmatch(v) is None]
+            with self.subTest(fmt):
+                self.assertEqual(bad, [])
+        self.assertIsNotNone(STUDENT_CAN_WRITE["date-time"].fullmatch("2026-03-14T09:30:00.500+05:00"))
+        self.assertIsNone(STUDENT_CAN_WRITE["date-time"].fullmatch("2026-03-14T09:30Z"))
 
     def test_case_h_inside_any_of_and_array_items(self) -> None:
         nullable = closed({"when": {"anyOf": [DATE, {"type": "null"}]}})
@@ -115,8 +159,8 @@ class TimesAndPlaces(unittest.TestCase):
 
     def test_spec_prompt_states_the_formats(self) -> None:
         text = " ".join((PROMPTS / "spec.md").read_text(encoding="utf-8").split())
-        for phrase in ('`"format"` set to `"date"`', '`"time"`', '`"date-time"`', "`format` (on a string field)",
-                       "No other string is free"):
+        for phrase in ('`"format"` set to `"date"`', '`"date-time"`', "`2026-03-14T09:30:00Z`",
+                       'There is no `"time"` format', "`format` (on a string field)", "other string is free"):
             self.assertIn(phrase, text)
 
 

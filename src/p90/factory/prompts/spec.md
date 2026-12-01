@@ -64,11 +64,12 @@ $family_json
    matching `facts_schema` (every number finite). The spec gate runs `answer(facts)` on each in the sandbox and
    refuses the spec when it raises on one or returns anything but a JSON value.
 7. Closed text. Every string field of `output_schema`, at any depth, is an `enum` that lists every allowed value,
-   a date or time, or marked `"x-from-fact": "<fact path>"` when answer.py copies it unchanged from a string
-   fact. A date or time is a `"type": "string"` field with `"format"` set to `"date"` (`2026-03-14`), `"time"`
-   (`09:30` or `09:30:15`) or `"date-time"` (`2026-03-14T09:30`, then optional `:SS`, then optional `Z` or
-   `+05:00`); answer.py writes it in exactly that form, with ASCII digits. No other string is free, and `format`
-   goes on no other field and takes no other value. A fact path is dot-separated keys with `[]` after an array
+   a date, or marked `"x-from-fact": "<fact path>"` when answer.py copies it unchanged from a string
+   fact. A date is a `"type": "string"` field with `"format"` set to `"date"` (`2026-03-14`) or `"date-time"`
+   (`2026-03-14T09:30:00Z`: seconds always, UTC `Z` always, no fraction or offset); answer.py writes it in exactly
+   that form, with ASCII digits. There is no `"time"` format: give a time of day as a `date-time` or an `enum`. No
+   other string is free, and `format` goes on no other field, takes no other value, and sits with no `enum`,
+   `const`, `x-from-fact`, `anyOf`, `oneOf` or `allOf`. A fact path is dot-separated keys with `[]` after an array
    key, such as `customer` or `lines[].description`; inside an array the answer and the facts align by index. A
    field with no type counts as a string, and a mark inside `anyOf`, `oneOf` or `allOf` does not count. The gate
    refuses any other string field. Every `output_schema` node uses only these keywords: `type`, `properties`,
