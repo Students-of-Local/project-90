@@ -106,6 +106,7 @@ class Harness(unittest.TestCase):
         return cert_report()
 
     def grade(self, stage: str, **kw) -> None:
+        kw.setdefault("model", "student-1")
         grader = Grader(router=self.router, evaluate=self.evaluate, certify=self.certify, state=self.state, **kw)
         grader(GradeContext(FAMILY_ID, (0, 1, 2), self.worktree, self.heldout, stage))
 
@@ -127,6 +128,38 @@ class ProtocolCheck(Harness):
 
     def test_no_spec_commit_means_no_protocol(self) -> None:
         self.git("commit", "-q", "--amend", "-m", "no trailer")
+        with self.assertRaisesRegex(QueueError, "protocol changed"):
+            self.grade("heldout")
+
+    # Round 1 F2 (grader half): the protocol is rebuilt from the base branch, not only diffed against the spec commit.
+    def test_a_family_file_changed_on_the_family_branch_is_caught(self) -> None:
+        fewer = {**self.fam, "tasks": self.fam["tasks"][:1]}
+        path = self.worktree / "factory" / "families" / f"{FAMILY_ID}.json"
+        path.write_text(json.dumps(fewer, indent=2))
+        self.write_protocol(fewer)
+        self.git("commit", "-qam", f"factory({FAMILY_ID}): spec\n\nP90-Stage: spec")
+        with self.assertRaisesRegex(QueueError, "protocol changed"):
+            self.grade("heldout")
+        self.assertEqual(self.evaluated, [])
+
+    def test_a_family_file_changed_after_the_spec_commit_is_caught(self) -> None:
+        path = self.worktree / "factory" / "families" / f"{FAMILY_ID}.json"
+        path.write_text(json.dumps({**self.fam, "tasks": self.fam["tasks"][:1]}, indent=2))
+        self.git("commit", "-qam", f"factory({FAMILY_ID}): generator\n\nP90-Stage: generator")
+        with self.assertRaisesRegex(QueueError, "protocol changed"):
+            self.grade("heldout")
+
+    def test_a_protocol_for_another_student_is_refused(self) -> None:
+        self.write_protocol(model="a-7b-model")
+        self.git("commit", "-qam", f"factory({FAMILY_ID}): spec\n\nP90-Stage: spec")
+        with self.assertRaisesRegex(QueueError, "protocol changed"):
+            self.grade("heldout")
+        with self.assertRaisesRegex(QueueError, "protocol changed"):
+            self.grade("heldout", model="student-2")
+        self.assertEqual(self.evaluated, [])
+
+    def test_no_claim_commit_means_no_base_protocol(self) -> None:
+        self.git("filter-branch", "-f", "--msg-filter", "sed 's/P90-Stage: claimed/P90-Stage: other/'", "HEAD")
         with self.assertRaisesRegex(QueueError, "protocol changed"):
             self.grade("heldout")
 

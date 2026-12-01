@@ -20,8 +20,10 @@ from functools import cached_property
 from pathlib import Path
 
 from p90 import attempts
-from p90.factory.author import HELDOUT_GEN, Author, skill_paths, student_url
-from p90.factory.family import MIN_CASES_PER_TASK, MIN_TRIALS, SEEDS, load_family
+from p90.factory.author import HELDOUT_GEN, Author, protocol, skill_paths, student_model, student_url
+from p90.factory.family import (
+    MIN_CASES_PER_TASK, MIN_TRIALS, SEEDS, family_path, family_sha256, load_family, validate_family,
+)
 from p90.factory.generate import private_dir, write_private
 from p90.factory.ledger import state_dir
 from p90.factory.outcomes import outcomes
@@ -55,8 +57,27 @@ def certify_skill(skill_id: str, root: Path):
     return evaluate_certification(skill_id, root, official=True)
 
 
-def check_protocol(worktree: Path, family_id: str) -> dict:
-    """The pre-registration must be byte for byte what the spec commit wrote."""
+def base_protocol(worktree: Path, family_id: str, model: str) -> tuple[dict, str]:
+    """The protocol rebuilt from the family file on the base branch (the parent of the claim commit), and that
+    file's hash. Nothing a teacher or a sandboxed script wrote on the family branch feeds into it."""
+    git = lambda *args: subprocess.run(["git", *args], cwd=worktree, capture_output=True)  # noqa: E731
+    found = git("log", "--format=%H", "--grep=^P90-Stage: claimed$")
+    claims = found.stdout.decode().split() if found.returncode == 0 else []
+    name = family_path(worktree, family_id).relative_to(worktree).as_posix()
+    shown = git("show", f"{claims[-1]}^:{name}") if claims else None
+    if shown is None or shown.returncode:
+        raise QueueError("protocol changed")
+    try:
+        family = validate_family(json.loads(shown.stdout), family_id)
+    except (ValueError, QueueError) as exc:
+        raise QueueError("protocol changed") from exc
+    sha = hashlib.sha256(shown.stdout).hexdigest()
+    return protocol(family, sha, model), sha
+
+
+def check_protocol(worktree: Path, family_id: str, model: str) -> dict:
+    """The pre-registration must be byte for byte what the spec commit wrote, and equal to the protocol rebuilt
+    from the base branch's family file for this student; the worktree's family file must be that same file."""
     name = skill_paths(family_id)["protocol"]
     git = lambda *args: subprocess.run(["git", *args], cwd=worktree, capture_output=True)  # noqa: E731
     found = git("log", "-1", "--format=%H", "--grep=^P90-Stage: spec$")
@@ -65,8 +86,15 @@ def check_protocol(worktree: Path, family_id: str) -> dict:
     current = worktree / name
     if committed is None or committed.returncode or not current.is_file() or current.read_bytes() != committed.stdout:
         raise QueueError("protocol changed")
-    return json.loads(committed.stdout)
-
+    expected, family_hash = base_protocol(worktree, family_id, model)
+    try:
+        registered = json.loads(committed.stdout)
+        same_family = family_sha256(worktree, family_id) == family_hash
+    except (ValueError, OSError):
+        raise QueueError("protocol changed") from None
+    if registered != expected or not same_family:
+        raise QueueError("protocol changed")
+    return registered
 
 def core_sha256(skill_dir: Path) -> str:
     """The skill without its cases: a new attempt must change this, not only draw new cases."""
@@ -129,8 +157,9 @@ def occupations(root: Path, task_ids: set[str]) -> dict[str, str]:
 
 class Grader:
     def __init__(self, *, router=None, evaluate=student_eval, certify=certify_skill, run=subprocess.run,
-                 state: Path | None = None):
+                 state: Path | None = None, model: str | None = None):
         self._router, self.evaluate, self.certify, self.run = router, evaluate, certify, run
+        self.model = model or student_model()
         self.state = Path(state) if state else state_dir()
 
     @cached_property
@@ -143,7 +172,7 @@ class Grader:
         stages = {"heldout": self.heldout, "certified": self.certified, "pr": self.pr}
         if ctx.stage not in stages:
             raise QueueError(f"the grader has no {ctx.stage} stage")
-        stages[ctx.stage](ctx, check_protocol(ctx.worktree, ctx.family_id), load_family(ctx.worktree, ctx.family_id))
+        stages[ctx.stage](ctx, check_protocol(ctx.worktree, ctx.family_id, self.model), load_family(ctx.worktree, ctx.family_id))
 
     def folder(self, family_id: str) -> Path:
         return private_dir(self.state / "factory" / "heldout" / family_id)
