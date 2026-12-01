@@ -629,7 +629,7 @@ class DevEvalStage(Harness):
                     self.router.replies = [(reply({SKILL_MD_PATH: "---\nname: demo-fam\ndescription: fixed\n---\n\n# Fixed\n"}),
                                             "claude-haiku-5-5")]
                     # A manifest changed during the fix round meets the fix's own manifest gate first.
-                    want = (r"^dev fix gate failed: manifest$" if when == "fix" and name.endswith("manifest.json")
+                    want = (r"^dev fix gate failed: manifest keys$" if when == "fix" and name.endswith("manifest.json")
                             else f"^dev eval gate failed: {re.escape(name)} changed after the generator stage$")
                     with mock.patch.object(self.router, "route", routing), self.assertRaisesRegex(QueueError, want):
                         Author(router=self.router, model="student-1", state=self.state, evaluate=evaluating)(

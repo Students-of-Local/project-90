@@ -1,4 +1,4 @@
-"""A skill's renderer is wired whenever it exists, and a dev fix round may wire one (renderer wiring, cases 1 to 14 and 19 to 21)."""
+"""A skill's renderer is wired whenever it exists, and a dev fix round may wire one (renderer wiring, cases 1 to 14 and 19 to 23)."""
 from __future__ import annotations
 
 import json
@@ -9,7 +9,7 @@ from p90.factory.author import PROMPTS, Author, graded_files
 from p90.factory.outcomes import outcomes
 from p90.factory.queue import QueueError
 from tests.factory_family_fixtures import FAMILY_ID, context, reply
-from tests.test_factory_grader import SKILL, SKILL_MD_PATH, Harness
+from tests.test_factory_grader import SKILL, SKILL_MD_PATH, Harness, rows
 
 MANIFEST_PATH, RENDER_PATH = f"{SKILL}/manifest.json", f"{SKILL}/scripts/render.py"
 RENDER_PY = '''import argparse
@@ -32,6 +32,7 @@ NESTED = {"type": "object", "required": ["name", "items"],
           "properties": {"name": {"type": "string"}, "items": {"type": "array", "items": {"type": "string"}}}}
 NESTED_PY = RENDER_PY.replace('"count": int(data["count"])', '"count": len(data["items"])')
 PINS = [{"name": "a", "items": ["x"]}, {"name": "b", "items": ["x", "y"]}]
+FLAT_PINS = [{"name": "a", "count": "1"}, {"name": "b", "count": "2"}]
 FIXED_MD = "---\nname: demo-fam\ndescription: fixed\n---\n\n# Fixed\n\nGive name and count as text.\n"
 DROP = object()  # a manifest change that removes the key
 
@@ -133,7 +134,7 @@ class ManifestHash(Wiring):
 
 class DevFix(Wiring):
     def test_case_9_a_fix_may_wire_a_renderer(self) -> None:
-        manifest = self.changed(renderer="scripts/render.py", output_schema=EXTRACTED)
+        manifest = self.changed(renderer="scripts/render.py", output_schema=EXTRACTED, honesty_probe_inputs=FLAT_PINS)
         self.run_dev([1, 0], {RENDER_PATH: RENDER_PY, MANIFEST_PATH: manifest, SKILL_MD_PATH: FIXED_MD})
         self.assertEqual(self.results, [])  # the next dev eval ran, so unchanged() passed
         self.assertEqual(self.manifest()["renderer"], "scripts/render.py")
@@ -144,20 +145,20 @@ class DevFix(Wiring):
         self.refused({RENDER_PATH: RENDER_PY}, "renderer")
 
     def test_case_11_a_manifest_key_that_grades_the_skill(self) -> None:
-        self.refused({MANIFEST_PATH: self.changed(temperature=0.7)}, "manifest")
-        self.refused({MANIFEST_PATH: "[]"}, "manifest")
-        self.refused({MANIFEST_PATH: "{not json"}, "manifest")
+        self.refused({MANIFEST_PATH: self.changed(temperature=0.7)}, "manifest keys")
+        self.refused({MANIFEST_PATH: "[]"}, "manifest keys")
+        self.refused({MANIFEST_PATH: "{not json"}, "manifest keys")
 
     def test_case_12_a_renderer_at_another_path(self) -> None:
         self.write(f"{SKILL}/scripts/x.py", RENDER_PY)  # present, so only the manifest gate can refuse it
         self.git("add", "-A")
         self.git("commit", "-q", "-m", "x.py")
-        self.refused({MANIFEST_PATH: self.changed(renderer="scripts/x.py")}, "manifest")
+        self.refused({MANIFEST_PATH: self.changed(renderer="scripts/x.py")}, "manifest keys")
 
     def test_case_13_an_output_schema_that_is_not_an_object_schema(self) -> None:
         for schema in ([EXTRACTED], {"type": "array"}, DROP):  # DROP passes validate_skill: only R3 refuses it
             with self.subTest(schema=schema):
-                self.refused({MANIFEST_PATH: self.changed(output_schema=schema)}, "manifest")
+                self.refused({MANIFEST_PATH: self.changed(output_schema=schema)}, "manifest keys")
 
     def test_case_14_the_prompts_state_the_renderer_contract(self) -> None:
         current = (self.worktree / MANIFEST_PATH).read_text().strip()
@@ -173,16 +174,37 @@ class DevFix(Wiring):
     def test_case_20_a_type_only_change_to_a_grading_key(self) -> None:
         # 3.0 and 3 are equal in Python and both valid, so only a canonical comparison sees the change here.
         self.assertEqual(self.manifest()["max_params_b"], 3.0)
-        self.refused({MANIFEST_PATH: self.changed(max_params_b=3)}, "manifest")
+        self.refused({MANIFEST_PATH: self.changed(max_params_b=3)}, "manifest keys")
 
     def test_case_21_a_fix_may_set_two_probe_inputs_for_a_nested_schema(self) -> None:
         self.refused({RENDER_PATH: NESTED_PY, MANIFEST_PATH: self.changed(
-            renderer="scripts/render.py", output_schema=NESTED, honesty_probe_inputs=[*PINS, PINS[0]])}, "manifest")
+            renderer="scripts/render.py", output_schema=NESTED, honesty_probe_inputs=[*PINS, PINS[0]])}, "manifest keys")
         self.git("reset", "-q", "--hard")
         self.git("clean", "-qfd")
         self.run_dev([1, 0], {RENDER_PATH: NESTED_PY, SKILL_MD_PATH: FIXED_MD, MANIFEST_PATH: self.changed(
             renderer="scripts/render.py", output_schema=NESTED, honesty_probe_inputs=PINS)})
         self.assertEqual((self.results, self.manifest()["honesty_probe_inputs"]), ([], PINS))
+
+    def test_case_22_a_wired_renderer_needs_two_probe_inputs_that_match_the_schema(self) -> None:
+        bad = {"missing": DROP, "one": FLAT_PINS[:1], "equal": [FLAT_PINS[0], dict(FLAT_PINS[0])],
+               "off schema": [{"name": "a"}, {"name": "b"}], "empty object": [{}, FLAT_PINS[0]]}
+        for label, probes in bad.items():
+            with self.subTest(probes=label):
+                self.refused({RENDER_PATH: RENDER_PY, MANIFEST_PATH: self.changed(
+                    renderer="scripts/render.py", output_schema=EXTRACTED, honesty_probe_inputs=probes)}, "manifest keys")
+        lenient = {**EXTRACTED, "required": []}  # {} matches it, so only the probe item check refuses {}
+        self.refused({RENDER_PATH: RENDER_PY, MANIFEST_PATH: self.changed(
+            renderer="scripts/render.py", output_schema=lenient, honesty_probe_inputs=[{}, FLAT_PINS[0]])}, "manifest keys")
+
+    def test_case_23_a_fix_wired_renderer_passes_the_honesty_audit(self) -> None:
+        from p90.honesty import audit_skill_honesty
+
+        self.run_dev([1, 0], {RENDER_PATH: RENDER_PY, SKILL_MD_PATH: FIXED_MD, MANIFEST_PATH: self.changed(
+            renderer="scripts/render.py", output_schema=EXTRACTED, honesty_probe_inputs=FLAT_PINS)})
+        # The audit needs held-out rows, which the held-out stage writes later; these are the fixture's synthetic ones.
+        self.write(f"{SKILL}/evals/heldout.jsonl", "".join(json.dumps(r) + "\n" for r in rows({20: 3})))
+        report = audit_skill_honesty(FAMILY_ID, root=self.worktree)
+        self.assertEqual([(f.code, f.severity) for f in report.findings if f.severity in ("high", "critical")], [])
 
 
 del Harness  # imported for its setUp only: not a test case of this module

@@ -25,6 +25,7 @@ from p90.factory.outcomes import outcomes, record_outcome
 from p90.factory.queue import FIX_KEYS, QueueError, StageContext, manifest_core, manifest_hash, path_hash, snapshot
 from p90.factory.router import model_family
 from p90.factory.sandbox import sandbox_executor, sandbox_run
+from p90.honesty import _matches_top_level_schema, _valid_probe_item
 from p90.schema import MAX_SKILL_LINES, validate_skill
 from p90.security import scan_path
 
@@ -203,15 +204,23 @@ def read_manifest(path: Path):
 
 def fix_manifest_ok(before, after) -> bool:
     """Whether a dev fix's manifest changes only FIX_KEYS: "renderer" absent or scripts/render.py, "output_schema"
-    an object schema, "honesty_probe_inputs" absent or a list of two. Grading keys compare as canonical JSON, the
-    way manifest_hash does, so 3 and 3.0 or false and 0 differ here too."""
+    an object schema, and "honesty_probe_inputs" two distinct inputs that match it, required with a renderer since
+    the honesty audit falls back to them when a renderer rejects its synthesized values. Grading keys compare as
+    canonical JSON, the way manifest_hash does, so 3 and 3.0 or false and 0 differ here too."""
     if not isinstance(before, dict) or not isinstance(after, dict) or manifest_core(after) != manifest_core(before):
         return False
     if "renderer" in after and after["renderer"] != RENDERER:
         return False
-    probes = after.get("honesty_probe_inputs", [None, None])
     schema = after.get("output_schema")
-    return isinstance(probes, list) and len(probes) == 2 and isinstance(schema, dict) and schema.get("type") == "object"
+    if not isinstance(schema, dict) or schema.get("type") != "object":
+        return False
+    if "honesty_probe_inputs" not in after:
+        return "renderer" not in after
+    probes = after["honesty_probe_inputs"]
+    if not isinstance(probes, list) or len(probes) != 2:
+        return False
+    keys = [_valid_probe_item(x) for x in probes]
+    return None not in keys and keys[0] != keys[1] and all(_matches_top_level_schema(x, schema) for x in probes)
 
 
 def fill(name: str, **values: str) -> str:
@@ -439,7 +448,7 @@ class Author:
 
     def dev_eval(self, ctx: StageContext) -> None:
         """0 dev failures, with up to 3 fix rounds that may change only SKILL.md, render.py, and the manifest's
-        "renderer" and "output_schema" keys; render.py exists if and only if the manifest names it."""
+        FIX_KEYS; render.py exists if and only if the manifest names it."""
         paths = skill_paths(ctx.family_id)
         if not scan_path(ctx.worktree / "skills" / ctx.family_id, strict=True).passed:
             raise QueueError("dev eval gate failed: scan")
@@ -473,7 +482,7 @@ class Author:
             self.take(ctx, result, allowed)
             if manifest.is_symlink() or not manifest.is_file() or manifest.read_text(encoding="utf-8") != before_text:
                 if not fix_manifest_ok(before, read_manifest(manifest)):
-                    self.fail(ctx, result.model, "dev fix gate failed: manifest")
+                    self.fail(ctx, result.model, "dev fix gate failed: manifest keys")
             gate = self.skill_gate(ctx.worktree, ctx.family_id)
             if gate:
                 self.fail(ctx, result.model, f"dev fix gate failed: {gate}")

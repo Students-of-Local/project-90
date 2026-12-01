@@ -25,9 +25,9 @@ tests and the generators are fixed: do not try to change them.
   line. Different valid replies must give different answers.
 - The student's reply follows `output_schema`. When render.py takes over arithmetic, change `output_schema`
   to the fields the student extracts, and teach SKILL.md to output exactly those fields.
-- If `output_schema` is not one flat object of strings, numbers and booleans (for example it has a list of
-  line items), also set `"honesty_probe_inputs"`: a list of two different JSON values that match
-  `output_schema` and that render.py accepts. The audit renders them and expects two different answers.
+- Whenever the manifest names a renderer, also set `"honesty_probe_inputs"`: a list of two different JSON
+  objects that match `output_schema` (every required field present) and that render.py accepts. The audit
+  renders them and expects two different answers. The gate refuses a renderer without them.
 - In manifest.json you may change only `"renderer"`, `"output_schema"` and `"honesty_probe_inputs"`; every
   other key must stay exactly as it is. `output_schema` stays a JSON Schema object with `"type": "object"`.
 - render.py exists if and only if the manifest names it. A reply can write files but never delete one: if
