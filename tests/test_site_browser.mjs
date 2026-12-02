@@ -5,6 +5,7 @@
 // --write-screenshots [dir] saves full-page shots outside the repo (default: $TMPDIR/p90-site-shots).
 // --serve <fixture> keeps the preview server up.
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
@@ -41,7 +42,7 @@ const feedOf = (f) => Object.fromEntries(Object.entries(f).filter(([k]) => !k.st
 // (503 "Sponsorships open soon" by default, as the worker does with no Stripe key) and records each body.
 // GET /p90/api/sponsors serves hub.wall as the full wall, or 404 (today's hub) while hub.wall is null.
 function startHub() {
-  const hub = { feed: FIX("empty"), deskUp: false, extraUnits: [], sockets: new Set(), wsEnabled: true, hits: [],
+  const hub = { feed: FIX("empty"), deskUp: false, deskGate: null, extraUnits: [], sockets: new Set(), wsEnabled: true, hits: [],
     checkout: { status: 503, body: { error: "Sponsorships open soon" } }, checkouts: [], wall: null };
   const server = http.createServer((req, res) => {
     const url = new URL(req.url, "http://x");
@@ -63,7 +64,8 @@ function startHub() {
       });
     }
     if (url.pathname === "/p90/api/sponsors") return hub.wall ? json({ ok: true, sponsors: hub.wall }) : json({ error: "Not found" }, 404);
-    if (url.pathname === "/p90/api/desk") return hub.deskUp ? json({ ok: true, units: [...(hub.feed._desk || []), ...hub.extraUnits] }) : json({ error: "Not found" }, 404);
+    // While hub.deskGate holds a promise, /desk answers only once it resolves (a desk that renders late).
+    if (url.pathname === "/p90/api/desk") return Promise.resolve(hub.deskGate).then(() => (hub.deskUp ? json({ ok: true, units: [...(hub.feed._desk || []), ...hub.extraUnits] }) : json({ error: "Not found" }, 404)));
     let rel = url.pathname.replace(/^\/p90\//, "");
     if (rel === "" || rel.endsWith("/")) rel += "index.html";
     const file = path.resolve(SITE, rel);
@@ -147,7 +149,7 @@ async function main() {
     assert.deepEqual(await page.$$eval("input, textarea", (els) => els.map((e) => `${e.id}:${e.type}`)), ["sp-name:text", "sp-url:url", "sp-logo:file", "sp-amount:number"],
       "the only inputs are the sponsor form's; the page collects no tokens");
     assert.ok(hub.hits.includes("/p90/api/live"), "first paint comes from /p90/api/live");
-    await page.waitForFunction(() => /Desk unavailable\. Trying again in \d+ seconds\./.test(document.getElementById("desk-count").textContent));
+    await page.waitForFunction(() => /Desk offline\. Retrying in \d+s\./.test(document.getElementById("desk-count").textContent));
     const firstHits = deskHits(hub);
     await new Promise((r) => setTimeout(r, 3500));
     assert.ok(deskHits(hub) > firstHits, `the desk retries after a 404 (hits ${firstHits} then ${deskHits(hub)})`);
@@ -245,7 +247,7 @@ async function main() {
     assert.equal(await p2.$eval("#groups", (e) => e.hidden), true);
     assert.match(await text(p2, "#agents-note"), /^1 working\. 0 desk leases held\.$/);
     assert.match(await text(p2, "#units"), /No open units yet/);
-    await p2.waitForFunction(() => /Desk unavailable/.test(document.getElementById("desk-count").textContent));
+    await p2.waitForFunction(() => /Desk offline/.test(document.getElementById("desk-count").textContent));
     // A burst of desk_summary changes while the desk is down must not skip the backoff: each push
     // would otherwise force an immediate /desk fetch from every open page.
     const burstStart = deskHits(hub);
@@ -274,6 +276,23 @@ async function main() {
       [["short-run passed, 12 of 12 blind", "txt"], ["heldout failed (timeout).", "txt k-bad"],
         ["crm-lead-qualify certified, 36 of 36 blind", "txt k-ok"], ["shipping-tracking-extract certified, 36 of 36 blind", "txt k-ok"]]);
     await p3.close();
+
+    // Case 7b: a retried factory refusal, worded by the queue's own board_event, names its family once.
+    const PARK = 'import json; from p90.factory.queue import board_event; print(json.dumps(board_event({"event": "factory.stage", ' +
+      '"family_id": "s0055", "stage": "spec", "status": "parked", "reason": "closed text (scheduled_date)", "attempts": 1, ' +
+      '"counted": True, "hold": False, "lanes": [{"lane": "claude-1", "spent": "0", "remaining": "190.00"}]})))';
+    const park = JSON.parse(execFileSync(process.env.P90_PYTHON || "python3", ["-c", PARK],
+      { env: { ...process.env, PYTHONPATH: path.join(ROOT, "src") }, encoding: "utf8" }));
+    const f7b = FIX("loaded"), t7 = Date.parse(f7b.repo_status.latest_results[0].timestamp_utc);
+    f7b.events.unshift({ source: "agent", stage: park.stage, summary: park.note, timestamp_utc: new Date(t7 + 27 * 60000).toISOString() });
+    hub.feed = f7b;
+    const p3b = await ctx.newPage();
+    await p3b.goto(hub.url);
+    await p3b.waitForFunction(() => /s0055/.test(document.getElementById("events").textContent));
+    assert.ok((await p3b.$$eval("#events li .txt", (els) => els.map((e) => e.textContent)))
+      .includes("s0055 spec refused: closed text (scheduled_date); trying again (try 1 of 3)."));
+    assert.equal((await p3b.evaluate(() => document.body.innerText)).split("s0055").length - 1, 1, "the family id shows once");
+    await p3b.close();
 
     // Case 8: any other host (a GitHub Pages copy) gets a link to the live page and makes no hub calls.
     const mirror = await browser.newContext({ viewport: { width: 1280, height: 800 } });
@@ -596,12 +615,274 @@ async function main() {
     }
     await p15.close();
 
+    // Case 16: navigation click-through at desktop (1280) and mobile (390). Every header link (brand, section nav,
+    // Sponsor P90 CTA) must update the URL hash, close any mobile menu, and land its target heading below the sticky header.
+    const settleScroll = async (pg) => {
+      await pg.waitForTimeout(120);
+      let prev = -1, steady = 0;
+      for (let i = 0; i < 30; i += 1) {
+        const y = await pg.evaluate(() => window.scrollY);
+        if (y === prev) { steady += 1; if (steady >= 3) break; }
+        else { steady = 0; prev = y; }
+        await pg.waitForTimeout(70);
+      }
+      await pg.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    };
+    const f16 = FIX("live-today");
+    if (f16.repo_status && Array.isArray(f16.repo_status.latest_results) && f16.repo_status.latest_results[0]) {
+      f16.repo_status.latest_results[0].timestamp_utc = "2026-11-30T18:20:41Z";
+    }
+    hub.feed = f16;
+    hub.deskUp = false;
+    for (const vp of [{ name: "desktop", width: 1280, height: 800, reducedMotion: "no-preference" },
+      { name: "mobile", width: 390, height: 844, reducedMotion: "reduce" }]) {
+      const nctx = await browser.newContext({ viewport: { width: vp.width, height: vp.height }, reducedMotion: vp.reducedMotion });
+      const np = await nctx.newPage();
+      np.on("pageerror", (e) => errors.push(String(e)));
+      await np.goto(hub.url);
+      await np.waitForFunction(() => document.getElementById("ro-line").textContent !== "Loading");
+      await np.waitForFunction(() => !document.getElementById("justin").hidden);
+
+      const layoutInfo = await np.evaluate(() => {
+        const header = document.getElementById("site-header");
+        const hRect = header.getBoundingClientRect();
+        const theme = document.getElementById("theme-toggle").getBoundingClientRect();
+        const cta = header.querySelector("a.btn-primary").getBoundingClientRect();
+        const links = [...document.querySelectorAll("#site-nav a[href^='#']")].map((a) => a.getAttribute("href"));
+        const tops = links.map((href) => document.getElementById(href.slice(1)).getBoundingClientRect().top + window.scrollY);
+        const justinLink = document.querySelector("#justin a");
+        return {
+          scrollWidth: document.documentElement.scrollWidth,
+          headerHeight: Math.round(hRect.height),
+          headerPosition: getComputedStyle(header).position,
+          overlap: Math.max(0, Math.min(theme.right, cta.right) - Math.max(theme.left, cta.left)),
+          links, tops,
+          justinHeight: Math.round(document.getElementById("justin").getBoundingClientRect().height),
+          justinLinkRects: justinLink ? [...justinLink.getClientRects()].length : 0,
+        };
+      });
+      assert.equal(layoutInfo.headerPosition, "sticky", `${vp.name}: header is sticky`);
+      assert.ok(layoutInfo.headerHeight <= 72, `${vp.name}: header is a single compact row (${layoutInfo.headerHeight}px)`);
+      assert.ok(layoutInfo.scrollWidth <= vp.width, `${vp.name}: no horizontal overflow (${layoutInfo.scrollWidth} > ${vp.width})`);
+      assert.equal(layoutInfo.overlap, 0, `${vp.name}: theme button never overlaps Sponsor P90 CTA`);
+      for (let i = 1; i < layoutInfo.tops.length; i += 1) {
+        assert.ok(layoutInfo.tops[i] > layoutInfo.tops[i - 1],
+          `${vp.name}: nav order matches page order (${layoutInfo.links[i - 1]}@${layoutInfo.tops[i - 1]} before ${layoutInfo.links[i]}@${layoutInfo.tops[i]})`);
+      }
+      assert.equal(layoutInfo.justinLinkRects, 1, `${vp.name}: Result file link never splits across lines`);
+      // The desk footer fills in after load (a count, a retry notice, Show all). If it grew then, every section below
+      // moved mid-scroll and a nav jump stopped short of its heading.
+      const foot = await np.evaluate(() => {
+        const f = document.querySelector(".desk-foot"), c = document.getElementById("desk-count"), m = document.getElementById("more");
+        const keep = [c.textContent, m.hidden], h = () => Math.round(f.getBoundingClientRect().height);
+        c.textContent = ""; m.hidden = true; const empty = h();
+        c.textContent = "Desk offline. Retrying in 30s."; const notice = h();
+        c.textContent = "Showing 8 of 40 units"; m.hidden = false; const button = h();
+        [c.textContent, m.hidden] = keep;
+        return { empty, notice, button };
+      });
+      assert.ok(foot.empty === foot.notice && foot.empty === foot.button,
+        `${vp.name}: desk footer keeps its height as its text arrives (${JSON.stringify(foot)})`);
+      if (vp.name === "desktop") {
+        assert.ok(layoutInfo.justinHeight <= 32, `desktop: Just in stays on one line (${layoutInfo.justinHeight}px)`);
+      }
+
+      const isMobile = vp.width < 960;
+      if (isMobile) {
+        // Open mobile menu must be opaque and cover the full viewport below the sticky header in both dark and light themes.
+        await np.click("#nav-toggle");
+        assert.equal(await np.$eval("#site-header", (e) => e.getAttribute("data-nav-open")), "1");
+        for (const mode of ["dark", "light"]) {
+          if (mode === "light") await np.click("#theme-toggle");
+          const drawer = await np.evaluate(() => {
+            const h = document.getElementById("site-header").getBoundingClientRect();
+            const nav = document.getElementById("site-nav");
+            const r = nav.getBoundingClientRect();
+            const bg = getComputedStyle(nav).backgroundColor;
+            const midEl = document.elementFromPoint(window.innerWidth / 2, Math.round(window.innerHeight * 0.7));
+            return { bg, top: Math.round(r.top), bottom: Math.round(r.bottom), hBottom: Math.round(h.bottom), vh: window.innerHeight,
+              coversBelow: Boolean(midEl && (midEl === nav || nav.contains(midEl))) };
+          });
+          assert.equal(drawer.bg, mode === "dark" ? "rgb(13, 17, 22)" : "rgb(245, 247, 250)",
+            `mobile menu (${mode}) has opaque theme background (got ${drawer.bg})`);
+          assert.ok(drawer.top <= drawer.hBottom && drawer.bottom >= drawer.vh,
+            `mobile menu (${mode}) covers full viewport below header (${drawer.top}..${drawer.bottom} vs ${drawer.hBottom}..${drawer.vh})`);
+          assert.equal(drawer.coversBelow, true, `mobile menu (${mode}) blocks page content underneath`);
+        }
+        await np.click("#theme-toggle");
+        // Keyboard Escape closes the mobile drawer and returns focus to the toggle button.
+        await np.keyboard.press("Escape");
+        assert.equal(await np.$eval("#site-header", (e) => e.getAttribute("data-nav-open")), null);
+        assert.equal(await np.evaluate(() => document.activeElement && document.activeElement.id), "nav-toggle");
+      }
+
+      const checkJump = async (sel, href, { openDrawer = false, preScrollY = null } = {}) => {
+        if (preScrollY != null) {
+          await np.evaluate((y) => window.scrollTo(0, y), preScrollY);
+          await np.waitForTimeout(60);
+        }
+        if (openDrawer) {
+          await np.click("#nav-toggle");
+          assert.equal(await np.$eval("#site-header", (e) => e.getAttribute("data-nav-open")), "1");
+        }
+        await np.click(sel);
+        await settleScroll(np);
+        const res = await np.evaluate((targetHref) => {
+          const id = targetHref.slice(1);
+          const header = document.getElementById("site-header");
+          const hRect = header.getBoundingClientRect();
+          const target = document.getElementById(id);
+          const heading = id === "top" ? document.querySelector("main h1") : (target.querySelector("h1, h2") || target);
+          const r = heading.getBoundingClientRect();
+          const tr = target.getBoundingClientRect();
+          return {
+            hash: location.hash,
+            scrollY: Math.round(window.scrollY),
+            atBottom: window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 4,
+            headerBottom: Math.round(hRect.bottom),
+            targetTop: Math.round(tr.top),
+            headingTop: Math.round(r.top),
+            headingBottom: Math.round(r.bottom),
+            vh: window.innerHeight,
+            drawerOpen: header.getAttribute("data-nav-open") === "1",
+            active: document.querySelector('#site-nav a[aria-current="location"]')?.getAttribute("href") || null,
+          };
+        }, href);
+        assert.equal(res.hash, href, `${vp.name} ${sel}: URL hash matches ${href}`);
+        assert.equal(res.drawerOpen, false, `${vp.name} ${sel}: mobile drawer closes after click`);
+        assert.ok(res.headingTop >= res.headerBottom, `${vp.name} ${sel}: heading top (${res.headingTop}) clears sticky header (${res.headerBottom})`);
+        assert.ok(res.headingBottom <= res.vh, `${vp.name} ${sel}: heading bottom (${res.headingBottom}) is inside viewport (${res.vh})`);
+        if (href === "#top") assert.equal(res.scrollY, 0, `${vp.name} brand: scrolls to top (0)`);
+        else {
+          assert.ok(res.atBottom || Math.abs(res.targetTop - 80) <= 6,
+            `${vp.name} ${sel}: target landed at scroll-padding-top (${res.targetTop}px, atBottom=${res.atBottom})`);
+          assert.equal(res.active, href, `${vp.name} ${sel}: active nav indicator matches ${href}`);
+        }
+      };
+
+      for (const href of layoutInfo.links) {
+        await checkJump(`#site-nav a[href="${href}"]`, href, { openDrawer: isMobile });
+      }
+      // Repeat-click when the URL hash already matches #desk after scrolling away.
+      await checkJump('#site-nav a[href="#desk"]', "#desk", { openDrawer: isMobile });
+      await checkJump('#site-nav a[href="#desk"]', "#desk", { openDrawer: isMobile, preScrollY: 0 });
+      // Header Sponsor P90 CTA.
+      await checkJump('header a.btn-primary[href="#sponsors"]', "#sponsors");
+      // Brand link back to #top from the bottom of the page.
+      await checkJump('header a.brand[href="#top"]', "#top");
+
+      await nctx.close();
+    }
+
+    // Case 17: a nav jump made while the desk is still loading. The desk fetch waits 0 to 2 s after /live; when its
+    // 8 rows and filters render, every later section moves down. Chrome's scroll anchoring holds a jump that has
+    // settled, but not one still in its smooth scroll or a load with a hash, so the page lands the jump again, unless
+    // the visitor scrolled since. hub.deskGate holds /desk so the click comes first; it opens mid smooth scroll.
+    const holdDesk = () => { let open; hub.deskGate = new Promise((r) => { open = r; }); return () => { hub.deskGate = null; open(); }; };
+    const deskShown = (pg) => pg.waitForFunction(() => /^Showing \d+ of \d+ units$/.test(document.getElementById("desk-count").textContent));
+    // Where the browser's own anchor jump puts the target now: scroll-padding and scroll-margin, clamped to the page.
+    const landing = (pg, href) => pg.evaluate((h) => {
+      const t = document.getElementById(h.slice(1)), root = document.documentElement;
+      const pad = parseFloat(getComputedStyle(root).scrollPaddingTop) || 0, margin = parseFloat(getComputedStyle(t).scrollMarginTop) || 0;
+      const want = Math.max(0, Math.min(root.scrollHeight - innerHeight, t.getBoundingClientRect().top + scrollY - pad - margin));
+      return { y: Math.round(scrollY), want: Math.round(want), top: Math.round(t.getBoundingClientRect().top) };
+    }, href);
+    hub.feed = FIX("loaded"); hub.deskUp = true; hub.extraUnits = [];
+    for (const vp of [{ name: "desktop", width: 1280, height: 800, reducedMotion: "no-preference" },
+      { name: "mobile", width: 390, height: 844, reducedMotion: "no-preference" }]) {
+      const lctx = await browser.newContext({ viewport: { width: vp.width, height: vp.height }, reducedMotion: vp.reducedMotion });
+      // Opens the page and waits until it has asked for the desk, which the gate holds.
+      const open = async (hash = "") => {
+        const release = holdDesk(), asked = deskHits(hub), pg = await lctx.newPage();
+        pg.on("pageerror", (e) => errors.push(String(e)));
+        await pg.goto(hub.url + hash);
+        await pg.waitForFunction(() => document.getElementById("ro-line").textContent !== "Loading");
+        for (let i = 0; i < 60 && deskHits(hub) === asked; i += 1) await pg.waitForTimeout(50);
+        assert.ok(deskHits(hub) > asked, `${vp.name}: the page asked for the desk`);
+        return { pg, release };
+      };
+      const jump = async (pg, href) => {
+        if (vp.width < 960) await pg.click("#nav-toggle");
+        await pg.click(`#site-nav a[href="${href}"]`);
+        assert.equal(await text(pg, "#desk-count"), "", `${vp.name} ${href}: the click lands before the desk renders`);
+      };
+      for (const href of ["#method", "#connect", "#sponsors"]) {
+        const { pg, release } = await open();
+        await jump(pg, href);
+        release(); await deskShown(pg); await settleScroll(pg);
+        const r = await landing(pg, href);
+        assert.ok(Math.abs(r.y - r.want) <= 2, `${vp.name} ${href}: lands where an anchor jump puts it after the desk renders (scrollY ${r.y}, want ${r.want})`);
+        await pg.close();
+      }
+      {
+        const { pg, release } = await open("#connect");
+        await settleScroll(pg);
+        release(); await deskShown(pg); await settleScroll(pg);
+        const r = await landing(pg, "#connect");
+        assert.ok(Math.abs(r.y - r.want) <= 2, `${vp.name} load with #connect: lands where an anchor jump puts it (scrollY ${r.y}, want ${r.want})`);
+        await pg.close();
+      }
+      {
+        // The visitor wheels after the jump: what they look at stays put. Chrome's scroll anchoring may change
+        // scrollY as the desk grows above, so the check is the section's place on screen, not scrollY.
+        const { pg, release } = await open();
+        await jump(pg, "#connect");
+        await settleScroll(pg);
+        await pg.mouse.move(vp.width / 2, vp.height / 2);
+        await pg.mouse.wheel(0, 400);
+        await settleScroll(pg);
+        const before = await landing(pg, "#connect");
+        release(); await deskShown(pg); await settleScroll(pg);
+        const after = await landing(pg, "#connect");
+        assert.ok(Math.abs(after.top - before.top) <= 2, `${vp.name}: a visitor who scrolled after the jump is not moved (#connect at ${before.top}px, then ${after.top}px)`);
+        await pg.close();
+      }
+      {
+        const { pg, release } = await open();
+        release(); await deskShown(pg); await settleScroll(pg);
+        assert.equal(await pg.evaluate(() => scrollY), 0, `${vp.name}: no hash, no scroll when the desk renders`);
+        await pg.close();
+      }
+      await lctx.close();
+    }
+
+    // Case 18: the desk footer holds one 61px row at 390 and 320 in each real state: Show all with the count, the retry
+    // notice alone (desk down from the start), and a failed refetch after more than 8 units loaded (button plus notice).
+    for (const width of [390, 320]) {
+      const fctx = await browser.newContext({ viewport: { width, height: 844 } });
+      const footH = (pg) => pg.$eval(".desk-foot", (f) => Math.round(f.getBoundingClientRect().height));
+      const notice = (pg) => pg.waitForFunction(() => /^Desk offline/.test(document.getElementById("desk-count").textContent));
+      hub.feed = FIX("loaded"); hub.deskUp = false; hub.extraUnits = [];
+      const down = await fctx.newPage();
+      down.on("pageerror", (e) => errors.push(String(e)));
+      await down.goto(hub.url); await notice(down);
+      const noticeOnly = await footH(down);
+      await down.close();
+      hub.deskUp = true;
+      const pg = await fctx.newPage();
+      pg.on("pageerror", (e) => errors.push(String(e)));
+      await pg.goto(hub.url); await deskShown(pg);
+      assert.equal(await pg.$eval("#more", (m) => m.hidden), false, `${width}: Show all is up with 40 units`);
+      const buttonOnly = await footH(pg);
+      hub.deskUp = false;
+      hub.push({ ...FIX("loaded"), desk_summary: { open: 38, leased: 2 } });
+      await notice(pg);
+      const both = await footH(pg);
+      assert.equal(await pg.$eval("#more", (m) => m.hidden), false, `${width}: Show all stays usable while the retry notice shows`);
+      await pg.close();
+      await fctx.close();
+      hub.deskUp = true;
+      for (const [state, hgt] of Object.entries({ buttonOnly, noticeOnly, both })) {
+        assert.ok(hgt <= 61, `${width}: desk footer stays one 61px row (${state} is ${hgt}px)`);
+      }
+    }
+
     assert.deepEqual(errors, []);
     if (shotsDir) {
       for (const name of ["empty", "loaded", "live-today", "forward-grouped"]) await shoot(browser, hub, name, shotsDir);
       console.log(`screenshots in ${shotsDir}`);
     }
-    console.log("site browser test: 15 cases passed");
+    console.log("site browser test: 18 cases passed");
   } finally {
     await browser.close();
     hub.close();

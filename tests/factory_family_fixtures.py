@@ -9,6 +9,7 @@ import tempfile
 from decimal import Decimal
 from pathlib import Path
 
+from p90.factory.family import family_sha256
 from p90.factory.ledger import Ledger
 from p90.factory.queue import StageContext
 from p90.factory.router import Result
@@ -37,8 +38,14 @@ MANIFEST = {
     "skill_file": "SKILL.md", "checker": "scripts/check.py", "bare_prompt": "Give name and count as JSON.",
     "output_schema": {
         "type": "object", "additionalProperties": False, "required": ["name", "count"],
-        "properties": {"name": {"type": "string"}, "count": {"type": "integer"}},
+        "properties": {"name": {"type": "string", "x-from-fact": "name"}, "count": {"type": "integer"}},
     },
+    "facts_schema": {
+        "type": "object", "additionalProperties": False, "required": ["name", "count"],
+        "properties": {"name": {"type": "string", "description": "The item name."},
+                       "count": {"type": "integer", "description": "The item count."}},
+    },
+    "facts_examples": [{"name": "bolt", "count": 3}],
 }
 SKILL_MD = "---\nname: demo-fam\ndescription: Name and count to JSON.\n---\n\n# Demo\n\nOutput {\"name\": str, \"count\": int}.\n"
 CHECK_PY = '''#!/usr/bin/env python3
@@ -91,6 +98,12 @@ def main():
 if __name__ == "__main__":
     sys.exit(main())
 '''
+ANSWER_PY = '''"""The demo family's answer key."""
+
+
+def answer(facts):
+    return {"name": facts["name"], "count": facts["count"]}
+'''
 TEST_PY = '''import importlib.util
 import unittest
 from pathlib import Path
@@ -119,11 +132,15 @@ ap = argparse.ArgumentParser()
 ap.add_argument("--seed", required=True)
 ap.add_argument("--per-task", type=int, required=True)
 args = ap.parse_args()
+LAYOUTS = ["", "Stock line: ", "Shelf note - ", "Bin record > ", "Logged by hand, "]  # rule 4: vary each task's rows
 for sample in SAMPLES:
     for k in range(args.per_task):
         name = f"item{args.seed}x{sample}x{k}"
-        print(json.dumps({"id": f"d-{args.seed}-{sample}-{k}", "sample_no": sample,
-                          "input": f"name: {name}; count: {k}", "expected": {"name": name, "count": k}}))
+        row = {"id": f"d-{args.seed}-{sample}-{k}", "sample_no": sample,
+               "input": f"name: {name}; count: {k}", "facts": {"name": name, "count": k}}
+        if isinstance(row["input"], str):
+            row["input"] = LAYOUTS[k % len(LAYOUTS)] + row["input"]
+        print(json.dumps(row))
 '''
 GEN_HELDOUT = GEN_DEV.replace("Dev cases", "Blind cases").replace('"d-', '"h-').replace("item", "zed").replace("count: {k}", "count: {k + 100}").replace('"count": k}', '"count": k + 100}')
 GEN_VALIDATION = GEN_DEV.replace("Dev cases", "Validation cases").replace('"d-', '"v-').replace("item", "val").replace("count: {k}", "count: {k + 200}").replace('"count": k}', '"count": k + 200}')
@@ -138,6 +155,7 @@ def skill_files(**changes: str) -> dict[str, str]:
         f"skills/{FAMILY_ID}/manifest.json": json.dumps(MANIFEST, indent=2),
         f"skills/{FAMILY_ID}/SKILL.md": SKILL_MD,
         f"skills/{FAMILY_ID}/scripts/check.py": CHECK_PY,
+        f"skills/{FAMILY_ID}/scripts/answer.py": ANSWER_PY,
         TEST_PATH: TEST_PY,
     }
     files.update(changes)
@@ -173,9 +191,10 @@ class FakeRouter:
         self.ledger = Ledger(directory, secrets=())
         self.replies, self.calls = list(replies), []
 
-    def route(self, kind, prompt, max_tokens, prefer=None, *, family_id="", stage="", avoid=frozenset()):
+    def route(self, kind, prompt, max_tokens, prefer=None, *, family_id="", stage="", avoid=frozenset(),
+              response_schema=None):
         self.calls.append({"kind": kind, "prompt": prompt, "max_tokens": max_tokens, "family_id": family_id, "stage": stage,
-                           "avoid": avoid})
+                           "avoid": avoid, "response_schema": response_schema})
         text, model = self.replies.pop(0)
         return Result(text, "fake-lane", model, Decimal(0), 0, 0, 0, "req")
 
@@ -188,6 +207,17 @@ def make_worktree(root: Path, fam: dict | None = None) -> Path:
     (worktree / "factory" / "families" / f"{FAMILY_ID}.json").write_text(json.dumps(fam or family(), indent=2))
     (worktree / "tests" / "skills").mkdir(parents=True)
     return worktree
+
+
+def spec_commit(worktree: Path) -> None:
+    """Write the demo skill and its protocol.json into `worktree`, as a passing spec stage on this factory leaves them."""
+    from p90.factory.author import protocol  # imported here: the author module imports the fixtures' own modules
+
+    for name, content in skill_files().items():
+        (worktree / name).parent.mkdir(parents=True, exist_ok=True)
+        (worktree / name).write_text(content)
+    record = worktree / "skills" / FAMILY_ID / "protocol.json"
+    record.write_text(json.dumps(protocol(family(), family_sha256(worktree, FAMILY_ID), "student-1"), indent=2) + "\n")
 
 
 def context(worktree: Path, stage: str, write_heldout=None) -> StageContext:

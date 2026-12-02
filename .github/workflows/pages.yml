@@ -6,6 +6,7 @@ on:
   workflow_dispatch:
 
 permissions:
+  actions: read
   contents: read
   pages: write
   id-token: write
@@ -15,10 +16,7 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  deploy:
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+  build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -35,6 +33,37 @@ jobs:
         uses: actions/upload-pages-artifact@v3
         with:
           path: site
+
+  deploy:
+    needs: build
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Wait for github-pages artifact metadata and idle Pages API
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Bounded retries wait for artifact metadata propagation and settle hot Pages API windows (#131/#134/#136/#137).
+          ready=0
+          for attempt in 1 2 3 4 5 6; do
+            count=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/artifacts?name=github-pages" --jq '.total_count' 2>/dev/null || echo 0)
+            status=$(gh api "repos/${GITHUB_REPOSITORY}/pages/builds/latest" --jq '.status // ""' 2>/dev/null || echo "")
+            if [ "${count:-0}" -ge 1 ] && [ "$status" != "building" ] && [ "$status" != "queued" ]; then
+              ready=1
+              break
+            fi
+            echo "waiting for github-pages artifact (count=${count:-0}) and Pages API (status=${status:-idle}), attempt $attempt/6" >&2
+            sleep 10
+          done
+          if [ "$ready" -ne 1 ]; then
+            echo "github-pages artifact metadata or Pages API not ready after 6 attempts" >&2
+            exit 1
+          fi
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
+        with:
+          error_count: "15"
+          reporting_interval: "10000"

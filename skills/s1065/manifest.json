@@ -1,0 +1,199 @@
+{
+  "id": "s1065",
+  "title": "Payroll discrepancy detection and reconciliation",
+  "domain": "office-admin",
+  "version": "0.1.0",
+  "fulfills": [
+    "s1065"
+  ],
+  "scope": "Given a payroll period's time sheets, work charts, and wage computation records, identify each employee's hours and pay discrepancies and report the reconciled amount per discrepancy.",
+  "tags": [
+    "payroll",
+    "timekeeping",
+    "reconciliation",
+    "wages"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Review these time sheets, work charts and wage computations and detect and reconcile any payroll discrepancies.",
+  "facts_schema": {
+    "type": "object",
+    "properties": {
+      "employee": {
+        "type": "string",
+        "description": "Employee full name as written on the time sheet."
+      },
+      "period_start": {
+        "type": "string",
+        "format": "date",
+        "description": "First day of the pay period."
+      },
+      "period_end": {
+        "type": "string",
+        "format": "date",
+        "description": "Last day of the pay period."
+      },
+      "hourly_rate": {
+        "type": "number",
+        "description": "Contracted hourly wage in dollars."
+      },
+      "sheet_hours": {
+        "type": "number",
+        "description": "Hours recorded on the time sheet."
+      },
+      "chart_hours": {
+        "type": "number",
+        "description": "Hours recorded on the work chart."
+      },
+      "computed_hours": {
+        "type": "number",
+        "description": "Hours used in the wage computation."
+      },
+      "computed_rate": {
+        "type": "number",
+        "description": "Rate used in the wage computation."
+      }
+    },
+    "required": [
+      "employee",
+      "period_start",
+      "period_end",
+      "hourly_rate",
+      "sheet_hours",
+      "chart_hours",
+      "computed_hours",
+      "computed_rate"
+    ],
+    "additionalProperties": false
+  },
+  "facts_examples": [
+    {
+      "employee": "Dana Whitfield",
+      "period_start": "2026-03-01",
+      "period_end": "2026-03-14",
+      "hourly_rate": 22.5,
+      "sheet_hours": 80,
+      "chart_hours": 78,
+      "computed_hours": 80,
+      "computed_rate": 22.5
+    }
+  ],
+  "onet_task_ids": [
+    "2518"
+  ],
+  "renderer": "scripts/render.py",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "employee": {
+        "type": "string",
+        "x-from-fact": "employee"
+      },
+      "period_start": {
+        "type": "string",
+        "format": "date"
+      },
+      "period_end": {
+        "type": "string",
+        "format": "date"
+      },
+      "hourly_rate": {
+        "type": "number"
+      },
+      "sheet_hours": {
+        "type": "number"
+      },
+      "chart_hours": {
+        "type": "number"
+      },
+      "computed_hours": {
+        "type": "number"
+      },
+      "computed_rate": {
+        "type": "number"
+      },
+      "discrepancies": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "source": {
+              "type": "string",
+              "enum": [
+                "time_sheet",
+                "work_chart",
+                "wage_computation"
+              ]
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "hours_mismatch",
+                "rate_mismatch",
+                "missing_entry"
+              ]
+            },
+            "reported": {
+              "type": "number"
+            },
+            "expected": {
+              "type": "number"
+            },
+            "reconciled_amount": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "source",
+            "kind",
+            "reported",
+            "expected",
+            "reconciled_amount"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "total_reconciled_amount": {
+        "type": "number"
+      }
+    },
+    "required": [
+      "employee",
+      "period_start",
+      "period_end",
+      "hourly_rate",
+      "sheet_hours",
+      "chart_hours",
+      "computed_hours",
+      "computed_rate"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    {
+      "employee": "Greta Lindqvist",
+      "period_start": "2026-03-01",
+      "period_end": "2026-03-14",
+      "hourly_rate": 15,
+      "sheet_hours": 87,
+      "chart_hours": 84,
+      "computed_hours": 82,
+      "computed_rate": 15
+    },
+    {
+      "employee": "Ibrahim Haddad",
+      "period_start": "2026-03-11",
+      "period_end": "2026-03-24",
+      "hourly_rate": 32,
+      "sheet_hours": 80,
+      "chart_hours": 80,
+      "computed_hours": 80,
+      "computed_rate": 27
+    }
+  ]
+}

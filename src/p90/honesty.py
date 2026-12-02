@@ -81,7 +81,7 @@ _COPY_ROW_SPAN = 2         # lines after the key that may hold its answer
 _COPY_MAX_FILE_BYTES = 4_000_000
 _EXEC_ERRORS = (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError, ValueError)
 _ROOT_KEYS = frozenset({"type", "properties", "required", "additionalProperties", "title", "description"})
-_PROP_KEYS = frozenset({"type", "enum", "title", "description"})
+_PROP_KEYS = frozenset({"type", "enum", "title", "description", "x-from-fact"})  # x-from-fact: a factory annotation
 _SCALAR_TYPES = frozenset({"string", "integer", "number", "boolean", "null"})
 _FLAT_SAMPLES = {"string": ("alpha-1", "beta-2"), "integer": (1, 2), "number": (1.5, 2.5), "boolean": (True, False), "null": (None, None)}
 _MAX_WORKERS = min(4, os.cpu_count() or 2)
@@ -398,7 +398,27 @@ class _CaseNeedles:
     answers: tuple[tuple[str, ...], ...]        # answers, as words, that complete a row
 
 
-def _heldout_needles(heldout: list[dict[str, Any]], dev: list[dict[str, Any]]) -> list[_CaseNeedles]:
+def _schema_enum_labels(schema: Any) -> frozenset[str]:
+    """Folded string values of every `enum` list anywhere in an output schema: the task's fixed labels."""
+    labels: set[str] = set()
+    stack: list[tuple[Any, int]] = [(schema, 0)]
+    while stack:
+        cur, depth = stack.pop()
+        if depth > 64:
+            continue
+        if isinstance(cur, dict):
+            enum = cur.get("enum")
+            if isinstance(enum, list):
+                labels |= {_fold_ws(v) for v in enum if isinstance(v, str) and v.strip()}
+            stack.extend((v, depth + 1) for v in cur.values())
+        elif isinstance(cur, list):
+            stack.extend((v, depth + 1) for v in cur)
+    return frozenset(labels)
+
+
+def _heldout_needles(
+    heldout: list[dict[str, Any]], dev: list[dict[str, Any]], enum_labels: frozenset[str] = frozenset(),
+) -> list[_CaseNeedles]:
     dev_texts = [text for case in dev for _, text in _case_strings(case)]
     dev_blob = "\n".join(_fold_ws(text) for text in dev_texts)
     dev_words = "\n".join(" " + " ".join(_words(text)) + " " for text in dev_texts)
@@ -423,7 +443,8 @@ def _heldout_needles(heldout: list[dict[str, Any]], dev: list[dict[str, Any]]) -
                 # structured answer does only when it is not dev text: `0.00` or a form name is vocabulary.
                 if not structured or folded not in dev_blob:
                     answers[tuple(words)] = None
-                if folded not in dev_blob and ((n_alnum >= _COPY_MIN_ANSWER and _alnum_runs(text) >= 2) or n_alnum >= _COPY_MIN_TOKEN):
+                # An output_schema enum label is task vocabulary the skill must name; it still completes a row.
+                if folded not in enum_labels and folded not in dev_blob and ((n_alnum >= _COPY_MIN_ANSWER and _alnum_runs(text) >= 2) or n_alnum >= _COPY_MIN_TOKEN):
                     alone.setdefault(folded, kind)
                 continue
             if len(words) < _COPY_RUN_WORDS:
@@ -503,7 +524,7 @@ def _scan_heldout_copies(spec: SkillSpec, heldout: list[dict[str, Any]], dev: li
 
     Findings name the case index and file, never the held-out text.
     """
-    per_case = _heldout_needles(heldout, dev)
+    per_case = _heldout_needles(heldout, dev, _schema_enum_labels(spec.manifest.get("output_schema")))
     wanted = {run for needles in per_case for run in needles.keys} | {line[:_COPY_RUN_WORDS] for needles in per_case for line in needles.lines}
     evals_dir = spec.skill_dir / "evals"
     findings: list[HonestyFinding] = []

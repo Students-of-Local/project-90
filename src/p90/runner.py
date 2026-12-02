@@ -249,6 +249,7 @@ def evaluate_skill(
     split: str,
     seeds: int,
     model: str,
+    first_seed: int = 1,
     backend_name: str = "ollama",
     base_url: str | None = None,
     temperature: float | None = None,
@@ -263,6 +264,8 @@ def evaluate_skill(
 ) -> dict[str, Any]:
     if workers < 1:
         raise ValueError("workers must be >= 1")
+    if first_seed < 1 or (split == "heldout" and first_seed != 1):
+        raise ValueError("first_seed must be >= 1, and 1 on the heldout split")
     if split == "heldout" and workers > 1:
         raise ValueError("heldout certification runs must use --workers 1 (strictly sequential single-stream provenance)")
     base = (root or repo_root()).resolve()
@@ -313,7 +316,7 @@ def evaluate_skill(
     trials: list[TrialRecord] = []
     t_start = time.perf_counter()
 
-    jobs = [(seed, case) for seed in range(1, seeds + 1) for case in cases]
+    jobs = [(seed, case) for seed in range(first_seed, first_seed + seeds) for case in cases]
     if workers == 1:
         for seed, case in jobs:
             rec = run_trial(
