@@ -36,6 +36,14 @@ from p90.security import scan_path
 
 LOG = logging.getLogger("p90.factory")
 MAX_FAMILY_ATTEMPTS = 3
+# Every HeldoutFailed reason starts with one of these. Only VERDICT_PREFIXES carry a student verdict: an attempt
+# limit, an unchanged rerun or reused cases can follow an attempt that errored or was stopped before any verdict.
+HELDOUT_PREFIX, COVERAGE_PREFIX, NOT_CERTIFIED_PREFIX = "held-out:", "coverage verdict:", "not certified:"
+ATTEMPT_LIMIT, UNCHANGED_RERUN, CASES_REUSED = (
+    "attempt limit", "held-out rerun of an unchanged skill", "held-out cases reused")
+HELDOUT_FAILED_REASONS = (HELDOUT_PREFIX, COVERAGE_PREFIX, NOT_CERTIFIED_PREFIX, ATTEMPT_LIMIT, UNCHANGED_RERUN,
+                          CASES_REUSED)
+VERDICT_PREFIXES = (HELDOUT_PREFIX, COVERAGE_PREFIX, NOT_CERTIFIED_PREFIX)
 PER_TASK_TRIALS = SEEDS * MIN_CASES_PER_TASK
 COVERAGE_PROMPT = Path("research/frame/COVERAGE.md")
 COVERAGE_DIR = Path("research/frame/coverage")
@@ -155,14 +163,14 @@ def heldout_verdict(result: dict, family: dict, rows: list[dict]) -> str | None:
     """None on a pass, else the reason: 0 failures, at least 30 trials and 9 per task."""
     summary = result["summary"]
     if summary["failures"]:
-        return f"held-out: {summary['failures']} failures of {summary['total']} trials"
+        return f"{HELDOUT_PREFIX} {summary['failures']} failures of {summary['total']} trials"
     if summary["total"] < MIN_TRIALS:
-        return f"held-out: {summary['total']} trials, under {MIN_TRIALS}"
+        return f"{HELDOUT_PREFIX} {summary['total']} trials, under {MIN_TRIALS}"
     sample = {str(row["id"]): row["sample_no"] for row in rows}
     counts = Counter(sample.get(str(trial["case_id"])) for trial in result["trials"])
     short = [str(t["sample_no"]) for t in family["tasks"] if counts[t["sample_no"]] < PER_TASK_TRIALS]
     if short:
-        return f"held-out: under {PER_TASK_TRIALS} trials for samples {', '.join(short)}"
+        return f"{HELDOUT_PREFIX} under {PER_TASK_TRIALS} trials for samples {', '.join(short)}"
     return None
 
 
@@ -246,19 +254,19 @@ class Grader:
                 save_result(result, root)
             return
         if len(tried) >= MAX_FAMILY_ATTEMPTS:
-            raise HeldoutFailed("attempt limit")
+            raise HeldoutFailed(ATTEMPT_LIMIT)
         if any(entry["core_sha256"] == core for entry in saved):
-            raise HeldoutFailed("held-out rerun of an unchanged skill")
+            raise HeldoutFailed(UNCHANGED_RERUN)
         # Any case an earlier attempt saw; an attempt saved before case hashes falls back to its file hash.
         if any(set(hashes) & set(entry["case_hashes"]) if "case_hashes" in entry else entry.get("heldout_sha256") == cases
                for entry in saved):
-            raise HeldoutFailed("held-out cases reused")
+            raise HeldoutFailed(CASES_REUSED)
         shutil.copyfile(ctx.heldout, root / "skills" / sid / "evals" / "heldout.jsonl")
         model, before = protocol["student_model"], attempts.read_log(root)
         try:
             started = attempts.begin(root, sid, "eval", model)
         except attempts.AttemptError as error:
-            raise HeldoutFailed("attempt limit" if "already has" in str(error) else "held-out rerun of an unchanged skill") from None
+            raise HeldoutFailed(ATTEMPT_LIMIT if "already has" in str(error) else UNCHANGED_RERUN) from None
         # Counted before the student sees a case: a kill from here on still uses up this skill and these cases.
         record, entry = folder / f"attempt-{len(tried) + 1}.json", {"status": "started", "core_sha256": core,
                                                                      "heldout_sha256": cases, "case_hashes": hashes}
@@ -290,7 +298,7 @@ class Grader:
         root, sid = ctx.worktree, ctx.family_id
         missed = self.coverage(root, sid, family)
         if missed:
-            raise HeldoutFailed(f"coverage verdict: samples {', '.join(missed)} not represented")
+            raise HeldoutFailed(f"{COVERAGE_PREFIX} samples {', '.join(missed)} not represented")
         try:
             started = attempts.begin(root, sid, "certify", protocol["student_model"])
         except attempts.AttemptError as error:
@@ -303,7 +311,7 @@ class Grader:
         attempts.end(root, started, {"certified": report.certified, "passed": report.distilled_passed,
                                      "total": report.distilled_total, "failures": report.distilled_failures})
         if not report.certified:
-            raise HeldoutFailed(f"not certified: {len(report.reasons)} reasons")
+            raise HeldoutFailed(f"{NOT_CERTIFIED_PREFIX} {len(report.reasons)} reasons")
         from p90.catalog import report_to_dict
 
         out = root / "results" / sid / "p90-cert.json"
