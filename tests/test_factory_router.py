@@ -28,8 +28,14 @@ D = Decimal
 # The router's own behavior is tested on the real lanes, including the ones the owner keeps disabled
 # (tests.test_factory_lanes.AllowedLanes pins which those are), so those are switched back on here only.
 CFG = load_lanes()
-CFG = replace(CFG, lanes={lane_id: replace(lane, enabled=True) if lane_id in {"cloudflare", "huggingface", "claude-1", "claude-2"} else lane
-                          for lane_id, lane in CFG.lanes.items()})
+# Test lanes: claude-1 lists Sonnet only in the real config (RUBRIC.md 9b checker); these cases use it as a
+# generic two-model credit lane.
+CLAUDE_MODELS = ("claude-haiku-5-5", "claude-sonnet-5-5")
+CFG = replace(CFG, lanes={
+    lane_id: replace(lane, enabled=True, **({"models": CLAUDE_MODELS} if lane_id.startswith("claude-") else {}))
+    if lane_id in {"cloudflare", "huggingface", "claude-1", "claude-2"} else lane
+    for lane_id, lane in CFG.lanes.items()
+})
 NOW = datetime(2026, 12, 1, tzinfo=timezone.utc)
 FAKE = {name: f"sk-fake-{name.lower()}-0123456789" for lane in CFG.lanes.values() for name in (lane.key_env, lane.account_env) if name}
 HAIKU, LITE = "claude-haiku-5-5", "gemini-3.1-flash-lite"

@@ -34,14 +34,14 @@ class TestLaneConfig(unittest.TestCase):
         late = datetime(2026, 12, 26, 14, 1, tzinfo=EASTERN)
         for lane_id in ("claude-1", "claude-2"):
             enabled = replace(self.cfg.lanes[lane_id], enabled=True)
-            self.assertEqual(refusal(enabled, "claude-haiku-5-5", committed=D(0), worst=D(0), now=late)[0], "expired")
-            self.assertIsNone(refusal(enabled, "claude-haiku-5-5", committed=D(0), worst=D(0), now=late - timedelta(minutes=2)))
+            self.assertEqual(refusal(enabled, "claude-sonnet-5-5", committed=D(0), worst=D(0), now=late)[0], "expired")
+            self.assertIsNone(refusal(enabled, "claude-sonnet-5-5", committed=D(0), worst=D(0), now=late - timedelta(minutes=2)))
 
     def test_each_claude_lane_has_its_own_budget(self) -> None:
         c1 = replace(self.cfg.lanes["claude-1"], enabled=True)
         c2 = replace(self.cfg.lanes["claude-2"], enabled=True)
-        self.assertEqual(refusal(c2, "claude-haiku-5-5", committed=D("189.95"), worst=D("0.10"), now=NOW)[0], "budget")
-        self.assertIsNone(refusal(c1, "claude-haiku-5-5", committed=D("0"), worst=D("0.10"), now=NOW))
+        self.assertEqual(refusal(c2, "claude-sonnet-5-5", committed=D("189.95"), worst=D("0.10"), now=NOW)[0], "budget")
+        self.assertIsNone(refusal(c1, "claude-sonnet-5-5", committed=D("0"), worst=D("0.10"), now=NOW))
 
     def test_openrouter_refuses_paid_model_ids(self) -> None:
         self.assertEqual(self.refused("openrouter", "meta/llama-x"), "not_free")
@@ -156,6 +156,7 @@ class AllowedLanes(unittest.TestCase):
         cfg = load_lanes()
         enabled = {i for i, lane in cfg.lanes.items() if lane.provider == "anthropic" and lane.enabled}
         self.assertEqual(enabled, {"claude-1"})
+        self.assertEqual(cfg.lanes["claude-1"].models, ("claude-sonnet-5-5",))
         cascade = load_cascade(cfg)
         for kind, tiers in cascade.items():
             for tier in tiers:

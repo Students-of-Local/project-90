@@ -113,8 +113,12 @@ class LabelCase(unittest.TestCase):
         self.dir = Path(tempfile.mkdtemp(dir=os.environ.get("TMPDIR")))
         self.addCleanup(shutil.rmtree, self.dir)
         base = load_lanes()
-        self.cfg = replace(base, lanes={lid: replace(l, enabled=True) if lid in {"claude-1", "claude-2"} else l
-                                        for lid, l in base.lanes.items()})
+        # The frame is locked and claude-1 now lists Sonnet only; these cases replay the labeling as it ran.
+        claude = ("claude-haiku-5-5", "claude-sonnet-5-5")
+        self.cfg = replace(base, lanes={
+            lid: replace(l, enabled=True, models=claude) if lid in {"claude-1", "claude-2"} else l
+            for lid, l in base.lanes.items()
+        })
         self.ledger = Ledger(self.dir / "state", secrets=KEYS.values(), cfg=self.cfg)
         self.out: list[str] = []
         self.runs = self.dir / "runs"
@@ -860,6 +864,21 @@ class GeminiBulkCase(unittest.TestCase):
         stop = {"candidates": [{"content": {"parts": [{"text": "OK"}]}, "finishReason": "STOP"}]}
         self.assertEqual(self.refused([stop, {**stop, "candidates": [{"finishReason": "MAX_TOKENS"}]}]),
                          {"inline": [False, False], "file": [False, False]})
+
+
+class LockedFrame(unittest.TestCase):
+    def test_a_locked_frame_refuses_labeling_before_any_lane_or_prompt(self) -> None:
+        from p90 import frame_label
+
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / frame.LOCK_FILE).write_text("{}\n")
+            args = types.SimpleNamespace(frame_dir=tmp, labeler="haiku", chunk=2000, lane=None, dry_run=True, attach=None)
+            with self.assertRaisesRegex(frame.FrameError, "locked"):
+                frame_label._cmd_label(args)
+            self.assertEqual(sorted(p.name for p in Path(tmp).iterdir()), [frame.LOCK_FILE])
+
+    def test_the_committed_frame_is_locked(self) -> None:
+        self.assertTrue((frame.default_frame_dir() / frame.LOCK_FILE).is_file())
 
 
 if __name__ == "__main__":

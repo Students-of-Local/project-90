@@ -306,7 +306,8 @@ class Grader:
         bound: dict[str, dict] = {}
         merged = jsonl_rows(base_file(root, (COVERAGE_DIR / f"{sid}.jsonl").as_posix()) or b"")
         for row in read_jsonl(private) + merged:  # the state copy survives a failed stage; the worktree's binds nothing
-            if (row["skill_sha256"], row["prompt_sha256"]) == (sha, prompt_sha):
+            # Only the checker RUBRIC.md 9b names makes a 9b check; a verdict from any other model binds nothing.
+            if (row["skill_sha256"], row["prompt_sha256"], row.get("model")) == (sha, prompt_sha, checker):
                 bound.setdefault(row["task_id"], row)
         lines = (root / "skills" / sid / "evals" / "heldout.jsonl").read_text(encoding="utf-8").splitlines()
         titles = occupations(root, {t["task_id"] for t in family["tasks"]})

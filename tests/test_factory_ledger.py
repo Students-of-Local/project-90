@@ -21,6 +21,7 @@ from p90.factory.ledger import STATE_ENV, Ledger, LedgerError, lane_status
 
 D = Decimal
 NOW = datetime(2026, 12, 1, tzinfo=timezone.utc)
+CLAUDE_MODELS = ("claude-haiku-5-5", "claude-sonnet-5-5")  # claude-1 lists Sonnet only in the real config
 SRC = str(Path(__file__).resolve().parents[1] / "src")
 FAKE_KEY = "sk-fake-0123456789abcdef"
 
@@ -31,8 +32,11 @@ from datetime import datetime, timezone
 from decimal import Decimal
 from p90.factory.lanes import load_lanes
 from p90.factory.ledger import Ledger
+
 ledger = Ledger(sys.argv[1])
-lane = replace(load_lanes().lanes["claude-1"], enabled=True)
+# claude-1 lists Sonnet only in the real config; these cases use it as a generic two-model credit lane.
+CLAUDE_MODELS = ("claude-haiku-5-5", "claude-sonnet-5-5")
+lane = replace(load_lanes().lanes["claude-1"], enabled=True, models=CLAUDE_MODELS)
 granted = 0
 for _ in range(40):
     ledger.append(lane=sys.argv[2], model="m", mode="standard", cost_usd=Decimal("0.25"))
@@ -48,8 +52,10 @@ class LedgerCase(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         self.dir = Path(self.tmp.name)
         base = load_lanes()
-        self.cfg = replace(base, lanes={lid: replace(l, enabled=True) if lid in {"claude-1", "claude-2"} else l
-                                        for lid, l in base.lanes.items()})
+        self.cfg = replace(base, lanes={
+            lid: replace(l, enabled=True, models=CLAUDE_MODELS) if lid in {"claude-1", "claude-2"} else l
+            for lid, l in base.lanes.items()
+        })
         self.ledger = Ledger(self.dir)
 
     def add(self, lane: str, usd: str) -> None:
