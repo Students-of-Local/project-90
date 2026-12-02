@@ -52,19 +52,17 @@ COVERAGE_RESPONSE_SCHEMA = {
     },
     "required": ["task_id", "verdict", "reason"],
 }
-# RUBRIC.md item 9b: Sonnet, unless a Claude model wrote skill text; then Gemini. (family, kind, model)
+# RUBRIC.md item 9b: gemini-3.8-flash when a Claude model wrote skill text, else claude-sonnet-5-5. (family, kind, model)
 CHECKERS = (("anthropic", "coverage_sonnet", "claude-sonnet-5-5"), ("google", "coverage_gemini", "gemini-3.8-flash"))
 
 
 def coverage_checker(authors: Iterable[str]) -> tuple[str, str]:
-    """The first checker from no family that wrote skill text, as (kind, model)."""
+    """RUBRIC.md item 9b: gemini-3.8-flash when any Claude model wrote skill text, else claude-sonnet-5-5."""
     families = {model_family(model) for model in authors}
     if "unknown" in families:
         raise QueueError("unknown author family")
-    for family, kind, model in CHECKERS:
-        if family not in families:
-            return kind, model
-    raise QueueError("no coverage checker outside the skill authors' families")
+    by_family = {family: (kind, model) for family, kind, model in CHECKERS}
+    return by_family["google"] if "anthropic" in families else by_family["anthropic"]
 
 
 def student_eval(skill_id: str, mode: str, root: Path, model: str, sandbox=None) -> dict:
