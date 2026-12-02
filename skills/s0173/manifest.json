@@ -1,0 +1,216 @@
+{
+  "id": "s0173",
+  "title": "Gather financial documents related to investigations",
+  "domain": "fraud-examination",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0173"
+  ],
+  "scope": "Given a description of an investigation and a list of financial document records, select and list the documents relevant to the investigation, with reasons.",
+  "tags": [
+    "fraud",
+    "investigation",
+    "financial documents",
+    "gather"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Gather the financial documents related to this investigation from the list provided.",
+  "facts_schema": {
+    "type": "object",
+    "required": [
+      "investigation",
+      "documents"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "investigation": {
+        "type": "object",
+        "required": [
+          "subject",
+          "focus"
+        ],
+        "additionalProperties": false,
+        "description": "The investigation the documents must relate to.",
+        "properties": {
+          "subject": {
+            "type": "string",
+            "description": "Name of the party under investigation."
+          },
+          "focus": {
+            "type": "string",
+            "description": "Short description of what the investigation concerns."
+          }
+        }
+      },
+      "documents": {
+        "type": "array",
+        "description": "Financial document records to screen, in input order.",
+        "items": {
+          "type": "object",
+          "required": [
+            "doc_id",
+            "doc_type",
+            "party",
+            "date",
+            "amount",
+            "related"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "doc_id": {
+              "type": "string",
+              "description": "Document identifier as written."
+            },
+            "doc_type": {
+              "type": "string",
+              "enum": [
+                "invoice",
+                "bank statement",
+                "ledger entry",
+                "contract",
+                "receipt",
+                "payroll record"
+              ],
+              "x-cues": {
+                "invoice": [
+                  "invoice"
+                ],
+                "bank statement": [
+                  "bank statement"
+                ],
+                "ledger entry": [
+                  "ledger"
+                ],
+                "contract": [
+                  "contract",
+                  "agreement"
+                ],
+                "receipt": [
+                  "receipt"
+                ],
+                "payroll record": [
+                  "payroll"
+                ]
+              }
+            },
+            "party": {
+              "type": "string",
+              "description": "Counterparty or account holder named on the document."
+            },
+            "date": {
+              "type": "string",
+              "description": "Document date as written."
+            },
+            "amount": {
+              "type": "number",
+              "description": "Monetary amount on the document."
+            },
+            "related": {
+              "type": "string",
+              "enum": [
+                "yes",
+                "no"
+              ],
+              "x-cues": {
+                "yes": [
+                  "relates to the subject",
+                  "linked to the subject"
+                ],
+                "no": [
+                  "unrelated",
+                  "no link"
+                ]
+              },
+              "description": "Whether the document relates to the investigated party."
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "investigation": {
+        "subject": "Harbor Supply Co",
+        "focus": "duplicate vendor payments"
+      },
+      "documents": [
+        {
+          "doc_id": "INV-101",
+          "doc_type": "invoice",
+          "party": "Harbor Supply Co",
+          "date": "2025-02-03",
+          "amount": 4200,
+          "related": "yes"
+        },
+        {
+          "doc_id": "BS-77",
+          "doc_type": "bank statement",
+          "party": "Northgate LLC",
+          "date": "2025-02-05",
+          "amount": 980,
+          "related": "no"
+        }
+      ]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "subject",
+      "gathered"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "subject": {
+        "type": "string",
+        "x-from-fact": "investigation.subject"
+      },
+      "gathered": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "doc_id",
+            "doc_type",
+            "included"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "doc_id": {
+              "type": "string",
+              "x-from-fact": "documents[].doc_id"
+            },
+            "doc_type": {
+              "type": "string",
+              "enum": [
+                "invoice",
+                "bank statement",
+                "ledger entry",
+                "contract",
+                "receipt",
+                "payroll record"
+              ]
+            },
+            "included": {
+              "type": "string",
+              "enum": [
+                "yes",
+                "no"
+              ]
+            }
+          }
+        }
+      }
+    }
+  },
+  "onet_task_ids": [
+    "16051"
+  ]
+}
