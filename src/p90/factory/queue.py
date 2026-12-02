@@ -106,6 +106,8 @@ class OlderSpec(QueueError):
 
 
 OLDER_SPEC_CAUSE = "older factory"  # the `cause` of a rewinds.jsonl line the queue wrote for an OlderSpec
+COVERAGE_REBUILD_CAUSE = "coverage rebuild"  # the `cause` of the rewinds.jsonl line for a family's one coverage rebuild
+COVERAGE_FAILED = "coverage verdict:"  # how a coverage failure's parked_reason starts
 OLDER_SPEC_REASON = "generator refused: the spec is from an older factory; rewind the family"
 
 
@@ -1213,7 +1215,7 @@ class Queue:
     def _heldout_started(self, family_id: str) -> bool:
         """True when the grader has counted a held-out attempt for this family: its blind cases were shown to the
         student, or were about to be. Checks only that the grader's attempt files exist; it never reads them."""
-        return any((self.directory / "factory" / "heldout" / family_id).glob("attempt-*.json"))
+        return any(self._heldout_folder(family_id).glob("attempt-*.json"))
 
     def rewind(self, family_id: str, reason: str) -> str:
         """Send a family back to `claimed`, so spec, generator and dev_eval run again on the current factory, with a
@@ -1223,15 +1225,43 @@ class Queue:
         and the next stage's push fast-forwards. A family whose held-out grading started, at or past held-out
         grading, or one that failed it, is never rewound: that would re-roll the blind test. Hand retries count
         again from zero after a rewind.
+
+        One exception, a coverage rebuild: a family that passed held-out grading, then failed the coverage verdict
+        (RUBRIC.md 9b), and was built before the factory floor is rewound once, while its held-out attempts are
+        under MAX_FAMILY_ATTEMPTS. Its seed file is deleted so the rebuild draws fresh cases as a new attempt; its
+        attempt files and coverage verdicts stay, and the rewind is logged with cause "coverage rebuild".
         """
         reason = self._hand_reason("rewind", reason, family_id)
         with self._family(family_id):
             row = self.row(family_id)
-            self._refuse_rewind(family_id, row)
-            return self._rewind(family_id, row, reason)
+            if not self._refuse_rewind(family_id, row):
+                return self._rewind(family_id, row, reason)
+            try:
+                (self._heldout_folder(family_id) / "seed").unlink(missing_ok=True)
+            except OSError as error:
+                raise QueueError(f"the held-out seed of {family_id} was not removed ({type(error).__name__}); "
+                                 "nothing else changed") from None
+            return self._rewind(family_id, row, reason, attempts=0, cause=COVERAGE_REBUILD_CAUSE)
 
-    def _refuse_rewind(self, family_id: str, row: Mapping) -> None:
-        """Raise QueueError for a family a rewind would let re-roll its blind test."""
+    def _heldout_folder(self, family_id: str) -> Path:
+        return self.directory / "factory" / "heldout" / family_id
+
+    def _coverage_rebuild(self, family_id: str, row: Mapping) -> bool:
+        """True for the one coverage rebuild `rewind` allows. Counts attempt files by name; never reads them."""
+        from p90.factory.grade import MAX_FAMILY_ATTEMPTS  # grade imports this module
+
+        return (row["stage"] == HELDOUT_STAGE and row["status"] == "failed"
+                and str(row["parked_reason"]).startswith(COVERAGE_FAILED)
+                and self._on_floor_now() and self._built_before_floor(row["last_commit"])
+                and not any(record.get("cause") == COVERAGE_REBUILD_CAUSE
+                            for record in self._family_records("rewinds.jsonl", family_id))
+                and len(list(self._heldout_folder(family_id).glob("attempt-*.json"))) < MAX_FAMILY_ATTEMPTS)
+
+    def _refuse_rewind(self, family_id: str, row: Mapping) -> bool:
+        """Raise QueueError for a family a rewind would let re-roll its blind test. Returns True, refusing nothing,
+        for the one exception: a coverage rebuild (see `rewind`), which draws fresh held-out cases."""
+        if self._coverage_rebuild(family_id, row):
+            return True
         if row["stage"] in QUEUE_STAGES:
             raise QueueError(f"family {family_id} is at {row['stage']}: a family at or past held-out grading "
                              "is never rewound, since that would re-roll the blind test")
@@ -1245,6 +1275,7 @@ class Queue:
             raise QueueError(f"family {family_id} started held-out grading ({row['attempts']} tries at "
                              f"{row['stage']}, status {row['status']}): its blind cases may have been shown to "
                              "the student, so it is never rewound")
+        return False
 
     def _rewind(self, family_id: str, row: Mapping, reason: str, *, attempts: int = 0, cause: str = "") -> str:
         """Move the row back to `claimed` on a new commit holding the claim commit's tree, log it in rewinds.jsonl
