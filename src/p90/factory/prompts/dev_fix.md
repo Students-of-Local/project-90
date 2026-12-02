@@ -10,6 +10,14 @@ tests and the generators are fixed: do not try to change them.
 - Read each FIX line: it says what the checker wants. Teach the general rule, never one case's answer.
 - Keep SKILL.md short (at most 150 lines) and concrete: steps, the output shape and one worked example.
 - Move mechanical work (parsing, arithmetic, formatting) into render.py when a script can do it.
+- Small-model robustness checklist for SKILL.md:
+  - Copy string facts character for character with their original capitalization, even when one starts the
+    input or a sentence. Examples keep the original case, and at least one example uses a capitalized
+    multi-word name (such as `Harbor Supply Co`).
+  - When removing thousands separators, keep every digit: `233,000` becomes `233000`. Count the digit
+    groups: each comma stands for three more digits.
+  - Define each enum value by its exact rule, and say explicitly when that rule differs from the label's
+    everyday meaning (for example, a value named "within" that holds only when the reading equals the limit).
 
 ## The renderer
 

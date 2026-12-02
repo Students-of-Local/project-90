@@ -77,6 +77,13 @@ class FloorCase(QueueHarness):
         self.build("s0013", claim=self.descendant, **dict.fromkeys(AUTHOR_STAGES, self.descendant))
         self.assert_graded("s0013")
 
+    def test_b8_prompt_text_is_not_a_floor_input(self) -> None:
+        """A family claimed and spec'd before a prompt-only change lands, then finished on the commit that carries
+        it, still starts held-out: the floor is the pinned commit checked by ancestry, not a hash of prompt text."""
+        prompt_edit = self.commit_on(self.descendant, "factory: widen dev surface variety")
+        self.build("s0352", claim=self.descendant, spec=self.descendant, generator=prompt_edit, dev_eval=prompt_edit)
+        self.assert_graded("s0352")
+
     def test_b3_one_stage_older_unknown_unresolvable_or_unstamped_waits(self) -> None:
         real = queue_module.stage_message
 

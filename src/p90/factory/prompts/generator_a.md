@@ -34,6 +34,16 @@ the facts it states; the family's answer key computes the expected answer from t
   refused.
 - Vary the inputs the way real work varies: lengths, formats, spellings, edge cases. Invent neutral
   names, numbers and places; never copy real personal data.
+- Vary the surface form too, counting each task's rows across all three seeds, so dev rows look as varied as the
+  documents the skill meets later:
+  - Put a string fact (a name) as the first words of the input in some rows and mid-sentence in others,
+    always written exactly as the fact, same case.
+  - Write numbers of 1,000 or more with thousands commas (`233,000`) in some rows and as plain digits
+    (`233000`) in others.
+  - Name a figure by its abbreviation (`YTD`, `PO`, `qty`) in some rows and only in plain words in others.
+  - When an enum's value names could be read in their everyday sense (within, below or above a limit; on or
+    over budget), phrase the comparison with everyday synonyms (maximum, limit, ceiling, cap) and include
+    values on both sides of the boundary and exactly at it.
 
 ## The family file
 
