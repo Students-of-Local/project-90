@@ -1,0 +1,453 @@
+{
+  "id": "s0715",
+  "title": "Sports officials: compile a game score and athletic records from a scorebook",
+  "domain": "Arts, Design, Entertainment, Sports, and Media Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0715"
+  ],
+  "scope": "Input is a basketball scorebook: game number, team names, Home and Away rosters, and a play-by-play log (period, player, event). Output is one JSON object with final score, winner, margin, quarter scores, team fouls and a per-player record (points, threes, fouls, fouled out, top scorer).",
+  "tags": [
+    "sports",
+    "scorebook",
+    "basketball",
+    "tally",
+    "athletic records"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 2048,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is my basketball scorebook for tonight's game: the rosters and the play-by-play log. Compile the final score, the quarter scores, the team fouls and each player's points, threes and fouls.",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "game_number": {
+        "type": "string",
+        "x-from-fact": "game_number",
+        "description": "Game number copied exactly from the scorebook."
+      },
+      "home_points": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Final points of the Home team."
+      },
+      "away_points": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Final points of the Away team."
+      },
+      "margin": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Absolute difference of the two final scores."
+      },
+      "winner": {
+        "type": "string",
+        "enum": [
+          "home",
+          "away",
+          "tie"
+        ],
+        "description": "Team with more points, or tie when equal."
+      },
+      "home_fouls": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Personal fouls charged to Home players."
+      },
+      "away_fouls": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Personal fouls charged to Away players."
+      },
+      "periods": {
+        "type": "array",
+        "minItems": 4,
+        "maxItems": 4,
+        "description": "Points per team in periods 1 to 4, in order.",
+        "items": {
+          "type": "object",
+          "properties": {
+            "period": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 4,
+              "description": "Period number."
+            },
+            "home_points": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Home points in this period."
+            },
+            "away_points": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Away points in this period."
+            }
+          },
+          "required": [
+            "period",
+            "home_points",
+            "away_points"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "players": {
+        "type": "array",
+        "description": "One record per rostered player, in roster order.",
+        "items": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "x-from-fact": "players[].name",
+              "description": "Player name copied exactly from the roster."
+            },
+            "team": {
+              "type": "string",
+              "enum": [
+                "home",
+                "away"
+              ],
+              "description": "Team of the player from the roster."
+            },
+            "points": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Total points scored by the player."
+            },
+            "threes": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Number of three-point baskets made."
+            },
+            "fouls": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Personal fouls on the player."
+            },
+            "fouled_out": {
+              "type": "boolean",
+              "description": "True when fouls is 5 or more."
+            },
+            "top_scorer": {
+              "type": "boolean",
+              "description": "True when the player has the highest points in the game (all tied players) and that is above 0."
+            }
+          },
+          "required": [
+            "name",
+            "team",
+            "points",
+            "threes",
+            "fouls",
+            "fouled_out",
+            "top_scorer"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": [
+      "game_number",
+      "home_points",
+      "away_points",
+      "margin",
+      "winner",
+      "home_fouls",
+      "away_fouls",
+      "periods",
+      "players"
+    ],
+    "additionalProperties": false
+  },
+  "facts_schema": {
+    "type": "object",
+    "properties": {
+      "game_number": {
+        "type": "string",
+        "description": "Game number or scorebook id printed on the scorebook header."
+      },
+      "home_team": {
+        "type": "string",
+        "description": "Name of the Home team."
+      },
+      "away_team": {
+        "type": "string",
+        "description": "Name of the Away (visiting) team."
+      },
+      "players": {
+        "type": "array",
+        "description": "Roster rows of both teams, Home players and Away players.",
+        "items": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "description": "Player name exactly as on the roster."
+            },
+            "team": {
+              "type": "string",
+              "enum": [
+                "home",
+                "away"
+              ],
+              "x-cues": {
+                "home": [
+                  "Home",
+                  "HOME"
+                ],
+                "away": [
+                  "Away",
+                  "AWAY",
+                  "Visitor",
+                  "Visitors"
+                ]
+              },
+              "x-task-values": {
+                "3923": [
+                  "home",
+                  "away"
+                ]
+              },
+              "description": "Which roster the player is listed under."
+            }
+          },
+          "required": [
+            "name",
+            "team"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "events": {
+        "type": "array",
+        "description": "Play-by-play log lines of the scorebook, in the order logged (may be out of period order).",
+        "items": {
+          "type": "object",
+          "properties": {
+            "period": {
+              "type": "integer",
+              "description": "Period number 1 to 4 of the log line (Q1 is 1)."
+            },
+            "player": {
+              "type": "string",
+              "description": "Player name exactly as in the log line; matches a roster name."
+            },
+            "event": {
+              "type": "string",
+              "enum": [
+                "two_point",
+                "three_point",
+                "free_throw",
+                "free_throw_missed",
+                "foul"
+              ],
+              "x-cues": {
+                "two_point": [
+                  "2-pt FG",
+                  "two-point basket",
+                  "field goal"
+                ],
+                "three_point": [
+                  "3-pt FG",
+                  "three-point basket",
+                  "three-pointer"
+                ],
+                "free_throw": [
+                  "FT made",
+                  "free throw made",
+                  "free throw good"
+                ],
+                "free_throw_missed": [
+                  "FT missed",
+                  "free throw missed",
+                  "missed free throw"
+                ],
+                "foul": [
+                  "personal foul",
+                  "PF",
+                  "foul on"
+                ]
+              },
+              "x-task-values": {
+                "3923": [
+                  "two_point",
+                  "three_point",
+                  "free_throw",
+                  "free_throw_missed",
+                  "foul"
+                ]
+              },
+              "description": "What happened on the play."
+            }
+          },
+          "required": [
+            "period",
+            "player",
+            "event"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": [
+      "game_number",
+      "home_team",
+      "away_team",
+      "players",
+      "events"
+    ],
+    "additionalProperties": false
+  },
+  "facts_examples": [
+    {
+      "game_number": "G-1042",
+      "home_team": "Riverside Hawks",
+      "away_team": "Lake City Comets",
+      "players": [
+        {
+          "name": "Dana Cruz",
+          "team": "home"
+        },
+        {
+          "name": "Eli Park",
+          "team": "home"
+        },
+        {
+          "name": "Sam Ortiz",
+          "team": "away"
+        },
+        {
+          "name": "Tia Bell",
+          "team": "away"
+        }
+      ],
+      "events": [
+        {
+          "period": 1,
+          "player": "Dana Cruz",
+          "event": "three_point"
+        },
+        {
+          "period": 1,
+          "player": "Sam Ortiz",
+          "event": "two_point"
+        },
+        {
+          "period": 1,
+          "player": "Eli Park",
+          "event": "foul"
+        },
+        {
+          "period": 2,
+          "player": "Dana Cruz",
+          "event": "free_throw"
+        },
+        {
+          "period": 2,
+          "player": "Tia Bell",
+          "event": "free_throw_missed"
+        },
+        {
+          "period": 3,
+          "player": "Sam Ortiz",
+          "event": "two_point"
+        },
+        {
+          "period": 4,
+          "player": "Eli Park",
+          "event": "three_point"
+        },
+        {
+          "period": 4,
+          "player": "Sam Ortiz",
+          "event": "foul"
+        }
+      ]
+    },
+    {
+      "game_number": "G-2210",
+      "home_team": "Harbor Supply Co",
+      "away_team": "Northgate Wolves",
+      "players": [
+        {
+          "name": "Ana Lopez",
+          "team": "home"
+        },
+        {
+          "name": "Ben Ito",
+          "team": "home"
+        },
+        {
+          "name": "Cy Dunn",
+          "team": "away"
+        },
+        {
+          "name": "Dee Moore",
+          "team": "away"
+        }
+      ],
+      "events": [
+        {
+          "period": 2,
+          "player": "Cy Dunn",
+          "event": "three_point"
+        },
+        {
+          "period": 1,
+          "player": "Ana Lopez",
+          "event": "two_point"
+        },
+        {
+          "period": 1,
+          "player": "Ben Ito",
+          "event": "foul"
+        },
+        {
+          "period": 2,
+          "player": "Ben Ito",
+          "event": "foul"
+        },
+        {
+          "period": 3,
+          "player": "Ben Ito",
+          "event": "foul"
+        },
+        {
+          "period": 3,
+          "player": "Ana Lopez",
+          "event": "free_throw"
+        },
+        {
+          "period": 4,
+          "player": "Ben Ito",
+          "event": "foul"
+        },
+        {
+          "period": 4,
+          "player": "Ben Ito",
+          "event": "foul"
+        },
+        {
+          "period": 4,
+          "player": "Dee Moore",
+          "event": "free_throw"
+        },
+        {
+          "period": 4,
+          "player": "Ana Lopez",
+          "event": "free_throw_missed"
+        }
+      ]
+    }
+  ],
+  "onet_task_ids": [
+    "3923"
+  ]
+}
