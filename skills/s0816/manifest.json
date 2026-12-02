@@ -1,0 +1,218 @@
+{
+  "id": "s0816",
+  "title": "Nurse Midwives: Write information in medical records or provide narrative summaries to communicate patient information",
+  "domain": "Healthcare Practitioners and Technical Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0816"
+  ],
+  "scope": "Given structured patient encounter facts, write a narrative medical record entry and a summary for other providers, returning a JSON object with the narrative text and key clinical facts.",
+  "tags": [
+    "medical records",
+    "narrative summary",
+    "patient communication",
+    "nurse midwife"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Write a narrative medical record entry and a provider handoff summary for this patient encounter.",
+  "facts_schema": {
+    "type": "object",
+    "required": [
+      "patient",
+      "encounter",
+      "clinical",
+      "plan"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "patient": {
+        "type": "object",
+        "required": [
+          "name",
+          "age"
+        ],
+        "additionalProperties": false,
+        "description": "Patient identifiers.",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Patient full name exactly as written."
+          },
+          "age": {
+            "type": "integer",
+            "description": "Age in years."
+          }
+        }
+      },
+      "encounter": {
+        "type": "object",
+        "required": [
+          "date",
+          "visit_type",
+          "gestational_weeks"
+        ],
+        "additionalProperties": false,
+        "description": "Encounter details.",
+        "properties": {
+          "date": {
+            "type": "string",
+            "description": "Encounter date as YYYY-MM-DD."
+          },
+          "visit_type": {
+            "type": "string",
+            "enum": [
+              "prenatal",
+              "postpartum",
+              "well_woman"
+            ],
+            "description": "Type of visit.",
+            "x-cues": {
+              "prenatal": [
+                "prenatal",
+                "antenatal"
+              ],
+              "postpartum": [
+                "postpartum",
+                "postnatal"
+              ],
+              "well_woman": [
+                "well woman",
+                "annual"
+              ]
+            }
+          },
+          "gestational_weeks": {
+            "type": "integer",
+            "description": "Gestational age in weeks, 0 if not pregnant."
+          }
+        }
+      },
+      "clinical": {
+        "type": "object",
+        "required": [
+          "blood_pressure",
+          "weight_kg",
+          "findings"
+        ],
+        "additionalProperties": false,
+        "description": "Clinical observations.",
+        "properties": {
+          "blood_pressure": {
+            "type": "string",
+            "description": "Blood pressure as written, e.g. 118/76."
+          },
+          "weight_kg": {
+            "type": "number",
+            "description": "Weight in kilograms."
+          },
+          "findings": {
+            "type": "string",
+            "description": "Free-text clinical findings copied from the note."
+          }
+        }
+      },
+      "plan": {
+        "type": "object",
+        "required": [
+          "next_visit_weeks",
+          "referral"
+        ],
+        "additionalProperties": false,
+        "description": "Plan and disposition.",
+        "properties": {
+          "next_visit_weeks": {
+            "type": "integer",
+            "description": "Weeks until the next visit."
+          },
+          "referral": {
+            "type": "string",
+            "enum": [
+              "none",
+              "obstetrics",
+              "lactation",
+              "social_work"
+            ],
+            "description": "Referral made.",
+            "x-cues": {
+              "none": [
+                "no referral",
+                "none"
+              ],
+              "obstetrics": [
+                "obstetrics",
+                "OB"
+              ],
+              "lactation": [
+                "lactation"
+              ],
+              "social_work": [
+                "social work"
+              ]
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "patient": {
+        "name": "Maria Holloway",
+        "age": 29
+      },
+      "encounter": {
+        "date": "2026-02-11",
+        "visit_type": "prenatal",
+        "gestational_weeks": 28
+      },
+      "clinical": {
+        "blood_pressure": "118/76",
+        "weight_kg": 71.5,
+        "findings": "Fundal height consistent with dates. Fetal movement present."
+      },
+      "plan": {
+        "next_visit_weeks": 2,
+        "referral": "none"
+      }
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "record_entry",
+      "provider_summary",
+      "next_visit_date"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "record_entry": {
+        "type": "string",
+        "x-from-fact": "clinical.findings",
+        "description": "Narrative medical record entry."
+      },
+      "provider_summary": {
+        "type": "string",
+        "enum": [
+          "Prenatal visit at 28 weeks, stable, routine follow-up.",
+          "Postpartum visit, stable, routine follow-up.",
+          "Well woman visit, stable, routine follow-up."
+        ],
+        "description": "Summary for other providers."
+      },
+      "next_visit_date": {
+        "type": "string",
+        "format": "date",
+        "description": "Calendar date of the next visit."
+      }
+    }
+  },
+  "onet_task_ids": [
+    "18456"
+  ]
+}
