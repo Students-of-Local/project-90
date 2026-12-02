@@ -21,7 +21,7 @@ from pathlib import Path
 from p90.factory import providers, sdk_providers
 from p90.factory.lanes import CLI_PROVIDERS, ConfigError, Lane, LaneConfig, load_lanes, refusal
 from p90.factory.ledger import Ledger
-from p90.factory.outcomes import failed_models
+from p90.factory.outcomes import failed_models, stage_health
 from p90.factory.providers import ProviderError
 from p90.schema import repo_root
 
@@ -33,6 +33,14 @@ MAX_WAIT_SECONDS = 300
 DEFAULT_PARK_SECONDS = 3600
 FRAMING_TOKENS = 64
 FAILURES_BEFORE_ESCALATING = 2
+# Cross-family stage-health demotion: judge each (stage, model) on its last
+# STAGE_HEALTH_WINDOW outcomes once at least STAGE_HEALTH_MIN_SAMPLES exist (avoids
+# demoting on a short cold-start streak while still reacting within a wave and
+# recovering after a prompt or provider fix). Models below STAGE_HEALTH_THRESHOLD pass
+# rate are tried last within their tier for that stage (demoted, never banned).
+STAGE_HEALTH_WINDOW = 30
+STAGE_HEALTH_MIN_SAMPLES = 12
+STAGE_HEALTH_THRESHOLD = 0.40
 SMOKE_PROMPT = "Reply with the single word OK."
 SMOKE_MAX_TOKENS = 16
 BATCH_POLL_SECONDS = 30
@@ -191,7 +199,13 @@ class Router:
             raise RouteError(f"unknown task kind: {task_kind}")
         tier = tiers[self.tier_index(tiers, family_id, stage)]
         allowed = [c for c in tier if model_family(c.model) not in avoid]
-        candidates = sorted(allowed, key=lambda c: prefer not in (c.lane, c.model))
+        baseline = sorted(allowed, key=lambda c: prefer not in (c.lane, c.model))
+        safe_stage = self.ledger.redact(stage) if stage else ""
+        demoted = self._demoted_models(safe_stage) if safe_stage else {}
+        candidates = sorted(
+            baseline,
+            key=lambda c: (prefer not in (c.lane, c.model), self.ledger.redact(c.model) in demoted),
+        )
         refused: list[tuple[str, str, str, str]] = []
         if not candidates:
             raise NoOpenLane(task_kind, refused, None)
@@ -218,15 +232,59 @@ class Router:
                 return self._kept_result(kept)
             if result:
                 return result
+            baseline = [c for c in baseline if (c.lane, c.model) != (hold["lane"], hold["model"])]
             candidates = [c for c in candidates if (c.lane, c.model) != (hold["lane"], hold["model"])]
         for candidate in candidates:
-            result = self.attempt(
-                candidate, prompt, max_tokens, refused, family_id=family_id, stage=stage,
-                response_schema=response_schema,
-            )
+            try:
+                result = self.attempt(
+                    candidate, prompt, max_tokens, refused, family_id=family_id, stage=stage,
+                    response_schema=response_schema,
+                )
+            except BatchPending:
+                self._log_demotion(safe_stage, candidate, baseline, prefer, demoted)
+                raise
             if result:
+                self._log_demotion(safe_stage, candidate, baseline, prefer, demoted)
                 return result
         raise NoOpenLane(task_kind, refused, self.earliest_reset({c.lane for c in candidates}))
+
+    def _demoted_models(self, safe_stage: str) -> dict[str, tuple[int, int]]:
+        """Models below STAGE_HEALTH_THRESHOLD on `safe_stage` with at least STAGE_HEALTH_MIN_SAMPLES outcomes."""
+        health = stage_health(self.ledger, safe_stage, window=STAGE_HEALTH_WINDOW)
+        return {
+            model: (passed, total)
+            for model, (passed, total) in health.items()
+            if total >= STAGE_HEALTH_MIN_SAMPLES and (passed / total) < STAGE_HEALTH_THRESHOLD
+        }
+
+    def _log_demotion(
+        self,
+        safe_stage: str,
+        chosen: Candidate,
+        baseline: list[Candidate],
+        prefer: str | None,
+        demoted: dict[str, tuple[int, int]],
+    ) -> None:
+        if not demoted:
+            return
+        chosen_model = self.ledger.redact(chosen.model)
+        if chosen_model in demoted:
+            return
+        chosen_pref = prefer not in (chosen.lane, chosen.model)
+        seen: set[str] = set()
+        for candidate in baseline:
+            if candidate is chosen:
+                break
+            if (prefer not in (candidate.lane, candidate.model)) != chosen_pref:
+                continue
+            model = self.ledger.redact(candidate.model)
+            if model in demoted and model not in seen:
+                seen.add(model)
+                passed, total = demoted[model]
+                LOG.info(
+                    "stage %s: demoted %s (pass rate %.1f%%, %d/%d samples); picked %s/%s",
+                    safe_stage, model, (passed / total) * 100, passed, total, chosen.lane, chosen_model,
+                )
 
     @staticmethod
     def _kept_result(kept: dict) -> Result:
