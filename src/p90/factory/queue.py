@@ -92,6 +92,16 @@ class AnswerKeyFault(QueueError):
 ANSWER_KEY_CAUSE = "answer key"  # the `cause` of a rewinds.jsonl line the queue wrote for an AnswerKeyFault
 
 
+class OlderSpec(QueueError):
+    """A spec from an older factory is refused before any model is paid, and no outcome is recorded, since no
+    model failed. The queue rewinds the family to `claimed` so spec runs again on the current factory, and
+    does not spend a try (PILOT-DECISION amendment item 3)."""
+
+
+OLDER_SPEC_CAUSE = "older factory"  # the `cause` of a rewinds.jsonl line the queue wrote for an OlderSpec
+OLDER_SPEC_REASON = "generator refused: the spec is from an older factory; rewind the family"
+
+
 class HeldoutFailed(QueueError):
     """The blind grading failed: terminal for this attempt, so the family fails at once with no retries."""
 
@@ -1244,6 +1254,17 @@ class Queue:
             raise QueueError(f"kept runs of {family_id} were not removed ({type(error).__name__}); "
                              "nothing else changed") from None
 
+    def _older_spec(self, family_id: str, reason: str) -> None:
+        """Send the family back to `claimed` after an OlderSpec, as a rewind does, without spending a try: no
+        model failed and no outcome was recorded. The next pass writes a new spec on the current factory."""
+        row = self.row(family_id)
+        try:
+            self._refuse_rewind(family_id, row)
+            self._rewind(family_id, row, reason, attempts=0, cause=OLDER_SPEC_CAUSE)
+        except QueueError as error:  # not sent back, or sent back with its push left for the next stage
+            LOG.warning("family %s: older spec: %s", family_id, error)
+            self._park(family_id, reason, counted=False)
+
     def _answer_key_fault(self, family_id: str, reason: str) -> None:
         """Send the family back to the spec stage after an AnswerKeyFault, as a rewind does, and park it there. The
         try counts: the spec stage starts with one try spent per answer key fault since the last hand rewind or
@@ -1367,6 +1388,9 @@ class Queue:
         except AnswerKeyFault as error:
             self._answer_key_fault(family_id, str(error))
             self.wakes.append(None if self.row(family_id)["status"] == "failed" else self.now())
+        except OlderSpec as error:
+            self._older_spec(family_id, str(error))
+            self.wakes.append(self.now())
         except HeldoutFailed as error:
             self._update(family_id, parked_reason=str(error), status="queued")
             self._fail(family_id)

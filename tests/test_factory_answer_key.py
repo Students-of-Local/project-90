@@ -224,6 +224,25 @@ class AnswerKeyInTheGeneratorStage(unittest.TestCase):
                 self.assertEqual(self.router.calls, [])
                 self.assertEqual([r["stage"] for r in outcomes(self.router.ledger)], ["spec"])  # only the fixture's
 
+    def test_a_protocol_missing_preextracted_input_is_an_older_spec(self) -> None:
+        """Live 2026-12-02 #186: adding `preextracted input` to GATES made pre-change protocols fail
+        `gates != list(GATES)` at the generator. Refuse before any model is paid; the queue then rewinds
+        without spending a try (see test_factory_rewind.OlderSpecRewinds)."""
+        from p90.factory.author import GATES
+        from p90.factory.queue import OlderSpec
+
+        def drop_preextracted(skill: Path) -> None:
+            record = json.loads((skill / "protocol.json").read_text())
+            record["gates"] = [g for g in GATES if g != "preextracted input"]
+            (skill / "protocol.json").write_text(json.dumps(record))
+
+        drop_preextracted(self.worktree / SKILL)
+        with self.assertRaises(OlderSpec) as caught:
+            self.run_gen()
+        self.assertEqual(str(caught.exception), "generator refused: the spec is from an older factory; rewind the family")
+        self.assertEqual(self.router.calls, [])
+        self.assertEqual([r["stage"] for r in outcomes(self.router.ledger)], ["spec"])
+
     def test_case_12_answer_py_raises_on_one_row(self) -> None:
         self.write_answer(ANSWER_PY.replace("    return", '    if facts["name"] == "item0x11x2":\n        raise ValueError\n    return'))
         self.failing(r"^gate answer failed: row 8$", "generator", "claude-haiku-5-5")
