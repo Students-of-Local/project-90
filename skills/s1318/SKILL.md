@@ -1,38 +1,47 @@
 ---
 name: s1318
-description: Compute on-hand parts inventory from a repair shop ledger and decide which parts to reorder and in what quantity.
+description: Extract parts ledger numbers; render.py computes on-hand stock, reorder decisions and total order cost.
 ---
 
-# Maintain Parts Inventories and Order Additional Parts (Project 90, <= 3B Tier)
+# Parts inventory and reorder
 
-## Output Format
+You do NOT do any arithmetic. You only copy values from the ledger into JSON. `scripts/render.py` computes on_hand, order_needed, order_quantity and total_order_cost, and prints the final answer (it keeps only part_name, on_hand, order_needed, order_quantity per part, plus total_order_cost).
 
-Return one JSON object with keys `parts` (array) and `total_order_cost` (number). Each element of `parts` has `part_name`, `on_hand`, `order_needed`, `order_quantity`. No markdown fences, no prose.
+## Output format
+
+Reply with one JSON object and nothing else (no prose):
+
+{"parts": [ {"part_name": ..., "opening_stock": ..., "received": ..., "consumed": ..., "reorder_threshold": ..., "reorder_qty": ..., "unit_price": ...}, ... ]}
+
+Exactly these 7 keys per part. Do NOT output on_hand, order_needed, order_quantity or total_order_cost: render.py adds them.
 
 ## Steps
 
-1. Read each part in the ledger. Copy `part_name` exactly, with its original capitalization.
-2. Compute on_hand = opening_stock + received - consumed.
-3. order_needed is true when on_hand is less than or equal to reorder_threshold. Otherwise false.
-4. order_quantity is reorder_qty when order_needed is true, otherwise 0.
-5. total_order_cost is the sum over parts of order_quantity * unit_price, rounded to 2 decimals.
-6. Keep every part, in ledger order.
+1. One entry per part, in the same order as the ledger. Keep every part, even ones with 0 received or 0 consumed.
+2. `part_name`: copy character for character, with the original capitalization and every word (e.g. `Pickup Roller`, not `Roller`; `Harbor Supply Co`). Do not add or drop words.
+3. Map the ledger wording to the fields:
+   - `opening_stock`: "open", "opening stock", "started the period with N on the shelf"
+   - `received`: "rcvd", "received", "N came in"
+   - `consumed`: "used", "consumed by repairs", "N went out to repair jobs"
+   - `reorder_threshold`: "reorder point", "reorder when on hand is at or below N", "Re-stock trigger is N"
+   - `reorder_qty`: "order lot", "standard order N units", "normal order size N"
+   - `unit_price`: "price", "unit price", "each costs" (number only, no $ or USD)
+4. Numbers are plain JSON numbers. Remove thousands commas and keep every digit: `233,000` becomes `233000`.
+5. Do not mix up the columns: `received` is not `consumed`, and `reorder_threshold` is not `reorder_qty`. Use the numbers of the same part only.
+6. If a value is 0 in the ledger, write 0 (never leave it out).
 
-## Traps (Do Not Do These)
+## Example
 
-- Do not wrap output in ``` fences.
-- Do not change the capitalization of part names.
-- order_needed is true at equality (on_hand equal to the threshold counts as needing an order).
-- Do not drop parts whose order_quantity is 0.
+Input:
+Parts ledger, current period.
+Harbor Supply Co: opening stock 12, received 4, consumed by repairs 9, reorder when on hand is at or below 5, standard order 10 units, unit price $42.50.
 
-## Examples
-
-### Example 1
-Input: Drum Unit, opening 12, received 4, consumed 9, threshold 5, reorder 10, price 42.5.
 Output:
-{"parts":[{"part_name":"Drum Unit","on_hand":7,"order_needed":false,"order_quantity":0}],"total_order_cost":0.0}
+{"parts":[{"part_name":"Harbor Supply Co","opening_stock":12,"received":4,"consumed":9,"reorder_threshold":5,"reorder_qty":10,"unit_price":42.5}]}
 
-### Example 2
-Input: Fuser Film, opening 3, received 0, consumed 2, threshold 2, reorder 4, price 18.0.
-Output:
-{"parts":[{"part_name":"Fuser Film","on_hand":1,"order_needed":true,"order_quantity":4}],"total_order_cost":72.0}
+Same data in table style: `- Harbor Supply Co | open 12 | rcvd 4 | used 9 | reorder point 5 | order lot 10 | price 42.50 USD` gives the same output.
+
+Prose style: `Fuser Film started the period with 3 on the shelf, 0 came in, 2 went out to repair jobs. Re-stock trigger is 2, normal order size 4, each costs 18.00.` gives
+{"part_name":"Fuser Film","opening_stock":3,"received":0,"consumed":2,"reorder_threshold":2,"reorder_qty":4,"unit_price":18}
+
+If render.py returns a FIX line, correct the reply as it says and answer again with the JSON only.
