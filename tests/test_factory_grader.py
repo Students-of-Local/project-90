@@ -470,11 +470,21 @@ class CertifiedStage(Harness):
         self.assertEqual(self.router.calls[0]["kind"], "coverage_sonnet")
 
     def test_a_dev_fixer_counts_as_a_skill_text_author(self) -> None:
-        """76-6: with a Claude spec author, a Gemini fixer (even one whose round failed) leaves no checker."""
-        record_outcome(self.router.ledger, FAMILY_ID, "dev_eval", "gemini-3.1-flash-lite", False)
-        with self.assertRaisesRegex(QueueError, "^no coverage checker outside the skill authors' families$"):
-            self.grade("certified")
-        self.assertEqual(self.router.calls, [])
+        """RUBRIC.md 9b: a Claude dev fixer on a Gemini spec switches coverage to gemini-3.8-flash."""
+        record_outcome(self.router.ledger, FAMILY_ID, "spec", "gemini-3.1-flash-lite", True)
+        record_outcome(self.router.ledger, FAMILY_ID, "dev_eval", "claude-haiku-5-5", False)
+        self.verdicts("represents", "represents")
+        self.grade("certified")
+        self.assertEqual([c["kind"] for c in self.router.calls], ["coverage_gemini", "coverage_gemini"])
+        self.assertEqual(self.certified, [FAMILY_ID])
+
+    def test_mixed_claude_and_gemini_authors_use_gemini_checker_per_rubric_9b(self) -> None:
+        """s0052 regression: Claude spec plus Gemini dev fixer gets coverage_gemini, not QueueError."""
+        record_outcome(self.router.ledger, FAMILY_ID, "dev_eval", "gemini-3.8-flash", True)
+        self.verdicts("represents", "represents")
+        self.grade("certified")
+        self.assertEqual([c["kind"] for c in self.router.calls], ["coverage_gemini", "coverage_gemini"])
+        self.assertEqual(self.certified, [FAMILY_ID])
 
     def test_an_unparseable_or_mismatched_verdict(self) -> None:
         self.router.replies = [("no json here", "gemini-3.8-flash")]
