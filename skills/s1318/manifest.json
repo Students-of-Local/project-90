@@ -1,0 +1,148 @@
+{
+  "id": "s1318",
+  "title": "Maintain parts inventories and order any additional parts needed for repairs",
+  "domain": "Installation, Maintenance, and Repair Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s1318"
+  ],
+  "scope": "Given a repair shop parts ledger (opening stock, parts consumed by repairs, receipts, reorder thresholds and unit prices), report each part's current on-hand count and whether an order is needed, with the quantity to order.",
+  "tags": [
+    "inventory",
+    "parts",
+    "reorder",
+    "repair"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is a repair shop parts ledger. Work out the current stock of each part and say which parts need reordering and how many to order.",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "parts": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "part_name": {
+              "type": "string",
+              "x-from-fact": "parts[].part_name"
+            },
+            "on_hand": {
+              "type": "integer"
+            },
+            "order_needed": {
+              "type": "boolean"
+            },
+            "order_quantity": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "part_name",
+            "on_hand",
+            "order_needed",
+            "order_quantity"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "total_order_cost": {
+        "type": "number"
+      }
+    },
+    "required": [
+      "parts",
+      "total_order_cost"
+    ],
+    "additionalProperties": false
+  },
+  "facts_schema": {
+    "type": "object",
+    "properties": {
+      "parts": {
+        "type": "array",
+        "description": "One entry per part stocked.",
+        "items": {
+          "type": "object",
+          "properties": {
+            "part_name": {
+              "type": "string",
+              "description": "Part name exactly as in the ledger."
+            },
+            "opening_stock": {
+              "type": "integer",
+              "description": "Units on hand at start of period."
+            },
+            "received": {
+              "type": "integer",
+              "description": "Units received during the period."
+            },
+            "consumed": {
+              "type": "integer",
+              "description": "Units consumed by repairs during the period."
+            },
+            "reorder_threshold": {
+              "type": "integer",
+              "description": "Order when on-hand is at or below this."
+            },
+            "reorder_qty": {
+              "type": "integer",
+              "description": "Standard units per order."
+            },
+            "unit_price": {
+              "type": "number",
+              "description": "Unit price in dollars."
+            }
+          },
+          "required": [
+            "part_name",
+            "opening_stock",
+            "received",
+            "consumed",
+            "reorder_threshold",
+            "reorder_qty",
+            "unit_price"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": [
+      "parts"
+    ],
+    "additionalProperties": false
+  },
+  "facts_examples": [
+    {
+      "parts": [
+        {
+          "part_name": "Drum Unit",
+          "opening_stock": 12,
+          "received": 4,
+          "consumed": 9,
+          "reorder_threshold": 5,
+          "reorder_qty": 10,
+          "unit_price": 42.5
+        },
+        {
+          "part_name": "Fuser Film",
+          "opening_stock": 3,
+          "received": 0,
+          "consumed": 2,
+          "reorder_threshold": 2,
+          "reorder_qty": 4,
+          "unit_price": 18.0
+        }
+      ]
+    }
+  ],
+  "onet_task_ids": [
+    "11633"
+  ]
+}
