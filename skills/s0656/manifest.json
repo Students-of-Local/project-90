@@ -1,0 +1,408 @@
+{
+  "id": "s0656",
+  "title": "Education Teachers, Postsecondary: Compile bibliographies of specialized materials for outside reading assignments",
+  "domain": "Educational Instruction and Library Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0656"
+  ],
+  "scope": "Given an instructor's reading-assignment memo (course, focus topic, earliest year, page limit) and a messy catalog export of candidate sources, decide for every source whether it goes into the outside-reading bibliography, number the kept sources in alphabetical bibliography order and total their pages; output one JSON object.",
+  "tags": [
+    "bibliography",
+    "reading list",
+    "outside reading",
+    "postsecondary",
+    "curation"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is my assignment memo and a catalog export of candidate readings. Compile the bibliography of specialized materials for the outside reading assignment: tell me which sources to keep, which to drop and why, and put the kept ones in bibliography order.",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "course": {
+        "type": "string",
+        "x-from-fact": "course",
+        "description": "Course name copied exactly from the memo."
+      },
+      "entries": {
+        "type": "array",
+        "description": "One object per catalog row, in the same order as the input.",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "x-from-fact": "entries[].id",
+              "description": "Catalog id copied exactly."
+            },
+            "decision": {
+              "type": "string",
+              "enum": [
+                "include",
+                "off_topic",
+                "too_old",
+                "not_specialized",
+                "too_long",
+                "duplicate"
+              ],
+              "description": "First rule that fails, or include."
+            },
+            "position": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "1-based place in the bibliography for included rows; 0 otherwise."
+            }
+          },
+          "required": [
+            "id",
+            "decision",
+            "position"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "included_count": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Number of included rows."
+      },
+      "total_pages": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Sum of pages of included rows."
+      }
+    },
+    "required": [
+      "course",
+      "entries",
+      "included_count",
+      "total_pages"
+    ],
+    "additionalProperties": false
+  },
+  "facts_schema": {
+    "type": "object",
+    "properties": {
+      "course": {
+        "type": "string",
+        "description": "Course name as written in the assignment memo."
+      },
+      "topic": {
+        "type": "string",
+        "enum": [
+          "theory",
+          "research_methods",
+          "case_study",
+          "history",
+          "policy"
+        ],
+        "x-cues": {
+          "theory": [
+            "theory",
+            "theoretical foundations"
+          ],
+          "research_methods": [
+            "research methods",
+            "methodology"
+          ],
+          "case_study": [
+            "case study",
+            "case studies"
+          ],
+          "history": [
+            "history",
+            "historical"
+          ],
+          "policy": [
+            "policy",
+            "policy analysis"
+          ]
+        },
+        "x-task-values": {
+          "6165": [
+            "theory",
+            "research_methods",
+            "case_study",
+            "history",
+            "policy"
+          ]
+        },
+        "description": "Focus area the outside reading must cover, from the memo."
+      },
+      "min_year": {
+        "type": "integer",
+        "description": "Earliest acceptable publication year (that year itself is allowed)."
+      },
+      "max_pages": {
+        "type": "integer",
+        "description": "Maximum pages allowed for one assigned item (that many pages is allowed)."
+      },
+      "entries": {
+        "type": "array",
+        "description": "Candidate sources from the catalog export, in export order.",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "description": "Catalog record id."
+            },
+            "author_surname": {
+              "type": "string",
+              "description": "Lead author surname."
+            },
+            "title": {
+              "type": "string",
+              "description": "Title of the source."
+            },
+            "year": {
+              "type": "integer",
+              "description": "Publication year."
+            },
+            "format": {
+              "type": "string",
+              "enum": [
+                "journal_article",
+                "monograph",
+                "conference_paper",
+                "textbook",
+                "website"
+              ],
+              "x-cues": {
+                "journal_article": [
+                  "journal article",
+                  "peer-reviewed article"
+                ],
+                "monograph": [
+                  "monograph",
+                  "scholarly book"
+                ],
+                "conference_paper": [
+                  "conference paper",
+                  "proceedings paper"
+                ],
+                "textbook": [
+                  "textbook",
+                  "course text"
+                ],
+                "website": [
+                  "website",
+                  "web page"
+                ]
+              },
+              "x-task-values": {
+                "6165": [
+                  "journal_article",
+                  "monograph",
+                  "conference_paper",
+                  "textbook",
+                  "website"
+                ]
+              },
+              "description": "Type of material."
+            },
+            "subject": {
+              "type": "string",
+              "enum": [
+                "theory",
+                "research_methods",
+                "case_study",
+                "history",
+                "policy"
+              ],
+              "x-cues": {
+                "theory": [
+                  "theory",
+                  "theoretical foundations"
+                ],
+                "research_methods": [
+                  "research methods",
+                  "methodology"
+                ],
+                "case_study": [
+                  "case study",
+                  "case studies"
+                ],
+                "history": [
+                  "history",
+                  "historical"
+                ],
+                "policy": [
+                  "policy",
+                  "policy analysis"
+                ]
+              },
+              "x-task-values": {
+                "6165": [
+                  "theory",
+                  "research_methods",
+                  "case_study",
+                  "history",
+                  "policy"
+                ]
+              },
+              "description": "Subject area of the source."
+            },
+            "pages": {
+              "type": "integer",
+              "description": "Number of pages in the item."
+            }
+          },
+          "required": [
+            "id",
+            "author_surname",
+            "title",
+            "year",
+            "format",
+            "subject",
+            "pages"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": [
+      "course",
+      "topic",
+      "min_year",
+      "max_pages",
+      "entries"
+    ],
+    "additionalProperties": false
+  },
+  "facts_examples": [
+    {
+      "course": "Urban Transit Planning 410",
+      "topic": "policy",
+      "min_year": 2010,
+      "max_pages": 40,
+      "entries": [
+        {
+          "id": "R1",
+          "author_surname": "Okafor",
+          "title": "Fare Policy and Ridership",
+          "year": 2015,
+          "format": "journal_article",
+          "subject": "policy",
+          "pages": 28
+        },
+        {
+          "id": "R2",
+          "author_surname": "Lindqvist",
+          "title": "Transit Governance Today",
+          "year": 2008,
+          "format": "monograph",
+          "subject": "policy",
+          "pages": 35
+        },
+        {
+          "id": "R3",
+          "author_surname": "Brandt",
+          "title": "Intro to Urban Planning",
+          "year": 2018,
+          "format": "textbook",
+          "subject": "policy",
+          "pages": 30
+        },
+        {
+          "id": "R4",
+          "author_surname": "Mwangi",
+          "title": "Bus Lane Case Notes",
+          "year": 2019,
+          "format": "conference_paper",
+          "subject": "case_study",
+          "pages": 12
+        },
+        {
+          "id": "R5",
+          "author_surname": "Abbott",
+          "title": "Subsidy Design Review",
+          "year": 2012,
+          "format": "monograph",
+          "subject": "policy",
+          "pages": 55
+        },
+        {
+          "id": "R6",
+          "author_surname": "Okafor",
+          "title": "fare policy and ridership",
+          "year": 2015,
+          "format": "journal_article",
+          "subject": "policy",
+          "pages": 28
+        },
+        {
+          "id": "R7",
+          "author_surname": "Chen",
+          "title": "Congestion Pricing Rules",
+          "year": 2021,
+          "format": "conference_paper",
+          "subject": "policy",
+          "pages": 14
+        },
+        {
+          "id": "R8",
+          "author_surname": "Abbott",
+          "title": "Funding Formulas",
+          "year": 2016,
+          "format": "journal_article",
+          "subject": "policy",
+          "pages": 22
+        }
+      ]
+    },
+    {
+      "course": "Introduction to Developmental Psychology",
+      "topic": "research_methods",
+      "min_year": 2000,
+      "max_pages": 30,
+      "entries": [
+        {
+          "id": "cat-101",
+          "author_surname": "de Vries",
+          "title": "Longitudinal Designs in Child Studies",
+          "year": 2004,
+          "format": "journal_article",
+          "subject": "research_methods",
+          "pages": 30
+        },
+        {
+          "id": "cat-102",
+          "author_surname": "Nakamura",
+          "title": "Observation Coding Handbook",
+          "year": 2000,
+          "format": "monograph",
+          "subject": "research_methods",
+          "pages": 31
+        },
+        {
+          "id": "cat-103",
+          "author_surname": "Adeyemi",
+          "title": "Sampling Small Cohorts",
+          "year": 2011,
+          "format": "conference_paper",
+          "subject": "research_methods",
+          "pages": 9
+        },
+        {
+          "id": "cat-104",
+          "author_surname": "Holm",
+          "title": "Study Tips Blog",
+          "year": 2020,
+          "format": "website",
+          "subject": "research_methods",
+          "pages": 3
+        }
+      ]
+    }
+  ],
+  "onet_task_ids": [
+    "6165"
+  ]
+}
