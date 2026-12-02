@@ -398,7 +398,92 @@ class _CaseNeedles:
     answers: tuple[tuple[str, ...], ...]        # answers, as words, that complete a row
 
 
-def _heldout_needles(heldout: list[dict[str, Any]], dev: list[dict[str, Any]]) -> list[_CaseNeedles]:
+_ENUM_MAX_LABELS = 64
+_SCHEMA_BRANCHES = ("anyOf", "oneOf", "allOf")
+
+
+def _is_label(val: Any) -> bool:
+    """An identifier-shaped enum value: one token, fewer letters and digits than an ID that flags alone."""
+    return isinstance(val, str) and bool(val.strip()) and not any(ch.isspace() for ch in val) and len(_fold_alnum(val)) < _COPY_MIN_TOKEN
+
+
+def _schema_branches(node: Any) -> list[dict[str, Any]]:
+    """`node` and every anyOf, oneOf or allOf branch under it: the schemas that describe one value."""
+    out: list[dict[str, Any]] = []
+    stack: list[tuple[Any, int]] = [(node, 0)]
+    while stack:
+        cur, depth = stack.pop()
+        if depth > 64 or not isinstance(cur, dict):
+            continue
+        out.append(cur)
+        stack.extend((b, depth + 1) for k in _SCHEMA_BRANCHES if isinstance(cur.get(k), list) for b in cur[k])
+    return out
+
+
+def _enum_labels_at(schema: Any, path: tuple[str | None, ...]) -> frozenset[str]:
+    """Folded identifier labels the output schema lists at one answer path (`None` steps into a list's items).
+
+    Only `properties[key]`, `items` and anyOf/oneOf/allOf branches are followed, and the enums found there
+    may hold at most 64 values in all; an enum anywhere else exempts nothing.
+    """
+    nodes = _schema_branches(schema)
+    for step in path:
+        nxt: list[dict[str, Any]] = []
+        for node in nodes:
+            props = node.get("properties")
+            sub = node.get("items") if step is None else props.get(step) if isinstance(props, dict) else None
+            nxt += _schema_branches(sub)
+        nodes = nxt
+    enums = [n["enum"] for n in nodes if isinstance(n.get("enum"), list)]
+    if sum(len(e) for e in enums) > _ENUM_MAX_LABELS:
+        return frozenset()
+    return frozenset(_fold_ws(v) for e in enums for v in e if _is_label(v))
+
+
+def _enum_leaf_labels(case: dict[str, Any], schema: Any) -> frozenset[str]:
+    """Folded answer leaves that, everywhere the case's answer holds them, sit at a schema path whose enum lists them.
+
+    The walk mirrors `_case_strings`. A plain-string answer, a line, a number or a leaf of JSON nested in a
+    string has no schema path, so text that also appears that way is never exempt.
+    """
+    good: dict[str, bool] = {}
+
+    def note(text: str, ok: bool) -> None:
+        folded = _fold_ws(text)
+        good[folded] = good.get(folded, True) and ok
+
+    if not isinstance(schema, dict):
+        return frozenset()
+    for key in ("expected", "reference_output"):
+        stack: list[tuple[Any, tuple[str | None, ...] | None, int]] = [(case.get(key), (), 0)]
+        while stack:
+            cur, path, depth = stack.pop()
+            if depth > 64:
+                continue
+            if isinstance(cur, str):
+                parsed_ok, parsed = parse_strict_json(cur)
+                if depth == 0 and parsed_ok and isinstance(parsed, (dict, list)):
+                    for text in (cur, *cur.splitlines()):
+                        note(text, False)
+                    stack.append((parsed, (), 1))
+                    continue
+                note(cur, path is not None and depth > 0 and _is_label(cur) and _fold_ws(cur) in _enum_labels_at(schema, path))
+                for ln in cur.splitlines():
+                    note(ln, ln == cur and good[_fold_ws(cur)])
+                if parsed_ok and isinstance(parsed, (dict, list)):
+                    stack.append((parsed, None, depth + 1))
+            elif isinstance(cur, (int, float)) and not isinstance(cur, bool):
+                note(str(cur), False)
+            elif isinstance(cur, dict):
+                stack.extend((v, None if path is None else (*path, str(k)), depth + 1) for k, v in cur.items())
+            elif isinstance(cur, list):
+                stack.extend((v, None if path is None else (*path, None), depth + 1) for v in cur)
+    return frozenset(f for f, ok in good.items() if ok)
+
+
+def _heldout_needles(
+    heldout: list[dict[str, Any]], dev: list[dict[str, Any]], output_schema: Any = None,
+) -> list[_CaseNeedles]:
     dev_texts = [text for case in dev for _, text in _case_strings(case)]
     dev_blob = "\n".join(_fold_ws(text) for text in dev_texts)
     dev_words = "\n".join(" " + " ".join(_words(text)) + " " for text in dev_texts)
@@ -412,6 +497,7 @@ def _heldout_needles(heldout: list[dict[str, Any]], dev: list[dict[str, Any]]) -
         lines: dict[tuple[str, ...], None] = {}
         answers: dict[tuple[str, ...], None] = {}
         structured = any(_is_structured(case.get(k)) for k in ("expected", "reference_output"))
+        labels = _enum_leaf_labels(case, output_schema)
         for kind, text in _case_strings(case):
             folded = _fold_ws(text)
             n_alnum = len(_fold_alnum(text))
@@ -423,7 +509,8 @@ def _heldout_needles(heldout: list[dict[str, Any]], dev: list[dict[str, Any]]) -
                 # structured answer does only when it is not dev text: `0.00` or a form name is vocabulary.
                 if not structured or folded not in dev_blob:
                     answers[tuple(words)] = None
-                if folded not in dev_blob and ((n_alnum >= _COPY_MIN_ANSWER and _alnum_runs(text) >= 2) or n_alnum >= _COPY_MIN_TOKEN):
+                # A leaf the output_schema enum lists at its own path is task vocabulary; it still completes a row.
+                if folded not in labels and folded not in dev_blob and ((n_alnum >= _COPY_MIN_ANSWER and _alnum_runs(text) >= 2) or n_alnum >= _COPY_MIN_TOKEN):
                     alone.setdefault(folded, kind)
                 continue
             if len(words) < _COPY_RUN_WORDS:
@@ -503,7 +590,7 @@ def _scan_heldout_copies(spec: SkillSpec, heldout: list[dict[str, Any]], dev: li
 
     Findings name the case index and file, never the held-out text.
     """
-    per_case = _heldout_needles(heldout, dev)
+    per_case = _heldout_needles(heldout, dev, spec.manifest.get("output_schema"))
     wanted = {run for needles in per_case for run in needles.keys} | {line[:_COPY_RUN_WORDS] for needles in per_case for line in needles.lines}
     evals_dir = spec.skill_dir / "evals"
     findings: list[HonestyFinding] = []
