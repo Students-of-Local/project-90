@@ -95,7 +95,7 @@ def _cmd_reconcile(args: argparse.Namespace) -> int:
 
 
 def _queue_command(args: argparse.Namespace, action, *, grader=None, credits: bool = False) -> int:
-    from p90.factory.credits import CreditsEmitter
+    from p90.factory.credits import CreditsEmitter, stop_all
     from p90.factory.lanes import ConfigError
     from p90.factory.ledger import LedgerError
     from p90.factory.queue import WEBHOOK_DEADLINE_SECONDS, Queue, QueueError
@@ -117,10 +117,7 @@ def _queue_command(args: argparse.Namespace, action, *, grader=None, credits: bo
         print(f"factory {args.factory_cmd}: {error}", file=sys.stderr)
         return 1
     finally:
-        if emitter:
-            emitter.stop()
-        if dial:
-            dial.stop()
+        stop_all(*(poster for poster in (emitter, dial) if poster))  # both signalled, then one shared deadline
         flush = getattr(queue.progress, "flush", None)
         if flush:
             flush(WEBHOOK_DEADLINE_SECONDS)  # a silent hub delays the exit by at most this

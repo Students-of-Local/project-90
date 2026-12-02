@@ -21,7 +21,9 @@ from unittest import mock
 
 from p90.cli import main
 from p90.factory import daemon as d
+from p90.factory import credits as credits_module
 from p90.factory.credits import CreditsEmitter
+from p90.factory.sample import SampleEmitter
 from p90.factory.ledger import STATE_ENV, Ledger
 from p90.factory.queue import WebhookProgress
 from tests.test_factory_queue import QueueHarness, grade, write_cases
@@ -338,10 +340,11 @@ class DaemonCliCase(QueueHarness):
 
         threading.Thread(target=terminate, daemon=True).start()
         with mock.patch.dict(sys.modules, {"fake_daemon_runner": module}), \
-                mock.patch.object(CreditsEmitter, "stop", autospec=True, side_effect=CreditsEmitter.stop) as stop, \
+                mock.patch.object(credits_module, "stop_all", wraps=credits_module.stop_all) as stop, \
                 mock.patch.object(WebhookProgress, "flush", autospec=True, side_effect=WebhookProgress.flush) as flush:
             code, _, _ = self.run_cli("daemon", "--runner", "fake_daemon_runner:run", "--grader", "fake_daemon_runner:grade")
         self.assertEqual((code, stop.call_count, flush.call_count, self.family()["stage"]), (0, 1, 1, "pr"))
+        self.assertEqual([type(poster) for poster in stop.call_args.args], [CreditsEmitter, SampleEmitter])
         self.assertLess(time.monotonic() - sent[0], 2)
         self.assertEqual(signal.getsignal(signal.SIGTERM), signal.SIG_DFL)
 

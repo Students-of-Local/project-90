@@ -1,8 +1,8 @@
 """The sample dial and the stage strip: the live page's `sample` and `pipeline` objects, posted while the work runs.
 
-A sample task is certified when a P90 Certified skill on the checkout lists its O*NET task id, in progress when a
-family covering it is queued, running or done, and failed when a family covering it was parked by the held-out
-grade or the coverage verdict; the highest of those wins. Every other task is untested, because a family parked at
+A sample task is certified when a skill certified on origin/main lists its O*NET task id, in progress when a family
+covering it is queued, running or done, and failed when a family covering it failed with any HeldoutFailed reason
+(a graded attempt existed); the highest of those wins. Every other task is untested, because a family parked at
 a spec, generator or dev gate never reached a student test, and untested tasks count as not done.
 """
 from __future__ import annotations
@@ -17,8 +17,9 @@ from collections.abc import Callable, Iterable, Mapping
 from datetime import datetime, timezone
 from pathlib import Path
 
-from p90.catalog import SITE_URL, build_catalog
-from p90.factory.credits import ADMIN_ENV, DEADLINE_SECONDS
+from p90.catalog import SITE_URL
+from p90.factory.credits import ADMIN_ENV, DEADLINE_SECONDS, stop_all
+from p90.factory.grade import HELDOUT_FAILED_REASONS
 from p90.factory.queue import COMMIT_SHA
 from p90.webhook import _SEND_ERRORS, _checked_bearer, _format_http_error, _post_json, validate_webhook_url
 
@@ -32,7 +33,6 @@ INTERVAL_SECONDS = 300.0
 SAMPLE_PATH = Path("research/frame/sample.jsonl")
 META_PATH = Path("research/frame/sample.meta.json")
 RANK = {"failed": 1, "in_progress": 2, "certified": 3}
-GRADED_PREFIXES = ("held-out:", "coverage verdict:")  # parks that come after a student test
 SAMPLE_FAMILY = re.compile(r"s(\d{4})")
 SAFE_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 
@@ -40,7 +40,7 @@ SAFE_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 def _family_state(row: Mapping) -> str | None:
     if row["status"] in ("queued", "running", "done"):
         return "in_progress"
-    if row["status"] == "failed" and str(row.get("parked_reason") or "").startswith(GRADED_PREFIXES):
+    if row["status"] == "failed" and str(row.get("parked_reason") or "").startswith(HELDOUT_FAILED_REASONS):
         return "failed"
     return None
 
@@ -128,13 +128,31 @@ def load_sample(root: Path) -> tuple[list[dict], str]:
     return [json.loads(line) for line in lines if line.strip()], str(meta["frame_sha256"])
 
 
-def certified_ids(root: Path) -> set[str]:
-    """The O*NET task ids listed by every skill on the checkout that the registry marks P90 Certified."""
+def _shown(run_git: Callable[..., subprocess.CompletedProcess], commit: str, path: str):
+    done = run_git("show", f"{commit}:{path}")
+    try:
+        return None if done.returncode else json.loads(done.stdout)
+    except ValueError:
+        return None
+
+
+def certified_ids(run_git: Callable[..., subprocess.CompletedProcess], commit: str) -> set[str]:
+    """The O*NET task ids listed by every skill whose `results/<id>/p90-cert.json` at `commit` says certified.
+
+    The cert is the catalog's own report, read the way `collect_latest_results` reads it. Only cert and manifest
+    files are read, never a held-out result.
+    """
+    listed = run_git("ls-tree", "--name-only", commit, "results/")
     ids: set[str] = set()
-    for item in build_catalog(root)["skills"]:
-        if item.get("p90_certified") and item.get("skill_path"):
-            manifest = json.loads((root / Path(item["skill_path"]).parent / "manifest.json").read_text(encoding="utf-8"))
-            ids.update(str(task_id) for task_id in manifest.get("onet_task_ids") or ())
+    for folder in ([] if listed.returncode else listed.stdout.decode().splitlines()):
+        cert = _shown(run_git, commit, f"{folder}/p90-cert.json")
+        if not isinstance(cert, dict) or cert.get("certified") is not True:
+            continue
+        skill = str(cert.get("skill_id") or folder.rsplit("/", 1)[-1])
+        manifest = _shown(run_git, commit, f"skills/{skill}/manifest.json") if SAFE_ID.fullmatch(skill) else None
+        found = manifest.get("onet_task_ids") if isinstance(manifest, dict) else None
+        if isinstance(found, list):
+            ids.update(str(task_id) for task_id in found)
     return ids
 
 
@@ -147,6 +165,7 @@ class SampleEmitter:
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
         self._task_ids: TaskIds | None = None
+        self._certified: tuple[str, set[str]] = ("", set())  # (origin/main sha, its certified ids)
 
     @staticmethod
     def urls() -> tuple[str, str]:
@@ -169,9 +188,7 @@ class SampleEmitter:
         return True
 
     def stop(self) -> None:
-        self._stop.set()
-        if self._thread:
-            self._thread.join(DEADLINE_SECONDS)
+        stop_all(self)
 
     def _work(self, urls: tuple[str, str], bearer: str) -> None:
         while True:
@@ -184,8 +201,18 @@ class SampleEmitter:
         sample, frame_sha = load_sample(root)
         if self._task_ids is None or self._task_ids.sample != sample:
             self._task_ids = TaskIds(sample, self.queue._run_git)  # the queue's git, with every key stripped
-        states = sample_states(self.queue.rows(), sample, certified_ids(root), self._task_ids)
+        states = sample_states(self.queue.rows(), sample, self.certified(), self._task_ids)
         return sample_body(states, sample, frame_sha), pipeline_body(states, len(sample), self.queue.now())
+
+    def certified(self) -> set[str]:
+        """The certified ids on origin/main, which the queue fetches; read again only when it moves."""
+        done = self.queue._run_git("rev-parse", "--verify", "-q", "origin/main^{commit}")
+        commit = "" if done.returncode else done.stdout.decode().strip()
+        if not commit:
+            raise LookupError("origin/main is missing")
+        if commit != self._certified[0]:
+            self._certified = (commit, certified_ids(self.queue._run_git, commit))
+        return self._certified[1]
 
     def post(self, urls: tuple[str, str], bearer: str) -> None:
         try:

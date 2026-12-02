@@ -6,13 +6,14 @@ import json
 import logging
 import os
 import subprocess
+import threading
 import unittest
 import urllib.error
 from datetime import datetime, timezone
 from unittest import mock
 
 from p90.factory import sample as sample_module
-from p90.factory.credits import ADMIN_ENV
+from p90.factory.credits import ADMIN_ENV, stop_all
 from p90.factory.sample import (PIPELINE_URL_ENV, SAMPLE_URL_ENV, SampleEmitter, TaskIds, pipeline_body,
                                 sample_body, sample_states)
 from tests.test_factory_credits import FIXTURE
@@ -59,6 +60,18 @@ class SampleStatesCase(unittest.TestCase):
         rows = [family("s0004", "failed", "coverage verdict: samples 4 not represented")]
         self.assertEqual(self.states(rows), {4: "failed"})
 
+    def test_4b_an_attempt_limit_is_failed(self) -> None:
+        self.assertEqual(self.states([family("s0004", "failed", "attempt limit")]), {4: "failed"})
+
+    def test_4c_a_rerun_of_an_unchanged_skill_is_failed(self) -> None:
+        self.assertEqual(self.states([family("s0004", "failed", "held-out rerun of an unchanged skill")]), {4: "failed"})
+
+    def test_4d_reused_held_out_cases_are_failed(self) -> None:
+        self.assertEqual(self.states([family("s0004", "failed", "held-out cases reused")]), {4: "failed"})
+
+    def test_4e_a_failed_certify_is_failed(self) -> None:
+        self.assertEqual(self.states([family("s0004", "failed", "not certified: 2 reasons")]), {4: "failed"})
+
     def test_6_a_gate_park_never_reached_a_student_and_stays_untested(self) -> None:
         self.assertEqual(self.states([family("s0004", "failed", "gate answer failed: row 1")]), {})
 
@@ -94,6 +107,36 @@ class TaskIdsCase(QueueHarness):
         self.assertEqual(task_ids(family("s0002", "running")), ["102"])  # no commit at all
         self.assertEqual(task_ids(family("foo", "running", commit=commit)), [])
         self.assertEqual(task_ids(family("s0009", "running")), [])  # past the end of the sample
+
+
+class CertifiedIdsCase(QueueHarness):
+    def commit(self, files: dict[str, dict], message: str) -> None:
+        for path, data in files.items():
+            (self.repo / path).parent.mkdir(parents=True, exist_ok=True)
+            (self.repo / path).write_text(json.dumps(data))
+        self.git(self.repo, "add", "-A")
+        self.git(self.repo, "commit", "-q", "-m", message)
+        self.git(self.repo, "push", "-q", "origin", "HEAD:main")
+
+    def test_certified_ids_come_from_certs_on_origin_main_not_the_working_tree(self) -> None:
+        self.commit({
+            "results/good/p90-cert.json": {"skill_id": "good", "certified": True},
+            "skills/good/manifest.json": {"id": "good", "onet_task_ids": ["101", 103]},
+            "results/bad/p90-cert.json": {"skill_id": "bad", "certified": False},
+            "skills/bad/manifest.json": {"id": "bad", "onet_task_ids": ["102"]},
+            "results/old/p90-cert.json": {"skill_id": "old", "certified": True},
+            "skills/old/manifest.json": {"id": "old"},
+        }, "certs")
+        emitter = SampleEmitter(self.queue)
+        self.assertEqual(emitter.certified(), {"101", "103"})
+        self.commit({"results/new/p90-cert.json": {"skill_id": "new", "certified": True},
+                     "skills/new/manifest.json": {"id": "new", "onet_task_ids": ["105"]}}, "merged")
+        self.git(self.repo, "reset", "-q", "--hard", "HEAD~1")  # the checkout never moves; origin/main does
+        with mock.patch.object(sample_module, "certified_ids", wraps=sample_module.certified_ids) as read:
+            self.assertEqual(emitter.certified(), {"101", "103", "105"})
+            self.assertEqual(emitter.certified(), {"101", "103", "105"})
+        self.assertEqual(read.call_count, 1)  # read once per origin/main sha
+        self.assertFalse((self.repo / "results" / "new").exists())
 
 
 class PipelineBodyCase(unittest.TestCase):
@@ -146,6 +189,21 @@ class SampleEmitterCase(QueueHarness):
         self.assertEqual(len(logs.output), 1)
         self.assertIn("sample not posted: HTTP 500", logs.output[0])
         self.assertNotIn(FIXTURE, "".join(logs.output))
+
+    def test_stop_signals_every_poster_before_joining_any(self) -> None:
+        posters = [SampleEmitter(self.queue), SampleEmitter(self.queue)]
+        seen: list[bool] = []
+
+        def first() -> None:
+            posters[0]._stop.wait(5)
+            seen.append(posters[1]._stop.wait(1))  # the second is signalled while the first is joined
+
+        posters[0]._thread = threading.Thread(target=first, daemon=True)
+        posters[1]._thread = threading.Thread(target=posters[1]._stop.wait, args=(5,), daemon=True)
+        for poster in posters:
+            poster._thread.start()
+        stop_all(*posters)
+        self.assertEqual(seen, [True])
 
     def test_default_interval_and_urls(self) -> None:
         for name in (SAMPLE_URL_ENV, PIPELINE_URL_ENV):
