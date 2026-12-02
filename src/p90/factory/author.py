@@ -704,6 +704,7 @@ class Author:
                 skill_md=(ctx.worktree / paths["skill"]).read_text(encoding="utf-8").strip(),
                 render_py=render.read_text(encoding="utf-8").strip() if render.is_file() else "(none)",
                 manifest_json=before_text.strip(),
+                closed_fields=closed_fields_note(before),
                 reply_format=Template(REPLY_FORMAT).substitute(allowed=", ".join(sorted(allowed))),
             )
             result = self.router.route(
@@ -938,6 +939,144 @@ def _closed_marks(before: dict) -> dict:
     return marks
 
 
+_TYPE_CONSTRAINTS = (
+    "type", "minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "multipleOf", "enum", "const",
+)
+
+
+def _closed_payload(before: dict) -> dict:
+    """Marks or non-string type constraints that keep a pre-fix value leaf closed."""
+    marks = _closed_marks(before)
+    if marks:
+        return marks
+    kind = before.get("type")
+    kinds = kind if isinstance(kind, list) else [kind]
+    if not kinds or not set(kinds) <= {"number", "integer", "boolean", "null"}:
+        return {}
+    return {key: copy.deepcopy(before[key]) for key in _TYPE_CONSTRAINTS if key in before}
+
+
+def _is_value_leaf(node: dict) -> bool:
+    if "properties" in node or "items" in node:
+        return False
+    kind = node.get("type")
+    if kind in ("object", "array"):
+        return False
+    if kind in ("string", "number", "integer", "boolean", "null"):
+        return True
+    if isinstance(kind, list) and kind and set(kind) <= JSON_TYPES and "object" not in kind and "array" not in kind:
+        return True
+    return any(key in node for key in ("enum", "const", "x-from-fact", "format"))
+
+
+def _leaf_name(path: str) -> str:
+    return path.rsplit(".", 1)[-1].removesuffix("[]")
+
+
+def _iter_schema_fields(schema, where: str = "", level: int = 0):
+    """Each properties / items node under a schema, as (`path`, node)."""
+    if level > MAX_SCHEMA_LEVELS or not isinstance(schema, dict):
+        return
+    properties = schema.get("properties")
+    if isinstance(properties, dict):
+        for key, sub in properties.items():
+            if not isinstance(sub, dict):
+                continue
+            path = f"{where}.{key}" if where else key
+            yield path, sub
+            yield from _iter_schema_fields(sub, path, level + 1)
+    items = schema.get("items")
+    if isinstance(items, dict):
+        yield from _iter_schema_fields(items, f"{where}[]", level + 1)
+
+
+def _value_leaves(schema) -> dict[str, dict]:
+    return {path: node for path, node in _iter_schema_fields(schema) if _is_value_leaf(node)}
+
+
+def _name_tokens(*parts: str) -> set[str]:
+    tokens: set[str] = set()
+    for part in parts:
+        if part:
+            tokens.update(token for token in re.split(r"[^a-z0-9]+", part.lower()) if token)
+    return tokens
+
+
+def _rename_score(before_path: str, before_node: dict, after_path: str) -> int:
+    fact = before_node.get("x-from-fact") if isinstance(before_node.get("x-from-fact"), str) else ""
+    shared = _name_tokens(_leaf_name(before_path), fact) & _name_tokens(_leaf_name(after_path))
+    return sum(len(token) for token in shared)
+
+
+def _apply_closed_payload(node: dict, payload: dict) -> None:
+    if payload:
+        node.update(copy.deepcopy(payload))
+
+
+def _restore_moved_schema_marks(before, after):
+    """Copy closed marks (or a non-string type) onto after leaves a fix moved or renamed.
+
+    Same-path restore already ran. This pass covers a flatten or array rename that keeps the
+    leaf name (`breakdown[].cost` -> `items[].cost`) and a unique rename of a closed string
+    (`high_availability_mode` / x-from-fact `ha_mode` -> `ha_cue`). Same-path type changes
+    (integer -> open string) and brand-new open fields are left untouched so the gate still
+    evaluates them as written.
+    """
+    if not isinstance(before, dict) or not isinstance(after, dict):
+        return after
+    # Deep copy: same-path restore shares leaf dicts for keys it does not touch, so in-place
+    # updates would also mutate `after` and make restore_closed_marks skip the write.
+    out = copy.deepcopy(after)
+    before_leaves, after_leaves = _value_leaves(before), _value_leaves(out)
+    dropped = {path: node for path, node in before_leaves.items() if path not in after_leaves}
+    fresh = {path: node for path, node in after_leaves.items() if path not in before_leaves}
+    used_before: set[str] = set()
+    used_after: set[str] = set()
+    by_name: dict[str, list[str]] = {}
+    for path in dropped:
+        by_name.setdefault(_leaf_name(path), []).append(path)
+    for path, node in fresh.items():
+        if not _is_open_string(node):
+            continue
+        candidates = by_name.get(_leaf_name(path), [])
+        if len(candidates) != 1:
+            continue
+        source_path = candidates[0]
+        payload = _closed_payload(dropped[source_path])
+        if not payload:
+            continue
+        _apply_closed_payload(node, payload)
+        used_before.add(source_path)
+        used_after.add(path)
+    leftover_closed = {
+        path: node for path, node in dropped.items()
+        if path not in used_before and _closed_marks(node)
+    }
+    leftover_open = {
+        path: node for path, node in fresh.items()
+        if path not in used_after and _is_open_string(node)
+    }
+    pairs: list[tuple[int, str, str]] = []
+    for after_path in leftover_open:
+        for before_path, before_node in leftover_closed.items():
+            score = _rename_score(before_path, before_node, after_path)
+            if score >= 2:
+                pairs.append((score, before_path, after_path))
+    for score, before_path, after_path in sorted(pairs, reverse=True):
+        if before_path not in leftover_closed or after_path not in leftover_open:
+            continue
+        ties = [
+            item for item in pairs
+            if item[0] == score and (item[1] == before_path or item[2] == after_path)
+        ]
+        if len(ties) != 1:
+            continue
+        _apply_closed_payload(leftover_open[after_path], _closed_marks(leftover_closed[before_path]))
+        del leftover_closed[before_path]
+        del leftover_open[after_path]
+    return out
+
+
 def _restore_schema_marks(before, after, level: int = 0):
     if level > MAX_SCHEMA_LEVELS or not isinstance(before, dict) or not isinstance(after, dict):
         return after
@@ -958,17 +1097,49 @@ def _restore_schema_marks(before, after, level: int = 0):
 
 
 def restore_closed_marks(before, after):
-    """Restore closed-text marks from `before`'s output_schema onto any same-path node that a dev fix left as an
-    open string in `after`'s output_schema, without touching new fields, additionalProperties, or fixer-supplied marks."""
+    """Restore closed-text marks from `before`'s output_schema onto open strings in `after`.
+
+    Same-path nodes are restored first. A second pass restores marks (and non-string types)
+    when a fix flattens, moves, or uniquely renames a leaf, without touching new fields,
+    additionalProperties, same-path type changes, or fixer-supplied marks.
+    """
     if not isinstance(before, dict) or not isinstance(after, dict):
         return after
     before_schema, after_schema = before.get("output_schema"), after.get("output_schema")
     if not isinstance(before_schema, dict) or not isinstance(after_schema, dict):
         return after
     restored = _restore_schema_marks(before_schema, after_schema)
+    restored = _restore_moved_schema_marks(before_schema, restored)
     if restored == after_schema:
         return after
     return {**after, "output_schema": restored}
+
+
+def closed_fields_note(manifest) -> str:
+    """The pre-fix value leaves a dev fix must keep closed, listed for the dev_fix prompt."""
+    schema = manifest.get("output_schema") if isinstance(manifest, dict) else None
+    if not isinstance(schema, dict):
+        return "(none)"
+    lines = []
+    for path, node in _iter_schema_fields(schema):
+        if not _is_value_leaf(node):
+            continue
+        bits = []
+        if "type" in node:
+            bits.append(f"type={node['type']}")
+        if isinstance(node.get("x-from-fact"), str):
+            bits.append(f"x-from-fact={node['x-from-fact']}")
+        if isinstance(node.get("enum"), list) and node["enum"]:
+            bits.append(f"enum={json.dumps(node['enum'], ensure_ascii=False)}")
+        if "const" in node:
+            bits.append(f"const={json.dumps(node['const'], ensure_ascii=False)}")
+        if isinstance(node.get("format"), str):
+            bits.append(f"format={node['format']}")
+        for key in ("minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "multipleOf"):
+            if key in node:
+                bits.append(f"{key}={node[key]}")
+        lines.append(f"- `{path}`: {', '.join(bits) if bits else 'present'}")
+    return "\n".join(lines) if lines else "(none)"
 
 
 def registry_shard(family: dict) -> dict:

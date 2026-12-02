@@ -6,7 +6,8 @@ import re
 from pathlib import Path
 from unittest import mock
 
-from p90.factory.author import PROMPTS, Author, closed_text_problem, graded_files
+from p90.factory.author import (PROMPTS, Author, closed_fields_note, closed_text_problem,
+                                   graded_files, restore_closed_marks)
 from p90.factory.outcomes import outcomes
 from p90.factory.queue import QueueError
 from p90.factory.sandbox import sandbox_run
@@ -496,6 +497,378 @@ except Exception:
         self.refused({RENDER_PATH: render_two, SKILL_MD_PATH: FIXED_MD, MANIFEST_PATH: self.changed(
             renderer="scripts/render.py", output_schema=bad_format, honesty_probe_inputs=probes)},
             r"closed text \(store: format\)")
+
+    def test_dev_fix_restores_marks_on_flattened_s0285_leaf_names(self) -> None:
+        # Real s0285 generator schema: closed HA lives under specification_document.architecture_design.
+        # A flatten that keeps leaf names but drops marks must have those marks restored (not only same-path).
+        facts = {
+            "type": "object", "additionalProperties": False,
+            "required": ["system_name", "target_environment", "ha_mode", "package_name"],
+            "properties": {
+                "system_name": {"type": "string"},
+                "target_environment": {"type": "string", "enum": ["production", "staging", "disaster_recovery"]},
+                "ha_mode": {"type": "string", "enum": ["active_passive", "active_active", "standalone"]},
+                "package_name": {"type": "string"},
+            },
+        }
+        before_schema = {
+            "type": "object", "additionalProperties": False, "required": ["specification_document"],
+            "properties": {
+                "specification_document": {
+                    "type": "object", "additionalProperties": False,
+                    "required": ["system_name", "release_date", "environment", "hardware_requirements",
+                                 "architecture_design", "installation_instructions"],
+                    "properties": {
+                        "system_name": {"type": "string", "x-from-fact": "system_name"},
+                        "release_date": {"type": "string", "format": "date"},
+                        "environment": {"type": "string", "enum": ["production", "staging", "disaster_recovery"],
+                                        "x-from-fact": "target_environment"},
+                        "hardware_requirements": {
+                            "type": "object", "additionalProperties": False,
+                            "required": ["cpu_cores", "memory_gb", "storage_gb"],
+                            "properties": {
+                                "cpu_cores": {"type": "integer"}, "memory_gb": {"type": "integer"},
+                                "storage_gb": {"type": "integer"},
+                            },
+                        },
+                        "architecture_design": {
+                            "type": "object", "additionalProperties": False,
+                            "required": ["high_availability_mode", "service_port", "backup_retention_days"],
+                            "properties": {
+                                "high_availability_mode": {
+                                    "type": "string", "enum": ["active_passive", "active_active", "standalone"],
+                                    "x-from-fact": "ha_mode",
+                                },
+                                "service_port": {"type": "integer"},
+                                "backup_retention_days": {"type": "integer"},
+                            },
+                        },
+                        "installation_instructions": {
+                            "type": "object", "additionalProperties": False,
+                            "required": ["package_name", "verification_command"],
+                            "properties": {
+                                "package_name": {"type": "string", "x-from-fact": "package_name"},
+                                "verification_command": {"type": "string", "enum": [
+                                    "systemctl status service", "service --check-health", "healthcheck.sh --verify",
+                                ]},
+                            },
+                        },
+                    },
+                }
+            },
+        }
+        self.commit_manifest(facts_schema=facts, output_schema=before_schema)
+        flat_open = {
+            "type": "object", "additionalProperties": False,
+            "required": ["system_name", "release_date", "environment", "cpu_cores", "memory_gb", "storage_gb",
+                         "high_availability_mode", "service_port", "backup_retention_days", "package_name"],
+            "properties": {
+                "system_name": {"type": "string", "description": "copied"},
+                "release_date": {"type": "string", "description": "YYYY-MM-DD"},
+                "environment": {"type": "string", "description": "tier"},
+                "cpu_cores": {"type": "integer"}, "memory_gb": {"type": "integer"}, "storage_gb": {"type": "integer"},
+                "high_availability_mode": {"type": "string", "description": "availability words"},
+                "service_port": {"type": "integer"}, "backup_retention_days": {"type": "integer"},
+                "package_name": {"type": "string", "description": "package file"},
+            },
+        }
+        render = (
+            "import argparse, json, sys\nfrom pathlib import Path\n"
+            "ap = argparse.ArgumentParser(); ap.add_argument('--input', required=True)\n"
+            "KEYS = ['system_name', 'release_date', 'environment', 'cpu_cores', 'memory_gb', 'storage_gb',\n"
+            "        'high_availability_mode', 'service_port', 'backup_retention_days', 'package_name']\n"
+            "try:\n"
+            "    data = json.loads(Path(ap.parse_args().input).read_text(encoding='utf-8'))\n"
+            "    if not isinstance(data, dict) or any(k not in data for k in KEYS):\n"
+            "        raise ValueError('shape')\n"
+            "    print(json.dumps(data))\n"
+            "except Exception:\n"
+            "    print('FIX: reply with the required specification fields.')\n"
+            "    sys.exit(1)\n"
+        )
+        probes = [
+            {"system_name": "NovaQueue", "release_date": "2026-03-01", "environment": "staging",
+             "cpu_cores": 8, "memory_gb": 32, "storage_gb": 1500, "high_availability_mode": "active_passive",
+             "service_port": 5432, "backup_retention_days": 21, "package_name": "novaqueue-2.0.1-amd64.deb"},
+            {"system_name": "ApexGateway-v4", "release_date": "2026-05-15", "environment": "production",
+             "cpu_cores": 16, "memory_gb": 64, "storage_gb": 500, "high_availability_mode": "active_active",
+             "service_port": 8443, "backup_retention_days": 30, "package_name": "apexgateway-4.1.0-x86_64.rpm"},
+        ]
+        self.run_dev([1, 0, 0], {
+            RENDER_PATH: render, SKILL_MD_PATH: FIXED_MD,
+            MANIFEST_PATH: self.changed(renderer="scripts/render.py", output_schema=flat_open,
+                                        honesty_probe_inputs=probes),
+        })
+        props = self.manifest()["output_schema"]["properties"]
+        self.assertEqual(props["system_name"]["x-from-fact"], "system_name")
+        self.assertEqual(props["release_date"]["format"], "date")
+        self.assertEqual(props["environment"]["enum"], ["production", "staging", "disaster_recovery"])
+        self.assertEqual(props["environment"]["x-from-fact"], "target_environment")
+        self.assertEqual(props["high_availability_mode"]["enum"], ["active_passive", "active_active", "standalone"])
+        self.assertEqual(props["high_availability_mode"]["x-from-fact"], "ha_mode")
+        self.assertEqual(props["package_name"]["x-from-fact"], "package_name")
+        self.assertIsNone(closed_text_problem(self.manifest()))
+        self.assertEqual(self.results, [])
+
+    def test_dev_fix_restores_s0071_renamed_array_cost_and_category(self) -> None:
+        # Real s0071 generator schema used breakdown[].cost as a number and category as an enum.
+        # The failing after-payload renamed the array to items[] and opened cost as a string.
+        facts = {
+            "type": "object", "additionalProperties": False, "required": ["site"],
+            "properties": {"site": {"type": "string"}},
+        }
+        before_schema = {
+            "type": "object", "additionalProperties": False,
+            "required": ["site", "total_cost", "breakdown"],
+            "properties": {
+                "site": {"type": "string", "x-from-fact": "site"},
+                "total_cost": {"type": "number", "minimum": 0},
+                "breakdown": {
+                    "type": "array",
+                    "items": {
+                        "type": "object", "additionalProperties": False, "required": ["category", "cost"],
+                        "properties": {
+                            "category": {"type": "string", "enum": ["repair", "preventive_maintenance"]},
+                            "cost": {"type": "number", "minimum": 0},
+                        },
+                    },
+                },
+            },
+        }
+        self.commit_manifest(facts_schema=facts, output_schema=before_schema)
+        opened = {
+            "type": "object", "additionalProperties": False,
+            "required": ["site", "total_cost", "items"],
+            "properties": {
+                "site": {"type": "string", "description": "site name"},
+                "total_cost": {"type": "number", "minimum": 0},
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "type": "object", "additionalProperties": False, "required": ["category", "cost"],
+                        "properties": {
+                            "category": {"type": "string", "description": "work kind"},
+                            "cost": {"type": "string", "description": "line cost copied from the input"},
+                        },
+                    },
+                },
+            },
+        }
+        render = (
+            "import argparse, json, sys\nfrom pathlib import Path\n"
+            "ap = argparse.ArgumentParser(); ap.add_argument('--input', required=True)\n"
+            "try:\n"
+            "    data = json.loads(Path(ap.parse_args().input).read_text(encoding='utf-8'))\n"
+            "    items = data['items']\n"
+            "    total = sum(float(row['cost']) for row in items)\n"
+            "    print(json.dumps({'site': data['site'], 'total_cost': total, 'items': items}))\n"
+            "except Exception:\n"
+            "    print('FIX: reply with site and items each having category and cost.')\n"
+            "    sys.exit(1)\n"
+        )
+        probes = [
+            {"site": "Plant A", "total_cost": 120.0, "items": [{"category": "repair", "cost": 120.0}]},
+            {"site": "Plant B", "total_cost": 45.5, "items": [{"category": "preventive_maintenance", "cost": 45.5}]},
+        ]
+        self.run_dev([1, 0, 0], {
+            RENDER_PATH: render, SKILL_MD_PATH: FIXED_MD,
+            MANIFEST_PATH: self.changed(renderer="scripts/render.py", output_schema=opened,
+                                        honesty_probe_inputs=probes),
+        })
+        saved = self.manifest()["output_schema"]["properties"]
+        self.assertEqual(saved["site"]["x-from-fact"], "site")
+        item = saved["items"]["items"]["properties"]
+        self.assertEqual(item["category"]["enum"], ["repair", "preventive_maintenance"])
+        self.assertEqual(item["cost"]["type"], "number")
+        self.assertEqual(item["cost"]["minimum"], 0)
+        self.assertIsNone(closed_text_problem(self.manifest()))
+        self.assertEqual(self.results, [])
+
+
+class ClosedMarksRestore(Wiring):
+    """Guard the restore helper against the real s0285 ha_cue and s0071 items[].cost payloads."""
+
+    def test_restore_closed_marks_reattaches_s0285_ha_cue_rename(self) -> None:
+        facts = {
+            "type": "object", "additionalProperties": False,
+            "required": ["system_name", "target_environment", "ha_mode", "package_name"],
+            "properties": {
+                "system_name": {"type": "string"},
+                "target_environment": {"type": "string"},
+                "ha_mode": {"type": "string"},
+                "package_name": {"type": "string"},
+            },
+        }
+        before = {
+            "facts_schema": facts,
+            "output_schema": {
+                "type": "object", "additionalProperties": False, "required": ["specification_document"],
+                "properties": {
+                    "specification_document": {
+                        "type": "object", "additionalProperties": False,
+                        "required": ["system_name", "release_date", "environment", "hardware_requirements",
+                                     "architecture_design", "installation_instructions"],
+                        "properties": {
+                            "system_name": {"type": "string", "x-from-fact": "system_name"},
+                            "release_date": {"type": "string", "format": "date"},
+                            "environment": {
+                                "type": "string", "enum": ["production", "staging", "disaster_recovery"],
+                                "x-from-fact": "target_environment",
+                            },
+                            "hardware_requirements": {
+                                "type": "object", "additionalProperties": False,
+                                "required": ["cpu_cores", "memory_gb", "storage_gb"],
+                                "properties": {
+                                    "cpu_cores": {"type": "integer"}, "memory_gb": {"type": "integer"},
+                                    "storage_gb": {"type": "integer"},
+                                },
+                            },
+                            "architecture_design": {
+                                "type": "object", "additionalProperties": False,
+                                "required": ["high_availability_mode", "service_port", "backup_retention_days"],
+                                "properties": {
+                                    "high_availability_mode": {
+                                        "type": "string", "enum": ["active_passive", "active_active", "standalone"],
+                                        "x-from-fact": "ha_mode",
+                                    },
+                                    "service_port": {"type": "integer"},
+                                    "backup_retention_days": {"type": "integer"},
+                                },
+                            },
+                            "installation_instructions": {
+                                "type": "object", "additionalProperties": False,
+                                "required": ["package_name", "verification_command"],
+                                "properties": {
+                                    "package_name": {"type": "string", "x-from-fact": "package_name"},
+                                    "verification_command": {"type": "string", "enum": [
+                                        "systemctl status service", "service --check-health",
+                                        "healthcheck.sh --verify",
+                                    ]},
+                                },
+                            },
+                        },
+                    }
+                },
+            },
+        }
+        # The live s0285 dev-fix after-payload: flattened, marks kept on same leaf names, HA renamed to open ha_cue.
+        after = {
+            "facts_schema": facts,
+            "output_schema": {
+                "type": "object", "additionalProperties": False,
+                "required": ["system_name", "release_date", "environment", "cpu_cores", "memory_gb", "storage_gb",
+                             "ha_cue", "service_port", "backup_retention_days", "package_name"],
+                "properties": {
+                    "system_name": {"type": "string", "x-from-fact": "system_name"},
+                    "release_date": {"type": "string", "format": "date"},
+                    "environment": {
+                        "type": "string", "enum": ["production", "staging", "disaster_recovery"],
+                        "x-from-fact": "target_environment",
+                    },
+                    "cpu_cores": {"type": "integer"}, "memory_gb": {"type": "integer"}, "storage_gb": {"type": "integer"},
+                    "ha_cue": {"type": "string", "description": "Availability / cluster mode words copied from the input"},
+                    "service_port": {"type": "integer"}, "backup_retention_days": {"type": "integer"},
+                    "package_name": {"type": "string", "x-from-fact": "package_name"},
+                },
+            },
+        }
+        self.assertEqual(closed_text_problem(after), "closed text (ha_cue)")
+        restored = restore_closed_marks(before, after)
+        ha = restored["output_schema"]["properties"]["ha_cue"]
+        self.assertEqual(ha["enum"], ["active_passive", "active_active", "standalone"])
+        self.assertEqual(ha["x-from-fact"], "ha_mode")
+        self.assertEqual(ha["description"], "Availability / cluster mode words copied from the input")
+        self.assertIsNone(closed_text_problem(restored))
+        self.assertIn("high_availability_mode", closed_fields_note(before))
+        self.assertIn("x-from-fact=ha_mode", closed_fields_note(before))
+
+    def test_restore_closed_marks_closes_s0071_items_cost_after_array_rename(self) -> None:
+        facts = {"type": "object", "additionalProperties": False, "properties": {"site": {"type": "string"}}}
+        before = {
+            "facts_schema": facts,
+            "output_schema": {
+                "type": "object", "additionalProperties": False,
+                "required": ["site", "total_cost", "breakdown"],
+                "properties": {
+                    "site": {"type": "string", "x-from-fact": "site"},
+                    "total_cost": {"type": "number", "minimum": 0},
+                    "breakdown": {
+                        "type": "array",
+                        "items": {
+                            "type": "object", "additionalProperties": False, "required": ["category", "cost"],
+                            "properties": {
+                                "category": {"type": "string", "enum": ["repair", "preventive_maintenance"]},
+                                "cost": {"type": "number", "minimum": 0},
+                            },
+                        },
+                    },
+                },
+            },
+        }
+        after = {
+            "facts_schema": facts,
+            "output_schema": {
+                "type": "object", "additionalProperties": False,
+                "required": ["site", "total_cost", "items"],
+                "properties": {
+                    "site": {"type": "string", "x-from-fact": "site"},
+                    "total_cost": {"type": "number", "minimum": 0},
+                    "items": {
+                        "type": "array",
+                        "items": {
+                            "type": "object", "additionalProperties": False, "required": ["category", "cost"],
+                            "properties": {
+                                "category": {"type": "string", "enum": ["repair", "preventive_maintenance"]},
+                                "cost": {"type": "string", "description": "line cost copied from the input"},
+                            },
+                        },
+                    },
+                },
+            },
+        }
+        self.assertEqual(closed_text_problem(after), "closed text (items[].cost)")
+        restored = restore_closed_marks(before, after)
+        item = restored["output_schema"]["properties"]["items"]["items"]["properties"]
+        self.assertEqual(item["cost"]["type"], "number")
+        self.assertEqual(item["cost"]["minimum"], 0)
+        self.assertEqual(item["category"]["enum"], ["repair", "preventive_maintenance"])
+        self.assertEqual(restored["output_schema"]["properties"]["site"]["x-from-fact"], "site")
+        self.assertIsNone(closed_text_problem(restored))
+        self.assertIn("breakdown[].cost", closed_fields_note(before))
+
+    def test_restore_closed_marks_leaves_same_path_opened_number_and_new_fields(self) -> None:
+        before = {
+            "facts_schema": {"type": "object", "properties": {"name": {"type": "string"}}},
+            "output_schema": {
+                "type": "object", "additionalProperties": False, "required": ["name", "count"],
+                "properties": {"name": NAME, "count": {"type": "integer", "enum": [1, 2]}},
+            },
+        }
+        opened = {
+            "facts_schema": before["facts_schema"],
+            "output_schema": {
+                "type": "object", "additionalProperties": False, "required": ["name", "count", "notes"],
+                "properties": {
+                    "name": {"type": "string"},
+                    "count": {"type": "string"},
+                    "notes": {"type": "string"},
+                },
+            },
+        }
+        restored = restore_closed_marks(before, opened)
+        props = restored["output_schema"]["properties"]
+        self.assertEqual(props["name"]["x-from-fact"], "name")
+        self.assertEqual(props["count"], {"type": "string"})
+        self.assertEqual(props["notes"], {"type": "string"})
+        self.assertEqual(closed_text_problem(restored), "closed text (count)")
+
+    def test_dev_fix_prompt_lists_closed_fields_as_read_only(self) -> None:
+        prompt = (PROMPTS / "dev_fix.md").read_text(encoding="utf-8")
+        self.assertIn("$closed_fields", prompt)
+        self.assertIn("Closed fields are read-only", prompt)
+        self.assertIn("not become an unmarked `ha_cue`", prompt)
+
+
 
 
 del Harness  # imported for its setUp only: not a test case of this module
