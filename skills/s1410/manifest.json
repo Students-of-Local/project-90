@@ -1,0 +1,241 @@
+{
+  "id": "s1410",
+  "title": "Semiconductor Processing Technicians: Study work orders, instructions, formulas, and processing charts to determine specifications and sequence of operations",
+  "domain": "Production Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s1410"
+  ],
+  "scope": "Given a semiconductor processing work order packet (work order header, instructions, formula table, and processing chart), determine the specifications and the sequence of operations, returned as a structured JSON object.",
+  "tags": [
+    "semiconductor",
+    "work-order",
+    "process-sequence",
+    "specifications"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "From this semiconductor work order packet, determine the specifications and the sequence of operations.",
+  "facts_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "work_order",
+      "operations"
+    ],
+    "properties": {
+      "work_order": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "wo_number",
+          "lot_id",
+          "product",
+          "target_thickness_nm",
+          "target_resistivity_ohm_cm"
+        ],
+        "properties": {
+          "wo_number": {
+            "type": "string",
+            "description": "Work order number as written in the header."
+          },
+          "lot_id": {
+            "type": "string",
+            "description": "Lot identifier as written in the header."
+          },
+          "product": {
+            "type": "string",
+            "description": "Product name as written in the header."
+          },
+          "target_thickness_nm": {
+            "type": "number",
+            "description": "Target film thickness in nanometers as stated."
+          },
+          "target_resistivity_ohm_cm": {
+            "type": "number",
+            "description": "Target resistivity in ohm-cm as stated."
+          }
+        }
+      },
+      "operations": {
+        "type": "array",
+        "description": "Processing steps in the order they are listed in the processing chart.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "step_no",
+            "operation",
+            "tool",
+            "setpoint",
+            "unit",
+            "duration_min",
+            "precedes_check"
+          ],
+          "properties": {
+            "step_no": {
+              "type": "integer",
+              "description": "Step number as written in the chart."
+            },
+            "operation": {
+              "type": "string",
+              "description": "Operation name as written in the chart."
+            },
+            "tool": {
+              "type": "string",
+              "description": "Tool or chamber name as written in the chart."
+            },
+            "setpoint": {
+              "type": "number",
+              "description": "Process setpoint value as written."
+            },
+            "unit": {
+              "type": "string",
+              "description": "Setpoint unit as written."
+            },
+            "duration_min": {
+              "type": "number",
+              "description": "Duration in minutes as written."
+            },
+            "precedes_check": {
+              "type": "string",
+              "enum": [
+                "yes",
+                "no"
+              ],
+              "x-cues": {
+                "yes": [
+                  "before metrology",
+                  "followed by inspection",
+                  "precedes check"
+                ],
+                "no": [
+                  "no inspection",
+                  "no check follows"
+                ]
+              },
+              "description": "Whether a metrology check follows this step."
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "work_order": {
+        "wo_number": "WO-4417",
+        "lot_id": "LT-88213",
+        "product": "Harbor Supply Co wafer run A",
+        "target_thickness_nm": 120,
+        "target_resistivity_ohm_cm": 0.015
+      },
+      "operations": [
+        {
+          "step_no": 1,
+          "operation": "Oxide growth",
+          "tool": "Furnace F3",
+          "setpoint": 950,
+          "unit": "C",
+          "duration_min": 45,
+          "precedes_check": "no"
+        },
+        {
+          "step_no": 2,
+          "operation": "Resist coat",
+          "tool": "Track T2",
+          "setpoint": 2500,
+          "unit": "rpm",
+          "duration_min": 2,
+          "precedes_check": "yes"
+        }
+      ]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "wo_number",
+      "lot_id",
+      "product",
+      "target_thickness_nm",
+      "target_resistivity_ohm_cm",
+      "operations"
+    ],
+    "properties": {
+      "wo_number": {
+        "type": "string",
+        "x-from-fact": "work_order.wo_number"
+      },
+      "lot_id": {
+        "type": "string",
+        "x-from-fact": "work_order.lot_id"
+      },
+      "product": {
+        "type": "string",
+        "x-from-fact": "work_order.product"
+      },
+      "target_thickness_nm": {
+        "type": "number"
+      },
+      "target_resistivity_ohm_cm": {
+        "type": "number"
+      },
+      "operations": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "step_no",
+            "operation",
+            "tool",
+            "setpoint",
+            "unit",
+            "duration_min",
+            "precedes_check"
+          ],
+          "properties": {
+            "step_no": {
+              "type": "integer"
+            },
+            "operation": {
+              "type": "string",
+              "x-from-fact": "operations[].operation"
+            },
+            "tool": {
+              "type": "string",
+              "x-from-fact": "operations[].tool"
+            },
+            "setpoint": {
+              "type": "number"
+            },
+            "unit": {
+              "type": "string",
+              "x-from-fact": "operations[].unit"
+            },
+            "duration_min": {
+              "type": "number"
+            },
+            "precedes_check": {
+              "type": "string",
+              "enum": [
+                "yes",
+                "no"
+              ]
+            }
+          }
+        }
+      }
+    }
+  },
+  "onet_task_ids": [
+    "12577"
+  ]
+}
