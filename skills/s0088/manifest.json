@@ -1,0 +1,201 @@
+{
+  "id": "s0088",
+  "title": "Treasurers and Controllers: Monitor financial activities and details, such as cash flow and reserve levels, to ensure legal and regulatory compliance",
+  "domain": "Management Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0088"
+  ],
+  "scope": "Given a financial activity record (cash flow lines, reserve balances, and applicable regulatory thresholds), report each monitored item's status against its legal or regulatory requirement, plus the overall compliance determination.",
+  "tags": [
+    "treasury",
+    "controller",
+    "cash-flow",
+    "reserves",
+    "compliance"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Monitor the financial activity records (cash flow and reserve levels) and state whether all legal and regulatory requirements are met, item by item.",
+  "facts_schema": {
+    "type": "object",
+    "required": [
+      "entity",
+      "period",
+      "cash_flow",
+      "reserves",
+      "requirements"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "entity": {
+        "type": "string",
+        "description": "Name of the organization whose financial activity is monitored, copied exactly as written in the record header."
+      },
+      "period": {
+        "type": "string",
+        "description": "Reporting period label as written in the record."
+      },
+      "cash_flow": {
+        "type": "object",
+        "required": [
+          "net_operating_cash"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "net_operating_cash": {
+            "type": "number",
+            "description": "Net cash flow from operations for the period, in dollars, as stated."
+          }
+        }
+      },
+      "reserves": {
+        "type": "object",
+        "required": [
+          "balance",
+          "required_minimum"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "balance": {
+            "type": "number",
+            "description": "Current reserve balance in dollars, as stated."
+          },
+          "required_minimum": {
+            "type": "number",
+            "description": "Minimum reserve level required by regulation, in dollars, as stated."
+          }
+        }
+      },
+      "requirements": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "name",
+            "kind",
+            "limit",
+            "observed"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "name": {
+              "type": "string",
+              "description": "Name of the legal or regulatory requirement as written."
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "minimum",
+                "maximum"
+              ],
+              "description": "Whether the requirement sets a floor or a ceiling. Cue: 'at least', 'not less than' = minimum; 'no more than', 'not exceed' = maximum.",
+              "x-cues": {
+                "minimum": [
+                  "at least",
+                  "not less than",
+                  "minimum"
+                ],
+                "maximum": [
+                  "no more than",
+                  "not exceed",
+                  "maximum"
+                ]
+              }
+            },
+            "limit": {
+              "type": "number",
+              "description": "Threshold value of the requirement."
+            },
+            "observed": {
+              "type": "number",
+              "description": "Observed value from the activity record to compare against the limit."
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "entity": "Harbor Supply Co",
+      "period": "Q3 2025",
+      "cash_flow": {
+        "net_operating_cash": 182500
+      },
+      "reserves": {
+        "balance": 94000,
+        "required_minimum": 90000
+      },
+      "requirements": [
+        {
+          "name": "Minimum operating reserve",
+          "kind": "minimum",
+          "limit": 90000,
+          "observed": 94000
+        },
+        {
+          "name": "Maximum short-term debt ratio",
+          "kind": "maximum",
+          "limit": 0.3,
+          "observed": 0.35
+        }
+      ]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "entity",
+      "period",
+      "overall_compliant",
+      "items"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "entity": {
+        "type": "string",
+        "x-from-fact": "entity"
+      },
+      "period": {
+        "type": "string",
+        "x-from-fact": "period"
+      },
+      "overall_compliant": {
+        "type": "boolean"
+      },
+      "items": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "name",
+            "status"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "name": {
+              "type": "string",
+              "x-from-fact": "requirements[].name"
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "compliant",
+                "non_compliant"
+              ]
+            }
+          }
+        }
+      }
+    }
+  },
+  "onet_task_ids": [
+    "20168"
+  ]
+}
