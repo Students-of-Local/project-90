@@ -32,7 +32,7 @@ from decimal import Decimal
 from p90.factory.lanes import load_lanes
 from p90.factory.ledger import Ledger
 ledger = Ledger(sys.argv[1])
-lane = replace(load_lanes().lanes["claude-1"], enabled=True)
+lane = replace(load_lanes().lanes["claude-1"], enabled=True, provider="gemini")
 granted = 0
 for _ in range(40):
     ledger.append(lane=sys.argv[2], model="m", mode="standard", cost_usd=Decimal("0.25"))
@@ -48,9 +48,14 @@ class LedgerCase(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         self.dir = Path(self.tmp.name)
         base = load_lanes()
-        self.cfg = replace(base, lanes={lid: replace(l, enabled=True) if lid in {"claude-1", "claude-2"} else l
+        self.cfg = replace(base, lanes={lid: replace(l, enabled=True, provider="gemini") if lid in {"claude-1", "claude-2"} else l
                                         for lid, l in base.lanes.items()})
         self.ledger = Ledger(self.dir)
+
+    def test_reserve_hard_refuses_anthropic_even_if_enabled(self) -> None:
+        enabled_claude = replace(load_lanes().lanes["claude-1"], enabled=True)
+        hold, why = self.ledger.reserve(enabled_claude, "claude-haiku-5-5", D("0.01"), now=NOW)
+        self.assertEqual((hold, why), (None, ("disabled", "provider 'anthropic' is disabled")))
 
     def add(self, lane: str, usd: str) -> None:
         self.ledger.append(lane=lane, model="m", mode="standard", cost_usd=D(usd))
