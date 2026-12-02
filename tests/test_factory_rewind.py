@@ -11,7 +11,7 @@ from unittest import mock
 
 from p90.cli import main
 from p90.factory.ledger import STATE_ENV
-from p90.factory.queue import AnswerKeyFault, QueueError
+from p90.factory.queue import AnswerKeyFault, OlderSpec, QueueError
 from tests.test_factory_queue import KEY, QueueHarness, stage_file, write_cases
 
 REASON = "built on the factory before the answer key"
@@ -294,6 +294,50 @@ class AnswerKeyFaults(QueueHarness):
         row = self.family()
         self.assertEqual((row["stage"], row["status"], row["attempts"]), ("spec", "queued", 1))
         self.assertEqual(self.lines(), [])
+
+
+OLDER = "generator refused: the spec is from an older factory; rewind the family"
+
+
+def older_spec(ctx) -> None:
+    """A spec that passes and a generator that refuses an older-factory protocol, as after #186 added a gate to GATES."""
+    if ctx.stage == "generator":
+        raise OlderSpec(OLDER)
+    builder("v1")(ctx)
+
+
+class OlderSpecRewinds(QueueHarness):
+    """Live 2026-12-02: adding `preextracted input` to GATES made every pre-#186 protocol fail
+    `gates != list(GATES)`. The refusal must auto-rewind to claimed and not spend a try."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.queue.add("f1")
+        self.claim = self.family()["last_commit"]
+        self.log = self.state / "rewinds.jsonl"
+
+    def lines(self) -> list[dict]:
+        return [json.loads(line) for line in self.log.read_text().splitlines()] if self.log.exists() else []
+
+    def test_an_older_spec_is_rewound_without_spending_a_try(self) -> None:
+        self.queue.resume(older_spec)
+        row = self.family()
+        self.assertEqual((row["stage"], row["status"], row["attempts"], row["parked_reason"]),
+                         ("claimed", "queued", 0, ""))
+        self.assertEqual(self.remote_head(), row["last_commit"])
+        self.assertEqual(self.git(self.repo, "rev-parse", f"{row['last_commit']}^{{tree}}"),
+                         self.git(self.repo, "rev-parse", f"{self.claim}^{{tree}}"))
+        [line] = self.lines()
+        self.assertEqual((line["stage_before"], line["cause"], line["reason"], line["attempts_before"]),
+                         ("spec", "older factory", OLDER, 1))
+
+    def test_three_older_spec_refusals_do_not_fail_the_family(self) -> None:
+        for _ in range(3):
+            self.queue.resume(older_spec)
+            row = self.family()
+            self.assertEqual((row["stage"], row["status"], row["attempts"]), ("claimed", "queued", 0))
+        self.assertEqual(len(self.lines()), 3)
+        self.assertTrue(all(line["cause"] == "older factory" for line in self.lines()))
 
 
 class RewindCliCase(QueueHarness):

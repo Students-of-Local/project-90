@@ -29,7 +29,7 @@ from p90.factory.generate import (
 from p90.factory.ledger import Ledger, state_dir
 from p90.factory.outcomes import outcomes, record_outcome
 from p90.factory.queue import (
-    FIX_KEYS, AnswerKeyFault, QueueError, StageContext, manifest_core, manifest_hash, path_hash, snapshot,
+    FIX_KEYS, AnswerKeyFault, OlderSpec, QueueError, StageContext, manifest_core, manifest_hash, path_hash, snapshot,
 )
 from p90.factory.router import model_family
 from p90.factory.sandbox import sandbox_executor, sandbox_run
@@ -521,7 +521,8 @@ class Author:
     def refuse_an_older_spec(self, ctx: StageContext, manifest, family: dict) -> None:
         """A spec from an older factory (no answer key, a facts_schema or facts_examples this one refuses, or
         pre-registered gates that are not `GATES`) is refused before any model is paid, and no outcome is recorded,
-        since no model failed. Such a family is rewound to spec (PILOT-DECISION amendment item 3)."""
+        since no model failed. The queue rewinds the family to claimed and does not spend a try
+        (PILOT-DECISION amendment item 3)."""
         paths = skill_paths(ctx.family_id)
         answer, record = ctx.worktree / paths["answer"], ctx.worktree / paths["protocol"]
         try:
@@ -532,7 +533,7 @@ class Author:
         if answer.is_symlink() or not answer.is_file() or gates != list(GATES) \
                 or facts_schema_problem(facts, [task["task_id"] for task in family["tasks"]]) is not None \
                 or not examples_fit(manifest):
-            raise QueueError("generator refused: the spec is from an older factory; rewind the family")
+            raise OlderSpec("generator refused: the spec is from an older factory; rewind the family")
 
     def generate(self, ctx: StageContext, script: Path, seeds: list[str], per_task: int, split: str,
                  family: dict) -> list[dict]:
