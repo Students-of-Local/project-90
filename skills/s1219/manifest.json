@@ -1,0 +1,181 @@
+{
+  "id": "s1219",
+  "title": "Freight Forwarders: Pay or arrange for payment of freight or insurance fees or other charges.",
+  "domain": "Office and Administrative Support Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s1219"
+  ],
+  "scope": "Given a freight forwarding charge statement (freight charges, insurance fees, and other charges with payment terms), compute the total payable amount and the payment arrangement for each charge line.",
+  "tags": [
+    "freight",
+    "insurance",
+    "payment",
+    "forwarding"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "A freight forwarder must pay or arrange payment of freight, insurance and other charges from a charge statement. Work out the total payable and how each charge is to be paid.",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "shipment_ref": {
+        "type": "string",
+        "x-from-fact": "shipment_ref"
+      },
+      "total_payable": {
+        "type": "number",
+        "minimum": 0
+      },
+      "payment_arrangements": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "charge_type": {
+              "type": "string",
+              "enum": [
+                "freight",
+                "insurance",
+                "other"
+              ]
+            },
+            "amount": {
+              "type": "number",
+              "minimum": 0
+            },
+            "payment_method": {
+              "type": "string",
+              "enum": [
+                "prepaid",
+                "collect",
+                "third_party"
+              ]
+            }
+          },
+          "required": [
+            "charge_type",
+            "amount",
+            "payment_method"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": [
+      "shipment_ref",
+      "total_payable",
+      "payment_arrangements"
+    ],
+    "additionalProperties": false
+  },
+  "facts_schema": {
+    "type": "object",
+    "properties": {
+      "shipment_ref": {
+        "type": "string",
+        "description": "Shipment reference identifier as written on the statement."
+      },
+      "charges": {
+        "type": "array",
+        "description": "Charge lines on the statement.",
+        "items": {
+          "type": "object",
+          "properties": {
+            "charge_type": {
+              "type": "string",
+              "enum": [
+                "freight",
+                "insurance",
+                "other"
+              ],
+              "x-cues": {
+                "freight": [
+                  "freight",
+                  "ocean freight",
+                  "air freight"
+                ],
+                "insurance": [
+                  "insurance",
+                  "cargo insurance"
+                ],
+                "other": [
+                  "handling",
+                  "documentation",
+                  "other charge"
+                ]
+              }
+            },
+            "amount": {
+              "type": "number",
+              "description": "Charge amount in dollars as stated."
+            },
+            "payment_method": {
+              "type": "string",
+              "enum": [
+                "prepaid",
+                "collect",
+                "third_party"
+              ],
+              "x-cues": {
+                "prepaid": [
+                  "prepaid",
+                  "paid by shipper"
+                ],
+                "collect": [
+                  "collect",
+                  "payable at destination"
+                ],
+                "third_party": [
+                  "third party",
+                  "billed to third party"
+                ]
+              }
+            }
+          },
+          "required": [
+            "charge_type",
+            "amount",
+            "payment_method"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": [
+      "shipment_ref",
+      "charges"
+    ],
+    "additionalProperties": false
+  },
+  "facts_examples": [
+    {
+      "shipment_ref": "SHP-40817",
+      "charges": [
+        {
+          "charge_type": "freight",
+          "amount": 1250.5,
+          "payment_method": "prepaid"
+        },
+        {
+          "charge_type": "insurance",
+          "amount": 84.25,
+          "payment_method": "collect"
+        },
+        {
+          "charge_type": "other",
+          "amount": 40,
+          "payment_method": "third_party"
+        }
+      ]
+    }
+  ],
+  "onet_task_ids": [
+    "17695"
+  ]
+}
