@@ -227,6 +227,7 @@ class BatchCase(RouterHarness):
             ("cerebras", "gpt-oss-120b", "standard"), ("cloudflare", "@cf/openai/gpt-oss-20b", "standard"),
             ("openrouter", "google/gemma-4-26b-a4b-it:free", "standard"),
             ("openrouter", "nvidia/nemotron-3-ultra-550b-a55b:free", "standard"),
+            ("openrouter", "baidu/ernie-5.5-flash-preview:free", "standard"),
             ("huggingface", "meta-llama/Llama-3.2-3B-Instruct", "standard"),
             ("synthetic", "hf:zai-org/GLM-4.7-Flash", "standard"),
             ("cursor-cli", "grok-4.7-medium", "standard"),

@@ -32,7 +32,7 @@ from decimal import Decimal
 from p90.factory.lanes import load_lanes
 from p90.factory.ledger import Ledger
 ledger = Ledger(sys.argv[1])
-lane = replace(load_lanes().lanes["claude-1"], enabled=True, provider="gemini")
+lane = replace(load_lanes().lanes["claude-1"], enabled=True, provider="gemini", models=("claude-haiku-5-5", "claude-sonnet-5-5"))
 granted = 0
 for _ in range(40):
     ledger.append(lane=sys.argv[2], model="m", mode="standard", cost_usd=Decimal("0.25"))
@@ -48,14 +48,20 @@ class LedgerCase(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         self.dir = Path(self.tmp.name)
         base = load_lanes()
-        self.cfg = replace(base, lanes={lid: replace(l, enabled=True, provider="gemini") if lid in {"claude-1", "claude-2"} else l
-                                        for lid, l in base.lanes.items()})
+        claude_models = ("claude-haiku-5-5", "claude-sonnet-5-5")
+        self.cfg = replace(base, lanes={
+            lid: replace(l, enabled=True, provider="gemini", models=claude_models) if lid in {"claude-1", "claude-2"} else l
+            for lid, l in base.lanes.items()
+        })
         self.ledger = Ledger(self.dir)
 
     def test_reserve_hard_refuses_anthropic_even_if_enabled(self) -> None:
-        enabled_claude = replace(load_lanes().lanes["claude-1"], enabled=True)
-        hold, why = self.ledger.reserve(enabled_claude, "claude-haiku-5-5", D("0.01"), now=NOW)
+        enabled_claude = load_lanes().lanes["claude-1"]
+        hold, why = self.ledger.reserve(enabled_claude, "claude-sonnet-5-5", D("0.01"), now=NOW, stage="spec")
         self.assertEqual((hold, why), (None, ("disabled", "provider 'anthropic' is disabled")))
+        hold_ok, why_ok = self.ledger.reserve(enabled_claude, "claude-sonnet-5-5", D("0.01"), now=NOW, stage="coverage")
+        self.assertIsNone(why_ok)
+        self.assertTrue(hold_ok)
 
     def add(self, lane: str, usd: str) -> None:
         self.ledger.append(lane=lane, model="m", mode="standard", cost_usd=D(usd))
