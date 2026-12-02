@@ -103,7 +103,7 @@ class StageHealthRoutingCase(RouterHarness):
     def test_model_family_exclusion_holds_with_demotion(self) -> None:
         self.seed_outcomes("validation_gen", NEMOTRON, passed=1, failed=STAGE_HEALTH_MIN_SAMPLES, prefix="fam")
         router = self.router(
-            ("claude-1", HAIKU),
+            ("claude-2", HAIKU),
             ("openrouter", NEMOTRON),
             ("openrouter", ERNIE),
         )
@@ -167,7 +167,7 @@ class StageHealthRoutingCase(RouterHarness):
         record_outcome(self.ledger, "f-fresh", "spec", HAIKU, False)
         record_outcome(self.ledger, "f-fresh", "spec", GEMINI, False)
         escalated = self.router().route("draft", "spec escalated", 100, family_id="f-fresh", stage="spec")
-        self.assertEqual((escalated.lane, escalated.model), ("claude-1", SONNET))
+        self.assertEqual((escalated.lane, escalated.model), ("claude-2", SONNET))
 
     def test_outcomes_cache_reuses_file_until_appended_and_format_unchanged(self) -> None:
         self.seed_outcomes("validation_gen", NEMOTRON, passed=4, failed=8, prefix="cache")

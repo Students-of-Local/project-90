@@ -389,7 +389,7 @@ class DaemonCliCase(QueueHarness):
         self.assertEqual(self.run_cli("unpause")[:2], (0, "not paused\n"))
 
     def test_case13_a_key_in_the_reason_is_stored_and_printed_redacted(self) -> None:
-        os.environ["P90_CLAUDE_1_KEY"] = PLANTED
+        os.environ["P90_CLAUDE_2_KEY"] = PLANTED
         self.run_cli("pause", "--reason", f"rotating {PLANTED}")
         stored = (Path(os.environ[STATE_ENV]) / "factory" / "PAUSED").read_text()
         _, out, _ = self.run_cli("status")

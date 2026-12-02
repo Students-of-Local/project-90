@@ -19,9 +19,12 @@ from p90.schema import repo_root
 KINDS = ("free", "credit", "subscription")
 CLI_PROVIDERS = ("cursor-cli",)
 # The Claude CLI may not be used by the factory (owner, 2026-12-01).
+# claude-1 and P90_CLAUDE_1_KEY were removed from the factory (owner, 2026-12-02).
 # Anthropic API lanes are restricted to existing prepaid credit lanes with an explicit positive budget_usd;
 # paid Anthropic plans/subscriptions stay refused (owner, 2026-12-01).
 FORBIDDEN_PROVIDERS = ("claude-cli",)
+FORBIDDEN_LANES = ("claude-1",)
+FORBIDDEN_KEY_ENVS = ("P90_CLAUDE_1_KEY",)
 CREDIT_ONLY_PROVIDERS = ("anthropic",)
 PROVIDERS = ("anthropic", "gemini", "openai", *CLI_PROVIDERS)
 MILLION = Decimal(1_000_000)
@@ -89,7 +92,17 @@ class LaneConfig:
         """Every key, account and hub token value in `env`, so writers and errors can redact them."""
         names = [n for lane in self.lanes.values() for n in (lane.key_env, lane.account_env) if n]
         names += HUB_TOKEN_ENVS
-        return tuple(env[n] for n in names if len(env.get(n, "")) >= 6)
+        names += [k for k in env if k.startswith("P90_") and k.endswith(("_KEY", "_TOKEN"))]
+        seen: set[str] = set()
+        values: list[str] = []
+        for n in names:
+            if n in seen:
+                continue
+            seen.add(n)
+            value = env.get(n, "")
+            if len(value) >= 6:
+                values.append(value)
+        return tuple(values)
 
     def price(self, model: str, when: datetime) -> Price:
         """The newest price in effect on `when` (UTC date), else the earliest known one."""
@@ -121,6 +134,8 @@ def refusal(
     lane: Lane, model: str, *, committed: Decimal, worst: Decimal, now: datetime
 ) -> tuple[str, str] | None:
     """(code, reason) when this call must not be made, else None. `committed` is spent plus held."""
+    if lane.id in FORBIDDEN_LANES or lane.key_env in FORBIDDEN_KEY_ENVS:
+        return "disabled", f"lane {lane.id!r} was removed from the factory"
     if lane.provider in CREDIT_ONLY_PROVIDERS and lane.kind != "credit":
         return "disabled", f"provider {lane.provider!r} is restricted to prepaid credit lanes"
     if not lane.enabled:
@@ -180,6 +195,8 @@ def _lane(lane_id: str, row: dict) -> Lane:
         lane = Lane(id=lane_id, **{**row, "models": tuple(row["models"])})
     except (KeyError, TypeError) as exc:
         raise ConfigError(f"Bad lane {lane_id!r}: {exc}") from None
+    if lane.id in FORBIDDEN_LANES or lane.key_env in FORBIDDEN_KEY_ENVS:
+        raise ConfigError(f"Lane {lane_id!r}: claude-1 was removed from the factory (owner, 2026-12-02).")
     if lane.provider in FORBIDDEN_PROVIDERS:
         raise ConfigError(f"Lane {lane_id!r}: the Claude CLI may not be used by the factory (owner, 2026-12-01).")
     if lane.provider in CREDIT_ONLY_PROVIDERS and (lane.kind != "credit" or lane.budget_usd <= 0):
