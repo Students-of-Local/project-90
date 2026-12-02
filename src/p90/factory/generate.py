@@ -5,6 +5,7 @@ facts_schema and counts), never a row's content.
 """
 from __future__ import annotations
 
+import copy
 import datetime
 import json
 import math
@@ -165,7 +166,355 @@ def answer_key_problem(manifest: dict, answer: Path, sandbox) -> str | None:
         return f"answer.py on facts_examples[{failed}]"
     left = next((at for at, (facts, result) in enumerate(zip(manifest["facts_examples"], found))
                  if not closed_value(result[0], manifest.get("output_schema"), facts)), None)
-    return None if left is None else f"answer.py on facts_examples[{left}] leaves output_schema"
+    if left is not None:
+        return f"answer.py on facts_examples[{left}] leaves output_schema"
+    return array_alignment_problem(manifest, answer, sandbox)
+
+
+MAX_ALIGNMENT_PROBES = 64
+MAX_ALIGNMENT_DEPTH = 32
+
+
+def array_x_from_fact_mismatch(value, schema, facts: dict, where: str = "",
+                               indexes: tuple[int, ...] = (), level: int = 0) -> str | None:
+    """First output path carrying an array-indexed `x-from-fact` (`[]`) whose value does not equal
+    `fact_at(facts, path, indexes)`, else None. Checking only array `x-from-fact` leaves avoids false refusals
+    when a synthetic probe pushes an unrelated field outside its domain."""
+    if level > MAX_ALIGNMENT_DEPTH or not isinstance(schema, dict):
+        return None
+    fact_path = schema.get("x-from-fact")
+    if isinstance(fact_path, str) and "[]" in fact_path:
+        fact = fact_at(facts, fact_path, indexes)
+        return None if isinstance(fact, str) and isinstance(value, str) and value == fact else (where or "(answer)")
+    if isinstance(value, dict) and isinstance(schema.get("properties"), dict):
+        for key, sub in schema["properties"].items():
+            if key in value and (hit := array_x_from_fact_mismatch(
+                    value[key], sub, facts, f"{where}.{key}" if where else key, indexes, level + 1)) is not None:
+                return hit
+    if isinstance(value, list) and isinstance(schema.get("items"), dict):
+        for at, item in enumerate(value):
+            if (hit := array_x_from_fact_mismatch(item, schema["items"], facts, f"{where}[]", (*indexes, at), level + 1)) is not None:
+                return hit
+    return None
+
+
+def _array_fact_bindings(schema, level: int = 0) -> dict[tuple[str, ...], list[tuple[str, ...]]]:
+    """Map each fact array prefix (`('sources[]',)`) referenced by `x-from-fact` to its copied leaf suffixes."""
+    bindings: dict[tuple[str, ...], list[tuple[str, ...]]] = {}
+
+    def walk(node, depth: int) -> None:
+        if depth > MAX_ALIGNMENT_DEPTH or not isinstance(node, dict):
+            return
+        fact_path = node.get("x-from-fact")
+        if isinstance(fact_path, str) and "[]" in fact_path:
+            parts = fact_path.split(".")
+            for i, part in enumerate(parts):
+                if part.endswith("[]"):
+                    seen = bindings.setdefault(tuple(parts[:i + 1]), [])
+                    if (suffix := tuple(parts[i + 1:])) not in seen:
+                        seen.append(suffix)
+        for sub in (node.get("properties") or {}).values() if isinstance(node.get("properties"), dict) else ():
+            walk(sub, depth + 1)
+        if isinstance(node.get("items"), dict):
+            walk(node["items"], depth + 1)
+
+    walk(schema, level)
+    return bindings
+
+
+def _array_item_schema(facts_schema: dict, array_prefix: tuple[str, ...]) -> dict | None:
+    node = facts_schema
+    for part in array_prefix:
+        key, props = part.removesuffix("[]"), node.get("properties") if isinstance(node, dict) else None
+        if not isinstance(props, dict) or key not in props:
+            return None
+        node = props[key]
+        if part.endswith("[]"):
+            node = node.get("items") if isinstance(node, dict) and node.get("type") == "array" else None
+    return node if isinstance(node, dict) else None
+
+
+def _array_parent(facts: dict, array_prefix: tuple[str, ...]) -> tuple[dict, str] | None:
+    node = facts
+    for part in array_prefix[:-1]:
+        key = part.removesuffix("[]")
+        if not isinstance(node, dict) or key not in node:
+            return None
+        node = node[key]
+        if part.endswith("[]"):
+            if not isinstance(node, list) or not node:
+                return None
+            node = node[0]
+    key = array_prefix[-1].removesuffix("[]")
+    return (node, key) if isinstance(node, dict) and isinstance(node.get(key), list) else None
+
+
+def _with_array_at(facts: dict, array_prefix: tuple[str, ...], new_items: list) -> dict | None:
+    cloned = copy.deepcopy(facts)
+    found = _array_parent(cloned, array_prefix)
+    if found is None:
+        return None
+    found[0][found[1]] = new_items
+    return cloned
+
+
+def _synth_item(schema: dict, seed: int = 0):
+    if isinstance(schema.get("enum"), list) and schema["enum"]:
+        return schema["enum"][seed % len(schema["enum"])]
+    kind = schema.get("type")
+    if kind == "integer":
+        return seed + 1
+    if kind == "number":
+        return float(seed + 1)
+    if kind == "object" and isinstance(schema.get("properties"), dict):
+        return {k: _synth_item(sub, seed) for k, sub in schema["properties"].items()}
+    if kind == "array" and isinstance(schema.get("items"), dict):
+        return [_synth_item(schema["items"], seed)]
+    return f"ProbeItem{seed + 1}"
+
+
+def _distinct_string(value: str, used: set[str]) -> str:
+    """A string not in `used`, keeping ISO date/date-time or numeric-id formats when `value` uses one."""
+    cands: list[str] = []
+    if DATE_FORMATS["date"][0].fullmatch(value):
+        try:
+            base = datetime.date.fromisoformat(value)
+            cands = [(base + datetime.timedelta(days=d)).isoformat() for d in range(1, 30)]
+        except ValueError:
+            pass
+    elif DATE_FORMATS["date-time"][0].fullmatch(value):
+        try:
+            base_dt = datetime.datetime.fromisoformat(value[:-1] + "+00:00")
+            cands = [(base_dt + datetime.timedelta(days=d)).strftime("%Y-%m-%dT%H:%M:%SZ") for d in range(1, 30)]
+        except ValueError:
+            pass
+    elif matches := list(re.finditer(r"\d+", value)):
+        last = matches[-1]
+        num, width = int(last.group(0)), len(last.group(0))
+        cands = [value[:last.start()] + str(num + d).zfill(width) + value[last.end():] for d in range(1, 30)]
+    cands.extend([f"{value} Alt", f"{value} B", f"{value} C"])
+    picked = next((c for c in cands if c not in used), None)
+    if picked is None:
+        n = 1
+        while f"{value} {n}" in used:
+            n += 1
+        picked = f"{value} {n}"
+    used.add(picked)
+    return picked
+
+
+def _walk_suffix(item, suffix: tuple[str, ...], used: set[str], mutate: bool):
+    if not suffix:
+        if isinstance(item, str):
+            return _distinct_string(item, used) if mutate else (used.add(item), item)[1]
+        return item
+    head, rest = suffix[0], suffix[1:]
+    key = head.removesuffix("[]")
+    if not isinstance(item, dict) or key not in item:
+        return item
+    child = item[key]
+    if head.endswith("[]") and isinstance(child, list):
+        out = [_walk_suffix(elem, rest, used, mutate) for elem in child]
+        if mutate:
+            item[key] = out
+    elif not head.endswith("[]"):
+        out = _walk_suffix(child, rest, used, mutate)
+        if mutate:
+            item[key] = out
+    return item
+
+
+def _copied_strings(item, suffixes: list[tuple[str, ...]]) -> set[str]:
+    found: set[str] = set()
+    for suffix in suffixes:
+        _walk_suffix(item, suffix, found, mutate=False)
+    return found
+
+
+def _clone_distinct(item, suffixes: list[tuple[str, ...]], used: set[str]):
+    cloned = copy.deepcopy(item)
+    for suffix in suffixes:
+        cloned = _walk_suffix(cloned, suffix, used, mutate=True)
+    return cloned
+
+
+def _item_scalar_leaves(schema: dict, prefix: tuple[str, ...] = (), level: int = 0) -> list[tuple[tuple[str, ...], dict]]:
+    if level > MAX_ALIGNMENT_DEPTH or not isinstance(schema, dict):
+        return []
+    if "enum" in schema or schema.get("type") in ("string", "integer", "number"):
+        return [(prefix, schema)]
+    if schema.get("type") == "object" and isinstance(schema.get("properties"), dict):
+        return [leaf for k, sub in schema["properties"].items() for leaf in _item_scalar_leaves(sub, (*prefix, k), level + 1)]
+    return []
+
+
+def _subpath_value(item, subpath: tuple[str, ...], new_value=None, *, write: bool = False):
+    if not subpath:
+        return new_value if write else item
+    node = item
+    for key in subpath[:-1]:
+        if not isinstance(node, dict) or key not in node:
+            return item if write else None
+        node = node[key]
+    if not isinstance(node, dict):
+        return item if write else None
+    if write:
+        node[subpath[-1]] = new_value
+        return item
+    return node.get(subpath[-1])
+
+
+def _probe_number(cur, kind: str, raw: int | float):
+    if kind == "integer":
+        return int(raw)
+    return float(cur + 100) if isinstance(raw, int) and abs(raw) > 10 ** 15 else float(raw)
+
+
+def _alignment_probes(examples: list[dict], facts_schema: dict, output_schema: dict) -> list[dict]:
+    """Schema-valid perturbed facts built from `examples` to test whether positional `x-from-fact` array
+    alignment (`sources[i]` <-> `output[i]`) holds when items are mixed, perturbed, duplicated, or reordered."""
+    bindings = _array_fact_bindings(output_schema)
+    if not bindings or not isinstance(facts_schema, dict):
+        return []
+    probes: list[dict] = []
+    seen = {json.dumps(ex, sort_keys=True, ensure_ascii=False) for ex in examples}
+
+    def add(candidate: dict | None) -> None:
+        if candidate is None or len(probes) >= MAX_ALIGNMENT_PROBES or fact_leaves(candidate, facts_schema) is None:
+            return
+        key = json.dumps(candidate, sort_keys=True, ensure_ascii=False)
+        if key not in seen:
+            seen.add(key)
+            probes.append(candidate)
+
+    for array_prefix, suffixes in bindings.items():
+        example = next((ex for ex in examples if (p := _array_parent(ex, array_prefix)) and p[0][p[1]]), examples[0])
+        item_schema, found = _array_item_schema(facts_schema, array_prefix), _array_parent(example, array_prefix)
+        if item_schema is None or found is None:
+            continue
+        arr = found[0][found[1]] or [_synth_item(item_schema, 0), _synth_item(item_schema, 1)]
+        used = {s for elem in arr for s in _copied_strings(elem, suffixes)}
+        orig_0 = arr[0]
+        scale = max((min(abs(int(v)), 10 ** 9) for v, _ in (fact_leaves(example, facts_schema) or [])
+                     if isinstance(v, (int, float)) and not isinstance(v, bool)
+                     and (isinstance(v, int) or math.isfinite(v))), default=0)
+        leaves = _item_scalar_leaves(item_schema)
+        enum_leaves = [(p, n["enum"]) for p, n in leaves if isinstance(n.get("enum"), list) and len(n["enum"]) >= 2]
+        num_leaves = [(p, n["type"]) for p, n in leaves if "enum" not in n and n.get("type") in ("integer", "number")]
+        str_leaves = [p for p, n in leaves if "enum" not in n and n.get("type") == "string"]
+
+        def add_variants(alt, *, middle: bool = False) -> list:
+            prepended = [alt, *copy.deepcopy(arr)]
+            add(_with_array_at(example, array_prefix, prepended))
+            if len(arr) >= 2:
+                if middle:
+                    add(_with_array_at(example, array_prefix, [copy.deepcopy(arr[0]), copy.deepcopy(alt), *copy.deepcopy(arr[1:])]))
+                add(_with_array_at(example, array_prefix, [copy.deepcopy(alt), *copy.deepcopy(arr[1:])]))
+            else:
+                add(_with_array_at(example, array_prefix, [copy.deepcopy(orig_0), copy.deepcopy(alt)]))
+            return prepended
+
+        # 1. Reversal (ensuring every element has distinct copied strings): catches sorts and reverses.
+        if len(arr) >= 2:
+            rev_arr, seen_c, rev_used = list(reversed(copy.deepcopy(arr))), set(), set(used)
+            for idx, elem in enumerate(rev_arr):
+                strs = _copied_strings(elem, suffixes)
+                if strs & seen_c:
+                    rev_arr[idx] = _clone_distinct(elem, suffixes, rev_used)
+                    strs = _copied_strings(rev_arr[idx], suffixes)
+                seen_c |= strs
+                rev_used |= strs
+            add(_with_array_at(example, array_prefix, rev_arr))
+        else:
+            b = _clone_distinct(orig_0, suffixes, set(used))
+            rev_arr = [b, copy.deepcopy(orig_0)]
+            add(_with_array_at(example, array_prefix, rev_arr))
+            add(_with_array_at(example, array_prefix, [copy.deepcopy(orig_0), b]))
+
+        # 2. Prefix clone and duplicate item: catches tail-slicing ([-count:]) and dedup dropping.
+        distinct_b = _clone_distinct(orig_0, suffixes, set(used))
+        add(_with_array_at(example, array_prefix, [distinct_b, *copy.deepcopy(arr)]))
+        third = (copy.deepcopy(arr[1]) if len(arr) >= 2 and not (_copied_strings(orig_0, suffixes) & _copied_strings(arr[1], suffixes))
+                 else copy.deepcopy(distinct_b))
+        add(_with_array_at(example, array_prefix, [copy.deepcopy(orig_0), copy.deepcopy(orig_0), third]))
+
+        # 3. Combined perturbations: catches OR filters across multiple item fields.
+        for low in (True, False):
+            alt = _clone_distinct(orig_0, suffixes, set(used))
+            for subpath, enum_values in enum_leaves:
+                if (other := next((v for v in enum_values if v != _subpath_value(alt, subpath)), None)) is not None:
+                    alt = _subpath_value(alt, subpath, other, write=True)
+            for subpath, kind in num_leaves:
+                cur = _subpath_value(alt, subpath)
+                if isinstance(cur, (int, float)) and not isinstance(cur, bool):
+                    raw = (0 if cur > 0 else cur - 100) if low else max(cur + 100, scale + 10)
+                    alt = _subpath_value(alt, subpath, _probe_number(cur, kind, raw), write=True)
+            for subpath in str_leaves:
+                if subpath not in suffixes and isinstance(cur := _subpath_value(alt, subpath), str):
+                    val = (("1900-01-01" if low else "2099-12-31") if DATE_FORMATS["date"][0].fullmatch(cur)
+                           else ("000P90Probe" if low else "zzzP90Probe"))
+                    alt = _subpath_value(alt, subpath, val, write=True)
+            add(_with_array_at(example, array_prefix, [alt, *copy.deepcopy(arr)]))
+
+        # 4. Enum perturbations (first alt per enum, then top-level mode switches, then extra alts).
+        first_mixed, extra_enums = None, []
+        for subpath, enum_values in enum_leaves[:6]:
+            alts = [v for v in enum_values if v != _subpath_value(orig_0, subpath)]
+            if alts:
+                prep = add_variants(_subpath_value(_clone_distinct(orig_0, suffixes, set(used)), subpath, alts[0], write=True), middle=True)
+                first_mixed = first_mixed or prep
+                extra_enums.extend((subpath, v) for v in alts[1:2] + ([alts[-1]] if len(alts) > 2 else []))
+        top_props = facts_schema.get("properties") if isinstance(facts_schema.get("properties"), dict) else {}
+        for key, node in top_props.items():
+            if isinstance(node, dict) and isinstance(node.get("enum"), list) and len(node["enum"]) >= 2:
+                for alt_mode in [v for v in node["enum"] if v != example.get(key)][:2]:
+                    for variant in (rev_arr, first_mixed):
+                        if variant is not None and (probe := _with_array_at(example, array_prefix, copy.deepcopy(variant))) is not None:
+                            probe[key] = alt_mode
+                            add(probe)
+        for subpath, alt_val in extra_enums:
+            add_variants(_subpath_value(_clone_distinct(orig_0, suffixes, set(used)), subpath, alt_val, write=True), middle=True)
+
+        # 5. Numeric and string perturbations: catches threshold/string filters and field sorts.
+        for subpath, kind in num_leaves[:6]:
+            cur = _subpath_value(orig_0, subpath)
+            if isinstance(cur, (int, float)) and not isinstance(cur, bool):
+                cands: list = []
+                for raw in (cur - 1, 0 if cur > 0 else cur - 100, max(cur + 100, scale + 10)):
+                    if (val := _probe_number(cur, kind, raw)) != cur and val not in cands:
+                        cands.append(val)
+                for val in cands:
+                    add_variants(_subpath_value(_clone_distinct(orig_0, suffixes, set(used)), subpath, val, write=True))
+        for subpath in str_leaves[:6]:
+            if isinstance(cur := _subpath_value(orig_0, subpath), str):
+                cands = (("1900-01-01", "2099-12-31") if DATE_FORMATS["date"][0].fullmatch(cur)
+                         else ("000P90Probe", "zzzP90Probe" + "x" * max(0, len(cur) - 5)))
+                for val in cands:
+                    use_val = _distinct_string(val, set(used)) if val in used else val
+                    add_variants(_subpath_value(_clone_distinct(orig_0, suffixes, set(used)), subpath, use_val, write=True))
+
+    return probes
+
+
+def array_alignment_problem(manifest: dict, answer: Path, sandbox) -> str | None:
+    """Refuse a spec whose array-indexed `x-from-fact` paths (`sources[].author`) break positional alignment
+    when the source list is mixed, perturbed, duplicated, or reordered, so an honest generator catalog cannot
+    collide with Rule 3's positional `closed_value` check later."""
+    examples = manifest.get("facts_examples") if isinstance(manifest, dict) else None
+    facts_schema = manifest.get("facts_schema") if isinstance(manifest, dict) else None
+    output_schema = manifest.get("output_schema") if isinstance(manifest, dict) else None
+    if not (isinstance(examples, list) and examples and isinstance(facts_schema, dict) and isinstance(output_schema, dict)):
+        return None
+    probes = _alignment_probes(examples, facts_schema, output_schema)
+    if not probes:
+        return None
+    found = run_answer_key(probes, answer, sandbox)
+    if found is None:
+        return "answer.py gave no result"
+    for probe, result in zip(probes, found):
+        if len(result) == 1 and (mismatch := array_x_from_fact_mismatch(result[0], output_schema, probe)) is not None:
+            return f"x-from-fact index alignment on {mismatch}"
+    return None
 
 
 def input_texts(value) -> tuple[list[str], list[str]]:

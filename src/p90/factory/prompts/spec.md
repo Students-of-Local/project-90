@@ -96,7 +96,10 @@ $family_json
    that form, with ASCII digits. There is no `"time"` format: give a time of day as a `date-time` or an `enum`. No
    other string is free, and `format` goes on no other field, takes no other value, and sits with no `enum`,
    `const`, `x-from-fact`, `anyOf`, `oneOf` or `allOf`. A fact path is dot-separated keys with `[]` after an array
-   key, such as `customer` or `lines[].description`; inside an array the answer and the facts align by index. A
+   key, such as `customer` or `lines[].description`; inside an array the answer and the facts align by index. Do not
+   filter, drop, or reorder a fact array whose strings are copied with `[]` in `x-from-fact` (the spec gate refuses
+   unstable index alignment; when a task filters or ranks items, output every source item in input order with an `enum`
+   decision or rank field instead). A
    field with no type counts as a string, and a mark inside `anyOf`, `oneOf` or `allOf` does not count. The gate
    refuses any other string field. Every `output_schema` node uses only these keywords: `type`, `properties`,
    `required`, `additionalProperties`, `items`, `enum`, `const`, `x-from-fact`, `format` (on a string field),
