@@ -1,0 +1,248 @@
+{
+  "id": "s0086",
+  "title": "Lodging Managers: Collect payments and record data pertaining to funds and expenditures.",
+  "domain": "management",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0086"
+  ],
+  "scope": "Given a lodging property's payment collection log and expenditure register for one period, report total collected per payment method, total expenditures per category, and the net balance, with the exact recorded figures.",
+  "tags": [
+    "lodging",
+    "payments",
+    "expenditures",
+    "ledger"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Summarize the payments collected and expenditures recorded for this lodging property period.",
+  "facts_schema": {
+    "type": "object",
+    "required": [
+      "property_name",
+      "period",
+      "payments",
+      "expenditures"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "property_name": {
+        "type": "string",
+        "description": "Name of the lodging property as written in the log header."
+      },
+      "period": {
+        "type": "string",
+        "description": "Reporting period label as written."
+      },
+      "payments": {
+        "type": "array",
+        "description": "Each collected payment line.",
+        "items": {
+          "type": "object",
+          "required": [
+            "method",
+            "amount"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "method": {
+              "type": "string",
+              "enum": [
+                "card",
+                "cash",
+                "check",
+                "bank_transfer"
+              ],
+              "x-cues": {
+                "card": [
+                  "card",
+                  "visa",
+                  "mastercard"
+                ],
+                "cash": [
+                  "cash"
+                ],
+                "check": [
+                  "check",
+                  "cheque"
+                ],
+                "bank_transfer": [
+                  "transfer",
+                  "wire",
+                  "ach"
+                ]
+              }
+            },
+            "amount": {
+              "type": "number",
+              "description": "Amount collected in dollars as written."
+            }
+          }
+        }
+      },
+      "expenditures": {
+        "type": "array",
+        "description": "Each recorded expenditure line.",
+        "items": {
+          "type": "object",
+          "required": [
+            "category",
+            "amount"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "category": {
+              "type": "string",
+              "enum": [
+                "housekeeping",
+                "maintenance",
+                "utilities",
+                "supplies"
+              ],
+              "x-cues": {
+                "housekeeping": [
+                  "housekeeping",
+                  "laundry",
+                  "linen"
+                ],
+                "maintenance": [
+                  "maintenance",
+                  "repair"
+                ],
+                "utilities": [
+                  "utility",
+                  "electric",
+                  "water"
+                ],
+                "supplies": [
+                  "supplies",
+                  "amenities"
+                ]
+              }
+            },
+            "amount": {
+              "type": "number",
+              "description": "Expenditure amount in dollars as written."
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "property_name": "Harbor View Inn",
+      "period": "March 2026",
+      "payments": [
+        {
+          "method": "card",
+          "amount": 1200.5
+        },
+        {
+          "method": "cash",
+          "amount": 300
+        }
+      ],
+      "expenditures": [
+        {
+          "category": "housekeeping",
+          "amount": 450.25
+        },
+        {
+          "category": "utilities",
+          "amount": 610
+        }
+      ]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "property_name",
+      "period",
+      "collected_by_method",
+      "expended_by_category",
+      "total_collected",
+      "total_expended",
+      "net_balance"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "property_name": {
+        "type": "string",
+        "x-from-fact": "property_name"
+      },
+      "period": {
+        "type": "string",
+        "x-from-fact": "period"
+      },
+      "collected_by_method": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "method",
+            "total"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "method": {
+              "type": "string",
+              "enum": [
+                "card",
+                "cash",
+                "check",
+                "bank_transfer"
+              ]
+            },
+            "total": {
+              "type": "number"
+            }
+          }
+        }
+      },
+      "expended_by_category": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "category",
+            "total"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "category": {
+              "type": "string",
+              "enum": [
+                "housekeeping",
+                "maintenance",
+                "utilities",
+                "supplies"
+              ]
+            },
+            "total": {
+              "type": "number"
+            }
+          }
+        }
+      },
+      "total_collected": {
+        "type": "number"
+      },
+      "total_expended": {
+        "type": "number"
+      },
+      "net_balance": {
+        "type": "number"
+      }
+    }
+  },
+  "onet_task_ids": [
+    "18600"
+  ]
+}
