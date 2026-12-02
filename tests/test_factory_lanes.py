@@ -206,6 +206,7 @@ class AllowedLanes(unittest.TestCase):
             self.assertIn(kind, cascade)
 
     def test_claude_1_is_removed_and_refused(self) -> None:
+        from p90.factory.lanes import key_free_env
         from p90.frame_label import LANES as FRAME_LANES
 
         cfg = load_lanes()
@@ -213,8 +214,26 @@ class AllowedLanes(unittest.TestCase):
         self.assertNotIn("P90_CLAUDE_1_KEY", {lane.key_env for lane in cfg.lanes.values()})
         self.assertNotIn("claude-1", {c.lane for tiers in load_cascade(cfg).values() for tier in tiers for c in tier})
         self.assertNotIn("claude-1", {lid for lanes in FRAME_LANES.values() for lid in lanes})
-        # Even if an old P90_CLAUDE_1_KEY remains in the runtime env, secrets() still redacts it.
-        self.assertIn("sk-retired-claude-one", cfg.secrets({"P90_CLAUDE_1_KEY": "sk-retired-claude-one"}))
+        # Leftover P90_*_KEY and P90_*_TOKEN vars are still redacted and stripped without duplicating configured keys
+        # or sweeping in non-secret P90_* settings like P90_STATE_DIR.
+        env = {
+            "P90_CLAUDE_2_KEY": "sk-live-claude-two",
+            "P90_CLAUDE_1_KEY": "sk-retired-claude-one",
+            "P90_OLD_TOKEN": "tok-retired-extra",
+            "P90_STATE_DIR": "/tmp/p90-state-dir",
+        }
+        secrets = cfg.secrets(env)
+        self.assertEqual(secrets, ("sk-live-claude-two", "sk-retired-claude-one", "tok-retired-extra"))
+        stripped = key_free_env(secrets, env)
+        self.assertNotIn("P90_CLAUDE_1_KEY", stripped)
+        self.assertNotIn("P90_OLD_TOKEN", stripped)
+        self.assertEqual(stripped["P90_STATE_DIR"], "/tmp/p90-state-dir")
+        # Programmatically built Lane objects for claude-1 or P90_CLAUDE_1_KEY are refused too.
+        for bad_lane in (
+            replace(cfg.lanes["claude-2"], id="claude-1"),
+            replace(cfg.lanes["claude-2"], key_env="P90_CLAUDE_1_KEY"),
+        ):
+            self.assertEqual(refusal(bad_lane, "claude-haiku-5-5", committed=D(0), worst=D(0), now=NOW)[0], "disabled")
         by_id = (
             '[lanes.claude-1]\nprovider = "anthropic"\nkind = "credit"\nbase_url = "https://api.anthropic.com"\n'
             'key_env = "P90_OTHER_KEY"\nmodels = ["claude-haiku-5-5"]\nbudget_usd = 10\n'

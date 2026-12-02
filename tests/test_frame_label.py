@@ -721,6 +721,24 @@ class LabelCase(unittest.TestCase):
             self.runner(rows(1), FakeBulk()).run()
         self.assertTrue(str(caught.exception).endswith("; first settle open hold h-7 with `p90 lanes reconcile h-7`"))
 
+    def test_removed_lane_open_chunk_is_held_not_keyerror(self) -> None:
+        path = self.dir / "state" / "frame-label" / "haiku.json"
+        path.parent.mkdir(parents=True)
+        self.ledger._write_state({"exhausted": {}, "parked": {}, "holds": {
+            "h-old": {"lane": "claude-1", "model": "claude-haiku-5-5", "usd": "0.01", "ts": NOW.isoformat()},
+        }})
+        chunk = {"n": 1, "first": "haiku-1", "last": "haiku-1", "count": 1, "ids": ["haiku-1"],
+                 "status": "submitted", "lane": "claude-1", "batch_id": "msgbatch_old", "hold": "h-old"}
+        path.write_text(json.dumps({"labeler": "haiku", "rubric_sha256": RUBRIC_SHA, "chunks": [chunk], "errors": {}}))
+        bulk = FakeBulk()
+        self.assertEqual(self.runner(rows(1), bulk).run(), 3)
+        self.assertEqual(bulk.submits, [])
+        self.assertTrue(any("removed lane claude-1" in line and "p90 lanes reconcile h-old" in line for line in self.out), self.out)
+        chunk["status"] = "submitting"
+        path.write_text(json.dumps({"labeler": "haiku", "rubric_sha256": RUBRIC_SHA, "chunks": [chunk], "errors": {}}))
+        with self.assertRaisesRegex(FrameError, "lane claude-1 was removed"):
+            self.runner(rows(1), FakeBulk()).run(["1=msgbatch_new"])
+
     def test_v04_a_dry_run_on_a_fresh_state_still_works(self) -> None:
         bulk = FakeBulk()
         self.assertEqual(self.runner(rows(2), bulk).dry_run(), 0)

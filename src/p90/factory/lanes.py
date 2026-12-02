@@ -134,6 +134,8 @@ def refusal(
     lane: Lane, model: str, *, committed: Decimal, worst: Decimal, now: datetime
 ) -> tuple[str, str] | None:
     """(code, reason) when this call must not be made, else None. `committed` is spent plus held."""
+    if lane.id in FORBIDDEN_LANES or lane.key_env in FORBIDDEN_KEY_ENVS:
+        return "disabled", f"lane {lane.id!r} was removed from the factory"
     if lane.provider in CREDIT_ONLY_PROVIDERS and lane.kind != "credit":
         return "disabled", f"provider {lane.provider!r} is restricted to prepaid credit lanes"
     if not lane.enabled:
