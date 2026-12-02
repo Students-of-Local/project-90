@@ -1,0 +1,183 @@
+{
+  "id": "s0052",
+  "title": "Clinical Research Coordinators: Participate in preparation and management of research budgets and monetary disbursements",
+  "domain": "Management Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0052"
+  ],
+  "scope": "Given a research budget appropriation and a list of planned and disbursed monetary transactions for a clinical study, compute budget status, flag overspend, and report disbursement reconciliation.",
+  "tags": [
+    "budget",
+    "disbursement",
+    "clinical-research",
+    "reconciliation"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "A clinical study has a budget and a log of disbursements. Work out how much is spent, what is left, whether the study is over budget, and whether the disbursements reconcile.",
+  "facts_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "study",
+      "budget"
+    ],
+    "properties": {
+      "study": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "protocol_id"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Name of the clinical study as written on the budget register."
+          },
+          "protocol_id": {
+            "type": "string",
+            "description": "Protocol identifier as written."
+          }
+        }
+      },
+      "budget": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "appropriation",
+          "lines"
+        ],
+        "properties": {
+          "appropriation": {
+            "type": "number",
+            "description": "Total approved budget appropriation in dollars as written."
+          },
+          "lines": {
+            "type": "array",
+            "description": "Budgeted line items.",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "category",
+                "planned",
+                "disbursed"
+              ],
+              "properties": {
+                "category": {
+                  "type": "string",
+                  "description": "Budget category name as written."
+                },
+                "planned": {
+                  "type": "number",
+                  "description": "Planned amount in dollars as written."
+                },
+                "disbursed": {
+                  "type": "number",
+                  "description": "Actual disbursed amount in dollars as written."
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "study": {
+        "name": "Harbor Respiratory Trial",
+        "protocol_id": "HRT-22-07"
+      },
+      "budget": {
+        "appropriation": 250000,
+        "lines": [
+          {
+            "category": "Site fees",
+            "planned": 120000,
+            "disbursed": 118500
+          },
+          {
+            "category": "Subject stipends",
+            "planned": 60000,
+            "disbursed": 64200
+          },
+          {
+            "category": "Lab processing",
+            "planned": 50000,
+            "disbursed": 47000
+          }
+        ]
+      }
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "study_name",
+      "total_planned",
+      "total_disbursed",
+      "remaining_balance",
+      "over_budget",
+      "lines"
+    ],
+    "properties": {
+      "study_name": {
+        "type": "string",
+        "x-from-fact": "study.name"
+      },
+      "total_planned": {
+        "type": "number"
+      },
+      "total_disbursed": {
+        "type": "number"
+      },
+      "remaining_balance": {
+        "type": "number"
+      },
+      "over_budget": {
+        "type": "boolean"
+      },
+      "lines": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "category",
+            "variance",
+            "status"
+          ],
+          "properties": {
+            "category": {
+              "type": "string",
+              "x-from-fact": "budget.lines[].category"
+            },
+            "variance": {
+              "type": "number"
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "under",
+                "on_plan",
+                "over"
+              ]
+            }
+          }
+        }
+      }
+    }
+  },
+  "onet_task_ids": [
+    "15586"
+  ]
+}
