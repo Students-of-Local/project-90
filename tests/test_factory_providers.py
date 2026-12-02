@@ -12,8 +12,9 @@ from unittest import mock
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+from p90.factory.author import files_response_schema
 from p90.factory.lanes import Lane
-from p90.factory.providers import ProviderError, call, classify, parse_retry_after, usage_limit_wait
+from p90.factory.providers import CLI_TIMEOUT_SECONDS, ProviderError, call, classify, parse_retry_after, usage_limit_wait
 
 KEY = "sk-fake-0123456789abcdef"
 ENV = {"K": KEY, "ACCT": "acct-fake-42"}
@@ -95,7 +96,10 @@ class AdapterCase(ProviderCase):
         usage = {"prompt_tokens": 3, "completion_tokens": 9, "completion_tokens_details": {"reasoning_tokens": 4}}
         api.replies.append((200, {}, {"id": "r1", "usage": usage, "choices": [{"message": {"content": "OK"}}]}))
         reply = call(target, "m", "hi", output_cap=16, thinking=0, env=ENV)
-        self.assertEqual((reply.text, reply.tokens_in, reply.tokens_out, reply.tokens_thinking), ("OK", 3, 5, 4))
+        self.assertEqual((reply.text, reply.tokens_in, reply.tokens_out, reply.tokens_thinking, reply.truncated), ("OK", 3, 5, 4, False))
+        api.replies.append((200, {}, {"id": "r2", "usage": usage, "choices": [{"message": {"content": '{"files":'}, "finish_reason": "length"}]}))
+        cut = call(target, "m", "hi", output_cap=16, thinking=0, env=ENV)
+        self.assertTrue(cut.truncated)
         path, headers, body = api.seen[0]
         self.assertEqual(path, "/accounts/acct-fake-42/v1/chat/completions")
         self.assertEqual(headers["Authorization"], f"Bearer {KEY}")
@@ -115,20 +119,55 @@ class AdapterCase(ProviderCase):
 
     def test_command_line_lane_gets_no_api_credentials(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            fake = Path(tmp) / "claude"
+            fake = Path(tmp) / "cursor-agent"
             fake.write_text(
                 "#!/usr/bin/env python3\nimport json,os,sys\n"
                 "seen = {'argv': sys.argv[1:], 'env': dict(os.environ), 'stdin': sys.stdin.read()}\n"
                 "print(json.dumps({'result': json.dumps(seen), 'usage': {'input_tokens': 2}}))\n"
             )
             fake.chmod(0o755)
-            env = {"PATH": f"{tmp}:{os.environ['PATH']}", "HOME": tmp, "ANTHROPIC_API_KEY": "sk-other", "P90_X_KEY": KEY, "COPY": KEY}
-            reply = call(lane("claude-cli", kind="subscription"), "haiku", "say hi", output_cap=16, thinking=0, env=env, secrets=(KEY,))
+            env = {"PATH": f"{tmp}:{os.environ['PATH']}", "HOME": tmp, "ANTHROPIC_API_KEY": "sk-other",
+                   "CURSOR_API_KEY": "sk-other", "P90_X_KEY": KEY, "COPY": KEY}
+            reply = call(lane("cursor-cli", kind="subscription"), "auto", "say hi", output_cap=16, thinking=0, env=env, secrets=(KEY,))
         seen = json.loads(reply.text)
-        self.assertEqual(seen["stdin"], "say hi")
-        self.assertEqual(seen["argv"][seen["argv"].index("--tools") + 1], "")
-        self.assertFalse({"ANTHROPIC_API_KEY", "P90_X_KEY", "COPY"} & set(seen["env"]))
+        self.assertEqual((seen["stdin"], seen["argv"][-2:]), ("", ["--", "say hi"]))
+        self.assertEqual(seen["argv"][seen["argv"].index("--mode") + 1], "ask")
+        self.assertFalse({"ANTHROPIC_API_KEY", "CURSOR_API_KEY", "P90_X_KEY", "COPY"} & set(seen["env"]))
         self.assertEqual(reply.tokens_in, 2)
+
+    def test_cursor_cli_reads_prompt_and_completion_token_aliases(self) -> None:
+        """Live 2026-12-01 rows: cursor-agent returned a result and request_id but 0 tokens because only
+        input_tokens/output_tokens were read. prompt_tokens/completion_tokens (and camelCase) must count."""
+        from p90.factory.providers import cli_usage_tokens
+
+        self.assertEqual(cli_usage_tokens({"prompt_tokens": 11, "completion_tokens": 7}), (11, 7))
+        self.assertEqual(cli_usage_tokens({"inputTokens": 4, "outputTokens": 3}), (4, 3))
+        self.assertEqual(cli_usage_tokens({"input_tokens": 9, "output_tokens": 2}), (9, 2))
+        self.assertEqual(cli_usage_tokens({}), (0, 0))
+        with tempfile.TemporaryDirectory() as tmp:
+            fake = Path(tmp) / "cursor-agent"
+            fake.write_text(
+                "#!/usr/bin/env python3\nimport json\n"
+                "print(json.dumps({'result': 'ok', 'request_id': 'req-1',"
+                " 'usage': {'prompt_tokens': 11, 'completion_tokens': 7}}))\n"
+            )
+            fake.chmod(0o755)
+            env = {"PATH": f"{tmp}:{os.environ['PATH']}", "HOME": tmp}
+            reply = call(lane("cursor-cli", kind="subscription"), "auto", "say hi", output_cap=16, thinking=0, env=env)
+        self.assertEqual((reply.text, reply.tokens_in, reply.tokens_out, reply.request_id), ("ok", 11, 7, "req-1"))
+
+    def test_claude_cli_lane_is_refused_and_runs_nothing(self) -> None:
+        """Owner, 2026-12-01: the Claude CLI may not be used, even on a lane built by hand past the loader."""
+        with tempfile.TemporaryDirectory() as tmp:
+            ran = Path(tmp) / "ran"
+            fake = Path(tmp) / "claude"
+            fake.write_text(f"#!/usr/bin/env python3\nopen({str(ran)!r}, 'w').write('ran')\nprint('{{}}')\n")
+            fake.chmod(0o755)
+            env = {"PATH": f"{tmp}:{os.environ['PATH']}"}
+            with self.assertRaises(ProviderError) as caught:
+                call(lane("claude-cli", kind="subscription"), "haiku", "say hi", output_cap=16, thinking=0, env=env)
+            self.assertEqual(caught.exception.kind, "client")
+            self.assertFalse(ran.exists())
 
     def test_call_refuses_a_paid_or_unlisted_model_before_sending(self) -> None:
         """A2-r1 H5: the adapter itself refuses, so no caller can reach the network with it."""
@@ -139,6 +178,97 @@ class AdapterCase(ProviderCase):
         self.assertEqual(self.failure(router, "anthropic/claude-opus-4").kind, "client")
         self.assertEqual(self.failure(lane("openai", api.url, "free"), "not-listed").kind, "client")
         self.assertEqual(api.seen, [])
+
+    def test_ernie_caps_reasoning_tokens_so_visible_output_is_not_starved(self) -> None:
+        api = FakeAPI(self)
+        api.replies += [(200, {}, {"choices": [{"message": {"content": "OK"}, "finish_reason": "stop"}]})] * 4
+        ernie = "baidu/ernie-5.5-flash-preview:free"
+        target = Lane(**{**lane("openai", api.url, "free").__dict__, "models": (ernie, "m")})
+        call(target, ernie, "gen", output_cap=16000, thinking=0, env=ENV)
+        call(target, ernie, "short", output_cap=512, thinking=0, env=ENV)
+        call(target, ernie, "explicit", output_cap=16000, thinking=4096, env=ENV)
+        call(target, "m", "plain", output_cap=16000, thinking=0, env=ENV)
+        self.assertEqual(json.loads(api.seen[0][2])["reasoning"], {"effort": "low"})
+        self.assertEqual(json.loads(api.seen[1][2])["reasoning"], {"effort": "low"})
+        self.assertEqual(json.loads(api.seen[2][2])["reasoning"], {"effort": "low"})
+        self.assertNotIn("reasoning", json.loads(api.seen[3][2]))
+
+    def test_nemotron_caps_reasoning_tokens_for_large_or_explicit_thinking_calls(self) -> None:
+        api = FakeAPI(self)
+        api.replies += [(200, {}, {"choices": [{"message": {"content": "OK"}, "finish_reason": "stop"}]})] * 3
+        nemotron = "nvidia/nemotron-3-ultra-550b-a55b:free"
+        target = Lane(**{**lane("openai", api.url, "free").__dict__, "models": (nemotron,)})
+        call(target, nemotron, "gen", output_cap=16000, thinking=0, env=ENV)
+        call(target, nemotron, "short", output_cap=512, thinking=0, env=ENV)
+        call(target, nemotron, "explicit", output_cap=512, thinking=1024, env=ENV)
+        self.assertEqual(json.loads(api.seen[0][2])["reasoning"], {"max_tokens": 2048})
+        self.assertNotIn("reasoning", json.loads(api.seen[1][2]))
+        self.assertEqual(json.loads(api.seen[2][2])["reasoning"], {"max_tokens": 1024})
+
+    def test_openai_lane_asks_for_structured_output_only_when_the_caller_does(self) -> None:
+        """Without response_format an OpenAI-compatible lane (OpenRouter) returned broken JSON for files replies."""
+        api = FakeAPI(self)
+        api.replies += [(200, {}, {"choices": [{"message": {"content": "OK"}}]})] * 4
+        target = lane("openai", api.url, "free")
+        schema = files_response_schema(["skills/a/gen.py", "skills/a/SKILL.md"])
+        call(target, "m", "gen", output_cap=16, thinking=0, env=ENV, json_output=True, response_schema=schema)
+        call(target, "m", "dev", output_cap=16, thinking=0, env=ENV, json_output=True,
+             response_schema=files_response_schema(["skills/a/gen.py"], require_all=False))
+        call(target, "m", "json", output_cap=16, thinking=0, env=ENV, json_output=True)
+        call(target, "m", "plain", output_cap=16, thinking=0, env=ENV)
+        sent = [json.loads(body) for _, _, body in api.seen]
+        strict = sent[0]["response_format"]
+        self.assertEqual(strict["type"], "json_schema")
+        self.assertTrue(strict["json_schema"]["strict"])
+        files = strict["json_schema"]["schema"]["properties"]["files"]
+        self.assertEqual(files["properties"]["skills/a/gen.py"], {"type": "string"})
+        self.assertEqual(set(files["required"]), {"skills/a/gen.py", "skills/a/SKILL.md"})
+        self.assertIs(files["additionalProperties"], False)
+        # OpenAI strict mode needs every property required, so an optional-files schema is sent non-strict.
+        self.assertFalse(sent[1]["response_format"]["json_schema"]["strict"])
+        self.assertEqual(sent[2]["response_format"], {"type": "json_object"})
+        self.assertNotIn("response_format", sent[3])
+        # require_parameters would refuse the call on endpoints without structured output; it is never sent.
+        self.assertTrue(all("provider" not in body for body in sent))
+        self.assertTrue(all(KEY not in body for _, _, body in api.seen))
+
+    def test_endpoint_that_refuses_response_format_is_asked_once_more_without_it(self) -> None:
+        api = FakeAPI(self)
+        target = lane("openai", api.url, "free")
+        schema = files_response_schema(["a.py"])
+        api.replies += [(400, {}, f"response_format json_schema is not supported {KEY}"),
+                        (200, {}, {"choices": [{"message": {"content": "OK"}}]})]
+        reply = call(target, "m", "gen", output_cap=16, thinking=0, env=ENV, response_schema=schema)
+        self.assertEqual(reply.text, "OK")
+        self.assertEqual(["response_format" in json.loads(body) for _, _, body in api.seen], [True, False])
+        # Rate limits, server errors and a refusal of a plain request are never re-sent here.
+        for status in (429, 500):
+            api.seen.clear()
+            api.replies.append((status, {}, "no"))
+            with self.assertRaises(ProviderError):
+                call(target, "m", "gen", output_cap=16, thinking=0, env=ENV, response_schema=schema)
+            self.assertEqual(len(api.seen), 1, status)
+        api.seen.clear()
+        api.replies.append((400, {}, "bad request"))
+        self.assertEqual(self.failure(target).kind, "client")
+        self.assertEqual(len(api.seen), 1)
+        # A second refusal is the real answer and surfaces as it did before.
+        api.seen.clear()
+        api.replies += [(400, {}, "bad"), (400, {}, f"still bad {KEY}")]
+        with self.assertRaises(ProviderError) as caught:
+            call(target, "m", "gen", output_cap=16, thinking=0, env=ENV, response_schema=schema)
+        self.assertEqual((caught.exception.kind, len(api.seen)), ("client", 2))
+        self.assertNotIn(KEY, str(caught.exception))
+
+    def test_openai_dispatch_forwards_the_schema_and_keeps_the_free_only_guard(self) -> None:
+        router = Lane(**{**lane("openai", kind="free").__dict__, "base_url": "https://openrouter.ai/api/v1",
+                         "models": ("x/y:free", "anthropic/claude-opus-4")})
+        schema = files_response_schema(["a.py"])
+        with mock.patch("p90.factory.providers.call_openai") as send:
+            call(router, "x/y:free", "gen", output_cap=16, thinking=0, env=ENV, json_output=True, response_schema=schema)
+            self.assertEqual(self.failure(router, "anthropic/claude-opus-4").kind, "client")
+        send.assert_called_once()
+        self.assertEqual((send.call_args.kwargs["json_output"], send.call_args.kwargs["response_schema"]), (True, schema))
 
     def test_call_refuses_a_listed_model_without_free_on_a_free_only_host(self) -> None:
         """A2-r2 L2: the model is in lane.models, so only the ':free' guard stops it."""
@@ -194,13 +324,13 @@ class AdapterCase(ProviderCase):
             ("5-hour limit reached", 3600, 3600),
         )
         with tempfile.TemporaryDirectory() as tmp:
-            fake = Path(tmp) / "claude"
+            fake = Path(tmp) / "cursor-agent"
             env = {"PATH": f"{tmp}:{os.environ['PATH']}"}
             for text, low, high in cases:
                 fake.write_text(f"#!/usr/bin/env python3\nimport json\nprint(json.dumps({{'is_error': True, 'result': {text!r}}}))\nraise SystemExit(1)\n")
                 fake.chmod(0o755)
                 with self.subTest(text=text), self.assertRaises(ProviderError) as caught:
-                    call(lane("claude-cli", kind="subscription"), "haiku", "say hi", output_cap=16, thinking=0, env=env)
+                    call(lane("cursor-cli", kind="subscription"), "auto", "say hi", output_cap=16, thinking=0, env=env)
                 self.assertEqual(caught.exception.kind, "usage_limit")
                 self.assertTrue(low <= caught.exception.retry_after <= high, caught.exception.retry_after)
                 self.assertNotIn("resets", str(caught.exception))
@@ -211,6 +341,24 @@ class AdapterCase(ProviderCase):
             self.assertIsNone(usage_limit_wait(text), text)
         for text in ("Claude AI usage limit reached|1", "You've hit your limit", "Weekly limit reached"):
             self.assertIsNotNone(usage_limit_wait(text), text)
+
+    def test_cursor_cli_uses_extended_timeout_and_timeout_is_not_maybe_billed(self) -> None:
+        """Live 2026-12-01 failure: 540s cursor-agent timeout parked cursor-cli for 3600s."""
+        import subprocess
+
+        self.assertGreaterEqual(CLI_TIMEOUT_SECONDS, 900)
+        seen_timeout: list[int] = []
+
+        def fake_run(argv, **kwargs):
+            seen_timeout.append(kwargs["timeout"])
+            raise subprocess.TimeoutExpired(argv, kwargs["timeout"])
+
+        with mock.patch("p90.factory.providers.subprocess.run", side_effect=fake_run):
+            with self.assertRaises(ProviderError) as caught:
+                call(lane("cursor-cli", kind="subscription"), "auto", "say hi", output_cap=16, thinking=0, env={})
+        self.assertEqual(seen_timeout, [CLI_TIMEOUT_SECONDS])
+        self.assertEqual((caught.exception.kind, caught.exception.reason, caught.exception.maybe_billed),
+                         ("timeout", "command timed out", False))
 
 
 if __name__ == "__main__":

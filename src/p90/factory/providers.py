@@ -2,7 +2,7 @@
 
 `ProviderError` never carries provider text: an error body can echo a request or a key.
 The router owns every retry. Claude and Gemini live in `sdk_providers`. Free providers speak the OpenAI shape over plain HTTP, and
-the subscription lanes run a command-line tool.
+the Cursor CLI subscription lane runs cursor-agent. The Claude CLI is never run.
 """
 from __future__ import annotations
 
@@ -21,9 +21,10 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from p90.factory.lanes import Lane
+from p90.factory.lanes import CLI_PROVIDERS, CREDIT_ONLY_PROVIDERS, Lane
 
 TIMEOUT_SECONDS = 180
+CLI_TIMEOUT_SECONDS = TIMEOUT_SECONDS * 5  # 900s: cursor-agent runs multi-file prompts without per-call billing
 MAX_RETRY_AFTER = 3600.0
 USER_AGENT = "project-90-factory"
 # Gemini adds this to ordinary rate limits, so it is not a sign of a billing stop.
@@ -43,6 +44,7 @@ class Reply:
     tokens_thinking: int = 0
     request_id: str = ""
     refused: bool = False  # the provider marked the reply a refusal
+    truncated: bool = False  # the provider stopped at max_tokens / length
 
 
 class ProviderError(Exception):
@@ -125,14 +127,99 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-def call_openai(lane: Lane, model: str, prompt: str, *, output_cap: int, thinking: int, env: Mapping[str, str]) -> Reply:
+# Statuses an OpenAI-compatible endpoint uses to refuse a request it cannot serve as sent. A refusal is not billed,
+# so a request that asked for structured output is sent once more without it.
+FORMAT_REFUSED = (400, 404, 422)
+
+
+def json_schema(schema: object) -> tuple[object, bool]:
+    """The Gemini-style OpenAPI schema from `files_response_schema` as JSON Schema, and whether it meets OpenAI's
+    strict-mode rules (every object closed and listing all its properties as required)."""
+    if isinstance(schema, list):
+        parts = [json_schema(item) for item in schema]
+        return [part for part, _ in parts], all(ok for _, ok in parts)
+    if not isinstance(schema, dict):
+        return schema, True
+    out: dict = {}
+    strict = True
+    for key, value in schema.items():
+        if key == "type" and isinstance(value, str):
+            out[key] = value.lower()
+        elif key == "properties" and isinstance(value, dict):
+            converted = {name: json_schema(sub) for name, sub in value.items()}
+            out[key] = {name: part for name, (part, _) in converted.items()}
+            strict = strict and all(ok for _, ok in converted.values())
+        elif key == "items":
+            out[key], ok = json_schema(value)
+            strict = strict and ok
+        else:
+            out[key] = value
+    if out.get("type") == "object":
+        out.setdefault("additionalProperties", False)
+        strict = strict and set(out.get("required") or ()) == set(out.get("properties") or ())
+    return out, strict
+
+
+def openai_response_format(json_output: bool, response_schema: dict | None) -> dict | None:
+    """The `response_format` for an OpenAI-compatible request: the schema when one is given, else JSON mode."""
+    if response_schema is not None:
+        schema, strict = json_schema(response_schema)
+        return {"type": "json_schema", "json_schema": {"name": "reply", "strict": strict, "schema": schema}}
+    return {"type": "json_object"} if json_output else None
+
+
+def openai_reasoning(model: str, *, output_cap: int, thinking: int) -> dict[str, object] | None:
+    """Per-model OpenRouter `reasoning` bound so hidden thinking does not starve visible output."""
+    if model.startswith("baidu/ernie"):
+        # ERNIE 5.5 Flash ignores reasoning.max_tokens and defaults to effort="high" (~80% of max_tokens).
+        return {"effort": "low"}
+    if model.startswith("nvidia/nemotron") and (thinking or output_cap >= 4096):
+        # Nemotron supports reasoning.max_tokens and has no "low" effort; cap large or explicit-thinking calls.
+        return {"max_tokens": thinking or 2048}
+    return None
+
+
+def call_openai(
+    lane: Lane, model: str, prompt: str, *, output_cap: int, thinking: int, env: Mapping[str, str],
+    json_output: bool = False, response_schema: dict | None = None,
+) -> Reply:
     url = lane.base_url.format(account_id=env.get(lane.account_env, "")) + "/chat/completions"
-    body = {"model": model, "messages": [{"role": "user", "content": prompt}], "max_tokens": output_cap}
+    body: dict[str, object] = {"model": model, "messages": [{"role": "user", "content": prompt}], "max_tokens": output_cap}
+    reasoning = openai_reasoning(model, output_cap=output_cap, thinking=thinking)
+    if reasoning is not None:
+        body["reasoning"] = reasoning
+    # OpenRouter's provider.require_parameters stays unset: an endpoint without structured output still serves the call.
+    response_format = openai_response_format(json_output, response_schema)
+    if response_format is not None:
+        body["response_format"] = response_format
     headers = {"Authorization": f"Bearer {env[lane.key_env]}", "Content-Type": "application/json", "User-Agent": USER_AGENT}
+    try:
+        data = _post_openai(lane, url, body, headers)
+    except ProviderError as error:
+        if "response_format" not in body or error.kind != "client" or error.status not in FORMAT_REFUSED:
+            raise
+        # Some endpoints refuse response_format outright: ask again in plain form, which worked before it was sent.
+        data = _post_openai(lane, url, {k: v for k, v in body.items() if k != "response_format"}, headers)
+    try:
+        usage = data.get("usage") or {}
+        reasoning = (usage.get("completion_tokens_details") or {}).get("reasoning_tokens") or 0
+        return Reply(
+            text=data["choices"][0]["message"].get("content") or "",
+            tokens_in=usage.get("prompt_tokens") or 0,
+            tokens_out=max((usage.get("completion_tokens") or 0) - reasoning, 0),
+            tokens_thinking=reasoning,
+            request_id=str(data.get("id") or ""),
+            truncated=data["choices"][0].get("finish_reason") == "length",
+        )
+    except (KeyError, IndexError, TypeError, AttributeError):
+        raise ProviderError("client", "reply had no choices") from None
+
+
+def _post_openai(lane: Lane, url: str, body: dict, headers: dict) -> dict:
     request = urllib.request.Request(url, data=json.dumps(body).encode(), headers=headers, method="POST")
     try:
         with urllib.request.build_opener(_NoRedirect).open(request, timeout=TIMEOUT_SECONDS) as response:
-            data = json.loads(response.read())
+            return json.loads(response.read())
     except urllib.error.HTTPError as exc:
         with exc:
             detail = exc.read(8192).decode("utf-8", "replace")
@@ -146,18 +233,6 @@ def call_openai(lane: Lane, model: str, prompt: str, *, output_cap: int, thinkin
         raise ProviderError("network", "reply lost after the request was sent", maybe_billed=True) from None
     except ValueError:
         raise ProviderError("client", "reply was not JSON") from None
-    try:
-        usage = data.get("usage") or {}
-        reasoning = (usage.get("completion_tokens_details") or {}).get("reasoning_tokens") or 0
-        return Reply(
-            text=data["choices"][0]["message"].get("content") or "",
-            tokens_in=usage.get("prompt_tokens") or 0,
-            tokens_out=max((usage.get("completion_tokens") or 0) - reasoning, 0),
-            tokens_thinking=reasoning,
-            request_id=str(data.get("id") or ""),
-        )
-    except (KeyError, IndexError, TypeError, AttributeError):
-        raise ProviderError("client", "reply had no choices") from None
 
 
 def cli_env(env: Mapping[str, str], secrets: tuple[str, ...]) -> dict[str, str]:
@@ -168,37 +243,62 @@ def cli_env(env: Mapping[str, str], secrets: tuple[str, ...]) -> dict[str, str]:
     }
 
 
+
+def cli_usage_tokens(usage) -> tuple[int, int]:
+    """Input and output token counts from a cursor-agent JSON usage object. The tool has used `input_tokens` /
+    `output_tokens` and also `prompt_tokens` / `completion_tokens` (and camelCase forms); a missing or unknown
+    shape counts as zero, and must not hide a successful reply."""
+    if not isinstance(usage, dict):
+        return 0, 0
+
+    def _count(*names: str) -> int:
+        for name in names:
+            value = usage.get(name)
+            if isinstance(value, bool):
+                continue
+            if isinstance(value, (int, float)) and value > 0:
+                return int(value)
+        return 0
+
+    return (
+        _count("input_tokens", "prompt_tokens", "inputTokens", "promptTokenCount"),
+        _count("output_tokens", "completion_tokens", "outputTokens", "completionTokenCount", "candidatesTokenCount"),
+    )
+
+
 def call_cli(lane: Lane, model: str, prompt: str, *, env: Mapping[str, str], secrets: tuple[str, ...]) -> Reply:
-    if lane.provider == "claude-cli":
-        argv = ["claude", "-p", "--model", model, "--output-format", "json", "--tools", "",
-                "--strict-mcp-config", "--safe-mode", "--no-session-persistence"]
-        stdin = prompt
-    else:
-        # "ask" mode is read-only; the empty working directory has nothing to read. After "--" the
-        # prompt is never a flag, but a one-word prompt could still name a subcommand such as "update".
-        if len(prompt.split()) < 2:
-            raise ProviderError("client", "cursor-agent refuses a one-word prompt; nothing was run")
-        argv = ["cursor-agent", "-p", "--output-format", "json", "--mode", "ask", "--trust", "--model", model, "--", prompt]
-        stdin = ""
+    # The Cursor CLI is the only command-line tool; the Claude CLI may not be used (owner, 2026-12-01).
+    if lane.provider != "cursor-cli":
+        raise ProviderError("client", f"no command-line tool for provider {lane.provider!r}; nothing was run")
+    # "ask" mode is read-only; the empty working directory has nothing to read. After "--" the
+    # prompt is never a flag, but a one-word prompt could still name a subcommand such as "update".
+    if len(prompt.split()) < 2:
+        raise ProviderError("client", "cursor-agent refuses a one-word prompt; nothing was run")
+    argv = ["cursor-agent", "-p", "--output-format", "json", "--mode", "ask", "--trust", "--model", model, "--", prompt]
+    stdin = ""
     with tempfile.TemporaryDirectory(prefix="p90-cli-") as workdir:
         try:
             done = subprocess.run(
                 argv, input=stdin, capture_output=True, text=True, cwd=workdir,
-                env=cli_env(env, secrets), timeout=TIMEOUT_SECONDS * 3,
+                env=cli_env(env, secrets), timeout=CLI_TIMEOUT_SECONDS,
             )
         except subprocess.TimeoutExpired:
-            raise ProviderError("timeout", "command timed out", maybe_billed=True) from None
+            # Subscription CLI has $0 per-call cost: not per-call billed, so the router falls through without parking.
+            raise ProviderError("timeout", "command timed out", maybe_billed=False) from None
         except OSError:
             raise ProviderError("client", f"{argv[0]} could not be run") from None
     try:
         data = json.loads(done.stdout)
         if done.returncode or data.get("is_error"):
             raise ValueError
-        usage = data.get("usage") or {}
+        usage = data.get("usage") or data.get("token_usage") or {}
+        tokens_in, tokens_out = cli_usage_tokens(usage)
+        if tokens_in == 0 and tokens_out == 0:
+            tokens_in, tokens_out = cli_usage_tokens(data)
         return Reply(
             text=str(data["result"]),
-            tokens_in=usage.get("input_tokens") or 0,
-            tokens_out=usage.get("output_tokens") or 0,
+            tokens_in=tokens_in,
+            tokens_out=tokens_out,
             request_id=str(data.get("request_id") or data.get("session_id") or ""),
         )
     except (ValueError, KeyError, AttributeError):
@@ -208,17 +308,32 @@ def call_cli(lane: Lane, model: str, prompt: str, *, env: Mapping[str, str], sec
         raise ProviderError("client", f"{argv[0]} failed (exit {done.returncode})") from None
 
 
-def call(lane: Lane, model: str, prompt: str, *, output_cap: int, thinking: int, env: Mapping[str, str] = os.environ, secrets: tuple[str, ...] = ()) -> Reply:
+def call(
+    lane: Lane, model: str, prompt: str, *, output_cap: int, thinking: int,
+    env: Mapping[str, str] = os.environ, secrets: tuple[str, ...] = (), json_output: bool = False,
+    response_schema: dict | None = None,
+) -> Reply:
     """`output_cap` is the whole output limit; the `thinking` budget is already inside it."""
+    if lane.provider in CREDIT_ONLY_PROVIDERS and lane.kind != "credit":
+        raise ProviderError("client", f"provider {lane.provider!r} is restricted to prepaid credit lanes; nothing was sent")
     if lane.free_models_only and not model.endswith(":free"):
         raise ProviderError("client", "free-only lane: a model without ':free' was refused; nothing was sent")
     if model not in lane.models:
         raise ProviderError("client", "model is not allowed on this lane; nothing was sent")
-    if lane.provider in ("claude-cli", "cursor-cli"):
+    if lane.provider in CLI_PROVIDERS:
         return call_cli(lane, model, prompt, env=env, secrets=secrets)
     if lane.provider == "openai":
-        return call_openai(lane, model, prompt, output_cap=output_cap, thinking=thinking, env=env)
+        return call_openai(
+            lane, model, prompt, output_cap=output_cap, thinking=thinking, env=env, json_output=json_output,
+            response_schema=response_schema,
+        )
+    if lane.provider not in ("anthropic", "gemini"):
+        raise ProviderError("client", f"no adapter for provider {lane.provider!r}; nothing was sent")
     from p90.factory import sdk_providers
 
-    adapter = {"anthropic": sdk_providers.call_anthropic, "gemini": sdk_providers.call_gemini}[lane.provider]
-    return adapter(lane, model, prompt, output_cap=output_cap, thinking=thinking, env=env)
+    if lane.provider == "gemini":
+        return sdk_providers.call_gemini(
+            lane, model, prompt, output_cap=output_cap, thinking=thinking, env=env, json_output=json_output,
+            response_schema=response_schema,
+        )
+    return sdk_providers.call_anthropic(lane, model, prompt, output_cap=output_cap, thinking=thinking, env=env)
