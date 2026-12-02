@@ -38,7 +38,7 @@ class FakeQueue:
         self.events: list[str] = []
         self.runs = 0
 
-    def _emit_queue(self, status: str, until) -> None:
+    def _emit_queue(self, status: str, until, reason: str = "") -> None:
         self.events.append(status)
 
     def run(self, runner, *, sleep, gate=None) -> list:
@@ -159,6 +159,14 @@ class DaemonCase(unittest.TestCase):
 
     def test_m2_stopping_is_a_base_exception_and_not_an_exception(self) -> None:
         self.assertTrue(issubclass(d.Stopping, BaseException) and not issubclass(d.Stopping, Exception))
+
+    def test_only_the_first_signal_in_a_pass_raises(self) -> None:
+        daemon = self.daemon()
+        daemon._in_pass = True
+        with self.assertRaises(d.Stopping):
+            daemon._on_signal(signal.SIGTERM, None)
+        daemon._on_signal(signal.SIGTERM, None)  # lands in the queue's stop handler: it must finish its write
+        self.assertTrue(daemon.stopped.is_set())
 
     def test_l3_a_paused_file_that_is_not_a_json_object_or_unreadable_still_pauses(self) -> None:
         paused = self.queue.directory / "factory" / "PAUSED"
@@ -354,7 +362,8 @@ class DaemonCliCase(QueueHarness):
         with mock.patch.dict(sys.modules, {"fake_stage_runner": module}):
             code, _, _ = self.run_cli("daemon", "--runner", "fake_stage_runner:run", "--grader", "fake_stage_runner:grade")
         self.assertLess(time.monotonic() - sent[0], 2)
-        self.assertEqual((code, calls, self.family()["status"], self.family()["stage"]), (0, ["spec"], "running", "claimed"))
+        row = self.family()  # the stopped stage gave its try back
+        self.assertEqual((code, calls, row["status"], row["stage"], row["attempts"]), (0, ["spec"], "queued", "claimed", 0))
         d.Daemon(self.queue, write_cases, meminfo=self.root / "none", wait=lambda seconds: True).serve()
         self.assertEqual(self.family()["stage"], "pr")  # the abandoned stage is redone on the next start
 
@@ -380,7 +389,7 @@ class DaemonCliCase(QueueHarness):
         self.assertEqual(self.run_cli("unpause")[:2], (0, "not paused\n"))
 
     def test_case13_a_key_in_the_reason_is_stored_and_printed_redacted(self) -> None:
-        os.environ["P90_CLAUDE_1_KEY"] = PLANTED
+        os.environ["P90_CLAUDE_2_KEY"] = PLANTED
         self.run_cli("pause", "--reason", f"rotating {PLANTED}")
         stored = (Path(os.environ[STATE_ENV]) / "factory" / "PAUSED").read_text()
         _, out, _ = self.run_cli("status")

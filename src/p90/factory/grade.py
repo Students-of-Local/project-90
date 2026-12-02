@@ -21,7 +21,7 @@ from functools import cached_property
 from pathlib import Path
 
 from p90 import attempts
-from p90.factory.author import HELDOUT_GEN, Author, protocol, skill_paths, student_model, student_url
+from p90.factory.author import GATES, HELDOUT_GEN, Author, protocol, skill_paths, student_model, student_url
 from p90.factory.family import (
     MIN_CASES_PER_TASK, MIN_TRIALS, SEEDS, family_path, family_sha256, load_family, validate_family,
 )
@@ -29,7 +29,7 @@ from p90.factory.generate import normalized, private_dir, write_private
 from p90.factory.lanes import git_env
 from p90.factory.ledger import state_dir
 from p90.factory.outcomes import outcomes
-from p90.factory.queue import GIT_SAFE, GradeContext, HeldoutFailed, QueueError
+from p90.factory.queue import GIT_SAFE, OLDER_SPEC_REASON, GradeContext, HeldoutFailed, OlderSpec, QueueError
 from p90.factory.router import model_family
 from p90.factory.sandbox import sandbox_executor
 from p90.security import scan_path
@@ -43,19 +43,26 @@ TASK_STATEMENTS = Path("research/frame/onet/task_statements.csv")
 COVERAGE_BLOCK = re.compile(r"<!-- coverage:begin -->\n(.*?)<!-- coverage:end -->", re.S)
 VERDICTS = ("represents", "narrower", "different")
 COVERAGE_MAX_TOKENS = 1000
-# RUBRIC.md item 9b: Sonnet, unless a Claude model wrote skill text; then Gemini. (family, kind, model)
+COVERAGE_RESPONSE_SCHEMA = {
+    "type": "OBJECT",
+    "properties": {
+        "task_id": {"type": "STRING"},
+        "verdict": {"type": "STRING", "enum": list(VERDICTS)},
+        "reason": {"type": "STRING"},
+    },
+    "required": ["task_id", "verdict", "reason"],
+}
+# RUBRIC.md item 9b: gemini-3.8-flash when a Claude model wrote skill text, else claude-sonnet-5-5. (family, kind, model)
 CHECKERS = (("anthropic", "coverage_sonnet", "claude-sonnet-5-5"), ("google", "coverage_gemini", "gemini-3.8-flash"))
 
 
 def coverage_checker(authors: Iterable[str]) -> tuple[str, str]:
-    """The first checker from no family that wrote skill text, as (kind, model)."""
+    """RUBRIC.md item 9b: gemini-3.8-flash when any Claude model wrote skill text, else claude-sonnet-5-5."""
     families = {model_family(model) for model in authors}
     if "unknown" in families:
         raise QueueError("unknown author family")
-    for family, kind, model in CHECKERS:
-        if family not in families:
-            return kind, model
-    raise QueueError("no coverage checker outside the skill authors' families")
+    by_family = {family: (kind, model) for family, kind, model in CHECKERS}
+    return by_family["google"] if "anthropic" in families else by_family["anthropic"]
 
 
 def student_eval(skill_id: str, mode: str, root: Path, model: str, sandbox=None) -> dict:
@@ -99,7 +106,12 @@ def base_protocol(worktree: Path, family_id: str, model: str) -> tuple[dict, str
 
 def check_protocol(worktree: Path, family_id: str, model: str) -> dict:
     """The pre-registration must be byte for byte what the spec commit wrote, and equal to the protocol rebuilt
-    from the base branch's family file for this student; the worktree's family file must be that same file."""
+    from the base branch's family file for this student; the worktree's family file must be that same file.
+
+    When committed and worktree bytes match, the family file matches the base branch, and `registered` differs
+    from `expected` only in `gates` (e.g. a gate was added to `GATES` after the spec ran), raise `OlderSpec` so
+    the queue rewinds the family without spending a try. Any other difference raises `protocol changed`.
+    """
     name = skill_paths(family_id)["protocol"]
     found = git(worktree, "log", "-1", "--format=%H", "--grep=^P90-Stage: spec$")
     sha = found.stdout.decode().strip()
@@ -113,7 +125,13 @@ def check_protocol(worktree: Path, family_id: str, model: str) -> dict:
         same_family = family_sha256(worktree, family_id) == family_hash
     except (ValueError, OSError):
         raise QueueError("protocol changed") from None
-    if registered != expected or not same_family:
+    if not same_family:
+        raise QueueError("protocol changed")
+    if registered != expected:
+        gates = registered.get("gates") if isinstance(registered, dict) else None
+        if (isinstance(gates, list) and all(isinstance(g, str) for g in gates)
+                and gates != list(GATES) and {**registered, "gates": list(GATES)} == expected):
+            raise OlderSpec(OLDER_SPEC_REASON)
         raise QueueError("protocol changed")
     return registered
 
@@ -320,7 +338,10 @@ class Grader:
                 f"Occupation: {titles.get(tid, 'unknown')} (O*NET-SOC {task['onet_soc']})",
                 f"Task statement: {task['statement']}", "", "Held-out cases:", *cases,
             ])
-            result = self.router.route(kind, prompt, COVERAGE_MAX_TOKENS, family_id=sid, stage="coverage")
+            result = self.router.route(
+                kind, prompt, COVERAGE_MAX_TOKENS, family_id=sid, stage="coverage",
+                response_schema=COVERAGE_RESPONSE_SCHEMA,
+            )
             if result.model != checker:
                 raise QueueError(f"coverage checker must be {checker}")
             row = {"task_id": tid, "sample_no": task["sample_no"], "skill": sid, "skill_sha256": sha,
@@ -329,7 +350,10 @@ class Grader:
             append_jsonl(private, row)
             append_jsonl(log, row)
             bound[tid] = row
-        return [str(t["sample_no"]) for t in family["tasks"] if bound[t["task_id"]]["verdict"] != "represents"]
+        # The first logged verdict binds whatever model gave it (RUBRIC.md 9b), but only a "represents" from the
+        # checker 9b names counts: a verdict from another checker (as #169 briefly ran) spends the pair, not done.
+        return [str(t["sample_no"]) for t in family["tasks"]
+                if (bound[t["task_id"]]["verdict"], bound[t["task_id"]].get("model")) != ("represents", checker)]
 
     def sh(self, argv: list[str], cwd: Path, stdin: str | None = None) -> str:
         full = ["git", *GIT_SAFE, *argv[1:]] if argv[0] == "git" else argv

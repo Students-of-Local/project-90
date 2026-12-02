@@ -14,9 +14,9 @@
 (function () { var t = null; try { t = localStorage.getItem("p90-theme"); } catch (e) {}
   if (t === "light") { document.documentElement.setAttribute("data-theme", "light"); document.querySelector('meta[name="theme-color"]').setAttribute("content", "#f5f7fa"); } })();
 </script>
-<link rel="icon" type="image/svg+xml" href="./favicon.svg?v=89721ae68aa1">
-<link rel="icon" type="image/png" sizes="32x32" href="./favicon-32.png?v=89721ae68aa1">
-<link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png?v=89721ae68aa1">
+<link rel="icon" type="image/svg+xml" href="./favicon.svg?v=0480fed62037">
+<link rel="icon" type="image/png" sizes="32x32" href="./favicon-32.png?v=0480fed62037">
+<link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png?v=0480fed62037">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Project 90">
 <meta property="og:locale" content="en_US">
@@ -76,7 +76,8 @@
   color-scheme: light;
 }
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
-html { -webkit-text-size-adjust: 100%; }
+html { -webkit-text-size-adjust: 100%; scroll-padding-top: 80px; }
+@media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
 body {
   background: var(--bg);
   color: var(--text);
@@ -90,6 +91,13 @@ ul, ol { list-style: none; }
 .mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
 .muted { color: var(--muted); }
 :focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+.skip-link {
+  position: fixed; top: 8px; left: 8px; z-index: 40;
+  padding: 8px 16px; min-height: 44px; display: inline-flex; align-items: center;
+  background: var(--bg); color: var(--text); border: 1px solid var(--line-2); border-radius: var(--r1);
+  text-decoration: none; font-weight: 600; transform: translateY(-200%);
+}
+.skip-link:focus { transform: translateY(0); }
 
 .wrap {
   max-width: 1200px;
@@ -98,44 +106,80 @@ ul, ol { list-style: none; }
   padding-right: max(16px, env(safe-area-inset-right));
 }
 
-/* Top bar */
-.top { border-bottom: 1px solid var(--line); background: var(--bg); }
-.top .wrap { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; grid-template-areas: "brand theme cta" "nav nav nav"; align-items: center; column-gap: 8px; min-height: 64px; padding-top: 10px; }
-.brand { grid-area: brand; justify-self: start; }
-.top .btn-primary { grid-area: cta; }
-.theme-btn {
-  grid-area: theme; display: inline-flex; align-items: center; justify-content: center;
-  width: 44px; height: 44px; background: transparent; border: 0; border-radius: var(--r1);
-  color: var(--muted); cursor: pointer;
+/* Top bar: sticky single compact row at every viewport width; mobile sections fold into a clean dropdown panel. */
+.top {
+  position: sticky; top: 0; z-index: 20;
+  border-bottom: 1px solid var(--line); background: var(--bg);
 }
-.theme-btn svg { width: 20px; height: 20px; display: block; }
+.top .wrap {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 8px; min-height: 64px; flex-wrap: wrap;
+}
+.brand {
+  display: inline-flex; align-items: center; gap: 8px; min-height: 44px;
+  text-decoration: none; font-weight: 600; flex: none; white-space: nowrap;
+}
+.brand svg { width: 28px; height: 28px; display: block; flex: none; }
+.top-actions { display: flex; align-items: center; gap: 4px; flex: none; margin-left: auto; }
+.theme-btn, .nav-btn {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 44px; height: 44px; background: transparent; border: 0; border-radius: var(--r1);
+  color: var(--muted); cursor: pointer; flex: none; transition: color 150ms, background-color 150ms;
+}
+.theme-btn svg, .nav-btn svg { width: 20px; height: 20px; display: block; }
 .theme-btn .moon, :root[data-theme="light"] .theme-btn .sun { display: none; }
 :root[data-theme="light"] .theme-btn .moon { display: block; }
-.brand { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; text-decoration: none; font-weight: 600; }
-.brand svg { width: 32px; height: 32px; display: block; }
-.nav { grid-area: nav; display: flex; justify-content: space-between; border-top: 1px solid var(--line); }
-.nav a { display: inline-flex; align-items: center; min-height: 44px; color: var(--muted); text-decoration: none; }
+.nav-btn .ico-close { display: none; }
+.top[data-nav-open="1"] .nav-btn .ico-open { display: none; }
+.top[data-nav-open="1"] .nav-btn .ico-close { display: block; }
+.top[data-nav-open="1"] .nav-btn { color: var(--text); }
+.nav {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px;
+  width: 100%; border-top: 1px solid var(--line);
+}
+.nav a {
+  position: relative; display: inline-flex; align-items: center; min-height: 44px; padding: 0 4px;
+  color: var(--muted); text-decoration: none; font-size: 15px; transition: color 150ms;
+}
+.nav a[aria-current="location"] { color: var(--text); font-weight: 600; }
+@media (max-width: 959px) {
+  .top[data-nav-ready="1"] .wrap { flex-wrap: nowrap; }
+  .top[data-nav-ready="1"] .nav {
+    display: none; position: fixed; top: 65px; left: 0; right: 0; bottom: 0; z-index: 19;
+    width: auto; background: var(--bg); border-top: 0; border-bottom: 0;
+    padding: 12px max(16px, env(safe-area-inset-right)) max(24px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+    overflow-y: auto; align-content: start;
+  }
+  .top[data-nav-ready="1"][data-nav-open="1"] .nav { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .top[data-nav-ready="1"] .nav a { min-height: 48px; padding: 0 8px; border-bottom: 1px solid var(--line); }
+  .top[data-nav-ready="1"] .nav a[aria-current="location"]::before {
+    content: ""; position: absolute; left: 0; top: 12px; bottom: 12px; width: 2px; background: var(--accent); border-radius: 2px;
+  }
+}
 .btn-primary {
   display: inline-flex; align-items: center; justify-content: center;
   min-height: 44px; padding: 0 16px;
   background: var(--accent); color: var(--on-accent);
   border-radius: var(--r1); font-weight: 600; text-decoration: none;
+  white-space: nowrap; transition: background-color 150ms;
 }
+.top-cta { padding: 0 12px; font-size: 14px; }
 .btn-quiet {
   display: inline-flex; align-items: center; justify-content: center;
   min-height: 44px; padding: 0 16px;
   background: transparent; border: 1px solid var(--line-2); border-radius: var(--r1);
-  cursor: pointer; white-space: nowrap;
+  cursor: pointer; white-space: nowrap; transition: border-color 150ms, color 150ms;
 }
 
 /* Lede and just in */
 .lede { margin-top: 32px; font-size: clamp(20px, 2.2vw, 24px); line-height: 1.35; font-weight: 600; max-width: 30ch; }
 @media (min-width: 960px) { .lede { max-width: none; } }
-.justin { margin-top: 16px; max-width: 72ch; color: var(--muted); overflow-wrap: anywhere; }
-.justin .tag { font-family: var(--mono); font-size: 14px; color: var(--text); margin-right: 8px; }
+.justin { margin-top: 16px; max-width: none; color: var(--muted); overflow-wrap: anywhere; }
+.justin .tag { font-family: var(--mono); font-size: 14px; color: var(--text); font-weight: 600; margin-right: 8px; }
 .justin strong { color: var(--text); font-weight: 600; }
 .justin .pass { color: var(--ok); }
 .justin .fail { color: var(--bad); }
+.justin a { white-space: nowrap; text-underline-offset: 3px; color: var(--text); }
 
 /* Number row */
 .stats { margin-top: 32px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px 16px; }
@@ -262,8 +306,8 @@ section { margin-top: 48px; }
 .units .info { min-width: 0; overflow-wrap: anywhere; }
 .units .where { display: block; font-size: 14px; color: var(--muted); }
 .units .held { color: var(--warn); }
-.desk-foot { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; border-top: 1px solid var(--line); padding-top: 16px; }
-.desk-foot .count { font-size: 14px; color: var(--muted); }
+.desk-foot { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; border-top: 1px solid var(--line); padding-top: 16px; min-height: 61px; } /* room for the Show all row, so desk text that arrives late moves nothing below */
+.desk-foot .count { font-size: 14px; color: var(--muted); flex: 1 1 0; min-width: 0; } /* a long retry notice wraps inside its own box, so Show all stays on the row */
 
 /* Connect */
 .connect { display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px; }
@@ -282,62 +326,105 @@ pre.prompt {
 .method dd { margin-top: 4px; max-width: 48ch; }
 
 /* Sponsors */
-.sponsor { margin-bottom: 32px; }
-.sponsor .lede-s { max-width: 72ch; color: var(--muted); margin-bottom: 16px; }
-.sponsor .field input { width: 160px; font-variant-numeric: tabular-nums; }
-.sponsor .btn-primary { border: 0; cursor: pointer; }
+.sponsors-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 32px; align-items: start; }
+.sponsors-grid:has(> #sponsor-form[hidden]) { grid-template-columns: minmax(0, 1fr); }
+.sponsor {
+  background: var(--raise); border: 1px solid var(--line); border-radius: var(--r2);
+  padding: 24px; min-width: 0;
+}
+.sponsor .lede-s { max-width: 60ch; color: var(--muted); margin-bottom: 24px; }
+.sp-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+.sp-span { grid-column: 1 / -1; }
+.seg-tier { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.seg-tier button {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  width: 100%; background: var(--bg); border-color: var(--line-2); transition: border-color 150ms, color 150ms;
+}
+.seg-tier button[aria-pressed="true"] { color: var(--text); border-color: var(--text); font-weight: 600; }
+.seg-tier .tier-min { font-family: var(--mono); font-size: 13px; color: var(--muted); font-weight: 400; }
+.seg-tier button[aria-pressed="true"] .tier-min { color: var(--accent); }
+.sponsor .field input { width: 100%; background: var(--bg); font-variant-numeric: tabular-nums; }
+.sp-submit { align-self: end; }
+.sponsor .btn-primary { border: 0; cursor: pointer; padding: 0 24px; width: 100%; }
 .sponsor .btn-primary:disabled { opacity: .6; cursor: progress; }
-.sponsor .status { margin-top: 8px; min-height: 21px; }
-.logos { display: flex; flex-wrap: wrap; align-items: center; gap: 16px 48px; }
-.logos a { display: inline-flex; }
+.sponsor .status { margin-top: 12px; min-height: 24px; }
+.sponsor .status:empty { margin-top: 0; min-height: 0; }
+.sponsor-wall { min-width: 0; }
+.wall-head { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; padding-bottom: 12px; }
+.wall-head h3 { font-size: 16px; font-weight: 600; color: var(--text); }
+.wall-count { font-size: 14px; color: var(--muted); }
+.logos { display: flex; flex-wrap: wrap; align-items: center; gap: 16px 32px; padding: 16px 0 24px; border-top: 1px solid var(--line); }
+.logos a { display: inline-flex; align-items: center; min-height: 48px; }
 .logos img { display: block; height: 48px; width: auto; max-width: 100%; }
 /* Logos are light ink PNGs from the hub; the light theme darkens them to its text tone. */
 :root[data-theme="light"] .logos img { filter: brightness(.25); }
-.names { margin-top: 24px; display: grid; grid-template-columns: minmax(0, 1fr); max-width: 480px; }
-.names li { display: flex; justify-content: space-between; gap: 16px; padding: 8px 0; border-top: 1px solid var(--line); line-height: 1.5; }
+.names { display: grid; grid-template-columns: minmax(0, 1fr); counter-reset: sponsor; }
+.names li { display: flex; align-items: baseline; gap: 12px; padding: 12px 0; border-top: 1px solid var(--line); line-height: 1.5; }
+.names li:not(.is-empty)::before {
+  counter-increment: sponsor; content: counter(sponsor, decimal-leading-zero);
+  font-family: var(--mono); font-size: 13px; color: var(--muted); flex: none; min-width: 24px;
+}
 .names a { text-underline-offset: 3px; }
+.wall-tiers { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--line); display: grid; gap: 12px; }
+.wall-tiers div { display: grid; gap: 4px; }
+.wall-tiers dt { font-family: var(--mono); font-size: 13px; color: var(--text); }
+.wall-tiers dd { font-size: 14px; color: var(--muted); line-height: 1.5; }
+.wall-tiers .mono { color: var(--text); margin-right: 8px; }
 .fine { margin-top: 16px; font-size: 14px; color: var(--muted); }
 
 footer { margin-top: 64px; border-top: 1px solid var(--line); }
 footer p { font-size: 14px; color: var(--muted); padding: 24px 0 32px; max-width: 72ch; overflow-wrap: anywhere; }
-footer a { display: inline-flex; align-items: center; min-height: 24px; }
+footer a { display: inline-flex; align-items: center; min-height: 24px; margin-left: 12px; text-underline-offset: 3px; }
 
+@media (min-width: 560px) {
+  .sp-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 @media (min-width: 720px) {
   .wrap { padding-left: 32px; padding-right: 32px; }
+  .brand svg { width: 32px; height: 32px; }
+  .top-actions { gap: 8px; }
+  .top-cta { padding: 0 16px; font-size: 15px; }
   .stats { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .stat dd.v { font-size: 40px; }
   section { margin-top: 64px; }
   .lanes, .method { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (min-width: 960px) {
-  .top { position: sticky; top: 0; z-index: 5; }
-  .top .wrap { grid-template-columns: auto minmax(0, 1fr) auto auto; grid-template-areas: "brand nav theme cta"; column-gap: 40px; padding-top: 0; }
-  .theme-btn { margin-right: -24px; }
-  .nav { border-top: 0; justify-content: flex-start; gap: 24px; }
+  .top .wrap { flex-wrap: nowrap; gap: 24px; }
+  .nav-btn { display: none !important; }
+  .nav { display: flex; width: auto; flex: 1 1 auto; border-top: 0; gap: 24px; margin-left: 16px; }
+  .nav a[aria-current="location"]::after {
+    content: ""; position: absolute; left: 4px; right: 4px; bottom: 0; height: 2px; background: var(--accent); border-radius: 2px;
+  }
+  .top-actions { gap: 12px; margin-left: 0; }
+  .top-cta { font-size: 16px; }
   .live-grid { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); align-items: center; }
   .connect { grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 48px; }
+  .sponsors-grid { grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 48px; }
 }
 @media (hover: hover) and (pointer: fine) {
   .nav a:hover { color: var(--text); }
-  .btn-quiet:hover, .seg button:hover { border-color: var(--text); }
+  .btn-quiet:hover, .seg button:hover, .file label:hover { border-color: var(--text); }
   .btn-primary:hover { background: var(--accent-hover); }
-  .theme-btn:hover { color: var(--text); }
+  .theme-btn:hover, .nav-btn:hover { color: var(--text); }
 }
 @media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto !important; }
   *, *::before, *::after { animation: none !important; transition: none !important; }
   .t-flash { display: none; }
 }
-.file { display: flex; align-items: center; gap: 12px; min-height: 44px; }
+.file { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; min-height: 44px; }
 .file label { display: inline-flex; align-items: center; min-height: 44px; padding: 0 16px; color: var(--text);
-  border: 1px solid var(--line-2); border-radius: var(--r1); background: var(--raise); cursor: pointer; }
-.file label:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
-.file .fname { color: var(--muted); max-width: 18ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  border: 1px solid var(--line-2); border-radius: var(--r1); background: var(--bg); cursor: pointer; transition: border-color 150ms; }
+.file label:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.file .fname { color: var(--muted); max-width: 24ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .file img { height: 32px; width: auto; max-width: 120px; }
 .sponsor .field input.vh { width: 1px; min-height: 0; padding: 0; border: 0; }
 </style>
 </head>
-<body>
-<header class="top">
+<body id="top">
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="top" id="site-header">
   <div class="wrap">
     <a class="brand" href="#top" aria-label="Project 90 home">
       <svg viewBox="0 0 64 64" width="32" height="32" fill="none" stroke="currentColor" aria-hidden="true">
@@ -348,22 +435,28 @@ footer a { display: inline-flex; align-items: center; min-height: 24px; }
       </svg>
       <span>Project 90</span>
     </a>
-    <nav class="nav" aria-label="Sections">
-      <a href="#desk">Desk</a>
+    <nav class="nav" id="site-nav" aria-label="Sections">
       <a href="#live">Live</a>
-      <a href="#results">Results</a>
+      <a href="#desk">Desk</a>
+      <a href="#connect">Connect</a>
       <a href="#method">Method</a>
       <a href="#sponsors">Sponsors</a>
     </nav>
-    <button type="button" class="theme-btn" id="theme-toggle" aria-label="Switch to light mode" title="Switch to light mode">
-      <svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
-      <svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
-    </button>
-    <a class="btn-primary" href="#sponsors">Sponsor P90</a>
+    <div class="top-actions">
+      <button type="button" class="theme-btn" id="theme-toggle" aria-label="Switch to light mode" title="Switch to light mode">
+        <svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
+        <svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+      </button>
+      <a class="btn-primary top-cta" href="#sponsors">Sponsor P90</a>
+      <button type="button" class="nav-btn" id="nav-toggle" aria-label="Open navigation menu" aria-expanded="false" aria-controls="site-nav" hidden>
+        <svg class="ico-open" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+        <svg class="ico-close" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+    </div>
   </div>
 </header>
 
-<main class="wrap" id="top">
+<main class="wrap" id="main">
   <h1 class="lede">Can a 1.7B model running on a laptop do 90% of repetitive tasks with zero failures?</h1>
   <p class="justin" id="justin" hidden></p>
 
@@ -371,8 +464,8 @@ footer a { display: inline-flex; align-items: center; min-height: 24px; }
   <dl class="stats" id="results" aria-label="Results">
     <div class="stat"><dt>Certified share</dt><dd class="v">Pending</dd><dd class="s">From the live sample</dd></div>
     <div class="stat"><dt>Tasks certified</dt><dd class="v">Pending</dd><dd class="s">of 1,500 to sample</dd></div>
-    <div class="stat"><dt>Blind trials</dt><dd class="v" id="b-trials">276</dd><dd class="s" id="b-failures">0 failures</dd></div>
-    <div class="stat"><dt>Skills certified</dt><dd class="v" id="b-skills">8</dd><dd class="s">in the registry</dd></div>
+    <div class="stat"><dt>Blind trials</dt><dd class="v" id="b-trials">336</dd><dd class="s" id="b-failures">0 failures</dd></div>
+    <div class="stat"><dt>Skills certified</dt><dd class="v" id="b-skills">10</dd><dd class="s">in the registry</dd></div>
   </dl>
   <p class="census" id="census" hidden></p>
   <section class="pipeline" id="pipeline" aria-label="Where the project is now" hidden>
@@ -470,44 +563,58 @@ footer a { display: inline-flex; align-items: center; min-height: 24px; }
 
   <section id="sponsors" aria-labelledby="sponsors-h">
     <div class="sec-head"><h2 id="sponsors-h">Sponsors</h2><p class="meta">Ranked by total paid</p></div>
-    <form class="sponsor" id="sponsor-form" hidden novalidate>
-      <p class="lede-s">Any amount from $5 lists your name. $1,000 or more puts your logo on the wall. Checkout is by Stripe.</p>
-      <div class="filters">
-        <div class="field">
-          <span id="sp-tier-l">Listing</span>
-          <div class="seg" role="group" aria-labelledby="sp-tier-l" id="sp-tier">
-            <button type="button" data-tier="listing" aria-pressed="true">Name</button>
-            <button type="button" data-tier="logo" aria-pressed="false">Logo</button>
+    <div class="sponsors-grid">
+      <form class="sponsor" id="sponsor-form" hidden novalidate>
+        <p class="lede-s">Any amount from $5 lists your name on the wall. $1,000 or more adds your logo at the top. Checkout is by Stripe.</p>
+        <div class="sp-grid">
+          <div class="field sp-span">
+            <span id="sp-tier-l">Listing</span>
+            <div class="seg seg-tier" role="group" aria-labelledby="sp-tier-l" id="sp-tier">
+              <button type="button" data-tier="listing" aria-pressed="true">Name <span class="tier-min">$5+</span></button>
+              <button type="button" data-tier="logo" aria-pressed="false">Logo <span class="tier-min">$1,000+</span></button>
+            </div>
+          </div>
+          <label class="field">Name on the wall
+            <input id="sp-name" type="text" maxlength="80" autocomplete="organization" placeholder="Your name or company" required>
+          </label>
+          <label class="field">Link, optional
+            <input id="sp-url" type="url" inputmode="url" maxlength="200" placeholder="https://">
+          </label>
+          <div class="field sp-span" id="sp-logo-f" hidden><span id="sp-logo-l">Logo: PNG, JPEG or WebP, up to 1 MB</span>
+            <div class="file"><label><span id="sp-logo-b">Choose logo</span><input id="sp-logo" class="vh" type="file" accept="image/png,image/jpeg,image/webp" aria-labelledby="sp-logo-b sp-logo-l"></label><img id="sp-logo-img" alt="" hidden><span class="fname" id="sp-logo-n"></span></div>
+          </div>
+          <label class="field">Amount in US dollars
+            <input id="sp-amount" type="number" inputmode="numeric" min="5" max="9999" step="1" value="25" required>
+          </label>
+          <div class="field sp-submit">
+            <button type="submit" class="btn-primary" id="sp-go">Sponsor P90</button>
           </div>
         </div>
-        <label class="field">Name on the wall
-          <input id="sp-name" type="text" maxlength="80" autocomplete="organization" required>
-        </label>
-        <label class="field">Link, optional
-          <input id="sp-url" type="url" inputmode="url" maxlength="200" placeholder="https://">
-        </label>
-        <div class="field" id="sp-logo-f" hidden><span id="sp-logo-l">Logo: PNG, JPEG or WebP, up to 1 MB</span>
-          <div class="file"><label><span id="sp-logo-b">Choose logo</span><input id="sp-logo" class="vh" type="file" accept="image/png,image/jpeg,image/webp" aria-labelledby="sp-logo-b sp-logo-l"></label><img id="sp-logo-img" alt="" hidden><span class="fname" id="sp-logo-n"></span></div>
+        <p class="status" id="sp-status" role="status" aria-live="polite"></p>
+      </form>
+      <div class="sponsor-wall" id="sponsor-wall">
+        <div class="wall-head">
+          <h3>Sponsor wall</h3>
+          <span class="wall-count mono" id="wall-count">Open</span>
         </div>
-        <label class="field">Amount in US dollars
-          <input id="sp-amount" type="number" inputmode="numeric" min="5" max="9999" step="1" value="25" required>
-        </label>
-        <button type="submit" class="btn-primary" id="sp-go">Sponsor P90</button>
+        <div class="logos" id="logos" hidden></div>
+        <ol class="names" id="names"></ol>
+        <dl class="wall-tiers" id="wall-tiers">
+          <div><dt>Logo wall</dt><dd><span class="mono">$1,000+</span>Top row, 48px mark, optional HTTPS link.</dd></div>
+          <div><dt>Name list</dt><dd><span class="mono">$5+</span>Ranked by total paid, optional HTTPS link.</dd></div>
+        </dl>
+        <p class="fine">Paid listing. Not tax-deductible.</p>
       </div>
-      <p class="status" id="sp-status" role="status" aria-live="polite"></p>
-    </form>
-    <div class="logos" id="logos" hidden></div>
-    <ol class="names" id="names"></ol>
-    <p class="fine">Paid listing. Not tax-deductible.</p>
+    </div>
   </section>
 </main>
 
 <footer>
-  <div class="wrap"><p><span id="foot"></span> <span id="build-line">Build <span class="mono" id="b-build">89721ae68aa1</span>, registry results as of <time id="b-asof" datetime="2026-11-30T18:20:41Z">Nov 30, 2026, 18:20 UTC</time>.</span> <span id="feed-status"></span> <a href="https://github.com/Students-of-Local/project-90/blob/main/docs/SCOREBOARD.md">Scoreboard</a> <a href="https://github.com/Students-of-Local/project-90">Source</a></p></div>
+  <div class="wrap"><p><span id="foot"></span> <span id="build-line">Build <span class="mono" id="b-build">0480fed62037</span>, registry results as of <time id="b-asof" datetime="2026-12-02T14:11:14Z">Dec 2, 2026, 14:11 UTC</time>.</span> <span id="feed-status"></span> <a href="https://github.com/Students-of-Local/project-90/blob/main/docs/SCOREBOARD.md">Scoreboard</a> <a href="https://github.com/Students-of-Local/project-90">Source</a></p></div>
 </footer>
 <noscript><div class="wrap"><p class="fine">The live sample, dial, desk and sponsor checkout need JavaScript. The registry numbers above come from the last site build.</p></div></noscript>
 
-<script type="application/json" id="p90-build">{"build_id":"89721ae68aa1","certified_skills":8,"data_as_of_utc":"2026-11-30T18:20:41Z","total_blind_failures":0,"total_blind_trials":276}</script>
+<script type="application/json" id="p90-build">{"build_id":"0480fed62037","certified_skills":10,"data_as_of_utc":"2026-12-02T14:11:14Z","total_blind_failures":0,"total_blind_trials":336}</script>
 
 <script>
 (function () {
@@ -1173,7 +1280,9 @@ footer a { display: inline-flex; align-items: center; min-height: 24px; }
     }));
     $("logos").hidden = !logos.length;
     fill($("names"), sp.length ? rest.map(function (x) { return h("li", null, sponsorLink(x, h("span", { text: x.name }))); })
-      : [h("li", null, h("span", { cls: "empty", text: "No sponsors yet." }))]);
+      : [h("li", { cls: "is-empty" }, h("span", { cls: "empty", text: "No sponsors yet." }))]);
+    $("wall-count").textContent = sp.length ? nf.format(sp.length) + " listed" : "Open";
+    $("wall-tiers").hidden = sp.length > 0;
   }
 
   function render(f) {
@@ -1192,6 +1301,153 @@ footer a { display: inline-flex; align-items: center; min-height: 24px; }
       $("b-asof").setAttribute("datetime", lt);
       $("b-asof").textContent = ld.toLocaleString("en-US", { timeZone: "UTC", month: "short", day: "numeric", year: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }) + " UTC";
     }
+  }
+
+  /* ---------- Navigation: mobile drawer, repeat-hash jump, and current-section indicator ---------- */
+  // The desk's unit list renders after a random 0 to 2 s wait and pushes every later section down. Scroll anchoring
+  // holds a jump that has finished, but not one still in its smooth scroll or a load with a hash, so hookNav sets this
+  // to land the last jump again once the desk renders.
+  var relandHash = function () {};
+  function hookNav() {
+    var header = $("site-header"), toggle = $("nav-toggle"), nav = $("site-nav");
+    if (!header || !toggle || !nav) return;
+    header.setAttribute("data-nav-ready", "1");
+    toggle.hidden = false;
+    var links = [].slice.call(nav.querySelectorAll('a[href^="#"]'));
+    var ids = links.map(function (a) { return a.getAttribute("href").slice(1); });
+    var desktopMQ = matchMedia("(min-width: 960px)");
+    var reducedMQ = matchMedia("(prefers-reduced-motion: reduce)");
+    var lockId = "", lockTimer = null;
+
+    function setOpen(open) {
+      if (open) {
+        nav.style.top = Math.round(header.getBoundingClientRect().bottom) + "px";
+        header.setAttribute("data-nav-open", "1");
+      } else {
+        header.removeAttribute("data-nav-open");
+        nav.style.top = "";
+      }
+      toggle.setAttribute("aria-expanded", String(open));
+      toggle.setAttribute("aria-label", open ? "Close navigation menu" : "Open navigation menu");
+    }
+    function setCurrent(activeId) {
+      links.forEach(function (a) {
+        if (a.getAttribute("href") === "#" + activeId) a.setAttribute("aria-current", "location");
+        else a.removeAttribute("aria-current");
+      });
+    }
+    function clearLock() {
+      lockId = "";
+      if (lockTimer) { clearTimeout(lockTimer); lockTimer = null; }
+    }
+    function lockTo(id) {
+      clearLock();
+      lockId = id;
+      setCurrent(id);
+      if (id) lockTimer = setTimeout(function () { clearLock(); syncCurrent(); }, 700);
+    }
+    function syncCurrent() {
+      var h = header.getBoundingClientRect().height + 36;
+      var atBottom = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 4;
+      if (lockId) {
+        var locked = $(lockId);
+        var arrived = (atBottom && lockId === ids[ids.length - 1]) || (locked && locked.getBoundingClientRect().top <= h);
+        if (!arrived) { setCurrent(lockId); return; }
+        clearLock();
+      }
+      if (atBottom && ids.length) { setCurrent(ids[ids.length - 1]); return; }
+      var active = "";
+      ids.forEach(function (id) {
+        var el = $(id);
+        if (el && !el.hidden && el.getBoundingClientRect().top <= h) active = id;
+      });
+      setCurrent(active);
+    }
+
+    toggle.addEventListener("click", function () {
+      setOpen(header.getAttribute("data-nav-open") !== "1");
+    });
+    nav.addEventListener("click", function (e) {
+      if (e.target === nav && header.getAttribute("data-nav-open") === "1") setOpen(false);
+    });
+    document.addEventListener("click", function (e) {
+      if (header.getAttribute("data-nav-open") === "1" && !header.contains(e.target)) setOpen(false);
+    });
+    document.addEventListener("keydown", function (e) {
+      if (e.key === "Escape" && header.getAttribute("data-nav-open") === "1") { setOpen(false); toggle.focus(); }
+    });
+    desktopMQ.addEventListener("change", function (e) { if (e.matches) setOpen(false); });
+    addEventListener("wheel", clearLock, { passive: true });
+    addEventListener("touchstart", clearLock, { passive: true });
+
+    // landing: the section of the last jump, and its top on screen once the jump stopped (null while it runs).
+    // A wheel, touch, key or pointer press ends it, and so does any later scroll that moved the section.
+    var landing = null, settleTimer = null;
+    var topOf = function (id) { return $(id).getBoundingClientRect().top; };
+    var jumpTo = function (id) { $(id).scrollIntoView({ block: "start", behavior: "instant" }); };
+    function land(id) { landing = { id: id, top: null, again: false }; }
+    function settle() {
+      if (!landing) return;
+      // A smooth scroll cut short by a correction can drift a few pixels as it ends, so land once more when it stops.
+      if (landing.again) { landing.again = false; jumpTo(landing.id); }
+      landing.top = topOf(landing.id);
+    }
+    ["wheel", "touchstart", "keydown", "pointerdown"].forEach(function (t) {
+      addEventListener(t, function () { landing = null; }, { passive: true, capture: true });
+    });
+    addEventListener("scroll", function () {
+      if (!landing) return;
+      if (landing.top != null) { if (Math.abs(topOf(landing.id) - landing.top) > 1) landing = null; return; }
+      clearTimeout(settleTimer); settleTimer = setTimeout(settle, 150);
+    }, { passive: true });
+    addEventListener("scrollend", settle);
+    relandHash = function () {
+      if (!landing || !($("units").compareDocumentPosition($(landing.id)) & Node.DOCUMENT_POSITION_FOLLOWING)) return;
+      jumpTo(landing.id);
+      if (landing.top == null) landing.again = true; else settle();
+    };
+    // A first visit with a hash; a reload or back keeps the browser's restored scroll, so it is left alone.
+    var navEntry = performance.getEntriesByType && performance.getEntriesByType("navigation")[0];
+    var startId = location.hash.slice(1);
+    if (startId && startId !== "top" && $(startId) && (!navEntry || navEntry.type === "navigate")) land(startId);
+
+    header.addEventListener("click", function (e) {
+      var a = e.target.closest('a[href^="#"]');
+      if (!a) return;
+      var href = a.getAttribute("href"), id = href.slice(1);
+      setOpen(false);
+      if (id === "top") {
+        clearLock();
+        setCurrent("");
+        if (location.hash === "#top") {
+          e.preventDefault();
+          window.scrollTo({ top: 0, behavior: reducedMQ.matches ? "auto" : "smooth" });
+        }
+        return;
+      }
+      var target = $(id);
+      if (!target) return;
+      lockTo(id);
+      land(id);
+      if (location.hash === href) {
+        e.preventDefault();
+        target.scrollIntoView({ block: "start", behavior: reducedMQ.matches ? "auto" : "smooth" });
+      }
+    });
+
+    var ticking = false;
+    addEventListener("scroll", function () {
+      if (ticking) return;
+      ticking = true;
+      requestAnimationFrame(function () { ticking = false; syncCurrent(); });
+    }, { passive: true });
+    addEventListener("scrollend", function () { clearLock(); syncCurrent(); });
+    addEventListener("hashchange", function () {
+      var id = location.hash ? location.hash.slice(1) : "";
+      if (ids.indexOf(id) >= 0) lockTo(id);
+      else if (id === "top") { clearLock(); setCurrent(""); }
+    });
+    syncCurrent();
   }
 
   /* ---------- Theme: sun shows in dark (switch to light), moon shows in light ---------- */
@@ -1249,12 +1505,12 @@ footer a { display: inline-flex; align-items: center; min-height: 24px; }
       units = (d && Array.isArray(d.units) ? d.units : []).filter(function (u) {
         return u && typeof u.id === "string" && ID_OK.test(u.id) && typeof u.level === "string" && LEVEL_OK.test(u.level);
       });
-      renderDeskFilters(); renderDesk();
+      renderDeskFilters(); renderDesk(); relandHash();
     }, function () {
       deskBusy = false; deskAt = Date.now();
       var wait = backoff(deskTries++);
       deskTimer = setTimeout(function () { deskTimer = null; fetchDesk(); }, wait);
-      $("desk-count").textContent = "Desk unavailable. Trying again in " + Math.ceil(wait / 1000) + " seconds.";
+      $("desk-count").textContent = "Desk offline. Retrying in " + Math.ceil(wait / 1000) + "s.";
     });
   }
   function poll() {
@@ -1277,7 +1533,7 @@ footer a { display: inline-flex; align-items: center; min-height: 24px; }
     };
   }
 
-  hookTheme(); hookDial(); hookDesk(); hookConnect(); hookSponsor();
+  hookNav(); hookTheme(); hookDial(); hookDesk(); hookConnect(); hookSponsor();
   matchMedia("(min-width: 720px)").addEventListener("change", function () { if (view) { drawDial(); readoutDefault(); } });
 
   // Local preview only: a #p90-preview JSON block stands in for the feed. The published page has none.

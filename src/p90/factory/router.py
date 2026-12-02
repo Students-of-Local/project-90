@@ -21,7 +21,7 @@ from pathlib import Path
 from p90.factory import providers, sdk_providers
 from p90.factory.lanes import CLI_PROVIDERS, ConfigError, Lane, LaneConfig, load_lanes, refusal
 from p90.factory.ledger import Ledger
-from p90.factory.outcomes import failed_models
+from p90.factory.outcomes import failed_models, stage_health
 from p90.factory.providers import ProviderError
 from p90.schema import repo_root
 
@@ -33,9 +33,22 @@ MAX_WAIT_SECONDS = 300
 DEFAULT_PARK_SECONDS = 3600
 FRAMING_TOKENS = 64
 FAILURES_BEFORE_ESCALATING = 2
+# Cross-family stage-health demotion: judge each (stage, model) on its last
+# STAGE_HEALTH_WINDOW outcomes once at least STAGE_HEALTH_MIN_SAMPLES exist (avoids
+# demoting on a short cold-start streak while still reacting within a wave and
+# recovering after a prompt or provider fix). Models below STAGE_HEALTH_THRESHOLD pass
+# rate are tried last within their tier for that stage (demoted, never banned).
+STAGE_HEALTH_WINDOW = 30
+STAGE_HEALTH_MIN_SAMPLES = 12
+STAGE_HEALTH_THRESHOLD = 0.40
 SMOKE_PROMPT = "Reply with the single word OK."
 SMOKE_MAX_TOKENS = 16
 BATCH_POLL_SECONDS = 30
+# Anthropic adaptive thinking shares max_tokens with visible text without honoring a small budget; reserve this
+# floor above max_tokens whenever an Anthropic candidate enables thinking so multi-file specs are not cut off.
+ADAPTIVE_THINKING_RESERVE = 16_384
+# Stages whose replies must be valid JSON objects; Gemini constrains decoding with response_mime_type.
+JSON_STAGES = frozenset({"spec", "generator", "dev_eval", "heldout_gen", "validation_gen", "coverage"})
 
 
 @dataclass(frozen=True)
@@ -44,6 +57,15 @@ class Candidate:
     model: str
     thinking: int = 0
     mode: str = "standard"
+
+
+def thinking_headroom(lane: Lane, candidate: Candidate) -> int:
+    """Tokens added above max_tokens so thinking does not steal the visible reply budget."""
+    if candidate.thinking <= 0:
+        return 0
+    if lane.provider == "anthropic":
+        return max(candidate.thinking, ADAPTIVE_THINKING_RESERVE)
+    return candidate.thinking
 
 
 @dataclass(frozen=True)
@@ -56,6 +78,7 @@ class Result:
     tokens_out: int
     tokens_thinking: int
     request_id: str
+    truncated: bool = False
 
 
 class RouteError(RuntimeError):
@@ -110,7 +133,7 @@ class NoOpenLane(RouteError):
     def __init__(
         self, task_kind: str, refused: list[tuple[str, str, str, str]], earliest_reset: datetime | None = None,
     ):
-        self.refused, self.earliest_reset = refused, earliest_reset
+        self.task_kind, self.refused, self.earliest_reset = task_kind, refused, earliest_reset
         detail = "; ".join(f"{lane}/{model}: {code} ({reason})" for lane, model, code, reason in refused)
         super().__init__(f"no open lane for {task_kind}: {detail}")
 
@@ -162,6 +185,7 @@ class Router:
     def route(
         self, task_kind: str, prompt: str, max_tokens: int, prefer: str | None = None,
         *, family_id: str = "", stage: str = "", avoid: frozenset[str] = frozenset(),
+        response_schema: dict | None = None,
     ) -> Result:
         """`prefer` (a lane id or a model) moves matches first; it cannot add a candidate. `avoid` (model families)
         drops every candidate of those families, so a reply a gate would refuse for its family is never bought.
@@ -175,13 +199,19 @@ class Router:
             raise RouteError(f"unknown task kind: {task_kind}")
         tier = tiers[self.tier_index(tiers, family_id, stage)]
         allowed = [c for c in tier if model_family(c.model) not in avoid]
-        candidates = sorted(allowed, key=lambda c: prefer not in (c.lane, c.model))
+        baseline = sorted(allowed, key=lambda c: prefer not in (c.lane, c.model))
+        safe_stage = self.ledger.redact(stage) if stage else ""
+        demoted = self._demoted_models(safe_stage) if safe_stage else {}
+        candidates = sorted(
+            baseline,
+            key=lambda c: (prefer not in (c.lane, c.model), self.ledger.redact(c.model) in demoted),
+        )
         refused: list[tuple[str, str, str, str]] = []
         if not candidates:
             raise NoOpenLane(task_kind, refused, None)
         key = self.request_key(prompt, max_tokens, family_id=family_id, stage=stage)
         for candidate in candidates if family_id and stage else ():
-            kept = self.ledger.cached_reply(reply_key(key, candidate.model))
+            kept = self.ledger.cached_reply(reply_key(key, candidate.model, candidate.thinking))
             if kept:
                 return self._kept_result(kept)
         # A batch already submitted for this request is collected before any refusal is
@@ -193,25 +223,75 @@ class Router:
                 result = self.collect(hold_id, refused)
             except BatchCollected:
                 # Another worker settled it after our lookup; its reply is kept for this stage.
-                kept = self.ledger.cached_reply(reply_key(key, hold["model"])) if family_id and stage else None
+                kept = (
+                    self.ledger.cached_reply(reply_key(key, hold["model"], int(hold.get("thinking") or 0)))
+                    if family_id and stage else None
+                )
                 if not kept:
                     raise
                 return self._kept_result(kept)
             if result:
                 return result
+            baseline = [c for c in baseline if (c.lane, c.model) != (hold["lane"], hold["model"])]
             candidates = [c for c in candidates if (c.lane, c.model) != (hold["lane"], hold["model"])]
         for candidate in candidates:
-            result = self.attempt(candidate, prompt, max_tokens, refused, family_id=family_id, stage=stage)
+            try:
+                result = self.attempt(
+                    candidate, prompt, max_tokens, refused, family_id=family_id, stage=stage,
+                    response_schema=response_schema,
+                )
+            except BatchPending:
+                self._log_demotion(safe_stage, candidate, baseline, prefer, demoted)
+                raise
             if result:
+                self._log_demotion(safe_stage, candidate, baseline, prefer, demoted)
                 return result
         raise NoOpenLane(task_kind, refused, self.earliest_reset({c.lane for c in candidates}))
+
+    def _demoted_models(self, safe_stage: str) -> dict[str, tuple[int, int]]:
+        """Models below STAGE_HEALTH_THRESHOLD on `safe_stage` with at least STAGE_HEALTH_MIN_SAMPLES outcomes."""
+        health = stage_health(self.ledger, safe_stage, window=STAGE_HEALTH_WINDOW)
+        return {
+            model: (passed, total)
+            for model, (passed, total) in health.items()
+            if total >= STAGE_HEALTH_MIN_SAMPLES and (passed / total) < STAGE_HEALTH_THRESHOLD
+        }
+
+    def _log_demotion(
+        self,
+        safe_stage: str,
+        chosen: Candidate,
+        baseline: list[Candidate],
+        prefer: str | None,
+        demoted: dict[str, tuple[int, int]],
+    ) -> None:
+        if not demoted:
+            return
+        chosen_model = self.ledger.redact(chosen.model)
+        if chosen_model in demoted:
+            return
+        chosen_pref = prefer not in (chosen.lane, chosen.model)
+        seen: set[str] = set()
+        for candidate in baseline:
+            if candidate is chosen:
+                break
+            if (prefer not in (candidate.lane, candidate.model)) != chosen_pref:
+                continue
+            model = self.ledger.redact(candidate.model)
+            if model in demoted and model not in seen:
+                seen.add(model)
+                passed, total = demoted[model]
+                LOG.info(
+                    "stage %s: demoted %s (pass rate %.1f%%, %d/%d samples); picked %s/%s",
+                    safe_stage, model, (passed / total) * 100, passed, total, chosen.lane, chosen_model,
+                )
 
     @staticmethod
     def _kept_result(kept: dict) -> Result:
         """A reply already paid for, returned again at no cost."""
         return Result(
             kept["text"], kept["lane"], kept["model"], Decimal(0), kept["tokens_in"], kept["tokens_out"],
-            kept["tokens_thinking"], kept["request_id"],
+            kept["tokens_thinking"], kept["request_id"], bool(kept.get("truncated", False)),
         )
 
     def earliest_reset(self, lanes: set[str]) -> datetime | None:
@@ -300,7 +380,10 @@ class Router:
             except Exception as exc:
                 raise RouteError(f"{lane.id} poll failed: {type(exc).__name__}") from None
             if reply:
-                kept = reply_key(key, hold["model"]) if hold.get("family_id") and hold.get("stage") else ""
+                kept = (
+                    reply_key(key, hold["model"], int(hold.get("thinking") or 0))
+                    if hold.get("family_id") and hold.get("stage") else ""
+                )
                 return self._settle(
                     hold_id, lane, hold["model"], "batch", reply, Decimal(hold["usd"]), batch_id, kept,
                 )
@@ -315,7 +398,7 @@ class Router:
 
     def attempt(
         self, candidate: Candidate, prompt: str, max_tokens: int, refused: list,
-        *, family_id: str = "", stage: str = "",
+        *, family_id: str = "", stage: str = "", response_schema: dict | None = None,
     ) -> Result | None:
         """One candidate: the reply, or None after adding why not to `refused`."""
         if any(value in prompt for value in self.key_values):
@@ -334,13 +417,15 @@ class Router:
         missing = [n for n in (lane.key_env, lane.account_env) if n and not self.env.get(n)]
         if missing:
             return no("no_key", f"{', '.join(missing)} is not set")
-        output_cap = max_tokens + candidate.thinking
+        output_cap = max_tokens + thinking_headroom(lane, candidate)
         worst = self.worst_case(lane, model, prompt, output_cap, candidate.mode)
         meta = {"family_id": family_id, "stage": stage}
         # The key on a batch hold marks it as submitting before the submit goes out.
         key = self.request_key(prompt, max_tokens, **meta) if candidate.mode == "batch" else ""
         hold, why = self.ledger.reserve(
-            lane, model, worst, now=self.now(), **meta, **({"request_key": key} if key else {})
+            lane, model, worst, now=self.now(), **meta,
+            **({"request_key": key} if key else {}),
+            **({"thinking": str(candidate.thinking)} if candidate.thinking else {}),
         )
         if why and why[0] == "pending":
             # Another worker holds this request: collect its batch, never submit it again.
@@ -348,19 +433,21 @@ class Router:
         if why:
             return no(*why)
 
+        json_output = stage in JSON_STAGES or response_schema is not None
+        schema_kw = {"response_schema": response_schema} if response_schema is not None else {}
         retries = {"rate_limit": 0, "server": 0}
         while True:
             try:
                 if key:
                     batch_id = self.submit(
                         lane, model, prompt, output_cap=output_cap, thinking=candidate.thinking,
-                        custom_id=key, env=self.env,
+                        custom_id=key, env=self.env, json_output=json_output, **schema_kw,
                     )
                     self.ledger.annotate_hold(hold, batch_id=batch_id)
                     return self.collect(hold, refused)
                 reply = self.caller(
                     lane, model, prompt, output_cap=output_cap, thinking=candidate.thinking,
-                    env=self.env, secrets=self.key_values,
+                    env=self.env, secrets=self.key_values, json_output=json_output, **schema_kw,
                 )
                 break
             except ProviderError as error:
@@ -383,11 +470,16 @@ class Router:
                 if error.kind == "usage_limit" or (
                     error.kind == "rate_limit" and (error.retry_after or 0) > MAX_WAIT_SECONDS
                 ):
-                    # Not billed: the provider refused before doing the work.
+                    # Not billed: the provider refused before doing the work. Park the lane and let the next lane answer.
                     until = self.now() + timedelta(seconds=error.retry_after or DEFAULT_PARK_SECONDS)
                     self.ledger.park(lane.id, until, error.reason)
                     self.ledger.release(hold)
                     return no("parked", f"{error.kind}; parked until {until.isoformat()}")
+                if error.kind == "timeout" and lane.kind == "subscription" and not error.maybe_billed:
+                    # Subscription CLI with no per-call price: release the $0 hold and fall through to the next lane
+                    # for this call without parking the lane, so cursor-cli stays immediately available.
+                    self.ledger.release(hold)
+                    return no("timeout", error.reason)
                 if error.kind == "timeout" or error.maybe_billed:
                     # Sent and maybe billed: never resent, never released, never bought again
                     # from the next lane in this call. The caller decides when to try again.
@@ -399,7 +491,10 @@ class Router:
                 raise
             except Exception as exc:  # unknown outcome: keep the hold, drop the message
                 raise RouteError(f"{lane.id} call failed: {type(exc).__name__}") from None
-        kept = reply_key(self.request_key(prompt, max_tokens, **meta), model) if family_id and stage else ""
+        kept = (
+            reply_key(self.request_key(prompt, max_tokens, **meta), model, candidate.thinking)
+            if family_id and stage else ""
+        )
         return self._settle(hold, lane, model, candidate.mode, reply, worst, kept=kept)
 
     def _settle(
@@ -427,8 +522,9 @@ class Router:
                 "text": reply.text, "lane": lane.id, "model": model, "family_id": held.get("family_id", ""),
                 "stage": held.get("stage", ""), "tokens_in": reply.tokens_in, "tokens_out": reply.tokens_out,
                 "tokens_thinking": reply.tokens_thinking, "request_id": reply.request_id,
+                "truncated": reply.truncated,
             })
-        return Result(reply.text, lane.id, model, cost, *usage, reply.request_id)
+        return Result(reply.text, lane.id, model, cost, *usage, reply.request_id, truncated=reply.truncated)
 
     def _wait_to_retry(self, lane: Lane, error: ProviderError, retries: dict[str, int]) -> bool:
         """Sleep and return True when the same call may be tried again."""
@@ -450,7 +546,8 @@ class Router:
 
 MODEL_FAMILIES = (
     ("anthropic", ("claude", "haiku", "sonnet", "opus")), ("google", ("gemini", "gemma")),
-    ("openai", ("gpt-oss",)), ("meta", ("llama",)), ("zai", ("glm",)),
+    ("openai", ("gpt-oss",)), ("meta", ("llama",)), ("zai", ("glm",)), ("nvidia", ("nemotron",)),
+    ("xai", ("grok",)), ("baidu", ("ernie", "baidu")),
 )
 
 
@@ -460,8 +557,9 @@ def model_family(model: str) -> str:
     return next((family for family, marks in MODEL_FAMILIES if any(mark in name for mark in marks)), "unknown")
 
 
-def reply_key(request_key: str, model: str) -> str:
-    return hashlib.sha256(f"{request_key}\0{model}".encode()).hexdigest()
+def reply_key(request_key: str, model: str, thinking: int = 0) -> str:
+    suffix = f"\0{thinking}" if thinking else ""
+    return hashlib.sha256(f"{request_key}\0{model}{suffix}".encode()).hexdigest()
 
 
 def route(task_kind: str, prompt: str, max_tokens: int, prefer: str | None = None, **context) -> Result:

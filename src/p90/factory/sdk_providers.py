@@ -11,11 +11,17 @@ import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 
-from p90.factory.lanes import Lane
+from p90.factory.lanes import CREDIT_ONLY_PROVIDERS, Lane
 from p90.factory.providers import TIMEOUT_SECONDS, ProviderError, Reply, classify, parse_retry_after
 
 
+def _require_credit_lane(lane: Lane) -> None:
+    if lane.provider in CREDIT_ONLY_PROVIDERS and lane.kind != "credit":
+        raise ProviderError("client", f"provider {lane.provider!r} is restricted to prepaid credit lanes; nothing was sent")
+
+
 def call_anthropic(lane: Lane, model: str, prompt: str, *, output_cap: int, thinking: int, env: Mapping[str, str]) -> Reply:
+    _require_credit_lane(lane)
     client = _anthropic_client(lane, env)
     params = _anthropic_params(model, prompt, output_cap, thinking)
     return _anthropic_reply(_anthropic_guard(lane, lambda: client.messages.create(**params)))
@@ -73,10 +79,12 @@ def _anthropic_reply(message) -> Reply:
         tokens_thinking=thinking,
         request_id=message.id,
         refused=getattr(message, "stop_reason", None) == "refusal",
+        truncated=getattr(message, "stop_reason", None) == "max_tokens",
     )
 
 
 def submit_anthropic_batch(lane: Lane, model: str, prompt: str, *, output_cap: int, thinking: int, custom_id: str, env: Mapping[str, str]) -> str:
+    _require_credit_lane(lane)
     client = _anthropic_client(lane, env)
     request = {"custom_id": custom_id, "params": _anthropic_params(model, prompt, output_cap, thinking)}
     return _anthropic_guard(lane, lambda: client.messages.batches.create(requests=[request])).id
@@ -136,11 +144,19 @@ def thinking_level(model: str, thinking: int = 0) -> str:
     return "minimal" if not thinking and "flash-lite" in model else "low"
 
 
-def _gemini_config(model: str, output_cap: int, thinking: int):
+def _gemini_config(
+    model: str, output_cap: int, thinking: int, *, json_output: bool = False, response_schema: dict | None = None,
+):
     types = _gemini()[2]
+    extra: dict = {}
+    if json_output or response_schema is not None:
+        extra["response_mime_type"] = "application/json"
+    if response_schema is not None:
+        extra["response_schema"] = response_schema
     return types.GenerateContentConfig(
         max_output_tokens=output_cap,
         thinking_config=types.ThinkingConfig(thinking_level=thinking_level(model, thinking)),
+        **extra,
     )
 
 
@@ -180,18 +196,29 @@ def _gemini_reply(response) -> Reply:
         request_id=response.response_id or "",
         refused=_gemini_refused(getattr(first, "finish_reason", None),
                                 getattr(response.prompt_feedback, "block_reason", None)),
+        truncated=getattr(getattr(first, "finish_reason", None), "name", getattr(first, "finish_reason", None)) == "MAX_TOKENS",
     )
 
 
-def call_gemini(lane: Lane, model: str, prompt: str, *, output_cap: int, thinking: int, env: Mapping[str, str]) -> Reply:
+def call_gemini(
+    lane: Lane, model: str, prompt: str, *, output_cap: int, thinking: int,
+    env: Mapping[str, str], json_output: bool = False, response_schema: dict | None = None,
+) -> Reply:
     client = _gemini_client(lane, env)
-    config = _gemini_config(model, output_cap, thinking)
+    config = _gemini_config(model, output_cap, thinking, json_output=json_output, response_schema=response_schema)
     return _gemini_reply(_gemini_guard(lane, lambda: client.models.generate_content(model=model, contents=prompt, config=config)))
 
 
-def submit_gemini_batch(lane: Lane, model: str, prompt: str, *, output_cap: int, thinking: int, custom_id: str, env: Mapping[str, str]) -> str:
+def submit_gemini_batch(
+    lane: Lane, model: str, prompt: str, *, output_cap: int, thinking: int,
+    custom_id: str, env: Mapping[str, str], json_output: bool = False, response_schema: dict | None = None,
+) -> str:
     client, types = _gemini_client(lane, env), _gemini()[2]
-    request = types.InlinedRequest(contents=prompt, config=_gemini_config(model, output_cap, thinking), metadata={"key": custom_id})
+    request = types.InlinedRequest(
+        contents=prompt,
+        config=_gemini_config(model, output_cap, thinking, json_output=json_output, response_schema=response_schema),
+        metadata={"key": custom_id},
+    )
     return _gemini_guard(lane, lambda: client.batches.create(model=model, src=[request])).name
 
 
@@ -222,8 +249,12 @@ def poll_gemini_batch(lane: Lane, batch_id: str, custom_id: str, *, env: Mapping
 
 
 def submit_batch(lane: Lane, model: str, prompt: str, **kwargs) -> str:
-    submit = submit_gemini_batch if lane.provider == "gemini" else submit_anthropic_batch
-    return submit(lane, model, prompt, **kwargs)
+    _require_credit_lane(lane)
+    if lane.provider == "gemini":
+        return submit_gemini_batch(lane, model, prompt, **kwargs)
+    kwargs.pop("json_output", None)
+    kwargs.pop("response_schema", None)
+    return submit_anthropic_batch(lane, model, prompt, **kwargs)
 
 
 def poll_batch(lane: Lane, batch_id: str, custom_id: str, *, env: Mapping[str, str]) -> Reply | None:
@@ -318,11 +349,13 @@ def _gemini_file_item(lane: Lane, row: dict) -> BulkItem:
         tokens_in=usage.get("promptTokenCount", 0), tokens_out=usage.get("candidatesTokenCount", 0),
         tokens_thinking=usage.get("thoughtsTokenCount", 0), request_id=response.get("responseId", ""),
         refused=_gemini_refused(first.get("finishReason"), (response.get("promptFeedback") or {}).get("blockReason")),
+        truncated=first.get("finishReason") == "MAX_TOKENS",
     ))
 
 
 def submit_bulk(lane: Lane, model: str, requests: list, *, env: Mapping[str, str]) -> str:
     """One batch holding every request; the batch id."""
+    _require_credit_lane(lane)
     if lane.provider == "gemini":
         client = _gemini_client(lane, env)
         return _gemini_guard(lane, lambda: client.batches.create(model=model, src=_gemini_src(client, model, requests))).name
