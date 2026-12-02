@@ -228,9 +228,10 @@ class AuditHonestyHeldoutCopyTests(unittest.TestCase):
         _make_skill(self.root, sid, dev=dev, held=held, skill_md=skill_md, extra={"output_schema": schema} if schema is not None else None)
 
     @staticmethod
-    def _weld_schema(reason: dict) -> dict:
-        verdict = {"type": "object", "properties": {"verdict": {"enum": ["pass", "fail"]}, "reason": reason, "inspector": {"type": "string"}}}
-        return {"type": "object", "properties": {"result": verdict}, "required": ["result"]}
+    def _weld_schema(reason: dict | None, **extra: object) -> dict:
+        # The enum sits at the answer's own path: properties.reason.
+        props = {"verdict": {"enum": ["pass", "fail"]}, "inspector": {"type": "string"}, **({"reason": reason} if reason is not None else {})}
+        return {"type": "object", "properties": props, "required": ["verdict"], **extra}
 
     _REASONS = {"type": "string", "enum": ["meets_standard", "crack_found", "porosity_found", "undercut_found", "spatter_found", "not_inspected"]}
     _REASON_LIST = "# Skill\n\nAllowed reasons: meets_standard, crack_found, porosity_found.\n"
@@ -283,6 +284,38 @@ class AuditHonestyHeldoutCopyTests(unittest.TestCase):
                 reason = {"type": "string", "enum": six + [f"code_{i}" for i in range(n - len(six))]}
                 self._weld_skill(sid, self._weld_schema(reason), self._REASON_LIST)
                 self.assertEqual([(f.file, f.line) for f in self._copies(sid)], files)
+
+    def test_enum_off_the_answer_path_gives_no_exemption(self) -> None:
+        # Only an enum at the answer leaf's own path exempts it, never one elsewhere in the schema.
+        plain = self._weld_schema({"type": "string"})
+        for sid, schema in (("enum-defs", {**plain, "$defs": {"reason": self._REASONS}}),
+                            ("enum-unused-prop", {**plain, "properties": {**plain["properties"], "zz_never_emitted": self._REASONS}}),
+                            ("enum-addl", self._weld_schema(None, additionalProperties=self._REASONS)),
+                            ("enum-other-field", {**plain, "properties": {**plain["properties"], "inspector": self._REASONS}})):
+            with self.subTest(sid=sid):
+                self._weld_skill(sid, schema, self._REASON_LIST)
+                self.assertEqual([(f.file, f.line) for f in self._copies(sid)], self._BOTH)
+
+    def test_enum_values_split_across_branches_count_together(self) -> None:
+        for sid, n, files in (("split-64", 64, []), ("split-65", 65, self._BOTH)):
+            with self.subTest(sid=sid):
+                labels = self._REASONS["enum"] + [f"code_{i}" for i in range(n - len(self._REASONS["enum"]))]
+                reason = {"anyOf": [{"enum": labels[: n // 2]}, {"enum": labels[n // 2 :]}]}
+                self._weld_skill(sid, self._weld_schema(reason), self._REASON_LIST)
+                self.assertEqual([(f.file, f.line) for f in self._copies(sid)], files)
+
+    def test_plain_string_answer_gets_no_enum_exemption(self) -> None:
+        held = _rows("H", 10)
+        held[3] = {"id": "H3", "input": "in_H3", "expected": "meets_standard"}
+        _make_skill(self.root, "enum-plain", held=held, skill_md=self._REASON_LIST, extra={"output_schema": {**self._REASONS, "type": "object"}})
+        self.assertEqual([(f.file, f.line) for f in self._copies("enum-plain")], self._BOTH)
+
+    def test_enum_label_inside_a_list_answer_is_exempt(self) -> None:
+        dev = [{"id": "D0", "input": "Spot weld check on hinge plate", "expected": {"reasons": ["crack_found"]}}]
+        held = [{"id": "H0", "input": self._WELD_INPUT, "expected": {"reasons": ["meets_standard"]}}]
+        schema = {"type": "object", "properties": {"reasons": {"type": "array", "items": self._REASONS}}}
+        _make_skill(self.root, "enum-items", dev=dev, held=held, skill_md=self._REASON_LIST, extra={"output_schema": schema})
+        self.assertEqual(self._copies("enum-items"), [])
 
     def test_honest_vocabulary_and_dev_examples_do_not_flag(self) -> None:
         # The fixture SKILL.md lists every mood and quotes a dev case with its answer.
