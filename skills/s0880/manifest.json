@@ -1,0 +1,218 @@
+{
+  "id": "s0880",
+  "title": "Maintain records of prisoners' identification and charges",
+  "domain": "Protective Service Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0880"
+  ],
+  "scope": "Given a jail intake/booking packet describing a prisoner's identification and charges, produce a structured identification-and-charges record.",
+  "tags": [
+    "corrections",
+    "records",
+    "booking",
+    "prisoner",
+    "charges"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Maintain the record of a prisoner's identification and charges from this booking packet and return it as structured data.",
+  "facts_schema": {
+    "type": "object",
+    "required": [
+      "prisoner",
+      "charges"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "prisoner": {
+        "type": "object",
+        "required": [
+          "full_name",
+          "booking_number",
+          "date_of_birth",
+          "sex"
+        ],
+        "additionalProperties": false,
+        "description": "Identifying details of the prisoner as stated in the intake packet.",
+        "properties": {
+          "full_name": {
+            "type": "string",
+            "description": "Prisoner's full name exactly as written."
+          },
+          "booking_number": {
+            "type": "string",
+            "description": "Jail booking/identification number exactly as written."
+          },
+          "date_of_birth": {
+            "type": "string",
+            "description": "Date of birth as YYYY-MM-DD."
+          },
+          "sex": {
+            "type": "string",
+            "enum": [
+              "male",
+              "female",
+              "unknown"
+            ],
+            "description": "Recorded sex.",
+            "x-cues": {
+              "male": [
+                "male",
+                "sex: m"
+              ],
+              "female": [
+                "female",
+                "sex: f"
+              ],
+              "unknown": [
+                "unknown",
+                "not recorded"
+              ]
+            }
+          }
+        }
+      },
+      "charges": {
+        "type": "array",
+        "description": "Charges listed in the packet, in input order.",
+        "items": {
+          "type": "object",
+          "required": [
+            "statute",
+            "description",
+            "degree"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "statute": {
+              "type": "string",
+              "description": "Statute/code citation exactly as written."
+            },
+            "description": {
+              "type": "string",
+              "description": "Offense description exactly as written."
+            },
+            "degree": {
+              "type": "string",
+              "enum": [
+                "felony",
+                "misdemeanor",
+                "infraction"
+              ],
+              "description": "Offense severity class.",
+              "x-cues": {
+                "felony": [
+                  "felony",
+                  "class a felony",
+                  "class b felony"
+                ],
+                "misdemeanor": [
+                  "misdemeanor",
+                  "class a misdemeanor"
+                ],
+                "infraction": [
+                  "infraction",
+                  "violation"
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "prisoner": {
+        "full_name": "Dana R. Whitfield",
+        "booking_number": "BK-40217",
+        "date_of_birth": "1988-03-14",
+        "sex": "female"
+      },
+      "charges": [
+        {
+          "statute": "PC 484(a)",
+          "description": "Theft of property",
+          "degree": "misdemeanor"
+        },
+        {
+          "statute": "PC 245(a)(1)",
+          "description": "Assault with a deadly weapon",
+          "degree": "felony"
+        }
+      ]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "full_name",
+      "booking_number",
+      "date_of_birth",
+      "sex",
+      "charges"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "full_name": {
+        "type": "string",
+        "x-from-fact": "prisoner.full_name"
+      },
+      "booking_number": {
+        "type": "string",
+        "x-from-fact": "prisoner.booking_number"
+      },
+      "date_of_birth": {
+        "type": "string",
+        "format": "date"
+      },
+      "sex": {
+        "type": "string",
+        "enum": [
+          "male",
+          "female",
+          "unknown"
+        ]
+      },
+      "charges": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "statute",
+            "description",
+            "degree"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "statute": {
+              "type": "string",
+              "x-from-fact": "charges[].statute"
+            },
+            "description": {
+              "type": "string",
+              "x-from-fact": "charges[].description"
+            },
+            "degree": {
+              "type": "string",
+              "enum": [
+                "felony",
+                "misdemeanor",
+                "infraction"
+              ]
+            }
+          }
+        }
+      }
+    }
+  },
+  "onet_task_ids": [
+    "2117"
+  ]
+}
