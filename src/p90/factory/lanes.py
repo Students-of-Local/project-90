@@ -17,7 +17,12 @@ from pathlib import Path
 from p90.schema import repo_root
 
 KINDS = ("free", "credit", "subscription")
-CLI_PROVIDERS = ("claude-cli", "cursor-cli")
+CLI_PROVIDERS = ("cursor-cli",)
+# The Claude CLI may not be used by the factory (owner, 2026-12-01).
+# Anthropic API lanes are restricted to existing prepaid credit lanes with an explicit positive budget_usd;
+# paid Anthropic plans/subscriptions stay refused (owner, 2026-12-01).
+FORBIDDEN_PROVIDERS = ("claude-cli",)
+CREDIT_ONLY_PROVIDERS = ("anthropic",)
 PROVIDERS = ("anthropic", "gemini", "openai", *CLI_PROVIDERS)
 MILLION = Decimal(1_000_000)
 
@@ -116,6 +121,8 @@ def refusal(
     lane: Lane, model: str, *, committed: Decimal, worst: Decimal, now: datetime
 ) -> tuple[str, str] | None:
     """(code, reason) when this call must not be made, else None. `committed` is spent plus held."""
+    if lane.provider in CREDIT_ONLY_PROVIDERS and lane.kind != "credit":
+        return "disabled", f"provider {lane.provider!r} is restricted to prepaid credit lanes"
     if not lane.enabled:
         return "disabled", "lane is disabled"
     if lane.not_after is not None and now >= lane.not_after:
@@ -173,6 +180,12 @@ def _lane(lane_id: str, row: dict) -> Lane:
         lane = Lane(id=lane_id, **{**row, "models": tuple(row["models"])})
     except (KeyError, TypeError) as exc:
         raise ConfigError(f"Bad lane {lane_id!r}: {exc}") from None
+    if lane.provider in FORBIDDEN_PROVIDERS:
+        raise ConfigError(f"Lane {lane_id!r}: the Claude CLI may not be used by the factory (owner, 2026-12-01).")
+    if lane.provider in CREDIT_ONLY_PROVIDERS and (lane.kind != "credit" or lane.budget_usd <= 0):
+        raise ConfigError(
+            f"Lane {lane_id!r}: provider {lane.provider!r} may only use prepaid credit lanes with a positive budget."
+        )
     if lane.kind not in KINDS or lane.provider not in PROVIDERS:
         raise ConfigError(f"Lane {lane_id!r} has an unknown kind or provider.")
     if lane.not_after is not None and (

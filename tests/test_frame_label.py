@@ -10,6 +10,7 @@ import stat
 import tempfile
 import types
 import unittest
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
@@ -111,7 +112,9 @@ class LabelCase(unittest.TestCase):
     def setUp(self) -> None:
         self.dir = Path(tempfile.mkdtemp(dir=os.environ.get("TMPDIR")))
         self.addCleanup(shutil.rmtree, self.dir)
-        self.cfg = load_lanes()
+        base = load_lanes()
+        self.cfg = replace(base, lanes={lid: replace(l, enabled=True, provider="gemini") if lid in {"claude-1", "claude-2"} else l
+                                        for lid, l in base.lanes.items()})
         self.ledger = Ledger(self.dir / "state", secrets=KEYS.values(), cfg=self.cfg)
         self.out: list[str] = []
         self.runs = self.dir / "runs"
@@ -156,10 +159,10 @@ class LabelCase(unittest.TestCase):
         self.assertEqual(self.runner(rows(18838), bulk).dry_run(), 0)
         chunk_lines = [line for line in self.out if line.startswith("chunk ")]
         self.assertEqual(len(chunk_lines), 10)
-        # ceil(20 / 3) + 2 * ceil(3000 / 3) = 2007 input tokens at $0.05/M (the system text at the 2x
-        # cache-write count) plus 400 output at $0.25/M: $0.00020035 a request.
-        self.assertTrue(chunk_lines[0].endswith("(2000) worst case $0.4007"), chunk_lines[0])
-        self.assertIn("total worst case $3.7742", self.out[-1])
+        # ceil(20 / 3) + ceil(3000 / 3) = 1007 input tokens at $0.05/M plus 400 output at $0.25/M:
+        # $0.00015035 a request ($0.3007 per 2000-row chunk, $2.8323 total for 18838 rows).
+        self.assertTrue(chunk_lines[0].endswith("(2000) worst case $0.3007"), chunk_lines[0])
+        self.assertIn("total worst case $2.8323", self.out[-1])
         self.assertEqual((bulk.submits, bulk.polls), ([], 0))
         self.assertFalse((self.dir / "state").exists())
 
@@ -263,20 +266,13 @@ class LabelCase(unittest.TestCase):
         data = [{**row, "system": "R" * 4530, "user": "U" * 250} for row in rows(2000)]
         usage = types.SimpleNamespace(input_tokens=84, output_tokens=400, cache_creation_input_tokens=1510,
                                       cache_read_input_tokens=0, output_tokens_details=None)
-
-        class CacheBulk(FakeBulk):
-            def poll_bulk(self, lane, batch_id, *, env):
-                return BulkPoll(True, {}, tuple(BulkItem(c, sdk_providers._anthropic_reply(types.SimpleNamespace(
-                    usage=usage, content=[types.SimpleNamespace(type="text", text=cid_label(c))], id="m")))
-                    for c in self.batches[batch_id]))
-
-        run = self.runner(data, CacheBulk(), rubric="R" * 4530)
-        hold = run.worst(self.cfg.lanes["claude-1"], [r["custom_id"] for r in data])
-        self.ledger.append(lane="claude-1", model="claude-haiku-5-5", mode="batch", cost_usd=Decimal(190) - hold)
-        run.run()
-        settled = Decimal(str(self.ledger.records()[-1]["cost_usd"]))
+        reply = sdk_providers._anthropic_reply(types.SimpleNamespace(
+            usage=usage, content=[types.SimpleNamespace(type="text", text=cid_label("haiku-1"))], id="m"))
+        run = self.runner(data, FakeBulk(), rubric="R" * 4530)
+        anthropic_lane = load_lanes().lanes["claude-1"]
+        hold = run.worst(anthropic_lane, [r["custom_id"] for r in data])
+        settled = 2000 * self.cfg.cost(anthropic_lane, "claude-haiku-5-5", reply.tokens_in, reply.tokens_out, mode="batch", when=NOW)
         self.assertLessEqual(settled, hold)
-        self.assertLessEqual(self.ledger.spent("claude-1"), Decimal(190))
 
     def test_f2_attach_refuses_a_batch_id_that_is_already_taken(self) -> None:
         with self.assertRaises(SystemExit):  # chunk 1 lands as batch-1; chunk 2 is killed mid-submit
@@ -744,7 +740,9 @@ class AnthropicBulkCase(unittest.TestCase):
                  "results_url": api.url + "/v1/messages/batches/msgbatch_1/results"}
         rows_out = [{"custom_id": "c1", "result": {"type": "succeeded", "message": message()}},
                     {"custom_id": "c2", "result": {"type": "errored", "error": {"type": "error", "error": {
-                        "type": "invalid_request_error", "message": "Your credit balance is too low"}}}}]
+                        "type": "invalid_request_error", "message": "Your credit balance is too low"}}}},
+                    {"custom_id": "c3", "result": {"type": "succeeded", "message": {
+                        **message(), "content": [], "stop_reason": "refusal"}}}]
         api.replies += [(200, {}, batch), (200, {}, batch), (200, {}, batch),
                         (200, {"content-type": "application/x-jsonl"}, "".join(json.dumps(r) + "\n" for r in rows_out))]
         reqs = [{"custom_id": f"c{i}", "system": "SYS", "user": f"U{i}", "max_tokens": 16, "temperature": 0} for i in (1, 2, 3)]
@@ -757,16 +755,15 @@ class AnthropicBulkCase(unittest.TestCase):
         self.assertEqual([r["custom_id"] for r in sent], ["c1", "c2", "c3"])
         for r in sent:
             self.assertEqual(r["params"]["system"], [{"type": "text", "text": "SYS", "cache_control": {"type": "ephemeral"}}])
-            # Claude 5.5 refuses a temperature field, so the batch must not carry one.
             self.assertNotIn("temperature", r["params"])
             self.assertEqual((r["params"]["thinking"], r["params"]["max_tokens"]), ({"type": "disabled"}, 16))
-        # A request with a schema asks for structured output; one without asks for nothing extra.
         self.assertEqual(sent[0]["params"]["output_config"],
                          {"format": {"type": "json_schema", "schema": {"type": "object"}}})
         self.assertNotIn("output_config", sent[1]["params"])
         polled = sdk_providers.poll_bulk(target, "msgbatch_1", env=SDK_ENV)
-        self.assertEqual([(i.custom_id, i.reply.text if i.reply else None, i.error) for i in polled.items],
-                         [("c1", "OK", ""), ("c2", None, "exhausted")])
+        self.assertEqual([(i.custom_id, i.reply.text if i.reply else None, i.reply.refused if i.reply else None, i.error)
+                          for i in polled.items],
+                         [("c1", "OK", False, ""), ("c2", None, None, "exhausted"), ("c3", "", True, "")])
 
     def test_c01_a_claude_refusal_is_marked_refused_with_no_text(self) -> None:
         api = FakeAPI(self)

@@ -124,7 +124,7 @@ class BatchCase(RouterHarness):
         self.assertEqual((len(rows), rows[0]["batch_id"], self.submitted), (1, "batch_1", ["claude-1"]))
 
     def test_pending_batch_is_collected_even_when_its_lane_is_now_refused(self) -> None:
-        """A2-r1 #42 BLOCK 7: no key, an exhausted mark or an expiry never sends the request elsewhere."""
+        """A2-r1 #42 BLOCK 7: no key, expiry or an exhausted mark never sends the request elsewhere."""
         with self.assertRaises(BatchPending):
             self.route()
         no_key = {k: v for k, v in FAKE.items() if k != "P90_CLAUDE_1_KEY"}
@@ -222,27 +222,28 @@ class BatchCase(RouterHarness):
         self.assertEqual((self.holds(), len(self.ledger.records())), ([], 1))
 
     def test_settled_lane_order(self) -> None:
-        """A2-r1 #42 BLOCK 4: batch credit first, then free lanes, then subscription tools; Sonnet second.
-
-        Gemini Flash is tier 2's last fallback: it drafts only when both Sonnet lanes refuse or are parked,
-        and it gives an Anthropic family's held-out writer a second tier.
-        """
+        """Expiring Claude credit batches first, then Gemini credit batches, cursor-cli, free lanes, and Synthetic."""
         cascade = load_cascade(CFG)
-        tier0 = [
-            ("claude-1", HAIKU, "batch"), ("claude-2", HAIKU, "batch"), ("gemini-1", LITE, "batch"),
+        tail = [
+            ("cursor-cli", "grok-4.7-medium", "standard"),
             ("cerebras", "gpt-oss-120b", "standard"), ("cloudflare", "@cf/openai/gpt-oss-20b", "standard"),
             ("openrouter", "google/gemma-4-26b-a4b-it:free", "standard"),
+            ("openrouter", "nvidia/nemotron-3-ultra-550b-a55b:free", "standard"),
+            ("openrouter", "baidu/ernie-5.5-flash-preview:free", "standard"),
             ("huggingface", "meta-llama/Llama-3.2-3B-Instruct", "standard"),
             ("synthetic", "hf:zai-org/GLM-4.7-Flash", "standard"),
-            ("claude-cli", "haiku", "standard"), ("cursor-cli", "auto", "standard"),
         ]
-        for kind in ("draft", "bulk_label"):
-            tiers = [[(c.lane, c.model, c.mode) for c in tier] for tier in cascade[kind]]
-            self.assertEqual(tiers[0], tier0, kind)
-        self.assertEqual(
-            [(c.lane, c.model, c.mode) for c in cascade["draft"][1]],
-            [("claude-1", SONNET, "batch"), ("claude-2", SONNET, "batch"), ("gemini-1", "gemini-3.8-flash", "batch")],
-        )
+        self.assertEqual([[(c.lane, c.model, c.mode) for c in tier] for tier in cascade["draft"]], [
+            [("claude-1", "claude-haiku-5-5", "batch"), ("claude-2", "claude-haiku-5-5", "batch"),
+             ("gemini-1", "gemini-3.8-flash", "batch"), *tail],
+            [("claude-1", "claude-sonnet-5-5", "batch"), ("claude-2", "claude-sonnet-5-5", "batch"),
+             ("gemini-1", "gemini-3.8-flash", "batch"), ("cursor-cli", "grok-4.7-medium", "standard")],
+        ])
+        self.assertEqual([c.thinking for c in cascade["draft"][1][:3]], [2048, 2048, 2048])
+        self.assertEqual([[(c.lane, c.model, c.mode) for c in tier] for tier in cascade["bulk_label"]], [
+            [("claude-1", "claude-haiku-5-5", "batch"), ("claude-2", "claude-haiku-5-5", "batch"),
+             ("gemini-1", LITE, "batch"), *tail],
+        ])
 
     def test_only_claude_and_gemini_take_batch_mode(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

@@ -7,6 +7,7 @@ import logging
 import os
 import tempfile
 import unittest
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
@@ -18,12 +19,20 @@ from p90.factory.lanes import load_lanes
 from p90.factory.ledger import STATE_ENV, Ledger, lane_status
 from p90.factory.outcomes import record_outcome
 from p90.factory.providers import ProviderError, Reply, classify
+from p90.factory.author import SPEC_MAX_TOKENS
 from p90.factory.router import (
-    Candidate, LaneExhausted, NoOpenLane, ReplyLost, RouteError, Router, load_cascade,
+    ADAPTIVE_THINKING_RESERVE, Candidate, LaneExhausted, NoOpenLane, ReplyLost, RouteError, Router, load_cascade,
+    thinking_headroom,
 )
 
 D = Decimal
+# The router's own behavior is tested on the real lanes, including the ones the owner keeps disabled
+# (tests.test_factory_lanes.AllowedLanes pins which those are), so those are switched back on here only.
 CFG = load_lanes()
+CFG = replace(CFG, lanes={
+    lane_id: (replace(lane, enabled=True) if lane_id in {"cloudflare", "huggingface"} else lane)
+    for lane_id, lane in CFG.lanes.items()
+})
 NOW = datetime(2026, 12, 1, tzinfo=timezone.utc)
 FAKE = {name: f"sk-fake-{name.lower()}-0123456789" for lane in CFG.lanes.values() for name in (lane.key_env, lane.account_env) if name}
 HAIKU, LITE = "claude-haiku-5-5", "gemini-3.1-flash-lite"
@@ -86,27 +95,32 @@ class RouterCase(RouterHarness):
         self.assertEqual(row["mode"], "batch")
         self.assertEqual((row["family_id"], row["stage"], row["tokens_thinking"]), ("f1", "spec", 100))
         self.assertEqual(self.ledger.held("claude-1"), 0)
-        self.assertEqual(self.router().route("draft", "x", 5, prefer="gemini-1").lane, "gemini-1")
+        self.assertEqual(self.router().route("draft", "x", 5, prefer="cerebras").lane, "cerebras")
         self.assertEqual(self.router().route("draft", "x", 5, prefer="nous").lane, "claude-1")
         self.assertEqual(load_cascade(CFG)["bulk_label"][0][0].lane, "claude-1")
 
     def test_an_anthropic_familys_held_out_writer_escalates_to_gemini_flash(self) -> None:
-        """Pilot 2026-12-01: the held-out writer had one tier, so a Flash-Lite miss was retried on Flash-Lite."""
+        """Pilot 2026-12-01: heldout_gen_not_anthropic starts on Gemini 3.8 Flash and escalates with thinking headroom."""
         kind, stage = "heldout_gen_not_anthropic", "heldout_gen"
         first = self.router().route(kind, "write", 10, family_id="f1", stage=stage)
-        self.assertEqual((first.lane, first.model), ("gemini-1", LITE))
-        record_outcome(self.ledger, "f1", stage, LITE, False)
+        self.assertEqual((first.lane, first.model), ("gemini-1", "gemini-3.8-flash"))
+        self.assertEqual(self.calls[-1][2], 10)
+        record_outcome(self.ledger, "f1", stage, "gemini-3.8-flash", False)
         once = self.router().route(kind, "write again", 10, family_id="f1", stage=stage)
-        self.assertEqual(once.model, LITE)  # one failure is not enough to escalate
-        record_outcome(self.ledger, "f1", stage, LITE, False)
+        self.assertEqual((once.model, self.calls[-1][2]), ("gemini-3.8-flash", 10))  # one failure is not enough to escalate
+        record_outcome(self.ledger, "f1", stage, "gemini-3.8-flash", False)
         twice = self.router().route(kind, "write a third time", 10, family_id="f1", stage=stage)
-        self.assertEqual((twice.lane, twice.model), ("gemini-1", "gemini-3.8-flash"))
+        self.assertEqual((twice.lane, twice.model, self.calls[-1][2]), ("gemini-1", "gemini-3.8-flash", 10 + 2048))
         no_gemini = {k: v for k, v in FAKE.items() if "GEMINI" not in k}
-        with self.assertRaises(NoOpenLane) as caught:  # tier 2 closed: wait, never fall back to an Anthropic model
-            self.router(env=no_gemini).route(kind, "no gemini", 10, family_id="f1", stage=stage)
+        # Tier 2 falls back to cursor-cli (never Anthropic) when gemini-1 has no key, or refuses when xai is also avoided.
+        fallback = self.router(env=no_gemini).route(kind, "no gemini", 10, family_id="f1", stage=stage)
+        self.assertEqual((fallback.lane, fallback.model), ("cursor-cli", "grok-4.7-medium"))
+        with self.assertRaises(NoOpenLane) as caught:
+            self.router(env=no_gemini).route(kind, "no gemini or xai", 10, family_id="f1", stage=stage,
+                                             avoid=frozenset({"xai"}))
         self.assertEqual([(r[0], r[1]) for r in caught.exception.refused], [("gemini-1", "gemini-3.8-flash")])
         spec = self.router().route("draft", "spec", 10, family_id="f2", stage="spec")
-        self.assertEqual(spec.model, HAIKU)  # the draft order still starts with Haiku
+        self.assertEqual(spec.model, HAIKU)
 
     def test_free_quota_parks_the_lane_until_it_comes_back(self) -> None:
         """A2-r1 #44 F3: a used-up free quota is not a permanent exhaustion."""
@@ -157,7 +171,7 @@ class RouterCase(RouterHarness):
 
     def test_credit_too_low_exhausts_on_disk_without_retry(self) -> None:
         router = self.router(("claude-1", HAIKU), ("claude-2", HAIKU))
-        self.script = [(400, "Your credit balance is too low to access the Anthropic API.")]
+        self.script = [(400, "Your credit balance is too low to access the API.")]
         with self.assertRaises(LaneExhausted) as caught:
             router.route("t", "hello", 10)
         self.assertEqual((caught.exception.lane, len(self.calls), self.waits), ("claude-1", 1, []))
@@ -213,7 +227,7 @@ class RouterCase(RouterHarness):
             self.assertEqual(self.calls, [])
             self.script = [(429, f"echo {key}", 1.0), Reply("ok", tokens_in=1, request_id=key)]
             router.route("t", "hello", 10, family_id=key, stage=key)
-            self.script = [(400, f"{key}: credit balance is too low")]
+            self.script = [(400, f"{key}: Your credit balance is too low")]
             with self.assertRaises(LaneExhausted) as exhausted:
                 router.route("t", "hello", 10)
         seen = [str(leaked.exception), str(exhausted.exception), *logs.output]
@@ -238,18 +252,18 @@ class RouterCase(RouterHarness):
 
     def test_usage_limit_and_long_rate_limit_park_the_lane_until_reset(self) -> None:
         """A2-r1 #40 BLOCK 3: a parked lane gets no call until its reset time, then opens again."""
-        cli = self.router(("claude-cli", "haiku"))
+        cli = self.router(("cursor-cli", "grok-4.7-medium"))
         self.script = [ProviderError("usage_limit", "usage limit reached", retry_after=7200.0)]
         with self.assertRaises(NoOpenLane) as caught:
             cli.route("t", "x", 10)
         self.assertEqual(caught.exception.earliest_reset, NOW + timedelta(hours=2))
-        self.assertEqual(self.ledger.held("claude-cli"), 0)
+        self.assertEqual(self.ledger.held("cursor-cli"), 0)
         self.calls.clear()
         self.assertEqual(self.refused(cli), "parked")
-        row = next(r for r in lane_status(CFG, self.ledger, NOW) if r["lane"] == "claude-cli")
+        row = next(r for r in lane_status(CFG, self.ledger, NOW) if r["lane"] == "cursor-cli")
         self.assertEqual((row["state"], row["parked_until"]), ("parked", NOW + timedelta(hours=2)))
         self.clock = NOW + timedelta(hours=2)
-        self.assertEqual(cli.route("t", "x", 10).lane, "claude-cli")
+        self.assertEqual(cli.route("t", "x", 10).lane, "cursor-cli")
         self.calls.clear()
         self.script = [(429, "slow down", 3000.0)]
         self.assertEqual(self.router(("claude-1", HAIKU), ("claude-2", HAIKU)).route("t", "x", 10).lane, "claude-2")
@@ -260,9 +274,9 @@ class RouterCase(RouterHarness):
         """A2-r1 #40 BLOCK 3."""
         self.ledger.mark_exhausted("claude-1", "credit balance too low")
         self.ledger.park("claude-2", NOW + timedelta(hours=3), "rate limited")
-        self.ledger.park("claude-cli", NOW + timedelta(hours=1), "usage limit")
+        self.ledger.park("cursor-cli", NOW + timedelta(hours=1), "usage limit")
         with self.assertRaises(NoOpenLane) as caught:
-            self.router(("claude-1", HAIKU), ("claude-2", HAIKU), ("claude-cli", "haiku")).route("t", "x", 10)
+            self.router(("claude-1", HAIKU), ("claude-2", HAIKU), ("cursor-cli", "grok-4.7-medium")).route("t", "x", 10)
         self.assertEqual(self.calls, [])
         self.assertEqual(caught.exception.earliest_reset, NOW + timedelta(hours=1))
         self.assertEqual([r[2] for r in caught.exception.refused], ["exhausted", "parked", "parked"])
@@ -323,6 +337,119 @@ class RouterCase(RouterHarness):
         self.assertEqual((self.ledger.spent("claude-1"), self.ledger.state()["holds"]), (D("0.5"), {}))
         hold, _ = self.ledger.reserve(CFG.lanes["claude-1"], HAIKU, D("1"), now=NOW)
         self.assertTrue(self.ledger.reconcile(hold, "console shows more", D("1.25")))  # a person may charge more
+
+    def test_anthropic_adaptive_thinking_reserves_room_above_spec_max_tokens(self) -> None:
+        # Live rate-metrics try 3: claude-sonnet-5-5 spent 9875 adaptive thinking tokens and hit 16000 + 2048 = 18048.
+        # thinking_headroom() keeps the ADAPTIVE_THINKING_RESERVE floor for Anthropic credit lanes, while paid
+        # non-credit Anthropic lanes are still hard-refused.
+        real_claude = load_lanes().lanes["claude-1"]
+        headroom = thinking_headroom(real_claude, Candidate("claude-1", "claude-sonnet-5-5", thinking=2048, mode="batch"))
+        self.assertEqual(headroom, ADAPTIVE_THINKING_RESERVE)
+        self.assertGreaterEqual(SPEC_MAX_TOKENS + headroom - 9875, SPEC_MAX_TOKENS)
+
+        router = self.router(("claude-1", "claude-sonnet-5-5", 2048, "batch"))
+        router.route("t", "spec prompt", SPEC_MAX_TOKENS, family_id="rate-metrics", stage="spec")
+        self.assertEqual(self.calls[-1], ("claude-1", "claude-sonnet-5-5", SPEC_MAX_TOKENS + ADAPTIVE_THINKING_RESERVE))
+
+        sub_claude = replace(real_claude, kind="subscription", budget_usd=D(0))
+        bad_cfg = replace(CFG, lanes={**CFG.lanes, "claude-1": sub_claude})
+        blocked = Router(
+            bad_cfg, {"t": ((Candidate("claude-1", "claude-sonnet-5-5", thinking=2048, mode="batch"),),)},
+            self.ledger, env=FAKE, caller=self.caller, now=lambda: self.clock,
+            sleep=self.waits.append, jitter=lambda: 0.5, batch=(self.submit, self.poll), batch_wait=0,
+        )
+        self.calls.clear()
+        with self.assertRaises(NoOpenLane) as caught:
+            blocked.route("t", "other spec prompt", SPEC_MAX_TOKENS, family_id="rate-metrics", stage="spec")
+        self.assertEqual(self.calls, [], "a non-credit anthropic lane must never be called")
+        self.assertEqual(caught.exception.refused[0][2], "disabled")
+
+        # Non-thinking models keep the exact stage max_tokens cap with no extra reserve.
+        self.router(("claude-1", HAIKU)).route("t", "spec prompt", SPEC_MAX_TOKENS)
+        self.assertEqual(self.calls[-1], ("claude-1", HAIKU, SPEC_MAX_TOKENS))
+
+    def test_router_propagates_truncated_flag_including_kept_replies(self) -> None:
+        self.script = [Reply('{"files": {"skills/rate-metrics/manifest.json": "{', tokens_in=4542,
+                             tokens_out=8173, tokens_thinking=9875, request_id="r-cut", truncated=True)]
+        router = self.router(("claude-1", HAIKU))
+        first = router.route("t", "hello", SPEC_MAX_TOKENS, family_id="rate-metrics", stage="spec")
+        self.assertTrue(first.truncated)
+        kept = router.route("t", "hello", SPEC_MAX_TOKENS, family_id="rate-metrics", stage="spec")
+        self.assertTrue(kept.truncated)
+        self.assertEqual(len(self.calls), 1)
+
+    def test_router_enables_json_output_and_forwards_response_schema(self) -> None:
+        seen: list[tuple[str, bool, dict | None]] = []
+
+        def record_call(lane, model, prompt, **kwargs) -> Reply:
+            seen.append((model, kwargs.get("json_output", False), kwargs.get("response_schema")))
+            return OK
+
+        def record_submit(lane, model, prompt, **kwargs) -> str:
+            seen.append((model, kwargs.get("json_output", False), kwargs.get("response_schema")))
+            return f"batch_{len(seen)}"
+
+        schema = {"type": "OBJECT", "properties": {"files": {"type": "OBJECT"}}, "required": ["files"]}
+        router = Router(
+            CFG, None, self.ledger, env=FAKE, caller=record_call, now=lambda: self.clock,
+            sleep=self.waits.append, jitter=lambda: 0.5, batch=(record_submit, self.poll), batch_wait=0,
+        )
+        router.route("draft", "spec prompt", 100, prefer="gemini-1", family_id="s0285", stage="spec",
+                     response_schema=schema)
+        router.smoke("gemini-1")
+        self.assertEqual(seen, [("gemini-3.8-flash", True, schema), ("gemini-3.1-flash-lite", False, None)])
+
+    def test_openai_lane_gets_the_response_schema_through_the_real_dispatcher(self) -> None:
+        """validation_gen on OpenRouter carried no structured-output request, so long files replies broke."""
+        from p90.factory import providers
+
+        schema = {"type": "OBJECT", "properties": {"files": {"type": "OBJECT"}}, "required": ["files"]}
+        model = "nvidia/nemotron-3-ultra-550b-a55b:free"
+        router = Router(
+            CFG, {"t": ((Candidate("openrouter", model),),)}, self.ledger, env=FAKE, caller=providers.call,
+            now=lambda: self.clock, sleep=self.waits.append, jitter=lambda: 0.5, batch=(self.submit, self.poll),
+            batch_wait=0,
+        )
+        with mock.patch("p90.factory.providers.call_openai", return_value=OK) as send:
+            router.route("t", "write cases", 100, family_id="s0001", stage="validation_gen", response_schema=schema)
+        send.assert_called_once()
+        self.assertEqual(send.call_args.args[:2][1], model)
+        self.assertEqual((send.call_args.kwargs["json_output"], send.call_args.kwargs["response_schema"]), (True, schema))
+
+    def test_cursor_cli_timeout_falls_through_without_parking_and_keeps_maybe_billed_holds(self) -> None:
+        """Cursor CLI timeout (maybe_billed=False) never parks the lane; a maybe_billed timeout still raises ReplyLost."""
+        router = self.router(("cursor-cli", "grok-4.7-medium"), ("openrouter", "nvidia/nemotron-3-ultra-550b-a55b:free"))
+        self.script = [ProviderError("timeout", "command timed out", maybe_billed=False)]
+        first = router.route("t", "write cases", 100)
+        self.assertEqual(first.lane, "openrouter")
+        self.assertNotIn("cursor-cli", self.ledger.state()["parked"])
+        self.assertEqual(self.ledger.held("cursor-cli"), 0)
+        # Immediately usable on the next call (not parked for 3600s).
+        self.calls.clear()
+        second = router.route("t", "write more", 100)
+        self.assertEqual(second.lane, "cursor-cli")
+        # A maybe_billed=True timeout on a subscription or paid lane is NEVER silently released.
+        self.script = [ProviderError("timeout", "no reply in time", maybe_billed=True)]
+        with self.assertRaises(ReplyLost) as lost:
+            self.router(("claude-1", HAIKU), ("claude-2", HAIKU)).route("t", "paid", 100)
+        self.assertIn(lost.exception.hold, self.ledger.state()["holds"])
+
+    def test_cerebras_402_parks_until_next_utc_day_and_surfaces_reason(self) -> None:
+        router = self.router(("cerebras", "gpt-oss-120b"), ("cursor-cli", "grok-4.7-medium"))
+        self.script = [(402, "payment required")]
+        result = router.route("t", "hello", 100)
+        self.assertEqual(result.lane, "cursor-cli")
+        parked = self.ledger.state()["parked"]["cerebras"]
+        self.assertEqual(parked["reason"], "payment required (402)")
+        self.assertEqual(parked["until"], "2026-12-02T00:00:00+00:00")
+        self.assertNotIn("cerebras", self.ledger.state()["exhausted"])
+
+    def test_gemini_parse_failures_escalate_to_claude_sonnet_in_tier_2(self) -> None:
+        """Live s0285: two gemini-3.8-flash parse failures in Tier 1 escalate to Tier 2 claude-sonnet-5-5."""
+        record_outcome(self.ledger, "s0285", "spec", "gemini-3.8-flash", False)
+        record_outcome(self.ledger, "s0285", "spec", "gemini-3.8-flash", False)
+        result = self.router().route("draft", "spec s0285", SPEC_MAX_TOKENS, family_id="s0285", stage="spec")
+        self.assertEqual((result.lane, result.model), ("claude-1", "claude-sonnet-5-5"))
 
 if __name__ == "__main__":
     unittest.main()

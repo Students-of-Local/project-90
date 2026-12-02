@@ -12,7 +12,7 @@ from p90.cli import main
 from p90.factory.ledger import STATE_ENV, LedgerError
 from p90.factory.outcomes import outcomes, record_outcome, report
 from p90.factory.router import NoOpenLane, RouteError, load_cascade
-from tests.test_factory_router import CFG, FAKE, HAIKU, RouterHarness
+from tests.test_factory_router import CFG, FAKE, HAIKU, LITE, RouterHarness
 
 D = Decimal
 SONNET = "claude-sonnet-5-5"
@@ -30,10 +30,10 @@ class EscalationCase(RouterHarness):
         self.gate_fail(HAIKU, family="other")
         self.gate_fail(HAIKU, stage="generator")
         record_outcome(self.ledger, "f1", "spec", HAIKU, True)
-        self.assertEqual(self.draft(), HAIKU)
-        self.gate_fail("gemini-3.1-flash-lite")  # any model of the cheaper tier counts
+        self.assertEqual((self.draft(), self.calls[-1][2]), (HAIKU, 10))
+        self.gate_fail("gpt-oss-120b")  # any model of the cheaper tier counts
         self.assertEqual(self.draft(), SONNET)
-        self.assertEqual(self.draft("fresh"), HAIKU)
+        self.assertEqual((self.draft("fresh"), self.calls[-1][2]), (HAIKU, 10))
 
     def test_closed_lanes_never_escalate(self) -> None:
         """A2-r1 #41 LOW 14: one real failure plus repeated refusals must not add up to an escalation."""
@@ -43,7 +43,7 @@ class EscalationCase(RouterHarness):
         for _ in range(3):
             with self.assertRaises(NoOpenLane) as caught:
                 self.draft()
-            self.assertEqual({row[1] for row in caught.exception.refused} & {SONNET}, set())
+            self.assertEqual(len(caught.exception.refused), len(load_cascade(CFG)["draft"][0]))
         self.assertEqual((self.calls, len(outcomes(self.ledger))), ([], 1))
 
     def test_report_takes_spend_from_the_ledger_per_family(self) -> None:
@@ -51,7 +51,7 @@ class EscalationCase(RouterHarness):
         router = self.router()
         for n, (family, stage) in enumerate((("f1", "spec"), ("f1", "spec"), ("f1", "generator"), ("f2", "spec"))):
             router.route("draft", f"hello {n}", 10, family_id=family, stage=stage)
-        router.smoke("claude-1")
+        router.smoke("gemini-1")
         self.gate_fail(HAIKU)
         record_outcome(self.ledger, "f1", "spec", HAIKU, True)
         record_outcome(self.ledger, "f1", "spec", HAIKU, True)
@@ -84,7 +84,7 @@ class EscalationCase(RouterHarness):
         with self.assertRaises(NoOpenLane):
             self.router().smoke("nous")
         with self.assertRaises(RouteError):
-            self.router().smoke("claude-cli")
+            self.router().smoke("cursor-cli")
 
     def test_status_table_shows_a_smoke_sized_spend(self) -> None:
         self.spend("claude-1", "0.0000036")

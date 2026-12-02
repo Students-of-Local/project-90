@@ -16,12 +16,12 @@ from unittest import mock
 
 from p90 import attempts
 from p90.catalog import CertificationReport
-from p90.factory.author import Author, protocol, registry_shard
+from p90.factory.author import GATES, Author, protocol, registry_shard
 from p90.factory.family import family_sha256
-from p90.factory.grade import COVERAGE_BLOCK, Grader, core_sha256
+from p90.factory.grade import COVERAGE_BLOCK, Grader, base_protocol, check_protocol, core_sha256
 from p90.factory.grade import git as grade_git
 from p90.factory.outcomes import outcomes, record_outcome
-from p90.factory.queue import GIT_SAFE, GradeContext, HeldoutFailed, QueueError
+from p90.factory.queue import GIT_SAFE, OLDER_SPEC_REASON, GradeContext, HeldoutFailed, OlderSpec, QueueError
 from p90.schema import validate_repo
 from tests.factory_family_fixtures import (
     FAMILY_ID, MANIFEST, ROOT, TEST_PATH, FakeRouter, context, family, make_worktree, reply, skill_files,
@@ -167,6 +167,68 @@ class ProtocolCheck(Harness):
         self.git("filter-branch", "-f", "--msg-filter", "sed 's/P90-Stage: claimed/P90-Stage: other/'", "HEAD")
         with self.assertRaisesRegex(QueueError, "protocol changed"):
             self.grade("heldout")
+
+    def _commit_protocol(self, record: dict) -> None:
+        (self.worktree / SKILL / "protocol.json").write_text(json.dumps(record, indent=2) + "\n")
+        self.git("commit", "-qam", f"factory({FAMILY_ID}): spec\n\nP90-Stage: spec")
+
+    def _assert_protocol_changed(self, fn) -> None:
+        with self.assertRaises(QueueError) as caught:
+            fn()
+        self.assertEqual(str(caught.exception), "protocol changed")
+        self.assertNotIsInstance(caught.exception, OlderSpec)
+
+    def test_current_protocol_passes_check_protocol(self) -> None:
+        expected, _ = base_protocol(self.worktree, FAMILY_ID, "student-1")
+        self.assertEqual(check_protocol(self.worktree, FAMILY_ID, "student-1"), expected)
+
+    def test_gates_only_difference_raises_older_spec(self) -> None:
+        """Live 2026-12-02 #186 (s0467, s0350): a pre-change protocol differing only in `gates`
+        must raise OlderSpec so the queue auto-rewinds instead of dying as `protocol changed`."""
+        record = protocol(self.fam, family_sha256(self.worktree, FAMILY_ID), "student-1")
+        record["gates"] = [g for g in GATES if g != "preextracted input"]
+        self._commit_protocol(record)
+        for stage in ("heldout", "certified", "pr"):
+            with self.subTest(stage=stage):
+                with self.assertRaises(OlderSpec) as caught:
+                    self.grade(stage)
+                self.assertEqual(str(caught.exception), OLDER_SPEC_REASON)
+        self.assertEqual(self.evaluated, [])
+
+    def test_gates_and_another_key_differ_raises_protocol_changed(self) -> None:
+        base = protocol(self.fam, family_sha256(self.worktree, FAMILY_ID), "student-1")
+        older_gates = [g for g in GATES if g != "preextracted input"]
+        variants = {
+            "max_failures": {**base, "gates": older_gates, "max_failures": 1},
+            "student_model": {**base, "gates": older_gates, "student_model": "other-model"},
+            "extra_key": {**base, "gates": older_gates, "extra": True},
+            "missing_key": {k: v for k, v in {**base, "gates": older_gates}.items() if k != "seeds"},
+            "non_list_gates": {**base, "gates": "not-a-list"},
+            "non_str_gate_item": {**base, "gates": [*older_gates, 123]},
+            "missing_gates": {k: v for k, v in base.items() if k != "gates"},
+        }
+        for name, record in variants.items():
+            with self.subTest(name=name):
+                self._commit_protocol(record)
+                self._assert_protocol_changed(lambda: self.grade("heldout"))
+        self.assertEqual(self.evaluated, [])
+
+    def test_worktree_protocol_edited_to_older_gates_raises_protocol_changed(self) -> None:
+        record = protocol(self.fam, family_sha256(self.worktree, FAMILY_ID), "student-1")
+        record["gates"] = [g for g in GATES if g != "preextracted input"]
+        (self.worktree / SKILL / "protocol.json").write_text(json.dumps(record, indent=2) + "\n")
+        self._assert_protocol_changed(lambda: self.grade("heldout"))
+        self.assertEqual(self.evaluated, [])
+
+    def test_family_file_changed_with_older_gates_raises_protocol_changed(self) -> None:
+        record = protocol(self.fam, family_sha256(self.worktree, FAMILY_ID), "student-1")
+        record["gates"] = [g for g in GATES if g != "preextracted input"]
+        self._commit_protocol(record)
+        path = self.worktree / "factory" / "families" / f"{FAMILY_ID}.json"
+        path.write_text(json.dumps({**self.fam, "tasks": self.fam["tasks"][:1]}, indent=2))
+        self.git("commit", "-qam", f"factory({FAMILY_ID}): generator\n\nP90-Stage: generator")
+        self._assert_protocol_changed(lambda: self.grade("heldout"))
+        self.assertEqual(self.evaluated, [])
 
 class HeldoutStage(Harness):
     def test_a_pass_saves_bare_and_distilled_and_logs_the_attempt(self) -> None:
@@ -411,6 +473,22 @@ class CertifiedStage(Harness):
         self.grade("certified")
         self.assertEqual(len(self.router.calls), 4)
 
+    def test_a_verdict_from_a_checker_the_rubric_does_not_name_binds_and_counts_as_not_done(self) -> None:
+        # #169 briefly checked coverage with other models. RUBRIC.md 9b: the first logged verdict binds, and only
+        # a "represents" from the checker it names counts, so such a pair is spent and never checked again.
+        self.verdicts("represents", "narrower")
+        with self.assertRaises(HeldoutFailed):
+            self.grade("certified")
+        shutil.rmtree(self.worktree / "research/frame/coverage")
+        private = Grader(router=self.router, state=self.state).folder(FAMILY_ID) / "coverage.jsonl"
+        rows = [json.loads(line) for line in private.read_text().splitlines()]
+        self.assertEqual({r["model"] for r in rows}, {"gemini-3.8-flash"})
+        write_jsonl(private, [{**r, "model": "nvidia/nemotron-3-ultra-550b-a55b:free"} for r in rows])
+        self.verdicts("represents", "represents")
+        with self.assertRaisesRegex(HeldoutFailed, "samples 10, 11 not represented"):
+            self.grade("certified")
+        self.assertEqual(len(self.router.calls), 2)
+
     # Round 1 (76-5): the prompt comes from the base branch and the worktree copy must match it.
     def test_a_changed_or_missing_coverage_prompt_is_refused(self) -> None:
         here = self.worktree / "research" / "frame" / "COVERAGE.md"
@@ -454,11 +532,21 @@ class CertifiedStage(Harness):
         self.assertEqual(self.router.calls[0]["kind"], "coverage_sonnet")
 
     def test_a_dev_fixer_counts_as_a_skill_text_author(self) -> None:
-        """76-6: with a Claude spec author, a Gemini fixer (even one whose round failed) leaves no checker."""
-        record_outcome(self.router.ledger, FAMILY_ID, "dev_eval", "gemini-3.1-flash-lite", False)
-        with self.assertRaisesRegex(QueueError, "^no coverage checker outside the skill authors' families$"):
-            self.grade("certified")
-        self.assertEqual(self.router.calls, [])
+        """RUBRIC.md 9b: a Claude dev fixer on a Gemini spec switches coverage to gemini-3.8-flash."""
+        record_outcome(self.router.ledger, FAMILY_ID, "spec", "gemini-3.1-flash-lite", True)
+        record_outcome(self.router.ledger, FAMILY_ID, "dev_eval", "claude-haiku-5-5", False)
+        self.verdicts("represents", "represents")
+        self.grade("certified")
+        self.assertEqual([c["kind"] for c in self.router.calls], ["coverage_gemini", "coverage_gemini"])
+        self.assertEqual(self.certified, [FAMILY_ID])
+
+    def test_mixed_claude_and_gemini_authors_use_gemini_checker_per_rubric_9b(self) -> None:
+        """s0052 regression: Claude spec plus Gemini dev fixer gets coverage_gemini, not QueueError."""
+        record_outcome(self.router.ledger, FAMILY_ID, "dev_eval", "gemini-3.8-flash", True)
+        self.verdicts("represents", "represents")
+        self.grade("certified")
+        self.assertEqual([c["kind"] for c in self.router.calls], ["coverage_gemini", "coverage_gemini"])
+        self.assertEqual(self.certified, [FAMILY_ID])
 
     def test_an_unparseable_or_mismatched_verdict(self) -> None:
         self.router.replies = [("no json here", "gemini-3.8-flash")]
@@ -552,7 +640,7 @@ class DevEvalStage(Harness):
         super().setUp()
         self.results: list[int] = []
 
-    def dev(self, root: Path, sid: str, model: str, sandbox=None) -> dict:
+    def dev(self, root: Path, sid: str, model: str, sandbox=None, first_seed=1) -> dict:
         failures = self.results.pop(0)
         trials = [{"case_id": f"d-10-{k}", "seed": 1, "grade_passed": k >= failures, "final_output": '{"name": 1}',
                    "grade_log": "FIX: name must be str."} for k in range(3)]
@@ -566,13 +654,13 @@ class DevEvalStage(Harness):
         return [(r["model"], r["passed"]) for r in outcomes(self.router.ledger) if r["stage"] == "dev_eval"]
 
     def test_a_clean_dev_eval_needs_no_teacher(self) -> None:
-        self.run_dev([0], [])
+        self.run_dev([0, 0], [])  # rule 6: clean twice
         self.assertEqual((self.router.calls, self.dev_outcomes()), ([], []))
         self.assertTrue((self.worktree / "runs" / FAMILY_ID / "dev_distilled.json").is_file())
 
     def test_case_18_one_failure_then_fix_round_1_passes(self) -> None:
         fixed = "---\nname: demo-fam\ndescription: fixed\n---\n\n# Fixed\n\nname is a string.\n"
-        self.run_dev([1, 0], [(reply({SKILL_MD_PATH: fixed}), "claude-haiku-5-5")])
+        self.run_dev([1, 0, 0], [(reply({SKILL_MD_PATH: fixed}), "claude-haiku-5-5")])
         self.assertEqual((self.worktree / SKILL_MD_PATH).read_text(), fixed)
         self.assertEqual(self.dev_outcomes(), [("claude-haiku-5-5", True)])
         prompt = self.router.calls[0]["prompt"]
@@ -615,7 +703,7 @@ class DevEvalStage(Harness):
                         else:
                             target.write_text(target.read_text() + "\n")
 
-                    def evaluating(root, sid, model, sandbox=None, when=when):
+                    def evaluating(root, sid, model, sandbox=None, first_seed=1, when=when):
                         if when == "eval":
                             tamper()
                         calls.append(1)

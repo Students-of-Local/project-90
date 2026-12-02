@@ -112,19 +112,21 @@ class UnknownFamily(unittest.TestCase):
         self.assertEqual([(r["stage"], r["model"], r["passed"]) for r in outcomes(router.ledger)], [("spec", "auto", False)])
         self.assertFalse((worktree / "skills" / FAMILY_ID / "SKILL.md").exists())
 
-    def test_the_coverage_checker_is_from_no_family_that_wrote_skill_text(self) -> None:
+    def test_the_coverage_checker_follows_rubric_9b_and_refuses_unknown_families(self) -> None:
         table = [
             (["claude-haiku-5-5"], ("coverage_gemini", "gemini-3.8-flash")),
             (["gemini-3.1-flash-lite"], ("coverage_sonnet", "claude-sonnet-5-5")),
             (["gpt-oss-120b"], ("coverage_sonnet", "claude-sonnet-5-5")),
             (["gpt-oss-120b", "claude-haiku-5-5"], ("coverage_gemini", "gemini-3.8-flash")),
+            (["gemini-3.1-flash-lite", "claude-haiku-5-5"], ("coverage_gemini", "gemini-3.8-flash")),
+            (["claude-haiku-5-5", "gemini-3.8-flash"], ("coverage_gemini", "gemini-3.8-flash")),
         ]
         for authors, checker in table:
             self.assertEqual(coverage_checker(authors), checker, authors)
-        with self.assertRaisesRegex(QueueError, "^no coverage checker outside the skill authors' families$"):
-            coverage_checker(["gemini-3.1-flash-lite", "claude-haiku-5-5"])
         with self.assertRaisesRegex(QueueError, "^unknown author family$"):
             coverage_checker(["claude-haiku-5-5", "auto"])
+        with self.assertRaisesRegex(QueueError, "^unknown author family$"):
+            coverage_checker(["auto"])
 
 
 if __name__ == "__main__":

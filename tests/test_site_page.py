@@ -141,6 +141,14 @@ class StampingTest(unittest.TestCase):
                 self.assertEqual(first[name], second[name], name)
             self.assertIn("sitemap.xml", first)
 
+    def test_nav_jumps_land_below_the_sticky_header(self) -> None:
+        # The header is sticky at every viewport width (65px tall); scroll-padding-top must clear it.
+        page = (SITE / "index.html").read_text(encoding="utf-8")
+        self.assertRegex(page, r"\.top \{\s*position: sticky; top: 0;")
+        pad = re.search(r"html \{[^}]*scroll-padding-top: (\d+)px;", page)
+        self.assertIsNotNone(pad, "html must set scroll-padding-top for the sticky header")
+        self.assertGreaterEqual(int(pad.group(1)), 72)
+
 
 if __name__ == "__main__":
     unittest.main()

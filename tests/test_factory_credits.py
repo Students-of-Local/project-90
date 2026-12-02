@@ -43,6 +43,26 @@ class CreditsBodyCase(QueueHarness):
         self.assertEqual({lane["id"]: lane["state"] for lane in late["lanes"]}["claude-2"], "exhausted")  # expired
         self.assertTrue(all(lane.label for lane in CFG.lanes.values()))
 
+    def test_default_config_credits_panel_includes_claude_credit_lanes_and_parks_cerebras_honestly(self) -> None:
+        """Production lanes.toml exposes claude-1 and claude-2 alongside Gemini, OpenRouter, Cerebras, Synthetic, Cursor CLI."""
+        from p90.factory.lanes import load_lanes
+
+        real_cfg = load_lanes()
+        ledger = Ledger(self.state)
+        ledger.append(lane="claude-1", model="claude-haiku-5-5", mode="batch", cost_usd=Decimal("13.3078178"))
+        ledger.append(lane="claude-2", model="claude-haiku-5-5", mode="batch", cost_usd=Decimal("0.0000036"))
+        ledger.park("cerebras", NOW + timedelta(days=2), "payment required (402)")
+        body = credits_body(real_cfg, ledger, {"queued": 84, "running": 4, "done": 0, "failed": 17}, NOW)
+        ids = [lane["id"] for lane in body["lanes"]]
+        self.assertEqual(ids, ["claude-1", "claude-2", "gemini-1", "openrouter", "cerebras", "synthetic", "cursor-cli"])
+        by_id = {lane["id"]: lane for lane in body["lanes"]}
+        self.assertEqual((by_id["claude-1"]["label"], by_id["claude-1"]["cap_usd"], by_id["claude-1"]["state"]),
+                         ("Claude credits 1", 190.0, "open"))
+        self.assertEqual((by_id["claude-2"]["label"], by_id["claude-2"]["cap_usd"], by_id["claude-2"]["state"]),
+                         ("Claude credits 2", 190.0, "open"))
+        self.assertEqual(by_id["cerebras"]["state"], "parked")
+        self.assertEqual(by_id["cerebras"]["parked_until_utc"], "2026-12-03T00:00:00Z")
+
 
 class CreditsEmitterCase(QueueHarness):
     def setUp(self) -> None:

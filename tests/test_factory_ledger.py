@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from dataclasses import replace
 from datetime import datetime, timezone
 from decimal import Decimal
 from pathlib import Path
@@ -47,6 +48,11 @@ class LedgerCase(unittest.TestCase):
         self.dir = Path(self.tmp.name)
         self.cfg = load_lanes()
         self.ledger = Ledger(self.dir)
+
+    def test_reserve_refuses_non_credit_anthropic_lane(self) -> None:
+        sub_claude = replace(load_lanes().lanes["claude-1"], kind="subscription", budget_usd=D(0))
+        hold, why = self.ledger.reserve(sub_claude, "claude-haiku-5-5", D("0.01"), now=NOW)
+        self.assertEqual((hold, why), (None, ("disabled", "provider 'anthropic' is restricted to prepaid credit lanes")))
 
     def add(self, lane: str, usd: str) -> None:
         self.ledger.append(lane=lane, model="m", mode="standard", cost_usd=D(usd))
@@ -187,15 +193,15 @@ class LedgerCase(unittest.TestCase):
 
     def test_status_redacts_stored_reasons_without_being_told_the_keys(self) -> None:
         """A2-r1 H3: a key already on disk is not printed, and a default Ledger redacts configured keys."""
-        Ledger(self.dir, secrets=()).mark_exhausted("claude-1", f"400: credit balance is too low (key {FAKE_KEY})")
-        with mock.patch.dict(os.environ, {"P90_CLAUDE_1_KEY": FAKE_KEY, STATE_ENV: str(self.dir)}):
+        Ledger(self.dir, secrets=()).mark_exhausted("gemini-1", f"400: credit balance is too low (key {FAKE_KEY})")
+        with mock.patch.dict(os.environ, {"P90_GEMINI_1_KEY": FAKE_KEY, STATE_ENV: str(self.dir)}):
             for flags in ([], ["--json"]):
                 out = io.StringIO()
                 with contextlib.redirect_stdout(out):
                     main(["lanes", "status", *flags])
                 self.assertNotIn(FAKE_KEY, out.getvalue())
                 self.assertIn("[REDACTED]", out.getvalue())
-            Ledger(self.dir).append(lane="claude-1", model="m", mode="standard", cost_usd=D("1"), request_id=FAKE_KEY)
+            Ledger(self.dir).append(lane="gemini-1", model="m", mode="standard", cost_usd=D("1"), request_id=FAKE_KEY)
         self.assertNotIn(FAKE_KEY, self.ledger.path.read_text())
 
     def test_annotate_hold_cannot_rewrite_own_fields_or_smuggle_a_key(self) -> None:

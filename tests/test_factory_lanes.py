@@ -3,11 +3,14 @@ from __future__ import annotations
 
 import tempfile
 import unittest
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
 
+from p90.factory.grade import CHECKERS, coverage_checker
 from p90.factory.lanes import ConfigError, load_lanes, refusal
+from p90.factory.router import load_cascade, model_family
 from tests.test_wave_ssh_config_entry import FORBIDDEN_WORDS
 
 EASTERN = timezone(timedelta(hours=-5))
@@ -29,13 +32,40 @@ class TestLaneConfig(unittest.TestCase):
 
     def test_claude_lane_expires(self) -> None:
         late = datetime(2026, 12, 26, 14, 1, tzinfo=EASTERN)
-        for lane in ("claude-1", "claude-2"):
-            self.assertEqual(self.refused(lane, "claude-haiku-5-5", now=late), "expired")
-            self.assertIsNone(self.refused(lane, "claude-haiku-5-5", now=late - timedelta(minutes=2)))
+        for lane_id in ("claude-1", "claude-2"):
+            lane = self.cfg.lanes[lane_id]
+            self.assertTrue(lane.enabled)
+            self.assertEqual(lane.kind, "credit")
+            self.assertEqual(lane.budget_usd, D("190.00"))
+            self.assertEqual(refusal(lane, "claude-haiku-5-5", committed=D(0), worst=D(0), now=late)[0], "expired")
+            self.assertIsNone(refusal(lane, "claude-haiku-5-5", committed=D(0), worst=D(0), now=late - timedelta(minutes=2)))
 
     def test_each_claude_lane_has_its_own_budget(self) -> None:
-        self.assertEqual(self.refused("claude-2", "claude-haiku-5-5", "189.95", "0.10"), "budget")
-        self.assertIsNone(self.refused("claude-1", "claude-haiku-5-5", "0", "0.10"))
+        c1 = self.cfg.lanes["claude-1"]
+        c2 = self.cfg.lanes["claude-2"]
+        self.assertEqual(refusal(c2, "claude-haiku-5-5", committed=D("189.95"), worst=D("0.10"), now=NOW)[0], "budget")
+        self.assertIsNone(refusal(c1, "claude-haiku-5-5", committed=D("0"), worst=D("0.10"), now=NOW))
+
+    def test_load_lanes_refuses_non_credit_or_unbudgeted_anthropic_lane(self) -> None:
+        sub = (
+            '[lanes.c1]\nprovider = "anthropic"\nkind = "subscription"\nbase_url = "https://api.anthropic.com"\n'
+            'key_env = "P90_CLAUDE_1_KEY"\nmodels = ["claude-haiku-5-5"]\nenabled = true\n'
+        )
+        zero = (
+            '[lanes.c1]\nprovider = "anthropic"\nkind = "credit"\nbase_url = "https://api.anthropic.com"\n'
+            'key_env = "P90_CLAUDE_1_KEY"\nmodels = ["claude-haiku-5-5"]\nbudget_usd = 0.0\nenabled = true\n'
+            '[[prices."claude-haiku-5-5"]]\neffective_from = 2026-11-30\ninput = 0.1\noutput = 0.5\n'
+            'batch_input = 0.05\nbatch_output = 0.25\n'
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "lanes.toml"
+            for bad in (sub, zero):
+                path.write_text(bad, encoding="utf-8")
+                with self.assertRaisesRegex(ConfigError, "prepaid credit lanes"):
+                    load_lanes(path)
+        sub_lane = replace(self.cfg.lanes["claude-1"], kind="subscription", budget_usd=D(0))
+        self.assertEqual(refusal(sub_lane, "claude-haiku-5-5", committed=D(0), worst=D(0), now=NOW),
+                         ("disabled", "provider 'anthropic' is restricted to prepaid credit lanes"))
 
     def test_openrouter_refuses_paid_model_ids(self) -> None:
         self.assertEqual(self.refused("openrouter", "meta/llama-x"), "not_free")
@@ -124,6 +154,81 @@ class TestLaneConfig(unittest.TestCase):
             text = path.read_text(encoding="utf-8").lower()
             for index, word in enumerate(FORBIDDEN_WORDS):
                 self.assertFalse(word in text, f"Forbidden token #{index} in {path.name}")
+
+
+class AllowedLanes(unittest.TestCase):
+    """Existing prepaid credit lanes (Claude 1/2, Gemini), free lanes (OpenRouter, Cerebras), Synthetic, and
+    Cursor CLI may run for factory work (owner, 2026-12-01). Paid Anthropic plans and the Claude CLI stay refused."""
+
+    ALLOWED = {"claude-1", "claude-2", "gemini-1", "openrouter", "cerebras", "synthetic", "cursor-cli"}
+
+    def test_only_the_allowed_lanes_are_enabled(self) -> None:
+        cfg = load_lanes()
+        enabled = {lane_id for lane_id, lane in cfg.lanes.items() if lane.enabled}
+        self.assertEqual(enabled, self.ALLOWED)
+        for lane_id, lane in cfg.lanes.items():
+            if lane_id not in self.ALLOWED:
+                with self.subTest(lane_id):
+                    self.assertFalse(lane.enabled)
+                    self.assertEqual(refusal(lane, lane.models[0] if lane.models else "x", committed=Decimal(0),
+                                             worst=Decimal(0), now=datetime.now(timezone.utc))[0], "disabled")
+
+    def test_credit_lanes_cursor_cli_and_rubric_coverage_are_wired(self) -> None:
+        cfg = load_lanes()
+        for lane_id in ("claude-1", "claude-2"):
+            lane = cfg.lanes[lane_id]
+            self.assertTrue(lane.enabled)
+            self.assertEqual((lane.provider, lane.kind, lane.budget_usd), ("anthropic", "credit", D("190.00")))
+            self.assertEqual(lane.not_after, datetime(2026, 12, 26, 14, 0, tzinfo=EASTERN))
+        cascade = load_cascade(cfg)
+        self.assertEqual([(c.lane, c.model) for c in cascade["draft"][0][:4]], [
+            ("claude-1", "claude-haiku-5-5"), ("claude-2", "claude-haiku-5-5"),
+            ("gemini-1", "gemini-3.8-flash"), ("cursor-cli", "grok-4.7-medium"),
+        ])
+        self.assertEqual([(c.lane, c.model) for c in cascade["draft"][1]], [
+            ("claude-1", "claude-sonnet-5-5"), ("claude-2", "claude-sonnet-5-5"),
+            ("gemini-1", "gemini-3.8-flash"), ("cursor-cli", "grok-4.7-medium"),
+        ])
+        # cursor-cli is always a candidate in every multi-lane kind, including heldout_gen_not_google.
+        for kind in ("draft", "bulk_label", "heldout_gen_not_anthropic", "heldout_gen_not_google", "validation_gen"):
+            lanes_in_kind = {c.lane for tier in cascade[kind] for c in tier}
+            self.assertIn("cursor-cli", lanes_in_kind, kind)
+        # Family exclusion holds on held-out and validation generators.
+        for c in (c for tier in cascade["heldout_gen_not_anthropic"] for c in tier):
+            self.assertNotEqual(model_family(c.model), "anthropic")
+        for c in (c for tier in cascade["heldout_gen_not_google"] for c in tier):
+            self.assertNotEqual(model_family(c.model), "google")
+        self.assertIn("claude-1", {c.lane for c in cascade["heldout_gen_not_google"][0]})
+        self.assertIn("claude-2", {c.lane for c in cascade["heldout_gen_not_google"][0]})
+        # RUBRIC.md 9b coverage: Claude-authored skills checked by gemini-3.8-flash, and vice versa.
+        self.assertEqual(coverage_checker(["claude-haiku-5-5"]), ("coverage_gemini", "gemini-3.8-flash"))
+        self.assertEqual(coverage_checker(["gemini-3.8-flash"]), ("coverage_sonnet", "claude-sonnet-5-5"))
+        for _family, kind, _model in CHECKERS:
+            self.assertIn(kind, cascade)
+
+    def test_no_lane_uses_the_claude_cli(self) -> None:
+        cfg = load_lanes()
+        self.assertNotIn("claude-cli", {lane.provider for lane in cfg.lanes.values()})
+        self.assertNotIn("claude-cli", cfg.lanes)
+        self.assertNotIn("claude-cli", {c.lane for tiers in load_cascade(cfg).values() for tier in tiers for c in tier})
+
+    def test_loader_refuses_a_claude_cli_lane(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "lanes.toml"
+            path.write_text('[lanes.x]\nprovider = "claude-cli"\nkind = "subscription"\nmodels = ["haiku"]\nenabled = false\n')
+            with self.assertRaisesRegex(ConfigError, "Claude CLI may not be used"):
+                load_lanes(path)
+
+    def test_no_source_file_builds_a_claude_command(self) -> None:
+        root = Path(__file__).resolve().parents[1]
+        files = list((root / "src").rglob("*.py"))
+        self.assertGreater(len(files), 10)
+        for path in files:
+            # An argv list is how the factory runs a command; spaces are dropped so `[ "claude" ,` is caught too.
+            text = path.read_text(encoding="utf-8").replace(" ", "")
+            for start in ('["claude",', "['claude',"):
+                with self.subTest(path=path.name, start=start):
+                    self.assertFalse(start in text, f"{path.name} builds a command starting with claude")
 
 
 if __name__ == "__main__":
