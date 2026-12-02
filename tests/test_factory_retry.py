@@ -1,4 +1,5 @@
-"""`Queue.retry` and `p90 factory retry`: a logged, limited requeue of a family that failed before held-out grading."""
+"""`Queue.retry` and `p90 factory retry`: a logged, limited requeue of a family that failed before held-out grading,
+or at the certified stage after it."""
 from __future__ import annotations
 
 import contextlib
@@ -60,11 +61,20 @@ class RetryCase(QueueHarness):
                 self.assertGreaterEqual(self.queue.retry("f1", REASON)[0], 1)
                 self.assertEqual(self.queue.row("f1")["status"], "queued")
 
-    def test_a_failure_at_or_after_heldout_is_never_retried(self) -> None:
-        for stage in ("dev_eval", "heldout", "certified"):
+    def test_a_failure_at_heldout_or_at_the_pr_stage_is_never_retried(self) -> None:
+        # The row keeps the last stage that finished: dev_eval means held-out grading failed, certified means pr.
+        for stage in ("dev_eval", "certified"):
             with self.subTest(stage=stage):
                 self.fail_at(stage)
                 self.assert_refused(text="held-out")
+
+    def test_a_failure_at_the_certified_stage_is_requeued_there(self) -> None:
+        # Held-out grading finished; the certified stage then failed (for example, no coverage checker yet).
+        self.fail_at("heldout")
+        self.assertEqual(self.queue.retry("f1", REASON), (1, "certified"))
+        row = self.queue.row("f1")
+        self.assertEqual((row["status"], row["attempts"], row["stage"]), ("queued", 0, "heldout"))
+        self.assertEqual([line["stage"] for line in self.lines()], ["certified"])
 
     def test_only_a_failed_family_is_retried(self) -> None:
         self.assert_refused(text="not failed")

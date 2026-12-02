@@ -1098,7 +1098,10 @@ class Queue:
     def retry(self, family_id: str, reason: str) -> tuple[int, str]:
         """Requeue a failed family at the stage that failed, with a logged reason. Returns (retry number, stage).
 
-        A family that failed at or after held-out grading is never retried: that would re-roll the blind test.
+        A family that failed at held-out grading or at the pr stage is never retried: that would re-roll the blind
+        test. One that failed at `certified` may be: that stage runs no trial (`attempts.begin` refuses a second
+        held-out eval of an unchanged skill), its first coverage verdict per skill hash binds, and `certify` only
+        reads the committed held-out results, so a retry can only repeat a verdict, never draw a new one.
         """
         reason = self._hand_reason("retry", reason, family_id)
         with self._family(family_id):
@@ -1107,9 +1110,9 @@ class Queue:
                 raise QueueError(f"family {family_id} is {row['status']}, not failed")
             index = STAGES.index(row["stage"]) + 1
             stage = STAGES[min(index, len(STAGES) - 1)]
-            if stage in QUEUE_STAGES:
+            if stage in QUEUE_STAGES and stage != "certified":
                 raise QueueError(
-                    f"family {family_id} failed at {stage}: a family that failed at or after held-out grading "
+                    f"family {family_id} failed at {stage}: a family that failed at held-out grading or later "
                     "is never retried, since that would re-roll the blind test"
                 )
             number = self._retries(family_id) + 1

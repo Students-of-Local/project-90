@@ -324,7 +324,7 @@ def _register_factory(sub: argparse._SubParsersAction) -> None:
     daemon.add_argument("--start-paused", action="store_true", help="pause the first boot with reason 'installed'")
     daemon.set_defaults(func=_cmd_daemon)
     retry = commands.add_parser(
-        "retry", help="Requeue a family that failed before held-out grading, with a logged reason (at most 2)",
+        "retry", help="Requeue a family that failed before held-out grading or at the certified stage, with a logged reason (at most 2)",
     )
     retry.add_argument("family")
     retry.add_argument("--reason", required=True, help="one printable line, 1 to 200 characters, kept in retries.jsonl; run under pass-cli run so it is checked "
