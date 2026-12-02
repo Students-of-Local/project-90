@@ -602,7 +602,7 @@ class PrStage(Harness):
 
     # Round 2 (r2-L1): the grader's git and gh calls carry no lane key, and git carries GIT_SAFE.
     def test_case_11_grader_git_and_push_have_no_lane_key_and_carry_git_safe(self) -> None:
-        envs = {**FAKE, "GH_TOKEN": "gh-own-token-value", "WRAPPED": "Bearer " + FAKE["P90_CLAUDE_1_KEY"]}
+        envs = {**FAKE, "GH_TOKEN": "gh-own-token-value", "WRAPPED": "Bearer " + FAKE["P90_CLAUDE_2_KEY"]}
         seen = []
 
         def capture(argv, **kw):

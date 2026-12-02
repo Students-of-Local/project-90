@@ -32,28 +32,27 @@ class TestLaneConfig(unittest.TestCase):
 
     def test_claude_lane_expires(self) -> None:
         late = datetime(2026, 12, 26, 14, 1, tzinfo=EASTERN)
-        for lane_id in ("claude-1", "claude-2"):
-            lane = self.cfg.lanes[lane_id]
-            self.assertTrue(lane.enabled)
-            self.assertEqual(lane.kind, "credit")
-            self.assertEqual(lane.budget_usd, D("190.00"))
-            self.assertEqual(refusal(lane, "claude-haiku-5-5", committed=D(0), worst=D(0), now=late)[0], "expired")
-            self.assertIsNone(refusal(lane, "claude-haiku-5-5", committed=D(0), worst=D(0), now=late - timedelta(minutes=2)))
+        lane = self.cfg.lanes["claude-2"]
+        self.assertTrue(lane.enabled)
+        self.assertEqual(lane.kind, "credit")
+        self.assertEqual(lane.budget_usd, D("190.00"))
+        self.assertEqual(refusal(lane, "claude-haiku-5-5", committed=D(0), worst=D(0), now=late)[0], "expired")
+        self.assertIsNone(refusal(lane, "claude-haiku-5-5", committed=D(0), worst=D(0), now=late - timedelta(minutes=2)))
 
-    def test_each_claude_lane_has_its_own_budget(self) -> None:
-        c1 = self.cfg.lanes["claude-1"]
+    def test_credit_lanes_have_independent_budgets(self) -> None:
         c2 = self.cfg.lanes["claude-2"]
+        g1 = self.cfg.lanes["gemini-1"]
         self.assertEqual(refusal(c2, "claude-haiku-5-5", committed=D("189.95"), worst=D("0.10"), now=NOW)[0], "budget")
-        self.assertIsNone(refusal(c1, "claude-haiku-5-5", committed=D("0"), worst=D("0.10"), now=NOW))
+        self.assertIsNone(refusal(g1, "gemini-3.1-flash-lite", committed=D("0"), worst=D("0.10"), now=NOW))
 
     def test_load_lanes_refuses_non_credit_or_unbudgeted_anthropic_lane(self) -> None:
         sub = (
-            '[lanes.c1]\nprovider = "anthropic"\nkind = "subscription"\nbase_url = "https://api.anthropic.com"\n'
-            'key_env = "P90_CLAUDE_1_KEY"\nmodels = ["claude-haiku-5-5"]\nenabled = true\n'
+            '[lanes.c2]\nprovider = "anthropic"\nkind = "subscription"\nbase_url = "https://api.anthropic.com"\n'
+            'key_env = "P90_CLAUDE_2_KEY"\nmodels = ["claude-haiku-5-5"]\nenabled = true\n'
         )
         zero = (
-            '[lanes.c1]\nprovider = "anthropic"\nkind = "credit"\nbase_url = "https://api.anthropic.com"\n'
-            'key_env = "P90_CLAUDE_1_KEY"\nmodels = ["claude-haiku-5-5"]\nbudget_usd = 0.0\nenabled = true\n'
+            '[lanes.c2]\nprovider = "anthropic"\nkind = "credit"\nbase_url = "https://api.anthropic.com"\n'
+            'key_env = "P90_CLAUDE_2_KEY"\nmodels = ["claude-haiku-5-5"]\nbudget_usd = 0.0\nenabled = true\n'
             '[[prices."claude-haiku-5-5"]]\neffective_from = 2026-11-30\ninput = 0.1\noutput = 0.5\n'
             'batch_input = 0.05\nbatch_output = 0.25\n'
         )
@@ -63,7 +62,7 @@ class TestLaneConfig(unittest.TestCase):
                 path.write_text(bad, encoding="utf-8")
                 with self.assertRaisesRegex(ConfigError, "prepaid credit lanes"):
                     load_lanes(path)
-        sub_lane = replace(self.cfg.lanes["claude-1"], kind="subscription", budget_usd=D(0))
+        sub_lane = replace(self.cfg.lanes["claude-2"], kind="subscription", budget_usd=D(0))
         self.assertEqual(refusal(sub_lane, "claude-haiku-5-5", committed=D(0), worst=D(0), now=NOW),
                          ("disabled", "provider 'anthropic' is restricted to prepaid credit lanes"))
 
@@ -157,10 +156,11 @@ class TestLaneConfig(unittest.TestCase):
 
 
 class AllowedLanes(unittest.TestCase):
-    """Existing prepaid credit lanes (Claude 1/2, Gemini), free lanes (OpenRouter, Cerebras), Synthetic, and
-    Cursor CLI may run for factory work (owner, 2026-12-01). Paid Anthropic plans and the Claude CLI stay refused."""
+    """Existing prepaid credit lanes (Claude 2, Gemini), free lanes (OpenRouter, Cerebras), Synthetic, and
+    Cursor CLI may run for factory work (owner, 2026-12-01; claude-1 removed, 2026-12-02). Paid Anthropic plans
+    and the Claude CLI stay refused."""
 
-    ALLOWED = {"claude-1", "claude-2", "gemini-1", "openrouter", "cerebras", "synthetic", "cursor-cli"}
+    ALLOWED = {"claude-2", "gemini-1", "openrouter", "cerebras", "synthetic", "cursor-cli"}
 
     def test_only_the_allowed_lanes_are_enabled(self) -> None:
         cfg = load_lanes()
@@ -175,18 +175,17 @@ class AllowedLanes(unittest.TestCase):
 
     def test_credit_lanes_cursor_cli_and_rubric_coverage_are_wired(self) -> None:
         cfg = load_lanes()
-        for lane_id in ("claude-1", "claude-2"):
-            lane = cfg.lanes[lane_id]
-            self.assertTrue(lane.enabled)
-            self.assertEqual((lane.provider, lane.kind, lane.budget_usd), ("anthropic", "credit", D("190.00")))
-            self.assertEqual(lane.not_after, datetime(2026, 12, 26, 14, 0, tzinfo=EASTERN))
+        lane = cfg.lanes["claude-2"]
+        self.assertTrue(lane.enabled)
+        self.assertEqual((lane.provider, lane.kind, lane.budget_usd), ("anthropic", "credit", D("190.00")))
+        self.assertEqual(lane.not_after, datetime(2026, 12, 26, 14, 0, tzinfo=EASTERN))
         cascade = load_cascade(cfg)
-        self.assertEqual([(c.lane, c.model) for c in cascade["draft"][0][:4]], [
-            ("claude-1", "claude-haiku-5-5"), ("claude-2", "claude-haiku-5-5"),
+        self.assertEqual([(c.lane, c.model) for c in cascade["draft"][0][:3]], [
+            ("claude-2", "claude-haiku-5-5"),
             ("gemini-1", "gemini-3.8-flash"), ("cursor-cli", "grok-4.7-medium"),
         ])
         self.assertEqual([(c.lane, c.model) for c in cascade["draft"][1]], [
-            ("claude-1", "claude-sonnet-5-5"), ("claude-2", "claude-sonnet-5-5"),
+            ("claude-2", "claude-sonnet-5-5"),
             ("gemini-1", "gemini-3.8-flash"), ("cursor-cli", "grok-4.7-medium"),
         ])
         # cursor-cli is always a candidate in every multi-lane kind, including heldout_gen_not_google.
@@ -198,13 +197,37 @@ class AllowedLanes(unittest.TestCase):
             self.assertNotEqual(model_family(c.model), "anthropic")
         for c in (c for tier in cascade["heldout_gen_not_google"] for c in tier):
             self.assertNotEqual(model_family(c.model), "google")
-        self.assertIn("claude-1", {c.lane for c in cascade["heldout_gen_not_google"][0]})
+        self.assertNotIn("claude-1", {c.lane for c in cascade["heldout_gen_not_google"][0]})
         self.assertIn("claude-2", {c.lane for c in cascade["heldout_gen_not_google"][0]})
         # RUBRIC.md 9b coverage: Claude-authored skills checked by gemini-3.8-flash, and vice versa.
         self.assertEqual(coverage_checker(["claude-haiku-5-5"]), ("coverage_gemini", "gemini-3.8-flash"))
         self.assertEqual(coverage_checker(["gemini-3.8-flash"]), ("coverage_sonnet", "claude-sonnet-5-5"))
         for _family, kind, _model in CHECKERS:
             self.assertIn(kind, cascade)
+
+    def test_claude_1_is_removed_and_refused(self) -> None:
+        from p90.frame_label import LANES as FRAME_LANES
+
+        cfg = load_lanes()
+        self.assertNotIn("claude-1", cfg.lanes)
+        self.assertNotIn("P90_CLAUDE_1_KEY", {lane.key_env for lane in cfg.lanes.values()})
+        self.assertNotIn("claude-1", {c.lane for tiers in load_cascade(cfg).values() for tier in tiers for c in tier})
+        self.assertNotIn("claude-1", {lid for lanes in FRAME_LANES.values() for lid in lanes})
+        # Even if an old P90_CLAUDE_1_KEY remains in the runtime env, secrets() still redacts it.
+        self.assertIn("sk-retired-claude-one", cfg.secrets({"P90_CLAUDE_1_KEY": "sk-retired-claude-one"}))
+        by_id = (
+            '[lanes.claude-1]\nprovider = "anthropic"\nkind = "credit"\nbase_url = "https://api.anthropic.com"\n'
+            'key_env = "P90_OTHER_KEY"\nmodels = ["claude-haiku-5-5"]\nbudget_usd = 10\n'
+            '[[prices."claude-haiku-5-5"]]\neffective_from = 2026-11-30\ninput = 0.1\noutput = 0.5\n'
+            'batch_input = 0.05\nbatch_output = 0.25\n'
+        )
+        by_env = by_id.replace("[lanes.claude-1]", "[lanes.other]").replace("P90_OTHER_KEY", "P90_CLAUDE_1_KEY")
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "lanes.toml"
+            for bad in (by_id, by_env):
+                path.write_text(bad, encoding="utf-8")
+                with self.assertRaisesRegex(ConfigError, "claude-1 was removed"):
+                    load_lanes(path)
 
     def test_no_lane_uses_the_claude_cli(self) -> None:
         cfg = load_lanes()

@@ -77,7 +77,7 @@ class EscalationCase(RouterHarness):
         self.assertEqual(self.calls, [])
 
     def test_smoke_uses_the_cheapest_model_and_sixteen_tokens(self) -> None:
-        for lane, model in (("claude-1", HAIKU), ("gemini-1", "gemini-3.1-flash-lite")):
+        for lane, model in (("claude-2", HAIKU), ("gemini-1", "gemini-3.1-flash-lite")):
             self.assertEqual(self.router().smoke(lane).model, model)
         self.assertEqual([call[2] for call in self.calls], [16, 16])
         self.assertEqual([row["stage"] for row in self.ledger.records()], ["smoke", "smoke"])
@@ -87,7 +87,7 @@ class EscalationCase(RouterHarness):
             self.router().smoke("cursor-cli")
 
     def test_status_table_shows_a_smoke_sized_spend(self) -> None:
-        self.spend("claude-1", "0.0000036")
+        self.spend("claude-2", "0.0000036")
         with mock.patch.dict(os.environ, {STATE_ENV: str(self.dir)}):
             out = io.StringIO()
             with contextlib.redirect_stdout(out):

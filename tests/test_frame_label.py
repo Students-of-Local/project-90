@@ -21,7 +21,7 @@ from p90.factory.lanes import load_lanes
 from p90.factory.ledger import Ledger
 from p90.factory.providers import ProviderError, Reply, call
 from p90.factory.sdk_providers import BulkItem, BulkPoll
-from p90 import frame
+from p90 import frame, frame_label
 from p90.frame import FrameError
 from p90.frame_label import MAX_ATTEMPTS, LabelRun
 from tests.test_factory_providers import FakeAPI
@@ -29,7 +29,7 @@ from tests.test_factory_providers import ENV as SDK_ENV
 from tests.test_factory_sdk import lane as sdk_lane
 from tests.test_factory_sdk import message, needs
 
-KEYS = {"P90_CLAUDE_1_KEY": "sk-fake-claude-one-0123", "P90_CLAUDE_2_KEY": "sk-fake-claude-two-4567",
+KEYS = {"P90_CLAUDE_2_KEY": "sk-fake-claude-two-4567", "P90_CLAUDE_BACKUP_KEY": "sk-fake-claude-bak-8901",
         "P90_GEMINI_1_KEY": "fake-gemini-key-89ab"}
 NOW = datetime(2026, 12, 1, tzinfo=timezone.utc)
 SYSTEM = "RUBRIC-TEXT-" + "r" * 2988  # 3000 chars
@@ -113,7 +113,7 @@ class LabelCase(unittest.TestCase):
         self.dir = Path(tempfile.mkdtemp(dir=os.environ.get("TMPDIR")))
         self.addCleanup(shutil.rmtree, self.dir)
         base = load_lanes()
-        self.cfg = replace(base, lanes={lid: replace(l, enabled=True, provider="gemini") if lid in {"claude-1", "claude-2"} else l
+        self.cfg = replace(base, lanes={lid: replace(l, enabled=True, provider="gemini") if lid == "claude-2" else l
                                         for lid, l in base.lanes.items()})
         self.ledger = Ledger(self.dir / "state", secrets=KEYS.values(), cfg=self.cfg)
         self.out: list[str] = []
@@ -171,17 +171,23 @@ class LabelCase(unittest.TestCase):
         self.assertEqual([r["custom_id"] for r in self.results()], [f"haiku-{i}" for i in range(1, 6)])
         self.assertEqual(self.ingested, [[label(i) for i in range(1, 6)]])
         [row] = self.ledger.records()
-        self.assertEqual((row["lane"], row["batch_id"], row["tokens_in"], row["tokens_out"]), ("claude-1", "batch-1", 5000, 200))
+        self.assertEqual((row["lane"], row["batch_id"], row["tokens_in"], row["tokens_out"]), ("claude-2", "batch-1", 5000, 200))
         self.assertAlmostEqual(row["cost_usd"], 5 * (1000 * 0.05 + 40 * 0.25) / 1e6)
         self.assertEqual(self.ledger.state()["holds"], {})
 
-    def test_case03_budget_refusal_on_claude_1_moves_to_claude_2(self) -> None:
-        self.ledger.append(lane="claude-1", model="claude-haiku-5-5", mode="batch", cost_usd=Decimal("189.95"))
+    def with_backup_lane(self):
+        backup = replace(self.cfg.lanes["claude-2"], id="claude-backup", key_env="P90_CLAUDE_BACKUP_KEY")
+        self.cfg = replace(self.cfg, lanes={**self.cfg.lanes, "claude-backup": backup})
+        return mock.patch.dict(frame_label.LANES, {"haiku": ("claude-2", "claude-backup")})
+
+    def test_case03_budget_refusal_moves_to_next_lane(self) -> None:
+        self.ledger.append(lane="claude-2", model="claude-haiku-5-5", mode="batch", cost_usd=Decimal("189.95"))
         data = rows(1000, max_tokens=800)  # 1000 requests at $0.00030035 worst case: $0.30
         bulk = FakeBulk()
-        self.assertEqual(self.runner(data, bulk).run(), 0)
-        self.assertEqual([lane for lane, _ in bulk.submits], ["claude-2"])
-        self.assertEqual(self.ledger.spent("claude-1"), Decimal("189.95"))
+        with self.with_backup_lane():
+            self.assertEqual(self.runner(data, bulk).run(), 0)
+        self.assertEqual([lane for lane, _ in bulk.submits], ["claude-backup"])
+        self.assertEqual(self.ledger.spent("claude-2"), Decimal("189.95"))
 
     def test_case04_flashlite_parks_when_gemini_1_is_exhausted(self) -> None:
         self.ledger.mark_exhausted("gemini-1", "spend cap reached")
@@ -196,13 +202,13 @@ class LabelCase(unittest.TestCase):
         [hold] = self.ledger.state()["holds"]
         bulk = FakeBulk()
         self.assertEqual(self.runner(rows(6), bulk, chunk=3).run(), 3)
-        self.assertEqual(bulk.submits, [("claude-1", ["haiku-4", "haiku-5", "haiku-6"])])
+        self.assertEqual(bulk.submits, [("claude-2", ["haiku-4", "haiku-5", "haiku-6"])])
         self.assertTrue(any(f"p90 lanes reconcile {hold}" in line and "--attach 1=" in line for line in self.out))
         self.assertIn(hold, self.ledger.state()["holds"])
         self.ledger.reconcile(hold, "no batch landed", Decimal(0))  # the documented path when none landed
         bulk = FakeBulk()
         self.assertEqual(self.runner(rows(6), bulk, chunk=3).run(), 0)
-        self.assertEqual(bulk.submits, [("claude-1", ["haiku-1", "haiku-2", "haiku-3"])])
+        self.assertEqual(bulk.submits, [("claude-2", ["haiku-1", "haiku-2", "haiku-3"])])
 
     def test_case05_attach_collects_the_batch_found_in_the_console(self) -> None:
         with self.assertRaises(SystemExit):
@@ -254,7 +260,7 @@ class LabelCase(unittest.TestCase):
         self.assertEqual(sorted(p.name for p in path.parent.iterdir()), ["haiku.json", "haiku.lock"])
 
     def test_case12_output_has_no_prompt_text_and_no_key(self) -> None:
-        leaky = ProviderError("rate_limit", f"refused for {KEYS['P90_CLAUDE_1_KEY']}")
+        leaky = ProviderError("rate_limit", f"refused for {KEYS['P90_CLAUDE_2_KEY']}")
         self.runner(rows(3), FakeBulk(raise_on_submit=leaky)).run()
         self.runner(rows(3), FakeBulk(fail={"haiku-1": 2})).run()
         self.assertTrue(any("[REDACTED]" in line for line in self.out), self.out)
@@ -269,7 +275,7 @@ class LabelCase(unittest.TestCase):
         reply = sdk_providers._anthropic_reply(types.SimpleNamespace(
             usage=usage, content=[types.SimpleNamespace(type="text", text=cid_label("haiku-1"))], id="m"))
         run = self.runner(data, FakeBulk(), rubric="R" * 4530)
-        anthropic_lane = load_lanes().lanes["claude-1"]
+        anthropic_lane = load_lanes().lanes["claude-2"]
         hold = run.worst(anthropic_lane, [r["custom_id"] for r in data])
         settled = 2000 * self.cfg.cost(anthropic_lane, "claude-haiku-5-5", reply.tokens_in, reply.tokens_out, mode="batch", when=NOW)
         self.assertLessEqual(settled, hold)
@@ -277,7 +283,7 @@ class LabelCase(unittest.TestCase):
     def test_f2_attach_refuses_a_batch_id_that_is_already_taken(self) -> None:
         with self.assertRaises(SystemExit):  # chunk 1 lands as batch-1; chunk 2 is killed mid-submit
             self.runner(rows(6), FakeBulk(raise_on_submit=SystemExit(1), ok_submits=1), chunk=3).run()
-        self.ledger.append(lane="claude-1", model="claude-haiku-5-5", mode="batch", cost_usd=Decimal(0), batch_id="old")
+        self.ledger.append(lane="claude-2", model="claude-haiku-5-5", mode="batch", cost_usd=Decimal(0), batch_id="old")
         holds = dict(self.ledger.state()["holds"])
         for taken in ("batch-1", "old"):
             bulk = FakeBulk()
@@ -330,7 +336,7 @@ class LabelCase(unittest.TestCase):
                     [hold] = self.ledger.state()["holds"]
                     self.ledger.reconcile(hold, "no batch landed", Decimal(0))
                     self.assertEqual(self.runner(rows(3), bulk).run(), 0)
-                    self.assertEqual(bulk.submits, [("claude-1", ["haiku-1", "haiku-2", "haiku-3"])])
+                    self.assertEqual(bulk.submits, [("claude-2", ["haiku-1", "haiku-2", "haiku-3"])])
 
     def test_f5_prompts_built_from_another_rubric_are_refused(self) -> None:
         bulk = FakeBulk()
@@ -339,7 +345,7 @@ class LabelCase(unittest.TestCase):
         self.assertIn("FIX:", str(caught.exception))
         self.assertEqual((bulk.submits, self.ledger.state()["holds"]), ([], {}))
 
-    def test_f6_an_exhausted_item_marks_the_lane_and_its_retry_goes_to_claude_2(self) -> None:
+    def test_f6_an_exhausted_item_marks_the_lane_and_its_retry_goes_to_next_lane(self) -> None:
         class Broke(FakeBulk):
             def poll_bulk(self, lane, batch_id, *, env):
                 first = len(self.batches) == 1
@@ -347,22 +353,24 @@ class LabelCase(unittest.TestCase):
                                                 else BulkItem(c, Reply(cid_label(c), 1, 1)) for c in self.batches[batch_id]))
 
         bulk = Broke()
-        self.assertEqual(self.runner(rows(2), bulk).run(), 0)
-        self.assertIn("claude-1", self.ledger.state()["exhausted"])
-        self.assertEqual(bulk.submits, [("claude-1", ["haiku-1", "haiku-2"]), ("claude-2", ["haiku-1"])])
+        with self.with_backup_lane():
+            self.assertEqual(self.runner(rows(2), bulk).run(), 0)
+        self.assertIn("claude-2", self.ledger.state()["exhausted"])
+        self.assertEqual(bulk.submits, [("claude-2", ["haiku-1", "haiku-2"]), ("claude-backup", ["haiku-1"])])
 
     def test_f6_an_exhausted_submit_marks_the_lane_and_moves_on(self) -> None:
         class Refuses(FakeBulk):
             def submit_bulk(self, lane, model, requests, *, env):
-                if lane.id == "claude-1":
+                if lane.id == "claude-2":
                     self.submits.append((lane.id, [r["custom_id"] for r in requests]))
                     raise ProviderError("exhausted", "credit balance too low")
                 return super().submit_bulk(lane, model, requests, env=env)
 
         bulk = Refuses()
-        self.assertEqual(self.runner(rows(2), bulk).run(), 0)
-        self.assertIn("claude-1", self.ledger.state()["exhausted"])
-        self.assertEqual([lane for lane, _ in bulk.submits], ["claude-1", "claude-2"])
+        with self.with_backup_lane():
+            self.assertEqual(self.runner(rows(2), bulk).run(), 0)
+        self.assertIn("claude-2", self.ledger.state()["exhausted"])
+        self.assertEqual([lane for lane, _ in bulk.submits], ["claude-2", "claude-backup"])
         self.assertEqual(self.ledger.state()["holds"], {})
 
     def test_s01_every_request_carries_the_label_schema(self) -> None:
@@ -402,7 +410,7 @@ class LabelCase(unittest.TestCase):
     def test_f6_a_maybe_billed_submit_keeps_the_hold(self) -> None:
         bulk = FakeBulk(raise_on_submit=ProviderError("rate_limit", "lost", maybe_billed=True))
         self.assertEqual(self.runner(rows(2), bulk).run(), 3)
-        self.assertEqual([lane for lane, _ in bulk.submits], ["claude-1"])
+        self.assertEqual([lane for lane, _ in bulk.submits], ["claude-2"])
         self.assertEqual(len(self.ledger.state()["holds"]), 1)
 
     def test_f6_an_unbilled_gemini_job_settles_at_zero_and_retries_once(self) -> None:
@@ -420,7 +428,7 @@ class LabelCase(unittest.TestCase):
     def test_f7_a_hold_with_no_chunk_prints_how_to_clear_it(self) -> None:
         run = self.runner(rows(2), FakeBulk())
         key = hashlib.sha256("\n".join(["frame-label", "haiku", "haiku-1", "haiku-2"]).encode()).hexdigest()
-        hold, _ = self.ledger.reserve(self.cfg.lanes["claude-1"], "claude-haiku-5-5", Decimal("0.01"), now=NOW,
+        hold, _ = self.ledger.reserve(self.cfg.lanes["claude-2"], "claude-haiku-5-5", Decimal("0.01"), now=NOW,
                                       request_key=key)
         self.assertEqual(run.run(), 3)
         self.assertTrue(any(f"p90 lanes reconcile {hold} --reason" in line for line in self.out), self.out)
@@ -465,7 +473,7 @@ class LabelCase(unittest.TestCase):
                 bulk = FakeBulk(fail={"haiku-2": MAX_ATTEMPTS - 1})
                 bulk.submits.append(("an earlier run", []))  # so this run's batches are batch-2 on
                 self.assertEqual(self.runner(rows(3), bulk).run(), 1)  # the last retry is haiku-2's last failure
-                self.assertEqual(bulk.submits[1:], [("claude-1", ["haiku-2"])] * (MAX_ATTEMPTS - 1))
+                self.assertEqual(bulk.submits[1:], [("claude-2", ["haiku-2"])] * (MAX_ATTEMPTS - 1))
                 self.assertEqual([r["batch_id"] for r in self.ledger.records()],
                                  [f"batch-{i}" for i in range(1, MAX_ATTEMPTS + 1)])
                 self.assertEqual(self.failed(), [{"custom_id": "haiku-2", "error": "errored", "attempts": MAX_ATTEMPTS}])
@@ -538,7 +546,7 @@ class LabelCase(unittest.TestCase):
                                            {"custom_id": "haiku-2", "task_id": "2", "text": label(2)[:-1]}])
         bulk = FakeBulk()
         self.assertEqual(self.runner(rows(2), bulk).run(), 0)
-        self.assertEqual(bulk.submits, [("claude-1", ["haiku-2"])])
+        self.assertEqual(bulk.submits, [("claude-2", ["haiku-2"])])
         self.assertEqual(self.ingested, [[label(1), label(2)]])
         self.assertEqual(self.errors(), {})
 
@@ -549,7 +557,7 @@ class LabelCase(unittest.TestCase):
         self.assertEqual((self.errors(), self.failed()), ({"haiku-2": {"kind": "empty", "n": 2, "refused": 0}}, []))
         bulk = FakeBulk()
         self.assertEqual(self.runner(rows(2), bulk).run(), 0)
-        self.assertEqual(bulk.submits, [("claude-1", ["haiku-2"])])
+        self.assertEqual(bulk.submits, [("claude-2", ["haiku-2"])])
         self.assertEqual(self.ingested, [[label(1), label(2)]])
 
     def test_r11_a_second_load_changes_nothing(self) -> None:
@@ -611,7 +619,7 @@ class LabelCase(unittest.TestCase):
         state = self.dir / "state" / "frame-label" / "haiku.json"
         state.parent.mkdir(parents=True)
         chunk = {"n": 1, "first": "haiku-1", "last": "haiku-1", "count": 1, "ids": ["haiku-1"],
-                 "status": "submitted", "lane": "claude-1", "batch_id": "batch-9", "hold": "h-1"}
+                 "status": "submitted", "lane": "claude-2", "batch_id": "batch-9", "hold": "h-1"}
         state.write_text(json.dumps({"labeler": "haiku", "rubric_sha256": RUBRIC_SHA, "chunks": [chunk], "errors": {}}))
         self.write("haiku.results.jsonl", [{"custom_id": "haiku-1", "task_id": "1", "text": label(1)[:-1]}])
         self.assertEqual(self.runner(rows(1), FakeBulk()).load()["errors"], {})
@@ -626,7 +634,7 @@ class LabelCase(unittest.TestCase):
         self.assertEqual([f["custom_id"] for f in self.failed()], ["haiku-3"])
         bulk = FakeBulk()
         self.assertEqual(self.runner(rows(3), bulk).run(), 1)  # haiku-3 stays final
-        self.assertEqual(bulk.submits, [("claude-1", ["haiku-2"])])
+        self.assertEqual(bulk.submits, [("claude-2", ["haiku-2"])])
 
     # Refusals: rows C4 to C8 of the refusal case table.
 
@@ -705,7 +713,7 @@ class LabelCase(unittest.TestCase):
             (self.runs / name).unlink()
 
     def test_v06_a_void_state_with_an_open_chunk_names_its_hold(self) -> None:
-        chunk = {"n": 0, "ids": ["haiku-1"], "lane": "claude-1", "hold": "h-7", "batch_id": "b", "status": "submitted"}
+        chunk = {"n": 0, "ids": ["haiku-1"], "lane": "claude-2", "hold": "h-7", "batch_id": "b", "status": "submitted"}
         path = self.dir / "state" / "frame-label" / "haiku.json"
         path.parent.mkdir(parents=True)
         path.write_text(json.dumps({"labeler": "haiku", "rubric_sha256": "0" * 64, "chunks": [chunk], "errors": {}}))

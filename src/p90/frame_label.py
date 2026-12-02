@@ -29,10 +29,10 @@ from pathlib import Path
 from p90 import frame
 from p90.frame import MAX_ATTEMPTS
 
-# Pre-registered models never change lane family: Claude labelers use claude-1, then claude-2.
+# Pre-registered models never change lane family: Claude labelers use claude-2.
 LANES = {
-    "haiku": ("claude-1", "claude-2"), "flashlite": ("gemini-1",),
-    "adjudicator": ("claude-1", "claude-2"), "recheck": ("claude-1", "claude-2"),
+    "haiku": ("claude-2",), "flashlite": ("gemini-1",),
+    "adjudicator": ("claude-2",), "recheck": ("claude-2",),
 }
 CHUNK = 2000
 POLL_SECONDS, POLL_JITTER = 60, 15
