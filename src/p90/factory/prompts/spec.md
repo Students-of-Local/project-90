@@ -22,6 +22,14 @@ $family_json
    manifest names it, as `python3 -I scripts/render.py --input <file>` on the student's reply.
 2. `skills/$family_id/SKILL.md` is at most 150 lines (hard cap 250). Small models follow short,
    literal, ordered steps. Show the exact output skeleton and one worked example per task shape.
+   Small-model robustness checklist for SKILL.md:
+   - Copy string facts character for character with their original capitalization, even when one starts the
+     input or a sentence. Examples keep the original case, and at least one example uses a capitalized
+     multi-word name (such as `Harbor Supply Co`).
+   - When removing thousands separators, keep every digit: `233,000` becomes `233000`. Count the digit
+     groups: each comma stands for three more digits.
+   - Define each enum value by its exact rule, and say explicitly when that rule differs from the label's
+     everyday meaning (for example, a value named "within" that holds only when the reading equals the limit).
 3. Scripts beat prose. Put every mechanical rule (parsing, arithmetic, schema checks, formatting)
    into `skills/$family_id/scripts/check.py`. Keep the template's two layers: `check_runtime(input, output)`
    sees only the input and the answer and returns `FIX:` lines that tell the student what to change;
