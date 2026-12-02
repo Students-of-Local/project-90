@@ -1,0 +1,152 @@
+{
+  "id": "s1059",
+  "title": "Bookkeeping, Accounting, and Auditing Clerks: Calculate and prepare checks for utilities, taxes, and other payments.",
+  "domain": "office-admin",
+  "version": "0.1.0",
+  "fulfills": [
+    "s1059"
+  ],
+  "scope": "Given a payables packet (vendor invoices or bills with amounts, due dates, tax or utility line items), compute each payment amount and return the check preparation record: payee, amount, memo and due date.",
+  "tags": [
+    "accounting",
+    "checks",
+    "payments",
+    "utilities",
+    "taxes"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "From this payables packet, calculate the check amounts for the utility, tax and other payments and prepare each check record.",
+  "facts_schema": {
+    "type": "object",
+    "required": [
+      "payee",
+      "payment_kind",
+      "base_amount",
+      "tax_rate_percent",
+      "late_fee",
+      "due_date",
+      "memo_ref"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "payee": {
+        "type": "string",
+        "description": "Name of the vendor, utility or tax authority receiving the check."
+      },
+      "payment_kind": {
+        "type": "string",
+        "enum": [
+          "utility",
+          "tax",
+          "other"
+        ],
+        "description": "Category of the payment.",
+        "x-cues": {
+          "utility": [
+            "utility",
+            "electric",
+            "water",
+            "gas"
+          ],
+          "tax": [
+            "tax",
+            "sales tax",
+            "property tax"
+          ],
+          "other": [
+            "fee",
+            "service",
+            "supplies"
+          ]
+        }
+      },
+      "base_amount": {
+        "type": "number",
+        "description": "Pre-tax invoiced amount in dollars."
+      },
+      "tax_rate_percent": {
+        "type": "number",
+        "description": "Tax rate stated as a percent (0 when no tax applies).",
+        "x-percent": true
+      },
+      "late_fee": {
+        "type": "number",
+        "description": "Late fee in dollars added to the payment (0 when none)."
+      },
+      "due_date": {
+        "type": "string",
+        "description": "Payment due date in YYYY-MM-DD form."
+      },
+      "memo_ref": {
+        "type": "string",
+        "description": "Invoice or account reference to copy into the check memo."
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "payee": "Harbor Supply Co",
+      "payment_kind": "other",
+      "base_amount": 1240.5,
+      "tax_rate_percent": 0,
+      "late_fee": 0,
+      "due_date": "2026-03-14",
+      "memo_ref": "INV-20417"
+    },
+    {
+      "payee": "Northgate Power",
+      "payment_kind": "utility",
+      "base_amount": 233.1,
+      "tax_rate_percent": 6.5,
+      "late_fee": 10,
+      "due_date": "2026-02-28",
+      "memo_ref": "ACCT-88213"
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "payee",
+      "payment_kind",
+      "check_amount",
+      "due_date",
+      "memo"
+    ],
+    "properties": {
+      "payee": {
+        "type": "string",
+        "x-from-fact": "payee"
+      },
+      "payment_kind": {
+        "type": "string",
+        "enum": [
+          "utility",
+          "tax",
+          "other"
+        ]
+      },
+      "check_amount": {
+        "type": "number",
+        "minimum": 0
+      },
+      "due_date": {
+        "type": "string",
+        "format": "date"
+      },
+      "memo": {
+        "type": "string",
+        "x-from-fact": "memo_ref"
+      }
+    }
+  },
+  "onet_task_ids": [
+    "2501"
+  ]
+}
