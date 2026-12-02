@@ -157,6 +157,18 @@ class AdapterCase(ProviderCase):
         self.assertEqual(self.failure(lane("openai", api.url, "free"), "not-listed").kind, "client")
         self.assertEqual(api.seen, [])
 
+    def test_ernie_caps_reasoning_tokens_so_visible_output_is_not_starved(self) -> None:
+        api = FakeAPI(self)
+        api.replies += [(200, {}, {"choices": [{"message": {"content": "OK"}, "finish_reason": "stop"}]})] * 3
+        ernie = "baidu/ernie-5.5-flash-preview:free"
+        target = Lane(**{**lane("openai", api.url, "free").__dict__, "models": (ernie, "m")})
+        call(target, ernie, "gen", output_cap=16000, thinking=0, env=ENV)
+        call(target, ernie, "short", output_cap=512, thinking=0, env=ENV)
+        call(target, "m", "plain", output_cap=16000, thinking=0, env=ENV)
+        self.assertEqual(json.loads(api.seen[0][2])["reasoning"], {"max_tokens": 2048})
+        self.assertEqual(json.loads(api.seen[1][2])["reasoning"], {"effort": "low"})
+        self.assertNotIn("reasoning", json.loads(api.seen[2][2]))
+
     def test_call_refuses_a_listed_model_without_free_on_a_free_only_host(self) -> None:
         """A2-r2 L2: the model is in lane.models, so only the ':free' guard stops it."""
         router = Lane(**{**lane("openai", kind="free").__dict__, "base_url": "https://openrouter.ai/api/v1"})

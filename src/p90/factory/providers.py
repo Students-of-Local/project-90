@@ -128,7 +128,10 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 
 def call_openai(lane: Lane, model: str, prompt: str, *, output_cap: int, thinking: int, env: Mapping[str, str]) -> Reply:
     url = lane.base_url.format(account_id=env.get(lane.account_env, "")) + "/chat/completions"
-    body = {"model": model, "messages": [{"role": "user", "content": prompt}], "max_tokens": output_cap}
+    body: dict[str, object] = {"model": model, "messages": [{"role": "user", "content": prompt}], "max_tokens": output_cap}
+    if model.startswith("baidu/ernie"):
+        # ERNIE 5.5 Flash spends the entire max_tokens cap on hidden reasoning (out=0) unless reasoning is bounded.
+        body["reasoning"] = {"max_tokens": thinking or 2048} if (thinking or output_cap >= 4096) else {"effort": "low"}
     headers = {"Authorization": f"Bearer {env[lane.key_env]}", "Content-Type": "application/json", "User-Agent": USER_AGENT}
     request = urllib.request.Request(url, data=json.dumps(body).encode(), headers=headers, method="POST")
     try:
