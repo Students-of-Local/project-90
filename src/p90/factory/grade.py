@@ -329,7 +329,10 @@ class Grader:
             append_jsonl(private, row)
             append_jsonl(log, row)
             bound[tid] = row
-        return [str(t["sample_no"]) for t in family["tasks"] if bound[t["task_id"]]["verdict"] != "represents"]
+        # The first logged verdict binds whatever model gave it (RUBRIC.md 9b), but only a "represents" from the
+        # checker 9b names counts: a verdict from another checker (as #169 briefly ran) spends the pair, not done.
+        return [str(t["sample_no"]) for t in family["tasks"]
+                if (bound[t["task_id"]]["verdict"], bound[t["task_id"]].get("model")) != ("represents", checker)]
 
     def sh(self, argv: list[str], cwd: Path, stdin: str | None = None) -> str:
         full = ["git", *GIT_SAFE, *argv[1:]] if argv[0] == "git" else argv

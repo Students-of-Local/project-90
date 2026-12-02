@@ -412,6 +412,23 @@ class CertifiedStage(Harness):
         self.assertEqual(len(self.router.calls), 4)
 
     # Round 1 (76-5): the prompt comes from the base branch and the worktree copy must match it.
+    def test_a_verdict_from_a_checker_the_rubric_does_not_name_binds_and_counts_as_not_done(self) -> None:
+        # #169 briefly checked coverage with other models. RUBRIC.md 9b: the first logged verdict binds, and only
+        # a "represents" from the checker it names counts, so such a pair is spent and never checked again.
+        self.verdicts("represents", "narrower")
+        with self.assertRaises(HeldoutFailed):
+            self.grade("certified")
+        shutil.rmtree(self.worktree / "research/frame/coverage")
+        private = Grader(router=self.router, state=self.state).folder(FAMILY_ID) / "coverage.jsonl"
+        rows = [json.loads(line) for line in private.read_text().splitlines()]
+        self.assertEqual({r["model"] for r in rows}, {"gemini-3.8-flash"})
+        write_jsonl(private, [{**r, "model": "nvidia/nemotron-3-ultra-550b-a55b:free"} for r in rows])
+        self.verdicts("represents", "represents")
+        with self.assertRaisesRegex(HeldoutFailed, "samples 10, 11 not represented"):
+            self.grade("certified")
+        self.assertEqual(len(self.router.calls), 2)
+
+
     def test_a_changed_or_missing_coverage_prompt_is_refused(self) -> None:
         here = self.worktree / "research" / "frame" / "COVERAGE.md"
         text = here.read_text()
