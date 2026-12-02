@@ -1,0 +1,196 @@
+{
+  "id": "s1312",
+  "title": "Keep records of maintenance, repair, and required updates of medical equipment",
+  "domain": "Installation, Maintenance, and Repair Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s1312"
+  ],
+  "scope": "Given a medical equipment maintenance log excerpt (service events, repairs, required firmware or safety updates, parts, dates), produce a structured maintenance record summary for one device.",
+  "tags": [
+    "medical equipment",
+    "maintenance records",
+    "repair log",
+    "recordkeeping"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Summarize the maintenance, repair, and required-update history of this medical device as a record.",
+  "facts_schema": {
+    "type": "object",
+    "required": [
+      "device",
+      "events"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "device": {
+        "type": "object",
+        "required": [
+          "asset_id",
+          "model"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "asset_id": {
+            "type": "string",
+            "description": "Asset tag of the device exactly as written."
+          },
+          "model": {
+            "type": "string",
+            "description": "Model name exactly as written."
+          }
+        }
+      },
+      "events": {
+        "type": "array",
+        "description": "Maintenance, repair and update events in input order.",
+        "items": {
+          "type": "object",
+          "required": [
+            "date",
+            "kind",
+            "description",
+            "parts_cost"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "date": {
+              "type": "string",
+              "description": "Event date as YYYY-MM-DD."
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "preventive",
+                "corrective",
+                "required_update"
+              ],
+              "x-cues": {
+                "preventive": [
+                  "preventive",
+                  "PM",
+                  "scheduled maintenance"
+                ],
+                "corrective": [
+                  "repair",
+                  "corrective",
+                  "fault"
+                ],
+                "required_update": [
+                  "required update",
+                  "firmware update",
+                  "safety update",
+                  "recall"
+                ]
+              }
+            },
+            "description": {
+              "type": "string",
+              "description": "Short work description copied exactly."
+            },
+            "parts_cost": {
+              "type": "number",
+              "description": "Parts cost in dollars as written."
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "device": {
+        "asset_id": "BME-4471",
+        "model": "Vitalix 300 Monitor"
+      },
+      "events": [
+        {
+          "date": "2025-01-09",
+          "kind": "preventive",
+          "description": "Quarterly PM and calibration check",
+          "parts_cost": 0
+        },
+        {
+          "date": "2025-03-22",
+          "kind": "corrective",
+          "description": "Replaced SpO2 sensor cable",
+          "parts_cost": 84.5
+        },
+        {
+          "date": "2025-06-02",
+          "kind": "required_update",
+          "description": "Applied firmware update 4.2.1",
+          "parts_cost": 0
+        }
+      ]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "asset_id",
+      "model",
+      "records",
+      "total_parts_cost"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "asset_id": {
+        "type": "string",
+        "x-from-fact": "device.asset_id"
+      },
+      "model": {
+        "type": "string",
+        "x-from-fact": "device.model"
+      },
+      "records": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "date",
+            "kind",
+            "description",
+            "parts_cost"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "date": {
+              "type": "string",
+              "format": "date"
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "preventive",
+                "corrective",
+                "required_update"
+              ]
+            },
+            "description": {
+              "type": "string",
+              "x-from-fact": "events[].description"
+            },
+            "parts_cost": {
+              "type": "number",
+              "minimum": 0
+            }
+          }
+        }
+      },
+      "total_parts_cost": {
+        "type": "number",
+        "minimum": 0
+      }
+    }
+  },
+  "onet_task_ids": [
+    "3064"
+  ]
+}
