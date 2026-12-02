@@ -1,0 +1,373 @@
+{
+  "id": "s0944",
+  "title": "Residential Advisors: Assign rooms to students",
+  "domain": "Personal Care and Service Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0944"
+  ],
+  "scope": "Read a residence hall housing packet (room inventory table plus applicant roster) and assign every applicant to a room or to the waitlist using fixed priority, wing, accessibility, capacity and out-of-service rules; output one JSON object.",
+  "tags": [
+    "housing",
+    "room assignment",
+    "residence hall",
+    "residential advisor"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1500,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is the room inventory and the list of student applicants for our residence hall. Assign a room to each student, and tell me who ends up on the waitlist.",
+  "facts_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "students",
+      "rooms"
+    ],
+    "properties": {
+      "students": {
+        "type": "array",
+        "description": "Applicant roster rows, in the order they appear in the packet (usually 3 to 12 applicants). App numbers are unique.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "name",
+            "eligible_wing",
+            "class_year",
+            "app_no",
+            "accessibility_need"
+          ],
+          "properties": {
+            "name": {
+              "type": "string",
+              "description": "Applicant full name exactly as written in the roster."
+            },
+            "eligible_wing": {
+              "type": "string",
+              "enum": [
+                "north_wing",
+                "south_wing",
+                "east_wing"
+              ],
+              "x-cues": {
+                "north_wing": [
+                  "North Wing"
+                ],
+                "south_wing": [
+                  "South Wing"
+                ],
+                "east_wing": [
+                  "East Wing"
+                ]
+              },
+              "description": "The only wing this applicant may be placed in."
+            },
+            "class_year": {
+              "type": "string",
+              "enum": [
+                "first_year",
+                "sophomore",
+                "junior",
+                "senior"
+              ],
+              "x-cues": {
+                "first_year": [
+                  "first-year",
+                  "freshman"
+                ],
+                "sophomore": [
+                  "sophomore"
+                ],
+                "junior": [
+                  "junior"
+                ],
+                "senior": [
+                  "senior"
+                ]
+              },
+              "description": "Applicant class year."
+            },
+            "app_no": {
+              "type": "integer",
+              "description": "Application number from the roster (unique; lower number applied earlier)."
+            },
+            "accessibility_need": {
+              "type": "string",
+              "enum": [
+                "required",
+                "none"
+              ],
+              "x-cues": {
+                "required": [
+                  "ADA: required"
+                ],
+                "none": [
+                  "ADA: none"
+                ]
+              },
+              "description": "Whether the applicant needs an ADA accessible room."
+            }
+          }
+        }
+      },
+      "rooms": {
+        "type": "array",
+        "description": "Room inventory rows in the order they appear in the packet (usually 3 to 10 rooms). Room numbers are unique.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "number",
+            "wing",
+            "beds",
+            "held_beds",
+            "room_type",
+            "status"
+          ],
+          "properties": {
+            "number": {
+              "type": "integer",
+              "description": "Room number."
+            },
+            "wing": {
+              "type": "string",
+              "enum": [
+                "north_wing",
+                "south_wing",
+                "east_wing"
+              ],
+              "x-cues": {
+                "north_wing": [
+                  "North Wing"
+                ],
+                "south_wing": [
+                  "South Wing"
+                ],
+                "east_wing": [
+                  "East Wing"
+                ]
+              },
+              "description": "Wing the room is in."
+            },
+            "beds": {
+              "type": "integer",
+              "description": "Total beds in the room."
+            },
+            "held_beds": {
+              "type": "integer",
+              "description": "Beds already taken by returning residents (never more than beds)."
+            },
+            "room_type": {
+              "type": "string",
+              "enum": [
+                "accessible",
+                "standard"
+              ],
+              "x-cues": {
+                "accessible": [
+                  "ADA accessible"
+                ],
+                "standard": [
+                  "standard"
+                ]
+              },
+              "description": "Whether the room is ADA accessible or a standard room."
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "available",
+                "out_of_service"
+              ],
+              "x-cues": {
+                "available": [
+                  "available"
+                ],
+                "out_of_service": [
+                  "out of service"
+                ]
+              },
+              "description": "Whether the room can be used this term."
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "students": [
+        {
+          "name": "Dana Whitfield",
+          "eligible_wing": "north_wing",
+          "class_year": "junior",
+          "app_no": 12,
+          "accessibility_need": "none"
+        },
+        {
+          "name": "Priya Natarajan",
+          "eligible_wing": "north_wing",
+          "class_year": "senior",
+          "app_no": 7,
+          "accessibility_need": "none"
+        },
+        {
+          "name": "Lee Ann Cho",
+          "eligible_wing": "north_wing",
+          "class_year": "first_year",
+          "app_no": 15,
+          "accessibility_need": "required"
+        },
+        {
+          "name": "Omar Haddad",
+          "eligible_wing": "south_wing",
+          "class_year": "sophomore",
+          "app_no": 9,
+          "accessibility_need": "none"
+        },
+        {
+          "name": "Tom Brisk",
+          "eligible_wing": "north_wing",
+          "class_year": "first_year",
+          "app_no": 11,
+          "accessibility_need": "none"
+        }
+      ],
+      "rooms": [
+        {
+          "number": 101,
+          "wing": "north_wing",
+          "beds": 2,
+          "held_beds": 1,
+          "room_type": "standard",
+          "status": "available"
+        },
+        {
+          "number": 102,
+          "wing": "north_wing",
+          "beds": 2,
+          "held_beds": 0,
+          "room_type": "standard",
+          "status": "out_of_service"
+        },
+        {
+          "number": 103,
+          "wing": "north_wing",
+          "beds": 1,
+          "held_beds": 0,
+          "room_type": "accessible",
+          "status": "available"
+        },
+        {
+          "number": 201,
+          "wing": "south_wing",
+          "beds": 2,
+          "held_beds": 0,
+          "room_type": "standard",
+          "status": "available"
+        }
+      ]
+    },
+    {
+      "students": [
+        {
+          "name": "Harbor Reyes",
+          "eligible_wing": "east_wing",
+          "class_year": "senior",
+          "app_no": 3,
+          "accessibility_need": "none"
+        },
+        {
+          "name": "Mei Lin Tan",
+          "eligible_wing": "east_wing",
+          "class_year": "first_year",
+          "app_no": 1,
+          "accessibility_need": "required"
+        },
+        {
+          "name": "Jon Ellis",
+          "eligible_wing": "east_wing",
+          "class_year": "junior",
+          "app_no": 2,
+          "accessibility_need": "none"
+        }
+      ],
+      "rooms": [
+        {
+          "number": 310,
+          "wing": "east_wing",
+          "beds": 2,
+          "held_beds": 0,
+          "room_type": "standard",
+          "status": "available"
+        },
+        {
+          "number": 311,
+          "wing": "east_wing",
+          "beds": 1,
+          "held_beds": 0,
+          "room_type": "accessible",
+          "status": "available"
+        },
+        {
+          "number": 305,
+          "wing": "east_wing",
+          "beds": 2,
+          "held_beds": 1,
+          "room_type": "standard",
+          "status": "available"
+        }
+      ]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "assignments"
+    ],
+    "properties": {
+      "assignments": {
+        "type": "array",
+        "description": "One entry per applicant, in the same order as the applicant roster.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "name",
+            "status",
+            "room_number"
+          ],
+          "properties": {
+            "name": {
+              "type": "string",
+              "x-from-fact": "students[].name",
+              "description": "Applicant name copied exactly."
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "assigned",
+                "waitlisted"
+              ],
+              "description": "assigned if a room was found, otherwise waitlisted."
+            },
+            "room_number": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Assigned room number, or 0 when waitlisted."
+            }
+          }
+        }
+      }
+    }
+  },
+  "onet_task_ids": [
+    "6983"
+  ]
+}
