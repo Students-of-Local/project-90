@@ -1256,16 +1256,23 @@ class Queue:
             raise QueueError(f"kept runs of {family_id} were not removed ({type(error).__name__}); "
                              "nothing else changed") from None
 
-    def _older_spec(self, family_id: str, reason: str) -> None:
+    def _older_spec(self, family_id: str, reason: str) -> bool:
         """Send the family back to `claimed` after an OlderSpec, as a rewind does, without spending a try: no
-        model failed and no outcome was recorded. The next pass writes a new spec on the current factory."""
+        model failed and no outcome was recorded. The next pass writes a new spec on the current factory.
+
+        Returns True when the family was rewound, False when it was parked instead (e.g. held-out grading
+        already started or finished, so the family is never rewound).
+        """
         row = self.row(family_id)
+        prior = {**row, "attempts": max(row["attempts"] - 1, 0)}  # this refused try was never spent
         try:
-            self._refuse_rewind(family_id, row)
+            self._refuse_rewind(family_id, prior)
             self._rewind(family_id, row, reason, attempts=0, cause=OLDER_SPEC_CAUSE)
+            return True
         except QueueError as error:  # not sent back, or sent back with its push left for the next stage
             LOG.warning("family %s: older spec: %s", family_id, error)
             self._park(family_id, reason, counted=False)
+            return False
 
     def _answer_key_fault(self, family_id: str, reason: str) -> None:
         """Send the family back to the spec stage after an AnswerKeyFault, as a rewind does, and park it there. The
@@ -1391,8 +1398,8 @@ class Queue:
             self._answer_key_fault(family_id, str(error))
             self.wakes.append(None if self.row(family_id)["status"] == "failed" else self.now())
         except OlderSpec as error:
-            self._older_spec(family_id, str(error))
-            self.wakes.append(self.now())
+            rewound = self._older_spec(family_id, str(error))
+            self.wakes.append(self.now() if rewound else None)
         except HeldoutFailed as error:
             self._update(family_id, parked_reason=str(error), status="queued")
             self._fail(family_id)
