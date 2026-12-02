@@ -356,6 +356,20 @@ def manifest_digest(data: bytes | None) -> str | None:
     return hashlib.sha256(manifest_core(manifest).encode("utf-8")).hexdigest()
 
 
+def runtime_input_turned_on(before: bytes | None, path: Path) -> bool:
+    """Whether the manifest at `path` differs from the `before` bytes in grading keys only by runtime_reads_input
+    going from missing or false to true."""
+    if before is None or path.is_symlink() or not path.is_file():
+        return False
+    try:
+        old, new = json.loads(before.decode("utf-8")), json.loads(path.read_bytes().decode("utf-8"))
+    except (ValueError, RecursionError):
+        return False
+    if not isinstance(old, dict) or not isinstance(new, dict) or old.get("runtime_reads_input", False) is not False:
+        return False
+    return manifest_core(new) == manifest_core({**old, "runtime_reads_input": True})
+
+
 def manifest_hash(path: Path) -> str | None:
     """manifest_digest of a manifest file; a symlink or anything not a regular file hashes as path_hash does."""
     if path.is_symlink() or not path.is_file():
@@ -986,10 +1000,13 @@ class Queue:
         raise QueueError(f"{stage} stage changed a path it may not: {safe_path(shown)}")
 
     def _refuse_manifest_keys(self, worktree: Path, family_id: str, parent: str) -> None:
-        """dev_eval may change the manifest's FIX_KEYS only; a change to any other key puts the worktree back."""
+        """dev_eval may change the manifest's FIX_KEYS only, and turn runtime_reads_input on for a spec from before the
+        factory set it; a change to any other key puts the worktree back."""
         name = f"skills/{family_id}/manifest.json"
         shown = self._run_git("show", f"{parent}:{name}", cwd=worktree)
-        if manifest_hash(worktree / name) != manifest_digest(shown.stdout if shown.returncode == 0 else None):
+        before = shown.stdout if shown.returncode == 0 else None
+        if manifest_hash(worktree / name) != manifest_digest(before) \
+                and not runtime_input_turned_on(before, worktree / name):
             self._reset(worktree, parent)
             raise QueueError("dev_eval stage changed a manifest key it may not")
 

@@ -316,6 +316,16 @@ def read_manifest(path: Path):
         return None
 
 
+def turn_on_runtime_input(path: Path) -> None:
+    """Set runtime_reads_input to true in the manifest on disk, so the checker's runtime layer sees the case input;
+    the queue lets dev_eval make this one grading-key change. A manifest that is not a JSON object is left to the
+    gates."""
+    manifest = read_manifest(path)
+    if isinstance(manifest, dict) and manifest.get("runtime_reads_input") is not True:
+        manifest["runtime_reads_input"] = True
+        path.write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+
 def _canonical_json(value) -> str:
     return json.dumps(value, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
 
@@ -522,7 +532,7 @@ class Author:
 
     def stamp_manifest(self, ctx: StageContext, family: dict, model: str) -> None:
         """Write the family's O*NET Task IDs into the manifest, so `p90.attempts` budgets every task, name the
-        family as the one skill it fulfills, whatever the model wrote, and register the skill in its own registry
+        family as the one skill it fulfills, set runtime_reads_input, whatever the model wrote, and register the skill in its own registry
         shard, so `p90 verify` passes on the family branch."""
         path = ctx.worktree / skill_paths(ctx.family_id)["manifest"]
         try:
@@ -532,6 +542,7 @@ class Author:
         if not isinstance(manifest, dict):
             self.fail(ctx, model, "spec gate failed: manifest")
         manifest["fulfills"] = [ctx.family_id]
+        manifest["runtime_reads_input"] = True  # check_runtime(input, output) gets the case input, as spec.md says
         manifest["onet_task_ids"] = sorted({task["task_id"] for task in family["tasks"]}, key=int)
         path.write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
         shard = ctx.worktree / "registry" / "domains" / f"factory-{ctx.family_id}.json"
@@ -759,6 +770,7 @@ class Author:
             raise QueueError("dev eval gate failed: no validation split")
         if not scan_path(ctx.worktree / "skills" / ctx.family_id, strict=True).passed:
             raise QueueError("dev eval gate failed: scan")
+        turn_on_runtime_input(ctx.worktree / paths["manifest"])  # a spec from before stamp_manifest set it
         pinned = graded_files(ctx.worktree, ctx.family_id)  # as the generator commit has them: the queue checked it out
         dev_cases = {str(row["id"]): row for row in parse_rows((ctx.worktree / paths["dev"]).read_bytes())}
         fixer, fixer_miss_recorded = "", False
