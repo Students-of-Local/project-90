@@ -399,6 +399,23 @@ class RouterCase(RouterHarness):
         router.smoke("gemini-1")
         self.assertEqual(seen, [("gemini-3.8-flash", True, schema), ("gemini-3.1-flash-lite", False, None)])
 
+    def test_openai_lane_gets_the_response_schema_through_the_real_dispatcher(self) -> None:
+        """validation_gen on OpenRouter carried no structured-output request, so long files replies broke."""
+        from p90.factory import providers
+
+        schema = {"type": "OBJECT", "properties": {"files": {"type": "OBJECT"}}, "required": ["files"]}
+        model = "nvidia/nemotron-3-ultra-550b-a55b:free"
+        router = Router(
+            CFG, {"t": ((Candidate("openrouter", model),),)}, self.ledger, env=FAKE, caller=providers.call,
+            now=lambda: self.clock, sleep=self.waits.append, jitter=lambda: 0.5, batch=(self.submit, self.poll),
+            batch_wait=0,
+        )
+        with mock.patch("p90.factory.providers.call_openai", return_value=OK) as send:
+            router.route("t", "write cases", 100, family_id="s0001", stage="validation_gen", response_schema=schema)
+        send.assert_called_once()
+        self.assertEqual(send.call_args.args[:2][1], model)
+        self.assertEqual((send.call_args.kwargs["json_output"], send.call_args.kwargs["response_schema"]), (True, schema))
+
     def test_cursor_cli_timeout_falls_through_without_parking_and_keeps_maybe_billed_holds(self) -> None:
         """Cursor CLI timeout (maybe_billed=False) never parks the lane; a maybe_billed timeout still raises ReplyLost."""
         router = self.router(("cursor-cli", "grok-4.7-medium"), ("openrouter", "nvidia/nemotron-3-ultra-550b-a55b:free"))
