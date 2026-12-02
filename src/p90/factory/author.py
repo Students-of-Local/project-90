@@ -316,25 +316,77 @@ def read_manifest(path: Path):
         return None
 
 
+def _canonical_json(value) -> str:
+    return json.dumps(value, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+
+
+def changed_grading_keys(before: dict, after: dict) -> list[str]:
+    """Sorted non-FIX_KEYS manifest keys whose canonical JSON differs between `before` and `after`."""
+    return [
+        key for key in sorted((set(before) | set(after)) - set(FIX_KEYS))
+        if key not in before or key not in after or _canonical_json(before[key]) != _canonical_json(after[key])
+    ]
+
+
+def rebuild_fix_manifest(before: dict, after: dict) -> dict:
+    """Layer `after`'s FIX_KEYS onto `before`'s grading keys so `manifest_core` matches `before` by construction."""
+    candidate = {key: copy.deepcopy(value) for key, value in before.items() if key not in FIX_KEYS}
+    for key in FIX_KEYS:
+        if key in after:
+            candidate[key] = copy.deepcopy(after[key])
+    return candidate
+
+
+def fix_manifest_problem(before, after) -> str | None:
+    """Specific reason `after` fails the dev-fix manifest contract, else None."""
+    if not isinstance(before, dict):
+        return "before manifest is not a JSON object"
+    if not isinstance(after, dict):
+        return "manifest is not a JSON object"
+    if manifest_core(after) != manifest_core(before):
+        keys = changed_grading_keys(before, after)
+        return f"grading keys changed ({', '.join(keys)})" if keys else "grading keys changed"
+    if "renderer" in after and after["renderer"] != RENDERER:
+        return f"renderer must be {RENDERER!r}, got {after['renderer']!r}"
+    schema = after.get("output_schema")
+    if not isinstance(schema, dict) or schema.get("type") != "object":
+        got = type(schema).__name__ if not isinstance(schema, dict) else f"type={schema.get('type')!r}"
+        return f"output_schema must be an object schema (got {got})"
+    if "honesty_probe_inputs" not in after:
+        return "honesty_probe_inputs missing while renderer is set" if "renderer" in after else None
+    probes = after["honesty_probe_inputs"]
+    if not isinstance(probes, list) or len(probes) != 2:
+        got = len(probes) if isinstance(probes, list) else type(probes).__name__
+        return f"honesty_probe_inputs must have 2 items (got {got})"
+    keys = [_valid_probe_item(x) for x in probes]
+    if None in keys:
+        bad = [i for i, k in enumerate(keys) if k is None]
+        return f"honesty_probe_inputs invalid item at index {bad}"
+    if keys[0] == keys[1]:
+        return "honesty_probe_inputs entries are duplicates"
+    mismatched = [i for i, x in enumerate(probes) if not _matches_top_level_schema(x, schema)]
+    if mismatched:
+        return f"honesty_probe_inputs schema mismatch at index {mismatched}"
+    return None
+
+
 def fix_manifest_ok(before, after) -> bool:
     """Whether a dev fix's manifest changes only FIX_KEYS: "renderer" absent or scripts/render.py, "output_schema"
     an object schema, and "honesty_probe_inputs" two distinct inputs that match it, required with a renderer since
     the honesty audit falls back to them when a renderer rejects its synthesized values. Grading keys compare as
     canonical JSON, the way manifest_hash does, so 3 and 3.0 or false and 0 differ here too."""
-    if not isinstance(before, dict) or not isinstance(after, dict) or manifest_core(after) != manifest_core(before):
-        return False
-    if "renderer" in after and after["renderer"] != RENDERER:
-        return False
-    schema = after.get("output_schema")
-    if not isinstance(schema, dict) or schema.get("type") != "object":
-        return False
-    if "honesty_probe_inputs" not in after:
-        return "renderer" not in after
-    probes = after["honesty_probe_inputs"]
-    if not isinstance(probes, list) or len(probes) != 2:
-        return False
-    keys = [_valid_probe_item(x) for x in probes]
-    return None not in keys and keys[0] != keys[1] and all(_matches_top_level_schema(x, schema) for x in probes)
+    return fix_manifest_problem(before, after) is None
+
+
+def _restore_manifest(path: Path, before_text: str, before_existed: bool) -> None:
+    if path.is_symlink() or (not before_existed and path.exists()):
+        path.unlink()
+    if before_existed:
+        path.write_text(before_text, encoding="utf-8")
+
+
+def _is_manifest_gate(gate: str | None) -> bool:
+    return gate is not None and (gate in ("manifest", "renderer") or gate.startswith("closed text"))
 
 
 def fill(name: str, **values: str) -> str:
@@ -701,7 +753,7 @@ class Author:
             raise QueueError("dev eval gate failed: scan")
         pinned = graded_files(ctx.worktree, ctx.family_id)  # as the generator commit has them: the queue checked it out
         dev_cases = {str(row["id"]): row for row in parse_rows((ctx.worktree / paths["dev"]).read_bytes())}
-        fixer = ""
+        fixer, fixer_miss_recorded = "", False
         for round_no in range(FIX_ROUNDS + 1):
             failing = self.failing_trials(ctx, pinned, round_no)
             if not failing:  # rule 6: a clean run passes only when the next run, on the same skill, is clean too
@@ -711,14 +763,15 @@ class Author:
                 if fixer:
                     record_outcome(self.ledger, ctx.family_id, "dev_eval", fixer, True)
                 return
-            if fixer:
+            if fixer and not fixer_miss_recorded:
                 record_outcome(self.ledger, ctx.family_id, "dev_eval", fixer, False)
             if round_no == FIX_ROUNDS:
                 raise QueueError(f"dev {len(failing)} failures ({len(failing) - on_validation} dev, {on_validation} "
                                  f"validation) after {FIX_ROUNDS} fix rounds")
             allowed = {paths["skill"], paths["render"], paths["manifest"]}
             render, manifest = ctx.worktree / paths["render"], ctx.worktree / paths["manifest"]
-            before_text = manifest.read_text(encoding="utf-8") if manifest.is_file() else ""
+            before_existed = manifest.is_file() and not manifest.is_symlink()
+            before_text = manifest.read_text(encoding="utf-8") if before_existed else ""
             before = read_manifest(manifest)
             prompt = fill(
                 "dev_fix.md", family_id=ctx.family_id, round=str(round_no + 1),
@@ -733,21 +786,71 @@ class Author:
                 "draft", prompt, GEN_MAX_TOKENS, family_id=ctx.family_id, stage="dev_eval",
                 response_schema=files_response_schema(allowed, require_all=False),
             )
-            fixer = result.model
-            self.take(ctx, result, allowed)
-            if manifest.is_symlink() or not manifest.is_file() or manifest.read_text(encoding="utf-8") != before_text:
+            fixer, fixer_miss_recorded = result.model, False
+            files = self.take(ctx, result, allowed)
+            manifest_changed = (
+                manifest.is_symlink() or not manifest.is_file() or manifest.read_text(encoding="utf-8") != before_text
+            )
+            manifest_discarded, manifest_wrote_candidate, reverted_reason = False, False, None
+            if manifest_changed and paths["manifest"] not in files:
+                LOG.warning(
+                    "family %s dev_eval round %d (%s): manifest changed outside fixer reply",
+                    ctx.family_id, round_no + 1, result.model,
+                )
+                self.fail(ctx, result.model, "dev fix gate failed: manifest keys")
+            if manifest_changed:
                 after = read_manifest(manifest)
-                if not fix_manifest_ok(before, after):
-                    self.fail(ctx, result.model, "dev fix gate failed: manifest keys")
-                restored = restore_closed_marks(before, after)
-                repaired = repair_closed_text(restored, before)
-                if repaired != after:
-                    if not fix_manifest_ok(before, repaired):
-                        self.fail(ctx, result.model, "dev fix gate failed: manifest keys")
-                    manifest.write_text(json.dumps(repaired, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+                if isinstance(before, dict) and isinstance(after, dict):
+                    dropped_keys = changed_grading_keys(before, after)
+                    if dropped_keys:
+                        LOG.warning(
+                            "family %s dev_eval round %d (%s): fixer tried to change manifest grading key(s) [%s]; "
+                            "preserving before grading keys",
+                            ctx.family_id, round_no + 1, result.model, ", ".join(dropped_keys),
+                        )
+                    candidate = rebuild_fix_manifest(before, after)
+                    restored = restore_closed_marks(before, candidate)
+                    repaired = repair_closed_text(restored, before)
+                    problem = fix_manifest_problem(before, repaired)
+                    if problem is None:
+                        if _canonical_json(repaired) == _canonical_json(before):
+                            _restore_manifest(manifest, before_text, before_existed)
+                            manifest_discarded = bool(dropped_keys)
+                        else:
+                            manifest.write_text(
+                                json.dumps(repaired, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+                            )
+                            manifest_wrote_candidate = True
+                    else:
+                        LOG.warning(
+                            "family %s dev_eval round %d (%s): discarding manifest edit (%s); reverting to before manifest",
+                            ctx.family_id, round_no + 1, result.model, problem,
+                        )
+                        _restore_manifest(manifest, before_text, before_existed)
+                        manifest_discarded, reverted_reason = True, "manifest keys"
+                else:
+                    problem = fix_manifest_problem(before, after) or "manifest is not a JSON object"
+                    LOG.warning(
+                        "family %s dev_eval round %d (%s): discarding manifest edit (%s); reverting to before manifest",
+                        ctx.family_id, round_no + 1, result.model, problem,
+                    )
+                    _restore_manifest(manifest, before_text, before_existed)
+                    manifest_discarded, reverted_reason = True, "manifest keys"
             gate = self.skill_gate(ctx.worktree, ctx.family_id) or closed_text_problem(read_manifest(manifest))
+            if gate and manifest_wrote_candidate and _is_manifest_gate(gate):
+                LOG.warning(
+                    "family %s dev_eval round %d (%s): discarding manifest edit (gate=%s); reverting to before manifest",
+                    ctx.family_id, round_no + 1, result.model, gate,
+                )
+                _restore_manifest(manifest, before_text, before_existed)
+                manifest_discarded, reverted_reason = True, gate
+                gate = self.skill_gate(ctx.worktree, ctx.family_id) or closed_text_problem(read_manifest(manifest))
             if gate:
-                self.fail(ctx, result.model, f"dev fix gate failed: {gate}")
+                fail_gate = reverted_reason if (reverted_reason is not None and gate == "renderer") else gate
+                self.fail(ctx, result.model, f"dev fix gate failed: {fail_gate}")
+            if manifest_discarded:
+                record_outcome(self.ledger, ctx.family_id, "dev_eval", result.model, False)
+                fixer_miss_recorded = True
 
     def failing_trials(self, ctx: StageContext, pinned: dict[str, str | None], round_no: int,
                        confirming: bool = False) -> list[dict]:
@@ -782,10 +885,14 @@ class Author:
             return "SKILL.md length"
         # The evals are written by later stages, so their absence is not a spec failure.
         later = {f"{family_id}: missing evals/dev.jsonl", f"{family_id}: missing evals/heldout.jsonl"}
-        if [error for error in validate_skill(family_id, root) if error not in later]:
+        errors = [error for error in validate_skill(family_id, root) if error not in later]
+        if errors:
+            LOG.warning("family %s: skill_gate manifest failed: %s", family_id, "; ".join(errors))
             return "manifest"
         manifest = json.loads((root / skill_paths(family_id)["manifest"]).read_text(encoding="utf-8"))
         if manifest.get("fulfills") != [family_id]:
+            LOG.warning("family %s: skill_gate manifest failed: fulfills=%r expected [%r]",
+                        family_id, manifest.get("fulfills"), family_id)
             return "manifest"
         named, render = manifest.get("renderer"), root / skill_paths(family_id)["render"]
         exists = render.is_file() and not render.is_symlink()

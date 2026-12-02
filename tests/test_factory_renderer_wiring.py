@@ -7,7 +7,7 @@ from pathlib import Path
 from unittest import mock
 
 from p90.factory.author import (PROMPTS, Author, closed_fields_note, closed_text_problem,
-                                   graded_files, restore_closed_marks)
+                                   fix_manifest_ok, graded_files, restore_closed_marks)
 from p90.factory.outcomes import outcomes
 from p90.factory.queue import QueueError
 from p90.factory.sandbox import sandbox_run
@@ -80,6 +80,23 @@ class Wiring(Harness):
         self.assertEqual(self.results, [])  # the first eval ran, and no eval ran after the fix
         last = [r for r in outcomes(self.router.ledger) if r["stage"] == "dev_eval"][-1]
         self.assertEqual((last["model"], last["passed"]), ("claude-haiku-5-5", False))
+
+    def reverted(self, files: dict[str, str]) -> None:
+        self.git("reset", "-q", "--hard")
+        self.git("clean", "-qfd")
+        before_text = (self.worktree / MANIFEST_PATH).read_text(encoding="utf-8")
+        before = json.loads(before_text)
+        try:
+            parsed_after = json.loads(files[MANIFEST_PATH])
+        except ValueError:
+            parsed_after = None
+        self.assertFalse(fix_manifest_ok(before, parsed_after))  # gate itself is not loosened
+        before_count = len([r for r in outcomes(self.router.ledger) if r["stage"] == "dev_eval"])
+        self.run_dev([1, 0, 0], files)
+        self.assertEqual(self.results, [])  # the round continued and the next eval ran
+        self.assertEqual((self.worktree / MANIFEST_PATH).read_text(encoding="utf-8"), before_text)
+        added = [(r["model"], r["passed"]) for r in outcomes(self.router.ledger) if r["stage"] == "dev_eval"][before_count:]
+        self.assertIn(("claude-haiku-5-5", False), added)
 
 
 class SkillGate(Wiring):
@@ -234,20 +251,20 @@ class DevFix(Wiring):
         self.refused({RENDER_PATH: RENDER_PY}, "renderer")
 
     def test_case_11_a_manifest_key_that_grades_the_skill(self) -> None:
-        self.refused({MANIFEST_PATH: self.changed(temperature=0.7)}, "manifest keys")
-        self.refused({MANIFEST_PATH: "[]"}, "manifest keys")
-        self.refused({MANIFEST_PATH: "{not json"}, "manifest keys")
+        self.reverted({MANIFEST_PATH: self.changed(temperature=0.7)})
+        self.reverted({MANIFEST_PATH: "[]"})
+        self.reverted({MANIFEST_PATH: "{not json"})
 
     def test_case_12_a_renderer_at_another_path(self) -> None:
         self.write(f"{SKILL}/scripts/x.py", RENDER_PY)  # present, so only the manifest gate can refuse it
         self.git("add", "-A")
         self.git("commit", "-q", "-m", "x.py")
-        self.refused({MANIFEST_PATH: self.changed(renderer="scripts/x.py")}, "manifest keys")
+        self.reverted({MANIFEST_PATH: self.changed(renderer="scripts/x.py")})
 
     def test_case_13_an_output_schema_that_is_not_an_object_schema(self) -> None:
         for schema in ([EXTRACTED], {"type": "array"}, DROP):  # DROP passes validate_skill: only R3 refuses it
             with self.subTest(schema=schema):
-                self.refused({MANIFEST_PATH: self.changed(output_schema=schema)}, "manifest keys")
+                self.reverted({MANIFEST_PATH: self.changed(output_schema=schema)})
 
     def test_r1_b2_a_fix_that_opens_output_schema_fails_closed_text(self) -> None:
         # The fix may rewrite output_schema (a FIX_KEY), so the closed-text check runs after every fix, not only at spec.
@@ -272,7 +289,8 @@ class DevFix(Wiring):
     def test_case_20_a_type_only_change_to_a_grading_key(self) -> None:
         # 3.0 and 3 are equal in Python and both valid, so only a canonical comparison sees the change here.
         self.assertEqual(self.manifest()["max_params_b"], 3.0)
-        self.refused({MANIFEST_PATH: self.changed(max_params_b=3)}, "manifest keys")
+        self.reverted({MANIFEST_PATH: self.changed(max_params_b=3)})
+        self.assertIs(type(self.manifest()["max_params_b"]), float)
 
     def test_case_21_a_fix_may_set_two_probe_inputs_for_a_nested_schema(self) -> None:
         self.refused({RENDER_PATH: NESTED_PY, MANIFEST_PATH: self.changed(
@@ -427,6 +445,8 @@ except Exception:
         self.assertNotIn("notes", self.manifest()["output_schema"]["properties"])
         self.assertIsNone(closed_text_problem(self.manifest()))
 
+        self.git("reset", "-q", "--hard")
+        self.git("clean", "-qfd")
         int_enum_before = {
             "type": "object", "additionalProperties": False, "required": ["name", "count"],
             "properties": {"name": NAME, "count": {"type": "integer", "enum": [1, 2]}},
