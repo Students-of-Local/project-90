@@ -181,15 +181,29 @@ class AdapterCase(ProviderCase):
 
     def test_ernie_caps_reasoning_tokens_so_visible_output_is_not_starved(self) -> None:
         api = FakeAPI(self)
-        api.replies += [(200, {}, {"choices": [{"message": {"content": "OK"}, "finish_reason": "stop"}]})] * 3
+        api.replies += [(200, {}, {"choices": [{"message": {"content": "OK"}, "finish_reason": "stop"}]})] * 4
         ernie = "baidu/ernie-5.5-flash-preview:free"
         target = Lane(**{**lane("openai", api.url, "free").__dict__, "models": (ernie, "m")})
         call(target, ernie, "gen", output_cap=16000, thinking=0, env=ENV)
         call(target, ernie, "short", output_cap=512, thinking=0, env=ENV)
+        call(target, ernie, "explicit", output_cap=16000, thinking=4096, env=ENV)
         call(target, "m", "plain", output_cap=16000, thinking=0, env=ENV)
-        self.assertEqual(json.loads(api.seen[0][2])["reasoning"], {"max_tokens": 2048})
+        self.assertEqual(json.loads(api.seen[0][2])["reasoning"], {"effort": "low"})
         self.assertEqual(json.loads(api.seen[1][2])["reasoning"], {"effort": "low"})
-        self.assertNotIn("reasoning", json.loads(api.seen[2][2]))
+        self.assertEqual(json.loads(api.seen[2][2])["reasoning"], {"effort": "low"})
+        self.assertNotIn("reasoning", json.loads(api.seen[3][2]))
+
+    def test_nemotron_caps_reasoning_tokens_for_large_or_explicit_thinking_calls(self) -> None:
+        api = FakeAPI(self)
+        api.replies += [(200, {}, {"choices": [{"message": {"content": "OK"}, "finish_reason": "stop"}]})] * 3
+        nemotron = "nvidia/nemotron-3-ultra-550b-a55b:free"
+        target = Lane(**{**lane("openai", api.url, "free").__dict__, "models": (nemotron,)})
+        call(target, nemotron, "gen", output_cap=16000, thinking=0, env=ENV)
+        call(target, nemotron, "short", output_cap=512, thinking=0, env=ENV)
+        call(target, nemotron, "explicit", output_cap=512, thinking=1024, env=ENV)
+        self.assertEqual(json.loads(api.seen[0][2])["reasoning"], {"max_tokens": 2048})
+        self.assertNotIn("reasoning", json.loads(api.seen[1][2]))
+        self.assertEqual(json.loads(api.seen[2][2])["reasoning"], {"max_tokens": 1024})
 
     def test_openai_lane_asks_for_structured_output_only_when_the_caller_does(self) -> None:
         """Without response_format an OpenAI-compatible lane (OpenRouter) returned broken JSON for files replies."""

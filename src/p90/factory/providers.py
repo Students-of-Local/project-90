@@ -168,15 +168,26 @@ def openai_response_format(json_output: bool, response_schema: dict | None) -> d
     return {"type": "json_object"} if json_output else None
 
 
+def openai_reasoning(model: str, *, output_cap: int, thinking: int) -> dict[str, object] | None:
+    """Per-model OpenRouter `reasoning` bound so hidden thinking does not starve visible output."""
+    if model.startswith("baidu/ernie"):
+        # ERNIE 5.5 Flash ignores reasoning.max_tokens and defaults to effort="high" (~80% of max_tokens).
+        return {"effort": "low"}
+    if model.startswith("nvidia/nemotron") and (thinking or output_cap >= 4096):
+        # Nemotron supports reasoning.max_tokens and has no "low" effort; cap large or explicit-thinking calls.
+        return {"max_tokens": thinking or 2048}
+    return None
+
+
 def call_openai(
     lane: Lane, model: str, prompt: str, *, output_cap: int, thinking: int, env: Mapping[str, str],
     json_output: bool = False, response_schema: dict | None = None,
 ) -> Reply:
     url = lane.base_url.format(account_id=env.get(lane.account_env, "")) + "/chat/completions"
     body: dict[str, object] = {"model": model, "messages": [{"role": "user", "content": prompt}], "max_tokens": output_cap}
-    if model.startswith("baidu/ernie"):
-        # ERNIE 5.5 Flash spends the entire max_tokens cap on hidden reasoning (out=0) unless reasoning is bounded.
-        body["reasoning"] = {"max_tokens": thinking or 2048} if (thinking or output_cap >= 4096) else {"effort": "low"}
+    reasoning = openai_reasoning(model, output_cap=output_cap, thinking=thinking)
+    if reasoning is not None:
+        body["reasoning"] = reasoning
     # OpenRouter's provider.require_parameters stays unset: an endpoint without structured output still serves the call.
     response_format = openai_response_format(json_output, response_schema)
     if response_format is not None:
