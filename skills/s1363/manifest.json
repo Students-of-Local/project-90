@@ -1,0 +1,180 @@
+{
+  "id": "s1363",
+  "title": "Record food processing production data: weight, amount, product type, time and temperature",
+  "domain": "production",
+  "version": "0.1.0",
+  "fulfills": [
+    "s1363"
+  ],
+  "scope": "Given a processing-log excerpt for a roasting, baking or drying machine run, produce one production data record with processed weight, product amount, product type, processing time and processing temperature.",
+  "tags": [
+    "production",
+    "recording",
+    "food processing",
+    "logs"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "From this processing log excerpt, record the production data: weight, amount of product processed, product type, processing time and temperature.",
+  "facts_schema": {
+    "type": "object",
+    "required": [
+      "run"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "run": {
+        "type": "object",
+        "required": [
+          "machine",
+          "product_name",
+          "product_type",
+          "input_weight_kg",
+          "output_weight_kg",
+          "units_processed",
+          "start_time",
+          "end_time",
+          "setpoint_temp_c"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "machine": {
+            "type": "string",
+            "description": "Machine name as written in the log."
+          },
+          "product_name": {
+            "type": "string",
+            "description": "Product name as written in the log."
+          },
+          "product_type": {
+            "type": "string",
+            "enum": [
+              "roasted",
+              "baked",
+              "dried"
+            ],
+            "description": "Processing category.",
+            "x-cues": {
+              "roasted": [
+                "roast",
+                "roasting"
+              ],
+              "baked": [
+                "bake",
+                "baking"
+              ],
+              "dried": [
+                "dry",
+                "drying"
+              ]
+            }
+          },
+          "input_weight_kg": {
+            "type": "number",
+            "description": "Input weight in kilograms."
+          },
+          "output_weight_kg": {
+            "type": "number",
+            "description": "Output weight in kilograms."
+          },
+          "units_processed": {
+            "type": "integer",
+            "description": "Count of product units processed."
+          },
+          "start_time": {
+            "type": "string",
+            "description": "Start time HH:MM, 24-hour."
+          },
+          "end_time": {
+            "type": "string",
+            "description": "End time HH:MM, 24-hour."
+          },
+          "setpoint_temp_c": {
+            "type": "number",
+            "description": "Process temperature setpoint in Celsius."
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "run": {
+        "machine": "Drum Roaster 2",
+        "product_name": "Almond Batch",
+        "product_type": "roasted",
+        "input_weight_kg": 120.5,
+        "output_weight_kg": 104.2,
+        "units_processed": 14,
+        "start_time": "06:15",
+        "end_time": "07:40",
+        "setpoint_temp_c": 160.0
+      }
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "machine",
+      "product_type",
+      "product_name",
+      "input_weight_kg",
+      "output_weight_kg",
+      "units_processed",
+      "start_time",
+      "end_time",
+      "processing_minutes",
+      "setpoint_temp_c"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "machine": {
+        "type": "string",
+        "x-from-fact": "run.machine"
+      },
+      "product_type": {
+        "type": "string",
+        "enum": [
+          "roasted",
+          "baked",
+          "dried"
+        ]
+      },
+      "product_name": {
+        "type": "string",
+        "x-from-fact": "run.product_name"
+      },
+      "input_weight_kg": {
+        "type": "number"
+      },
+      "output_weight_kg": {
+        "type": "number"
+      },
+      "units_processed": {
+        "type": "integer"
+      },
+      "start_time": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "end_time": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "processing_minutes": {
+        "type": "integer"
+      },
+      "setpoint_temp_c": {
+        "type": "number"
+      }
+    }
+  },
+  "onet_task_ids": [
+    "10063"
+  ]
+}
