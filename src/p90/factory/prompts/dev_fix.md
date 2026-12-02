@@ -30,6 +30,17 @@ tests and the generators are fixed: do not try to change them.
   to the fields the student extracts, and teach SKILL.md to output exactly those fields. Keep existing
   `enum`, `const`, `x-from-fact` or date `format` marks on string fields the student still copies, and keep
   `"additionalProperties": false`.
+- Closed fields are read-only. Every pre-fix `output_schema` field listed below must stay in the schema
+  under the same leaf name (you may flatten a nested object, but keep the leaf name) and must keep its
+  `enum`, `const`, `x-from-fact`, date `format`, and non-string `type`. Do not turn a number into an open
+  string, and do not rename a closed field to a new open string (for example `high_availability_mode` must
+  not become an unmarked `ha_cue`, and `breakdown[].cost` must not become an open `items[].cost`). If the
+  student supplies a closed value, they output that closed value itself; the renderer may only compute
+  fields that were not closed strings. Do not invent a cue field to hold free text the renderer would map.
+
+## Closed output_schema fields (read-only)
+
+$closed_fields
 - Whenever the manifest names a renderer, also set `"honesty_probe_inputs"`: a list of two different JSON
   objects that match `output_schema` (every required field present) and that render.py accepts. The audit
   renders them and expects two different answers. The gate refuses a renderer without them.
