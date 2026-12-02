@@ -10,6 +10,7 @@ import stat
 import tempfile
 import types
 import unittest
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
@@ -111,7 +112,9 @@ class LabelCase(unittest.TestCase):
     def setUp(self) -> None:
         self.dir = Path(tempfile.mkdtemp(dir=os.environ.get("TMPDIR")))
         self.addCleanup(shutil.rmtree, self.dir)
-        self.cfg = load_lanes()
+        base = load_lanes()
+        self.cfg = replace(base, lanes={lid: replace(l, enabled=True) if lid in {"claude-1", "claude-2"} else l
+                                        for lid, l in base.lanes.items()})
         self.ledger = Ledger(self.dir / "state", secrets=KEYS.values(), cfg=self.cfg)
         self.out: list[str] = []
         self.runs = self.dir / "runs"

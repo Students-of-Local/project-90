@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from dataclasses import replace
 from datetime import datetime, timezone
 from decimal import Decimal
 from pathlib import Path
@@ -25,12 +26,13 @@ FAKE_KEY = "sk-fake-0123456789abcdef"
 
 WRITER = """
 import sys
+from dataclasses import replace
 from datetime import datetime, timezone
 from decimal import Decimal
 from p90.factory.lanes import load_lanes
 from p90.factory.ledger import Ledger
 ledger = Ledger(sys.argv[1])
-lane = load_lanes().lanes["claude-1"]
+lane = replace(load_lanes().lanes["claude-1"], enabled=True)
 granted = 0
 for _ in range(40):
     ledger.append(lane=sys.argv[2], model="m", mode="standard", cost_usd=Decimal("0.25"))
@@ -45,7 +47,9 @@ class LedgerCase(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.dir = Path(self.tmp.name)
-        self.cfg = load_lanes()
+        base = load_lanes()
+        self.cfg = replace(base, lanes={lid: replace(l, enabled=True) if lid in {"claude-1", "claude-2"} else l
+                                        for lid, l in base.lanes.items()})
         self.ledger = Ledger(self.dir)
 
     def add(self, lane: str, usd: str) -> None:
@@ -187,15 +191,15 @@ class LedgerCase(unittest.TestCase):
 
     def test_status_redacts_stored_reasons_without_being_told_the_keys(self) -> None:
         """A2-r1 H3: a key already on disk is not printed, and a default Ledger redacts configured keys."""
-        Ledger(self.dir, secrets=()).mark_exhausted("claude-1", f"400: credit balance is too low (key {FAKE_KEY})")
-        with mock.patch.dict(os.environ, {"P90_CLAUDE_1_KEY": FAKE_KEY, STATE_ENV: str(self.dir)}):
+        Ledger(self.dir, secrets=()).mark_exhausted("gemini-1", f"400: credit balance is too low (key {FAKE_KEY})")
+        with mock.patch.dict(os.environ, {"P90_GEMINI_1_KEY": FAKE_KEY, STATE_ENV: str(self.dir)}):
             for flags in ([], ["--json"]):
                 out = io.StringIO()
                 with contextlib.redirect_stdout(out):
                     main(["lanes", "status", *flags])
                 self.assertNotIn(FAKE_KEY, out.getvalue())
                 self.assertIn("[REDACTED]", out.getvalue())
-            Ledger(self.dir).append(lane="claude-1", model="m", mode="standard", cost_usd=D("1"), request_id=FAKE_KEY)
+            Ledger(self.dir).append(lane="gemini-1", model="m", mode="standard", cost_usd=D("1"), request_id=FAKE_KEY)
         self.assertNotIn(FAKE_KEY, self.ledger.path.read_text())
 
     def test_annotate_hold_cannot_rewrite_own_fields_or_smuggle_a_key(self) -> None:

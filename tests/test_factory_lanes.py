@@ -3,12 +3,14 @@ from __future__ import annotations
 
 import tempfile
 import unittest
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
 
+from p90.factory.grade import CHECKERS, coverage_checker
 from p90.factory.lanes import ConfigError, load_lanes, refusal
-from p90.factory.router import load_cascade
+from p90.factory.router import load_cascade, model_family
 from tests.test_wave_ssh_config_entry import FORBIDDEN_WORDS
 
 EASTERN = timezone(timedelta(hours=-5))
@@ -30,13 +32,16 @@ class TestLaneConfig(unittest.TestCase):
 
     def test_claude_lane_expires(self) -> None:
         late = datetime(2026, 12, 26, 14, 1, tzinfo=EASTERN)
-        for lane in ("claude-1", "claude-2"):
-            self.assertEqual(self.refused(lane, "claude-haiku-5-5", now=late), "expired")
-            self.assertIsNone(self.refused(lane, "claude-haiku-5-5", now=late - timedelta(minutes=2)))
+        for lane_id in ("claude-1", "claude-2"):
+            enabled = replace(self.cfg.lanes[lane_id], enabled=True)
+            self.assertEqual(refusal(enabled, "claude-haiku-5-5", committed=D(0), worst=D(0), now=late)[0], "expired")
+            self.assertIsNone(refusal(enabled, "claude-haiku-5-5", committed=D(0), worst=D(0), now=late - timedelta(minutes=2)))
 
     def test_each_claude_lane_has_its_own_budget(self) -> None:
-        self.assertEqual(self.refused("claude-2", "claude-haiku-5-5", "189.95", "0.10"), "budget")
-        self.assertIsNone(self.refused("claude-1", "claude-haiku-5-5", "0", "0.10"))
+        c1 = replace(self.cfg.lanes["claude-1"], enabled=True)
+        c2 = replace(self.cfg.lanes["claude-2"], enabled=True)
+        self.assertEqual(refusal(c2, "claude-haiku-5-5", committed=D("189.95"), worst=D("0.10"), now=NOW)[0], "budget")
+        self.assertIsNone(refusal(c1, "claude-haiku-5-5", committed=D("0"), worst=D("0.10"), now=NOW))
 
     def test_openrouter_refuses_paid_model_ids(self) -> None:
         self.assertEqual(self.refused("openrouter", "meta/llama-x"), "not_free")
@@ -128,11 +133,11 @@ class TestLaneConfig(unittest.TestCase):
 
 
 class AllowedLanes(unittest.TestCase):
-    """Only Synthetic, OpenRouter, Cerebras, the free credit lanes and the Cursor CLI may run (owner, 2026-12-01).
-    Every other lane is disabled, so the router refuses it before any call. The Claude CLI may not be used at all:
-    it has no lane, the loader refuses one, and no source file builds its command."""
+    """Only non-Anthropic lanes (Gemini credit, OpenRouter, Cerebras, Synthetic, Cursor CLI) may run for new
+    factory work (owner, 2026-12-01). Claude/Anthropic lanes stay disabled, no cascade or coverage checker selects
+    an Anthropic model, and the Claude CLI stays refused by the loader."""
 
-    ALLOWED = {"claude-1", "claude-2", "gemini-1", "openrouter", "cerebras", "synthetic", "cursor-cli"}
+    ALLOWED = {"gemini-1", "openrouter", "cerebras", "synthetic", "cursor-cli"}
 
     def test_only_the_allowed_lanes_are_enabled(self) -> None:
         cfg = load_lanes()
@@ -144,6 +149,28 @@ class AllowedLanes(unittest.TestCase):
                     self.assertFalse(lane.enabled)
                     self.assertEqual(refusal(lane, lane.models[0] if lane.models else "x", committed=Decimal(0),
                                              worst=Decimal(0), now=datetime.now(timezone.utc))[0], "disabled")
+
+    def test_no_anthropic_lane_or_model_is_selected_for_new_factory_work(self) -> None:
+        cfg = load_lanes()
+        for lane_id, lane in cfg.lanes.items():
+            if lane.provider == "anthropic":
+                self.assertFalse(lane.enabled, f"Anthropic lane {lane_id} must stay disabled")
+        cascade = load_cascade(cfg)
+        for kind, tiers in cascade.items():
+            for tier in tiers:
+                for candidate in tier:
+                    self.assertNotEqual(cfg.lanes[candidate.lane].provider, "anthropic", (kind, candidate))
+                    self.assertNotEqual(model_family(candidate.model), "anthropic", (kind, candidate))
+        self.assertEqual(cascade["draft"][0][0].lane, "gemini-1")
+        self.assertEqual(cascade["draft"][1][0].model, "gemini-3.8-flash")
+        for family, kind, model in CHECKERS:
+            self.assertNotEqual(family, "anthropic")
+            self.assertNotEqual(model_family(model), "anthropic")
+            self.assertIn(kind, cascade)
+        for authors in (["gemini-3.1-flash-lite"], ["gemini-3.8-flash"], ["gpt-oss-120b"], ["claude-haiku-5-5"]):
+            kind, model = coverage_checker(authors)
+            self.assertNotEqual(model_family(model), "anthropic", authors)
+            self.assertIn(kind, cascade)
 
     def test_no_lane_uses_the_claude_cli(self) -> None:
         cfg = load_lanes()

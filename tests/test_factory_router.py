@@ -28,7 +28,7 @@ D = Decimal
 # The router's own behavior is tested on the real lanes, including the ones the owner keeps disabled
 # (tests.test_factory_lanes.AllowedLanes pins which those are), so those are switched back on here only.
 CFG = load_lanes()
-CFG = replace(CFG, lanes={lane_id: replace(lane, enabled=True) if lane_id in {"cloudflare", "huggingface"} else lane
+CFG = replace(CFG, lanes={lane_id: replace(lane, enabled=True) if lane_id in {"cloudflare", "huggingface", "claude-1", "claude-2"} else lane
                           for lane_id, lane in CFG.lanes.items()})
 NOW = datetime(2026, 12, 1, tzinfo=timezone.utc)
 FAKE = {name: f"sk-fake-{name.lower()}-0123456789" for lane in CFG.lanes.values() for name in (lane.key_env, lane.account_env) if name}
@@ -85,16 +85,16 @@ class RouterHarness(unittest.TestCase):
 class RouterCase(RouterHarness):
     def test_default_cascade_picks_cheapest_and_records_real_cost(self) -> None:
         result = self.router().route("draft", "hello", 500, family_id="f1", stage="spec")
-        self.assertEqual((result.lane, result.model, result.text), ("claude-1", HAIKU, "fine"))
-        # Batch price: 1000 x 0.05 + (200 + 100) x 0.25, per 1M.
-        self.assertEqual(result.cost_usd, D("0.000125"))
+        self.assertEqual((result.lane, result.model, result.text), ("gemini-1", LITE, "fine"))
+        # Batch price: 1000 x 0.125 + (200 + 100) x 0.75, per 1M.
+        self.assertEqual(result.cost_usd, D("0.000350"))
         row = self.ledger.records()[0]
         self.assertEqual(row["mode"], "batch")
         self.assertEqual((row["family_id"], row["stage"], row["tokens_thinking"]), ("f1", "spec", 100))
-        self.assertEqual(self.ledger.held("claude-1"), 0)
-        self.assertEqual(self.router().route("draft", "x", 5, prefer="gemini-1").lane, "gemini-1")
-        self.assertEqual(self.router().route("draft", "x", 5, prefer="nous").lane, "claude-1")
-        self.assertEqual(load_cascade(CFG)["bulk_label"][0][0].lane, "claude-1")
+        self.assertEqual(self.ledger.held("gemini-1"), 0)
+        self.assertEqual(self.router().route("draft", "x", 5, prefer="cerebras").lane, "cerebras")
+        self.assertEqual(self.router().route("draft", "x", 5, prefer="nous").lane, "gemini-1")
+        self.assertEqual(load_cascade(CFG)["bulk_label"][0][0].lane, "gemini-1")
 
     def test_an_anthropic_familys_held_out_writer_escalates_to_gemini_flash(self) -> None:
         """Pilot 2026-12-01: the held-out writer had one tier, so a Flash-Lite miss was retried on Flash-Lite."""
@@ -112,7 +112,7 @@ class RouterCase(RouterHarness):
             self.router(env=no_gemini).route(kind, "no gemini", 10, family_id="f1", stage=stage)
         self.assertEqual([(r[0], r[1]) for r in caught.exception.refused], [("gemini-1", "gemini-3.8-flash")])
         spec = self.router().route("draft", "spec", 10, family_id="f2", stage="spec")
-        self.assertEqual(spec.model, HAIKU)  # the draft order still starts with Haiku
+        self.assertEqual(spec.model, LITE)  # the draft order starts with Gemini Flash-Lite
 
     def test_free_quota_parks_the_lane_until_it_comes_back(self) -> None:
         """A2-r1 #44 F3: a used-up free quota is not a permanent exhaustion."""
@@ -332,10 +332,7 @@ class RouterCase(RouterHarness):
 
     def test_anthropic_adaptive_thinking_reserves_room_above_spec_max_tokens(self) -> None:
         # Live rate-metrics try 3: claude-sonnet-5-5 spent 9875 adaptive thinking tokens and hit 16000 + 2048 = 18048.
-        # Even if a candidate only lists thinking=2048, the router reserves ADAPTIVE_THINKING_RESERVE above max_tokens.
-        sonnet_tier = load_cascade(CFG)["draft"][1]
-        self.assertTrue(all(c.thinking >= ADAPTIVE_THINKING_RESERVE for c in sonnet_tier if c.model == "claude-sonnet-5-5"))
-
+        # Even if a caller configures an Anthropic candidate with thinking=2048, the router reserves ADAPTIVE_THINKING_RESERVE.
         small_budget = Router(
             CFG, {"t": ((Candidate("claude-1", "claude-sonnet-5-5", thinking=2048, mode="batch"),),)},
             self.ledger, env=FAKE, caller=self.caller, now=lambda: self.clock,
