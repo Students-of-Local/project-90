@@ -7,7 +7,7 @@ import unittest
 from decimal import Decimal
 from pathlib import Path
 
-from p90.factory.author import Author, parse_reply
+from p90.factory.author import Author, diagnose_reply, files_response_schema, parse_reply
 from p90.factory.ledger import Ledger
 from p90.factory.outcomes import outcomes
 from p90.factory.queue import QueueError, StageContext
@@ -186,6 +186,52 @@ class ParseReply(unittest.TestCase):
                 # Under Gemini response_mime_type="application/json", the exact same payload is valid JSON.
                 escaped_json_mode = json.dumps({"files": expected})
                 self.assertEqual(parse_reply(escaped_json_mode), expected)
+
+    def test_case_15_post_171_json_mode_structural_failures_and_response_schema_contract(self) -> None:
+        """Even with response_mime_type='application/json' (PR #171), unconstrained Gemini JSON replies can fail
+        parse_reply (e.g. s0285, s0124, s0151, s0170, s0274, s0339): inline manifest dict, missing 'files' wrapper,
+        empty files map, list-shaped files, or error JSON. parse_reply stays strict, diagnose_reply reports the exact
+        shape without leaking content, and files_response_schema locks Gemini's decoder to {"files": {<path>: <str>}}."""
+        secret_like = "CANARY_SECRET_BODY_DO_NOT_LOG"
+        bad_json_mode_replies = (
+            ("inline manifest object (s0285/s0151 shape)",
+             json.dumps({"files": {"skills/s0285/manifest.json": {"id": "s0285", "note": secret_like},
+                                   "skills/s0285/SKILL.md": secret_like}}),
+             "non-string files values"),
+            ("missing files wrapper (top-level paths)",
+             json.dumps({"skills/s0285/manifest.json": secret_like, "skills/s0285/SKILL.md": secret_like}),
+             "none with 'files' key"),
+            ("empty files map (77-106 token s0170/s0274/s0339 shape)",
+             json.dumps({"files": {}}),
+             "files map is empty"),
+            ("files as array of objects",
+             json.dumps({"files": [{"path": "skills/s0124/SKILL.md", "content": secret_like}]}),
+             "files is list, expected dict"),
+            ("refusal/error json object without files",
+             json.dumps({"error": secret_like}),
+             "none with 'files' key"),
+        )
+        for label, raw, expected_diag in bad_json_mode_replies:
+            with self.subTest(label):
+                self.refused(raw)
+                diag = diagnose_reply(raw)
+                self.assertIn(expected_diag, diag)
+                self.assertNotIn(secret_like, diag)
+
+        spec_paths = {
+            "skills/s0285/manifest.json", "skills/s0285/SKILL.md",
+            "skills/s0285/scripts/check.py", "skills/s0285/scripts/answer.py",
+            "tests/skills/test_s0285_check.py",
+        }
+        spec_schema = files_response_schema(spec_paths, require_all=True)
+        self.assertEqual(spec_schema["required"], ["files"])
+        self.assertEqual(set(spec_schema["properties"]["files"]["required"]), spec_paths)
+        self.assertTrue(all(v == {"type": "STRING"} for v in spec_schema["properties"]["files"]["properties"].values()))
+
+        dev_paths = {"skills/s0124/SKILL.md", "skills/s0124/scripts/render.py", "skills/s0124/manifest.json"}
+        dev_schema = files_response_schema(dev_paths, require_all=False)
+        self.assertNotIn("required", dev_schema["properties"]["files"], "dev_eval must not force render.py")
+        self.assertEqual(set(dev_schema["properties"]["files"]["properties"]), dev_paths)
 
 
 if __name__ == "__main__":

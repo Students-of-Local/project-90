@@ -40,8 +40,10 @@ class ChoosingRouter(FakeRouter):
     """Each queued reply is a list of (text, model) candidates in tier order; the first whose family is not avoided
     answers, as the real router does."""
 
-    def route(self, kind, prompt, max_tokens, prefer=None, *, family_id="", stage="", avoid=frozenset()):
-        self.calls.append({"kind": kind, "prompt": prompt, "family_id": family_id, "stage": stage, "avoid": avoid})
+    def route(self, kind, prompt, max_tokens, prefer=None, *, family_id="", stage="", avoid=frozenset(),
+              response_schema=None):
+        self.calls.append({"kind": kind, "prompt": prompt, "family_id": family_id, "stage": stage, "avoid": avoid,
+                           "response_schema": response_schema})
         text, model = next(option for option in self.replies.pop(0) if model_family(option[1]) not in avoid)
         return Result(text, "fake-lane", model, Decimal(0), 0, 0, 0, "req")
 
@@ -77,13 +79,15 @@ class ValidationRoute(RouterHarness):
         self.assertEqual(self.router().route("validation_gen", "write cases", 100).lane, "cerebras")
         self.assertEqual([lane for lane, _model, _cap in self.calls], ["cerebras"], "a parked cursor lane gets no call")
 
-    def test_a_cursor_timeout_parks_the_lane_and_falls_through(self) -> None:
-        self.script = [ProviderError("timeout", "no reply in 540s", maybe_billed=True)]
+    def test_a_cursor_timeout_falls_through_without_parking_the_lane(self) -> None:
+        self.script = [ProviderError("timeout", "command timed out", maybe_billed=False)]
         result = self.router().route("validation_gen", "write cases", 100)
         self.assertEqual((result.lane, result.model), ("cerebras", GPT))
+        self.assertNotIn("cursor-cli", self.ledger.state()["parked"])
         self.calls.clear()
-        self.assertEqual(self.router().route("validation_gen", "write cases", 100).lane, "cerebras")
-        self.assertEqual([lane for lane, _model, _cap in self.calls], ["cerebras"], "a parked cursor lane gets no call")
+        self.assertEqual(self.router().route("validation_gen", "write cases", 100).lane, "cursor-cli")
+        self.assertEqual([lane for lane, _model, _cap in self.calls], ["cursor-cli"],
+                         "cursor-cli stays available after a single timeout")
 
 
 class GeneratorC(unittest.TestCase):

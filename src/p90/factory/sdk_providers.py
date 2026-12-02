@@ -11,16 +11,17 @@ import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 
-from p90.factory.lanes import ANTHROPIC_ALLOWED_MODELS, DISABLED_PROVIDERS, Lane
+from p90.factory.lanes import CREDIT_ONLY_PROVIDERS, Lane
 from p90.factory.providers import TIMEOUT_SECONDS, ProviderError, Reply, classify, parse_retry_after
 
 
-def call_anthropic(
-    lane: Lane, model: str, prompt: str, *, output_cap: int, thinking: int,
-    env: Mapping[str, str], allow_anthropic: bool = False,
-) -> Reply:
-    if not (allow_anthropic and model in ANTHROPIC_ALLOWED_MODELS):
-        raise ProviderError("client", "provider 'anthropic' is disabled; nothing was sent")
+def _require_credit_lane(lane: Lane) -> None:
+    if lane.provider in CREDIT_ONLY_PROVIDERS and lane.kind != "credit":
+        raise ProviderError("client", f"provider {lane.provider!r} is restricted to prepaid credit lanes; nothing was sent")
+
+
+def call_anthropic(lane: Lane, model: str, prompt: str, *, output_cap: int, thinking: int, env: Mapping[str, str]) -> Reply:
+    _require_credit_lane(lane)
     client = _anthropic_client(lane, env)
     params = _anthropic_params(model, prompt, output_cap, thinking)
     return _anthropic_reply(_anthropic_guard(lane, lambda: client.messages.create(**params)))
@@ -82,12 +83,8 @@ def _anthropic_reply(message) -> Reply:
     )
 
 
-def submit_anthropic_batch(
-    lane: Lane, model: str, prompt: str, *, output_cap: int, thinking: int,
-    custom_id: str, env: Mapping[str, str], allow_anthropic: bool = False,
-) -> str:
-    if not (allow_anthropic and model in ANTHROPIC_ALLOWED_MODELS):
-        raise ProviderError("client", "provider 'anthropic' is disabled; nothing was sent")
+def submit_anthropic_batch(lane: Lane, model: str, prompt: str, *, output_cap: int, thinking: int, custom_id: str, env: Mapping[str, str]) -> str:
+    _require_credit_lane(lane)
     client = _anthropic_client(lane, env)
     request = {"custom_id": custom_id, "params": _anthropic_params(model, prompt, output_cap, thinking)}
     return _anthropic_guard(lane, lambda: client.messages.batches.create(requests=[request])).id
@@ -147,12 +144,19 @@ def thinking_level(model: str, thinking: int = 0) -> str:
     return "minimal" if not thinking and "flash-lite" in model else "low"
 
 
-def _gemini_config(model: str, output_cap: int, thinking: int, *, json_output: bool = False):
+def _gemini_config(
+    model: str, output_cap: int, thinking: int, *, json_output: bool = False, response_schema: dict | None = None,
+):
     types = _gemini()[2]
+    extra: dict = {}
+    if json_output or response_schema is not None:
+        extra["response_mime_type"] = "application/json"
+    if response_schema is not None:
+        extra["response_schema"] = response_schema
     return types.GenerateContentConfig(
         max_output_tokens=output_cap,
         thinking_config=types.ThinkingConfig(thinking_level=thinking_level(model, thinking)),
-        **({"response_mime_type": "application/json"} if json_output else {}),
+        **extra,
     )
 
 
@@ -198,20 +202,21 @@ def _gemini_reply(response) -> Reply:
 
 def call_gemini(
     lane: Lane, model: str, prompt: str, *, output_cap: int, thinking: int,
-    env: Mapping[str, str], json_output: bool = False,
+    env: Mapping[str, str], json_output: bool = False, response_schema: dict | None = None,
 ) -> Reply:
     client = _gemini_client(lane, env)
-    config = _gemini_config(model, output_cap, thinking, json_output=json_output)
+    config = _gemini_config(model, output_cap, thinking, json_output=json_output, response_schema=response_schema)
     return _gemini_reply(_gemini_guard(lane, lambda: client.models.generate_content(model=model, contents=prompt, config=config)))
 
 
 def submit_gemini_batch(
     lane: Lane, model: str, prompt: str, *, output_cap: int, thinking: int,
-    custom_id: str, env: Mapping[str, str], json_output: bool = False,
+    custom_id: str, env: Mapping[str, str], json_output: bool = False, response_schema: dict | None = None,
 ) -> str:
     client, types = _gemini_client(lane, env), _gemini()[2]
     request = types.InlinedRequest(
-        contents=prompt, config=_gemini_config(model, output_cap, thinking, json_output=json_output),
+        contents=prompt,
+        config=_gemini_config(model, output_cap, thinking, json_output=json_output, response_schema=response_schema),
         metadata={"key": custom_id},
     )
     return _gemini_guard(lane, lambda: client.batches.create(model=model, src=[request])).name
@@ -244,14 +249,11 @@ def poll_gemini_batch(lane: Lane, batch_id: str, custom_id: str, *, env: Mapping
 
 
 def submit_batch(lane: Lane, model: str, prompt: str, **kwargs) -> str:
+    _require_credit_lane(lane)
     if lane.provider == "gemini":
-        kwargs.pop("allow_anthropic", None)
         return submit_gemini_batch(lane, model, prompt, **kwargs)
-    if lane.provider in DISABLED_PROVIDERS and not (
-        kwargs.get("allow_anthropic") and model in ANTHROPIC_ALLOWED_MODELS
-    ):
-        raise ProviderError("client", f"provider {lane.provider!r} is disabled; nothing was sent")
     kwargs.pop("json_output", None)
+    kwargs.pop("response_schema", None)
     return submit_anthropic_batch(lane, model, prompt, **kwargs)
 
 
@@ -353,12 +355,13 @@ def _gemini_file_item(lane: Lane, row: dict) -> BulkItem:
 
 def submit_bulk(lane: Lane, model: str, requests: list, *, env: Mapping[str, str]) -> str:
     """One batch holding every request; the batch id."""
-    if lane.provider in DISABLED_PROVIDERS:
-        raise ProviderError("client", f"provider {lane.provider!r} is disabled; nothing was sent")
+    _require_credit_lane(lane)
     if lane.provider == "gemini":
         client = _gemini_client(lane, env)
         return _gemini_guard(lane, lambda: client.batches.create(model=model, src=_gemini_src(client, model, requests))).name
-    raise ProviderError("client", f"provider {lane.provider!r} is disabled; nothing was sent")
+    client = _anthropic_client(lane, env)
+    body = [_anthropic_bulk_request(model, req) for req in requests]
+    return _anthropic_guard(lane, lambda: client.messages.batches.create(requests=body)).id
 
 
 def poll_bulk(lane: Lane, batch_id: str, *, env: Mapping[str, str]) -> BulkPoll:

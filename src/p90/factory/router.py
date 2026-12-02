@@ -19,9 +19,7 @@ from decimal import Decimal
 from pathlib import Path
 
 from p90.factory import providers, sdk_providers
-from p90.factory.lanes import (
-    ANTHROPIC_ALLOWED_STAGES, CLI_PROVIDERS, ConfigError, Lane, LaneConfig, load_lanes, refusal,
-)
+from p90.factory.lanes import CLI_PROVIDERS, ConfigError, Lane, LaneConfig, load_lanes, refusal
 from p90.factory.ledger import Ledger
 from p90.factory.outcomes import failed_models
 from p90.factory.providers import ProviderError
@@ -179,6 +177,7 @@ class Router:
     def route(
         self, task_kind: str, prompt: str, max_tokens: int, prefer: str | None = None,
         *, family_id: str = "", stage: str = "", avoid: frozenset[str] = frozenset(),
+        response_schema: dict | None = None,
     ) -> Result:
         """`prefer` (a lane id or a model) moves matches first; it cannot add a candidate. `avoid` (model families)
         drops every candidate of those families, so a reply a gate would refuse for its family is never bought.
@@ -221,7 +220,10 @@ class Router:
                 return result
             candidates = [c for c in candidates if (c.lane, c.model) != (hold["lane"], hold["model"])]
         for candidate in candidates:
-            result = self.attempt(candidate, prompt, max_tokens, refused, family_id=family_id, stage=stage)
+            result = self.attempt(
+                candidate, prompt, max_tokens, refused, family_id=family_id, stage=stage,
+                response_schema=response_schema,
+            )
             if result:
                 return result
         raise NoOpenLane(task_kind, refused, self.earliest_reset({c.lane for c in candidates}))
@@ -338,7 +340,7 @@ class Router:
 
     def attempt(
         self, candidate: Candidate, prompt: str, max_tokens: int, refused: list,
-        *, family_id: str = "", stage: str = "",
+        *, family_id: str = "", stage: str = "", response_schema: dict | None = None,
     ) -> Result | None:
         """One candidate: the reply, or None after adding why not to `refused`."""
         if any(value in prompt for value in self.key_values):
@@ -351,7 +353,7 @@ class Router:
             LOG.info("lane %s model %s skipped: %s", lane.id, model, code)
             refused.append((lane.id, model, code, reason))
 
-        static = refusal(lane, model, committed=Decimal(0), worst=Decimal(0), now=self.now(), stage=stage)
+        static = refusal(lane, model, committed=Decimal(0), worst=Decimal(0), now=self.now())
         if static:
             return no(*static)
         missing = [n for n in (lane.key_env, lane.account_env) if n and not self.env.get(n)]
@@ -373,22 +375,21 @@ class Router:
         if why:
             return no(*why)
 
-        json_output = stage in JSON_STAGES
-        allow_anthropic = stage in ANTHROPIC_ALLOWED_STAGES
-        extra = {"allow_anthropic": True} if allow_anthropic else {}
+        json_output = stage in JSON_STAGES or response_schema is not None
+        schema_kw = {"response_schema": response_schema} if response_schema is not None else {}
         retries = {"rate_limit": 0, "server": 0}
         while True:
             try:
                 if key:
                     batch_id = self.submit(
                         lane, model, prompt, output_cap=output_cap, thinking=candidate.thinking,
-                        custom_id=key, env=self.env, json_output=json_output, **extra,
+                        custom_id=key, env=self.env, json_output=json_output, **schema_kw,
                     )
                     self.ledger.annotate_hold(hold, batch_id=batch_id)
                     return self.collect(hold, refused)
                 reply = self.caller(
                     lane, model, prompt, output_cap=output_cap, thinking=candidate.thinking,
-                    env=self.env, secrets=self.key_values, json_output=json_output, **extra,
+                    env=self.env, secrets=self.key_values, json_output=json_output, **schema_kw,
                 )
                 break
             except ProviderError as error:
@@ -410,13 +411,17 @@ class Router:
                     raise BatchPending(lane.id, "", hold) from None
                 if error.kind == "usage_limit" or (
                     error.kind == "rate_limit" and (error.retry_after or 0) > MAX_WAIT_SECONDS
-                ) or (error.kind == "timeout" and lane.kind == "subscription"):
-                    # Not billed: the provider refused before doing the work, or a subscription lane with no
-                    # per-call price hung. Park the lane and let the next lane answer.
+                ):
+                    # Not billed: the provider refused before doing the work. Park the lane and let the next lane answer.
                     until = self.now() + timedelta(seconds=error.retry_after or DEFAULT_PARK_SECONDS)
                     self.ledger.park(lane.id, until, error.reason)
                     self.ledger.release(hold)
                     return no("parked", f"{error.kind}; parked until {until.isoformat()}")
+                if error.kind == "timeout" and lane.kind == "subscription" and not error.maybe_billed:
+                    # Subscription CLI with no per-call price: release the $0 hold and fall through to the next lane
+                    # for this call without parking the lane, so cursor-cli stays immediately available.
+                    self.ledger.release(hold)
+                    return no("timeout", error.reason)
                 if error.kind == "timeout" or error.maybe_billed:
                     # Sent and maybe billed: never resent, never released, never bought again
                     # from the next lane in this call. The caller decides when to try again.

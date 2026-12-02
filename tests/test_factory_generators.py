@@ -37,15 +37,16 @@ class ModelFamily(unittest.TestCase):
             "gemini-3.1-flash-lite": "google", "google/gemma-4-26b-a4b-it:free": "google",
             "gpt-oss-120b": "openai", "@cf/openai/gpt-oss-20b": "openai", "meta-llama/Llama-3.2-3B-Instruct": "meta",
             "hf:zai-org/GLM-4.7-Flash": "zai", "nvidia/nemotron-3-ultra-550b-a55b:free": "nvidia", "grok-4.7-medium": "xai",
+            "baidu/ernie-5.5-flash-preview:free": "baidu",
             "auto": "unknown",
         }
         self.assertEqual({model: model_family(model) for model in table}, table)
 
-    def test_heldout_kinds_are_draft_minus_one_family_and_cursor(self) -> None:
+    def test_heldout_kinds_are_draft_minus_one_family(self) -> None:
         cascade = load_cascade(CFG)
         for kind, banned in (("heldout_gen_not_anthropic", "anthropic"), ("heldout_gen_not_google", "google")):
             expected = [
-                [c for c in tier if model_family(c.model) != banned and c.lane != "cursor-cli"] for tier in cascade["draft"]
+                [c for c in tier if model_family(c.model) != banned] for tier in cascade["draft"]
             ]
             self.assertEqual([list(tier) for tier in cascade[kind]], [tier for tier in expected if tier], kind)
 
