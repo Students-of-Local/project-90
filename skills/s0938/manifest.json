@@ -1,0 +1,170 @@
+{
+  "id": "s0938",
+  "title": "Morticians, Undertakers, and Funeral Arrangers: Maintain financial records, order merchandise, or prepare accounts.",
+  "domain": "Personal Care and Service Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0938"
+  ],
+  "scope": "Given a funeral home's ledger extract of purchase orders, merchandise invoices and client accounts, maintain the financial records: reconcile each vendor invoice against its order, compute the balance owed per vendor and the outstanding client account balance.",
+  "tags": [
+    "funeral",
+    "bookkeeping",
+    "accounts",
+    "purchasing"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is a funeral home's list of purchase orders, vendor invoices and client payments. Maintain the financial records: match each invoice to its order, and report the balance owed to each vendor and the outstanding balance on each client account.",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "vendor_balances": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "vendor": {
+              "type": "string",
+              "x-from-fact": "vendors[].name"
+            },
+            "order_total": {
+              "type": "number"
+            },
+            "invoiced_total": {
+              "type": "number"
+            },
+            "balance_owed": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "vendor",
+            "order_total",
+            "invoiced_total",
+            "balance_owed"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "client_balance": {
+        "type": "object",
+        "properties": {
+          "client": {
+            "type": "string",
+            "x-from-fact": "client.name"
+          },
+          "charges": {
+            "type": "number"
+          },
+          "payments": {
+            "type": "number"
+          },
+          "outstanding": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "client",
+          "charges",
+          "payments",
+          "outstanding"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "required": [
+      "vendor_balances",
+      "client_balance"
+    ],
+    "additionalProperties": false
+  },
+  "facts_schema": {
+    "type": "object",
+    "properties": {
+      "vendors": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "description": "Vendor name as written on the invoices."
+            },
+            "order_total": {
+              "type": "number",
+              "description": "Sum of purchase order amounts for this vendor, dollars."
+            },
+            "invoiced_total": {
+              "type": "number",
+              "description": "Sum of invoice amounts for this vendor, dollars."
+            }
+          },
+          "required": [
+            "name",
+            "order_total",
+            "invoiced_total"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "client": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Client (family) name."
+          },
+          "charges": {
+            "type": "number",
+            "description": "Total service charges billed to the client, dollars."
+          },
+          "payments": {
+            "type": "number",
+            "description": "Total payments received from the client, dollars."
+          }
+        },
+        "required": [
+          "name",
+          "charges",
+          "payments"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "required": [
+      "vendors",
+      "client"
+    ],
+    "additionalProperties": false
+  },
+  "facts_examples": [
+    {
+      "vendors": [
+        {
+          "name": "Harbor Supply Co",
+          "order_total": 1200,
+          "invoiced_total": 1150
+        },
+        {
+          "name": "Maple Casket Works",
+          "order_total": 3400,
+          "invoiced_total": 3400
+        }
+      ],
+      "client": {
+        "name": "Reyes Family",
+        "charges": 5600,
+        "payments": 4000
+      }
+    }
+  ],
+  "onet_task_ids": [
+    "3347"
+  ]
+}
