@@ -1,0 +1,223 @@
+{
+  "id": "s1468",
+  "title": "Heavy and Tractor-Trailer Truck Drivers: Maintain logs of working hours or of vehicle service or repair status",
+  "domain": "Transportation and Material Moving Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s1468"
+  ],
+  "scope": "Given a driver's duty-status log entries and vehicle service/repair records, produce a compliant working-hours and vehicle-status log summary covering the stated date range.",
+  "tags": [
+    "driver-logs",
+    "hours-of-service",
+    "vehicle-maintenance",
+    "compliance"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Maintain the driver's log of working hours and the vehicle service/repair status from these records, following state and federal rules.",
+  "facts_schema": {
+    "type": "object",
+    "required": [
+      "driver",
+      "vehicle",
+      "period_start",
+      "period_end",
+      "total_on_duty_minutes",
+      "total_driving_minutes",
+      "service_events"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "driver": {
+        "type": "string",
+        "description": "Driver full name as written in the log header."
+      },
+      "vehicle": {
+        "type": "string",
+        "description": "Vehicle unit identifier as written."
+      },
+      "period_start": {
+        "type": "string",
+        "description": "First day of the logged period, YYYY-MM-DD."
+      },
+      "period_end": {
+        "type": "string",
+        "description": "Last day of the logged period, YYYY-MM-DD."
+      },
+      "total_on_duty_minutes": {
+        "type": "integer",
+        "description": "Sum of on-duty minutes stated in the log summary."
+      },
+      "total_driving_minutes": {
+        "type": "integer",
+        "description": "Sum of driving minutes stated in the log summary."
+      },
+      "service_events": {
+        "type": "array",
+        "description": "Vehicle service or repair entries, in input order.",
+        "items": {
+          "type": "object",
+          "required": [
+            "date",
+            "kind",
+            "status"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "date": {
+              "type": "string",
+              "description": "Date of the service event, YYYY-MM-DD."
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "inspection",
+                "repair",
+                "preventive_maintenance"
+              ],
+              "x-cues": {
+                "inspection": [
+                  "inspection",
+                  "annual inspection"
+                ],
+                "repair": [
+                  "repair",
+                  "fixed"
+                ],
+                "preventive_maintenance": [
+                  "preventive",
+                  "PM",
+                  "maintenance"
+                ]
+              },
+              "description": "Kind of service event."
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "open",
+                "closed"
+              ],
+              "x-cues": {
+                "open": [
+                  "open",
+                  "pending",
+                  "not yet complete"
+                ],
+                "closed": [
+                  "closed",
+                  "completed",
+                  "done"
+                ]
+              },
+              "description": "Repair status at the end of the period."
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "driver": "Alex Morrow",
+      "vehicle": "TRK-220",
+      "period_start": "2026-03-02",
+      "period_end": "2026-03-06",
+      "total_on_duty_minutes": 2340,
+      "total_driving_minutes": 1820,
+      "service_events": [
+        {
+          "date": "2026-03-03",
+          "kind": "preventive_maintenance",
+          "status": "closed"
+        },
+        {
+          "date": "2026-03-05",
+          "kind": "repair",
+          "status": "open"
+        }
+      ]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "driver",
+      "vehicle",
+      "period_start",
+      "period_end",
+      "on_duty_hours",
+      "driving_hours",
+      "service_log"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "driver": {
+        "type": "string",
+        "x-from-fact": "driver"
+      },
+      "vehicle": {
+        "type": "string",
+        "x-from-fact": "vehicle"
+      },
+      "period_start": {
+        "type": "string",
+        "format": "date"
+      },
+      "period_end": {
+        "type": "string",
+        "format": "date"
+      },
+      "on_duty_hours": {
+        "type": "number",
+        "minimum": 0
+      },
+      "driving_hours": {
+        "type": "number",
+        "minimum": 0
+      },
+      "service_log": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "date",
+            "kind",
+            "status"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "date": {
+              "type": "string",
+              "format": "date"
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "inspection",
+                "repair",
+                "preventive_maintenance"
+              ]
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "open",
+                "closed"
+              ]
+            }
+          }
+        }
+      }
+    }
+  },
+  "onet_task_ids": [
+    "10637"
+  ]
+}
