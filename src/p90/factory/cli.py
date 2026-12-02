@@ -99,12 +99,16 @@ def _queue_command(args: argparse.Namespace, action, *, grader=None, credits: bo
     from p90.factory.lanes import ConfigError
     from p90.factory.ledger import LedgerError
     from p90.factory.queue import WEBHOOK_DEADLINE_SECONDS, Queue, QueueError
+    from p90.factory.sample import SampleEmitter
 
     queue = Queue(grader=grader)
     emitter = CreditsEmitter(queue) if credits else None  # the board's credits, while the work runs
+    dial = SampleEmitter(queue) if credits else None  # the sample dial and the stage strip, likewise
     try:
         if emitter:
             emitter.start()
+        if dial:
+            dial.start()
         action(queue)
     except ConfigError as error:
         print(f"factory {args.factory_cmd}: {error}", file=sys.stderr)
@@ -115,6 +119,8 @@ def _queue_command(args: argparse.Namespace, action, *, grader=None, credits: bo
     finally:
         if emitter:
             emitter.stop()
+        if dial:
+            dial.stop()
         flush = getattr(queue.progress, "flush", None)
         if flush:
             flush(WEBHOOK_DEADLINE_SECONDS)  # a silent hub delays the exit by at most this
