@@ -26,24 +26,24 @@ class EscalationCase(RouterHarness):
         record_outcome(self.ledger, family, stage, model, False)
 
     def test_escalates_only_after_two_failures_on_the_same_family_stage(self) -> None:
-        self.gate_fail(LITE)
-        self.gate_fail(LITE, family="other")
-        self.gate_fail(LITE, stage="generator")
-        record_outcome(self.ledger, "f1", "spec", LITE, True)
-        self.assertEqual(self.draft(), LITE)
+        self.gate_fail(FLASH)
+        self.gate_fail(FLASH, family="other")
+        self.gate_fail(FLASH, stage="generator")
+        record_outcome(self.ledger, "f1", "spec", FLASH, True)
+        self.assertEqual((self.draft(), self.calls[-1][2]), (FLASH, 10))
         self.gate_fail("gpt-oss-120b")  # any model of the cheaper tier counts
-        self.assertEqual(self.draft(), FLASH)
-        self.assertEqual(self.draft("fresh"), LITE)
+        self.assertEqual((self.draft(), self.calls[-1][2]), (FLASH, 10 + 2048))
+        self.assertEqual((self.draft("fresh"), self.calls[-1][2]), (FLASH, 10))
 
     def test_closed_lanes_never_escalate(self) -> None:
         """A2-r1 #41 LOW 14: one real failure plus repeated refusals must not add up to an escalation."""
-        self.gate_fail(LITE)
+        self.gate_fail(FLASH)
         for candidate in load_cascade(CFG)["draft"][0]:
             self.ledger.mark_exhausted(candidate.lane, "test")
         for _ in range(3):
             with self.assertRaises(NoOpenLane) as caught:
                 self.draft()
-            self.assertEqual({row[1] for row in caught.exception.refused} & {FLASH}, set())
+            self.assertEqual(len(caught.exception.refused), len(load_cascade(CFG)["draft"][0]))
         self.assertEqual((self.calls, len(outcomes(self.ledger))), ([], 1))
 
     def test_report_takes_spend_from_the_ledger_per_family(self) -> None:
@@ -52,10 +52,10 @@ class EscalationCase(RouterHarness):
         for n, (family, stage) in enumerate((("f1", "spec"), ("f1", "spec"), ("f1", "generator"), ("f2", "spec"))):
             router.route("draft", f"hello {n}", 10, family_id=family, stage=stage)
         router.smoke("gemini-1")
-        self.gate_fail(LITE)
-        record_outcome(self.ledger, "f1", "spec", LITE, True)
-        record_outcome(self.ledger, "f1", "spec", LITE, True)
-        self.gate_fail(LITE, family="f2")
+        self.gate_fail(FLASH)
+        record_outcome(self.ledger, "f1", "spec", FLASH, True)
+        record_outcome(self.ledger, "f1", "spec", FLASH, True)
+        self.gate_fail(FLASH, family="f2")
         spent = {f: sum(D(str(r["cost_usd"])) for r in self.ledger.records() if r["family_id"] == f) for f in ("f1", "f2")}
         rows = {row["family_id"]: row for row in report(self.ledger)}
         self.assertEqual(set(rows), {"f1", "f2"}, "smoke calls belong to no family")
