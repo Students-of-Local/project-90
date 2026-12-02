@@ -1,0 +1,215 @@
+{
+  "id": "s1372",
+  "title": "Plating Machine Setters: Read production schedules to determine setups",
+  "domain": "Production Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s1372"
+  ],
+  "scope": "Given a production schedule for plating machines, determine the setup required for each scheduled run (equipment/machine setups: bath chemistry, fixture, rack, current, and timing parameters) and report them as structured records.",
+  "tags": [
+    "production schedule",
+    "setup",
+    "plating",
+    "machine setter"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Read this production schedule and tell me the setup needed for each plating machine run.",
+  "facts_schema": {
+    "type": "object",
+    "required": [
+      "schedule_id",
+      "runs"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "schedule_id": {
+        "type": "string",
+        "description": "Identifier of the production schedule document."
+      },
+      "runs": {
+        "type": "array",
+        "description": "Scheduled plating runs, in schedule order.",
+        "items": {
+          "type": "object",
+          "required": [
+            "run_id",
+            "machine",
+            "part_family",
+            "process",
+            "bath_chemistry",
+            "rack_type",
+            "current_amps",
+            "duration_min"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "run_id": {
+              "type": "string",
+              "description": "Run identifier as printed on the schedule."
+            },
+            "machine": {
+              "type": "string",
+              "description": "Plating line or machine name."
+            },
+            "part_family": {
+              "type": "string",
+              "description": "Part family or job name."
+            },
+            "process": {
+              "type": "string",
+              "description": "Plating process named on the schedule.",
+              "enum": [
+                "zinc_plate",
+                "nickel_plate",
+                "chrome_plate",
+                "anodize"
+              ],
+              "x-cues": {
+                "zinc_plate": [
+                  "zinc"
+                ],
+                "nickel_plate": [
+                  "nickel"
+                ],
+                "chrome_plate": [
+                  "chrome",
+                  "chromium"
+                ],
+                "anodize": [
+                  "anodize",
+                  "anodise"
+                ]
+              }
+            },
+            "bath_chemistry": {
+              "type": "string",
+              "description": "Bath chemistry code listed for the run."
+            },
+            "rack_type": {
+              "type": "string",
+              "description": "Rack or fixture type named for the run."
+            },
+            "current_amps": {
+              "type": "number",
+              "description": "Rectifier current in amperes."
+            },
+            "duration_min": {
+              "type": "integer",
+              "description": "Plating time in minutes."
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "schedule_id": "SCH-4410",
+      "runs": [
+        {
+          "run_id": "R-01",
+          "machine": "Line 2",
+          "part_family": "Bracket B7",
+          "process": "zinc_plate",
+          "bath_chemistry": "ZN-ACID-3",
+          "rack_type": "Rack H",
+          "current_amps": 45.5,
+          "duration_min": 25
+        },
+        {
+          "run_id": "R-02",
+          "machine": "Line 1",
+          "part_family": "Shaft S40",
+          "process": "nickel_plate",
+          "bath_chemistry": "NI-SULF-1",
+          "rack_type": "Barrel",
+          "current_amps": 120.0,
+          "duration_min": 60
+        }
+      ]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "schedule_id",
+      "setups"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "schedule_id": {
+        "type": "string",
+        "x-from-fact": "schedule_id"
+      },
+      "setups": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "run_id",
+            "machine",
+            "process",
+            "bath_chemistry",
+            "rack_type",
+            "current_amps",
+            "duration_min",
+            "setup_summary"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "run_id": {
+              "type": "string",
+              "x-from-fact": "runs[].run_id"
+            },
+            "machine": {
+              "type": "string",
+              "x-from-fact": "runs[].machine"
+            },
+            "process": {
+              "type": "string",
+              "enum": [
+                "zinc_plate",
+                "nickel_plate",
+                "chrome_plate",
+                "anodize"
+              ]
+            },
+            "bath_chemistry": {
+              "type": "string",
+              "x-from-fact": "runs[].bath_chemistry"
+            },
+            "rack_type": {
+              "type": "string",
+              "x-from-fact": "runs[].rack_type"
+            },
+            "current_amps": {
+              "type": "number"
+            },
+            "duration_min": {
+              "type": "integer"
+            },
+            "setup_summary": {
+              "type": "string",
+              "enum": [
+                "standard_setup",
+                "high_current_setup",
+                "long_cycle_setup",
+                "high_current_long_cycle_setup"
+              ]
+            }
+          }
+        }
+      }
+    }
+  },
+  "onet_task_ids": [
+    "10335"
+  ]
+}
