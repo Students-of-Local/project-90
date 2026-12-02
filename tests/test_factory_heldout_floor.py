@@ -148,15 +148,16 @@ class FloorCase(QueueHarness):
         self.assertTrue((kept / "other" / "dev_distilled.json").exists())
 
 
-    def stamp_once(self, old_stage: str):
-        """Patch stage commits so the first `old_stage` commit is stamped before the floor, as a spec or generator
-        from an older factory that a hand retry carried forward; every later commit is stamped as usual."""
+    def stamp_once(self, old_stage: str, stamp: str | None = None, times: int = 1):
+        """Patch stage commits so the first `times` `old_stage` commits are stamped `stamp` (default: a commit
+        before the floor), as a spec or generator from an older factory that a hand retry carried forward, while the
+        queue's own factory commit stays on the floor; every other commit is stamped as usual."""
         real, seen = queue_module.stage_message, []
 
         def message(family_id: str, subject: str, stage: str, factory: str) -> str:
-            if stage == old_stage and not seen:
+            if stage == old_stage and len(seen) < times:
                 seen.append(stage)
-                factory = self.start
+                factory = self.start if stamp is None else stamp
             return real(family_id, subject, stage, factory)
 
         return mock.patch.object(queue_module, "stage_message", message)
@@ -180,7 +181,7 @@ class FloorCase(QueueHarness):
         [line] = self.rewind_lines()
         self.assertEqual((line["stage_before"], line["cause"], line["reason"]),
                          ("spec", "older factory",
-                          f"generator refused: built before factory floor {self.floor[:12]}; rewound to claimed"))
+                          f"generator refused: built before factory floor {self.floor[:12]}; rewind"))
 
     def test_b10_a_generator_before_the_floor_is_rewound_before_dev_eval_is_paid(self) -> None:
         with self.stamp_once("generator"):
@@ -200,6 +201,44 @@ class FloorCase(QueueHarness):
         self.assert_held("s0580", self.reason)
         self.assertEqual(self.rewind_lines(), [])
         self.assertEqual((self.started("s0580", "generator"), self.started("s0580", "dev_eval")), (1, 1))
+
+
+    def test_b12_an_unknown_or_unresolvable_stamp_waits_on_a_factory_on_the_floor(self) -> None:
+        """Rule 2 with the factory steady on the floor: only a known commit before the floor is rewound."""
+        for family_id, stamp in (("s0590", "unknown"), ("s0591", "f" * 40)):
+            with self.subTest(stamp=stamp):
+                with self.stamp_once("generator", stamp):
+                    self.build(family_id)
+                self.assertEqual(self.queue.factory_commit, self.floor)
+                self.assert_held(family_id, self.reason)
+        self.assertEqual(self.rewind_lines(), [])
+
+    def test_b13_a_second_floor_rewind_is_not_made_so_daemons_cannot_trade_a_family(self) -> None:
+        """A daemon off the floor writes the spec again after the first rewind: the family runs on and waits."""
+        with self.stamp_once("spec", times=2):
+            self.build("s0592")
+            self.queue.resume(self.author, "s0592")
+        self.assert_held("s0592", self.reason)
+        self.assertEqual(len(self.rewind_lines()), 1)
+        self.assertEqual(self.started("s0592", "spec"), 2)
+        self.queue.rewind("s0592", "rebuilt by hand")  # a hand rewind lets the queue rewind for the floor again
+        with self.stamp_once("spec"):
+            self.queue.resume(self.author, "s0592")
+        self.assertEqual([line.get("cause") for line in self.rewind_lines()], ["older factory", None, "older factory"])
+
+    def test_b14_a_failed_floor_rewind_keeps_the_try_count(self) -> None:
+        """The floor check runs before the try is counted, so a park after a failed rewind gives nothing back."""
+        def broken(*_args, **_kwargs):
+            raise queue_module.QueueError("commit-tree failed")
+
+        with self.stamp_once("spec", times=9), mock.patch.object(self.queue, "_rewind", broken):
+            self.build("s0593")
+            self.queue._update("s0593", attempts=2)
+            self.queue.resume(self.author, "s0593")
+        row = self.queue.row("s0593")
+        self.assertEqual((row["stage"], row["attempts"]), ("spec", 2))
+        self.assertTrue(row["parked_reason"].startswith("generator refused: built before factory floor"))
+        self.assertEqual(self.started("s0593", "generator"), 0)
 
 
 class SampledListCliCase(QueueHarness):
