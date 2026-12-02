@@ -137,11 +137,12 @@ def thinking_level(model: str, thinking: int = 0) -> str:
     return "minimal" if not thinking and "flash-lite" in model else "low"
 
 
-def _gemini_config(model: str, output_cap: int, thinking: int):
+def _gemini_config(model: str, output_cap: int, thinking: int, *, json_output: bool = False):
     types = _gemini()[2]
     return types.GenerateContentConfig(
         max_output_tokens=output_cap,
         thinking_config=types.ThinkingConfig(thinking_level=thinking_level(model, thinking)),
+        **({"response_mime_type": "application/json"} if json_output else {}),
     )
 
 
@@ -185,15 +186,24 @@ def _gemini_reply(response) -> Reply:
     )
 
 
-def call_gemini(lane: Lane, model: str, prompt: str, *, output_cap: int, thinking: int, env: Mapping[str, str]) -> Reply:
+def call_gemini(
+    lane: Lane, model: str, prompt: str, *, output_cap: int, thinking: int,
+    env: Mapping[str, str], json_output: bool = False,
+) -> Reply:
     client = _gemini_client(lane, env)
-    config = _gemini_config(model, output_cap, thinking)
+    config = _gemini_config(model, output_cap, thinking, json_output=json_output)
     return _gemini_reply(_gemini_guard(lane, lambda: client.models.generate_content(model=model, contents=prompt, config=config)))
 
 
-def submit_gemini_batch(lane: Lane, model: str, prompt: str, *, output_cap: int, thinking: int, custom_id: str, env: Mapping[str, str]) -> str:
+def submit_gemini_batch(
+    lane: Lane, model: str, prompt: str, *, output_cap: int, thinking: int,
+    custom_id: str, env: Mapping[str, str], json_output: bool = False,
+) -> str:
     client, types = _gemini_client(lane, env), _gemini()[2]
-    request = types.InlinedRequest(contents=prompt, config=_gemini_config(model, output_cap, thinking), metadata={"key": custom_id})
+    request = types.InlinedRequest(
+        contents=prompt, config=_gemini_config(model, output_cap, thinking, json_output=json_output),
+        metadata={"key": custom_id},
+    )
     return _gemini_guard(lane, lambda: client.batches.create(model=model, src=[request])).name
 
 
@@ -224,8 +234,10 @@ def poll_gemini_batch(lane: Lane, batch_id: str, custom_id: str, *, env: Mapping
 
 
 def submit_batch(lane: Lane, model: str, prompt: str, **kwargs) -> str:
-    submit = submit_gemini_batch if lane.provider == "gemini" else submit_anthropic_batch
-    return submit(lane, model, prompt, **kwargs)
+    if lane.provider == "gemini":
+        return submit_gemini_batch(lane, model, prompt, **kwargs)
+    kwargs.pop("json_output", None)
+    return submit_anthropic_batch(lane, model, prompt, **kwargs)
 
 
 def poll_batch(lane: Lane, batch_id: str, custom_id: str, *, env: Mapping[str, str]) -> Reply | None:
