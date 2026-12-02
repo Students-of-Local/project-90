@@ -503,6 +503,17 @@ class CertifiedStage(Harness):
         self.assertEqual(logged[0], old)
         self.assertEqual([(r["sample_no"], r["verdict"]) for r in logged[1:]], [(10, "represents"), (11, "represents")])
 
+    def test_a_worktree_log_holding_the_private_rows_is_left_as_it_is(self) -> None:
+        self.verdicts("represents", "narrower")
+        with self.assertRaises(HeldoutFailed):
+            self.grade("certified")
+        log = self.worktree / "research/frame/coverage" / f"{FAMILY_ID}.jsonl"
+        before = log.read_bytes()
+        self.assertEqual(len(before.splitlines()), 2)
+        with self.assertRaises(HeldoutFailed):
+            self.grade("certified")  # both verdicts bind, so nothing new is asked or logged
+        self.assertEqual((log.read_bytes(), len(self.router.calls)), (before, 2))
+
     # Round 1 (76-5): the prompt comes from the base branch and the worktree copy must match it.
     def test_a_changed_or_missing_coverage_prompt_is_refused(self) -> None:
         here = self.worktree / "research" / "frame" / "COVERAGE.md"

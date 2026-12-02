@@ -13,7 +13,8 @@ import p90.factory.queue as queue_module
 from p90.cli import main
 from p90.factory.ledger import STATE_ENV
 from p90.factory.queue import (
-    HELDOUT_FLOOR, HELDOUT_HOLD_REASON, HeldoutFailed, QueueError, StageContext, heldout_only_path, read_heldout_only,
+    HELDOUT_FLOOR, HELDOUT_HOLD_REASON, AnswerKeyFault, HeldoutFailed, QueueError, StageContext, heldout_only_path,
+    read_heldout_only,
 )
 from tests.test_factory_heldout_hold import CASES
 from tests.test_factory_queue import QueueHarness, stage_file
@@ -357,6 +358,60 @@ class CoverageRebuildCase(FloorHarness):
 
         with mock.patch.object(Path, "unlink", unlink):
             self.assert_refused("s0608", "held-out seed of s0608 was not removed (PermissionError)")
+
+
+    def test_c9_a_lost_rewind_line_refuses_the_rebuild(self) -> None:
+        """The rewinds.jsonl line alone allows one rebuild, so it is written before the row moves."""
+        self.coverage_failed("s0610")
+        real = queue_module.Queue._append_log
+
+        def full(queue, name: str, line: str) -> None:
+            if name == "rewinds.jsonl":
+                raise OSError(28, "No space left on device")
+            real(queue, name, line)
+
+        with mock.patch.object(queue_module.Queue, "_append_log", full):
+            with self.assertRaisesRegex(QueueError, "s0610 was not rewound: rewinds.jsonl was not written"):
+                self.queue.rewind("s0610", "rebuild with fresh held-out cases")
+        row = self.queue.row("s0610")
+        self.assertEqual((row["stage"], row["status"], self.rewind_lines()), ("heldout", "failed", []))
+        self.queue.rewind("s0610", "rebuild with fresh held-out cases")  # still the one rebuild
+        self.assertEqual([line["cause"] for line in self.rewind_lines()], ["coverage rebuild"])
+
+    def test_c10_a_rebuilt_family_rewinds_until_a_new_heldout_attempt(self) -> None:
+        self.coverage_failed("s0611")
+        self.queue.rewind("s0611", "rebuild with fresh held-out cases")
+        self.assertEqual(self.rewind_lines()[0]["heldout_attempts_before"], 1)
+
+        def author(ctx: StageContext) -> None:
+            if ctx.stage == "generator":
+                raise AnswerKeyFault("generator: answer key failed every row")
+            self.author(ctx)
+
+        self.stamps, self.queue.factory_commit = {}, self.floor
+        self.queue.resume(author, "s0611")
+        self.assertEqual([line["cause"] for line in self.rewind_lines()], ["coverage rebuild", "answer key"])
+        self.assertEqual(self.queue.row("s0611")["stage"], "claimed")
+        (self.folder("s0611") / "attempt-2.json").write_text("{}")  # the rebuild's blind cases were shown
+        with self.assertRaisesRegex(QueueError, "has a held-out attempt recorded by the grader"):
+            self.queue.rewind("s0611", "rebuilt again")
+
+    def test_c11_a_failed_step_before_the_row_moves_keeps_the_seed(self) -> None:
+        self.coverage_failed("s0612")
+
+        def broken(_family_id: str) -> None:
+            raise QueueError("kept runs of s0612 were not removed (PermissionError); nothing else changed")
+
+        with mock.patch.object(self.queue, "_drop_kept_runs", broken):
+            self.assert_refused("s0612", "kept runs of s0612 were not removed")
+
+    def test_c12_the_queue_own_rewinds_never_take_the_coverage_rebuild(self) -> None:
+        self.coverage_failed("s0613")
+        with self.assertRaisesRegex(QueueError, self.REFUSED):
+            self.queue._refuse_rewind("s0613", self.queue.row("s0613"))
+        self.assertFalse(self.queue._older_spec("s0613", "older spec", counted=False))
+        self.assertEqual(self.rewind_lines(), [])
+        self.assertTrue((self.folder("s0613") / "seed").exists())
 
 
 class SampledListCliCase(QueueHarness):

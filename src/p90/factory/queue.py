@@ -1213,9 +1213,17 @@ class Queue:
             os.fsync(handle.fileno())
 
     def _heldout_started(self, family_id: str) -> bool:
-        """True when the grader has counted a held-out attempt for this family: its blind cases were shown to the
-        student, or were about to be. Checks only that the grader's attempt files exist; it never reads them."""
-        return any(self._heldout_folder(family_id).glob("attempt-*.json"))
+        """True when the grader has counted a held-out attempt for this family since its coverage rebuild, if any: its
+        blind cases were shown to the student, or were about to be. Counts the grader's attempt files by name; it
+        never reads them. The attempts a coverage rebuild started from showed none of the rebuild's fresh cases."""
+        files = len(list(self._heldout_folder(family_id).glob("attempt-*.json")))
+        if not files:
+            return False
+        rebuilds = [r for r in self._family_records("rewinds.jsonl", family_id) if r.get("cause") == COVERAGE_REBUILD_CAUSE]
+        seen = rebuilds[-1].get("heldout_attempts_before") if rebuilds else 0
+        if not isinstance(seen, int) or isinstance(seen, bool):
+            return True  # a damaged count never lets a rewind through
+        return files > seen
 
     def rewind(self, family_id: str, reason: str) -> str:
         """Send a family back to `claimed`, so spec, generator and dev_eval run again on the current factory, with a
@@ -1229,19 +1237,16 @@ class Queue:
         One exception, a coverage rebuild: a family that passed held-out grading, then failed the coverage verdict
         (RUBRIC.md 9b), and was built before the factory floor is rewound once, while its held-out attempts are
         under MAX_FAMILY_ATTEMPTS. Its seed file is deleted so the rebuild draws fresh cases as a new attempt; its
-        attempt files and coverage verdicts stay, and the rewind is logged with cause "coverage rebuild".
+        attempt files and coverage verdicts stay. The rewind is logged with cause "coverage rebuild" and the attempt
+        count, before the row moves; held-out grading counts as started again only once a new attempt file appears.
         """
         reason = self._hand_reason("rewind", reason, family_id)
         with self._family(family_id):
             row = self.row(family_id)
-            if not self._refuse_rewind(family_id, row):
-                return self._rewind(family_id, row, reason)
-            try:
-                (self._heldout_folder(family_id) / "seed").unlink(missing_ok=True)
-            except OSError as error:
-                raise QueueError(f"the held-out seed of {family_id} was not removed ({type(error).__name__}); "
-                                 "nothing else changed") from None
-            return self._rewind(family_id, row, reason, attempts=0, cause=COVERAGE_REBUILD_CAUSE)
+            if self._coverage_rebuild(family_id, row):  # decided here, so the queue's own rewinds never take it
+                return self._rewind(family_id, row, reason, cause=COVERAGE_REBUILD_CAUSE)
+            self._refuse_rewind(family_id, row)
+            return self._rewind(family_id, row, reason)
 
     def _heldout_folder(self, family_id: str) -> Path:
         return self.directory / "factory" / "heldout" / family_id
@@ -1257,11 +1262,8 @@ class Queue:
                             for record in self._family_records("rewinds.jsonl", family_id))
                 and len(list(self._heldout_folder(family_id).glob("attempt-*.json"))) < MAX_FAMILY_ATTEMPTS)
 
-    def _refuse_rewind(self, family_id: str, row: Mapping) -> bool:
-        """Raise QueueError for a family a rewind would let re-roll its blind test. Returns True, refusing nothing,
-        for the one exception: a coverage rebuild (see `rewind`), which draws fresh held-out cases."""
-        if self._coverage_rebuild(family_id, row):
-            return True
+    def _refuse_rewind(self, family_id: str, row: Mapping) -> None:
+        """Raise QueueError for a family a rewind would let re-roll its blind test."""
         if row["stage"] in QUEUE_STAGES:
             raise QueueError(f"family {family_id} is at {row['stage']}: a family at or past held-out grading "
                              "is never rewound, since that would re-roll the blind test")
@@ -1275,7 +1277,6 @@ class Queue:
             raise QueueError(f"family {family_id} started held-out grading ({row['attempts']} tries at "
                              f"{row['stage']}, status {row['status']}): its blind cases may have been shown to "
                              "the student, so it is never rewound")
-        return False
 
     def _rewind(self, family_id: str, row: Mapping, reason: str, *, attempts: int = 0, cause: str = "") -> str:
         """Move the row back to `claimed` on a new commit holding the claim commit's tree, log it in rewinds.jsonl
@@ -1290,14 +1291,29 @@ class Queue:
             "parked_reason_before": row["parked_reason"], "commit_before": row["last_commit"], "commit": commit,
             "retries_before": len(self._family_records("retries.jsonl", family_id)), "reason": reason,
         }
+        rebuild = cause == COVERAGE_REBUILD_CAUSE
+        if rebuild:  # the attempts it starts from, which `_heldout_started` no longer counts
+            record["heldout_attempts_before"] = len(list(self._heldout_folder(family_id).glob("attempt-*.json")))
         line = json.dumps({**record, "cause": cause} if cause else record)
+        if rebuild:  # this line alone allows one rebuild: written before the row moves, so none goes unlogged
+            try:
+                (self._heldout_folder(family_id) / "seed").unlink(missing_ok=True)
+            except OSError as error:
+                raise QueueError(f"the held-out seed of {family_id} was not removed ({type(error).__name__}); "
+                                 "the family was not rewound") from None
+            try:
+                self._append_log("rewinds.jsonl", line)
+            except OSError as error:
+                raise QueueError(f"{family_id} was not rewound: rewinds.jsonl was not written "
+                                 f"({type(error).__name__}); its held-out seed was removed") from None
         self._update(family_id, stage=STAGES[0], status="queued", attempts=attempts, parked_reason="",
                      last_commit=commit)
-        try:  # logged once the row has moved, as `_emit` is: no logged rewind that never happened
-            self._append_log("rewinds.jsonl", line)
-        except OSError as error:
-            raise QueueError(f"{family_id} was rewound but rewinds.jsonl was not written "
-                             f"({type(error).__name__}); its earlier hand retries still count") from None
+        if not rebuild:
+            try:  # logged once the row has moved, as `_emit` is: no logged rewind that never happened
+                self._append_log("rewinds.jsonl", line)
+            except OSError as error:
+                raise QueueError(f"{family_id} was rewound but rewinds.jsonl was not written "
+                                 f"({type(error).__name__}); its earlier hand retries still count") from None
         self._emit(family_id, STAGES[0], "rewound", reason)
         with self._repo_lock():
             self._git("update-ref", f"refs/heads/{row['branch']}", commit)
