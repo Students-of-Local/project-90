@@ -1,0 +1,211 @@
+{
+  "id": "s0066",
+  "title": "Review offering documents or marketing materials for regulatory compliance",
+  "domain": "management",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0066"
+  ],
+  "scope": "Given a fund offering document or marketing material excerpt with stated compliance facts, determine whether each required compliance element is present and report a structured compliance review.",
+  "tags": [
+    "compliance",
+    "offering-documents",
+    "marketing",
+    "investment-fund"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Review this fund offering document or marketing material and tell me whether it meets regulatory compliance requirements.",
+  "facts_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "document_type",
+      "fund_name",
+      "risk_disclosure_present",
+      "performance_disclaimer_present",
+      "past_performance_shown",
+      "fee_disclosure_present",
+      "target_audience",
+      "total_return_pct",
+      "benchmark_return_pct"
+    ],
+    "properties": {
+      "document_type": {
+        "type": "string",
+        "enum": [
+          "offering_memorandum",
+          "marketing_brochure"
+        ],
+        "description": "Kind of document reviewed.",
+        "x-cues": {
+          "offering_memorandum": [
+            "offering memorandum",
+            "private placement"
+          ],
+          "marketing_brochure": [
+            "brochure",
+            "marketing material"
+          ]
+        }
+      },
+      "fund_name": {
+        "type": "string",
+        "description": "Exact name of the fund as written in the document."
+      },
+      "risk_disclosure_present": {
+        "type": "string",
+        "enum": [
+          "yes",
+          "no"
+        ],
+        "description": "Whether a risk disclosure statement appears.",
+        "x-cues": {
+          "yes": [
+            "risk disclosure included",
+            "risks include"
+          ],
+          "no": [
+            "no risk disclosure"
+          ]
+        }
+      },
+      "performance_disclaimer_present": {
+        "type": "string",
+        "enum": [
+          "yes",
+          "no"
+        ],
+        "description": "Whether a past-performance disclaimer appears.",
+        "x-cues": {
+          "yes": [
+            "past performance is not",
+            "disclaimer included"
+          ],
+          "no": [
+            "no performance disclaimer"
+          ]
+        }
+      },
+      "past_performance_shown": {
+        "type": "string",
+        "enum": [
+          "yes",
+          "no"
+        ],
+        "description": "Whether return figures are presented.",
+        "x-cues": {
+          "yes": [
+            "return shown",
+            "performance shown"
+          ],
+          "no": [
+            "no returns shown"
+          ]
+        }
+      },
+      "fee_disclosure_present": {
+        "type": "string",
+        "enum": [
+          "yes",
+          "no"
+        ],
+        "description": "Whether fees and expenses are disclosed.",
+        "x-cues": {
+          "yes": [
+            "fees disclosed",
+            "expense ratio stated"
+          ],
+          "no": [
+            "fees not disclosed"
+          ]
+        }
+      },
+      "target_audience": {
+        "type": "string",
+        "enum": [
+          "accredited_investors",
+          "general_public"
+        ],
+        "description": "Intended audience.",
+        "x-cues": {
+          "accredited_investors": [
+            "accredited investors"
+          ],
+          "general_public": [
+            "general public",
+            "retail investors"
+          ]
+        }
+      },
+      "total_return_pct": {
+        "type": "number",
+        "x-percent": true,
+        "description": "Fund total return as a percent stated in the document."
+      },
+      "benchmark_return_pct": {
+        "type": "number",
+        "x-percent": true,
+        "description": "Benchmark return as a percent stated in the document."
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "document_type": "marketing_brochure",
+      "fund_name": "Harbor Growth Fund",
+      "risk_disclosure_present": "no",
+      "performance_disclaimer_present": "no",
+      "past_performance_shown": "yes",
+      "fee_disclosure_present": "yes",
+      "target_audience": "general_public",
+      "total_return_pct": 12.5,
+      "benchmark_return_pct": 9.0
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "fund_name",
+      "compliant",
+      "missing_elements",
+      "excess_return_pct"
+    ],
+    "properties": {
+      "fund_name": {
+        "type": "string",
+        "x-from-fact": "fund_name"
+      },
+      "compliant": {
+        "type": "string",
+        "enum": [
+          "yes",
+          "no"
+        ]
+      },
+      "missing_elements": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "enum": [
+            "risk_disclosure",
+            "performance_disclaimer",
+            "fee_disclosure"
+          ]
+        }
+      },
+      "excess_return_pct": {
+        "type": "number"
+      }
+    }
+  },
+  "onet_task_ids": [
+    "15666"
+  ]
+}
