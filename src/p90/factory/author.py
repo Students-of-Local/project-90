@@ -592,10 +592,10 @@ class Author:
         LOG.info("family %s: %d dev cases, %d held-out cases", ctx.family_id, len(dev), ctx.write_heldout(heldout))
 
     def refuse_an_older_spec(self, ctx: StageContext, manifest, family: dict) -> None:
-        """A spec from an older factory (no answer key, a facts_schema or facts_examples this one refuses, or
-        pre-registered gates that are not `GATES`) is refused before any model is paid, and no outcome is recorded,
-        since no model failed. The queue rewinds the family to claimed and does not spend a try
-        (PILOT-DECISION amendment item 3)."""
+        """A spec from an older factory (no answer key, a facts_schema or facts_examples this one refuses,
+        pre-registered gates that are not `GATES`, or a closed-text or answer-key check this factory now refuses) is
+        refused before any model is paid, and no outcome is recorded, since no model failed. The queue rewinds the
+        family to claimed and does not spend a try (PILOT-DECISION amendment item 3)."""
         paths = skill_paths(ctx.family_id)
         answer, record = ctx.worktree / paths["answer"], ctx.worktree / paths["protocol"]
         try:
@@ -607,6 +607,14 @@ class Author:
                 or facts_schema_problem(facts, [task["task_id"] for task in family["tasks"]]) is not None \
                 or not examples_fit(manifest):
             raise OlderSpec("generator refused: the spec is from an older factory; rewind the family")
+        closed = closed_text_problem(manifest)
+        if closed is not None:
+            raise OlderSpec(f"generator refused: the spec fails the current {closed}; rewind the family")
+        problem = answer_key_problem(manifest, answer, self.sandbox)
+        if problem is not None:
+            raise OlderSpec(
+                f"generator refused: the spec fails the current answer key gate ({problem[:100]}); rewind the family"
+            )
 
     def generate(self, ctx: StageContext, script: Path, seeds: list[str], per_task: int, split: str,
                  family: dict) -> list[dict]:
