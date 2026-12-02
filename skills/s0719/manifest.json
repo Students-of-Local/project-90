@@ -1,0 +1,168 @@
+{
+  "id": "s0719",
+  "title": "Audio and Video Technicians: Notify supervisors when major equipment repairs are needed.",
+  "domain": "Arts, Design, Entertainment, Sports, and Media Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0719"
+  ],
+  "scope": "Given an A/V equipment repair log with a supervisor-notification policy, decide for each asset whether the supervisor must be notified of a major repair and output a JSON list plus a count.",
+  "tags": [
+    "audio-video",
+    "equipment repair",
+    "supervisor notification",
+    "classification"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is our equipment repair log and the supervisor-notification policy. For each asset, tell me whether I must notify the supervisor about a major repair.",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "notifications": {
+        "type": "array",
+        "minItems": 1,
+        "items": {
+          "type": "object",
+          "properties": {
+            "asset_id": {
+              "type": "string",
+              "x-from-fact": "lines[].asset_id",
+              "description": "Asset tag copied from the log row."
+            },
+            "action": {
+              "type": "string",
+              "enum": [
+                "notify_supervisor",
+                "log_only"
+              ],
+              "description": "Whether the supervisor must be notified."
+            }
+          },
+          "required": [
+            "asset_id",
+            "action"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "notify_count": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Number of assets whose action is notify_supervisor."
+      }
+    },
+    "required": [
+      "notifications",
+      "notify_count"
+    ],
+    "additionalProperties": false
+  },
+  "facts_schema": {
+    "type": "object",
+    "properties": {
+      "notify_threshold": {
+        "type": "integer",
+        "description": "Dollar repair estimate at or above which a repair is major and the supervisor must be notified."
+      },
+      "lines": {
+        "type": "array",
+        "description": "Rows of the equipment repair log, in log order.",
+        "items": {
+          "type": "object",
+          "properties": {
+            "asset_id": {
+              "type": "string",
+              "description": "Asset tag of the equipment, exactly as written in the log."
+            },
+            "status": {
+              "type": "string",
+              "description": "Current operating status of the equipment in the log.",
+              "enum": [
+                "operational",
+                "degraded",
+                "out_of_service"
+              ],
+              "x-cues": {
+                "operational": [
+                  "Status: in service",
+                  "in service"
+                ],
+                "degraded": [
+                  "Status: degraded",
+                  "degraded"
+                ],
+                "out_of_service": [
+                  "Status: out of service",
+                  "out of service"
+                ]
+              },
+              "x-task-values": {
+                "3980": [
+                  "operational",
+                  "degraded",
+                  "out_of_service"
+                ]
+              }
+            },
+            "estimate": {
+              "type": "integer",
+              "description": "Total repair estimate in dollars for the asset."
+            }
+          },
+          "required": [
+            "asset_id",
+            "status",
+            "estimate"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": [
+      "notify_threshold",
+      "lines"
+    ],
+    "additionalProperties": false
+  },
+  "facts_examples": [
+    {
+      "notify_threshold": 2500,
+      "lines": [
+        {
+          "asset_id": "AV-1042",
+          "status": "degraded",
+          "estimate": 1800
+        },
+        {
+          "asset_id": "AV-2210",
+          "status": "out_of_service",
+          "estimate": 600
+        },
+        {
+          "asset_id": "AV-3317",
+          "status": "operational",
+          "estimate": 2500
+        },
+        {
+          "asset_id": "AV-4408",
+          "status": "degraded",
+          "estimate": 3200
+        },
+        {
+          "asset_id": "AV-5521",
+          "status": "operational",
+          "estimate": 90
+        }
+      ]
+    }
+  ],
+  "onet_task_ids": [
+    "3980"
+  ]
+}
