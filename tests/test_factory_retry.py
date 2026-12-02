@@ -8,6 +8,7 @@ import json
 import os
 import sqlite3
 import stat
+from decimal import Decimal
 from unittest import mock
 
 from p90.cli import main
@@ -75,6 +76,38 @@ class RetryCase(QueueHarness):
         row = self.queue.row("f1")
         self.assertEqual((row["status"], row["attempts"], row["stage"]), ("queued", 0, "heldout"))
         self.assertEqual([line["stage"] for line in self.lines()], ["certified"])
+
+    def coverage_call(self, family_id: str = "f1", stage: str = "coverage") -> None:
+        self.queue.ledger._append(lane="gemini-1", model="gemini-3.8-flash", mode="batch", cost_usd=Decimal("0.01"),
+                                  family_id=family_id, stage=stage)
+
+    def test_a_certified_failure_after_a_coverage_call_is_never_retried(self) -> None:
+        # A checker saw the held-out cases; a reply that did not parse was never logged, so a retry could re-draw.
+        self.fail_at("heldout")
+        self.coverage_call()
+        self.assert_refused(text="after a coverage check")
+
+    def test_an_open_coverage_hold_also_refuses_a_certified_retry(self) -> None:
+        self.fail_at("heldout")
+        holds = {"holds": {"h1": {"family_id": "f1", "stage": "coverage", "lane": "gemini-1", "usd": "0.01"}}}
+        with mock.patch.object(type(self.queue.ledger), "state", return_value=holds):
+            self.assert_refused(text="after a coverage check")
+
+    def test_coverage_calls_of_another_family_or_stage_do_not_refuse(self) -> None:
+        self.fail_at("heldout")
+        self.coverage_call(family_id="f2")
+        self.coverage_call(stage="spec")
+        self.assertEqual(self.queue.retry("f1", REASON), (1, "certified"))
+
+    def test_a_certified_retry_keeps_the_kept_runs_and_an_earlier_retry_drops_them(self) -> None:
+        kept = self.queue._kept_runs_path("f1")
+        for stage, survives in (("heldout", True), ("spec", False)):
+            with self.subTest(stage=stage):
+                kept.mkdir(parents=True, exist_ok=True)
+                (kept / "dev_distilled.json").write_text("{}")
+                self.fail_at(stage)
+                self.queue.retry("f1", REASON)
+                self.assertEqual((kept / "dev_distilled.json").exists(), survives)
 
     def test_only_a_failed_family_is_retried(self) -> None:
         self.assert_refused(text="not failed")
