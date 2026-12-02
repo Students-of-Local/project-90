@@ -1,0 +1,137 @@
+{
+  "id": "s1080",
+  "title": "Tellers: Process and maintain records of customer loans.",
+  "domain": "Office and Administrative Support Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s1080"
+  ],
+  "scope": "Given a customer loan ledger excerpt (loan account, borrower, principal, rate, payments posted, status events), report the loan's maintained record: the current balance, the next due date, and the loan status.",
+  "tags": [
+    "loans",
+    "records",
+    "teller",
+    "banking"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "From this customer loan ledger excerpt, process and maintain the loan record: give the current balance, next due date and status as JSON.",
+  "facts_schema": {
+    "type": "object",
+    "required": [
+      "loan"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "loan": {
+        "type": "object",
+        "required": [
+          "account_number",
+          "borrower",
+          "principal",
+          "payments_posted",
+          "next_due_date",
+          "status"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "account_number": {
+            "type": "string",
+            "description": "Loan account number as written in the ledger."
+          },
+          "borrower": {
+            "type": "string",
+            "description": "Borrower name exactly as written."
+          },
+          "principal": {
+            "type": "number",
+            "description": "Original principal amount in dollars."
+          },
+          "payments_posted": {
+            "type": "number",
+            "description": "Total of payments posted to date, in dollars."
+          },
+          "next_due_date": {
+            "type": "string",
+            "description": "Next payment due date, YYYY-MM-DD."
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "current",
+              "delinquent",
+              "paid_off"
+            ],
+            "description": "Loan status as recorded.",
+            "x-cues": {
+              "current": [
+                "status: current",
+                "in good standing"
+              ],
+              "delinquent": [
+                "status: delinquent",
+                "past due"
+              ],
+              "paid_off": [
+                "status: paid off",
+                "paid in full"
+              ]
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "loan": {
+        "account_number": "LN-40817",
+        "borrower": "Harbor Supply Co",
+        "principal": 25000,
+        "payments_posted": 6400,
+        "next_due_date": "2026-04-01",
+        "status": "current"
+      }
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "account_number",
+      "balance",
+      "next_due_date",
+      "status"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "account_number": {
+        "type": "string",
+        "x-from-fact": "loan.account_number"
+      },
+      "balance": {
+        "type": "number",
+        "description": "Principal minus payments posted, in dollars."
+      },
+      "next_due_date": {
+        "type": "string",
+        "format": "date"
+      },
+      "status": {
+        "type": "string",
+        "enum": [
+          "current",
+          "delinquent",
+          "paid_off"
+        ]
+      }
+    }
+  },
+  "onet_task_ids": [
+    "2567"
+  ]
+}
