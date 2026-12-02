@@ -1,0 +1,144 @@
+{
+  "id": "s0577",
+  "title": "Hydrologic Technicians: Locate and deliver information or data as requested by customers, such as contractors",
+  "domain": "data-extract",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0577"
+  ],
+  "scope": "Given a customer request and a hydrologic data log, locate the requested records and report the delivered data summary for customers such as contractors, government entities, and members of the public.",
+  "tags": [
+    "hydrology",
+    "data-request",
+    "delivery"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "A customer asked for hydrologic data. Find the matching records in the log and report what will be delivered.",
+  "facts_schema": {
+    "type": "object",
+    "required": [
+      "customer",
+      "request_type",
+      "station",
+      "records"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "customer": {
+        "type": "string",
+        "description": "Name of the requesting customer, copied exactly."
+      },
+      "request_type": {
+        "type": "string",
+        "enum": [
+          "streamflow",
+          "precipitation",
+          "groundwater"
+        ],
+        "description": "Kind of data requested.",
+        "x-cues": {
+          "streamflow": [
+            "streamflow",
+            "discharge"
+          ],
+          "precipitation": [
+            "precipitation",
+            "rainfall"
+          ],
+          "groundwater": [
+            "groundwater",
+            "well level"
+          ]
+        }
+      },
+      "station": {
+        "type": "string",
+        "description": "Station identifier copied exactly."
+      },
+      "records": {
+        "type": "array",
+        "description": "Log entries that match the request.",
+        "items": {
+          "type": "object",
+          "required": [
+            "date",
+            "value"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "date": {
+              "type": "string",
+              "description": "Record date YYYY-MM-DD."
+            },
+            "value": {
+              "type": "number",
+              "description": "Measured value."
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "customer": "Harbor Supply Co",
+      "request_type": "streamflow",
+      "station": "ST-4421",
+      "records": [
+        {
+          "date": "2026-03-01",
+          "value": 12.5
+        },
+        {
+          "date": "2026-03-02",
+          "value": 13.25
+        }
+      ]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "customer",
+      "station",
+      "request_type",
+      "record_count",
+      "mean_value"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "customer": {
+        "type": "string",
+        "x-from-fact": "customer"
+      },
+      "station": {
+        "type": "string",
+        "x-from-fact": "station"
+      },
+      "request_type": {
+        "type": "string",
+        "enum": [
+          "streamflow",
+          "precipitation",
+          "groundwater"
+        ]
+      },
+      "record_count": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "mean_value": {
+        "type": "number"
+      }
+    }
+  },
+  "onet_task_ids": [
+    "22301"
+  ]
+}
