@@ -1,0 +1,294 @@
+{
+  "id": "s0285",
+  "title": "Computer Systems Engineers/Architects: Document design specifications, installation instructions, and other",
+  "domain": "Computer and Mathematical Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0285"
+  ],
+  "scope": "Parse system design specifications and deployment parameters to generate structured installation and architecture documentation.",
+  "tags": [
+    "systems-architecture",
+    "design-specifications",
+    "installation-instructions",
+    "documentation"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Extract and format the system architecture design specification and installation instructions as JSON.",
+  "facts_schema": {
+    "type": "object",
+    "required": [
+      "system_name",
+      "release_date",
+      "target_environment",
+      "cpu_cores",
+      "memory_gb",
+      "storage_gb",
+      "ha_mode",
+      "service_port",
+      "backup_retention_days",
+      "package_name"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "system_name": {
+        "type": "string",
+        "description": "Name of the computer system or service architecture"
+      },
+      "release_date": {
+        "type": "string",
+        "description": "Target release or documentation date in YYYY-MM-DD format"
+      },
+      "target_environment": {
+        "type": "string",
+        "description": "Deployment tier or environment target",
+        "enum": [
+          "production",
+          "staging",
+          "disaster_recovery"
+        ],
+        "x-cues": {
+          "production": [
+            "production",
+            "live prod",
+            "prod tier"
+          ],
+          "staging": [
+            "staging",
+            "pre-production",
+            "stage environment"
+          ],
+          "disaster_recovery": [
+            "disaster recovery",
+            "DR site",
+            "failover secondary"
+          ]
+        },
+        "x-task-values": {
+          "14668": [
+            "production",
+            "staging",
+            "disaster_recovery"
+          ]
+        }
+      },
+      "cpu_cores": {
+        "type": "integer",
+        "description": "Minimum required CPU core count"
+      },
+      "memory_gb": {
+        "type": "integer",
+        "description": "Minimum required RAM allocation in gigabytes"
+      },
+      "storage_gb": {
+        "type": "integer",
+        "description": "Minimum persistent storage requirement in gigabytes"
+      },
+      "ha_mode": {
+        "type": "string",
+        "description": "High availability topology strategy",
+        "enum": [
+          "active_passive",
+          "active_active",
+          "standalone"
+        ],
+        "x-cues": {
+          "active_passive": [
+            "active-passive",
+            "failover pair",
+            "standby secondary"
+          ],
+          "active_active": [
+            "active-active",
+            "dual active",
+            "multi-master load-balanced"
+          ],
+          "standalone": [
+            "standalone",
+            "single instance",
+            "non-clustered"
+          ]
+        },
+        "x-task-values": {
+          "14668": [
+            "active_passive",
+            "active_active",
+            "standalone"
+          ]
+        }
+      },
+      "service_port": {
+        "type": "integer",
+        "description": "Primary network listening port"
+      },
+      "backup_retention_days": {
+        "type": "integer",
+        "description": "Retention period for snapshot backups in days"
+      },
+      "package_name": {
+        "type": "string",
+        "description": "Installation distribution binary or package identifier"
+      }
+    }
+  },
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "specification_document"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "specification_document": {
+        "type": "object",
+        "required": [
+          "system_name",
+          "release_date",
+          "environment",
+          "hardware_requirements",
+          "architecture_design",
+          "installation_instructions"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "system_name": {
+            "type": "string",
+            "description": "System name copied from fact",
+            "x-from-fact": "system_name"
+          },
+          "release_date": {
+            "type": "string",
+            "format": "date",
+            "description": "Specification release date"
+          },
+          "environment": {
+            "type": "string",
+            "enum": [
+              "production",
+              "staging",
+              "disaster_recovery"
+            ],
+            "x-from-fact": "target_environment",
+            "description": "Target deployment environment"
+          },
+          "hardware_requirements": {
+            "type": "object",
+            "required": [
+              "cpu_cores",
+              "memory_gb",
+              "storage_gb"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "cpu_cores": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "CPU core count"
+              },
+              "memory_gb": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "Memory in GB"
+              },
+              "storage_gb": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "Storage in GB"
+              }
+            }
+          },
+          "architecture_design": {
+            "type": "object",
+            "required": [
+              "high_availability_mode",
+              "service_port",
+              "backup_retention_days"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "high_availability_mode": {
+                "type": "string",
+                "enum": [
+                  "active_passive",
+                  "active_active",
+                  "standalone"
+                ],
+                "x-from-fact": "ha_mode",
+                "description": "Clustering topology mode"
+              },
+              "service_port": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 65535,
+                "description": "Primary TCP/UDP service port"
+              },
+              "backup_retention_days": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "Backup cycle retention days"
+              }
+            }
+          },
+          "installation_instructions": {
+            "type": "object",
+            "required": [
+              "package_name",
+              "verification_command"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "package_name": {
+                "type": "string",
+                "x-from-fact": "package_name",
+                "description": "Package name"
+              },
+              "verification_command": {
+                "type": "string",
+                "enum": [
+                  "systemctl status service",
+                  "service --check-health",
+                  "healthcheck.sh --verify"
+                ],
+                "description": "Standard verification command based on environment"
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "system_name": "ApexGateway-v4",
+      "release_date": "2026-05-15",
+      "target_environment": "production",
+      "cpu_cores": 16,
+      "memory_gb": 64,
+      "storage_gb": 500,
+      "ha_mode": "active_active",
+      "service_port": 8443,
+      "backup_retention_days": 30,
+      "package_name": "apexgateway-4.1.0-x86_64.rpm"
+    },
+    {
+      "system_name": "CoreIndexWorker",
+      "release_date": "2026-08-20",
+      "target_environment": "staging",
+      "cpu_cores": 4,
+      "memory_gb": 16,
+      "storage_gb": 120,
+      "ha_mode": "standalone",
+      "service_port": 9000,
+      "backup_retention_days": 7,
+      "package_name": "core-index-worker.deb"
+    }
+  ],
+  "onet_task_ids": [
+    "14668"
+  ]
+}
