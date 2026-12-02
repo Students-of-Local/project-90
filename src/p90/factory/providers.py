@@ -127,30 +127,68 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-def call_openai(lane: Lane, model: str, prompt: str, *, output_cap: int, thinking: int, env: Mapping[str, str]) -> Reply:
+# Statuses an OpenAI-compatible endpoint uses to refuse a request it cannot serve as sent. A refusal is not billed,
+# so a request that asked for structured output is sent once more without it.
+FORMAT_REFUSED = (400, 404, 422)
+
+
+def json_schema(schema: object) -> tuple[object, bool]:
+    """The Gemini-style OpenAPI schema from `files_response_schema` as JSON Schema, and whether it meets OpenAI's
+    strict-mode rules (every object closed and listing all its properties as required)."""
+    if isinstance(schema, list):
+        parts = [json_schema(item) for item in schema]
+        return [part for part, _ in parts], all(ok for _, ok in parts)
+    if not isinstance(schema, dict):
+        return schema, True
+    out: dict = {}
+    strict = True
+    for key, value in schema.items():
+        if key == "type" and isinstance(value, str):
+            out[key] = value.lower()
+        elif key == "properties" and isinstance(value, dict):
+            converted = {name: json_schema(sub) for name, sub in value.items()}
+            out[key] = {name: part for name, (part, _) in converted.items()}
+            strict = strict and all(ok for _, ok in converted.values())
+        elif key == "items":
+            out[key], ok = json_schema(value)
+            strict = strict and ok
+        else:
+            out[key] = value
+    if out.get("type") == "object":
+        out.setdefault("additionalProperties", False)
+        strict = strict and set(out.get("required") or ()) == set(out.get("properties") or ())
+    return out, strict
+
+
+def openai_response_format(json_output: bool, response_schema: dict | None) -> dict | None:
+    """The `response_format` for an OpenAI-compatible request: the schema when one is given, else JSON mode."""
+    if response_schema is not None:
+        schema, strict = json_schema(response_schema)
+        return {"type": "json_schema", "json_schema": {"name": "reply", "strict": strict, "schema": schema}}
+    return {"type": "json_object"} if json_output else None
+
+
+def call_openai(
+    lane: Lane, model: str, prompt: str, *, output_cap: int, thinking: int, env: Mapping[str, str],
+    json_output: bool = False, response_schema: dict | None = None,
+) -> Reply:
     url = lane.base_url.format(account_id=env.get(lane.account_env, "")) + "/chat/completions"
     body: dict[str, object] = {"model": model, "messages": [{"role": "user", "content": prompt}], "max_tokens": output_cap}
     if model.startswith("baidu/ernie"):
         # ERNIE 5.5 Flash spends the entire max_tokens cap on hidden reasoning (out=0) unless reasoning is bounded.
         body["reasoning"] = {"max_tokens": thinking or 2048} if (thinking or output_cap >= 4096) else {"effort": "low"}
+    # OpenRouter's provider.require_parameters stays unset: an endpoint without structured output still serves the call.
+    response_format = openai_response_format(json_output, response_schema)
+    if response_format is not None:
+        body["response_format"] = response_format
     headers = {"Authorization": f"Bearer {env[lane.key_env]}", "Content-Type": "application/json", "User-Agent": USER_AGENT}
-    request = urllib.request.Request(url, data=json.dumps(body).encode(), headers=headers, method="POST")
     try:
-        with urllib.request.build_opener(_NoRedirect).open(request, timeout=TIMEOUT_SECONDS) as response:
-            data = json.loads(response.read())
-    except urllib.error.HTTPError as exc:
-        with exc:
-            detail = exc.read(8192).decode("utf-8", "replace")
-        raise classify(lane, exc.code, detail, retry_after=parse_retry_after(exc.headers.get("retry-after"))) from None
-    except (TimeoutError, socket.timeout):
-        raise ProviderError("timeout", "no reply in time", maybe_billed=True) from None
-    except urllib.error.URLError:
-        # urllib wraps only what fails while connecting or sending, so the request never landed whole.
-        raise ProviderError("network", "connection failed") from None
-    except (ConnectionError, http.client.HTTPException):
-        raise ProviderError("network", "reply lost after the request was sent", maybe_billed=True) from None
-    except ValueError:
-        raise ProviderError("client", "reply was not JSON") from None
+        data = _post_openai(lane, url, body, headers)
+    except ProviderError as error:
+        if "response_format" not in body or error.kind != "client" or error.status not in FORMAT_REFUSED:
+            raise
+        # Some endpoints refuse response_format outright: ask again in plain form, which worked before it was sent.
+        data = _post_openai(lane, url, {k: v for k, v in body.items() if k != "response_format"}, headers)
     try:
         usage = data.get("usage") or {}
         reasoning = (usage.get("completion_tokens_details") or {}).get("reasoning_tokens") or 0
@@ -164,6 +202,26 @@ def call_openai(lane: Lane, model: str, prompt: str, *, output_cap: int, thinkin
         )
     except (KeyError, IndexError, TypeError, AttributeError):
         raise ProviderError("client", "reply had no choices") from None
+
+
+def _post_openai(lane: Lane, url: str, body: dict, headers: dict) -> dict:
+    request = urllib.request.Request(url, data=json.dumps(body).encode(), headers=headers, method="POST")
+    try:
+        with urllib.request.build_opener(_NoRedirect).open(request, timeout=TIMEOUT_SECONDS) as response:
+            return json.loads(response.read())
+    except urllib.error.HTTPError as exc:
+        with exc:
+            detail = exc.read(8192).decode("utf-8", "replace")
+        raise classify(lane, exc.code, detail, retry_after=parse_retry_after(exc.headers.get("retry-after"))) from None
+    except (TimeoutError, socket.timeout):
+        raise ProviderError("timeout", "no reply in time", maybe_billed=True) from None
+    except urllib.error.URLError:
+        # urllib wraps only what fails while connecting or sending, so the request never landed whole.
+        raise ProviderError("network", "connection failed") from None
+    except (ConnectionError, http.client.HTTPException):
+        raise ProviderError("network", "reply lost after the request was sent", maybe_billed=True) from None
+    except ValueError:
+        raise ProviderError("client", "reply was not JSON") from None
 
 
 def cli_env(env: Mapping[str, str], secrets: tuple[str, ...]) -> dict[str, str]:
@@ -254,7 +312,10 @@ def call(
     if lane.provider in CLI_PROVIDERS:
         return call_cli(lane, model, prompt, env=env, secrets=secrets)
     if lane.provider == "openai":
-        return call_openai(lane, model, prompt, output_cap=output_cap, thinking=thinking, env=env)
+        return call_openai(
+            lane, model, prompt, output_cap=output_cap, thinking=thinking, env=env, json_output=json_output,
+            response_schema=response_schema,
+        )
     if lane.provider not in ("anthropic", "gemini"):
         raise ProviderError("client", f"no adapter for provider {lane.provider!r}; nothing was sent")
     from p90.factory import sdk_providers

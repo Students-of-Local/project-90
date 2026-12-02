@@ -166,6 +166,26 @@ def parse_reply(text: str) -> dict[str, str]:
     whole (nothing nested in it is read), and of the objects that have the key, the last one decides: its `files` must
     be a non-empty map of path to text, or the reply is refused.
     """
+    files = _last_files(text)
+    if files is None:
+        # Only after the strict read fails: a backslash before a character JSON cannot escape (a regex `\d`) is read
+        # as the literal backslash the author wrote. Nothing else is repaired.
+        repaired = INVALID_ESCAPE.sub(_escape_backslash, text)
+        files = _last_files(repaired) if repaired != text else None
+    if files is None:
+        raise QueueError("reply not parseable")
+    return files
+
+
+# A backslash and the character after it; pairs are consumed left to right, so `\\d` stays an escaped backslash.
+INVALID_ESCAPE = re.compile(r"\\(.?)", re.DOTALL)
+
+
+def _escape_backslash(match: re.Match) -> str:
+    return match.group(0) if match.group(1) and match.group(1) in '"\\/bfnrtu' else "\\" + match.group(0)
+
+
+def _last_files(text: str) -> dict[str, str] | None:
     decoder = json.JSONDecoder()
     start, last = 0, None
     while (open_at := text.find("{", start)) >= 0:
@@ -179,7 +199,7 @@ def parse_reply(text: str) -> dict[str, str]:
         start = end  # skipped whole: a `files` map nested in another object is never the answer
     if isinstance(last, dict) and last and all(isinstance(k, str) and isinstance(v, str) for k, v in last.items()):
         return last
-    raise QueueError("reply not parseable")
+    return None
 
 
 def bad_path(worktree: Path, files: dict[str, str], allowed: set[str]) -> str | None:

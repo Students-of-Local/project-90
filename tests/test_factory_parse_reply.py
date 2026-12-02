@@ -234,5 +234,29 @@ class ParseReply(unittest.TestCase):
         self.assertEqual(set(dev_schema["properties"]["files"]["properties"]), dev_paths)
 
 
+    def test_case_16_an_invalid_escape_from_a_regex_is_read_as_a_literal_backslash(self) -> None:
+        """Live: OpenRouter files replies with Python regexes failed with 'Invalid \escape' and cost a try."""
+        # The reply text exactly as the model sent it: `\d` and `\s` are invalid JSON escapes, `\\t` is a valid one.
+        raw = r'{"files": {"skills/fam/gen.py": "import re\nNUM = re.compile(r\"\d+\s*\")\nPATH = \"C:\\tmp\"\n"}}'
+        with self.assertRaises(json.JSONDecodeError):
+            json.loads(raw)
+        self.assertEqual(parse_reply("Here it is:\n```json\n" + raw + "\n```"),
+                         {"skills/fam/gen.py": 'import re\nNUM = re.compile(r"\\d+\\s*")\nPATH = "C:\\tmp"\n'})
+        # Valid escapes are untouched, so a reply that already parses reads exactly as before.
+        self.assertEqual(parse_reply(json.dumps({"files": {"a.py": "r'\\d+'\n\t\\\\"}})), {"a.py": "r'\\d+'\n\t\\\\"})
+
+    def test_case_17_the_escape_repair_does_not_rescue_broken_json(self) -> None:
+        for broken in (
+            '{"files": {"a.py": "x = 1" "b.py": "y"}}',      # missing comma
+            '{"files": {"a.py": "re.compile(r\'\\d\')"',       # cut off, with an invalid escape
+            '{"files": {"a.py": "line one\nline two \\d"}}',   # raw newline inside a string
+            '{"files": {"a.py": "\\u12"}}',                   # bad \u escape is not repaired
+            '{"files": {"a.py": 5, "b.py": "\\d"}}',          # repaired, still a non-string value
+        ):
+            with self.subTest(broken):
+                self.refused(broken)
+                self.assertTrue(diagnose_reply(broken))
+
+
 if __name__ == "__main__":
     unittest.main()

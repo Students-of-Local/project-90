@@ -12,6 +12,7 @@ from unittest import mock
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+from p90.factory.author import files_response_schema
 from p90.factory.lanes import Lane
 from p90.factory.providers import CLI_TIMEOUT_SECONDS, ProviderError, call, classify, parse_retry_after, usage_limit_wait
 
@@ -189,6 +190,71 @@ class AdapterCase(ProviderCase):
         self.assertEqual(json.loads(api.seen[0][2])["reasoning"], {"max_tokens": 2048})
         self.assertEqual(json.loads(api.seen[1][2])["reasoning"], {"effort": "low"})
         self.assertNotIn("reasoning", json.loads(api.seen[2][2]))
+
+    def test_openai_lane_asks_for_structured_output_only_when_the_caller_does(self) -> None:
+        """Without response_format an OpenAI-compatible lane (OpenRouter) returned broken JSON for files replies."""
+        api = FakeAPI(self)
+        api.replies += [(200, {}, {"choices": [{"message": {"content": "OK"}}]})] * 4
+        target = lane("openai", api.url, "free")
+        schema = files_response_schema(["skills/a/gen.py", "skills/a/SKILL.md"])
+        call(target, "m", "gen", output_cap=16, thinking=0, env=ENV, json_output=True, response_schema=schema)
+        call(target, "m", "dev", output_cap=16, thinking=0, env=ENV, json_output=True,
+             response_schema=files_response_schema(["skills/a/gen.py"], require_all=False))
+        call(target, "m", "json", output_cap=16, thinking=0, env=ENV, json_output=True)
+        call(target, "m", "plain", output_cap=16, thinking=0, env=ENV)
+        sent = [json.loads(body) for _, _, body in api.seen]
+        strict = sent[0]["response_format"]
+        self.assertEqual(strict["type"], "json_schema")
+        self.assertTrue(strict["json_schema"]["strict"])
+        files = strict["json_schema"]["schema"]["properties"]["files"]
+        self.assertEqual(files["properties"]["skills/a/gen.py"], {"type": "string"})
+        self.assertEqual(set(files["required"]), {"skills/a/gen.py", "skills/a/SKILL.md"})
+        self.assertIs(files["additionalProperties"], False)
+        # OpenAI strict mode needs every property required, so an optional-files schema is sent non-strict.
+        self.assertFalse(sent[1]["response_format"]["json_schema"]["strict"])
+        self.assertEqual(sent[2]["response_format"], {"type": "json_object"})
+        self.assertNotIn("response_format", sent[3])
+        # require_parameters would refuse the call on endpoints without structured output; it is never sent.
+        self.assertTrue(all("provider" not in body for body in sent))
+        self.assertTrue(all(KEY not in body for _, _, body in api.seen))
+
+    def test_endpoint_that_refuses_response_format_is_asked_once_more_without_it(self) -> None:
+        api = FakeAPI(self)
+        target = lane("openai", api.url, "free")
+        schema = files_response_schema(["a.py"])
+        api.replies += [(400, {}, f"response_format json_schema is not supported {KEY}"),
+                        (200, {}, {"choices": [{"message": {"content": "OK"}}]})]
+        reply = call(target, "m", "gen", output_cap=16, thinking=0, env=ENV, response_schema=schema)
+        self.assertEqual(reply.text, "OK")
+        self.assertEqual(["response_format" in json.loads(body) for _, _, body in api.seen], [True, False])
+        # Rate limits, server errors and a refusal of a plain request are never re-sent here.
+        for status in (429, 500):
+            api.seen.clear()
+            api.replies.append((status, {}, "no"))
+            with self.assertRaises(ProviderError):
+                call(target, "m", "gen", output_cap=16, thinking=0, env=ENV, response_schema=schema)
+            self.assertEqual(len(api.seen), 1, status)
+        api.seen.clear()
+        api.replies.append((400, {}, "bad request"))
+        self.assertEqual(self.failure(target).kind, "client")
+        self.assertEqual(len(api.seen), 1)
+        # A second refusal is the real answer and surfaces as it did before.
+        api.seen.clear()
+        api.replies += [(400, {}, "bad"), (400, {}, f"still bad {KEY}")]
+        with self.assertRaises(ProviderError) as caught:
+            call(target, "m", "gen", output_cap=16, thinking=0, env=ENV, response_schema=schema)
+        self.assertEqual((caught.exception.kind, len(api.seen)), ("client", 2))
+        self.assertNotIn(KEY, str(caught.exception))
+
+    def test_openai_dispatch_forwards_the_schema_and_keeps_the_free_only_guard(self) -> None:
+        router = Lane(**{**lane("openai", kind="free").__dict__, "base_url": "https://openrouter.ai/api/v1",
+                         "models": ("x/y:free", "anthropic/claude-opus-4")})
+        schema = files_response_schema(["a.py"])
+        with mock.patch("p90.factory.providers.call_openai") as send:
+            call(router, "x/y:free", "gen", output_cap=16, thinking=0, env=ENV, json_output=True, response_schema=schema)
+            self.assertEqual(self.failure(router, "anthropic/claude-opus-4").kind, "client")
+        send.assert_called_once()
+        self.assertEqual((send.call_args.kwargs["json_output"], send.call_args.kwargs["response_schema"]), (True, schema))
 
     def test_call_refuses_a_listed_model_without_free_on_a_free_only_host(self) -> None:
         """A2-r2 L2: the model is in lane.models, so only the ':free' guard stops it."""
