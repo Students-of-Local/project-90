@@ -1,0 +1,224 @@
+{
+  "id": "s0352",
+  "title": "Database Administrators: Test changes to database applications or systems.",
+  "domain": "Computer and Mathematical Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0352"
+  ],
+  "scope": "Evaluate database pre/post change test run metrics (latency, error count, and row discrepancy) against thresholds to determine verification outcome, rollback requirement, and release decision.",
+  "tags": [
+    "database",
+    "testing",
+    "validation",
+    "performance",
+    "dba"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Analyze the database change test results against SLA thresholds and return the test verification report as JSON.",
+  "facts_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "change_id",
+      "target_system",
+      "change_type",
+      "baseline_p99_latency_ms",
+      "post_change_p99_latency_ms",
+      "max_allowed_latency_ms",
+      "error_count",
+      "row_discrepancy_count"
+    ],
+    "properties": {
+      "change_id": {
+        "type": "string",
+        "description": "Unique identifier for the database change request (e.g. CHG-1042)."
+      },
+      "target_system": {
+        "type": "string",
+        "description": "Target database system or application name."
+      },
+      "change_type": {
+        "type": "string",
+        "enum": [
+          "schema_migration",
+          "index_rebuild",
+          "query_optimization",
+          "engine_upgrade"
+        ],
+        "description": "Category of database change being evaluated.",
+        "x-cues": {
+          "schema_migration": [
+            "schema migration",
+            "ddl update",
+            "table alteration"
+          ],
+          "index_rebuild": [
+            "index rebuild",
+            "reindexing",
+            "index recreation"
+          ],
+          "query_optimization": [
+            "query optimization",
+            "stored procedure tuning",
+            "plan rewrite"
+          ],
+          "engine_upgrade": [
+            "engine upgrade",
+            "version upgrade",
+            "patch application"
+          ]
+        },
+        "x-task-values": {
+          "21651": [
+            "schema_migration",
+            "index_rebuild",
+            "query_optimization",
+            "engine_upgrade"
+          ]
+        }
+      },
+      "baseline_p99_latency_ms": {
+        "type": "number",
+        "description": "Pre-change baseline 99th percentile query latency in milliseconds."
+      },
+      "post_change_p99_latency_ms": {
+        "type": "number",
+        "description": "Post-change 99th percentile query latency in milliseconds."
+      },
+      "max_allowed_latency_ms": {
+        "type": "number",
+        "description": "Maximum allowable p99 query latency threshold in milliseconds."
+      },
+      "error_count": {
+        "type": "integer",
+        "description": "Total number of query or connection errors observed during the test window."
+      },
+      "row_discrepancy_count": {
+        "type": "integer",
+        "description": "Number of rows differing between pre-change baseline results and post-change query output."
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "change_id": "CHG-8901",
+      "target_system": "orders-postgres-primary",
+      "change_type": "schema_migration",
+      "baseline_p99_latency_ms": 45.2,
+      "post_change_p99_latency_ms": 48.0,
+      "max_allowed_latency_ms": 55.0,
+      "error_count": 0,
+      "row_discrepancy_count": 0
+    },
+    {
+      "change_id": "CHG-8902",
+      "target_system": "payments-mysql-cluster",
+      "change_type": "engine_upgrade",
+      "baseline_p99_latency_ms": 62.5,
+      "post_change_p99_latency_ms": 94.1,
+      "max_allowed_latency_ms": 75.0,
+      "error_count": 3,
+      "row_discrepancy_count": 0
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "change_id",
+      "target_system",
+      "change_type",
+      "latency_delta_ms",
+      "latency_status",
+      "data_integrity_status",
+      "error_status",
+      "overall_result",
+      "rollback_required",
+      "deployment_action"
+    ],
+    "properties": {
+      "change_id": {
+        "type": "string",
+        "x-from-fact": "change_id",
+        "description": "Change ID copied exactly from input."
+      },
+      "target_system": {
+        "type": "string",
+        "x-from-fact": "target_system",
+        "description": "Target system copied exactly from input."
+      },
+      "change_type": {
+        "type": "string",
+        "enum": [
+          "schema_migration",
+          "index_rebuild",
+          "query_optimization",
+          "engine_upgrade"
+        ],
+        "description": "Database change type."
+      },
+      "latency_delta_ms": {
+        "type": "number",
+        "description": "Difference between post_change_p99_latency_ms and baseline_p99_latency_ms rounded to 2 decimal places."
+      },
+      "latency_status": {
+        "type": "string",
+        "enum": [
+          "PASS",
+          "FAIL"
+        ],
+        "description": "PASS if post_change_p99_latency_ms <= max_allowed_latency_ms, else FAIL."
+      },
+      "data_integrity_status": {
+        "type": "string",
+        "enum": [
+          "PASS",
+          "FAIL"
+        ],
+        "description": "PASS if row_discrepancy_count == 0, else FAIL."
+      },
+      "error_status": {
+        "type": "string",
+        "enum": [
+          "PASS",
+          "FAIL"
+        ],
+        "description": "PASS if error_count == 0, else FAIL."
+      },
+      "overall_result": {
+        "type": "string",
+        "enum": [
+          "PASSED",
+          "FAILED"
+        ],
+        "description": "PASSED if latency, data integrity, and error statuses are all PASS; otherwise FAILED."
+      },
+      "rollback_required": {
+        "type": "string",
+        "enum": [
+          "YES",
+          "NO"
+        ],
+        "description": "YES if overall_result is FAILED, NO if PASSED."
+      },
+      "deployment_action": {
+        "type": "string",
+        "enum": [
+          "APPROVE_PROMOTION",
+          "TRIGGER_ROLLBACK"
+        ],
+        "description": "APPROVE_PROMOTION if overall_result is PASSED, TRIGGER_ROLLBACK if FAILED."
+      }
+    }
+  },
+  "onet_task_ids": [
+    "21651"
+  ]
+}
