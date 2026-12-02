@@ -92,8 +92,8 @@ class ResumeCase(QueueHarness):
 
     def test_exhausted_lane_parks_the_family_and_resume_uses_the_next(self) -> None:
         def submit(lane, model, prompt, **kwargs):
-            if lane.id == "claude-1":
-                raise classify(lane, 400, "Your credit balance is too low")
+            if lane.id == "gemini-1":
+                raise classify(lane, 429, "monthly spending cap reached")
             return "batch"
 
         router = Router(
@@ -111,10 +111,10 @@ class ResumeCase(QueueHarness):
         self.queue.resume(runner)
         # A closed lane is not the stage's fault, so the try is given back.
         self.assertEqual((self.family()["stage"], self.family()["attempts"]), ("claimed", 0))
-        self.assertIn("lane claude-1 exhausted", self.family()["parked_reason"])
+        self.assertIn("lane gemini-1 exhausted", self.family()["parked_reason"])
         self.assertEqual(self.events[-1]["status"], "parked")
         self.queue.resume(runner)
-        self.assertEqual((self.family()["stage"], self.family()["lane_last_used"]), ("pr", "claude-2"))
+        self.assertEqual((self.family()["stage"], self.family()["lane_last_used"]), ("pr", "cerebras"))
         self.assertEqual(self.ran[:2], [("spec", (0, 1, 2))] * 2)
 
     def test_killed_during_dev_eval_reruns_it_from_the_last_commit(self) -> None:

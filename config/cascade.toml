@@ -1,15 +1,14 @@
 # Which lanes and models each task kind may use. The order inside a tier is the preference
-# order: expiring Claude credit as half-price Message Batches first, then Gemini credit batches, then
-# free lanes, then the Cursor CLI. The Cloudflare and Hugging Face entries stay listed but their
-# lanes are disabled in lanes.toml, so the router skips them. The Claude CLI is never listed (owner, 2026-12-01). Only the first tier is used for ordinary
-# routing; a later tier is used only after the earlier tier's models failed a family stage's
-# gates twice (see router.FAILURES_BEFORE_ESCALATING).
+# order: Gemini credit batches first, then free lanes, then subscriptions. No Anthropic/Claude
+# lanes or models are listed for new factory work (owner, 2026-12-01). The Cloudflare and
+# Hugging Face entries stay listed but their lanes are disabled in lanes.toml, so the router
+# skips them. The Claude CLI is never listed (owner, 2026-12-01). Only the first tier is used
+# for ordinary routing; a later tier is used only after the earlier tier's models failed a
+# family stage's gates twice (see router.FAILURES_BEFORE_ESCALATING).
 
 [kinds.draft]
 tiers = [
   [
-    { lane = "claude-1", model = "claude-haiku-5-5", mode = "batch" },
-    { lane = "claude-2", model = "claude-haiku-5-5", mode = "batch" },
     { lane = "gemini-1", model = "gemini-3.1-flash-lite", mode = "batch" },
     { lane = "cerebras", model = "gpt-oss-120b" },
     { lane = "cloudflare", model = "@cf/openai/gpt-oss-20b" },
@@ -21,11 +20,6 @@ tiers = [
     { lane = "cursor-cli", model = "grok-4.7-medium" },
   ],
   [
-    # Anthropic adaptive thinking shares max_tokens with visible output without a cap, so reserve 16384 above max_tokens.
-    { lane = "claude-1", model = "claude-sonnet-5-5", thinking = 16384, mode = "batch" },
-    { lane = "claude-2", model = "claude-sonnet-5-5", thinking = 16384, mode = "batch" },
-    # Draft's last fallback, after both Sonnet lanes. Held-out kinds derive from draft, so it is also the
-    # held-out writer's second tier when the spec author is Anthropic.
     { lane = "gemini-1", model = "gemini-3.8-flash", mode = "batch" },
   ],
 ]
@@ -33,8 +27,6 @@ tiers = [
 [kinds.bulk_label]
 tiers = [
   [
-    { lane = "claude-1", model = "claude-haiku-5-5", mode = "batch" },
-    { lane = "claude-2", model = "claude-haiku-5-5", mode = "batch" },
     { lane = "gemini-1", model = "gemini-3.1-flash-lite", mode = "batch" },
     { lane = "cerebras", model = "gpt-oss-120b" },
     { lane = "cloudflare", model = "@cf/openai/gpt-oss-20b" },
@@ -68,18 +60,11 @@ tiers = [
 [kinds.heldout_gen_not_google]
 tiers = [
   [
-    { lane = "claude-1", model = "claude-haiku-5-5", mode = "batch" },
-    { lane = "claude-2", model = "claude-haiku-5-5", mode = "batch" },
     { lane = "cerebras", model = "gpt-oss-120b" },
     { lane = "cloudflare", model = "@cf/openai/gpt-oss-20b" },
     { lane = "openrouter", model = "nvidia/nemotron-3-ultra-550b-a55b:free" },
     { lane = "huggingface", model = "meta-llama/Llama-3.2-3B-Instruct" },
     { lane = "synthetic", model = "hf:zai-org/GLM-4.7-Flash" },
-  ],
-  [
-    # Anthropic adaptive thinking shares max_tokens with visible output without a cap, so reserve 16384 above max_tokens.
-    { lane = "claude-1", model = "claude-sonnet-5-5", thinking = 16384, mode = "batch" },
-    { lane = "claude-2", model = "claude-sonnet-5-5", thinking = 16384, mode = "batch" },
   ],
 ]
 
@@ -100,7 +85,7 @@ tiers = [
   ],
 ]
 
-# RUBRIC.md item 9b coverage checker: pinned to one model each, never escalated.
+# RUBRIC.md item 9b coverage checkers: pinned to one non-Anthropic model each, never escalated.
 [kinds.coverage_gemini]
 tiers = [
   [
@@ -108,10 +93,23 @@ tiers = [
   ],
 ]
 
-[kinds.coverage_sonnet]
+[kinds.coverage_nvidia]
 tiers = [
   [
-    { lane = "claude-1", model = "claude-sonnet-5-5", mode = "batch" },
-    { lane = "claude-2", model = "claude-sonnet-5-5", mode = "batch" },
+    { lane = "openrouter", model = "nvidia/nemotron-3-ultra-550b-a55b:free" },
+  ],
+]
+
+[kinds.coverage_openai]
+tiers = [
+  [
+    { lane = "cerebras", model = "gpt-oss-120b" },
+  ],
+]
+
+[kinds.coverage_zai]
+tiers = [
+  [
+    { lane = "synthetic", model = "hf:zai-org/GLM-4.7-Flash" },
   ],
 ]

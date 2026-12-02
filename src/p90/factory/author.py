@@ -560,7 +560,7 @@ class Author:
         the dev and validation rows, both committed, so neither may share a case with the blind ones. Its writer is
         from neither the spec author's family nor the validation writer's."""
         author = self.author_family(ctx.family_id)
-        kind = "heldout_gen_not_anthropic" if author == "anthropic" else "heldout_gen_not_google"
+        kind = "heldout_gen_not_google" if author == "google" else "heldout_gen_not_anthropic"
         folder = self.heldout_dir(ctx.family_id)
         seed = heldout_seed(folder)
         banned = [(author, "the spec author's"), (model_family(validation_model), "the validation writer's")]

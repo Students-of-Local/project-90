@@ -115,14 +115,17 @@ class UnknownFamily(unittest.TestCase):
     def test_the_coverage_checker_is_from_no_family_that_wrote_skill_text(self) -> None:
         table = [
             (["claude-haiku-5-5"], ("coverage_gemini", "gemini-3.8-flash")),
-            (["gemini-3.1-flash-lite"], ("coverage_sonnet", "claude-sonnet-5-5")),
-            (["gpt-oss-120b"], ("coverage_sonnet", "claude-sonnet-5-5")),
-            (["gpt-oss-120b", "claude-haiku-5-5"], ("coverage_gemini", "gemini-3.8-flash")),
+            (["gemini-3.1-flash-lite"], ("coverage_nvidia", "nvidia/nemotron-3-ultra-550b-a55b:free")),
+            (["gpt-oss-120b"], ("coverage_gemini", "gemini-3.8-flash")),
+            (["gemini-3.1-flash-lite", "nvidia/nemotron-3-ultra-550b-a55b:free"], ("coverage_openai", "gpt-oss-120b")),
+            (["gemini-3.1-flash-lite", "nvidia/nemotron-3-ultra-550b-a55b:free", "gpt-oss-120b"],
+             ("coverage_zai", "hf:zai-org/GLM-4.7-Flash")),
         ]
         for authors, checker in table:
             self.assertEqual(coverage_checker(authors), checker, authors)
         with self.assertRaisesRegex(QueueError, "^no coverage checker outside the skill authors' families$"):
-            coverage_checker(["gemini-3.1-flash-lite", "claude-haiku-5-5"])
+            coverage_checker(["gemini-3.1-flash-lite", "nvidia/nemotron-3-ultra-550b-a55b:free",
+                              "gpt-oss-120b", "hf:zai-org/GLM-4.7-Flash"])
         with self.assertRaisesRegex(QueueError, "^unknown author family$"):
             coverage_checker(["claude-haiku-5-5", "auto"])
 
