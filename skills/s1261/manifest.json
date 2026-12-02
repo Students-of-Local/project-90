@@ -1,0 +1,137 @@
+{
+  "id": "s1261",
+  "title": "Credit Authorizers, Checkers, and Clerks: Evaluate customers' computerized credit records and payment histories",
+  "domain": "Office and Administrative Support Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s1261"
+  ],
+  "scope": "Given a customer's credit record and payment history as text, decide whether to approve new credit under stated standards and return the decision with the supporting figures.",
+  "tags": [
+    "credit",
+    "authorization",
+    "payment-history"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Evaluate this customer's credit record and payment history and decide whether to approve new credit under the stated standards.",
+  "facts_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "customer_name",
+      "late_payments_90d",
+      "missed_payments_12m",
+      "utilization_pct",
+      "months_history",
+      "derogatory_marks",
+      "standard"
+    ],
+    "properties": {
+      "customer_name": {
+        "type": "string",
+        "description": "Customer full name as written in the record."
+      },
+      "late_payments_90d": {
+        "type": "integer",
+        "description": "Number of payments 90 or more days late in the last 24 months."
+      },
+      "missed_payments_12m": {
+        "type": "integer",
+        "description": "Number of missed payments in the last 12 months."
+      },
+      "utilization_pct": {
+        "type": "number",
+        "x-percent": true,
+        "description": "Revolving credit utilization percent as stated."
+      },
+      "months_history": {
+        "type": "integer",
+        "description": "Months of credit history on file."
+      },
+      "derogatory_marks": {
+        "type": "integer",
+        "description": "Count of derogatory public records or collections."
+      },
+      "standard": {
+        "type": "string",
+        "enum": [
+          "strict",
+          "standard"
+        ],
+        "x-cues": {
+          "strict": [
+            "strict standard",
+            "strict criteria"
+          ],
+          "standard": [
+            "standard criteria",
+            "standard policy"
+          ]
+        },
+        "description": "Which predetermined standard applies."
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "customer_name": "Dana Whitfield",
+      "late_payments_90d": 0,
+      "missed_payments_12m": 0,
+      "utilization_pct": 18.5,
+      "months_history": 96,
+      "derogatory_marks": 0,
+      "standard": "standard"
+    },
+    {
+      "customer_name": "Marcus Oyelaran",
+      "late_payments_90d": 2,
+      "missed_payments_12m": 1,
+      "utilization_pct": 74.0,
+      "months_history": 31,
+      "derogatory_marks": 1,
+      "standard": "strict"
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "customer_name",
+      "decision",
+      "reason"
+    ],
+    "properties": {
+      "customer_name": {
+        "type": "string",
+        "x-from-fact": "customer_name"
+      },
+      "decision": {
+        "type": "string",
+        "enum": [
+          "approve",
+          "deny"
+        ]
+      },
+      "reason": {
+        "type": "string",
+        "enum": [
+          "meets_standard",
+          "late_payments_exceed_limit",
+          "missed_payments_exceed_limit",
+          "utilization_too_high",
+          "insufficient_history",
+          "derogatory_marks_present"
+        ]
+      }
+    }
+  },
+  "onet_task_ids": [
+    "23301"
+  ]
+}
