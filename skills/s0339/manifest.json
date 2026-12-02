@@ -1,0 +1,279 @@
+{
+  "id": "s0339",
+  "title": "Computer Network Support Specialists: Configure and define parameters for installation or testing of local area network",
+  "domain": "Computer and Mathematical Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0339"
+  ],
+  "scope": "Read a network work order (site, install or test job, and a table of LAN/WAN segments with equipment type, hosts needed and VLAN id) and return a JSON parameter sheet: subnet prefix, mask, usable hosts, spare hosts and the configuration or test step for each segment.",
+  "tags": [
+    "network",
+    "subnet",
+    "vlan",
+    "router",
+    "switch",
+    "lan",
+    "wan"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 2048,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is a network work order listing LAN and WAN segments with their equipment (routers, switches, hubs, controllers, multiplexers), hosts needed and VLAN ids. Work out the subnet size, mask, usable and spare hosts and the configuration or test step for each segment and give them as JSON.",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "site": {
+        "type": "string",
+        "x-from-fact": "site",
+        "description": "Customer or site name copied exactly."
+      },
+      "purpose": {
+        "type": "string",
+        "enum": [
+          "installation",
+          "testing"
+        ],
+        "description": "Job type."
+      },
+      "segments": {
+        "type": "array",
+        "minItems": 1,
+        "items": {
+          "type": "object",
+          "properties": {
+            "segment_name": {
+              "type": "string",
+              "x-from-fact": "segments[].segment_name",
+              "description": "Segment name copied exactly."
+            },
+            "device_type": {
+              "type": "string",
+              "enum": [
+                "router",
+                "switch",
+                "hub",
+                "controller",
+                "multiplexer"
+              ],
+              "description": "Equipment type."
+            },
+            "link_scope": {
+              "type": "string",
+              "enum": [
+                "LAN",
+                "WAN"
+              ],
+              "description": "LAN or WAN."
+            },
+            "vlan_id": {
+              "type": "integer",
+              "description": "VLAN id copied from the order."
+            },
+            "prefix_length": {
+              "type": "integer",
+              "minimum": 24,
+              "maximum": 30,
+              "description": "Smallest CIDR prefix that fits hosts plus network and broadcast addresses."
+            },
+            "subnet_mask_last_octet": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 252,
+              "description": "Fourth octet of the subnet mask (0 for /24)."
+            },
+            "usable_hosts": {
+              "type": "integer",
+              "minimum": 2,
+              "maximum": 254,
+              "description": "Usable host addresses in the subnet."
+            },
+            "spare_hosts": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "usable_hosts minus hosts needed."
+            },
+            "step": {
+              "type": "string",
+              "enum": [
+                "set_interface_ip_and_routes",
+                "create_vlan_and_assign_ports",
+                "connect_cables_and_power",
+                "set_management_ip_and_uplink",
+                "map_channels_and_clock",
+                "ping_and_traceroute",
+                "check_port_link_and_vlan",
+                "check_link_lights",
+                "check_management_reachability",
+                "run_channel_loopback"
+              ],
+              "description": "Configuration step (installation) or test step (testing) for the device type."
+            }
+          },
+          "required": [
+            "segment_name",
+            "device_type",
+            "link_scope",
+            "vlan_id",
+            "prefix_length",
+            "subnet_mask_last_octet",
+            "usable_hosts",
+            "spare_hosts",
+            "step"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": [
+      "site",
+      "purpose",
+      "segments"
+    ],
+    "additionalProperties": false
+  },
+  "facts_schema": {
+    "type": "object",
+    "properties": {
+      "site": {
+        "type": "string",
+        "description": "Customer or site name as written on the work order."
+      },
+      "purpose": {
+        "type": "string",
+        "enum": [
+          "installation",
+          "testing"
+        ],
+        "x-cues": {
+          "installation": [
+            "new installation",
+            "install and configure",
+            "installation"
+          ],
+          "testing": [
+            "acceptance testing",
+            "test and verify",
+            "testing"
+          ]
+        },
+        "description": "Whether the job is to install/configure or to test."
+      },
+      "segments": {
+        "type": "array",
+        "description": "One row per network segment on the work order.",
+        "items": {
+          "type": "object",
+          "properties": {
+            "segment_name": {
+              "type": "string",
+              "description": "Segment name as written in the table."
+            },
+            "device_type": {
+              "type": "string",
+              "enum": [
+                "router",
+                "switch",
+                "hub",
+                "controller",
+                "multiplexer"
+              ],
+              "x-cues": {
+                "router": [
+                  "router"
+                ],
+                "switch": [
+                  "switch"
+                ],
+                "hub": [
+                  "hub"
+                ],
+                "controller": [
+                  "controller"
+                ],
+                "multiplexer": [
+                  "multiplexer",
+                  "mux"
+                ]
+              },
+              "description": "Equipment type at this segment."
+            },
+            "link_scope": {
+              "type": "string",
+              "enum": [
+                "LAN",
+                "WAN"
+              ],
+              "x-cues": {
+                "LAN": [
+                  "LAN",
+                  "local network"
+                ],
+                "WAN": [
+                  "WAN",
+                  "leased circuit"
+                ]
+              },
+              "description": "Whether the segment is local or wide area."
+            },
+            "hosts_required": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 254,
+              "description": "Number of host devices to be addressed on the segment."
+            },
+            "vlan_id": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 4094,
+              "description": "VLAN id assigned to the segment."
+            }
+          },
+          "required": [
+            "segment_name",
+            "device_type",
+            "link_scope",
+            "hosts_required",
+            "vlan_id"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": [
+      "site",
+      "purpose",
+      "segments"
+    ],
+    "additionalProperties": false
+  },
+  "facts_examples": [
+    {
+      "site": "Harbor Supply Co",
+      "purpose": "installation",
+      "segments": [
+        {
+          "segment_name": "Front Office",
+          "device_type": "switch",
+          "link_scope": "LAN",
+          "hosts_required": 20,
+          "vlan_id": 10
+        },
+        {
+          "segment_name": "Branch Link",
+          "device_type": "router",
+          "link_scope": "WAN",
+          "hosts_required": 2,
+          "vlan_id": 30
+        }
+      ]
+    }
+  ],
+  "onet_task_ids": [
+    "18990"
+  ]
+}
