@@ -867,15 +867,26 @@ class GeminiBulkCase(unittest.TestCase):
 
 
 class LockedFrame(unittest.TestCase):
-    def test_a_locked_frame_refuses_labeling_before_any_lane_or_prompt(self) -> None:
+    def refused(self, frame_dir: str) -> None:
         from p90 import frame_label
 
-        with tempfile.TemporaryDirectory() as tmp:
-            (Path(tmp) / frame.LOCK_FILE).write_text("{}\n")
-            args = types.SimpleNamespace(frame_dir=tmp, labeler="haiku", chunk=2000, lane=None, dry_run=True, attach=None)
+        boom = mock.Mock(side_effect=AssertionError("reached past the lock"))
+        args = types.SimpleNamespace(frame_dir=frame_dir, labeler="recheck", chunk=2000, lane=None, dry_run=False,
+                                     attach=None)
+        with mock.patch.object(frame, "build_prompts", boom), mock.patch("p90.factory.lanes.load_lanes", boom), \
+                mock.patch.object(frame, "committed_rubric", boom):
             with self.assertRaisesRegex(frame.FrameError, "locked"):
                 frame_label._cmd_label(args)
-            self.assertEqual(sorted(p.name for p in Path(tmp).iterdir()), [frame.LOCK_FILE])
+        boom.assert_not_called()
+
+    def test_a_locked_frame_refuses_labeling_before_any_lane_or_prompt(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / frame.LOCK_FILE).write_text("{}\n")
+            self.refused(tmp)
+
+    def test_another_frame_dir_is_refused_once_the_committed_frame_is_locked(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:  # no lock here, but the committed frame has one
+            self.refused(tmp)
 
     def test_the_committed_frame_is_locked(self) -> None:
         self.assertTrue((frame.default_frame_dir() / frame.LOCK_FILE).is_file())

@@ -411,8 +411,9 @@ class CertifiedStage(Harness):
         self.grade("certified")
         self.assertEqual(len(self.router.calls), 4)
 
-    def test_a_verdict_from_a_checker_the_rubric_does_not_name_binds_nothing(self) -> None:
-        # #169 briefly checked coverage with other models; RUBRIC.md 9b counts only its named checker.
+    def test_a_verdict_from_a_checker_the_rubric_does_not_name_binds_and_counts_as_not_done(self) -> None:
+        # #169 briefly checked coverage with other models. RUBRIC.md 9b: the first logged verdict binds, and only
+        # a "represents" from the checker it names counts, so such a pair is spent and never checked again.
         self.verdicts("represents", "narrower")
         with self.assertRaises(HeldoutFailed):
             self.grade("certified")
@@ -422,8 +423,9 @@ class CertifiedStage(Harness):
         self.assertEqual({r["model"] for r in rows}, {"gemini-3.8-flash"})
         write_jsonl(private, [{**r, "model": "nvidia/nemotron-3-ultra-550b-a55b:free"} for r in rows])
         self.verdicts("represents", "represents")
-        self.grade("certified")
-        self.assertEqual(len(self.router.calls), 4)
+        with self.assertRaisesRegex(HeldoutFailed, "samples 10, 11 not represented"):
+            self.grade("certified")
+        self.assertEqual(len(self.router.calls), 2)
 
     # Round 1 (76-5): the prompt comes from the base branch and the worktree copy must match it.
     def test_a_changed_or_missing_coverage_prompt_is_refused(self) -> None:

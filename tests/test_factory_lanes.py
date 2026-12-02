@@ -134,8 +134,8 @@ class TestLaneConfig(unittest.TestCase):
 
 class AllowedLanes(unittest.TestCase):
     """Only these lanes (Gemini credit, OpenRouter, Cerebras, Synthetic, Cursor CLI, claude-1) may run for new
-    factory work (owner, 2026-12-01). The claude-1 key serves only the RUBRIC.md 9b Sonnet coverage check; no
-    other cascade kind selects an Anthropic model, and the Claude CLI stays refused by the loader."""
+    factory work (owner, 2026-12-01). The claude-1 key serves only the RUBRIC.md 9b Sonnet coverage check (and
+    an operator-typed `p90 lanes smoke`); no other cascade kind selects an Anthropic model, and the Claude CLI stays refused by the loader."""
 
     # claude-1 is open for the RUBRIC.md 9b coverage check only (owner, 2026-12-01); the test below pins that.
     ALLOWED = {"gemini-1", "openrouter", "cerebras", "synthetic", "cursor-cli", "claude-1"}

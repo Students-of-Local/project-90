@@ -481,8 +481,9 @@ def _cmd_label(args) -> int:
     from p90.factory.ledger import Ledger
 
     frame_dir = frame._frame_dir(args)
-    if (frame_dir / frame.LOCK_FILE).is_file():
-        # The frame and its sample are final, and claude-1 now serves only the RUBRIC.md 9b coverage check.
+    # The committed frame and its sample are final, and claude-1 now serves only the RUBRIC.md 9b coverage check, so
+    # once that frame is locked no frame is labeled, whatever --frame-dir names.
+    if any((d / frame.LOCK_FILE).is_file() for d in (frame_dir, frame.default_frame_dir())):
         raise frame.FrameError(f"FIX: {frame.LOCK_FILE} exists, so the frame is locked and labeling is closed")
     runs = frame.repo_root() / "runs" / "frame"
     prompts = runs / f"{args.labeler}.prompts.jsonl"

@@ -306,8 +306,7 @@ class Grader:
         bound: dict[str, dict] = {}
         merged = jsonl_rows(base_file(root, (COVERAGE_DIR / f"{sid}.jsonl").as_posix()) or b"")
         for row in read_jsonl(private) + merged:  # the state copy survives a failed stage; the worktree's binds nothing
-            # Only the checker RUBRIC.md 9b names makes a 9b check; a verdict from any other model binds nothing.
-            if (row["skill_sha256"], row["prompt_sha256"], row.get("model")) == (sha, prompt_sha, checker):
+            if (row["skill_sha256"], row["prompt_sha256"]) == (sha, prompt_sha):
                 bound.setdefault(row["task_id"], row)
         lines = (root / "skills" / sid / "evals" / "heldout.jsonl").read_text(encoding="utf-8").splitlines()
         titles = occupations(root, {t["task_id"] for t in family["tasks"]})
@@ -330,7 +329,10 @@ class Grader:
             append_jsonl(private, row)
             append_jsonl(log, row)
             bound[tid] = row
-        return [str(t["sample_no"]) for t in family["tasks"] if bound[t["task_id"]]["verdict"] != "represents"]
+        # The first logged verdict binds whatever model gave it (RUBRIC.md 9b), but only a "represents" from the
+        # checker 9b names counts: a verdict from another checker (as #169 briefly ran) spends the pair, not done.
+        return [str(t["sample_no"]) for t in family["tasks"]
+                if (bound[t["task_id"]]["verdict"], bound[t["task_id"]].get("model")) != ("represents", checker)]
 
     def sh(self, argv: list[str], cwd: Path, stdin: str | None = None) -> str:
         full = ["git", *GIT_SAFE, *argv[1:]] if argv[0] == "git" else argv
