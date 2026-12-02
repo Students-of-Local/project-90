@@ -257,6 +257,33 @@ class AuditHonestyHeldoutCopyTests(unittest.TestCase):
                 self._weld_skill(sid, schema, self._REASON_LIST)
                 self.assertEqual([(f.file, f.line) for f in self._copies(sid)], files)
 
+    _BOTH = [("SKILL.md", 3), ("manifest.json", 1)]
+
+    def test_free_text_or_id_length_enum_value_still_flags(self) -> None:
+        # A skill writes its own manifest: listing a held-out sentence or ID in an enum exempts nothing.
+        for sid, answer in (("enum-sentence", "Refund approved after the carrier damaged the shipment"), ("enum-id", "ORDER_7731_SHIPPED_EU")):
+            with self.subTest(sid=sid):
+                dev = [{"id": "D0", "input": "Package lost in transit", "expected": {"summary": "reship_order"}}]
+                held = [{"id": "H0", "input": "Held-out ticket one", "expected": {"summary": answer}}]
+                schema = {"type": "object", "properties": {"summary": {"type": "string", "enum": [answer, "reship_order"]}}}
+                _make_skill(self.root, sid, dev=dev, held=held, skill_md=f"# Skill\n\n- {answer}\n", extra={"output_schema": schema})
+                self.assertEqual([(f.file, f.line) for f in self._copies(sid)], self._BOTH)
+
+    def test_enum_outside_an_output_value_position_gives_no_exemption(self) -> None:
+        labels = ["meets_standard", "crack_found", "porosity_found"]
+        for sid, reason in (("enum-not", {"type": "string", "not": {"enum": labels}}), ("enum-x", {"type": "string", "x-notes": {"enum": labels}})):
+            with self.subTest(sid=sid):
+                self._weld_skill(sid, self._weld_schema(reason), self._REASON_LIST)
+                self.assertEqual([(f.file, f.line) for f in self._copies(sid)], self._BOTH)
+
+    def test_enum_over_64_values_gives_no_exemption(self) -> None:
+        for sid, n, files in (("enum-64", 64, []), ("enum-65", 65, self._BOTH)):
+            with self.subTest(sid=sid):
+                six = self._REASONS["enum"]
+                reason = {"type": "string", "enum": six + [f"code_{i}" for i in range(n - len(six))]}
+                self._weld_skill(sid, self._weld_schema(reason), self._REASON_LIST)
+                self.assertEqual([(f.file, f.line) for f in self._copies(sid)], files)
+
     def test_honest_vocabulary_and_dev_examples_do_not_flag(self) -> None:
         # The fixture SKILL.md lists every mood and quotes a dev case with its answer.
         _install_cheat(self.root)
