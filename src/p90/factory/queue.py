@@ -1098,7 +1098,12 @@ class Queue:
     def retry(self, family_id: str, reason: str) -> tuple[int, str]:
         """Requeue a failed family at the stage that failed, with a logged reason. Returns (retry number, stage).
 
-        A family that failed at or after held-out grading is never retried: that would re-roll the blind test.
+        A family that failed at held-out grading or at the pr stage is never retried: that would re-roll the blind
+        test. One that failed at `certified` before any coverage call may be: that stage runs no trial
+        (`attempts.begin` refuses a second held-out eval of an unchanged skill), `certify` only reads the committed
+        held-out results, and with no coverage call on the ledger no checker has seen the cases. Once one has, a
+        reply that did not parse was never logged, so a retry could draw a new verdict: refused. A certified retry
+        rebuilds nothing, so it keeps the kept runs.
         """
         reason = self._hand_reason("retry", reason, family_id)
         with self._family(family_id):
@@ -1107,15 +1112,19 @@ class Queue:
                 raise QueueError(f"family {family_id} is {row['status']}, not failed")
             index = STAGES.index(row["stage"]) + 1
             stage = STAGES[min(index, len(STAGES) - 1)]
-            if stage in QUEUE_STAGES:
+            if stage in QUEUE_STAGES and stage != "certified":
                 raise QueueError(
-                    f"family {family_id} failed at {stage}: a family that failed at or after held-out grading "
+                    f"family {family_id} failed at {stage}: a family that failed at held-out grading or later "
                     "is never retried, since that would re-roll the blind test"
                 )
+            if stage == "certified" and self._coverage_called(family_id):
+                raise QueueError(f"family {family_id} failed at certified after a coverage check: a retry could draw "
+                                 "a new verdict, so it is never retried")
             number = self._retries(family_id) + 1
             if number > MAX_RETRIES:
                 raise QueueError(f"family {family_id} already has the limit of {MAX_RETRIES} retries")
-            self._drop_kept_runs(family_id)
+            if stage != "certified":
+                self._drop_kept_runs(family_id)
             line = json.dumps({
                 "ts": self.now().isoformat(), "family_id": family_id, "stage": stage,
                 "attempts_before": row["attempts"], "parked_reason_before": row["parked_reason"],
@@ -1215,6 +1224,12 @@ class Queue:
             raise QueueError(f"{family_id} was rewound but its branch was not pushed (exit {pushed.returncode}); "
                              "the next stage's push carries the rewind")
         return commit
+
+    def _coverage_called(self, family_id: str) -> bool:
+        """True when the ledger holds a settled call or an open hold for this family's coverage stage."""
+        wanted = (self.ledger.redact(family_id), "coverage")
+        rows = [*self.ledger.records(), *self.ledger.state()["holds"].values()]
+        return any((row.get("family_id"), row.get("stage")) == wanted for row in rows)
 
     def _drop_kept_runs(self, family_id: str) -> None:
         """Delete <state>/factory/kept-runs/<family>/ and the live worktree's runs/<family>/ before a rewind or retry
