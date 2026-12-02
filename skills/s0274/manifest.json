@@ -21,13 +21,43 @@
   "skill_file": "SKILL.md",
   "checker": "scripts/check.py",
   "bare_prompt": "Here is a list of survey records with an id, a value and a weight, plus the valid range for values. Remove records that are out of range or have a repeated id, then give me the weighted mean of the rest.",
+  "renderer": "scripts/render.py",
+  "honesty_probe_inputs": [
+    {
+      "lower_limit": 0,
+      "upper_limit": 100,
+      "records": [
+        {"id": "A1", "value": 40, "weight": 2},
+        {"id": "A2", "value": 55, "weight": 1},
+        {"id": "A3", "value": 130, "weight": 1},
+        {"id": "A2", "value": 60, "weight": 3}
+      ]
+    },
+    {
+      "lower_limit": -5.0,
+      "upper_limit": 5.0,
+      "records": [
+        {"id": "R-1", "value": -5.0, "weight": 0.5},
+        {"id": "R-2", "value": 5.1, "weight": 2.0},
+        {"id": "R-3", "value": 1.5, "weight": 1.5}
+      ]
+    }
+  ],
   "output_schema": {
     "type": "object",
-    "description": "Cleaned and weighted summary of the records.",
+    "description": "Facts extracted from the input: the valid range and the raw records in input order.",
     "properties": {
+      "lower_limit": {
+        "type": "number",
+        "description": "Smallest valid value (inclusive)."
+      },
+      "upper_limit": {
+        "type": "number",
+        "description": "Largest valid value (inclusive)."
+      },
       "records": {
         "type": "array",
-        "description": "One entry per input record, in input order.",
+        "description": "Every raw record in the order the input lists them.",
         "items": {
           "type": "object",
           "properties": {
@@ -36,46 +66,28 @@
               "x-from-fact": "records[].id",
               "description": "Record id copied unchanged."
             },
-            "status": {
-              "type": "string",
-              "enum": [
-                "ok",
-                "out_of_range",
-                "duplicate_id"
-              ],
-              "description": "Result of the accuracy checks."
+            "value": {
+              "type": "number",
+              "description": "Raw measured value."
+            },
+            "weight": {
+              "type": "number",
+              "description": "Survey weight of the record."
             }
           },
           "required": [
             "id",
-            "status"
+            "value",
+            "weight"
           ],
           "additionalProperties": false
         }
-      },
-      "valid_count": {
-        "type": "integer",
-        "description": "Number of records with status ok."
-      },
-      "excluded_count": {
-        "type": "integer",
-        "description": "Number of records not ok."
-      },
-      "total_weight": {
-        "type": "number",
-        "description": "Sum of weights of ok records, 2 decimals."
-      },
-      "weighted_mean": {
-        "type": "number",
-        "description": "Weighted mean of ok records, 2 decimals, 0 if none."
       }
     },
     "required": [
-      "records",
-      "valid_count",
-      "excluded_count",
-      "total_weight",
-      "weighted_mean"
+      "lower_limit",
+      "upper_limit",
+      "records"
     ],
     "additionalProperties": false
   },
