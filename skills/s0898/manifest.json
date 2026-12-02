@@ -1,0 +1,168 @@
+{
+  "id": "s0898",
+  "title": "Police Identification and Records Officers: Submit evidence to supervisors, crime labs, or court officials for legal proceedings",
+  "domain": "Protective Service Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0898"
+  ],
+  "scope": "Given an evidence submission record (items, chain-of-custody events, recipient type and destination), produce a structured submission summary that identifies each evidence item, its submission recipient category, the submission date, and the count of items submitted for legal proceedings.",
+  "tags": [
+    "evidence",
+    "submission",
+    "chain-of-custody",
+    "law-enforcement",
+    "records"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Summarize this evidence submission record: list each item, the recipient category (supervisor, crime lab, or court official), the submission date, and the total number of items submitted for legal proceedings.",
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "case_number",
+      "recipient_type",
+      "submission_date",
+      "item_count",
+      "items"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "case_number": {
+        "type": "string",
+        "x-from-fact": "case_number"
+      },
+      "recipient_type": {
+        "type": "string",
+        "enum": [
+          "supervisor",
+          "crime_lab",
+          "court_official"
+        ]
+      },
+      "submission_date": {
+        "type": "string",
+        "format": "date"
+      },
+      "item_count": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "items": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "evidence_id",
+            "description"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "evidence_id": {
+              "type": "string",
+              "x-from-fact": "items[].evidence_id"
+            },
+            "description": {
+              "type": "string",
+              "x-from-fact": "items[].description"
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_schema": {
+    "type": "object",
+    "required": [
+      "case_number",
+      "recipient_type",
+      "submission_date",
+      "items"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "case_number": {
+        "type": "string",
+        "description": "Case number as written on the submission record"
+      },
+      "recipient_type": {
+        "type": "string",
+        "enum": [
+          "supervisor",
+          "crime_lab",
+          "court_official"
+        ],
+        "description": "Recipient category",
+        "x-cues": {
+          "supervisor": [
+            "supervisor",
+            "sergeant",
+            "lieutenant"
+          ],
+          "crime_lab": [
+            "crime lab",
+            "laboratory",
+            "lab"
+          ],
+          "court_official": [
+            "court",
+            "clerk",
+            "prosecutor"
+          ]
+        }
+      },
+      "submission_date": {
+        "type": "string",
+        "format": "date",
+        "description": "Date submitted, YYYY-MM-DD"
+      },
+      "items": {
+        "type": "array",
+        "description": "Evidence items submitted",
+        "items": {
+          "type": "object",
+          "required": [
+            "evidence_id",
+            "description"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "evidence_id": {
+              "type": "string",
+              "description": "Evidence tag identifier"
+            },
+            "description": {
+              "type": "string",
+              "description": "Item description"
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "case_number": "24-0417",
+      "recipient_type": "crime_lab",
+      "submission_date": "2026-03-14",
+      "items": [
+        {
+          "evidence_id": "EV-1001",
+          "description": "Blood-stained towel"
+        },
+        {
+          "evidence_id": "EV-1002",
+          "description": "Spent 9mm casing"
+        }
+      ]
+    }
+  ],
+  "onet_task_ids": [
+    "18709"
+  ]
+}
