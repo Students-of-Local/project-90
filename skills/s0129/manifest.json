@@ -1,0 +1,347 @@
+{
+  "id": "s0129",
+  "title": "Review client financial records to determine the tax forms needed",
+  "domain": "Business and Financial Operations Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0129"
+  ],
+  "scope": "Input: a client tax packet listing income statements and expenditure documents (source, document name, amount) plus a filing status. Output: one JSON object giving each record's home form, the itemized and standard deduction comparison, the interest and dividend total, and the list of forms needed to prepare the return.",
+  "tags": [
+    "tax",
+    "forms",
+    "financial records",
+    "classification"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is a client's packet of income statements and expense documents with the filing status. Review the records and tell me which tax forms and schedules are needed to prepare the return.",
+  "facts_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "client_name",
+      "filing_status",
+      "records"
+    ],
+    "properties": {
+      "client_name": {
+        "type": "string",
+        "description": "Name of the client or household on the packet."
+      },
+      "filing_status": {
+        "type": "string",
+        "description": "Filing status of the client.",
+        "enum": [
+          "single",
+          "married_joint",
+          "head_of_household",
+          "married_separate"
+        ],
+        "x-cues": {
+          "single": [
+            "Single"
+          ],
+          "married_joint": [
+            "Married filing jointly"
+          ],
+          "head_of_household": [
+            "Head of household"
+          ],
+          "married_separate": [
+            "Married filing separately"
+          ]
+        }
+      },
+      "records": {
+        "type": "array",
+        "description": "Financial records in the packet, in the order listed.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "source",
+            "doc_type",
+            "amount"
+          ],
+          "properties": {
+            "source": {
+              "type": "string",
+              "description": "Payer, bank, employer, vendor or payee named on the record."
+            },
+            "doc_type": {
+              "type": "string",
+              "description": "Kind of document the record is.",
+              "enum": [
+                "w2_wages",
+                "nec_income",
+                "business_pl",
+                "rental_income",
+                "interest",
+                "dividends",
+                "stock_sale",
+                "retirement_dist",
+                "unemployment",
+                "mortgage_interest",
+                "property_tax",
+                "charity",
+                "childcare",
+                "tuition",
+                "equipment",
+                "not_reportable"
+              ],
+              "x-cues": {
+                "w2_wages": [
+                  "Form W-2",
+                  "W-2 wage statement"
+                ],
+                "nec_income": [
+                  "Form 1099-NEC",
+                  "nonemployee compensation"
+                ],
+                "business_pl": [
+                  "profit and loss statement",
+                  "business income statement"
+                ],
+                "rental_income": [
+                  "rental income statement",
+                  "rent roll summary"
+                ],
+                "interest": [
+                  "Form 1099-INT",
+                  "bank interest statement"
+                ],
+                "dividends": [
+                  "Form 1099-DIV",
+                  "dividend statement"
+                ],
+                "stock_sale": [
+                  "Form 1099-B",
+                  "brokerage sale statement"
+                ],
+                "retirement_dist": [
+                  "Form 1099-R",
+                  "pension distribution statement"
+                ],
+                "unemployment": [
+                  "Form 1099-G",
+                  "unemployment compensation statement"
+                ],
+                "mortgage_interest": [
+                  "Form 1098 mortgage interest statement",
+                  "mortgage interest statement"
+                ],
+                "property_tax": [
+                  "property tax bill",
+                  "county property tax receipt"
+                ],
+                "charity": [
+                  "charitable donation receipt",
+                  "church contribution letter"
+                ],
+                "childcare": [
+                  "child care provider receipt",
+                  "daycare payment record"
+                ],
+                "tuition": [
+                  "Form 1098-T",
+                  "tuition statement"
+                ],
+                "equipment": [
+                  "business equipment purchase invoice",
+                  "equipment purchase invoice"
+                ],
+                "not_reportable": [
+                  "utility bill",
+                  "grocery receipt",
+                  "personal credit card statement"
+                ]
+              }
+            },
+            "amount": {
+              "type": "integer",
+              "description": "Dollar amount on the record, whole dollars."
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "client_name": "Marlow Household",
+      "filing_status": "single",
+      "records": [
+        {
+          "source": "Harbor Supply Co",
+          "doc_type": "w2_wages",
+          "amount": 52300
+        },
+        {
+          "source": "First Prairie Bank",
+          "doc_type": "interest",
+          "amount": 420
+        },
+        {
+          "source": "Tri-County Mortgage",
+          "doc_type": "mortgage_interest",
+          "amount": 9800
+        },
+        {
+          "source": "Lakeview County Treasurer",
+          "doc_type": "property_tax",
+          "amount": 3100
+        },
+        {
+          "source": "Greenway Utilities",
+          "doc_type": "not_reportable",
+          "amount": 212
+        },
+        {
+          "source": "St. Anne Parish",
+          "doc_type": "charity",
+          "amount": 1500
+        }
+      ]
+    },
+    {
+      "client_name": "Okafor Family",
+      "filing_status": "married_joint",
+      "records": [
+        {
+          "source": "Northgate Dental Group",
+          "doc_type": "business_pl",
+          "amount": 88400
+        },
+        {
+          "source": "Eastside Brokerage",
+          "doc_type": "stock_sale",
+          "amount": 6200
+        },
+        {
+          "source": "Pinecrest Mortgage",
+          "doc_type": "mortgage_interest",
+          "amount": 21000
+        },
+        {
+          "source": "Marion County Treasurer",
+          "doc_type": "property_tax",
+          "amount": 6800
+        },
+        {
+          "source": "Westside Rotary Club",
+          "doc_type": "charity",
+          "amount": 2500
+        },
+        {
+          "source": "Cedar Bank",
+          "doc_type": "dividends",
+          "amount": 1100
+        },
+        {
+          "source": "Union Credit Co",
+          "doc_type": "interest",
+          "amount": 700
+        }
+      ]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "records",
+      "itemized_total",
+      "standard_deduction",
+      "deduction_method",
+      "interest_dividend_total",
+      "forms_needed"
+    ],
+    "properties": {
+      "records": {
+        "type": "array",
+        "description": "Every input record in input order with the form it belongs on.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "source",
+            "home_form"
+          ],
+          "properties": {
+            "source": {
+              "type": "string",
+              "x-from-fact": "records[].source",
+              "description": "Source name copied unchanged."
+            },
+            "home_form": {
+              "type": "string",
+              "enum": [
+                "Form 1040",
+                "Schedule A",
+                "Schedule B",
+                "Schedule C",
+                "Schedule D",
+                "Schedule E",
+                "Form 2441",
+                "Form 4562",
+                "Form 8863",
+                "none"
+              ],
+              "description": "Form the record is reported on, or none."
+            }
+          }
+        }
+      },
+      "itemized_total": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Sum of amounts of records whose home_form is Schedule A."
+      },
+      "standard_deduction": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Standard deduction for the filing status."
+      },
+      "deduction_method": {
+        "type": "string",
+        "enum": [
+          "itemized",
+          "standard"
+        ],
+        "description": "itemized only when itemized_total is greater than standard_deduction."
+      },
+      "interest_dividend_total": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Sum of amounts of records whose home_form is Schedule B."
+      },
+      "forms_needed": {
+        "type": "array",
+        "description": "Forms to prepare, in canonical order, no duplicates.",
+        "items": {
+          "type": "string",
+          "enum": [
+            "Form 1040",
+            "Schedule A",
+            "Schedule B",
+            "Schedule C",
+            "Schedule D",
+            "Schedule E",
+            "Form 2441",
+            "Form 4562",
+            "Form 8863"
+          ]
+        }
+      }
+    }
+  },
+  "onet_task_ids": [
+    "7362"
+  ]
+}
