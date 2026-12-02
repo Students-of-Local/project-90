@@ -1,6 +1,8 @@
 """The sample dial and stage strip posts: which sample tasks count as certified, failed or in progress."""
 from __future__ import annotations
 
+import ast
+import inspect
 import io
 import json
 import logging
@@ -12,6 +14,7 @@ import urllib.error
 from datetime import datetime, timezone
 from unittest import mock
 
+from p90.factory import grade as grade_module
 from p90.factory import sample as sample_module
 from p90.factory.credits import ADMIN_ENV, stop_all
 from p90.factory.sample import (PIPELINE_URL_ENV, SAMPLE_URL_ENV, SampleEmitter, TaskIds, pipeline_body,
@@ -60,14 +63,14 @@ class SampleStatesCase(unittest.TestCase):
         rows = [family("s0004", "failed", "coverage verdict: samples 4 not represented")]
         self.assertEqual(self.states(rows), {4: "failed"})
 
-    def test_4b_an_attempt_limit_is_failed(self) -> None:
-        self.assertEqual(self.states([family("s0004", "failed", "attempt limit")]), {4: "failed"})
+    def test_4b_an_attempt_limit_has_no_verdict_and_stays_untested(self) -> None:
+        self.assertEqual(self.states([family("s0004", "failed", "attempt limit")]), {})
 
-    def test_4c_a_rerun_of_an_unchanged_skill_is_failed(self) -> None:
-        self.assertEqual(self.states([family("s0004", "failed", "held-out rerun of an unchanged skill")]), {4: "failed"})
+    def test_4c_a_rerun_after_an_errored_attempt_has_no_verdict_and_stays_untested(self) -> None:
+        self.assertEqual(self.states([family("s0004", "failed", "held-out rerun of an unchanged skill")]), {})
 
-    def test_4d_reused_held_out_cases_are_failed(self) -> None:
-        self.assertEqual(self.states([family("s0004", "failed", "held-out cases reused")]), {4: "failed"})
+    def test_4d_reused_held_out_cases_have_no_verdict_and_stay_untested(self) -> None:
+        self.assertEqual(self.states([family("s0004", "failed", "held-out cases reused")]), {})
 
     def test_4e_a_failed_certify_is_failed(self) -> None:
         self.assertEqual(self.states([family("s0004", "failed", "not certified: 2 reasons")]), {4: "failed"})
@@ -88,6 +91,37 @@ class SampleStatesCase(unittest.TestCase):
     def test_9_a_task_id_outside_the_sample_is_ignored(self) -> None:
         rows = [family("other", "running")]
         self.assertEqual(self.states(rows, task_ids=lambda row: ["999", "103"]), {3: "in_progress"})
+
+
+class HeldoutReasonsCase(unittest.TestCase):
+    def test_every_heldout_failed_reason_starts_with_an_exported_constant(self) -> None:
+        names = {name for name, value in vars(grade_module).items()
+                 if isinstance(value, str) and value in grade_module.HELDOUT_FAILED_REASONS}
+        tree = ast.parse(inspect.getsource(grade_module))
+        verdict = next(node for node in ast.walk(tree) if isinstance(node, ast.FunctionDef) and node.name == "heldout_verdict")
+        assigned = {target.id: node.value for node in ast.walk(tree) if isinstance(node, ast.Assign)
+                    for target in node.targets if isinstance(target, ast.Name)}
+
+        def known(node: ast.expr) -> bool:
+            if isinstance(node, ast.IfExp):
+                return known(node.body) and known(node.orelse)
+            if isinstance(node, ast.JoinedStr):
+                return bool(node.values) and known(getattr(node.values[0], "value", node.values[0]))
+            if isinstance(node, ast.Constant):
+                return isinstance(node.value, str) and node.value.startswith(grade_module.HELDOUT_FAILED_REASONS)
+            if isinstance(node, ast.Name) and node.id in names:
+                return True
+            source = assigned.get(getattr(node, "id", ""))  # a verdict's own reason, from heldout_verdict
+            return (isinstance(source, ast.Call) and getattr(source.func, "id", "") == "heldout_verdict"
+                    and all(known(r.value) for r in ast.walk(verdict) if isinstance(r, ast.Return) and r.value
+                            and not (isinstance(r.value, ast.Constant) and r.value.value is None)))
+
+        raises = [node for node in ast.walk(tree) if isinstance(node, ast.Call)
+                  and getattr(node.func, "id", "") == "HeldoutFailed"]
+        self.assertGreaterEqual(len(raises), 7)
+        for node in raises:
+            self.assertTrue(node.args and known(node.args[0]), f"grade.py line {node.lineno}: reason not in the tuple")
+        self.assertTrue(set(grade_module.VERDICT_PREFIXES) < set(grade_module.HELDOUT_FAILED_REASONS))
 
 
 class TaskIdsCase(QueueHarness):
@@ -137,6 +171,30 @@ class CertifiedIdsCase(QueueHarness):
             self.assertEqual(emitter.certified(), {"101", "103", "105"})
         self.assertEqual(read.call_count, 1)  # read once per origin/main sha
         self.assertFalse((self.repo / "results" / "new").exists())
+
+
+    def test_a_cert_merged_elsewhere_reaches_the_dial_by_a_fetch_once_per_interval(self) -> None:
+        emitter = SampleEmitter(self.queue)
+        with mock.patch.object(self.queue, "_repo_lock", wraps=self.queue._repo_lock) as lock:
+            self.assertEqual(emitter.certified(), set())
+        self.assertEqual(lock.call_count, 1)  # the fetch holds the queue's repo lock
+        other = self.root / "other"
+        self.git(self.root, "clone", "-q", str(self.origin), str(other))
+        for path, data in {"results/new/p90-cert.json": {"skill_id": "new", "certified": True},
+                           "skills/new/manifest.json": {"id": "new", "onet_task_ids": ["104"]}}.items():
+            (other / path).parent.mkdir(parents=True, exist_ok=True)
+            (other / path).write_text(json.dumps(data))
+        self.git(other, "add", "-A")
+        self.git(other, "commit", "-q", "-m", "merged elsewhere")
+        self.git(other, "push", "-q", "origin", "HEAD:main")
+        self.assertEqual(emitter.certified(), set())  # fetched once already this interval
+        emitter._fetched_at -= emitter.interval
+        self.assertEqual(emitter.certified(), {"104"})
+        emitter._fetched_at -= emitter.interval
+        self.git(self.repo, "remote", "set-url", "origin", str(self.root / "gone.git"))
+        with self.assertLogs("p90.factory", logging.WARNING) as logs:
+            self.assertEqual(emitter.certified(), {"104"})  # a failed fetch keeps the last origin/main
+        self.assertEqual(logs.output, ["WARNING:p90.factory:sample: origin main not fetched: git exit 128"])
 
 
 class PipelineBodyCase(unittest.TestCase):

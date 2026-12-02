@@ -36,12 +36,14 @@ from p90.security import scan_path
 
 LOG = logging.getLogger("p90.factory")
 MAX_FAMILY_ATTEMPTS = 3
-# Every HeldoutFailed reason starts with one of these, and each means a graded attempt existed.
+# Every HeldoutFailed reason starts with one of these. Only VERDICT_PREFIXES carry a student verdict: an attempt
+# limit, an unchanged rerun or reused cases can follow an attempt that errored or was stopped before any verdict.
 HELDOUT_PREFIX, COVERAGE_PREFIX, NOT_CERTIFIED_PREFIX = "held-out:", "coverage verdict:", "not certified:"
 ATTEMPT_LIMIT, UNCHANGED_RERUN, CASES_REUSED = (
     "attempt limit", "held-out rerun of an unchanged skill", "held-out cases reused")
 HELDOUT_FAILED_REASONS = (HELDOUT_PREFIX, COVERAGE_PREFIX, NOT_CERTIFIED_PREFIX, ATTEMPT_LIMIT, UNCHANGED_RERUN,
                           CASES_REUSED)
+VERDICT_PREFIXES = (HELDOUT_PREFIX, COVERAGE_PREFIX, NOT_CERTIFIED_PREFIX)
 PER_TASK_TRIALS = SEEDS * MIN_CASES_PER_TASK
 COVERAGE_PROMPT = Path("research/frame/COVERAGE.md")
 COVERAGE_DIR = Path("research/frame/coverage")

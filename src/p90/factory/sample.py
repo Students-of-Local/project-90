@@ -1,9 +1,10 @@
 """The sample dial and the stage strip: the live page's `sample` and `pipeline` objects, posted while the work runs.
 
 A sample task is certified when a skill certified on origin/main lists its O*NET task id, in progress when a family
-covering it is queued, running or done, and failed when a family covering it failed with any HeldoutFailed reason
-(a graded attempt existed); the highest of those wins. Every other task is untested, because a family parked at
-a spec, generator or dev gate never reached a student test, and untested tasks count as not done.
+covering it is queued, running or done, and failed when a family covering it failed on a student verdict (a held-out,
+coverage or certify failure); the highest of those wins. Every other task is untested, including a family parked at
+a spec, generator or dev gate, or for an attempt limit, an unchanged rerun or reused cases, which can follow an
+attempt that errored before any verdict; untested tasks count as not done.
 """
 from __future__ import annotations
 
@@ -13,13 +14,14 @@ import os
 import re
 import subprocess
 import threading
+import time
 from collections.abc import Callable, Iterable, Mapping
 from datetime import datetime, timezone
 from pathlib import Path
 
 from p90.catalog import SITE_URL
 from p90.factory.credits import ADMIN_ENV, DEADLINE_SECONDS, stop_all
-from p90.factory.grade import HELDOUT_FAILED_REASONS
+from p90.factory.grade import VERDICT_PREFIXES
 from p90.factory.queue import COMMIT_SHA
 from p90.webhook import _SEND_ERRORS, _checked_bearer, _format_http_error, _post_json, validate_webhook_url
 
@@ -40,7 +42,7 @@ SAFE_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 def _family_state(row: Mapping) -> str | None:
     if row["status"] in ("queued", "running", "done"):
         return "in_progress"
-    if row["status"] == "failed" and str(row.get("parked_reason") or "").startswith(HELDOUT_FAILED_REASONS):
+    if row["status"] == "failed" and str(row.get("parked_reason") or "").startswith(VERDICT_PREFIXES):
         return "failed"
     return None
 
@@ -166,6 +168,7 @@ class SampleEmitter:
         self._thread: threading.Thread | None = None
         self._task_ids: TaskIds | None = None
         self._certified: tuple[str, set[str]] = ("", set())  # (origin/main sha, its certified ids)
+        self._fetched_at: float | None = None
 
     @staticmethod
     def urls() -> tuple[str, str]:
@@ -204,8 +207,22 @@ class SampleEmitter:
         states = sample_states(self.queue.rows(), sample, self.certified(), self._task_ids)
         return sample_body(states, sample, frame_sha), pipeline_body(states, len(sample), self.queue.now())
 
+    def fetch(self) -> None:
+        """Fetches origin main at most once per interval; a failure keeps the last fetched origin/main."""
+        if self._fetched_at is not None and time.monotonic() - self._fetched_at < self.interval:
+            return
+        self._fetched_at = time.monotonic()
+        try:
+            with self.queue._repo_lock():  # the lock the queue holds around its own fetch and worktree changes
+                done = self.queue._run_git("fetch", "-q", "origin", "main")
+            if done.returncode:
+                LOG.warning("sample: origin main not fetched: git exit %s", done.returncode)
+        except Exception as exc:  # its message may carry a value
+            LOG.warning("sample: origin main not fetched: %s", type(exc).__name__)
+
     def certified(self) -> set[str]:
-        """The certified ids on origin/main, which the queue fetches; read again only when it moves."""
+        """The certified ids on origin/main, fetched first; read again only when it moves."""
+        self.fetch()
         done = self.queue._run_git("rev-parse", "--verify", "-q", "origin/main^{commit}")
         commit = "" if done.returncode else done.stdout.decode().strip()
         if not commit:
