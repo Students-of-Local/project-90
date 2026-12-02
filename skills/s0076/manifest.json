@@ -1,0 +1,237 @@
+{
+  "id": "s0076",
+  "title": "Prepare and submit permit applications for demolition, cleanup, remediation, or construction projects",
+  "domain": "management",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0076"
+  ],
+  "scope": "Given a project packet describing a brownfield or construction site (site name, project type, scope items, fees, and required permit list), produce the permit application summary: the permit types to apply for, the total fee, and the submission deadline.",
+  "tags": [
+    "permits",
+    "demolition",
+    "remediation",
+    "brownfield",
+    "application"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Given this brownfield project packet, prepare the permit application summary: which permits to apply for, total fee, and submission deadline.",
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "site_name",
+      "project_type",
+      "permits",
+      "total_fee_dollars",
+      "submission_deadline"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "site_name": {
+        "type": "string",
+        "x-from-fact": "site.name"
+      },
+      "project_type": {
+        "type": "string",
+        "enum": [
+          "demolition",
+          "cleanup",
+          "remediation",
+          "construction"
+        ]
+      },
+      "permits": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "permit_type",
+            "fee_dollars"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "permit_type": {
+              "type": "string",
+              "enum": [
+                "demolition",
+                "cleanup",
+                "remediation",
+                "construction",
+                "air_quality",
+                "stormwater"
+              ]
+            },
+            "fee_dollars": {
+              "type": "number"
+            }
+          }
+        }
+      },
+      "total_fee_dollars": {
+        "type": "number"
+      },
+      "submission_deadline": {
+        "type": "string",
+        "format": "date"
+      }
+    }
+  },
+  "facts_schema": {
+    "type": "object",
+    "required": [
+      "site",
+      "project",
+      "permit_requirements",
+      "deadline"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "site": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Name of the site as written in the packet."
+          }
+        }
+      },
+      "project": {
+        "type": "object",
+        "required": [
+          "type"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "demolition",
+              "cleanup",
+              "remediation",
+              "construction"
+            ],
+            "description": "Project type.",
+            "x-cues": {
+              "demolition": [
+                "demolition",
+                "demo"
+              ],
+              "cleanup": [
+                "cleanup",
+                "clean-up"
+              ],
+              "remediation": [
+                "remediation",
+                "remediate"
+              ],
+              "construction": [
+                "construction",
+                "build-out"
+              ]
+            }
+          }
+        }
+      },
+      "permit_requirements": {
+        "type": "array",
+        "description": "Permits the packet lists as required, with their fees.",
+        "items": {
+          "type": "object",
+          "required": [
+            "permit_type",
+            "fee_dollars"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "permit_type": {
+              "type": "string",
+              "enum": [
+                "demolition",
+                "cleanup",
+                "remediation",
+                "construction",
+                "air_quality",
+                "stormwater"
+              ],
+              "description": "Permit category.",
+              "x-cues": {
+                "demolition": [
+                  "demolition permit"
+                ],
+                "cleanup": [
+                  "cleanup permit"
+                ],
+                "remediation": [
+                  "remediation permit"
+                ],
+                "construction": [
+                  "construction permit"
+                ],
+                "air_quality": [
+                  "air quality permit",
+                  "air permit"
+                ],
+                "stormwater": [
+                  "stormwater permit"
+                ]
+              }
+            },
+            "fee_dollars": {
+              "type": "number",
+              "description": "Permit fee in dollars as written."
+            }
+          }
+        }
+      },
+      "deadline": {
+        "type": "object",
+        "required": [
+          "submission_date"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "submission_date": {
+            "type": "string",
+            "description": "Submission deadline as written, YYYY-MM-DD."
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "site": {
+        "name": "Harbor Supply Co"
+      },
+      "project": {
+        "type": "demolition"
+      },
+      "permit_requirements": [
+        {
+          "permit_type": "demolition",
+          "fee_dollars": 1200
+        },
+        {
+          "permit_type": "air_quality",
+          "fee_dollars": 450
+        }
+      ],
+      "deadline": {
+        "submission_date": "2026-03-14"
+      }
+    }
+  ],
+  "onet_task_ids": [
+    "15845"
+  ]
+}
