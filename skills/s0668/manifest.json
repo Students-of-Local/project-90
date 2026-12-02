@@ -1,0 +1,212 @@
+{
+  "id": "s0668",
+  "title": "Maintain student attendance records, grades, and other required records",
+  "domain": "Educational Instruction and Library Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0668"
+  ],
+  "scope": "Given a registrar-style extract of student attendance counts and course grades for one course section, produce the maintained record summary: per-student attendance rate, letter grade from the stated grade scale, and the required record flags.",
+  "tags": [
+    "attendance",
+    "grades",
+    "records",
+    "registrar"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Maintain the student attendance and grade records for this course section and report each student's attendance rate, letter grade, and record flags.",
+  "facts_schema": {
+    "type": "object",
+    "required": [
+      "course",
+      "grade_cutoffs",
+      "students"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "course": {
+        "type": "string",
+        "description": "Course code and title exactly as printed on the roster header."
+      },
+      "grade_cutoffs": {
+        "type": "object",
+        "description": "Minimum percentage needed for each letter grade, as stated in the grading policy.",
+        "required": [
+          "A",
+          "B",
+          "C",
+          "D"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "A": {
+            "type": "number",
+            "description": "Minimum percent for A."
+          },
+          "B": {
+            "type": "number",
+            "description": "Minimum percent for B."
+          },
+          "C": {
+            "type": "number",
+            "description": "Minimum percent for C."
+          },
+          "D": {
+            "type": "number",
+            "description": "Minimum percent for D."
+          }
+        }
+      },
+      "students": {
+        "type": "array",
+        "description": "One entry per enrolled student in roster order.",
+        "items": {
+          "type": "object",
+          "required": [
+            "name",
+            "sessions_held",
+            "sessions_attended",
+            "course_percent",
+            "record_status"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "name": {
+              "type": "string",
+              "description": "Student name exactly as on the roster."
+            },
+            "sessions_held": {
+              "type": "integer",
+              "description": "Total class sessions held in the term."
+            },
+            "sessions_attended": {
+              "type": "integer",
+              "description": "Sessions the student attended."
+            },
+            "course_percent": {
+              "type": "number",
+              "description": "Weighted course percentage score.",
+              "x-percent": true
+            },
+            "record_status": {
+              "type": "string",
+              "description": "Whether the required record is complete or has a missing component.",
+              "enum": [
+                "complete",
+                "missing_grade",
+                "missing_attendance"
+              ],
+              "x-cues": {
+                "complete": [
+                  "all records on file",
+                  "record complete"
+                ],
+                "missing_grade": [
+                  "grade not entered",
+                  "no final grade"
+                ],
+                "missing_attendance": [
+                  "attendance not recorded",
+                  "no attendance"
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "course": "COMM 201 Public Speaking",
+      "grade_cutoffs": {
+        "A": 90,
+        "B": 80,
+        "C": 70,
+        "D": 60
+      },
+      "students": [
+        {
+          "name": "Harbor Supply Co",
+          "sessions_held": 24,
+          "sessions_attended": 21,
+          "course_percent": 86.5,
+          "record_status": "complete"
+        },
+        {
+          "name": "Ruth Okafor",
+          "sessions_held": 24,
+          "sessions_attended": 18,
+          "course_percent": 71.0,
+          "record_status": "missing_grade"
+        }
+      ]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "course",
+      "records"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "course": {
+        "type": "string",
+        "x-from-fact": "course"
+      },
+      "records": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "name",
+            "attendance_rate",
+            "letter_grade",
+            "record_status"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "name": {
+              "type": "string",
+              "x-from-fact": "students[].name"
+            },
+            "attendance_rate": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 100
+            },
+            "letter_grade": {
+              "type": "string",
+              "enum": [
+                "A",
+                "B",
+                "C",
+                "D",
+                "F",
+                "none"
+              ]
+            },
+            "record_status": {
+              "type": "string",
+              "enum": [
+                "complete",
+                "missing_grade",
+                "missing_attendance"
+              ]
+            }
+          }
+        }
+      }
+    }
+  },
+  "onet_task_ids": [
+    "6293"
+  ]
+}
