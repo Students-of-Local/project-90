@@ -1,0 +1,356 @@
+{
+  "id": "s1037",
+  "title": "Word Processors and Typists: Electronically sort and compile text and numerical data, retrieving, updating, and merging",
+  "domain": "Office and Administrative Support Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s1037"
+  ],
+  "scope": "Given a request line, a MASTER LIST and an INCOMING BATCH of account rows (id, name, department, amount), merge the batch into the master (update and add), sort the merged list, compile department totals and retrieve the rows the request asks for. Output is one JSON object.",
+  "tags": [
+    "merge",
+    "sort",
+    "compile",
+    "retrieve",
+    "update",
+    "records"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 3072,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is a master list of vendor account records, an incoming batch of updated and new records, and a retrieval request. Merge the batch into the master, sort the merged list by department then name, total the amounts per department, and pull the records the request asks for.",
+  "facts_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "request_department",
+      "request_min_amount",
+      "records"
+    ],
+    "properties": {
+      "request_department": {
+        "type": "string",
+        "description": "Department named in the retrieval request line of the packet.",
+        "enum": [
+          "Accounts",
+          "Billing",
+          "Facilities",
+          "Records"
+        ],
+        "x-cues": {
+          "Accounts": [
+            "Accounts"
+          ],
+          "Billing": [
+            "Billing"
+          ],
+          "Facilities": [
+            "Facilities"
+          ],
+          "Records": [
+            "Records"
+          ]
+        }
+      },
+      "request_min_amount": {
+        "type": "integer",
+        "description": "Minimum dollar amount in the retrieval request; rows with an amount equal to or above it qualify."
+      },
+      "records": {
+        "type": "array",
+        "description": "Every row of the packet in the order shown: first the MASTER LIST rows, then the INCOMING BATCH rows.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "source",
+            "record_id",
+            "name",
+            "department",
+            "amount"
+          ],
+          "properties": {
+            "source": {
+              "type": "string",
+              "description": "Which section of the packet the row is in.",
+              "enum": [
+                "master",
+                "incoming"
+              ],
+              "x-cues": {
+                "master": [
+                  "MASTER LIST"
+                ],
+                "incoming": [
+                  "INCOMING BATCH"
+                ]
+              }
+            },
+            "record_id": {
+              "type": "string",
+              "description": "Record id exactly as written, for example V-101."
+            },
+            "name": {
+              "type": "string",
+              "description": "Account name exactly as written."
+            },
+            "department": {
+              "type": "string",
+              "description": "Department that owns the account.",
+              "enum": [
+                "Accounts",
+                "Billing",
+                "Facilities",
+                "Records"
+              ],
+              "x-cues": {
+                "Accounts": [
+                  "Accounts"
+                ],
+                "Billing": [
+                  "Billing"
+                ],
+                "Facilities": [
+                  "Facilities"
+                ],
+                "Records": [
+                  "Records"
+                ]
+              }
+            },
+            "amount": {
+              "type": "integer",
+              "description": "Year-to-date amount in whole dollars as written in the row."
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "request_department": "Billing",
+      "request_min_amount": 3000,
+      "records": [
+        {
+          "source": "master",
+          "record_id": "V-101",
+          "name": "Harbor Supply Co",
+          "department": "Billing",
+          "amount": 4200
+        },
+        {
+          "source": "master",
+          "record_id": "V-102",
+          "name": "Birch & Lane",
+          "department": "Records",
+          "amount": 900
+        },
+        {
+          "source": "master",
+          "record_id": "V-103",
+          "name": "Kestrel Print",
+          "department": "Accounts",
+          "amount": 1500
+        },
+        {
+          "source": "master",
+          "record_id": "V-104",
+          "name": "Delta Freight",
+          "department": "Billing",
+          "amount": 2750
+        },
+        {
+          "source": "incoming",
+          "record_id": "V-104",
+          "name": "Delta Freight",
+          "department": "Billing",
+          "amount": 3300
+        },
+        {
+          "source": "incoming",
+          "record_id": "V-105",
+          "name": "Cobalt Office Supply",
+          "department": "Accounts",
+          "amount": 800
+        },
+        {
+          "source": "incoming",
+          "record_id": "V-102",
+          "name": "Birch & Lane",
+          "department": "Billing",
+          "amount": 5100
+        }
+      ]
+    },
+    {
+      "request_department": "Records",
+      "request_min_amount": 1000,
+      "records": [
+        {
+          "source": "master",
+          "record_id": "K-20",
+          "name": "Lantern Press",
+          "department": "Records",
+          "amount": 1200
+        },
+        {
+          "source": "master",
+          "record_id": "K-21",
+          "name": "Oak Hill Storage",
+          "department": "Records",
+          "amount": 800
+        },
+        {
+          "source": "master",
+          "record_id": "K-22",
+          "name": "pine Court Legal",
+          "department": "Facilities",
+          "amount": 2100
+        },
+        {
+          "source": "incoming",
+          "record_id": "K-21",
+          "name": "Oak Hill Storage",
+          "department": "Records",
+          "amount": 1850
+        },
+        {
+          "source": "incoming",
+          "record_id": "K-23",
+          "name": "Zenith Courier",
+          "department": "Billing",
+          "amount": 640
+        }
+      ]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "records",
+      "department_totals",
+      "merged_count",
+      "grand_total",
+      "retrieved_count",
+      "retrieved_total"
+    ],
+    "properties": {
+      "records": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "record_id",
+            "name",
+            "disposition",
+            "current_department",
+            "current_amount",
+            "sort_rank",
+            "retrieved"
+          ],
+          "properties": {
+            "record_id": {
+              "type": "string",
+              "x-from-fact": "records[].record_id"
+            },
+            "name": {
+              "type": "string",
+              "x-from-fact": "records[].name"
+            },
+            "disposition": {
+              "type": "string",
+              "enum": [
+                "kept",
+                "superseded",
+                "updated",
+                "added"
+              ]
+            },
+            "current_department": {
+              "type": "string",
+              "enum": [
+                "Accounts",
+                "Billing",
+                "Facilities",
+                "Records",
+                "none"
+              ]
+            },
+            "current_amount": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "sort_rank": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "retrieved": {
+              "type": "string",
+              "enum": [
+                "yes",
+                "no"
+              ]
+            }
+          }
+        }
+      },
+      "department_totals": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "department",
+            "count",
+            "total"
+          ],
+          "properties": {
+            "department": {
+              "type": "string",
+              "enum": [
+                "Accounts",
+                "Billing",
+                "Facilities",
+                "Records"
+              ]
+            },
+            "count": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "total": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        }
+      },
+      "merged_count": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "grand_total": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "retrieved_count": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "retrieved_total": {
+        "type": "integer",
+        "minimum": 0
+      }
+    }
+  },
+  "onet_task_ids": [
+    "799"
+  ]
+}
