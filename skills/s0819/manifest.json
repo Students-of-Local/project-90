@@ -1,0 +1,221 @@
+{
+  "id": "s0819",
+  "title": "Dental Hygienists: Maintain patient recall system.",
+  "domain": "Healthcare Practitioners and Technical Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0819"
+  ],
+  "scope": "Read a dental hygiene recall register (report date plus one row per patient with chart number, last visit date, recall interval in months and recall status) and return, per patient, the next recall due date and the recall action (remove, no action, not yet due, send reminder, call, final notice), plus the count of patients to contact.",
+  "tags": [
+    "dental hygiene",
+    "recall",
+    "patient recall system",
+    "scheduling",
+    "dates"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 2048,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is our dental hygiene recall register with today's report date. Update the recall system: work out each patient's next recall due date, decide what the front desk should do for each patient (remove from recall, nothing, not yet due, send reminder, call, or final notice) and count how many patients need contact.",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "patients": {
+        "type": "array",
+        "description": "One entry per register row, in the same order as the register.",
+        "items": {
+          "type": "object",
+          "properties": {
+            "chart_no": {
+              "type": "string",
+              "x-from-fact": "patients[].chart_no",
+              "description": "Chart number copied exactly from the register row."
+            },
+            "next_due": {
+              "type": "string",
+              "format": "date",
+              "description": "Last visit date plus the recall interval in months, as YYYY-MM-DD."
+            },
+            "action": {
+              "type": "string",
+              "enum": [
+                "remove_from_recall",
+                "no_action",
+                "not_yet_due",
+                "send_reminder",
+                "call_patient",
+                "final_notice"
+              ],
+              "description": "Recall action for this patient."
+            }
+          },
+          "required": [
+            "chart_no",
+            "next_due",
+            "action"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "contact_count": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Number of patients whose action is send_reminder, call_patient or final_notice."
+      }
+    },
+    "required": [
+      "patients",
+      "contact_count"
+    ],
+    "additionalProperties": false
+  },
+  "facts_schema": {
+    "type": "object",
+    "properties": {
+      "report_date": {
+        "type": "string",
+        "description": "Date the recall list is reviewed, written YYYY-MM-DD."
+      },
+      "patients": {
+        "type": "array",
+        "description": "Recall register rows.",
+        "items": {
+          "type": "object",
+          "properties": {
+            "chart_no": {
+              "type": "string",
+              "description": "Patient chart number exactly as written in the register."
+            },
+            "name": {
+              "type": "string",
+              "description": "Patient name exactly as written in the register."
+            },
+            "last_visit": {
+              "type": "string",
+              "description": "Date of last completed hygiene visit, written YYYY-MM-DD."
+            },
+            "interval_months": {
+              "type": "integer",
+              "description": "Recall interval in months (for example 3, 4, 6 or 12)."
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "active",
+                "appointment_booked",
+                "opted_out",
+                "transferred"
+              ],
+              "x-cues": {
+                "active": [
+                  "active recall",
+                  "no appointment on file",
+                  "needs recall"
+                ],
+                "appointment_booked": [
+                  "appointment booked",
+                  "next visit scheduled",
+                  "already scheduled"
+                ],
+                "opted_out": [
+                  "declined recall",
+                  "opted out",
+                  "asked to stop reminders"
+                ],
+                "transferred": [
+                  "transferred out",
+                  "moved away",
+                  "transferred to another office"
+                ]
+              },
+              "x-task-values": {
+                "18539": [
+                  "active",
+                  "appointment_booked",
+                  "opted_out",
+                  "transferred"
+                ]
+              },
+              "description": "Recall status of the patient in the register."
+            }
+          },
+          "required": [
+            "chart_no",
+            "name",
+            "last_visit",
+            "interval_months",
+            "status"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": [
+      "report_date",
+      "patients"
+    ],
+    "additionalProperties": false
+  },
+  "facts_examples": [
+    {
+      "report_date": "2025-06-10",
+      "patients": [
+        {
+          "chart_no": "10442",
+          "name": "Marta Reyes",
+          "last_visit": "2024-12-14",
+          "interval_months": 6,
+          "status": "active"
+        },
+        {
+          "chart_no": "20817",
+          "name": "Tom Okafor",
+          "last_visit": "2025-01-31",
+          "interval_months": 3,
+          "status": "active"
+        },
+        {
+          "chart_no": "40120",
+          "name": "Priya Nair",
+          "last_visit": "2025-03-03",
+          "interval_months": 6,
+          "status": "appointment_booked"
+        }
+      ]
+    },
+    {
+      "report_date": "2026-01-05",
+      "patients": [
+        {
+          "chart_no": "C-3381",
+          "name": "Lena Park",
+          "last_visit": "2024-02-29",
+          "interval_months": 12,
+          "status": "active"
+        },
+        {
+          "chart_no": "C-3390",
+          "name": "Omar Haddad",
+          "last_visit": "2025-09-30",
+          "interval_months": 4,
+          "status": "transferred"
+        },
+        {
+          "chart_no": "C-3402",
+          "name": "Jo Whitfield",
+          "last_visit": "2025-10-20",
+          "interval_months": 3,
+          "status": "active"
+        }
+      ]
+    }
+  ],
+  "onet_task_ids": [
+    "18539"
+  ]
+}
