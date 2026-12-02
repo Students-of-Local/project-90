@@ -1,77 +1,39 @@
 ---
 name: s0338
-description: Monitor network architecture project schedules, budgets, and cost control variance metrics.
+description: Extract project cost and schedule figures; a script computes earned value metrics.
 ---
 
-# Network Architecture Project Cost & Schedule Control
+# Network Project Cost & Schedule Control
 
-Compute cost and schedule control metrics (CV, SV, CPI, SPI, EAC) and variance status for network engineering projects.
+You do NOT calculate anything. Copy five values from the input into JSON. `scripts/render.py` computes CV, SV, CPI, SPI, EAC and the statuses.
 
-## Output Format
+## Steps
 
-Return ONLY a raw JSON object (no markdown fences, no explanation) with this structure:
+1. Find the project name (exact text, e.g. after "Project:" or "project" / "review"; no trailing period).
+2. Find the four numbers. Abbreviations: PV = planned value, EV = earned value, AC = actual cost, BAC = budget at completion (baseline budget).
+3. Write each number as a plain number: no `$`, no commas, no quotes. `66,120` becomes `66120`.
+4. Do not mix them up: planned value is PV, earned value is EV, actual cost is AC.
+5. Reply with ONLY this JSON object (no other fields, no computed values):
 
 {
-  "project_name": "<project_name>",
-  "planned_value": <float_or_int>,
-  "earned_value": <float_or_int>,
-  "actual_cost": <float_or_int>,
-  "budget_at_completion": <float_or_int>,
-  "cost_variance": <float_or_int>,
-  "schedule_variance": <float_or_int>,
-  "cost_performance_index": <float rounded to 2 decimals>,
-  "schedule_performance_index": <float rounded to 2 decimals>,
-  "estimate_at_completion": <float rounded to 2 decimals>,
-  "cost_status": "under_budget" | "on_budget" | "over_budget",
-  "schedule_status": "ahead_of_schedule" | "on_schedule" | "behind_schedule"
+  "project_name": "<name>",
+  "planned_value": <number>,
+  "earned_value": <number>,
+  "actual_cost": <number>,
+  "budget_at_completion": <number>
 }
-
-## Computation Rules
-
-1. `cost_variance` (CV) = `earned_value` - `actual_cost` (keep exact, rounded to 2 decimals).
-2. `schedule_variance` (SV) = `earned_value` - `planned_value` (keep exact, rounded to 2 decimals).
-3. `cost_performance_index` (CPI) = round(`earned_value` / `actual_cost`, 2).
-4. `schedule_performance_index` (SPI) = round(`earned_value` / `planned_value`, 2).
-5. `estimate_at_completion` (EAC) = round(`budget_at_completion` / CPI, 2).
-6. `cost_status`:
-   - CV > 0 -> "under_budget"
-   - CV == 0 -> "on_budget"
-   - CV < 0 -> "over_budget"
-7. `schedule_status`:
-   - SV > 0 -> "ahead_of_schedule"
-   - SV == 0 -> "on_schedule"
-   - SV < 0 -> "behind_schedule"
 
 ## Example
 
-Input:
-Project: WAN Backbone Upgrade 2026
-Budget at Completion (BAC): $120000.00
-Planned Value (PV): $60000.00
-Earned Value (EV): $65000.00
-Actual Cost (AC): $50000.00
+Input: Please review Load Balancer Modernization. The baseline budget (BAC) is 87,000 and to date the planned value is 66,120, earned value 61,770 and actual cost 69,800.
 
-Calculations:
-- CV = 65000 - 50000 = 15000.0
-- SV = 65000 - 60000 = 5000.0
-- CPI = 65000 / 50000 = 1.3
-- SPI = 65000 / 60000 = 1.08
-- EAC = 120000 / 1.3 = 92307.69
-- Cost Status: under_budget
-- Schedule Status: ahead_of_schedule
-
-Output:
+Reply:
 {
-  "project_name": "WAN Backbone Upgrade 2026",
-  "planned_value": 60000.0,
-  "earned_value": 65000.0,
-  "actual_cost": 50000.0,
-  "budget_at_completion": 120000.0,
-  "cost_variance": 15000.0,
-  "schedule_variance": 5000.0,
-  "cost_performance_index": 1.3,
-  "schedule_performance_index": 1.08,
-  "estimate_at_completion": 92307.69,
-  "cost_status": "under_budget",
-  "schedule_status": "ahead_of_schedule"
+  "project_name": "Load Balancer Modernization",
+  "planned_value": 66120,
+  "earned_value": 61770,
+  "actual_cost": 69800,
+  "budget_at_completion": 87000
 }
+
+The runner then turns this into the full report. If it prints a line starting with `FIX:`, correct your reply as it says and answer again with only the five fields.
