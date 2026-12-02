@@ -162,6 +162,7 @@ class AllowedLanes(unittest.TestCase):
                     self.assertNotEqual(cfg.lanes[candidate.lane].provider, "anthropic", (kind, candidate))
                     self.assertNotEqual(model_family(candidate.model), "anthropic", (kind, candidate))
         self.assertEqual(cascade["draft"][0][0].lane, "gemini-1")
+        self.assertEqual(cascade["draft"][0][0].model, "gemini-3.8-flash")
         self.assertEqual(cascade["draft"][1][0].model, "gemini-3.8-flash")
         for family, kind, model in CHECKERS:
             self.assertNotEqual(family, "anthropic")

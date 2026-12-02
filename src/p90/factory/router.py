@@ -194,7 +194,7 @@ class Router:
             raise NoOpenLane(task_kind, refused, None)
         key = self.request_key(prompt, max_tokens, family_id=family_id, stage=stage)
         for candidate in candidates if family_id and stage else ():
-            kept = self.ledger.cached_reply(reply_key(key, candidate.model))
+            kept = self.ledger.cached_reply(reply_key(key, candidate.model, candidate.thinking))
             if kept:
                 return self._kept_result(kept)
         # A batch already submitted for this request is collected before any refusal is
@@ -206,7 +206,10 @@ class Router:
                 result = self.collect(hold_id, refused)
             except BatchCollected:
                 # Another worker settled it after our lookup; its reply is kept for this stage.
-                kept = self.ledger.cached_reply(reply_key(key, hold["model"])) if family_id and stage else None
+                kept = (
+                    self.ledger.cached_reply(reply_key(key, hold["model"], int(hold.get("thinking") or 0)))
+                    if family_id and stage else None
+                )
                 if not kept:
                     raise
                 return self._kept_result(kept)
@@ -313,7 +316,10 @@ class Router:
             except Exception as exc:
                 raise RouteError(f"{lane.id} poll failed: {type(exc).__name__}") from None
             if reply:
-                kept = reply_key(key, hold["model"]) if hold.get("family_id") and hold.get("stage") else ""
+                kept = (
+                    reply_key(key, hold["model"], int(hold.get("thinking") or 0))
+                    if hold.get("family_id") and hold.get("stage") else ""
+                )
                 return self._settle(
                     hold_id, lane, hold["model"], "batch", reply, Decimal(hold["usd"]), batch_id, kept,
                 )
@@ -353,7 +359,9 @@ class Router:
         # The key on a batch hold marks it as submitting before the submit goes out.
         key = self.request_key(prompt, max_tokens, **meta) if candidate.mode == "batch" else ""
         hold, why = self.ledger.reserve(
-            lane, model, worst, now=self.now(), **meta, **({"request_key": key} if key else {})
+            lane, model, worst, now=self.now(), **meta,
+            **({"request_key": key} if key else {}),
+            **({"thinking": str(candidate.thinking)} if candidate.thinking else {}),
         )
         if why and why[0] == "pending":
             # Another worker holds this request: collect its batch, never submit it again.
@@ -413,7 +421,10 @@ class Router:
                 raise
             except Exception as exc:  # unknown outcome: keep the hold, drop the message
                 raise RouteError(f"{lane.id} call failed: {type(exc).__name__}") from None
-        kept = reply_key(self.request_key(prompt, max_tokens, **meta), model) if family_id and stage else ""
+        kept = (
+            reply_key(self.request_key(prompt, max_tokens, **meta), model, candidate.thinking)
+            if family_id and stage else ""
+        )
         return self._settle(hold, lane, model, candidate.mode, reply, worst, kept=kept)
 
     def _settle(
@@ -476,8 +487,9 @@ def model_family(model: str) -> str:
     return next((family for family, marks in MODEL_FAMILIES if any(mark in name for mark in marks)), "unknown")
 
 
-def reply_key(request_key: str, model: str) -> str:
-    return hashlib.sha256(f"{request_key}\0{model}".encode()).hexdigest()
+def reply_key(request_key: str, model: str, thinking: int = 0) -> str:
+    suffix = f"\0{thinking}" if thinking else ""
+    return hashlib.sha256(f"{request_key}\0{model}{suffix}".encode()).hexdigest()
 
 
 def route(task_kind: str, prompt: str, max_tokens: int, prefer: str | None = None, **context) -> Result:

@@ -85,9 +85,9 @@ class RouterHarness(unittest.TestCase):
 class RouterCase(RouterHarness):
     def test_default_cascade_picks_cheapest_and_records_real_cost(self) -> None:
         result = self.router().route("draft", "hello", 500, family_id="f1", stage="spec")
-        self.assertEqual((result.lane, result.model, result.text), ("gemini-1", LITE, "fine"))
-        # Batch price: 1000 x 0.125 + (200 + 100) x 0.75, per 1M.
-        self.assertEqual(result.cost_usd, D("0.000350"))
+        self.assertEqual((result.lane, result.model, result.text), ("gemini-1", "gemini-3.8-flash", "fine"))
+        # Batch price: 1000 x 0.375 + (200 + 100) x 1.875, per 1M.
+        self.assertEqual(result.cost_usd, D("0.0009375"))
         row = self.ledger.records()[0]
         self.assertEqual(row["mode"], "batch")
         self.assertEqual((row["family_id"], row["stage"], row["tokens_thinking"]), ("f1", "spec", 100))
@@ -97,22 +97,23 @@ class RouterCase(RouterHarness):
         self.assertEqual(load_cascade(CFG)["bulk_label"][0][0].lane, "gemini-1")
 
     def test_an_anthropic_familys_held_out_writer_escalates_to_gemini_flash(self) -> None:
-        """Pilot 2026-12-01: the held-out writer had one tier, so a Flash-Lite miss was retried on Flash-Lite."""
+        """Pilot 2026-12-01: heldout_gen_not_anthropic starts on Gemini 3.8 Flash and escalates with thinking headroom."""
         kind, stage = "heldout_gen_not_anthropic", "heldout_gen"
         first = self.router().route(kind, "write", 10, family_id="f1", stage=stage)
-        self.assertEqual((first.lane, first.model), ("gemini-1", LITE))
-        record_outcome(self.ledger, "f1", stage, LITE, False)
+        self.assertEqual((first.lane, first.model), ("gemini-1", "gemini-3.8-flash"))
+        self.assertEqual(self.calls[-1][2], 10)
+        record_outcome(self.ledger, "f1", stage, "gemini-3.8-flash", False)
         once = self.router().route(kind, "write again", 10, family_id="f1", stage=stage)
-        self.assertEqual(once.model, LITE)  # one failure is not enough to escalate
-        record_outcome(self.ledger, "f1", stage, LITE, False)
+        self.assertEqual((once.model, self.calls[-1][2]), ("gemini-3.8-flash", 10))  # one failure is not enough to escalate
+        record_outcome(self.ledger, "f1", stage, "gemini-3.8-flash", False)
         twice = self.router().route(kind, "write a third time", 10, family_id="f1", stage=stage)
-        self.assertEqual((twice.lane, twice.model), ("gemini-1", "gemini-3.8-flash"))
+        self.assertEqual((twice.lane, twice.model, self.calls[-1][2]), ("gemini-1", "gemini-3.8-flash", 10 + 2048))
         no_gemini = {k: v for k, v in FAKE.items() if "GEMINI" not in k}
         with self.assertRaises(NoOpenLane) as caught:  # tier 2 closed: wait, never fall back to an Anthropic model
             self.router(env=no_gemini).route(kind, "no gemini", 10, family_id="f1", stage=stage)
         self.assertEqual([(r[0], r[1]) for r in caught.exception.refused], [("gemini-1", "gemini-3.8-flash")])
         spec = self.router().route("draft", "spec", 10, family_id="f2", stage="spec")
-        self.assertEqual(spec.model, LITE)  # the draft order starts with Gemini Flash-Lite
+        self.assertEqual(spec.model, "gemini-3.8-flash")  # the draft order starts with Gemini 3.8 Flash
 
     def test_free_quota_parks_the_lane_until_it_comes_back(self) -> None:
         """A2-r1 #44 F3: a used-up free quota is not a permanent exhaustion."""

@@ -50,7 +50,7 @@ class BatchCase(RouterHarness):
 
     def test_batch_is_costed_at_half_price(self) -> None:
         self.polls = [None, OK]
-        self.assertEqual(self.route(wait=60).cost_usd, Decimal("0.000350"))
+        self.assertEqual(self.route(wait=60).cost_usd, Decimal("0.0009375"))
         row = self.ledger.records()[0]
         self.assertEqual((row["mode"], row["batch_id"]), ("batch", "batch_1"))
         self.assertEqual((self.submitted, self.ledger.held("gemini-1")), (["gemini-1"], 0))
@@ -221,10 +221,9 @@ class BatchCase(RouterHarness):
         self.assertEqual((self.holds(), len(self.ledger.records())), ([], 1))
 
     def test_settled_lane_order(self) -> None:
-        """Non-Anthropic batch credit first (Gemini), then free lanes, then subscriptions; Gemini 3.8 Flash second."""
+        """Non-Anthropic batch credit first (Gemini 3.8 Flash for draft, Flash-Lite for bulk_label), then free lanes, then subscriptions."""
         cascade = load_cascade(CFG)
-        tier0 = [
-            ("gemini-1", LITE, "batch"),
+        tail = [
             ("cerebras", "gpt-oss-120b", "standard"), ("cloudflare", "@cf/openai/gpt-oss-20b", "standard"),
             ("openrouter", "google/gemma-4-26b-a4b-it:free", "standard"),
             ("openrouter", "nvidia/nemotron-3-ultra-550b-a55b:free", "standard"),
@@ -232,13 +231,14 @@ class BatchCase(RouterHarness):
             ("synthetic", "hf:zai-org/GLM-4.7-Flash", "standard"),
             ("cursor-cli", "grok-4.7-medium", "standard"),
         ]
-        for kind in ("draft", "bulk_label"):
-            tiers = [[(c.lane, c.model, c.mode) for c in tier] for tier in cascade[kind]]
-            self.assertEqual(tiers[0], tier0, kind)
-        self.assertEqual(
-            [(c.lane, c.model, c.mode) for c in cascade["draft"][1]],
+        self.assertEqual([[(c.lane, c.model, c.mode) for c in tier] for tier in cascade["draft"]], [
+            [("gemini-1", "gemini-3.8-flash", "batch"), *tail],
             [("gemini-1", "gemini-3.8-flash", "batch")],
-        )
+        ])
+        self.assertEqual(cascade["draft"][1][0].thinking, 2048)
+        self.assertEqual([[(c.lane, c.model, c.mode) for c in tier] for tier in cascade["bulk_label"]], [
+            [("gemini-1", LITE, "batch"), *tail],
+        ])
 
     def test_only_claude_and_gemini_take_batch_mode(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
