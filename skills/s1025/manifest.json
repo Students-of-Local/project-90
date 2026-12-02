@@ -1,0 +1,157 @@
+{
+  "id": "s1025",
+  "title": "Receptionists and Information Clerks: Enroll individuals to participate in programs and notify them of their acceptance.",
+  "domain": "Office and Administrative Support Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s1025"
+  ],
+  "scope": "Given a program enrollment request with applicant details, program eligibility rules, and seat availability, decide acceptance and produce the enrollment record and acceptance notification fields.",
+  "tags": [
+    "enrollment",
+    "program",
+    "notification",
+    "clerical"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Enroll this individual in the program if they qualify, and tell them whether they were accepted.",
+  "facts_schema": {
+    "type": "object",
+    "required": [
+      "applicant",
+      "program",
+      "seats_remaining",
+      "eligible",
+      "contact_method"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "applicant": {
+        "type": "string",
+        "description": "Full name of the individual requesting enrollment, copied exactly."
+      },
+      "program": {
+        "type": "string",
+        "description": "Exact name of the program applied to, copied exactly."
+      },
+      "seats_remaining": {
+        "type": "integer",
+        "description": "Number of open seats in the program at the time of the request."
+      },
+      "eligible": {
+        "type": "string",
+        "enum": [
+          "yes",
+          "no"
+        ],
+        "x-cues": {
+          "yes": [
+            "meets eligibility",
+            "eligible",
+            "qualifies"
+          ],
+          "no": [
+            "does not meet",
+            "not eligible",
+            "fails eligibility"
+          ]
+        },
+        "description": "Whether the applicant meets the program eligibility rules."
+      },
+      "contact_method": {
+        "type": "string",
+        "enum": [
+          "email",
+          "phone",
+          "mail"
+        ],
+        "x-cues": {
+          "email": [
+            "email",
+            "e-mail"
+          ],
+          "phone": [
+            "phone",
+            "call"
+          ],
+          "mail": [
+            "postal",
+            "mail",
+            "letter"
+          ]
+        },
+        "description": "Preferred channel for the acceptance notice."
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "applicant": "Dana Whitfield",
+      "program": "Community Literacy Track",
+      "seats_remaining": 2,
+      "eligible": "yes",
+      "contact_method": "email"
+    },
+    {
+      "applicant": "Omar Reyes",
+      "program": "Evening Language Course",
+      "seats_remaining": 0,
+      "eligible": "yes",
+      "contact_method": "phone"
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "applicant",
+      "program",
+      "status",
+      "notify_via",
+      "notice"
+    ],
+    "properties": {
+      "applicant": {
+        "type": "string",
+        "x-from-fact": "applicant"
+      },
+      "program": {
+        "type": "string",
+        "x-from-fact": "program"
+      },
+      "status": {
+        "type": "string",
+        "enum": [
+          "accepted",
+          "waitlisted",
+          "rejected"
+        ]
+      },
+      "notify_via": {
+        "type": "string",
+        "enum": [
+          "email",
+          "phone",
+          "mail"
+        ]
+      },
+      "notice": {
+        "type": "string",
+        "enum": [
+          "Enrollment confirmed.",
+          "Added to waitlist.",
+          "Not eligible for this program."
+        ]
+      }
+    }
+  },
+  "onet_task_ids": [
+    "760"
+  ]
+}
