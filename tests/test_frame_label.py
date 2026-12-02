@@ -113,11 +113,8 @@ class LabelCase(unittest.TestCase):
         self.dir = Path(tempfile.mkdtemp(dir=os.environ.get("TMPDIR")))
         self.addCleanup(shutil.rmtree, self.dir)
         base = load_lanes()
-        claude_models = ("claude-haiku-5-5", "claude-sonnet-5-5")
-        self.cfg = replace(base, lanes={
-            lid: replace(l, enabled=True, provider="gemini", models=claude_models) if lid in {"claude-1", "claude-2"} else l
-            for lid, l in base.lanes.items()
-        })
+        self.cfg = replace(base, lanes={lid: replace(l, enabled=True, provider="gemini") if lid in {"claude-1", "claude-2"} else l
+                                        for lid, l in base.lanes.items()})
         self.ledger = Ledger(self.dir / "state", secrets=KEYS.values(), cfg=self.cfg)
         self.out: list[str] = []
         self.runs = self.dir / "runs"
@@ -733,14 +730,9 @@ class LabelCase(unittest.TestCase):
 
 @needs("anthropic")
 class AnthropicBulkCase(unittest.TestCase):
-    def test_case09_anthropic_bulk_submit_is_refused_and_historical_poll_still_reads(self) -> None:
+    def test_case09_one_batch_with_cached_system_and_unique_ids(self) -> None:
         api = FakeAPI(self)
         target = sdk_lane("anthropic", api.url)
-        reqs = [{"custom_id": f"c{i}", "system": "SYS", "user": f"U{i}", "max_tokens": 16, "temperature": 0} for i in (1, 2)]
-        with self.assertRaisesRegex(ProviderError, "provider 'anthropic' is disabled"):
-            sdk_providers.submit_bulk(target, "claude-haiku-5-5", reqs, env=SDK_ENV)
-        self.assertEqual(api.seen, [])
-
         batch = {"id": "msgbatch_1", "type": "message_batch", "processing_status": "ended",
                  "request_counts": {"processing": 0, "succeeded": 1, "errored": 1, "canceled": 0, "expired": 0},
                  "created_at": "2026-12-01T00:00:00Z", "expires_at": "2026-12-02T00:00:00Z", "ended_at": None,
@@ -751,12 +743,36 @@ class AnthropicBulkCase(unittest.TestCase):
                         "type": "invalid_request_error", "message": "Your credit balance is too low"}}}},
                     {"custom_id": "c3", "result": {"type": "succeeded", "message": {
                         **message(), "content": [], "stop_reason": "refusal"}}}]
-        api.replies += [(200, {}, batch), (200, {}, batch),
+        api.replies += [(200, {}, batch), (200, {}, batch), (200, {}, batch),
                         (200, {"content-type": "application/x-jsonl"}, "".join(json.dumps(r) + "\n" for r in rows_out))]
+        reqs = [{"custom_id": f"c{i}", "system": "SYS", "user": f"U{i}", "max_tokens": 16, "temperature": 0} for i in (1, 2, 3)]
+        reqs[0]["schema"] = {"type": "object"}
+        self.assertEqual(sdk_providers.submit_bulk(target, "claude-haiku-5-5", reqs, env=SDK_ENV), "msgbatch_1")
+        self.assertEqual(len(api.seen), 1)
+        path, _, body = api.seen[0]
+        sent = json.loads(body)["requests"]
+        self.assertTrue(path.endswith("/v1/messages/batches"), path)
+        self.assertEqual([r["custom_id"] for r in sent], ["c1", "c2", "c3"])
+        for r in sent:
+            self.assertEqual(r["params"]["system"], [{"type": "text", "text": "SYS", "cache_control": {"type": "ephemeral"}}])
+            self.assertNotIn("temperature", r["params"])
+            self.assertEqual((r["params"]["thinking"], r["params"]["max_tokens"]), ({"type": "disabled"}, 16))
+        self.assertEqual(sent[0]["params"]["output_config"],
+                         {"format": {"type": "json_schema", "schema": {"type": "object"}}})
+        self.assertNotIn("output_config", sent[1]["params"])
         polled = sdk_providers.poll_bulk(target, "msgbatch_1", env=SDK_ENV)
         self.assertEqual([(i.custom_id, i.reply.text if i.reply else None, i.reply.refused if i.reply else None, i.error)
                           for i in polled.items],
                          [("c1", "OK", False, ""), ("c2", None, None, "exhausted"), ("c3", "", True, "")])
+
+    def test_c01_a_claude_refusal_is_marked_refused_with_no_text(self) -> None:
+        api = FakeAPI(self)
+        api.replies += [(200, {}, {**message(), "content": [], "stop_reason": "refusal"}), (200, {}, message())]
+        target = sdk_lane("anthropic", api.url)
+        refused = call(target, "claude-haiku-5-5", "hi", output_cap=16, thinking=0, env=SDK_ENV)
+        self.assertEqual((refused.refused, refused.text), (True, ""))
+        answered = call(target, "claude-haiku-5-5", "hi", output_cap=16, thinking=0, env=SDK_ENV)
+        self.assertEqual((answered.refused, answered.text), (False, "OK"))
 
 
 @needs("google.genai")

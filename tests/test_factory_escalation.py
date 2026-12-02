@@ -15,7 +15,7 @@ from p90.factory.router import NoOpenLane, RouteError, load_cascade
 from tests.test_factory_router import CFG, FAKE, HAIKU, LITE, RouterHarness
 
 D = Decimal
-FLASH = "gemini-3.8-flash"
+SONNET = "claude-sonnet-5-5"
 
 
 class EscalationCase(RouterHarness):
@@ -26,18 +26,18 @@ class EscalationCase(RouterHarness):
         record_outcome(self.ledger, family, stage, model, False)
 
     def test_escalates_only_after_two_failures_on_the_same_family_stage(self) -> None:
-        self.gate_fail(FLASH)
-        self.gate_fail(FLASH, family="other")
-        self.gate_fail(FLASH, stage="generator")
-        record_outcome(self.ledger, "f1", "spec", FLASH, True)
-        self.assertEqual((self.draft(), self.calls[-1][2]), (FLASH, 10))
+        self.gate_fail(HAIKU)
+        self.gate_fail(HAIKU, family="other")
+        self.gate_fail(HAIKU, stage="generator")
+        record_outcome(self.ledger, "f1", "spec", HAIKU, True)
+        self.assertEqual((self.draft(), self.calls[-1][2]), (HAIKU, 10))
         self.gate_fail("gpt-oss-120b")  # any model of the cheaper tier counts
-        self.assertEqual((self.draft(), self.calls[-1][2]), (FLASH, 10 + 2048))
-        self.assertEqual((self.draft("fresh"), self.calls[-1][2]), (FLASH, 10))
+        self.assertEqual(self.draft(), SONNET)
+        self.assertEqual((self.draft("fresh"), self.calls[-1][2]), (HAIKU, 10))
 
     def test_closed_lanes_never_escalate(self) -> None:
         """A2-r1 #41 LOW 14: one real failure plus repeated refusals must not add up to an escalation."""
-        self.gate_fail(FLASH)
+        self.gate_fail(HAIKU)
         for candidate in load_cascade(CFG)["draft"][0]:
             self.ledger.mark_exhausted(candidate.lane, "test")
         for _ in range(3):
@@ -52,10 +52,10 @@ class EscalationCase(RouterHarness):
         for n, (family, stage) in enumerate((("f1", "spec"), ("f1", "spec"), ("f1", "generator"), ("f2", "spec"))):
             router.route("draft", f"hello {n}", 10, family_id=family, stage=stage)
         router.smoke("gemini-1")
-        self.gate_fail(FLASH)
-        record_outcome(self.ledger, "f1", "spec", FLASH, True)
-        record_outcome(self.ledger, "f1", "spec", FLASH, True)
-        self.gate_fail(FLASH, family="f2")
+        self.gate_fail(HAIKU)
+        record_outcome(self.ledger, "f1", "spec", HAIKU, True)
+        record_outcome(self.ledger, "f1", "spec", HAIKU, True)
+        self.gate_fail(HAIKU, family="f2")
         spent = {f: sum(D(str(r["cost_usd"])) for r in self.ledger.records() if r["family_id"] == f) for f in ("f1", "f2")}
         rows = {row["family_id"]: row for row in report(self.ledger)}
         self.assertEqual(set(rows), {"f1", "f2"}, "smoke calls belong to no family")

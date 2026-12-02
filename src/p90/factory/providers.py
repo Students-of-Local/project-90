@@ -21,9 +21,10 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from p90.factory.lanes import ANTHROPIC_ALLOWED_MODELS, CLI_PROVIDERS, DISABLED_PROVIDERS, Lane
+from p90.factory.lanes import CLI_PROVIDERS, CREDIT_ONLY_PROVIDERS, Lane
 
 TIMEOUT_SECONDS = 180
+CLI_TIMEOUT_SECONDS = TIMEOUT_SECONDS * 5  # 900s: cursor-agent runs multi-file prompts without per-call billing
 MAX_RETRY_AFTER = 3600.0
 USER_AGENT = "project-90-factory"
 # Gemini adds this to ordinary rate limits, so it is not a sign of a billing stop.
@@ -184,10 +185,11 @@ def call_cli(lane: Lane, model: str, prompt: str, *, env: Mapping[str, str], sec
         try:
             done = subprocess.run(
                 argv, input=stdin, capture_output=True, text=True, cwd=workdir,
-                env=cli_env(env, secrets), timeout=TIMEOUT_SECONDS * 3,
+                env=cli_env(env, secrets), timeout=CLI_TIMEOUT_SECONDS,
             )
         except subprocess.TimeoutExpired:
-            raise ProviderError("timeout", "command timed out", maybe_billed=True) from None
+            # Subscription CLI has $0 per-call cost: not per-call billed, so the router falls through without parking.
+            raise ProviderError("timeout", "command timed out", maybe_billed=False) from None
         except OSError:
             raise ProviderError("client", f"{argv[0]} could not be run") from None
     try:
@@ -211,11 +213,11 @@ def call_cli(lane: Lane, model: str, prompt: str, *, env: Mapping[str, str], sec
 def call(
     lane: Lane, model: str, prompt: str, *, output_cap: int, thinking: int,
     env: Mapping[str, str] = os.environ, secrets: tuple[str, ...] = (), json_output: bool = False,
-    allow_anthropic: bool = False,
+    response_schema: dict | None = None,
 ) -> Reply:
     """`output_cap` is the whole output limit; the `thinking` budget is already inside it."""
-    if lane.provider in DISABLED_PROVIDERS and not (allow_anthropic and model in ANTHROPIC_ALLOWED_MODELS):
-        raise ProviderError("client", f"provider {lane.provider!r} is disabled; nothing was sent")
+    if lane.provider in CREDIT_ONLY_PROVIDERS and lane.kind != "credit":
+        raise ProviderError("client", f"provider {lane.provider!r} is restricted to prepaid credit lanes; nothing was sent")
     if lane.free_models_only and not model.endswith(":free"):
         raise ProviderError("client", "free-only lane: a model without ':free' was refused; nothing was sent")
     if model not in lane.models:
@@ -231,7 +233,6 @@ def call(
     if lane.provider == "gemini":
         return sdk_providers.call_gemini(
             lane, model, prompt, output_cap=output_cap, thinking=thinking, env=env, json_output=json_output,
+            response_schema=response_schema,
         )
-    return sdk_providers.call_anthropic(
-        lane, model, prompt, output_cap=output_cap, thinking=thinking, env=env, allow_anthropic=allow_anthropic,
-    )
+    return sdk_providers.call_anthropic(lane, model, prompt, output_cap=output_cap, thinking=thinking, env=env)

@@ -117,12 +117,12 @@ class UnknownFamily(unittest.TestCase):
             (["claude-haiku-5-5"], ("coverage_gemini", "gemini-3.8-flash")),
             (["gemini-3.1-flash-lite"], ("coverage_sonnet", "claude-sonnet-5-5")),
             (["gpt-oss-120b"], ("coverage_sonnet", "claude-sonnet-5-5")),
-            (["claude-haiku-5-5", "gpt-oss-120b"], ("coverage_gemini", "gemini-3.8-flash")),
+            (["gpt-oss-120b", "claude-haiku-5-5"], ("coverage_gemini", "gemini-3.8-flash")),
         ]
         for authors, checker in table:
             self.assertEqual(coverage_checker(authors), checker, authors)
         with self.assertRaisesRegex(QueueError, "^no coverage checker outside the skill authors' families$"):
-            coverage_checker(["claude-haiku-5-5", "gemini-3.8-flash"])
+            coverage_checker(["gemini-3.1-flash-lite", "claude-haiku-5-5"])
         with self.assertRaisesRegex(QueueError, "^unknown author family$"):
             coverage_checker(["claude-haiku-5-5", "auto"])
 

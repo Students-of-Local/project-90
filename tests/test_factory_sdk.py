@@ -78,21 +78,21 @@ def api_error(kind: str, text: str) -> dict:
 
 @needs("anthropic")
 class AnthropicSDKCase(ProviderCase):
-    def test_anthropic_calls_and_batch_submits_are_hard_refused_with_no_network(self) -> None:
-        """Hard provider refusal: even direct SDK calls refuse Anthropic without touching the network."""
+    def test_non_credit_anthropic_lanes_are_refused_with_no_network(self) -> None:
+        """Paid/subscription Anthropic lanes are refused without touching the network; credit lanes work."""
         from p90.factory import sdk_providers
 
         api = FakeAPI(self)
-        target = lane("anthropic", api.url)
+        sub = dataclasses.replace(lane("anthropic", api.url), kind="subscription")
         for fn in (
-            lambda: call(target, "claude-sonnet-5-5", "hi", output_cap=16, thinking=0, env=ENV),
-            lambda: sdk_providers.call_anthropic(target, "claude-haiku-5-5", "hi", output_cap=16, thinking=0, env=ENV),
-            lambda: submit_batch(target, "claude-haiku-5-5", "hi", output_cap=16, thinking=0, custom_id="c1", env=ENV),
+            lambda: call(sub, "claude-sonnet-5-5", "hi", output_cap=16, thinking=0, env=ENV),
+            lambda: sdk_providers.call_anthropic(sub, "claude-haiku-5-5", "hi", output_cap=16, thinking=0, env=ENV),
+            lambda: submit_batch(sub, "claude-haiku-5-5", "hi", output_cap=16, thinking=0, custom_id="c1", env=ENV),
             lambda: sdk_providers.submit_anthropic_batch(
-                target, "claude-haiku-5-5", "hi", output_cap=16, thinking=0, custom_id="c1", env=ENV,
+                sub, "claude-haiku-5-5", "hi", output_cap=16, thinking=0, custom_id="c1", env=ENV,
             ),
             lambda: sdk_providers.submit_bulk(
-                target, "claude-haiku-5-5",
+                sub, "claude-haiku-5-5",
                 [{"custom_id": "c1", "system": "S", "user": "U", "max_tokens": 16, "temperature": 0}],
                 env=ENV,
             ),
@@ -100,11 +100,43 @@ class AnthropicSDKCase(ProviderCase):
             with self.assertRaises(ProviderError) as caught:
                 fn()
             self.assertEqual(caught.exception.kind, "client")
-            self.assertIn("provider 'anthropic' is disabled", caught.exception.reason)
-        self.assertEqual(api.seen, [], "disabled anthropic provider must never touch the network")
+            self.assertIn("prepaid credit lanes", caught.exception.reason)
+        self.assertEqual(api.seen, [], "non-credit anthropic lane must never touch the network")
 
-    def test_historical_batch_poll_still_collects_and_parses_usage(self) -> None:
-        """Polling an already-paid historical Anthropic batch stays read-only and parses thinking/cache/truncation."""
+    def test_reply_errors_and_no_sdk_retries(self) -> None:
+        api = FakeAPI(self)
+        target = lane("anthropic", api.url)
+        api.replies.append((200, {}, message(output_tokens_details={"thinking_tokens": 2})))
+        reply = call(target, "claude-sonnet-5-5", "hi", output_cap=16, thinking=0, env=ENV)
+        self.assertEqual((reply.text, reply.tokens_in, reply.tokens_out, reply.tokens_thinking, reply.truncated),
+                         ("OK", 7, 3, 2, False))
+        self.assertEqual(json.loads(api.seen[0][2])["thinking"], {"type": "between_tools"})
+
+        cut_msg = {**message(output_tokens=18048, output_tokens_details={"thinking_tokens": 9875}),
+                   "stop_reason": "max_tokens", "content": [{"type": "text", "text": '{"files": {"skills/rate-metrics/'}]}
+        api.replies.append((200, {}, cut_msg))
+        cut = call(target, "claude-sonnet-5-5", "hi", output_cap=18048, thinking=2048, env=ENV)
+        self.assertTrue(cut.truncated)
+        self.assertEqual((cut.tokens_out, cut.tokens_thinking), (8173, 9875))
+
+        api.replies.append((400, {}, api_error("invalid_request_error", f"Your credit balance is too low {KEY}")))
+        self.assertEqual(self.failure(target, MODELS[0]).kind, "exhausted")
+        for status, kind in ((429, "rate_limit"), (500, "server")):
+            api.replies.append((status, {"retry-after": "30"}, api_error("api_error", "no")))
+            error = self.failure(target, MODELS[0])
+            self.assertEqual((error.kind, error.retry_after), (kind, 30.0))
+        self.assertEqual(len(api.seen), 5, "the SDK must not retry on its own")
+        api.replies.append((400, {}, {**api_error("billing_error", "stop"), "error": {
+            "type": "billing_error", "message": "stop", "details": {"error_code": "enforced_spend_limit_reached"}}}))
+        self.assertEqual(self.failure(target, MODELS[0]).kind, "exhausted", "error_code must reach classify")
+
+    def test_cache_writes_are_charged_at_twice_the_input_rate(self) -> None:
+        api = FakeAPI(self)
+        api.replies.append((200, {}, message(cache_creation_input_tokens=10, cache_read_input_tokens=4)))
+        reply = call(lane("anthropic", api.url), "claude-haiku-5-5", "hi", output_cap=16, thinking=0, env=ENV)
+        self.assertEqual(reply.tokens_in, 7 + 2 * 10 + 4)
+
+    def test_batch_submit_and_poll_collects_and_parses_usage(self) -> None:
         api = FakeAPI(self)
         target = lane("anthropic", api.url)
         batch = {
@@ -124,9 +156,12 @@ class AnthropicSDKCase(ProviderCase):
         )
         api.replies += [
             (200, {}, batch),
+            (200, {}, batch),
             (200, {}, ended), (200, {}, ended), (200, {"content-type": "application/x-jsonl"}, rows_jsonl),
             (200, {}, ended), (200, {}, ended), (200, {"content-type": "application/x-jsonl"}, rows_jsonl),
         ]
+        self.assertEqual(submit_batch(target, "claude-haiku-5-5", "hi", output_cap=16, thinking=0, custom_id="c1", env=ENV),
+                         "msgbatch_1")
         self.assertIsNone(poll_batch(target, "msgbatch_1", "c1", env=ENV))
         reply = poll_batch(target, "msgbatch_1", "c1", env=ENV)
         self.assertEqual((reply.text, reply.tokens_in, reply.tokens_out, reply.tokens_thinking, reply.truncated),
@@ -199,6 +234,34 @@ class GeminiSDKCase(ProviderCase):
         self.assertEqual(sync_json.get("responseMimeType"), "application/json")
         self.assertEqual(batch_req["request"]["generationConfig"].get("responseMimeType"), "application/json")
         self.assertNotIn("responseMimeType", sync_plain)
+
+    def test_response_schema_is_serialized_on_sync_and_batch_for_gemini(self) -> None:
+        """response_mime_type alone lets Gemini emit inline manifest objects or omit files; response_schema pins the contract."""
+        from p90.factory.author import files_response_schema
+
+        api = FakeAPI(self)
+        target = dataclasses.replace(lane("gemini", api.url), models=("gemini-3.8-flash",))
+        schema = files_response_schema(("skills/s0285/manifest.json", "skills/s0285/SKILL.md"), require_all=True)
+        candidate = {"content": {"role": "model", "parts": [{"text": '{"files": {"skills/s0285/manifest.json": "{}", "skills/s0285/SKILL.md": "#"}}'}]},
+                     "finishReason": "STOP"}
+        api.replies += [
+            (200, {}, {"candidates": [candidate], "usageMetadata": {}, "responseId": "g1"}),
+            (200, {}, {"name": "batches/b1", "metadata": {"state": "BATCH_STATE_PENDING"}}),
+        ]
+        call(target, "gemini-3.8-flash", "hi", output_cap=16, thinking=0, env=ENV, json_output=True, response_schema=schema)
+        submit_batch(target, "gemini-3.8-flash", "hi", output_cap=16, thinking=0, custom_id="c1", env=ENV,
+                     json_output=True, response_schema=schema)
+        sync_cfg = json.loads(api.seen[0][2])["generationConfig"]
+        [batch_req] = json.loads(api.seen[1][2])["batch"]["inputConfig"]["requests"]["requests"]
+        batch_cfg = batch_req["request"]["generationConfig"]
+        for cfg in (sync_cfg, batch_cfg):
+            self.assertEqual(cfg.get("responseMimeType"), "application/json")
+            files_schema = cfg["responseSchema"]["properties"]["files"]
+            self.assertEqual(files_schema["type"], "OBJECT")
+            self.assertEqual(sorted(files_schema["required"]), ["skills/s0285/SKILL.md", "skills/s0285/manifest.json"])
+            self.assertEqual(files_schema["properties"]["skills/s0285/manifest.json"]["type"], "STRING")
+            self.assertNotIn("additionalProperties", json.dumps(cfg["responseSchema"]))
+            self.assertNotIn("minProperties", json.dumps(cfg["responseSchema"]))
 
     def test_batch_submit_then_collect(self) -> None:
         """Gemini batch at half price (A2-r1 #42 BLOCK 4, the gemini-1 slot)."""

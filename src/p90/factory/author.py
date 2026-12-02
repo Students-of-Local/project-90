@@ -16,6 +16,7 @@ import secrets
 import shutil
 import tempfile
 from collections import Counter
+from collections.abc import Iterable
 from functools import cached_property
 from pathlib import Path, PurePosixPath
 from string import Template
@@ -67,7 +68,9 @@ Reply with one JSON object and nothing else (a ```json fence around it is fine):
 
 {"files": {"<repo path>": "<the whole file content>"}}
 
+Every value under `"files"` must be a single JSON string (including JSON files like `manifest.json`: serialize them as escaped strings, never inline JSON objects) with properly escaped quotes and `\\n` newlines.
 Allowed paths, and no others: $allowed. Any other path refuses the whole reply."""
+SAFE_KEY = re.compile(r"^[A-Za-z0-9_./-]{1,64}$")
 CHECKERS = {"check_grade", "check_runtime"}
 # Assertions that hold only when their first argument, the checker's result, is not empty.
 NOT_EMPTY = {"assertTrue", "assertNotEqual", "assertGreater", "assertGreaterEqual"}
@@ -86,6 +89,73 @@ def main(nonce, pattern):
     sys.__stdout__.flush()
 main(sys.stdin.readline().strip(), sys.argv[1])
 """
+
+
+def files_response_schema(allowed: Iterable[str], *, require_all: bool = True) -> dict:
+    """OpenAPI 3.0 schema for Gemini constrained decoding: `{"files": {"<allowed path>": "<str>"}}`.
+
+    Omits `additionalProperties` and `minProperties` because the Gemini Developer API v1 rejects them.
+    """
+    paths = sorted(allowed)
+    files_obj: dict = {
+        "type": "OBJECT",
+        "properties": {path: {"type": "STRING"} for path in paths},
+    }
+    if require_all:
+        files_obj["required"] = paths
+    return {
+        "type": "OBJECT",
+        "properties": {"files": files_obj},
+        "required": ["files"],
+    }
+
+
+def _safe_key_label(key: object) -> str:
+    return key if isinstance(key, str) and SAFE_KEY.fullmatch(key) else "<key>"
+
+
+def diagnose_reply(text: str) -> str:
+    """Secret-safe structural diagnosis of why `parse_reply(text)` refused a reply. Never echoes content."""
+    if not text or not text.strip():
+        return f"empty reply (chars={len(text)})"
+    if "{" not in text:
+        return f"no JSON object start '{{' (chars={len(text)})"
+    decoder = json.JSONDecoder()
+    start, decoded, last_top_keys, last_files, has_files = 0, 0, None, None, False
+    first_error: str | None = None
+    while (open_at := text.find("{", start)) >= 0:
+        try:
+            value, end = decoder.raw_decode(text, open_at)
+        except json.JSONDecodeError as exc:
+            if first_error is None:
+                first_error = f"{exc.msg} at pos {exc.pos} (line {exc.lineno} col {exc.colno})"
+            start = open_at + 1
+            continue
+        except RecursionError:
+            if first_error is None:
+                first_error = f"RecursionError at pos {open_at}"
+            start = open_at + 1
+            continue
+        decoded += 1
+        if isinstance(value, dict):
+            last_top_keys = [_safe_key_label(k) for k in list(value.keys())[:8]]
+            if "files" in value:
+                has_files = True
+                last_files = value["files"]
+        start = end
+    if has_files:
+        if not isinstance(last_files, dict):
+            return f"files is {type(last_files).__name__}, expected dict (chars={len(text)})"
+        if not last_files:
+            return f"files map is empty (chars={len(text)})"
+        bad = [f"{_safe_key_label(k)}:{type(v).__name__}" for k, v in last_files.items()
+               if not (isinstance(k, str) and isinstance(v, str))][:6]
+        if bad:
+            return f"non-string files values ({', '.join(bad)}; chars={len(text)})"
+    if decoded:
+        keys = ", ".join(last_top_keys or [])
+        return f"{decoded} JSON object(s) decoded, none with 'files' key (last keys=[{keys}]; chars={len(text)})"
+    return f"no complete JSON object decoded ({first_error or 'unknown error'}; chars={len(text)})"
 
 
 def parse_reply(text: str) -> dict[str, str]:
@@ -333,6 +403,8 @@ class Author:
         try:
             files = parse_reply(result.text)
         except QueueError:
+            LOG.warning("family %s stage %s (%s/%s): reply not parseable: %s",
+                        ctx.family_id, ctx.stage, result.lane, result.model, diagnose_reply(result.text))
             self.fail(ctx, result.model, "reply not parseable")
         refused = bad_path(ctx.worktree, files, allowed)
         if refused is not None:
@@ -358,7 +430,10 @@ class Author:
             template_check=(template / "scripts" / "check.py").read_text(encoding="utf-8").strip(),
             reply_format=Template(REPLY_FORMAT).substitute(allowed=", ".join(sorted(allowed))),
         )
-        result = self.router.route("draft", prompt, SPEC_MAX_TOKENS, family_id=ctx.family_id, stage="spec")
+        result = self.router.route(
+            "draft", prompt, SPEC_MAX_TOKENS, family_id=ctx.family_id, stage="spec",
+            response_schema=files_response_schema(allowed, require_all=True),
+        )
         if model_family(result.model) == "unknown":  # later stages pick other families by this one
             self.fail(ctx, result.model, "unknown author family")
         self.take(ctx, result, allowed)
@@ -417,7 +492,10 @@ class Author:
         }
         prompt = fill("generator_a.md", family_id=ctx.family_id, manifest=manifest_text.strip(),
                       reply_format=Template(REPLY_FORMAT).substitute(allowed=paths["gen"]), **shared)
-        result = self.router.route("draft", prompt, GEN_MAX_TOKENS, family_id=ctx.family_id, stage="generator")
+        result = self.router.route(
+            "draft", prompt, GEN_MAX_TOKENS, family_id=ctx.family_id, stage="generator",
+            response_schema=files_response_schema((paths["gen"],), require_all=True),
+        )
         self.take(ctx, result, {paths["gen"]})
         gen = ctx.worktree / paths["gen"]
         try:
@@ -509,8 +587,11 @@ class Author:
         Returns the reply's model and the script's text.
         """
         prompt = fill(prompt_name, reply_format=Template(REPLY_FORMAT).substitute(allowed=script), **shared)
-        result = self.router.route(kind, prompt, GEN_MAX_TOKENS, family_id=ctx.family_id, stage=stage,
-                                   avoid=frozenset(family for family, _whose in banned))
+        result = self.router.route(
+            kind, prompt, GEN_MAX_TOKENS, family_id=ctx.family_id, stage=stage,
+            avoid=frozenset(family for family, _whose in banned),
+            response_schema=files_response_schema((script,), require_all=True),
+        )
         found = model_family(result.model)
         if found == "unknown":
             self.fail(ctx, result.model, f"{writer} writer's model family is unknown", stage)
@@ -522,6 +603,8 @@ class Author:
         try:
             files = parse_reply(result.text)
         except QueueError:
+            LOG.warning("family %s stage %s (%s/%s): reply not parseable: %s",
+                        ctx.family_id, stage, result.lane, result.model, diagnose_reply(result.text))
             self.fail(ctx, result.model, "reply not parseable", stage)
         extra = sorted(set(files) - {script})
         if extra or script not in files:
@@ -623,7 +706,10 @@ class Author:
                 manifest_json=before_text.strip(),
                 reply_format=Template(REPLY_FORMAT).substitute(allowed=", ".join(sorted(allowed))),
             )
-            result = self.router.route("draft", prompt, GEN_MAX_TOKENS, family_id=ctx.family_id, stage="dev_eval")
+            result = self.router.route(
+                "draft", prompt, GEN_MAX_TOKENS, family_id=ctx.family_id, stage="dev_eval",
+                response_schema=files_response_schema(allowed, require_all=False),
+            )
             fixer = result.model
             self.take(ctx, result, allowed)
             if manifest.is_symlink() or not manifest.is_file() or manifest.read_text(encoding="utf-8") != before_text:

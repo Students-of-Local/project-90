@@ -43,6 +43,15 @@ TASK_STATEMENTS = Path("research/frame/onet/task_statements.csv")
 COVERAGE_BLOCK = re.compile(r"<!-- coverage:begin -->\n(.*?)<!-- coverage:end -->", re.S)
 VERDICTS = ("represents", "narrower", "different")
 COVERAGE_MAX_TOKENS = 1000
+COVERAGE_RESPONSE_SCHEMA = {
+    "type": "OBJECT",
+    "properties": {
+        "task_id": {"type": "STRING"},
+        "verdict": {"type": "STRING", "enum": list(VERDICTS)},
+        "reason": {"type": "STRING"},
+    },
+    "required": ["task_id", "verdict", "reason"],
+}
 # RUBRIC.md item 9b: Sonnet, unless a Claude model wrote skill text; then Gemini. (family, kind, model)
 CHECKERS = (("anthropic", "coverage_sonnet", "claude-sonnet-5-5"), ("google", "coverage_gemini", "gemini-3.8-flash"))
 
@@ -320,7 +329,10 @@ class Grader:
                 f"Occupation: {titles.get(tid, 'unknown')} (O*NET-SOC {task['onet_soc']})",
                 f"Task statement: {task['statement']}", "", "Held-out cases:", *cases,
             ])
-            result = self.router.route(kind, prompt, COVERAGE_MAX_TOKENS, family_id=sid, stage="coverage")
+            result = self.router.route(
+                kind, prompt, COVERAGE_MAX_TOKENS, family_id=sid, stage="coverage",
+                response_schema=COVERAGE_RESPONSE_SCHEMA,
+            )
             if result.model != checker:
                 raise QueueError(f"coverage checker must be {checker}")
             row = {"task_id": tid, "sample_no": task["sample_no"], "skill": sid, "skill_sha256": sha,

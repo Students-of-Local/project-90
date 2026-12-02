@@ -13,7 +13,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from p90.factory.lanes import Lane
-from p90.factory.providers import ProviderError, call, classify, parse_retry_after, usage_limit_wait
+from p90.factory.providers import CLI_TIMEOUT_SECONDS, ProviderError, call, classify, parse_retry_after, usage_limit_wait
 
 KEY = "sk-fake-0123456789abcdef"
 ENV = {"K": KEY, "ACCT": "acct-fake-42"}
@@ -228,6 +228,24 @@ class AdapterCase(ProviderCase):
             self.assertIsNone(usage_limit_wait(text), text)
         for text in ("Claude AI usage limit reached|1", "You've hit your limit", "Weekly limit reached"):
             self.assertIsNotNone(usage_limit_wait(text), text)
+
+    def test_cursor_cli_uses_extended_timeout_and_timeout_is_not_maybe_billed(self) -> None:
+        """Live 2026-12-01 failure: 540s cursor-agent timeout parked cursor-cli for 3600s."""
+        import subprocess
+
+        self.assertGreaterEqual(CLI_TIMEOUT_SECONDS, 900)
+        seen_timeout: list[int] = []
+
+        def fake_run(argv, **kwargs):
+            seen_timeout.append(kwargs["timeout"])
+            raise subprocess.TimeoutExpired(argv, kwargs["timeout"])
+
+        with mock.patch("p90.factory.providers.subprocess.run", side_effect=fake_run):
+            with self.assertRaises(ProviderError) as caught:
+                call(lane("cursor-cli", kind="subscription"), "auto", "say hi", output_cap=16, thinking=0, env={})
+        self.assertEqual(seen_timeout, [CLI_TIMEOUT_SECONDS])
+        self.assertEqual((caught.exception.kind, caught.exception.reason, caught.exception.maybe_billed),
+                         ("timeout", "command timed out", False))
 
 
 if __name__ == "__main__":
