@@ -1,54 +1,30 @@
-# Rate, Percentage and Average Metrics (Project 90, <= 3B Tier)
+# Rate, Percentage and Average Metrics
 
-Compute reporting metrics (on-time delivery, fulfillment rate, inventory turns, defect percentage, or average defects per unit) using exact formulas rounded to 2 decimal places.
+For each case, copy the numbers from the input into a JSON object. Do NOT compute the metric yourself; a script does the arithmetic.
 
 ## Output Format
 
-Return ONLY a raw JSON object with no markdown fences, commentary, or extra keys:
+Return ONLY a raw JSON object, no fences, no commentary:
 
 ```json
-{
-  "metric_id": "<metric_id>",
-  "metric_type": "<metric_type>",
-  "metric_value": 0.00,
-  "unit": "<percent|turns|defects_per_unit>"
-}
+{"metric_id": "<copied exactly>", "metric_type": "<one of the five types>", "numerator": 0, "denominator": 0}
 ```
 
-## Metric Rules & Units
+## Steps
 
-1. `on_time_delivery_rate`: `(numerator / denominator) * 100`, unit is `"percent"`.
-2. `order_fulfillment_rate`: `(numerator / denominator) * 100`, unit is `"percent"`.
-3. `inventory_turns`: `numerator / denominator`, unit is `"turns"`.
-4. `defect_percentage`: `(numerator / denominator) * 100`, unit is `"percent"`.
-5. `average_defects_per_unit`: `numerator / denominator`, unit is `"defects_per_unit"`.
-6. Round `metric_value` to 2 decimal places using standard half-up rounding (e.g. `round(val, 2)`).
+1. Copy `metric_id` exactly as written in the input.
+2. Pick `metric_type` from this list, matching the metric named in the input:
+   - `on_time_delivery_rate`: on-time delivery, OTD rate.
+   - `order_fulfillment_rate`: fill rate, order fulfillment rate.
+   - `inventory_turns`: inventory turns or turnover. Numerator is cost of sales (COGS), denominator is average inventory.
+   - `defect_percentage`: percent defective, defect percentage. Numerator is defective units, denominator is total inspected.
+   - `average_defects_per_unit`: mean defects per unit. Numerator is total defects, denominator is units inspected.
+3. For rate types (on-time, fulfillment, defect percentage), numerator is the successful/defective count and denominator is the total count.
+4. Copy the two numbers as plain numbers without commas.
 
-## Traps
+## Example
 
-- Do not wrap output in ``` fences.
-- Do not add extra keys or comments.
-- Match `metric_id` and `metric_type` exactly as given.
-- Use the exact required unit string: `percent`, `turns`, or `defects_per_unit`.
-
-## Examples
-
-### Example 1 (Task 15902 - Delivery / Fulfillment / Turns)
-Input:
-Metric ID: M-101
-Metric: on-time delivery rate
-Numerator: 475 on-time orders
-Denominator: 500 total orders
+Input: Metric ID: M-101. On-time delivery rate: 475 on-time orders out of 500 total orders.
 
 Output:
-{"metric_id": "M-101", "metric_type": "on_time_delivery_rate", "metric_value": 95.0, "unit": "percent"}
-
-### Example 2 (Task 20303 - Defect Percentage / Average)
-Input:
-Metric ID: M-201
-Metric: defect percentage
-Numerator: 15 defective parts
-Denominator: 600 inspected parts
-
-Output:
-{"metric_id": "M-201", "metric_type": "defect_percentage", "metric_value": 2.5, "unit": "percent"}
+{"metric_id": "M-101", "metric_type": "on_time_delivery_rate", "numerator": 475, "denominator": 500}
