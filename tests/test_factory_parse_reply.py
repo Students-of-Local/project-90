@@ -105,6 +105,88 @@ class ParseReply(unittest.TestCase):
             self.assertEqual([(r["model"], r["passed"]) for r in outcomes(ledger)],
                              [("claude-sonnet-5-5", False), ("claude-sonnet-5-5", False)])
 
+    def test_case_14_unescaped_skill_md_from_gemini_is_refused_and_json_mode_parses(self) -> None:
+        # Real failure shapes from the 4 post-#170 live gemini-3.8-flash batches (FinishReason.STOP,
+        # 2433 to 16052 chars): manifest.json and scripts/check.py were JSON-escaped, then SKILL.md
+        # dropped out of JSON string escaping with raw newlines and unescaped double quotes.
+        cases = (
+            (
+                "rate-metrics spec (batches/jfuxm9u1rme3cjtql06tamri0l34l6pxh5e2)",
+                {
+                    "skills/rate-metrics/manifest.json": '{\n  "id": "rate-metrics",\n  "version": "0.1.0"\n}\n',
+                    "skills/rate-metrics/SKILL.md": (
+                        "---\nname: rate-metrics\ndescription: Compute rate, percentage, and average metrics.\n---\n"
+                        '1. `defect_rate`:\n   - Formula: `round((numerator / denominator) * 100, 2)`\n'
+                        '   - Unit: `"percent"`\n'
+                    ),
+                },
+                (
+                    '```json\n{"files": {"skills/rate-metrics/manifest.json": "{\\n  \\"id\\": \\"rate-metrics\\",\\n'
+                    '  \\"version\\": \\"0.1.0\\"\\n}\\n", "skills/rate-metrics/SKILL.md": "---\nname: rate-metrics\n'
+                    'description: Compute rate, percentage, and average metrics.\n---\n'
+                    '1. `defect_rate`:\n   - Formula: `round((numerator / denominator) * 100, 2)`\n'
+                    '   - Unit: `"percent"`\n"}}\n```'
+                ),
+            ),
+            (
+                "s0151 spec (batches/8my02x9u944f0ei02kaac1cps78ni0z82uq0)",
+                {
+                    "skills/s0151/scripts/check.py": 'if __name__ == "__main__":\n    sys.exit(main())\n',
+                    "skills/s0151/SKILL.md": (
+                        "---\nname: s0151\ndescription: Calculate revenue, sales, expenses.\n---\n"
+                        'Return JSON with no explanatory text:\n\n```json\n{\n  "merchant_name": "Store Name",\n'
+                        '  "reporting_period": "January"\n}\n```\n'
+                    ),
+                },
+                (
+                    '```json\n{"files": {"skills/s0151/scripts/check.py": "if __name__ == \\"__main__\\":\\n'
+                    '    sys.exit(main())\\n", "skills/s0151/SKILL.md": "---\nname: s0151\n'
+                    'description: Calculate revenue, sales, expenses.\n---\n'
+                    'Return JSON with no explanatory text:\n\n```json\n{\n  "merchant_name": "Store Name",\n'
+                    '  "reporting_period": "January"\n}\n```\n"}}\n```'
+                ),
+            ),
+            (
+                "s0144 dev_eval (batches/61fzou9kdquo7awwbbzravt3q404c1e7p4c0)",
+                {
+                    "skills/s0144/SKILL.md": (
+                        "---\nname: s0144\ndescription: Produce a JSON confirmation e-mail.\n---\n"
+                        "Use only facts stated in the input.\n"
+                    ),
+                },
+                (
+                    '```json\n{"files": {"skills/s0144/SKILL.md": "---\nname: s0144\n'
+                    'description: Produce a JSON confirmation e-mail.\n---\n'
+                    'Use only facts stated in the input.\n"}}\n```'
+                ),
+            ),
+            (
+                "s0124 dev_eval (batches/ljaur7okbt7pt0qtk4l1axwai3asro3shggi)",
+                {
+                    "skills/s0124/scripts/check.py": 'if __name__ == "__main__":\n    main()\n',
+                    "skills/s0124/SKILL.md": (
+                        "---\nname: s0124\ndescription: Extract tax examination facts.\n---\n"
+                        'Return ONE JSON object with exactly these 7 keys:\n```json\n{\n'
+                        '  "taxpayer": "<taxpayer name>",\n  "method_books": "cash" | "accrual"\n}\n```\n'
+                    ),
+                },
+                (
+                    '```json\n{"files": {"skills/s0124/scripts/check.py": "if __name__ == \\"__main__\\":\\n'
+                    '    main()\\n", "skills/s0124/SKILL.md": "---\nname: s0124\n'
+                    'description: Extract tax examination facts.\n---\n'
+                    'Return ONE JSON object with exactly these 7 keys:\n```json\n{\n'
+                    '  "taxpayer": "<taxpayer name>",\n  "method_books": "cash" | "accrual"\n}\n```\n"}}\n```'
+                ),
+            ),
+        )
+        for label, expected, broken_raw in cases:
+            with self.subTest(label):
+                # Strict parse_reply must keep refusing unescaped newlines/quotes in raw Gemini output.
+                self.refused(broken_raw)
+                # Under Gemini response_mime_type="application/json", the exact same payload is valid JSON.
+                escaped_json_mode = json.dumps({"files": expected})
+                self.assertEqual(parse_reply(escaped_json_mode), expected)
+
 
 if __name__ == "__main__":
     unittest.main()
