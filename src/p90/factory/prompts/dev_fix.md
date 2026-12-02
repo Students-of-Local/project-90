@@ -37,6 +37,7 @@ tests and the generators are fixed: do not try to change them.
   not become an unmarked `ha_cue`, and `breakdown[].cost` must not become an open `items[].cost`). If the
   student supplies a closed value, they output that closed value itself; the renderer may only compute
   fields that were not closed strings. Do not invent a cue field to hold free text the renderer would map.
+- Do not add a new output string that is not already closed. A computed date uses `"format": "date"` or `"date-time"`. An issued identifier belongs in facts and is copied with `x-from-fact`. A narrative field (summary, findings text, title, label) is either an `enum`, an `x-from-fact` copy, or it stays out of `output_schema`.
 
 ## Closed output_schema fields (read-only)
 

@@ -82,6 +82,7 @@ $family_json
    another form or not on the calendar, a value of the wrong JSON type (an integer is never a boolean or a
    float), or a key output_schema does not declare. A key that varies by case belongs in a value: use an array of
    objects instead of a map. An `x-from-fact` mark names a fact whose type is `string` or an `enum` of strings.
+   A computed date (due date, next visit, recall date) uses `"format": "date"` or `"date-time"`; it is not free text. An issued identifier (document number, license number, permit number, claim number) is a fact in the input, copied with `x-from-fact`. Do not invent a free issued number in the output. Narrative fields (summaries, findings text, titles, labels) are an `enum` or an `x-from-fact` copy of a string fact; otherwise leave them out of `output_schema` and put the wording in `facts_schema` if the task needs it.
 
 ## Template files
 
