@@ -19,7 +19,9 @@ from decimal import Decimal
 from pathlib import Path
 
 from p90.factory import providers, sdk_providers
-from p90.factory.lanes import CLI_PROVIDERS, ConfigError, Lane, LaneConfig, load_lanes, refusal
+from p90.factory.lanes import (
+    ANTHROPIC_ALLOWED_STAGES, CLI_PROVIDERS, ConfigError, Lane, LaneConfig, load_lanes, refusal,
+)
 from p90.factory.ledger import Ledger
 from p90.factory.outcomes import failed_models
 from p90.factory.providers import ProviderError
@@ -349,7 +351,7 @@ class Router:
             LOG.info("lane %s model %s skipped: %s", lane.id, model, code)
             refused.append((lane.id, model, code, reason))
 
-        static = refusal(lane, model, committed=Decimal(0), worst=Decimal(0), now=self.now())
+        static = refusal(lane, model, committed=Decimal(0), worst=Decimal(0), now=self.now(), stage=stage)
         if static:
             return no(*static)
         missing = [n for n in (lane.key_env, lane.account_env) if n and not self.env.get(n)]
@@ -372,19 +374,21 @@ class Router:
             return no(*why)
 
         json_output = stage in JSON_STAGES
+        allow_anthropic = stage in ANTHROPIC_ALLOWED_STAGES
+        extra = {"allow_anthropic": True} if allow_anthropic else {}
         retries = {"rate_limit": 0, "server": 0}
         while True:
             try:
                 if key:
                     batch_id = self.submit(
                         lane, model, prompt, output_cap=output_cap, thinking=candidate.thinking,
-                        custom_id=key, env=self.env, json_output=json_output,
+                        custom_id=key, env=self.env, json_output=json_output, **extra,
                     )
                     self.ledger.annotate_hold(hold, batch_id=batch_id)
                     return self.collect(hold, refused)
                 reply = self.caller(
                     lane, model, prompt, output_cap=output_cap, thinking=candidate.thinking,
-                    env=self.env, secrets=self.key_values, json_output=json_output,
+                    env=self.env, secrets=self.key_values, json_output=json_output, **extra,
                 )
                 break
             except ProviderError as error:
@@ -480,7 +484,7 @@ class Router:
 MODEL_FAMILIES = (
     ("anthropic", ("claude", "haiku", "sonnet", "opus")), ("google", ("gemini", "gemma")),
     ("openai", ("gpt-oss",)), ("meta", ("llama",)), ("zai", ("glm",)), ("nvidia", ("nemotron",)),
-    ("xai", ("grok",)),
+    ("xai", ("grok",)), ("baidu", ("ernie", "baidu")),
 )
 
 

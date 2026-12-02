@@ -21,7 +21,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from p90.factory.lanes import CLI_PROVIDERS, DISABLED_PROVIDERS, Lane
+from p90.factory.lanes import ANTHROPIC_ALLOWED_MODELS, CLI_PROVIDERS, DISABLED_PROVIDERS, Lane
 
 TIMEOUT_SECONDS = 180
 MAX_RETRY_AFTER = 3600.0
@@ -211,9 +211,10 @@ def call_cli(lane: Lane, model: str, prompt: str, *, env: Mapping[str, str], sec
 def call(
     lane: Lane, model: str, prompt: str, *, output_cap: int, thinking: int,
     env: Mapping[str, str] = os.environ, secrets: tuple[str, ...] = (), json_output: bool = False,
+    allow_anthropic: bool = False,
 ) -> Reply:
     """`output_cap` is the whole output limit; the `thinking` budget is already inside it."""
-    if lane.provider in DISABLED_PROVIDERS:
+    if lane.provider in DISABLED_PROVIDERS and not (allow_anthropic and model in ANTHROPIC_ALLOWED_MODELS):
         raise ProviderError("client", f"provider {lane.provider!r} is disabled; nothing was sent")
     if lane.free_models_only and not model.endswith(":free"):
         raise ProviderError("client", "free-only lane: a model without ':free' was refused; nothing was sent")
@@ -231,4 +232,6 @@ def call(
         return sdk_providers.call_gemini(
             lane, model, prompt, output_cap=output_cap, thinking=thinking, env=env, json_output=json_output,
         )
-    return sdk_providers.call_anthropic(lane, model, prompt, output_cap=output_cap, thinking=thinking, env=env)
+    return sdk_providers.call_anthropic(
+        lane, model, prompt, output_cap=output_cap, thinking=thinking, env=env, allow_anthropic=allow_anthropic,
+    )

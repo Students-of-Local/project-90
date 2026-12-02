@@ -210,7 +210,7 @@ class Ledger:
             if until:
                 return None, ("parked", f"parked until {until.isoformat()}: {state['parked'][lane.id]['reason']}")
             committed = self.spent(lane.id) + self.held(lane.id, state)
-            refused = refusal(lane, model, committed=committed, worst=worst, now=now)
+            refused = refusal(lane, model, committed=committed, worst=worst, now=now, stage=meta.get("stage", ""))
             if refused:
                 return None, refused
             hold_id = uuid.uuid4().hex

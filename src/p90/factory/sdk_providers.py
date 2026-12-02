@@ -11,12 +11,19 @@ import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 
-from p90.factory.lanes import DISABLED_PROVIDERS, Lane
+from p90.factory.lanes import ANTHROPIC_ALLOWED_MODELS, DISABLED_PROVIDERS, Lane
 from p90.factory.providers import TIMEOUT_SECONDS, ProviderError, Reply, classify, parse_retry_after
 
 
-def call_anthropic(lane: Lane, model: str, prompt: str, *, output_cap: int, thinking: int, env: Mapping[str, str]) -> Reply:
-    raise ProviderError("client", "provider 'anthropic' is disabled; nothing was sent")
+def call_anthropic(
+    lane: Lane, model: str, prompt: str, *, output_cap: int, thinking: int,
+    env: Mapping[str, str], allow_anthropic: bool = False,
+) -> Reply:
+    if not (allow_anthropic and model in ANTHROPIC_ALLOWED_MODELS):
+        raise ProviderError("client", "provider 'anthropic' is disabled; nothing was sent")
+    client = _anthropic_client(lane, env)
+    params = _anthropic_params(model, prompt, output_cap, thinking)
+    return _anthropic_reply(_anthropic_guard(lane, lambda: client.messages.create(**params)))
 
 
 def _anthropic_params(model: str, prompt: str, output_cap: int, thinking: int) -> dict:
@@ -75,8 +82,15 @@ def _anthropic_reply(message) -> Reply:
     )
 
 
-def submit_anthropic_batch(lane: Lane, model: str, prompt: str, *, output_cap: int, thinking: int, custom_id: str, env: Mapping[str, str]) -> str:
-    raise ProviderError("client", "provider 'anthropic' is disabled; nothing was sent")
+def submit_anthropic_batch(
+    lane: Lane, model: str, prompt: str, *, output_cap: int, thinking: int,
+    custom_id: str, env: Mapping[str, str], allow_anthropic: bool = False,
+) -> str:
+    if not (allow_anthropic and model in ANTHROPIC_ALLOWED_MODELS):
+        raise ProviderError("client", "provider 'anthropic' is disabled; nothing was sent")
+    client = _anthropic_client(lane, env)
+    request = {"custom_id": custom_id, "params": _anthropic_params(model, prompt, output_cap, thinking)}
+    return _anthropic_guard(lane, lambda: client.messages.batches.create(requests=[request])).id
 
 
 def poll_anthropic_batch(lane: Lane, batch_id: str, custom_id: str, *, env: Mapping[str, str]) -> Reply | None:
@@ -230,10 +244,13 @@ def poll_gemini_batch(lane: Lane, batch_id: str, custom_id: str, *, env: Mapping
 
 
 def submit_batch(lane: Lane, model: str, prompt: str, **kwargs) -> str:
-    if lane.provider in DISABLED_PROVIDERS:
-        raise ProviderError("client", f"provider {lane.provider!r} is disabled; nothing was sent")
     if lane.provider == "gemini":
+        kwargs.pop("allow_anthropic", None)
         return submit_gemini_batch(lane, model, prompt, **kwargs)
+    if lane.provider in DISABLED_PROVIDERS and not (
+        kwargs.get("allow_anthropic") and model in ANTHROPIC_ALLOWED_MODELS
+    ):
+        raise ProviderError("client", f"provider {lane.provider!r} is disabled; nothing was sent")
     kwargs.pop("json_output", None)
     return submit_anthropic_batch(lane, model, prompt, **kwargs)
 

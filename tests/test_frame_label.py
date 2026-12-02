@@ -113,8 +113,11 @@ class LabelCase(unittest.TestCase):
         self.dir = Path(tempfile.mkdtemp(dir=os.environ.get("TMPDIR")))
         self.addCleanup(shutil.rmtree, self.dir)
         base = load_lanes()
-        self.cfg = replace(base, lanes={lid: replace(l, enabled=True, provider="gemini") if lid in {"claude-1", "claude-2"} else l
-                                        for lid, l in base.lanes.items()})
+        claude_models = ("claude-haiku-5-5", "claude-sonnet-5-5")
+        self.cfg = replace(base, lanes={
+            lid: replace(l, enabled=True, provider="gemini", models=claude_models) if lid in {"claude-1", "claude-2"} else l
+            for lid, l in base.lanes.items()
+        })
         self.ledger = Ledger(self.dir / "state", secrets=KEYS.values(), cfg=self.cfg)
         self.out: list[str] = []
         self.runs = self.dir / "runs"

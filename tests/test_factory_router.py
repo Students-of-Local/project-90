@@ -30,9 +30,10 @@ D = Decimal
 # (tests.test_factory_lanes.AllowedLanes pins which those are), so those are switched back on here only;
 # claude-1/claude-2 use provider="gemini" here to exercise generic credit-lane mechanics while provider="anthropic"
 # is hard-refused (tested explicitly below).
+CLAUDE_MODELS = ("claude-haiku-5-5", "claude-sonnet-5-5")
 CFG = load_lanes()
 CFG = replace(CFG, lanes={
-    lane_id: (replace(lane, enabled=True, provider="gemini") if lane_id in {"claude-1", "claude-2"}
+    lane_id: (replace(lane, enabled=True, provider="gemini", models=CLAUDE_MODELS) if lane_id in {"claude-1", "claude-2"}
               else replace(lane, enabled=True) if lane_id in {"cloudflare", "huggingface"} else lane)
     for lane_id, lane in CFG.lanes.items()
 })
@@ -356,6 +357,22 @@ class RouterCase(RouterHarness):
             blocked.route("t", "spec prompt", SPEC_MAX_TOKENS, family_id="rate-metrics", stage="spec")
         self.assertEqual(self.calls, [], "a disabled anthropic provider must never be called")
         self.assertEqual(caught.exception.refused[0][2], "disabled")
+
+        # RUBRIC 9b coverage checks ARE allowed on real claude-1 Sonnet, while non-coverage stages stay refused.
+        cov = blocked.route("t", "coverage prompt", 1000, family_id="rate-metrics", stage="coverage")
+        self.assertEqual((cov.lane, cov.model), ("claude-1", "claude-sonnet-5-5"))
+
+        # Google + Nvidia avoided (rate-metrics heldout_gen_not_google) falls back to Baidu ERNIE on OpenRouter.
+        self.ledger.park("cerebras", self.clock + timedelta(hours=1), "402")
+        real_router = Router(
+            load_lanes(), None, self.ledger, env=FAKE, caller=self.caller, now=lambda: self.clock,
+            sleep=self.waits.append, jitter=lambda: 0.5, batch=(self.submit, self.poll), batch_wait=0,
+        )
+        res = real_router.route(
+            "heldout_gen_not_google", "gen", 100, family_id="rate-metrics", stage="heldout_gen",
+            avoid=frozenset({"google", "nvidia"}),
+        )
+        self.assertEqual((res.lane, res.model), ("openrouter", "baidu/ernie-5.5-flash-preview:free"))
 
         # Non-thinking models keep the exact stage max_tokens cap with no extra reserve.
         self.router(("claude-1", HAIKU)).route("t", "spec prompt", SPEC_MAX_TOKENS)

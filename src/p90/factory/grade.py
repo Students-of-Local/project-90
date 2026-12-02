@@ -43,13 +43,8 @@ TASK_STATEMENTS = Path("research/frame/onet/task_statements.csv")
 COVERAGE_BLOCK = re.compile(r"<!-- coverage:begin -->\n(.*?)<!-- coverage:end -->", re.S)
 VERDICTS = ("represents", "narrower", "different")
 COVERAGE_MAX_TOKENS = 1000
-# RUBRIC.md item 9b: non-Anthropic coverage checkers outside the skill authors' families. (family, kind, model)
-CHECKERS = (
-    ("google", "coverage_gemini", "gemini-3.8-flash"),
-    ("nvidia", "coverage_nvidia", "nvidia/nemotron-3-ultra-550b-a55b:free"),
-    ("openai", "coverage_openai", "gpt-oss-120b"),
-    ("zai", "coverage_zai", "hf:zai-org/GLM-4.7-Flash"),
-)
+# RUBRIC.md item 9b: Sonnet, unless a Claude model wrote skill text; then Gemini. (family, kind, model)
+CHECKERS = (("anthropic", "coverage_sonnet", "claude-sonnet-5-5"), ("google", "coverage_gemini", "gemini-3.8-flash"))
 
 
 def coverage_checker(authors: Iterable[str]) -> tuple[str, str]:
