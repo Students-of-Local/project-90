@@ -339,6 +339,120 @@ class OlderSpecRewinds(QueueHarness):
         self.assertEqual(len(self.lines()), 3)
         self.assertTrue(all(line["cause"] == "older factory" for line in self.lines()))
 
+    def test_older_spec_at_heldout_rewinds_to_claimed_without_spending_a_try(self) -> None:
+        """Live 2026-12-02 (s0467, s0350): a family already past generator when GATES changes hits
+        check_protocol -> OlderSpec at heldout. Before any blind attempt starts, the queue must
+        auto-rewind to claimed with attempts=0 and cause='older factory', then rebuild cleanly."""
+        self.queue.resume(builder("v1"), gate=until(4))
+        self.assertEqual((self.family()["stage"], self.family()["status"], self.family()["attempts"]),
+                         ("dev_eval", "queued", 0))
+
+        def older_grader(ctx) -> None:
+            raise OlderSpec(OLDER)
+
+        self.queue.grader = older_grader
+        self.queue.resume(builder("v1"))
+        row = self.family()
+        self.assertEqual((row["stage"], row["status"], row["attempts"], row["parked_reason"]),
+                         ("claimed", "queued", 0, ""))
+        self.assertEqual(self.remote_head(), row["last_commit"])
+        self.assertEqual(self.git(self.repo, "rev-parse", f"{row['last_commit']}^{{tree}}"),
+                         self.git(self.repo, "rev-parse", f"{self.claim}^{{tree}}"))
+        self.assertEqual(len(self.queue.wakes), 1)
+        self.assertIsNotNone(self.queue.wakes[0])
+        [line] = self.lines()
+        self.assertEqual((line["stage_before"], line["cause"], line["reason"]),
+                         ("dev_eval", "older factory", OLDER))
+
+        # Next pass writes a fresh spec and finishes cleanly under current gates.
+        self.queue.grader = lambda ctx: None
+        self.queue.resume(builder("v2"))
+        self.assertEqual((self.family()["stage"], self.family()["status"]), ("pr", "done"))
+
+    def test_older_spec_does_not_rewind_after_heldout_started_or_passed(self) -> None:
+        """Safety invariant: if held-out grading already ran or started on a prior try, OlderSpec
+        must park without spending a try or spinning, never rewind to re-roll blind cases."""
+        self.queue.resume(builder("v1"), gate=until(4))
+
+        def older_grader(ctx) -> None:
+            raise OlderSpec(OLDER)
+
+        self.queue.grader = older_grader
+
+        # Prior held-out attempt already recorded on the row (attempts == 1 at dev_eval).
+        self.queue._update("f1", attempts=1)
+        self.queue.resume(builder("v1"))
+        row = self.family()
+        self.assertEqual((row["stage"], row["status"], row["attempts"], row["parked_reason"]),
+                         ("dev_eval", "queued", 1, OLDER))
+        self.assertEqual(self.lines(), [])
+        self.assertEqual(self.queue.wakes, [None])
+
+        # Family already passed heldout (now at certified stage).
+        self.queue._update("f1", stage="heldout", status="queued", attempts=0, parked_reason="")
+        self.queue.resume(builder("v1"))
+        row = self.family()
+        self.assertEqual((row["stage"], row["status"], row["attempts"], row["parked_reason"]),
+                         ("heldout", "queued", 0, OLDER))
+        self.assertEqual(self.lines(), [])
+        self.assertEqual(self.queue.wakes, [None])
+
+    def test_real_check_protocol_gates_mismatch_rewinds_and_rebuilds_cleanly(self) -> None:
+        """End-to-end: Queue -> Grader check_protocol -> OlderSpec -> Queue._older_spec -> rebuild."""
+        from p90.factory.author import GATES, protocol
+        from p90.factory.family import family_sha256
+        from p90.factory.grade import check_protocol
+        from tests.factory_family_fixtures import family as make_family
+
+        fam = {**make_family(2), "id": "f2"}
+        fam_file = self.repo / "factory" / "families" / "f2.json"
+        fam_file.parent.mkdir(parents=True, exist_ok=True)
+        fam_file.write_text(json.dumps(fam, indent=2) + "\n")
+        self.git(self.repo, "add", "-A")
+        self.git(self.repo, "commit", "-q", "-m", "add family f2")
+        self.git(self.repo, "push", "-q", "origin", "HEAD:main")
+        self.queue.add("f2")
+        claim = self.queue.row("f2")["last_commit"]
+
+        def author_with_gates(gates: list[str]):
+            def run(ctx) -> None:
+                if ctx.stage == "spec":
+                    rec = protocol(fam, family_sha256(ctx.worktree, "f2"), "student-1")
+                    rec["gates"] = list(gates)
+                    proto = ctx.worktree / "skills" / "f2" / "protocol.json"
+                    proto.parent.mkdir(parents=True, exist_ok=True)
+                    proto.write_text(json.dumps(rec, indent=2) + "\n")
+                else:
+                    stage_file(ctx, ctx.stage)
+                    write_cases(ctx)
+            return run
+
+        checked_stages: list[str] = []
+
+        def real_protocol_grader(ctx) -> None:
+            check_protocol(ctx.worktree, ctx.family_id, "student-1")
+            checked_stages.append(ctx.stage)
+
+        self.queue.grader = real_protocol_grader
+        old_gates = [g for g in GATES if g != "preextracted input"]
+        self.queue.resume(author_with_gates(old_gates), "f2")
+        row = self.queue.row("f2")
+        self.assertEqual((row["stage"], row["status"], row["attempts"], row["parked_reason"]),
+                         ("claimed", "queued", 0, ""))
+        self.assertEqual(checked_stages, [])
+        self.assertEqual(self.git(self.repo, "rev-parse", f"{row['last_commit']}^{{tree}}"),
+                         self.git(self.repo, "rev-parse", f"{claim}^{{tree}}"))
+        lines = [line for line in self.lines() if line["family_id"] == "f2"]
+        self.assertEqual(len(lines), 1)
+        self.assertEqual((lines[0]["stage_before"], lines[0]["cause"], lines[0]["reason"]),
+                         ("dev_eval", "older factory", OLDER))
+
+        # Rebuilding with current GATES passes check_protocol through heldout, certified, and pr.
+        self.queue.resume(author_with_gates(list(GATES)), "f2")
+        row = self.queue.row("f2")
+        self.assertEqual((row["stage"], row["status"], row["attempts"]), ("pr", "done", 0))
+        self.assertEqual(checked_stages, ["heldout", "certified", "pr"])
+
 
 class RewindCliCase(QueueHarness):
     def setUp(self) -> None:

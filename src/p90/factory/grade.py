@@ -21,7 +21,7 @@ from functools import cached_property
 from pathlib import Path
 
 from p90 import attempts
-from p90.factory.author import HELDOUT_GEN, Author, protocol, skill_paths, student_model, student_url
+from p90.factory.author import GATES, HELDOUT_GEN, Author, protocol, skill_paths, student_model, student_url
 from p90.factory.family import (
     MIN_CASES_PER_TASK, MIN_TRIALS, SEEDS, family_path, family_sha256, load_family, validate_family,
 )
@@ -29,7 +29,7 @@ from p90.factory.generate import normalized, private_dir, write_private
 from p90.factory.lanes import git_env
 from p90.factory.ledger import state_dir
 from p90.factory.outcomes import outcomes
-from p90.factory.queue import GIT_SAFE, GradeContext, HeldoutFailed, QueueError
+from p90.factory.queue import GIT_SAFE, OLDER_SPEC_REASON, GradeContext, HeldoutFailed, OlderSpec, QueueError
 from p90.factory.router import model_family
 from p90.factory.sandbox import sandbox_executor
 from p90.security import scan_path
@@ -106,7 +106,12 @@ def base_protocol(worktree: Path, family_id: str, model: str) -> tuple[dict, str
 
 def check_protocol(worktree: Path, family_id: str, model: str) -> dict:
     """The pre-registration must be byte for byte what the spec commit wrote, and equal to the protocol rebuilt
-    from the base branch's family file for this student; the worktree's family file must be that same file."""
+    from the base branch's family file for this student; the worktree's family file must be that same file.
+
+    When committed and worktree bytes match, the family file matches the base branch, and `registered` differs
+    from `expected` only in `gates` (e.g. a gate was added to `GATES` after the spec ran), raise `OlderSpec` so
+    the queue rewinds the family without spending a try. Any other difference raises `protocol changed`.
+    """
     name = skill_paths(family_id)["protocol"]
     found = git(worktree, "log", "-1", "--format=%H", "--grep=^P90-Stage: spec$")
     sha = found.stdout.decode().strip()
@@ -120,7 +125,13 @@ def check_protocol(worktree: Path, family_id: str, model: str) -> dict:
         same_family = family_sha256(worktree, family_id) == family_hash
     except (ValueError, OSError):
         raise QueueError("protocol changed") from None
-    if registered != expected or not same_family:
+    if not same_family:
+        raise QueueError("protocol changed")
+    if registered != expected:
+        gates = registered.get("gates") if isinstance(registered, dict) else None
+        if (isinstance(gates, list) and all(isinstance(g, str) for g in gates)
+                and gates != list(GATES) and {**registered, "gates": list(GATES)} == expected):
+            raise OlderSpec(OLDER_SPEC_REASON)
         raise QueueError("protocol changed")
     return registered
 
