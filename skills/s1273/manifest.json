@@ -1,0 +1,197 @@
+{
+  "id": "s1273",
+  "title": "Payroll and Timekeeping Clerks: Prepare and file payroll tax returns.",
+  "domain": "office-admin",
+  "version": "0.1.0",
+  "fulfills": [
+    "s1273"
+  ],
+  "scope": "Given a payroll register summary (gross wages, taxable wages per tax type, rates, withholdings, deposits), compute the payroll tax return line amounts and filing status for one quarter.",
+  "tags": [
+    "payroll",
+    "tax",
+    "filing"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Prepare and file the payroll tax return for this quarter from the payroll register summary below and report the line amounts and filing status.",
+  "facts_schema": {
+    "type": "object",
+    "required": [
+      "employer",
+      "quarter",
+      "period_end",
+      "filing_due",
+      "gross_wages",
+      "taxable_social_security_wages",
+      "social_security_rate_pct",
+      "medicare_rate_pct",
+      "federal_withholding",
+      "deposits_made",
+      "filing_status"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "employer": {
+        "type": "string",
+        "description": "Employer name as written on the register."
+      },
+      "quarter": {
+        "type": "string",
+        "description": "Quarter label such as Q1 2026.",
+        "enum": [
+          "Q1",
+          "Q2",
+          "Q3",
+          "Q4"
+        ],
+        "x-cues": {
+          "Q1": [
+            "Q1",
+            "first quarter"
+          ],
+          "Q2": [
+            "Q2",
+            "second quarter"
+          ],
+          "Q3": [
+            "Q3",
+            "third quarter"
+          ],
+          "Q4": [
+            "Q4",
+            "fourth quarter"
+          ]
+        }
+      },
+      "period_end": {
+        "type": "string",
+        "description": "Quarter end date YYYY-MM-DD."
+      },
+      "filing_due": {
+        "type": "string",
+        "description": "Filing due date YYYY-MM-DD."
+      },
+      "gross_wages": {
+        "type": "number",
+        "description": "Total gross wages paid in the quarter in dollars."
+      },
+      "taxable_social_security_wages": {
+        "type": "number",
+        "description": "Wages subject to Social Security tax in dollars."
+      },
+      "social_security_rate_pct": {
+        "type": "number",
+        "description": "Employer Social Security rate as a percent.",
+        "x-percent": true
+      },
+      "medicare_rate_pct": {
+        "type": "number",
+        "description": "Employer Medicare rate as a percent.",
+        "x-percent": true
+      },
+      "federal_withholding": {
+        "type": "number",
+        "description": "Federal income tax withheld in dollars."
+      },
+      "deposits_made": {
+        "type": "number",
+        "description": "Total tax deposits made in dollars."
+      },
+      "filing_status": {
+        "type": "string",
+        "description": "Filing status as stated on the register.",
+        "enum": [
+          "filed_on_time",
+          "filed_late",
+          "not_yet_filed"
+        ],
+        "x-cues": {
+          "filed_on_time": [
+            "filed on time",
+            "filed by due date"
+          ],
+          "filed_late": [
+            "filed late",
+            "filed after due date"
+          ],
+          "not_yet_filed": [
+            "not yet filed",
+            "unfiled"
+          ]
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "employer": "Harbor Supply Co",
+      "quarter": "Q2",
+      "period_end": "2026-06-30",
+      "filing_due": "2026-07-31",
+      "gross_wages": 233000,
+      "taxable_social_security_wages": 180000,
+      "social_security_rate_pct": 6.2,
+      "medicare_rate_pct": 1.45,
+      "federal_withholding": 21500,
+      "deposits_made": 40000,
+      "filing_status": "not_yet_filed"
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "employer",
+      "quarter",
+      "social_security_tax",
+      "medicare_tax",
+      "total_tax_liability",
+      "balance_due",
+      "due_date",
+      "filing_status"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "employer": {
+        "type": "string",
+        "x-from-fact": "employer"
+      },
+      "quarter": {
+        "type": "string",
+        "x-from-fact": "quarter"
+      },
+      "social_security_tax": {
+        "type": "number"
+      },
+      "medicare_tax": {
+        "type": "number"
+      },
+      "total_tax_liability": {
+        "type": "number"
+      },
+      "balance_due": {
+        "type": "number"
+      },
+      "due_date": {
+        "type": "string",
+        "format": "date"
+      },
+      "filing_status": {
+        "type": "string",
+        "enum": [
+          "filed_on_time",
+          "filed_late",
+          "not_yet_filed"
+        ]
+      }
+    }
+  },
+  "onet_task_ids": [
+    "23954"
+  ]
+}
