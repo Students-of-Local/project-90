@@ -102,6 +102,12 @@ OLDER_SPEC_CAUSE = "older factory"  # the `cause` of a rewinds.jsonl line the qu
 OLDER_SPEC_REASON = "generator refused: the spec is from an older factory; rewind the family"
 
 
+def floor_rewind_reason(stage: str, floor: str) -> str:
+    """Why `stage` was refused for a family whose earlier stages ran before the factory floor. Without it, a hand
+    retry of such a family pays for generator and dev_eval, then waits at held-out grading for a rewind anyway."""
+    return f"{stage} refused: built before factory floor {floor[:12]}; rewound to claimed"
+
+
 class HeldoutFailed(QueueError):
     """The blind grading failed: terminal for this attempt, so the family fails at once with no retries."""
 
@@ -178,6 +184,9 @@ def floor_reason(floor: str) -> str:
 
 # Owned by the queue: graded, certified and opened as a PR by trusted code, never an author model.
 QUEUE_STAGES = STAGES[STAGES.index(HELDOUT_STAGE):]
+# The stages after spec that run models before held-out grading: a family built before the floor is rewound
+# before either is paid, instead of paying for both and then waiting at held-out grading.
+FLOOR_REWIND_STAGES = ("generator", "dev_eval")
 # Under <state dir>/factory/: a pruned family's gitignored runs/<family>/ files, copied back when its worktree returns.
 KEPT_RUNS_DIR = "kept-runs"
 HELDOUT_FILE = "heldout.jsonl"
@@ -1046,6 +1055,39 @@ class Queue:
         listed = read_heldout_only(self.directory)
         return HELDOUT_HOLD_REASON if listed is not None and family_id not in listed else None
 
+    def _on_floor_now(self) -> bool:
+        """True when this factory's own commit is the floor or descends from it, so a rebuild would pass the floor.
+        Off the floor (a branch build, an unknown stamp) the queue never rewinds for the floor: every rebuild would
+        be refused again, and the held-out hold still keeps such a family from blind grading."""
+        floor, mine = self.heldout_floor, self.factory_commit
+        return bool(COMMIT_SHA.fullmatch(floor) and COMMIT_SHA.fullmatch(mine or "")
+                    and self._run_git("merge-base", "--is-ancestor", floor, mine).returncode == 0)
+
+    def _stage_stamps(self, commit: str) -> set[str] | None:
+        """The P90-Factory stamps of the stage commits after the newest claim on `commit`'s first-parent history
+        ("" for an unstamped one), or None when the log fails or there is no claim commit."""
+        log = self._run_git("log", "--first-parent", "--format=%H%x09%(trailers:key=P90-Stage,valueonly,separator=%x2C)"
+                            f"%x09%(trailers:key={FACTORY_TRAILER},valueonly,separator=%x2C)", commit, "--")
+        if log.returncode:
+            return None
+        stamps = set()
+        for line in log.stdout.decode("utf-8", "replace").splitlines():
+            _, stage, factory = (line.split("\t") + ["", ""])[:3]
+            if stage == STAGES[0]:
+                return stamps
+            if stage:
+                stamps.add(factory.strip())
+        return None  # no claim commit
+
+    def _built_before_floor(self, commit: str) -> bool:
+        """True when some stage commit after the newest claim is stamped with a known commit that is not the floor
+        and does not descend from it. A missing, unknown or unresolvable stamp is not "before": it stays a
+        held-out hold, since rebuilding would not change it."""
+        floor, stamps = self.heldout_floor, self._stage_stamps(commit)
+        return bool(stamps) and COMMIT_SHA.fullmatch(floor) is not None and any(
+            COMMIT_SHA.fullmatch(stamp) and self._run_git("merge-base", "--is-ancestor", floor, stamp).returncode == 1
+            for stamp in stamps)
+
     def _built_on_floor(self, commit: str) -> bool:
         """True when `commit` has a claim commit on its first-parent history and every stage commit after the newest
         one carries a P90-Factory commit that is the floor or descends from it. A missing, unknown or unresolvable
@@ -1053,19 +1095,9 @@ class Queue:
         floor = self.heldout_floor
         if (commit, floor) in self._on_floor:
             return True
-        log = self._run_git("log", "--first-parent", "--format=%H%x09%(trailers:key=P90-Stage,valueonly,separator=%x2C)"
-                            f"%x09%(trailers:key={FACTORY_TRAILER},valueonly,separator=%x2C)", commit, "--")
-        if log.returncode or not COMMIT_SHA.fullmatch(floor):
+        stamps = self._stage_stamps(commit)
+        if stamps is None or not COMMIT_SHA.fullmatch(floor):
             return False
-        stamps = set()
-        for line in log.stdout.decode("utf-8", "replace").splitlines():
-            _, stage, factory = (line.split("\t") + ["", ""])[:3]
-            if stage == STAGES[0]:
-                break
-            if stage:
-                stamps.add(factory.strip())
-        else:
-            return False  # no claim commit
         passed = bool(stamps) and all(
             COMMIT_SHA.fullmatch(stamp) and self._run_git("merge-base", "--is-ancestor", floor, stamp).returncode == 0
             for stamp in stamps)
@@ -1475,6 +1507,8 @@ class Queue:
                 self._reset(worktree, parent)  # a held worktree keeps nothing a killed grading left
                 if stage == HELDOUT_STAGE and (hold := self._heldout_hold(family_id, parent)):  # before the try counts
                     raise HeldoutHold(hold)
+                if stage in FLOOR_REWIND_STAGES and self._on_floor_now() and self._built_before_floor(parent):
+                    raise OlderSpec(floor_rewind_reason(stage, self.heldout_floor))  # before any model is paid
                 before, pinned = snapshot(worktree), self._git_files(worktree)
                 try:
                     self._update(family_id, attempts=row["attempts"] + 1, parked_reason="")

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import io
+import json
 import os
 from unittest import mock
 
@@ -145,6 +146,60 @@ class FloorCase(QueueHarness):
         self.queue.retry("s0051", "the spec lane is open again")
         self.assertFalse(os.path.lexists(kept / "s0051"))
         self.assertTrue((kept / "other" / "dev_distilled.json").exists())
+
+
+    def stamp_once(self, old_stage: str):
+        """Patch stage commits so the first `old_stage` commit is stamped before the floor, as a spec or generator
+        from an older factory that a hand retry carried forward; every later commit is stamped as usual."""
+        real, seen = queue_module.stage_message, []
+
+        def message(family_id: str, subject: str, stage: str, factory: str) -> str:
+            if stage == old_stage and not seen:
+                seen.append(stage)
+                factory = self.start
+            return real(family_id, subject, stage, factory)
+
+        return mock.patch.object(queue_module, "stage_message", message)
+
+    def started(self, family_id: str, stage: str) -> int:
+        return sum(e.get("family_id") == family_id and e["stage"] == stage and e["status"] == "started"
+                   for e in self.events)
+
+    def rewind_lines(self) -> list[dict]:
+        log = self.state / "rewinds.jsonl"
+        return [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
+
+    def test_b9_a_spec_before_the_floor_is_rewound_before_the_generator_is_paid(self) -> None:
+        with self.stamp_once("spec"):
+            self.build("s0571")
+        self.assertEqual(self.queue.row("s0571")["stage"], "claimed")  # sent back, no try spent
+        self.assertEqual(self.queue.row("s0571")["attempts"], 0)
+        self.queue.resume(self.author, "s0571")
+        self.assert_graded("s0571")
+        self.assertEqual((self.started("s0571", "spec"), self.started("s0571", "generator")), (2, 1))
+        [line] = self.rewind_lines()
+        self.assertEqual((line["stage_before"], line["cause"], line["reason"]),
+                         ("spec", "older factory",
+                          f"generator refused: built before factory floor {self.floor[:12]}; rewound to claimed"))
+
+    def test_b10_a_generator_before_the_floor_is_rewound_before_dev_eval_is_paid(self) -> None:
+        with self.stamp_once("generator"):
+            self.build("s0577")
+        self.assertEqual(self.queue.row("s0577")["stage"], "claimed")  # sent back, no try spent
+        self.assertEqual(self.queue.row("s0577")["attempts"], 0)
+        self.queue.resume(self.author, "s0577")
+        self.assert_graded("s0577")
+        self.assertEqual((self.started("s0577", "generator"), self.started("s0577", "dev_eval")), (2, 1))
+        [line] = self.rewind_lines()
+        self.assertEqual((line["stage_before"], line["cause"]), ("generator", "older factory"))
+        self.assertIn("dev_eval refused: built before factory floor", line["reason"])
+
+    def test_b11_a_factory_off_the_floor_never_rewinds_for_it(self) -> None:
+        """Off the floor every rebuild would be refused again, so the family runs on and waits at held-out grading."""
+        self.build("s0580", claim=self.start, **dict.fromkeys(AUTHOR_STAGES, self.start))
+        self.assert_held("s0580", self.reason)
+        self.assertEqual(self.rewind_lines(), [])
+        self.assertEqual((self.started("s0580", "generator"), self.started("s0580", "dev_eval")), (1, 1))
 
 
 class SampledListCliCase(QueueHarness):
