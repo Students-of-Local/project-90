@@ -1,0 +1,178 @@
+{
+  "id": "s0408",
+  "title": "Aid in planning work assignments in accordance with worker performance, machine capacity, production schedules, or anticipated delays",
+  "domain": "Architecture and Engineering Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0408"
+  ],
+  "scope": "Given a worker performance log, machine capacity table, production schedule, and delay notices, produce a work-assignment plan as JSON.",
+  "tags": [
+    "industrial-engineering",
+    "work-assignment",
+    "scheduling"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Plan work assignments for the next shift given worker performance, machine capacity, the production schedule, and any anticipated delays.",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "assignments": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "worker": {
+              "type": "string",
+              "x-from-fact": "workers[].name"
+            },
+            "machine": {
+              "type": "string",
+              "x-from-fact": "machines[].name"
+            },
+            "units": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "on_schedule",
+                "at_risk",
+                "delayed"
+              ]
+            }
+          },
+          "required": [
+            "worker",
+            "machine",
+            "units",
+            "status"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "total_units": {
+        "type": "integer",
+        "minimum": 0
+      }
+    },
+    "required": [
+      "assignments",
+      "total_units"
+    ],
+    "additionalProperties": false
+  },
+  "facts_schema": {
+    "type": "object",
+    "properties": {
+      "workers": {
+        "type": "array",
+        "description": "Workers with their observed units-per-shift performance.",
+        "items": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "description": "Worker name as written in the log."
+            },
+            "units_per_shift": {
+              "type": "integer",
+              "description": "Observed units completed per shift."
+            }
+          },
+          "required": [
+            "name",
+            "units_per_shift"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "machines": {
+        "type": "array",
+        "description": "Machines with their shift capacity.",
+        "items": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "description": "Machine name as written in the capacity table."
+            },
+            "capacity_units": {
+              "type": "integer",
+              "description": "Maximum units per shift."
+            }
+          },
+          "required": [
+            "name",
+            "capacity_units"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "delay_status": {
+        "type": "string",
+        "enum": [
+          "none",
+          "minor",
+          "major"
+        ],
+        "description": "Anticipated delay level.",
+        "x-cues": {
+          "none": [
+            "no delay",
+            "no delays"
+          ],
+          "minor": [
+            "minor delay",
+            "short delay"
+          ],
+          "major": [
+            "major delay",
+            "long delay"
+          ]
+        }
+      }
+    },
+    "required": [
+      "workers",
+      "machines",
+      "delay_status"
+    ],
+    "additionalProperties": false
+  },
+  "facts_examples": [
+    {
+      "workers": [
+        {
+          "name": "Alder",
+          "units_per_shift": 40
+        },
+        {
+          "name": "Birch",
+          "units_per_shift": 32
+        }
+      ],
+      "machines": [
+        {
+          "name": "M1",
+          "capacity_units": 50
+        },
+        {
+          "name": "M2",
+          "capacity_units": 30
+        }
+      ],
+      "delay_status": "minor"
+    }
+  ],
+  "onet_task_ids": [
+    "3663"
+  ]
+}
