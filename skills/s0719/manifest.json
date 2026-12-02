@@ -1,0 +1,229 @@
+{
+  "id": "s0719",
+  "title": "Audio and Video Technicians: Notify supervisors when major equipment repairs are needed.",
+  "domain": "Arts, Design, Entertainment, Sports, and Media Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0719"
+  ],
+  "scope": "Read an AV equipment inspection log with a repair policy and supervisor name, decide which logged items need a major repair (safety hazard, or estimate at or above the policy threshold), and produce a JSON supervisor-notification record.",
+  "tags": [
+    "audio-video",
+    "equipment repair",
+    "supervisor notification",
+    "inspection log"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is our equipment inspection log, the repair policy and the supervisor on duty. Work out which equipment needs a major repair and tell me what to notify the supervisor about.",
+  "facts_schema": {
+    "type": "object",
+    "required": [
+      "supervisor_name",
+      "major_repair_threshold",
+      "items"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "supervisor_name": {
+        "type": "string",
+        "description": "Full name of the supervisor to notify, exactly as written in the log header."
+      },
+      "major_repair_threshold": {
+        "type": "number",
+        "description": "Policy repair-estimate amount in dollars; an estimate at or above it makes a repair major."
+      },
+      "items": {
+        "type": "array",
+        "description": "Logged equipment lines, in log order.",
+        "items": {
+          "type": "object",
+          "required": [
+            "equipment",
+            "asset_tag",
+            "fault",
+            "estimated_cost"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "equipment": {
+              "type": "string",
+              "description": "Equipment name exactly as written on the log line."
+            },
+            "asset_tag": {
+              "type": "string",
+              "description": "Asset tag or ID exactly as written on the log line."
+            },
+            "fault": {
+              "type": "string",
+              "description": "Kind of fault noted by the technician on the log line.",
+              "enum": [
+                "no_fault",
+                "minor_wear",
+                "component_failure",
+                "safety_hazard"
+              ],
+              "x-cues": {
+                "no_fault": [
+                  "no fault found",
+                  "passed check"
+                ],
+                "minor_wear": [
+                  "worn",
+                  "loose",
+                  "scuffed"
+                ],
+                "component_failure": [
+                  "failed",
+                  "not working",
+                  "dead"
+                ],
+                "safety_hazard": [
+                  "exposed wiring",
+                  "burning smell",
+                  "overheating",
+                  "sparking"
+                ]
+              },
+              "x-task-values": {
+                "3980": [
+                  "no_fault",
+                  "minor_wear",
+                  "component_failure",
+                  "safety_hazard"
+                ]
+              }
+            },
+            "estimated_cost": {
+              "type": "number",
+              "description": "Repair estimate in dollars for this line (0 when no repair is needed)."
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "supervisor_name": "Marcus Teller",
+      "major_repair_threshold": 500,
+      "items": [
+        {
+          "equipment": "Harbor Mixer Console",
+          "asset_tag": "AV-101",
+          "fault": "minor_wear",
+          "estimated_cost": 120
+        },
+        {
+          "equipment": "Main Stage Projector",
+          "asset_tag": "AV-114",
+          "fault": "component_failure",
+          "estimated_cost": 640
+        },
+        {
+          "equipment": "Rack Power Strip",
+          "asset_tag": "AV-120",
+          "fault": "safety_hazard",
+          "estimated_cost": 45
+        }
+      ]
+    },
+    {
+      "supervisor_name": "Priya Okafor",
+      "major_repair_threshold": 1000.5,
+      "items": [
+        {
+          "equipment": "Lobby LED Wall",
+          "asset_tag": "V-22",
+          "fault": "no_fault",
+          "estimated_cost": 0
+        },
+        {
+          "equipment": "Wireless Mic Receiver",
+          "asset_tag": "A-7",
+          "fault": "component_failure",
+          "estimated_cost": 1000.5
+        }
+      ]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "supervisor",
+      "notify_supervisor",
+      "major_count",
+      "major_cost_total",
+      "items"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "supervisor": {
+        "type": "string",
+        "x-from-fact": "supervisor_name",
+        "description": "Supervisor to notify, copied from the log."
+      },
+      "notify_supervisor": {
+        "type": "boolean",
+        "description": "True when at least one item needs a major repair."
+      },
+      "major_count": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Number of items with major_repair true."
+      },
+      "major_cost_total": {
+        "type": "number",
+        "minimum": 0,
+        "description": "Sum of estimates of the major-repair items, 2 decimals at most."
+      },
+      "items": {
+        "type": "array",
+        "description": "One entry per logged item, same order as the log.",
+        "items": {
+          "type": "object",
+          "required": [
+            "equipment",
+            "asset_tag",
+            "major_repair",
+            "priority"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "equipment": {
+              "type": "string",
+              "x-from-fact": "items[].equipment",
+              "description": "Equipment name copied from the log."
+            },
+            "asset_tag": {
+              "type": "string",
+              "x-from-fact": "items[].asset_tag",
+              "description": "Asset tag copied from the log."
+            },
+            "major_repair": {
+              "type": "boolean",
+              "description": "True when priority is immediate or standard."
+            },
+            "priority": {
+              "type": "string",
+              "enum": [
+                "immediate",
+                "standard",
+                "none"
+              ],
+              "description": "immediate = safety hazard; standard = not a hazard but estimate at or above threshold; none = otherwise."
+            }
+          }
+        }
+      }
+    }
+  },
+  "onet_task_ids": [
+    "3980"
+  ]
+}
