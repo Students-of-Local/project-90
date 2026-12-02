@@ -1,0 +1,145 @@
+{
+  "id": "s1014",
+  "title": "Securities, Commodities, and Financial Services Sales Agents: Report all positions or trading results.",
+  "domain": "Sales and Related Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s1014"
+  ],
+  "scope": "Given a brokerage account activity statement listing positions and trades, report every open position and the trading result (realized and unrealized gain or loss) for each, in a fixed structure.",
+  "tags": [
+    "positions",
+    "trading results",
+    "brokerage",
+    "reporting"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Report all positions and trading results from this brokerage account statement.",
+  "facts_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "account_id",
+      "positions"
+    ],
+    "properties": {
+      "account_id": {
+        "type": "string",
+        "description": "Account identifier exactly as printed on the statement."
+      },
+      "positions": {
+        "type": "array",
+        "description": "Every open position on the statement, in statement order.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "symbol",
+            "quantity",
+            "cost_basis",
+            "market_price",
+            "realized_gain"
+          ],
+          "properties": {
+            "symbol": {
+              "type": "string",
+              "description": "Instrument symbol as printed."
+            },
+            "quantity": {
+              "type": "integer",
+              "description": "Units held; negative for short."
+            },
+            "cost_basis": {
+              "type": "number",
+              "description": "Total cost basis in dollars."
+            },
+            "market_price": {
+              "type": "number",
+              "description": "Price per unit at statement date."
+            },
+            "realized_gain": {
+              "type": "number",
+              "description": "Realized gain or loss in dollars, negative for loss."
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "account_id": "ACCT-4471",
+      "positions": [
+        {
+          "symbol": "HRBR",
+          "quantity": 120,
+          "cost_basis": 4800.0,
+          "market_price": 45.5,
+          "realized_gain": 310.0
+        },
+        {
+          "symbol": "MTLX",
+          "quantity": -50,
+          "cost_basis": 2250.0,
+          "market_price": 41.0,
+          "realized_gain": -95.0
+        }
+      ]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "account_id",
+      "positions"
+    ],
+    "properties": {
+      "account_id": {
+        "type": "string",
+        "x-from-fact": "account_id"
+      },
+      "positions": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "symbol",
+            "quantity",
+            "unrealized_gain",
+            "realized_gain",
+            "total_result"
+          ],
+          "properties": {
+            "symbol": {
+              "type": "string",
+              "x-from-fact": "positions[].symbol"
+            },
+            "quantity": {
+              "type": "integer"
+            },
+            "unrealized_gain": {
+              "type": "number"
+            },
+            "realized_gain": {
+              "type": "number"
+            },
+            "total_result": {
+              "type": "number"
+            }
+          }
+        }
+      }
+    }
+  },
+  "onet_task_ids": [
+    "23198"
+  ]
+}
