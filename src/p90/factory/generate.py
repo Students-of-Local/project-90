@@ -97,8 +97,10 @@ def answer_rows(rows: list[dict], answer: Path, facts_schema, sandbox, answer_sc
     and its expected is `answer(facts)` from the spec's scripts/answer.py, run in the sandbox (`answer failed` when it
     raises or gives no JSON value, and by rule 3 when the answer is not closed text under `answer_schema`, the
     manifest's output_schema: see closed_value). By rule 2 every leaf of the facts must be stated in the row's input
-    (else `fact not in input`). When answer.py fails every row, the key is wrong, not the rows: AnswerKeyFault. The
-    rows come back as the committed splits hold them, without their facts."""
+    (else `fact not in input`), and when two or more numeric facts appear they must appear as source material in a
+    work artifact, not only as labeled or formula-announced figures (else `preextracted input`). When answer.py fails
+    every row, the key is wrong, not the rows: AnswerKeyFault. The rows come back as the committed splits hold them,
+    without their facts."""
     if not isinstance(facts_schema, dict) or answer.is_symlink() or not answer.is_file():
         raise GateFailed("answer key", "no facts_schema or scripts/answer.py")
     for number, row in enumerate(rows, 1):
@@ -108,6 +110,9 @@ def answer_rows(rows: list[dict], answer: Path, facts_schema, sandbox, answer_sc
         texts = input_texts(row["input"])
         if not all(grounded(value, schema, texts) for value, schema in leaves):
             raise GateFailed("fact not in input", f"row {number}")
+        named = named_fact_leaves(row["facts"], facts_schema)
+        if named is not None and preextracted_input(row["input"], named):
+            raise GateFailed("preextracted input", f"row {number}")
     if not rows:
         return []
     found = run_answer_key([row["facts"] for row in rows], answer, sandbox) or [[] for _row in rows]
@@ -225,6 +230,226 @@ def grounded(value, schema: dict, texts) -> bool:
     return any(bool(token["sign"]) == want.is_signed() and Decimal(token["digits"].replace(",", "")) == want.copy_abs()
                for text in numbers for token in NUMBER_TOKEN.finditer(text)
                if not percent or PERCENT_AFTER.match(text, token.end()))
+
+
+
+# Words that only glue an announcement together, plus schema-role labels that name a fact instead of describing work.
+_GLUE = frozenset("""
+a an the and or of to for in on at by as with from into out up over than then also
+is was are were be been being has have had do does did
+this these that those it its their there here
+please following using lists list report entry metric id ids
+period current additional base approved actual specific declared
+must within range stands involving status note presents
+""".split())
+_ROLE_WORDS = frozenset("""
+numerator denominator duty tariff rate rates cost costs amount amounts
+value values weight weights limit limits premium budget planned disbursed
+price total coverage percent pct customs
+""".split())
+_AMOUNT_ROLES = frozenset("""
+amount amounts cost costs value values price premium limit limits
+budget total planned disbursed declared
+""".split())
+_QUALIFIERS = "base|additional|approved|current|declared|specific|annual|corrective|scheduled"
+
+
+def named_fact_leaves(facts, schema, path: str = "") -> list[tuple[str, object, dict]] | None:
+    """Each leaf of `facts` as `(path, value, schema)`, with the same fit rules as fact_leaves. An array path uses
+    `[]` after the key, as in `items[].cost`. The path is empty only for a root leaf."""
+    if not isinstance(schema, dict):
+        return None
+    kind = schema.get("type")
+    if "enum" in schema:
+        fits = isinstance(facts, str) and isinstance(schema["enum"], list) and facts in schema["enum"]
+        return [(path, facts, schema)] if fits else None
+    if kind == "object":
+        properties = schema.get("properties") if isinstance(schema.get("properties"), dict) else {}
+        if not isinstance(facts, dict) or set(facts) != set(properties):
+            return None
+        found: list[tuple[str, object, dict]] = []
+        for key, value in facts.items():
+            child = named_fact_leaves(value, properties[key], f"{path}.{key}" if path else key)
+            if child is None:
+                return None
+            found.extend(child)
+        return found
+    if kind == "array":
+        if not isinstance(facts, list):
+            return None
+        found = []
+        child_path = f"{path}[]" if path else "[]"
+        for value in facts:
+            child = named_fact_leaves(value, schema.get("items"), child_path)
+            if child is None:
+                return None
+            found.extend(child)
+        return found
+    if kind == "string":
+        fits = isinstance(facts, str)
+    elif kind in ("number", "integer"):
+        fits = isinstance(facts, int if kind == "integer" else (int, float)) and not isinstance(facts, bool) \
+            and (isinstance(facts, int) or math.isfinite(facts))
+    else:
+        fits = False
+    return [(path, facts, schema)] if fits else None
+
+
+def _numeric_fact(schema: dict) -> bool:
+    return "enum" not in schema and (schema.get("type") in ("integer", "number") or schema.get("x-percent") is True)
+
+
+def _role_tokens(path: str) -> set[str]:
+    name = path.rsplit(".", 1)[-1].replace("[]", "")
+    return {part for part in re.split(r"[_\-]+", name.lower()) if part and part not in {"item", "items", "id"}}
+
+
+def _input_haystack(row_input) -> str:
+    """The texts number facts are stated in, joined so a span can be read in context."""
+    _words, numbers = input_texts(row_input)
+    return "\n".join(numbers)
+
+
+def _number_spans(text: str, value, percent: bool) -> list[tuple[int, int]]:
+    want = plain_number(value)
+    if want is None:
+        return []
+    found: list[tuple[int, int]] = []
+    for token in NUMBER_TOKEN.finditer(text):
+        if bool(token["sign"]) != want.is_signed():
+            continue
+        if Decimal(token["digits"].replace(",", "")) != want.copy_abs():
+            continue
+        after = PERCENT_AFTER.match(text, token.end())
+        if percent and after is None:
+            continue
+        found.append((token.start(), after.end() if percent and after is not None else token.end()))
+    return found
+
+
+def _roles_pattern(roles: set[str]) -> str:
+    tokens = {token for token in roles if token}
+    if not tokens:
+        return r"(?!)"
+    return "|".join(re.escape(token) for token in sorted(tokens, key=len, reverse=True))
+
+
+def _left(text: str, start: int, width: int = 80) -> str:
+    return text[max(0, start - width):start]
+
+
+def _around(text: str, start: int, end: int, width: int = 60) -> str:
+    return text[max(0, start - width):min(len(text), end + width)]
+
+
+def _recited_formula(text: str, start: int, end: int) -> bool:
+    """A figure announced as already-extracted operands: 'out of', 'divided by', 'using N and M', or named as
+    numerator/denominator."""
+    left, right, window = _left(text, start, 48), text[end:end + 48], _around(text, start, end, 48)
+    if re.search(r"(?i)\bdivided\s+by\s*$", left) or re.search(r"(?i)^\s*divided\s+by\b", right):
+        return True
+    if re.search(r"(?i)\bout\s+of\s*$", left) or re.search(r"(?i)^\s*out\s+of\b", right):
+        return True
+    if re.search(r"(?i)\b(?:numerator|denominator)\s*(?:is|was|:)?\s*\$?$", left) or \
+            re.search(r"(?i)^\s*as\s+the\s+(?:numerator|denominator)\b", right):
+        return True
+    # A bare number, not NUMBER_TOKEN: two copies of that pattern would redefine its named groups.
+    bare = r"(?:[-\u2212]?\d+(?:,\d{3})*(?:\.\d+)?)"
+    return bool(re.search(r"(?i)\busing\s+" + bare + r"\s+and\s+" + bare, window))
+
+
+def _recited_copular(text: str, start: int, roles: set[str]) -> bool:
+    """'The base duty rate is 10.0%', 'has a declared value of $N', 'planned amount N', 'was $1,813' for an amount."""
+    left, roles_re = _left(text, start), _roles_pattern(roles)
+    if re.search(
+        rf"(?i)\b(?:the\s+)?(?:(?:{_QUALIFIERS})\s+)*(?:{roles_re})s?\s+(?:is|was|of|stands\s+at|:)\s*\$?$", left,
+    ):
+        return True
+    if re.search(rf"(?i)\bhas\s+(?:a\s+)?(?:(?:{_QUALIFIERS})\s+)*(?:{roles_re})s?\s+(?:of\s+)?\$?$", left):
+        return True
+    # "has value 1.61 and weight 4.24" — the second figure is still a has-announcement.
+    if re.search(rf"(?i)\bhas\b", left) and re.search(
+        rf"(?i)\band\s+(?:{roles_re})s?\s+(?:of\s+)?\$?$", left,
+    ):
+        return True
+    if re.search(r"(?i)\b(?:planned|disbursed)(?:\s+amount)?\s*(?::\s*)?\$?$", left):
+        return True
+    if roles & _AMOUNT_ROLES and re.search(r"(?i)\b(?:is|was|of)\s*\$?$", left):
+        return True
+    return False
+
+
+def _recited_label(text: str, start: int, roles: set[str]) -> bool:
+    """A bare 'Limit: $N' / 'premium $N' label immediately before the number."""
+    if not roles:
+        return False
+    left, roles_re = _left(text, start, 48), _roles_pattern(roles)
+    return bool(re.search(rf"(?i)\b(?:{roles_re})s?\s*:\s*\$?$", left) or
+                re.search(rf"(?i)\b(?:{roles_re})s?\s+\$?$", left))
+
+
+def _recited_bounds(text: str, start: int, end: int, roles: set[str]) -> bool:
+    """'within range 2 to 68' recites a lower/upper limit pair."""
+    if not (roles & {"limit", "limits", "lower", "upper", "min", "max", "minimum", "maximum"}):
+        return False
+    window = _around(text, start, end, 32)
+    return bool(re.search(r"(?i)\b(?:range|between)\b", window))
+
+
+def _clause_window(text: str, start: int, end: int) -> str:
+    """The clause holding the number, not a whole run-on line of announced figures."""
+    left = start
+    for at, ch in enumerate(text[:start]):
+        if ch in ".\n;!?":
+            left = at + 1
+    rights = [i for i, ch in enumerate(text[end:], start=end) if ch in ".\n;!?"]
+    right = rights[0] if rights else len(text)
+    return text[left:right]
+
+
+def _embedded(text: str, start: int, end: int, roles: set[str]) -> bool:
+    """The number sits in a document clause with enough other substance (a table cell, a form field among others)."""
+    window = _clause_window(text, start, end)
+    stripped = NUMBER_TOKEN.sub(" ", window)
+    stripped = re.sub(r"[$%]", " ", stripped)
+    stripped = re.sub(r"(?i)\bpercent\b", " ", stripped)
+    words = re.findall(r"[A-Za-z][A-Za-z0-9\-]*", stripped)
+    skip = _GLUE | _ROLE_WORDS | roles
+    content = [word for word in words if word.lower() not in skip]
+    return len(content) >= 5
+
+
+def _only_recited(text: str, value, schema: dict, path: str) -> bool:
+    """True when every occurrence of this numeric fact is a pre-extracted announcement, not a document cell."""
+    roles = _role_tokens(path)
+    spans = _number_spans(text, value, schema.get("x-percent") is True)
+    if not spans:
+        return False
+    for start, end in spans:
+        formula = _recited_formula(text, start, end)
+        copular = _recited_copular(text, start, roles)
+        bounds = _recited_bounds(text, start, end, roles)
+        label = _recited_label(text, start, roles)
+        if formula or copular or bounds:
+            continue
+        if label and not _embedded(text, start, end, roles):
+            continue
+        return False
+    return True
+
+
+def preextracted_input(row_input, leaves: list[tuple[str, object, dict]]) -> bool:
+    """True when two or more numeric facts are stated only as labeled or formula-announced figures, so the case
+    skips the occupational work the task statement names. A single numeric fact is not this gate: short grounding
+    phrases still have to state that fact. A document-shaped input that still states every fact (a work-order
+    packet, an invoice plus an HTS excerpt, a budget plus a register) returns False."""
+    numeric = [(path, value, schema) for path, value, schema in leaves if _numeric_fact(schema)]
+    if len(numeric) < 2:
+        return False
+    text = _input_haystack(row_input)
+    if not text:
+        return False
+    return all(_only_recited(text, value, schema, path) for path, value, schema in numeric)
 
 
 def fact_at(facts, path: str, indexes: tuple[int, ...]):
