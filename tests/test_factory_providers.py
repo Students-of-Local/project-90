@@ -134,6 +134,27 @@ class AdapterCase(ProviderCase):
         self.assertFalse({"ANTHROPIC_API_KEY", "CURSOR_API_KEY", "P90_X_KEY", "COPY"} & set(seen["env"]))
         self.assertEqual(reply.tokens_in, 2)
 
+    def test_cursor_cli_reads_prompt_and_completion_token_aliases(self) -> None:
+        """Live 2026-12-01 rows: cursor-agent returned a result and request_id but 0 tokens because only
+        input_tokens/output_tokens were read. prompt_tokens/completion_tokens (and camelCase) must count."""
+        from p90.factory.providers import cli_usage_tokens
+
+        self.assertEqual(cli_usage_tokens({"prompt_tokens": 11, "completion_tokens": 7}), (11, 7))
+        self.assertEqual(cli_usage_tokens({"inputTokens": 4, "outputTokens": 3}), (4, 3))
+        self.assertEqual(cli_usage_tokens({"input_tokens": 9, "output_tokens": 2}), (9, 2))
+        self.assertEqual(cli_usage_tokens({}), (0, 0))
+        with tempfile.TemporaryDirectory() as tmp:
+            fake = Path(tmp) / "cursor-agent"
+            fake.write_text(
+                "#!/usr/bin/env python3\nimport json\n"
+                "print(json.dumps({'result': 'ok', 'request_id': 'req-1',"
+                " 'usage': {'prompt_tokens': 11, 'completion_tokens': 7}}))\n"
+            )
+            fake.chmod(0o755)
+            env = {"PATH": f"{tmp}:{os.environ['PATH']}", "HOME": tmp}
+            reply = call(lane("cursor-cli", kind="subscription"), "auto", "say hi", output_cap=16, thinking=0, env=env)
+        self.assertEqual((reply.text, reply.tokens_in, reply.tokens_out, reply.request_id), ("ok", 11, 7, "req-1"))
+
     def test_claude_cli_lane_is_refused_and_runs_nothing(self) -> None:
         """Owner, 2026-12-01: the Claude CLI may not be used, even on a lane built by hand past the loader."""
         with tempfile.TemporaryDirectory() as tmp:

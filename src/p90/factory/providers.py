@@ -174,6 +174,29 @@ def cli_env(env: Mapping[str, str], secrets: tuple[str, ...]) -> dict[str, str]:
     }
 
 
+
+def cli_usage_tokens(usage) -> tuple[int, int]:
+    """Input and output token counts from a cursor-agent JSON usage object. The tool has used `input_tokens` /
+    `output_tokens` and also `prompt_tokens` / `completion_tokens` (and camelCase forms); a missing or unknown
+    shape counts as zero, and must not hide a successful reply."""
+    if not isinstance(usage, dict):
+        return 0, 0
+
+    def _count(*names: str) -> int:
+        for name in names:
+            value = usage.get(name)
+            if isinstance(value, bool):
+                continue
+            if isinstance(value, (int, float)) and value > 0:
+                return int(value)
+        return 0
+
+    return (
+        _count("input_tokens", "prompt_tokens", "inputTokens", "promptTokenCount"),
+        _count("output_tokens", "completion_tokens", "outputTokens", "completionTokenCount", "candidatesTokenCount"),
+    )
+
+
 def call_cli(lane: Lane, model: str, prompt: str, *, env: Mapping[str, str], secrets: tuple[str, ...]) -> Reply:
     # The Cursor CLI is the only command-line tool; the Claude CLI may not be used (owner, 2026-12-01).
     if lane.provider != "cursor-cli":
@@ -199,11 +222,14 @@ def call_cli(lane: Lane, model: str, prompt: str, *, env: Mapping[str, str], sec
         data = json.loads(done.stdout)
         if done.returncode or data.get("is_error"):
             raise ValueError
-        usage = data.get("usage") or {}
+        usage = data.get("usage") or data.get("token_usage") or {}
+        tokens_in, tokens_out = cli_usage_tokens(usage)
+        if tokens_in == 0 and tokens_out == 0:
+            tokens_in, tokens_out = cli_usage_tokens(data)
         return Reply(
             text=str(data["result"]),
-            tokens_in=usage.get("input_tokens") or 0,
-            tokens_out=usage.get("output_tokens") or 0,
+            tokens_in=tokens_in,
+            tokens_out=tokens_out,
             request_id=str(data.get("request_id") or data.get("session_id") or ""),
         )
     except (ValueError, KeyError, AttributeError):
