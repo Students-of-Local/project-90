@@ -66,8 +66,8 @@ class FloorCase(QueueHarness):
         started = [e["stage"] for e in self.events if e.get("family_id") == family_id and e["status"] == "started"]
         self.assertNotIn("heldout", started)
 
-    def test_the_committed_floor_is_the_rule_4_merge(self) -> None:
-        self.assertEqual(HELDOUT_FLOOR, "5ed62bdc72e42cc471785da3e6f8cb4d7f6e05b3")
+    def test_the_committed_floor_is_the_coverage_prompt_commit(self) -> None:
+        self.assertEqual(HELDOUT_FLOOR, "ad0578b2baa8d25740e93ca04c736ea12781315d")
 
     def test_b1_a_sampled_family_built_on_the_floor_starts_heldout(self) -> None:
         self.build("s0012")
