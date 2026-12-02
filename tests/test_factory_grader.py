@@ -446,18 +446,16 @@ class CertifiedStage(Harness):
             self.grade("certified")
         self.assertEqual(len(self.router.calls), 2)
 
-    def test_a_gemini_author_gets_a_non_google_non_anthropic_checker_and_no_other(self) -> None:
+    def test_a_gemini_author_gets_a_sonnet_checker_and_no_other(self) -> None:
         record_outcome(self.router.ledger, FAMILY_ID, "spec", "gemini-3.1-flash-lite", True)
-        self.verdicts("represents", "represents", model="gemini-3.8-flash")
-        with self.assertRaisesRegex(QueueError, "coverage checker must be nvidia/nemotron-3-ultra-550b-a55b:free"):
+        self.verdicts("represents", "represents", model="claude-haiku-5-5")
+        with self.assertRaisesRegex(QueueError, "coverage checker must be claude-sonnet-5-5"):
             self.grade("certified")
-        self.assertEqual(self.router.calls[0]["kind"], "coverage_nvidia")
+        self.assertEqual(self.router.calls[0]["kind"], "coverage_sonnet")
 
     def test_a_dev_fixer_counts_as_a_skill_text_author(self) -> None:
-        """76-6: dev fixers (even failed ones) count as skill text authors, exhausting all checker families."""
-        for fixer in ("gemini-3.1-flash-lite", "nvidia/nemotron-3-ultra-550b-a55b:free",
-                      "gpt-oss-120b", "hf:zai-org/GLM-4.7-Flash"):
-            record_outcome(self.router.ledger, FAMILY_ID, "dev_eval", fixer, False)
+        """76-6: with a Claude spec author, a Gemini fixer (even one whose round failed) leaves no checker."""
+        record_outcome(self.router.ledger, FAMILY_ID, "dev_eval", "gemini-3.1-flash-lite", False)
         with self.assertRaisesRegex(QueueError, "^no coverage checker outside the skill authors' families$"):
             self.grade("certified")
         self.assertEqual(self.router.calls, [])

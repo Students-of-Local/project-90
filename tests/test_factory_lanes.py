@@ -133,11 +133,12 @@ class TestLaneConfig(unittest.TestCase):
 
 
 class AllowedLanes(unittest.TestCase):
-    """Only non-Anthropic lanes (Gemini credit, OpenRouter, Cerebras, Synthetic, Cursor CLI) may run for new
-    factory work (owner, 2026-12-01). Claude/Anthropic lanes stay disabled, no cascade or coverage checker selects
-    an Anthropic model, and the Claude CLI stays refused by the loader."""
+    """Only these lanes (Gemini credit, OpenRouter, Cerebras, Synthetic, Cursor CLI, claude-1) may run for new
+    factory work (owner, 2026-12-01). The claude-1 key serves only the RUBRIC.md 9b Sonnet coverage check; no
+    other cascade kind selects an Anthropic model, and the Claude CLI stays refused by the loader."""
 
-    ALLOWED = {"gemini-1", "openrouter", "cerebras", "synthetic", "cursor-cli"}
+    # claude-1 is open for the RUBRIC.md 9b coverage check only (owner, 2026-12-01); the test below pins that.
+    ALLOWED = {"gemini-1", "openrouter", "cerebras", "synthetic", "cursor-cli", "claude-1"}
 
     def test_only_the_allowed_lanes_are_enabled(self) -> None:
         cfg = load_lanes()
@@ -150,28 +151,33 @@ class AllowedLanes(unittest.TestCase):
                     self.assertEqual(refusal(lane, lane.models[0] if lane.models else "x", committed=Decimal(0),
                                              worst=Decimal(0), now=datetime.now(timezone.utc))[0], "disabled")
 
-    def test_no_anthropic_lane_or_model_is_selected_for_new_factory_work(self) -> None:
+    def test_anthropic_is_reachable_only_for_the_rubric_coverage_check(self) -> None:
+        # Owner, 2026-12-01: no Claude in new factory work, except the claude-1 key for the RUBRIC.md 9b check.
         cfg = load_lanes()
-        for lane_id, lane in cfg.lanes.items():
-            if lane.provider == "anthropic":
-                self.assertFalse(lane.enabled, f"Anthropic lane {lane_id} must stay disabled")
+        enabled = {i for i, lane in cfg.lanes.items() if lane.provider == "anthropic" and lane.enabled}
+        self.assertEqual(enabled, {"claude-1"})
         cascade = load_cascade(cfg)
         for kind, tiers in cascade.items():
             for tier in tiers:
                 for candidate in tier:
+                    if kind == "coverage_sonnet":
+                        self.assertEqual((candidate.lane, candidate.model), ("claude-1", "claude-sonnet-5-5"))
+                        continue
                     self.assertNotEqual(cfg.lanes[candidate.lane].provider, "anthropic", (kind, candidate))
                     self.assertNotEqual(model_family(candidate.model), "anthropic", (kind, candidate))
         self.assertEqual(cascade["draft"][0][0].lane, "gemini-1")
         self.assertEqual(cascade["draft"][0][0].model, "gemini-3.8-flash")
         self.assertEqual(cascade["draft"][1][0].model, "gemini-3.8-flash")
+        self.assertEqual(
+            CHECKERS,
+            (("anthropic", "coverage_sonnet", "claude-sonnet-5-5"), ("google", "coverage_gemini", "gemini-3.8-flash")),
+        )
         for family, kind, model in CHECKERS:
-            self.assertNotEqual(family, "anthropic")
-            self.assertNotEqual(model_family(model), "anthropic")
             self.assertIn(kind, cascade)
-        for authors in (["gemini-3.1-flash-lite"], ["gemini-3.8-flash"], ["gpt-oss-120b"], ["claude-haiku-5-5"]):
-            kind, model = coverage_checker(authors)
-            self.assertNotEqual(model_family(model), "anthropic", authors)
-            self.assertIn(kind, cascade)
+        # RUBRIC.md 9b: gemini-3.8-flash when a Claude model wrote the skill, else claude-sonnet-5-5.
+        for authors, want in ((["gemini-3.8-flash"], "claude-sonnet-5-5"), (["gpt-oss-120b"], "claude-sonnet-5-5"),
+                              (["claude-haiku-5-5"], "gemini-3.8-flash")):
+            self.assertEqual(coverage_checker(authors)[1], want, authors)
 
     def test_no_lane_uses_the_claude_cli(self) -> None:
         cfg = load_lanes()
