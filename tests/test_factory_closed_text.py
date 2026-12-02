@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from p90.factory.author import PROMPTS, Author, free_text
+from p90.factory.author import PROMPTS, Author, closed_text_problem, free_text, repair_closed_text
 from p90.factory.generate import answer_rows, closed_value
 from p90.factory.outcomes import outcomes
 from p90.factory.queue import AnswerKeyFault, QueueError
@@ -100,8 +100,13 @@ class ClosedText(unittest.TestCase):
         self.assertIsNone(free_text(lines_schema({"x-from-fact": "lines[].description"}), LINES_FACTS))
 
     def test_the_demo_name_is_closed_only_by_its_fact(self) -> None:
-        with self.assertRaisesRegex(QueueError, r"^spec gate failed: closed text \(name\)$"):
-            self.spec(with_field("name", {"type": "string"}))
+        opened = with_field("name", {"type": "string"})
+        self.assertEqual(free_text(opened, MANIFEST["facts_schema"]), "name")  # the unrepaired field is still open
+        repaired = repair_closed_text({**MANIFEST, "output_schema": opened})
+        self.assertEqual(repaired["output_schema"]["properties"]["name"],
+                         {"type": "string", "x-from-fact": "name"})
+        self.assertIsNone(closed_text_problem(repaired))
+        self.assertEqual(self.spec(opened), [True])  # spec writes the unique-fact mark and the gate passes
 
     def test_x_from_fact_must_name_a_string_fact_it_can_align_with(self) -> None:
         for mark, free in (("customer", None), ("lines[].qty", "lines[].description"), ("lines", "lines[].description"),

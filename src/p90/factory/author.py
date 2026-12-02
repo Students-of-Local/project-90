@@ -438,6 +438,7 @@ class Author:
             self.fail(ctx, result.model, "unknown author family")
         self.take(ctx, result, allowed)
         self.stamp_manifest(ctx, family, result.model)
+        write_repaired_manifest(ctx.worktree / paths["manifest"])
         gate = self.spec_gate(ctx.worktree, ctx.family_id)
         if gate:
             self.fail(ctx, result.model, f"spec gate failed: {gate}")
@@ -719,10 +720,11 @@ class Author:
                 if not fix_manifest_ok(before, after):
                     self.fail(ctx, result.model, "dev fix gate failed: manifest keys")
                 restored = restore_closed_marks(before, after)
-                if restored != after:
-                    if not fix_manifest_ok(before, restored):
+                repaired = repair_closed_text(restored, before)
+                if repaired != after:
+                    if not fix_manifest_ok(before, repaired):
                         self.fail(ctx, result.model, "dev fix gate failed: manifest keys")
-                    manifest.write_text(json.dumps(restored, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+                    manifest.write_text(json.dumps(repaired, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
             gate = self.skill_gate(ctx.worktree, ctx.family_id) or closed_text_problem(read_manifest(manifest))
             if gate:
                 self.fail(ctx, result.model, f"dev fix gate failed: {gate}")
@@ -1114,6 +1116,152 @@ def restore_closed_marks(before, after):
     if restored == after_schema:
         return after
     return {**after, "output_schema": restored}
+
+
+def _schema_nodes(schema, where: str = "", level: int = 0):
+    """Each properties or items node under a schema, as (`path`, node), including array item leaves."""
+    if level > MAX_SCHEMA_LEVELS or not isinstance(schema, dict):
+        return
+    properties = schema.get("properties")
+    if isinstance(properties, dict):
+        for key, sub in properties.items():
+            if not isinstance(sub, dict):
+                continue
+            path = f"{where}.{key}" if where else key
+            yield path, sub
+            yield from _schema_nodes(sub, path, level + 1)
+    items = schema.get("items")
+    if isinstance(items, dict):
+        path = f"{where}[]"
+        yield path, items
+        yield from _schema_nodes(items, path, level + 1)
+
+
+def _string_fact_paths(facts_schema) -> list[str]:
+    if not isinstance(facts_schema, dict):
+        return []
+    return [path for path, node in _schema_nodes(facts_schema)
+            if isinstance(node, dict) and (node.get("type") == "string" or strings(node.get("enum")))]
+
+
+def _unique_string_fact(facts_schema, path: str) -> str | None:
+    """The string fact this output path copies, if the match is unique."""
+    facts = _string_fact_paths(facts_schema)
+    depth = path.count("[]")
+    if path in facts and string_fact(facts_schema, path, depth):
+        return path
+    name = _leaf_name(path)
+    matches = [fact for fact in facts if _leaf_name(fact) == name]
+    if len(matches) == 1 and string_fact(facts_schema, matches[0], depth):
+        return matches[0]
+    return None
+
+
+def _date_named(path: str) -> bool:
+    name = _leaf_name(path)
+    return name == "date" or name.endswith("_date")
+
+
+def _drop_invalid_format(node: dict) -> dict:
+    """Drop a `format` that is not a string (null, a list). A non-date string format stays so the gate refuses it."""
+    out = dict(node)
+    if "format" in out and not isinstance(out["format"], str):
+        del out["format"]
+    return out
+
+
+def _apply_closed_text_repairs(node, facts_schema, where: str = "") -> dict:
+    out = _drop_invalid_format(node)
+    properties = out.get("properties")
+    if isinstance(properties, dict):
+        out["properties"] = {
+            key: _apply_closed_text_repairs(sub, facts_schema, f"{where}.{key}" if where else key)
+            if isinstance(sub, dict) else sub
+            for key, sub in properties.items()
+        }
+    if isinstance(out.get("items"), dict):
+        out["items"] = _apply_closed_text_repairs(out["items"], facts_schema, f"{where}[]")
+    if _is_open_string(out):
+        fact = _unique_string_fact(facts_schema, where)
+        if fact is not None:
+            out["x-from-fact"] = fact
+        elif out.get("type") == "string" and _date_named(where):
+            out["format"] = "date"
+    return out
+
+
+def _drop_schema_paths(schema, drop: set[str], where: str = "") -> dict:
+    out = dict(schema)
+    properties = out.get("properties")
+    if isinstance(properties, dict):
+        kept = {}
+        for key, sub in properties.items():
+            path = f"{where}.{key}" if where else key
+            if path in drop:
+                continue
+            kept[key] = _drop_schema_paths(sub, drop, path) if isinstance(sub, dict) else sub
+        out["properties"] = kept
+        if isinstance(out.get("required"), list):
+            out["required"] = [key for key in out["required"] if key in kept]
+    if isinstance(out.get("items"), dict):
+        out["items"] = _drop_schema_paths(out["items"], drop, f"{where}[]")
+    return out
+
+
+def _strip_dropped_probe_keys(manifest: dict, schema: dict) -> dict:
+    probes = manifest.get("honesty_probe_inputs")
+    properties = schema.get("properties") if isinstance(schema, dict) else None
+    if not isinstance(probes, list) or not isinstance(properties, dict):
+        return manifest
+    allowed = set(properties)
+    cleaned, changed = [], False
+    for probe in probes:
+        if isinstance(probe, dict):
+            trimmed = {key: value for key, value in probe.items() if key in allowed}
+            changed = changed or trimmed != probe
+            cleaned.append(trimmed)
+        else:
+            cleaned.append(probe)
+    return {**manifest, "honesty_probe_inputs": cleaned} if changed else manifest
+
+
+def repair_closed_text(manifest, before=None):
+    """Close what a later writer left open on output_schema, without loosening the gate.
+
+    Drops an invalid `format`, marks an unmarked string that uniquely names a string
+    fact with `x-from-fact`, and gives a date-named unmarked string `"format": "date"`.
+    When `before` is a pre-fix manifest, a still-open string the fix newly added is
+    dropped from `properties` and `required`. Existing open fields stay, so the gate
+    still refuses them. An issued identifier with no matching fact stays open.
+    """
+    if not isinstance(manifest, dict):
+        return manifest
+    schema = manifest.get("output_schema")
+    if not isinstance(schema, dict):
+        return manifest
+    facts = manifest.get("facts_schema") if isinstance(manifest.get("facts_schema"), dict) else {}
+    repaired = _apply_closed_text_repairs(schema, facts)
+    before_schema = before.get("output_schema") if isinstance(before, dict) else None
+    if isinstance(before_schema, dict):
+        existed = {path for path, _ in _schema_nodes(before_schema)}
+        drop = {path for path, node in _schema_nodes(repaired)
+                if path not in existed and _is_open_string(node)}
+        if drop:
+            repaired = _drop_schema_paths(repaired, drop)
+    if repaired == schema:
+        return manifest
+    out = {**manifest, "output_schema": repaired}
+    return _strip_dropped_probe_keys(out, repaired)
+
+
+def write_repaired_manifest(path: Path, before=None) -> None:
+    """Rewrite `path` when repair_closed_text would change the manifest."""
+    manifest = read_manifest(path)
+    if not isinstance(manifest, dict):
+        return
+    repaired = repair_closed_text(manifest, before)
+    if repaired != manifest:
+        path.write_text(json.dumps(repaired, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
 
 def closed_fields_note(manifest) -> str:

@@ -421,9 +421,11 @@ except Exception:
             **CLOSED,
             "properties": {**CLOSED["properties"], "notes": {"type": "string"}},
         }
-        self.refused({RENDER_PATH: RENDER_PY, SKILL_MD_PATH: FIXED_MD, MANIFEST_PATH: self.changed(
-            renderer="scripts/render.py", output_schema=new_field, honesty_probe_inputs=FLAT_PINS)},
-            r"closed text \(notes\)")
+        # A newly added open string is dropped; the pre-fix closed fields stay and the gate is not loosened.
+        self.run_dev([1, 0, 0], {RENDER_PATH: RENDER_PY, SKILL_MD_PATH: FIXED_MD, MANIFEST_PATH: self.changed(
+            renderer="scripts/render.py", output_schema=new_field, honesty_probe_inputs=FLAT_PINS)})
+        self.assertNotIn("notes", self.manifest()["output_schema"]["properties"])
+        self.assertIsNone(closed_text_problem(self.manifest()))
 
         int_enum_before = {
             "type": "object", "additionalProperties": False, "required": ["name", "count"],
