@@ -1,0 +1,137 @@
+{
+  "id": "s0167",
+  "title": "Calculate duty and tariff payments owed on shipments",
+  "domain": "customs-duty",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0167"
+  ],
+  "scope": "Given a shipment's line items with HTS classification, declared value, and applicable duty and tariff rates, compute the total duty and tariff payment owed per line and in total.",
+  "tags": [
+    "customs",
+    "duty",
+    "tariff",
+    "shipment"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Calculate the duty and tariff payments owed on this shipment from the line items and rates provided.",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "lines": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "description": {
+              "type": "string",
+              "x-from-fact": "lines[].description"
+            },
+            "duty_amount": {
+              "type": "number"
+            },
+            "tariff_amount": {
+              "type": "number"
+            },
+            "line_total": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "description",
+            "duty_amount",
+            "tariff_amount",
+            "line_total"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "total_duty": {
+        "type": "number"
+      },
+      "total_tariff": {
+        "type": "number"
+      },
+      "total_owed": {
+        "type": "number"
+      }
+    },
+    "required": [
+      "lines",
+      "total_duty",
+      "total_tariff",
+      "total_owed"
+    ],
+    "additionalProperties": false
+  },
+  "facts_schema": {
+    "type": "object",
+    "properties": {
+      "lines": {
+        "type": "array",
+        "description": "Line items on the shipment.",
+        "items": {
+          "type": "object",
+          "properties": {
+            "description": {
+              "type": "string",
+              "description": "Goods description as written on the invoice."
+            },
+            "declared_value": {
+              "type": "number",
+              "description": "Customs value of the line in USD."
+            },
+            "duty_rate_pct": {
+              "type": "number",
+              "description": "Base duty rate stated as a percent.",
+              "x-percent": true
+            },
+            "tariff_rate_pct": {
+              "type": "number",
+              "description": "Additional tariff rate stated as a percent.",
+              "x-percent": true
+            }
+          },
+          "required": [
+            "description",
+            "declared_value",
+            "duty_rate_pct",
+            "tariff_rate_pct"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": [
+      "lines"
+    ],
+    "additionalProperties": false
+  },
+  "facts_examples": [
+    {
+      "lines": [
+        {
+          "description": "Steel brackets",
+          "declared_value": 1000.0,
+          "duty_rate_pct": 2.5,
+          "tariff_rate_pct": 25.0
+        },
+        {
+          "description": "Cotton shirts",
+          "declared_value": 500.0,
+          "duty_rate_pct": 16.5,
+          "tariff_rate_pct": 0.0
+        }
+      ]
+    }
+  ],
+  "onet_task_ids": [
+    "15942"
+  ]
+}
