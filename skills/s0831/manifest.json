@@ -1,0 +1,161 @@
+{
+  "id": "s0831",
+  "title": "Cardiologists: Compare measurements of heart wall thickness and chamber sizes to standards to identify abnormalities",
+  "domain": "Healthcare Practitioners and Technical Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0831"
+  ],
+  "scope": "Given echocardiogram measurements (heart wall thickness and chamber sizes) and reference standards, compare each measurement to its standard and report which are abnormal, with the direction of deviation.",
+  "tags": [
+    "echocardiogram",
+    "cardiology",
+    "measurements",
+    "abnormality"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is an echocardiogram report with heart measurements and reference ranges. Compare each measurement to its standard and list which are abnormal and whether they are high or low.",
+  "facts_schema": {
+    "type": "object",
+    "required": [
+      "patient_label",
+      "measurements"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "patient_label": {
+        "type": "string",
+        "description": "Neutral patient label as written in the report header."
+      },
+      "measurements": {
+        "type": "array",
+        "description": "Each echocardiogram measurement with its reference standard.",
+        "items": {
+          "type": "object",
+          "required": [
+            "name",
+            "value",
+            "unit",
+            "ref_low",
+            "ref_high",
+            "category"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "name": {
+              "type": "string",
+              "description": "Name of the structure measured, as written."
+            },
+            "value": {
+              "type": "number",
+              "description": "Measured value as written."
+            },
+            "unit": {
+              "type": "string",
+              "description": "Unit as written, e.g. cm or mm."
+            },
+            "ref_low": {
+              "type": "number",
+              "description": "Lower limit of the reference standard."
+            },
+            "ref_high": {
+              "type": "number",
+              "description": "Upper limit of the reference standard."
+            },
+            "category": {
+              "type": "string",
+              "enum": [
+                "wall_thickness",
+                "chamber_size"
+              ],
+              "description": "Whether the measurement is a wall thickness or a chamber size.",
+              "x-cues": {
+                "wall_thickness": [
+                  "wall thickness",
+                  "septal",
+                  "posterior wall"
+                ],
+                "chamber_size": [
+                  "chamber",
+                  "diameter",
+                  "ventricle",
+                  "atrium"
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "patient_label": "Patient A-17",
+      "measurements": [
+        {
+          "name": "Interventricular septum",
+          "value": 1.4,
+          "unit": "cm",
+          "ref_low": 0.6,
+          "ref_high": 1.1,
+          "category": "wall_thickness"
+        },
+        {
+          "name": "Left ventricular end-diastolic diameter",
+          "value": 4.8,
+          "unit": "cm",
+          "ref_low": 3.9,
+          "ref_high": 5.3,
+          "category": "chamber_size"
+        }
+      ]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "patient_label",
+      "abnormalities"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "patient_label": {
+        "type": "string",
+        "x-from-fact": "patient_label"
+      },
+      "abnormalities": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "name",
+            "direction"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "name": {
+              "type": "string",
+              "x-from-fact": "measurements[].name"
+            },
+            "direction": {
+              "type": "string",
+              "enum": [
+                "high",
+                "low"
+              ]
+            }
+          }
+        }
+      }
+    }
+  },
+  "onet_task_ids": [
+    "22693"
+  ]
+}
