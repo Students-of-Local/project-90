@@ -1,0 +1,233 @@
+{
+  "id": "s0194",
+  "title": "Fundraisers: Write and send letters of thanks to donors.",
+  "domain": "Business and Financial Operations Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0194"
+  ],
+  "scope": "Given a donor gift record (donor name, gift amount, gift date, designation, organization name, sender name and title), produce a structured letter-of-thanks plan: salutation, gift summary, impact sentence, closing, and the send-ready metadata (send date, delivery method, and signature block).",
+  "tags": [
+    "fundraising",
+    "donor",
+    "thank-you",
+    "letter"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Write and send a letter of thanks to a donor based on their gift record.",
+  "facts_schema": {
+    "type": "object",
+    "required": [
+      "donor",
+      "gift",
+      "organization",
+      "sender"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "donor": {
+        "type": "object",
+        "description": "The donor receiving the thank-you letter.",
+        "required": [
+          "name",
+          "salutation_style"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Donor full name as it appears in the record."
+          },
+          "salutation_style": {
+            "type": "string",
+            "enum": [
+              "formal",
+              "informal"
+            ],
+            "description": "Whether the record asks for a formal or informal salutation.",
+            "x-cues": {
+              "formal": [
+                "formal",
+                "Dear Mr",
+                "Dear Ms"
+              ],
+              "informal": [
+                "informal",
+                "first name"
+              ]
+            }
+          }
+        }
+      },
+      "gift": {
+        "type": "object",
+        "description": "The gift being acknowledged.",
+        "required": [
+          "amount",
+          "date",
+          "designation"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "amount": {
+            "type": "number",
+            "description": "Gift amount in dollars."
+          },
+          "date": {
+            "type": "string",
+            "description": "Gift date as YYYY-MM-DD."
+          },
+          "designation": {
+            "type": "string",
+            "enum": [
+              "general_fund",
+              "capital_campaign",
+              "scholarship",
+              "program"
+            ],
+            "description": "Where the gift is designated.",
+            "x-cues": {
+              "general_fund": [
+                "general fund",
+                "unrestricted"
+              ],
+              "capital_campaign": [
+                "capital campaign",
+                "building"
+              ],
+              "scholarship": [
+                "scholarship",
+                "student aid"
+              ],
+              "program": [
+                "program",
+                "initiative"
+              ]
+            }
+          }
+        }
+      },
+      "organization": {
+        "type": "string",
+        "description": "Name of the nonprofit organization sending the thanks."
+      },
+      "sender": {
+        "type": "object",
+        "description": "The fundraiser signing the letter.",
+        "required": [
+          "name",
+          "title"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Sender full name."
+          },
+          "title": {
+            "type": "string",
+            "description": "Sender job title."
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "donor": {
+        "name": "Eleanor Vance",
+        "salutation_style": "formal"
+      },
+      "gift": {
+        "amount": 250.0,
+        "date": "2026-02-14",
+        "designation": "scholarship"
+      },
+      "organization": "Riverside Literacy Foundation",
+      "sender": {
+        "name": "Marcus Holt",
+        "title": "Development Officer"
+      }
+    },
+    {
+      "donor": {
+        "name": "Tomas Reyes",
+        "salutation_style": "informal"
+      },
+      "gift": {
+        "amount": 1200.5,
+        "date": "2026-01-03",
+        "designation": "general_fund"
+      },
+      "organization": "Harbor Youth Center",
+      "sender": {
+        "name": "Priya Nandakumar",
+        "title": "Major Gifts Manager"
+      }
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "salutation",
+      "gift_summary",
+      "send_date",
+      "delivery_method",
+      "signature"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "salutation": {
+        "type": "string",
+        "x-from-fact": "donor.name"
+      },
+      "gift_summary": {
+        "type": "string",
+        "enum": [
+          "general fund gift received",
+          "capital campaign gift received",
+          "scholarship gift received",
+          "program gift received"
+        ]
+      },
+      "send_date": {
+        "type": "string",
+        "format": "date"
+      },
+      "delivery_method": {
+        "type": "string",
+        "enum": [
+          "mail",
+          "email"
+        ]
+      },
+      "signature": {
+        "type": "object",
+        "required": [
+          "name",
+          "title"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "x-from-fact": "sender.name"
+          },
+          "title": {
+            "type": "string",
+            "x-from-fact": "sender.title"
+          }
+        }
+      }
+    }
+  },
+  "onet_task_ids": [
+    "18931"
+  ]
+}
