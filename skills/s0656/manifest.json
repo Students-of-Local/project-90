@@ -1,0 +1,324 @@
+{
+  "id": "s0656",
+  "title": "Compile a bibliography of specialized outside-reading materials from a library catalog export",
+  "domain": "Educational Instruction and Library Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0656"
+  ],
+  "scope": "Given a course reading-assignment note and a catalog export of candidate sources, decide include/exclude for each record and number the included records in alphabetical bibliography order; output one JSON object.",
+  "tags": [
+    "bibliography",
+    "reading list",
+    "postsecondary teaching",
+    "catalog"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is a catalog export of candidate sources and my outside-reading requirements for the course. Compile the bibliography of specialized materials for the reading assignment.",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "entries": {
+        "type": "array",
+        "description": "One entry per catalog record, in the same order as the catalog.",
+        "items": {
+          "type": "object",
+          "properties": {
+            "record_id": {
+              "type": "string",
+              "x-from-fact": "records[].record_id",
+              "description": "Record id copied from the catalog."
+            },
+            "decision": {
+              "type": "string",
+              "enum": [
+                "include",
+                "exclude"
+              ],
+              "description": "Whether the record goes in the bibliography."
+            },
+            "position": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "1-based bibliography order (author surname, then year, then record id) for included records; 0 for excluded."
+            }
+          },
+          "required": [
+            "record_id",
+            "decision",
+            "position"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": [
+      "entries"
+    ],
+    "additionalProperties": false
+  },
+  "facts_schema": {
+    "type": "object",
+    "properties": {
+      "course_topic": {
+        "type": "string",
+        "description": "Subject area the outside reading must cover.",
+        "enum": [
+          "labor economics",
+          "medieval history",
+          "organic chemistry",
+          "developmental psychology"
+        ],
+        "x-cues": {
+          "labor economics": [
+            "labor economics"
+          ],
+          "medieval history": [
+            "medieval history"
+          ],
+          "organic chemistry": [
+            "organic chemistry"
+          ],
+          "developmental psychology": [
+            "developmental psychology"
+          ]
+        }
+      },
+      "min_year": {
+        "type": "integer",
+        "description": "Earliest publication year allowed (items published in this year or later qualify)."
+      },
+      "records": {
+        "type": "array",
+        "description": "Candidate sources from the catalog export, in catalog order.",
+        "items": {
+          "type": "object",
+          "properties": {
+            "record_id": {
+              "type": "string",
+              "description": "Catalog record id, for example R-101."
+            },
+            "author_surname": {
+              "type": "string",
+              "description": "Surname of the first author."
+            },
+            "title": {
+              "type": "string",
+              "description": "Title of the work."
+            },
+            "year": {
+              "type": "integer",
+              "description": "Publication year."
+            },
+            "subject": {
+              "type": "string",
+              "description": "Catalog subject heading of the record.",
+              "enum": [
+                "labor economics",
+                "medieval history",
+                "organic chemistry",
+                "developmental psychology"
+              ],
+              "x-cues": {
+                "labor economics": [
+                  "labor economics"
+                ],
+                "medieval history": [
+                  "medieval history"
+                ],
+                "organic chemistry": [
+                  "organic chemistry"
+                ],
+                "developmental psychology": [
+                  "developmental psychology"
+                ]
+              }
+            },
+            "format": {
+              "type": "string",
+              "description": "Type of material.",
+              "enum": [
+                "peer_reviewed_article",
+                "monograph",
+                "conference_paper",
+                "textbook",
+                "news_article",
+                "blog_post"
+              ],
+              "x-cues": {
+                "peer_reviewed_article": [
+                  "journal article",
+                  "peer-reviewed"
+                ],
+                "monograph": [
+                  "monograph"
+                ],
+                "conference_paper": [
+                  "conference paper",
+                  "proceedings"
+                ],
+                "textbook": [
+                  "textbook"
+                ],
+                "news_article": [
+                  "newspaper",
+                  "news article"
+                ],
+                "blog_post": [
+                  "blog"
+                ]
+              }
+            },
+            "status": {
+              "type": "string",
+              "description": "Circulation status of the record.",
+              "enum": [
+                "available",
+                "withdrawn"
+              ],
+              "x-cues": {
+                "available": [
+                  "available",
+                  "on shelf"
+                ],
+                "withdrawn": [
+                  "withdrawn",
+                  "discontinued"
+                ]
+              }
+            }
+          },
+          "required": [
+            "record_id",
+            "author_surname",
+            "title",
+            "year",
+            "subject",
+            "format",
+            "status"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": [
+      "course_topic",
+      "min_year",
+      "records"
+    ],
+    "additionalProperties": false
+  },
+  "facts_examples": [
+    {
+      "course_topic": "labor economics",
+      "min_year": 2012,
+      "records": [
+        {
+          "record_id": "R-101",
+          "author_surname": "Alvarez",
+          "title": "Wage Floors and Hiring",
+          "year": 2015,
+          "subject": "labor economics",
+          "format": "peer_reviewed_article",
+          "status": "available"
+        },
+        {
+          "record_id": "R-102",
+          "author_surname": "Brandt",
+          "title": "Principles of Labor Markets",
+          "year": 2018,
+          "subject": "labor economics",
+          "format": "textbook",
+          "status": "available"
+        },
+        {
+          "record_id": "R-103",
+          "author_surname": "Chen",
+          "title": "Union Density Trends",
+          "year": 2009,
+          "subject": "labor economics",
+          "format": "monograph",
+          "status": "available"
+        },
+        {
+          "record_id": "R-104",
+          "author_surname": "Okafor",
+          "title": "Gig Work and Pay",
+          "year": 2020,
+          "subject": "labor economics",
+          "format": "conference_paper",
+          "status": "available"
+        },
+        {
+          "record_id": "R-105",
+          "author_surname": "Dumont",
+          "title": "Medieval Guilds",
+          "year": 2016,
+          "subject": "medieval history",
+          "format": "monograph",
+          "status": "available"
+        },
+        {
+          "record_id": "R-106",
+          "author_surname": "Abbott",
+          "title": "Remote Work Wages",
+          "year": 2021,
+          "subject": "labor economics",
+          "format": "peer_reviewed_article",
+          "status": "withdrawn"
+        },
+        {
+          "record_id": "R-107",
+          "author_surname": "Alvarez",
+          "title": "Minimum Pay Revisited",
+          "year": 2013,
+          "subject": "labor economics",
+          "format": "monograph",
+          "status": "available"
+        }
+      ]
+    },
+    {
+      "course_topic": "organic chemistry",
+      "min_year": 2000,
+      "records": [
+        {
+          "record_id": "C-7",
+          "author_surname": "Nakamura",
+          "title": "Ring Closure Methods",
+          "year": 2004,
+          "subject": "organic chemistry",
+          "format": "peer_reviewed_article",
+          "status": "available"
+        },
+        {
+          "record_id": "C-8",
+          "author_surname": "Nakamura",
+          "title": "Catalyst Notes",
+          "year": 2004,
+          "subject": "organic chemistry",
+          "format": "blog_post",
+          "status": "available"
+        },
+        {
+          "record_id": "C-9",
+          "author_surname": "Ibsen",
+          "title": "Stereochemistry Proceedings",
+          "year": 2011,
+          "subject": "organic chemistry",
+          "format": "conference_paper",
+          "status": "available"
+        }
+      ]
+    }
+  ],
+  "onet_task_ids": [
+    "6165"
+  ]
+}
