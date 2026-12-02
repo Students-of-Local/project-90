@@ -95,11 +95,24 @@ ANSWER_KEY_CAUSE = "answer key"  # the `cause` of a rewinds.jsonl line the queue
 class OlderSpec(QueueError):
     """A spec from an older factory is refused before any model is paid, and no outcome is recorded, since no
     model failed. The queue rewinds the family to `claimed` so spec runs again on the current factory, and
-    does not spend a try (PILOT-DECISION amendment item 3)."""
+    does not spend a try (PILOT-DECISION amendment item 3).
+
+    `counted` is False when it was raised before the try was counted (the queue's floor check), so a park after a
+    failed rewind leaves the try count as it was instead of giving back a try nobody took."""
+
+    def __init__(self, reason: str, *, counted: bool = True):
+        super().__init__(reason)
+        self.counted = counted
 
 
 OLDER_SPEC_CAUSE = "older factory"  # the `cause` of a rewinds.jsonl line the queue wrote for an OlderSpec
 OLDER_SPEC_REASON = "generator refused: the spec is from an older factory; rewind the family"
+
+
+def floor_rewind_reason(stage: str, floor: str) -> str:
+    """Why `stage` was refused for a family whose earlier stages ran before the factory floor. Without it, a hand
+    retry of such a family pays for generator and dev_eval, then waits at held-out grading for a rewind anyway."""
+    return f"{stage} refused: built before factory floor {floor[:12]}; rewind"
 
 
 class HeldoutFailed(QueueError):
@@ -178,6 +191,10 @@ def floor_reason(floor: str) -> str:
 
 # Owned by the queue: graded, certified and opened as a PR by trusted code, never an author model.
 QUEUE_STAGES = STAGES[STAGES.index(HELDOUT_STAGE):]
+# The stages after spec that run models before held-out grading: a family built before the floor is rewound
+# before either is paid, instead of paying for both and then waiting at held-out grading.
+FLOOR_REWIND_STAGES = ("generator", "dev_eval")
+FLOOR_REWIND_MARK = "built before factory floor"  # in every floor rewind's logged reason
 # Under <state dir>/factory/: a pruned family's gitignored runs/<family>/ files, copied back when its worktree returns.
 KEPT_RUNS_DIR = "kept-runs"
 HELDOUT_FILE = "heldout.jsonl"
@@ -1046,6 +1063,39 @@ class Queue:
         listed = read_heldout_only(self.directory)
         return HELDOUT_HOLD_REASON if listed is not None and family_id not in listed else None
 
+    def _on_floor_now(self) -> bool:
+        """True when this factory's own commit is the floor or descends from it, so a rebuild would pass the floor.
+        Off the floor (a branch build, an unknown stamp) the queue never rewinds for the floor: every rebuild would
+        be refused again, and the held-out hold still keeps such a family from blind grading."""
+        floor, mine = self.heldout_floor, self.factory_commit
+        return bool(COMMIT_SHA.fullmatch(floor) and COMMIT_SHA.fullmatch(mine or "")
+                    and self._run_git("merge-base", "--is-ancestor", floor, mine).returncode == 0)
+
+    def _stage_stamps(self, commit: str) -> set[str] | None:
+        """The P90-Factory stamps of the stage commits after the newest claim on `commit`'s first-parent history
+        ("" for an unstamped one), or None when the log fails or there is no claim commit."""
+        log = self._run_git("log", "--first-parent", "--format=%H%x09%(trailers:key=P90-Stage,valueonly,separator=%x2C)"
+                            f"%x09%(trailers:key={FACTORY_TRAILER},valueonly,separator=%x2C)", commit, "--")
+        if log.returncode:
+            return None
+        stamps = set()
+        for line in log.stdout.decode("utf-8", "replace").splitlines():
+            _, stage, factory = (line.split("\t") + ["", ""])[:3]
+            if stage == STAGES[0]:
+                return stamps
+            if stage:
+                stamps.add(factory.strip())
+        return None  # no claim commit
+
+    def _built_before_floor(self, commit: str) -> bool:
+        """True when some stage commit after the newest claim is stamped with a known commit that is not the floor
+        and does not descend from it. A missing, unknown or unresolvable stamp is not "before": it stays a
+        held-out hold, since rebuilding would not change it."""
+        floor, stamps = self.heldout_floor, self._stage_stamps(commit)
+        return bool(stamps) and COMMIT_SHA.fullmatch(floor) is not None and any(
+            COMMIT_SHA.fullmatch(stamp) and self._run_git("merge-base", "--is-ancestor", floor, stamp).returncode == 1
+            for stamp in stamps)
+
     def _built_on_floor(self, commit: str) -> bool:
         """True when `commit` has a claim commit on its first-parent history and every stage commit after the newest
         one carries a P90-Factory commit that is the floor or descends from it. A missing, unknown or unresolvable
@@ -1053,19 +1103,9 @@ class Queue:
         floor = self.heldout_floor
         if (commit, floor) in self._on_floor:
             return True
-        log = self._run_git("log", "--first-parent", "--format=%H%x09%(trailers:key=P90-Stage,valueonly,separator=%x2C)"
-                            f"%x09%(trailers:key={FACTORY_TRAILER},valueonly,separator=%x2C)", commit, "--")
-        if log.returncode or not COMMIT_SHA.fullmatch(floor):
+        stamps = self._stage_stamps(commit)
+        if stamps is None or not COMMIT_SHA.fullmatch(floor):
             return False
-        stamps = set()
-        for line in log.stdout.decode("utf-8", "replace").splitlines():
-            _, stage, factory = (line.split("\t") + ["", ""])[:3]
-            if stage == STAGES[0]:
-                break
-            if stage:
-                stamps.add(factory.strip())
-        else:
-            return False  # no claim commit
         passed = bool(stamps) and all(
             COMMIT_SHA.fullmatch(stamp) and self._run_git("merge-base", "--is-ancestor", floor, stamp).returncode == 0
             for stamp in stamps)
@@ -1256,7 +1296,17 @@ class Queue:
             raise QueueError(f"kept runs of {family_id} were not removed ({type(error).__name__}); "
                              "nothing else changed") from None
 
-    def _older_spec(self, family_id: str, reason: str) -> bool:
+    def _floor_rewound(self, family_id: str) -> bool:
+        """True when the queue already rewound this family for the floor since its last hand rewind or retry. A
+        second one means a daemon off the floor rebuilt it, so the family runs on and waits at the held-out hold
+        instead of paying for a new spec on every trade between daemons."""
+        rewinds = self._family_records("rewinds.jsonl", family_id)
+        hand = max((n for n, record in enumerate(rewinds) if "cause" not in record), default=-1)
+        retries = len(self._family_records("retries.jsonl", family_id))
+        return any(record.get("cause") == OLDER_SPEC_CAUSE and FLOOR_REWIND_MARK in str(record.get("reason", ""))
+                   and record.get("retries_before") == retries for record in rewinds[hand + 1:])
+
+    def _older_spec(self, family_id: str, reason: str, counted: bool = True) -> bool:
         """Send the family back to `claimed` after an OlderSpec, as a rewind does, without spending a try: no
         model failed and no outcome was recorded. The next pass writes a new spec on the current factory.
 
@@ -1264,14 +1314,14 @@ class Queue:
         already started or finished, so the family is never rewound).
         """
         row = self.row(family_id)
-        prior = {**row, "attempts": max(row["attempts"] - 1, 0)}  # this refused try was never spent
+        prior = {**row, "attempts": max(row["attempts"] - 1, 0)} if counted else row  # the refused try was never spent
         try:
             self._refuse_rewind(family_id, prior)
             self._rewind(family_id, row, reason, attempts=0, cause=OLDER_SPEC_CAUSE)
             return True
         except QueueError as error:  # not sent back, or sent back with its push left for the next stage
             LOG.warning("family %s: older spec: %s", family_id, error)
-            self._park(family_id, reason, counted=False)
+            self._park(family_id, reason, counted=not counted)  # give back a counted try, leave an uncounted one
             return False
 
     def _answer_key_fault(self, family_id: str, reason: str) -> None:
@@ -1398,7 +1448,7 @@ class Queue:
             self._answer_key_fault(family_id, str(error))
             self.wakes.append(None if self.row(family_id)["status"] == "failed" else self.now())
         except OlderSpec as error:
-            rewound = self._older_spec(family_id, str(error))
+            rewound = self._older_spec(family_id, str(error), error.counted)
             self.wakes.append(self.now() if rewound else None)
         except HeldoutFailed as error:
             self._update(family_id, parked_reason=str(error), status="queued")
@@ -1475,6 +1525,9 @@ class Queue:
                 self._reset(worktree, parent)  # a held worktree keeps nothing a killed grading left
                 if stage == HELDOUT_STAGE and (hold := self._heldout_hold(family_id, parent)):  # before the try counts
                     raise HeldoutHold(hold)
+                if stage in FLOOR_REWIND_STAGES and self._on_floor_now() and self._built_before_floor(parent) \
+                        and not self._floor_rewound(family_id):  # one per hand rewind: a stale daemon can't ping-pong
+                    raise OlderSpec(floor_rewind_reason(stage, self.heldout_floor), counted=False)  # nothing paid yet
                 before, pinned = snapshot(worktree), self._git_files(worktree)
                 try:
                     self._update(family_id, attempts=row["attempts"] + 1, parked_reason="")
