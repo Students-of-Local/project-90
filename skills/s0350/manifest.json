@@ -1,0 +1,179 @@
+{
+  "id": "s0350",
+  "title": "Computer Network Support Specialists: Run monthly network reports.",
+  "domain": "Computer and Mathematical Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0350"
+  ],
+  "scope": "Synthesizes monthly network performance metrics into an executive monthly network report JSON structure.",
+  "tags": [
+    "network",
+    "reporting",
+    "sla",
+    "metrics"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Given the monthly network metrics including reporting period, total monitored hours, total downtime minutes, total incidents, packet loss percentage, average latency, and SLA target uptime percentage, generate the monthly network summary report.",
+  "facts_schema": {
+    "type": "object",
+    "properties": {
+      "reporting_month": {
+        "type": "string",
+        "description": "The calendar month in YYYY-MM format."
+      },
+      "network_zone": {
+        "type": "string",
+        "description": "The network zone name."
+      },
+      "total_monitored_hours": {
+        "type": "integer",
+        "description": "Total hours monitored during the month."
+      },
+      "downtime_minutes": {
+        "type": "integer",
+        "description": "Total downtime in minutes."
+      },
+      "incident_count": {
+        "type": "integer",
+        "description": "Total number of logged network incidents."
+      },
+      "sla_target_percent": {
+        "type": "number",
+        "x-percent": true,
+        "description": "The uptime SLA target percentage."
+      },
+      "avg_latency_ms": {
+        "type": "number",
+        "description": "Average network latency in milliseconds."
+      },
+      "packet_loss_percent": {
+        "type": "number",
+        "x-percent": true,
+        "description": "Average packet loss percentage."
+      },
+      "health_status": {
+        "type": "string",
+        "enum": [
+          "optimal",
+          "degraded",
+          "critical"
+        ],
+        "x-cues": {
+          "optimal": [
+            "optimal",
+            "healthy",
+            "normal operations"
+          ],
+          "degraded": [
+            "degraded",
+            "performance warning",
+            "elevated latency"
+          ],
+          "critical": [
+            "critical",
+            "severe outage",
+            "urgent escalation"
+          ]
+        },
+        "x-task-values": {
+          "19012": [
+            "optimal",
+            "degraded",
+            "critical"
+          ]
+        },
+        "description": "Assessed health status of the network zone."
+      }
+    },
+    "required": [
+      "reporting_month",
+      "network_zone",
+      "total_monitored_hours",
+      "downtime_minutes",
+      "incident_count",
+      "sla_target_percent",
+      "avg_latency_ms",
+      "packet_loss_percent",
+      "health_status"
+    ],
+    "additionalProperties": false
+  },
+  "facts_examples": [
+    {
+      "reporting_month": "2026-03",
+      "network_zone": "East-DC-Core",
+      "total_monitored_hours": 720,
+      "downtime_minutes": 45,
+      "incident_count": 3,
+      "sla_target_percent": 99.9,
+      "avg_latency_ms": 14.25,
+      "packet_loss_percent": 0.05,
+      "health_status": "optimal"
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "reporting_month": {
+        "type": "string",
+        "x-from-fact": "reporting_month",
+        "description": "Reporting month YYYY-MM."
+      },
+      "network_zone": {
+        "type": "string",
+        "x-from-fact": "network_zone",
+        "description": "Network zone identifier."
+      },
+      "uptime_percent": {
+        "type": "number",
+        "description": "Calculated actual uptime percentage rounded to 4 decimal places."
+      },
+      "sla_met": {
+        "type": "boolean",
+        "description": "True if uptime_percent >= sla_target_percent, else false."
+      },
+      "total_incidents": {
+        "type": "integer",
+        "description": "Total logged incidents."
+      },
+      "avg_latency_ms": {
+        "type": "number",
+        "description": "Average latency in milliseconds rounded to 2 decimal places."
+      },
+      "packet_loss_percent": {
+        "type": "number",
+        "description": "Packet loss percentage rounded to 2 decimal places."
+      },
+      "health_status": {
+        "type": "string",
+        "enum": [
+          "optimal",
+          "degraded",
+          "critical"
+        ],
+        "description": "Zone health status assessment."
+      }
+    },
+    "required": [
+      "reporting_month",
+      "network_zone",
+      "uptime_percent",
+      "sla_met",
+      "total_incidents",
+      "avg_latency_ms",
+      "packet_loss_percent",
+      "health_status"
+    ],
+    "additionalProperties": false
+  },
+  "onet_task_ids": [
+    "19012"
+  ]
+}
