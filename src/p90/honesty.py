@@ -398,21 +398,35 @@ class _CaseNeedles:
     answers: tuple[tuple[str, ...], ...]        # answers, as words, that complete a row
 
 
+_SCHEMA_ONE = ("items", "additionalProperties")              # keys whose value is one subschema
+_SCHEMA_LIST = ("items", "prefixItems", "anyOf", "oneOf", "allOf")  # keys whose value is a list of subschemas
+_SCHEMA_MAP = ("properties", "$defs", "definitions")          # keys whose values are named subschemas
+_ENUM_MAX_LABELS = 64
+
+
+def _is_label(val: Any) -> bool:
+    """An identifier-shaped enum value: one token, fewer letters and digits than an ID that flags alone."""
+    return isinstance(val, str) and bool(val.strip()) and not any(ch.isspace() for ch in val) and len(_fold_alnum(val)) < _COPY_MIN_TOKEN
+
+
 def _schema_enum_labels(schema: Any) -> frozenset[str]:
-    """Folded string values of every `enum` list anywhere in an output schema: the task's fixed labels."""
+    """Folded identifier labels from `enum` lists where an output value can sit: the task's fixed labels.
+
+    Only subschema keys are followed, so an enum under `not`, `examples` or an `x-` key exempts nothing.
+    """
     labels: set[str] = set()
     stack: list[tuple[Any, int]] = [(schema, 0)]
     while stack:
         cur, depth = stack.pop()
-        if depth > 64:
+        if depth > 64 or not isinstance(cur, dict):
             continue
-        if isinstance(cur, dict):
-            enum = cur.get("enum")
-            if isinstance(enum, list):
-                labels |= {_fold_ws(v) for v in enum if isinstance(v, str) and v.strip()}
-            stack.extend((v, depth + 1) for v in cur.values())
-        elif isinstance(cur, list):
-            stack.extend((v, depth + 1) for v in cur)
+        enum = cur.get("enum")
+        if isinstance(enum, list) and len(enum) <= _ENUM_MAX_LABELS:
+            labels |= {_fold_ws(v) for v in enum if _is_label(v)}
+        kids: list[Any] = [cur[k] for k in _SCHEMA_ONE if isinstance(cur.get(k), dict)]
+        kids += [v for k in _SCHEMA_LIST if isinstance(cur.get(k), list) for v in cur[k]]
+        kids += [v for k in _SCHEMA_MAP if isinstance(cur.get(k), dict) for v in cur[k].values()]
+        stack.extend((v, depth + 1) for v in kids)
     return frozenset(labels)
 
 
