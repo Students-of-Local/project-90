@@ -180,6 +180,26 @@ class GeminiSDKCase(ProviderCase):
         [batch] = json.loads(api.seen[1][2])["batch"]["inputConfig"]["requests"]["requests"]
         self.assertEqual([level(sync), level(batch["request"]["generationConfig"])], ["LOW", "LOW"])
 
+    def test_json_output_sets_application_json_mime_type_on_sync_and_batch(self) -> None:
+        """Without response_mime_type, Gemini models emit unescaped newlines and quotes inside SKILL.md values."""
+        api = FakeAPI(self)
+        target = dataclasses.replace(lane("gemini", api.url), models=("gemini-3.8-flash",))
+        candidate = {"content": {"role": "model", "parts": [{"text": '{"files": {}}'}]}, "finishReason": "STOP"}
+        api.replies += [
+            (200, {}, {"candidates": [candidate], "usageMetadata": {}, "responseId": "g1"}),
+            (200, {}, {"name": "batches/b1", "metadata": {"state": "BATCH_STATE_PENDING"}}),
+            (200, {}, {"candidates": [candidate], "usageMetadata": {}, "responseId": "g2"}),
+        ]
+        call(target, "gemini-3.8-flash", "hi", output_cap=16, thinking=0, env=ENV, json_output=True)
+        submit_batch(target, "gemini-3.8-flash", "hi", output_cap=16, thinking=0, custom_id="c1", env=ENV, json_output=True)
+        call(target, "gemini-3.8-flash", "hi", output_cap=16, thinking=0, env=ENV, json_output=False)
+        sync_json = json.loads(api.seen[0][2])["generationConfig"]
+        [batch_req] = json.loads(api.seen[1][2])["batch"]["inputConfig"]["requests"]["requests"]
+        sync_plain = json.loads(api.seen[2][2])["generationConfig"]
+        self.assertEqual(sync_json.get("responseMimeType"), "application/json")
+        self.assertEqual(batch_req["request"]["generationConfig"].get("responseMimeType"), "application/json")
+        self.assertNotIn("responseMimeType", sync_plain)
+
     def test_batch_submit_then_collect(self) -> None:
         """Gemini batch at half price (A2-r1 #42 BLOCK 4, the gemini-1 slot)."""
         api = FakeAPI(self)

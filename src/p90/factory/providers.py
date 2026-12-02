@@ -208,7 +208,10 @@ def call_cli(lane: Lane, model: str, prompt: str, *, env: Mapping[str, str], sec
         raise ProviderError("client", f"{argv[0]} failed (exit {done.returncode})") from None
 
 
-def call(lane: Lane, model: str, prompt: str, *, output_cap: int, thinking: int, env: Mapping[str, str] = os.environ, secrets: tuple[str, ...] = ()) -> Reply:
+def call(
+    lane: Lane, model: str, prompt: str, *, output_cap: int, thinking: int,
+    env: Mapping[str, str] = os.environ, secrets: tuple[str, ...] = (), json_output: bool = False,
+) -> Reply:
     """`output_cap` is the whole output limit; the `thinking` budget is already inside it."""
     if lane.free_models_only and not model.endswith(":free"):
         raise ProviderError("client", "free-only lane: a model without ':free' was refused; nothing was sent")
@@ -222,5 +225,8 @@ def call(lane: Lane, model: str, prompt: str, *, output_cap: int, thinking: int,
         raise ProviderError("client", f"no adapter for provider {lane.provider!r}; nothing was sent")
     from p90.factory import sdk_providers
 
-    adapter = {"anthropic": sdk_providers.call_anthropic, "gemini": sdk_providers.call_gemini}[lane.provider]
-    return adapter(lane, model, prompt, output_cap=output_cap, thinking=thinking, env=env)
+    if lane.provider == "gemini":
+        return sdk_providers.call_gemini(
+            lane, model, prompt, output_cap=output_cap, thinking=thinking, env=env, json_output=json_output,
+        )
+    return sdk_providers.call_anthropic(lane, model, prompt, output_cap=output_cap, thinking=thinking, env=env)

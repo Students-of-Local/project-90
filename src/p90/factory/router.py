@@ -39,6 +39,8 @@ BATCH_POLL_SECONDS = 30
 # Anthropic adaptive thinking shares max_tokens with visible text without honoring a small budget; reserve this
 # floor above max_tokens whenever an Anthropic candidate enables thinking so multi-file specs are not cut off.
 ADAPTIVE_THINKING_RESERVE = 16_384
+# Stages whose replies must be valid JSON objects; Gemini constrains decoding with response_mime_type.
+JSON_STAGES = frozenset({"spec", "generator", "dev_eval", "heldout_gen", "validation_gen", "coverage"})
 
 
 @dataclass(frozen=True)
@@ -369,19 +371,20 @@ class Router:
         if why:
             return no(*why)
 
+        json_output = stage in JSON_STAGES
         retries = {"rate_limit": 0, "server": 0}
         while True:
             try:
                 if key:
                     batch_id = self.submit(
                         lane, model, prompt, output_cap=output_cap, thinking=candidate.thinking,
-                        custom_id=key, env=self.env,
+                        custom_id=key, env=self.env, json_output=json_output,
                     )
                     self.ledger.annotate_hold(hold, batch_id=batch_id)
                     return self.collect(hold, refused)
                 reply = self.caller(
                     lane, model, prompt, output_cap=output_cap, thinking=candidate.thinking,
-                    env=self.env, secrets=self.key_values,
+                    env=self.env, secrets=self.key_values, json_output=json_output,
                 )
                 break
             except ProviderError as error:

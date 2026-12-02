@@ -357,5 +357,24 @@ class RouterCase(RouterHarness):
         self.assertTrue(kept.truncated)
         self.assertEqual(len(self.calls), 1)
 
+    def test_router_enables_json_output_for_json_stages_only(self) -> None:
+        seen: list[tuple[str, bool]] = []
+
+        def record_call(lane, model, prompt, **kwargs) -> Reply:
+            seen.append((model, kwargs.get("json_output", False)))
+            return OK
+
+        def record_submit(lane, model, prompt, **kwargs) -> str:
+            seen.append((model, kwargs.get("json_output", False)))
+            return f"batch_{len(seen)}"
+
+        router = Router(
+            CFG, None, self.ledger, env=FAKE, caller=record_call, now=lambda: self.clock,
+            sleep=self.waits.append, jitter=lambda: 0.5, batch=(record_submit, self.poll), batch_wait=0,
+        )
+        router.route("draft", "spec prompt", 100, family_id="rate-metrics", stage="spec")
+        router.smoke("gemini-1")
+        self.assertEqual(seen, [("gemini-3.8-flash", True), ("gemini-3.1-flash-lite", False)])
+
 if __name__ == "__main__":
     unittest.main()
