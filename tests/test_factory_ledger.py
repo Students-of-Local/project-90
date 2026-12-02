@@ -247,7 +247,7 @@ class LedgerCase(unittest.TestCase):
         """Daemons started together read the same dead-process hold; the one that loses the race skips it."""
         child = subprocess.Popen([sys.executable, "-c", "pass"])
         child.wait()
-        hold, _ = self.reserve("claude-1", "claude-haiku-5-5", "0.4")
+        hold, _ = self.reserve("claude-2", "claude-haiku-5-5", "0.4")
         self.ledger.annotate_hold(hold, pid=child.pid)
         other, real = Ledger(self.dir), self.ledger.reconcile
 
@@ -258,13 +258,13 @@ class LedgerCase(unittest.TestCase):
         with mock.patch.object(self.ledger, "reconcile", side_effect=raced):
             self.assertEqual(self.ledger.reconcile_orphans(), [])
         self.assertEqual([r["hold_id"] for r in self.ledger.records()], [hold])
-        self.assertEqual((self.ledger.state()["holds"], self.ledger.spent("claude-1")), ({}, D("0.4")))
+        self.assertEqual((self.ledger.state()["holds"], self.ledger.spent("claude-2")), ({}, D("0.4")))
 
     def test_an_orphan_settled_by_another_daemon_inside_reconcile_is_not_reported_as_charged(self) -> None:
         """Review F1: the other daemon settles after reconcile reads the hold, before settle takes the lock."""
         child = subprocess.Popen([sys.executable, "-c", "pass"])
         child.wait()
-        hold, _ = self.reserve("claude-1", "claude-haiku-5-5", "0.4")
+        hold, _ = self.reserve("claude-2", "claude-haiku-5-5", "0.4")
         self.ledger.annotate_hold(hold, pid=child.pid)
         other, real = Ledger(self.dir), self.ledger.settle
 
@@ -275,7 +275,7 @@ class LedgerCase(unittest.TestCase):
         with mock.patch.object(self.ledger, "settle", side_effect=raced):
             self.assertEqual(self.ledger.reconcile_orphans(), [])
         self.assertEqual([r["hold_id"] for r in self.ledger.records()], [hold])
-        self.assertEqual((self.ledger.state()["holds"], self.ledger.spent("claude-1")), ({}, D("0.4")))
+        self.assertEqual((self.ledger.state()["holds"], self.ledger.spent("claude-2")), ({}, D("0.4")))
 
     def test_reserve_refuses_a_clock_without_a_timezone(self) -> None:
         """A2-r1 H9."""
