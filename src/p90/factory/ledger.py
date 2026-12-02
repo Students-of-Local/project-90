@@ -283,12 +283,13 @@ class Ledger:
         charged = []
         for hold_id in orphans:
             try:
-                self.reconcile(hold_id, "the process holding it ended before the call settled")
+                wrote = self.reconcile(hold_id, "the process holding it ended before the call settled")
             except LedgerError:
                 if hold_id in self.state()["holds"]:
                     raise
                 continue  # another daemon settled it between our read and this call
-            charged.append(hold_id)
+            if wrote:  # False: another daemon wrote its row first and settle only dropped the hold
+                charged.append(hold_id)
         return charged
 
     def _reply_path(self, key: str) -> Path:
