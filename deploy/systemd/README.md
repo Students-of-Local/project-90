@@ -39,10 +39,9 @@ Keys live only in the process environment. They are never written to disk, to th
 - `systemctl --user stop p90-factory` sends SIGTERM: the daemon stops the credits post, flushes the webhook
   and exits 0.
 - A stop or restart while a stage is running abandons that stage, which is redone on the next start. At an
-  author stage (spec, generator, dev_eval) the first stop gives the try back; a stop at a stage whose last
-  try also ended in a stop counts as one of its 3 tries, so restarts faster than a stage can finish still
-  end in a failed family, not an endless loop. A stop during a held-out stage (heldout, certified, pr)
-  always counts. One during heldout grading, after the grader logged the blind attempt, usually fails
+  author stage (spec, generator, dev_eval) every stop gives the try back, so restarts never spend the 3-try
+  cap or fail a family. A stop during a held-out stage (heldout, certified, pr) always counts. One during
+  heldout grading, after the grader logged the blind attempt, usually fails
   the family: the rerun of an unchanged skill is refused, unless the grader had already saved a pass,
   which the rerun reuses. A stop or kill after a stage committed costs nothing: the next pass only
   pushes it. Any other kill (SIGKILL, power loss) always counts. So pause first (`p90 factory pause`) and stop once no stage is

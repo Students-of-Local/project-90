@@ -1,4 +1,4 @@
-"""A stop at an author stage gives its try back once; a held-out stop, a failure or a kill keeps it (issue #131)."""
+"""A stop at an author stage always gives its try back; a held-out stop, a failure or a kill keeps it."""
 from __future__ import annotations
 
 import json
@@ -66,19 +66,41 @@ class StopKeepsAttempt(StopHarness):
         self.queue.resume(runner)
         self.assertEqual((self.where(), self.ran[:3]), (("pr", "done", 0), ["spec", "spec", "spec"]))
 
-    def test_stops_at_one_stage_use_its_tries_and_end_the_family(self) -> None:
-        runner = self.raising_at("generator", *[Stopping() for _ in range(20)])
-        passes = 0
-        while self.family()["status"] not in ("done", "failed") and passes < 20:
-            passes += 1
-            try:
+    def test_repeated_stops_at_an_author_stage_never_consume_tries_or_fail(self) -> None:
+        stops = MAX_ATTEMPTS + 2
+        runner = self.raising_at("generator", *[Stopping() for _ in range(stops)])
+        for _ in range(stops):
+            with self.assertRaises(Stopping):
                 self.queue.resume(runner)
-            except Stopping:
-                pass
-        # One free stop, then MAX_ATTEMPTS kept tries, then the pass that marks it failed.
-        self.assertEqual((self.where(), self.ran.count("generator"), passes),
-                         (("spec", "failed", MAX_ATTEMPTS), MAX_ATTEMPTS + 1, MAX_ATTEMPTS + 2))
-        self.assertEqual([e[2] for e in self.events if e[1] == "stopped"], ["try given back"] + ["try kept"] * MAX_ATTEMPTS)
+            self.assertEqual(self.where(), ("spec", "queued", 0))
+            self.assertEqual(self.family()["parked_reason"], STOPPED_REASON)
+        self.assertEqual(self.ran.count("generator"), stops)
+        self.assertEqual([e[2] for e in self.events if e[1] == "stopped"], ["try given back"] * stops)
+        # After any number of mid-stage stops, the family still runs and finishes cleanly.
+        self.queue.resume(runner)
+        self.assertEqual(self.where(), ("pr", "done", 0))
+
+    def test_repeated_stops_preserve_full_real_tries_and_real_failures_still_fail_at_max(self) -> None:
+        errors = [
+            Stopping(), Stopping(), Stopping(), Stopping(),
+            QueueError("gate failed 1"),
+            Stopping(), Stopping(),
+            QueueError("gate failed 2"),
+            Stopping(),
+            QueueError("gate failed 3"),
+        ]
+        expected_attempts = [0, 0, 0, 0, 1, 1, 1, 2, 2, MAX_ATTEMPTS]
+        runner = self.raising_at("generator", *errors)
+        for idx, (err, attempts) in enumerate(zip(errors, expected_attempts)):
+            if isinstance(err, Stopping):
+                with self.assertRaises(Stopping):
+                    self.queue.resume(runner)
+                self.assertEqual(self.where(), ("spec", "queued", attempts))
+            else:
+                self.queue.resume(runner)
+                status = "failed" if idx == len(errors) - 1 else "queued"
+                self.assertEqual(self.where(), ("spec", status, attempts))
+        self.assertEqual([e[2] for e in self.events if e[1] == "stopped"], ["try given back"] * 7)
 
     def test_a_stop_after_a_finished_try_is_free_again(self) -> None:
         runner = self.raising_at("spec", Stopping(), ValueError("bad output"), Stopping())
@@ -236,16 +258,16 @@ class StopAfterTheStage(StopHarness):
         self.assertNotEqual(self.where()[1], "failed")
         self.assertEqual(self.ran.count("spec"), 3)
 
-    def test_stops_alternating_with_lane_waits_still_use_up_the_tries(self) -> None:
-        errors = [Stopping(), LaneExhausted("lane-a", "out")] * 3 + [Stopping()]
+    def test_stops_alternating_with_lane_waits_never_use_up_tries(self) -> None:
+        errors = [Stopping(), LaneExhausted("lane-a", "out")] * (MAX_ATTEMPTS + 1) + [Stopping()]
         runner = StopKeepsAttempt.raising_at(self, "spec", *errors)
         for _ in errors:
             try:
                 self.queue.resume(runner)
             except Stopping:
                 pass
-        self.assertEqual(self.where(), ("claimed", "queued", MAX_ATTEMPTS))
+            self.assertEqual(self.where(), ("claimed", "queued", 0))
         stopped = [reason for stage, status, reason in self.events if status == "stopped"]
-        self.assertEqual(stopped, ["try given back"] + ["try kept"] * 3)
+        self.assertEqual(stopped, ["try given back"] * (MAX_ATTEMPTS + 2))
         self.queue.resume(runner)
-        self.assertEqual(self.where(), ("claimed", "failed", MAX_ATTEMPTS))
+        self.assertEqual(self.where(), ("pr", "done", 0))
