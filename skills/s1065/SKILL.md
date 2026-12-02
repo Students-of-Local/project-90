@@ -1,36 +1,49 @@
 ---
 name: s1065
-description: Detect and reconcile payroll discrepancies across time sheets, work charts and wage computations.
+description: Extract payroll facts from a packet; render.py computes the discrepancies and reconciled amounts.
 ---
 
-# Payroll Discrepancy Reconciliation (Project 90, <= 3B Tier)
+# Payroll Discrepancy Reconciliation
+
+You only copy facts. You do NOT compare or calculate anything: scripts/render.py does that and prints the final answer.
 
 ## Output Format
 
-Return one JSON object, no markdown fences, no prose:
+Return one JSON object, no markdown fences, no prose, exactly these keys:
 
-{"employee": "<name copied exactly>", "period_start": "YYYY-MM-DD", "period_end": "YYYY-MM-DD", "discrepancies": [{"source": "time_sheet|work_chart|wage_computation", "kind": "hours_mismatch|rate_mismatch|missing_entry", "reported": <number>, "expected": <number>, "reconciled_amount": <number>}], "total_reconciled_amount": <number>}
+{"employee": "<name>", "period_start": "YYYY-MM-DD", "period_end": "YYYY-MM-DD", "hourly_rate": <number>, "sheet_hours": <number>, "chart_hours": <number>, "computed_hours": <number>, "computed_rate": <number>}
 
 ## Steps
 
-1. Copy the employee name character for character, keeping its capitalization.
-2. Copy both dates exactly as written.
-3. Compare time sheet hours with the work chart hours. If they differ, add a discrepancy with source time_sheet, kind hours_mismatch, reported = sheet hours, expected = chart hours.
-4. Compare the wage computation hours with the time sheet hours. If they differ, add a discrepancy with source wage_computation, kind hours_mismatch.
-5. Compare the wage computation rate with the contracted hourly rate. If they differ, add a discrepancy with kind rate_mismatch.
-6. For each discrepancy, reconciled_amount = (expected - reported) * contracted rate for hours, and (expected - reported) * computed hours for rate.
-7. total_reconciled_amount is the sum of all reconciled_amount values.
-8. If there are no discrepancies, discrepancies is [] and total is 0.
+1. employee: copy the person's name character for character, keeping capitalization (for example `Greta Lindqvist`). Use the staffer's name, not the company name (in "Harbor Supply Co staffer Ibrahim Haddad" the employee is `Ibrahim Haddad`). Do not include words like "Employee:" or "Row:".
+2. period_start and period_end: the two dates of the pay period, as YYYY-MM-DD, first (earlier) date then second date.
+3. hourly_rate: the CONTRACT / contracted rate per hour ("contract $49/hr", "Rate per hour: $29", "Contracted hourly rate 32.00 dollars").
+4. sheet_hours: the time sheet hours (written TS, "Time sheet shows ...").
+5. chart_hours: the work chart hours (written WC, "Work chart ...").
+6. computed_hours: the hours used in the wage computation ("computed 70 h at $49" gives 70; "Wage computation used 89 hours at rate 28.00" gives 89).
+7. computed_rate: the rate used in the wage computation (the number after "at" / "rate" in the computation part; it can differ from the contract rate).
+8. Numbers are plain JSON numbers with no $ sign, no units and no commas: `1,250` becomes `1250` (keep every digit; each comma stands for three more digits). Keep decimals such as 22.5.
+9. Do not output discrepancies or totals. Do not add other keys. Always output all 8 keys, even when two values are equal.
 
-## Traps (Do Not Do These)
+## What render.py does (you do not do this)
 
-- Do not wrap output in ``` fences.
+It compares sheet vs chart hours, computation hours vs sheet hours, and computation rate vs contract rate, and lists each difference with its reconciled amount and the total.
+
+## Worked example
+
+Input: Row: Greta Lindqvist | 2026-03-01 - 2026-03-14 | contract $15/hr
+TS 87 h; WC 84 h; computed 82 h at $15
+
+Output: {"employee": "Greta Lindqvist", "period_start": "2026-03-01", "period_end": "2026-03-14", "hourly_rate": 15, "sheet_hours": 87, "chart_hours": 84, "computed_hours": 82, "computed_rate": 15}
+
+Input: Payroll packet for Harbor Supply Co staffer Ibrahim Haddad, period 2026-03-11 to 2026-03-24. Contracted hourly rate 32.00 dollars. Time sheet shows 80 hours. Work chart shows 80 hours. Wage computation used 80 hours at rate 27.00.
+
+Output: {"employee": "Ibrahim Haddad", "period_start": "2026-03-11", "period_end": "2026-03-24", "hourly_rate": 32, "sheet_hours": 80, "chart_hours": 80, "computed_hours": 80, "computed_rate": 27}
+
+## Traps
+
+- No ``` fences.
 - Do not change capitalization of names.
-- Do not drop thousands digits; 1,250 becomes 1250.
-- Do not add a discrepancy when the two values are equal.
-
-## Examples
-
-### Example 1
-Input: Employee Dana Whitfield, period 2026-03-01 to 2026-03-14, rate 22.5, sheet 80 hours, chart 78 hours, computed hours 80, computed rate 22.5.
-Output: {"employee": "Dana Whitfield", "period_start": "2026-03-01", "period_end": "2026-03-14", "discrepancies": [{"source": "time_sheet", "kind": "hours_mismatch", "reported": 80, "expected": 78, "reconciled_amount": -45}], "total_reconciled_amount": -45}
+- hourly_rate is the contract rate, computed_rate is the wage computation rate; do not mix them up.
+- sheet_hours (TS) and chart_hours (WC) are different numbers; do not swap them.
+- If render.py reports a FIX line, correct that field and answer again.
