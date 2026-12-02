@@ -27,6 +27,10 @@ the facts it states; the family's answer key computes the expected answer from t
 - The same seed gives the same rows. Imports are limited to: argparse, hashlib, json, math, string,
   datetime, decimal, itertools, collections, sys. There is no `random`: derive choices from
   `hashlib.sha256(f"{seed}-{n}".encode())`.
+- Cover each task statement in full: every action the statement names (each verb with its object) is
+  exercised by some of that task's rows, with the same kind of input and result the statement names, not a
+  narrower subtask or an easier variant. A coverage check (RUBRIC.md item 9b) reads each statement and the
+  blind cases and fails a task whose cases leave out part of its work.
 - Vary each task's rows, counting all three seeds together: when an `enum` fact can take 2 or more values
   for a task (its `x-task-values` list for that task, else its whole `enum`), the task's rows use at least 2
   of them, and at most half of the task's rows share one wording once every run of digits reads as `0` and

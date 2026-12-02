@@ -5,6 +5,24 @@ Project 90 distills a repetitive task into a skill that a student model of 3B pa
 O*NET tasks that share one input and output shape. The skill must cover every task below; each
 task is graded later on blind cases that you never see, labelled by its sample number.
 
+## Coverage of each task statement
+
+Each task also passes a coverage check (RUBRIC.md item 9b): a checker from another model family reads the
+task statement and the blind cases, and passes the task only when all of these hold:
+
+1. The cases ask for the same work the statement names: the same kind of input and the same kind of result,
+   not a narrower subtask, an easier variant or a different task that shares some words.
+2. Every action the statement names is exercised by some case. A statement that names several actions needs
+   cases for each of them.
+3. The inputs look like what a worker in that occupation would really get, including the usual messiness,
+   not only clean or tiny examples.
+4. The cases vary: they are not one example repeated with small changes.
+
+The blind cases can state only the facts in your schema, and their answers come only from your `answer.py`.
+A facts schema or output schema that models part of a statement fails that task however well the student
+does. Read each statement, name every action it gives (each verb with its object), and make the facts, the
+answer and `output_schema` carry every one of them.
+
 ## The family file
 
 ```json
