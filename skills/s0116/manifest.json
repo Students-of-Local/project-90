@@ -1,0 +1,226 @@
+{
+  "id": "s0116",
+  "title": "Insurance Underwriters: Decrease value of policy when risk is substandard and specify applicable endorsements or apply rating",
+  "domain": "Business and Financial Operations Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0116"
+  ],
+  "scope": "Given a commercial property underwriting worksheet (construction, occupancy, fire protection class, loss count, flood zone, requested limit, base premium), score the risk with the rating tables, classify it, reduce the policy limit and apply the premium surcharge when substandard, and list the required endorsements as one JSON object.",
+  "tags": [
+    "insurance",
+    "underwriting",
+    "substandard risk",
+    "endorsements",
+    "rating"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is a commercial property underwriting worksheet. If the risk is substandard, decrease the value of the policy, apply the rating surcharge and specify the applicable endorsements, using the rating manual.",
+  "facts_schema": {
+    "type": "object",
+    "required": [
+      "policy_no",
+      "insured",
+      "construction",
+      "occupancy",
+      "protection_class",
+      "loss_count",
+      "flood_zone",
+      "coverage_limit",
+      "base_premium"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "policy_no": {
+        "type": "string",
+        "description": "Policy or submission number exactly as written on the worksheet, for example CP-48213."
+      },
+      "insured": {
+        "type": "string",
+        "description": "Name of the insured exactly as written, for example Harbor Supply Co."
+      },
+      "construction": {
+        "type": "string",
+        "description": "Building construction type.",
+        "enum": [
+          "masonry",
+          "frame",
+          "metal"
+        ],
+        "x-cues": {
+          "masonry": [
+            "masonry",
+            "brick and block"
+          ],
+          "frame": [
+            "wood frame",
+            "frame construction"
+          ],
+          "metal": [
+            "metal building",
+            "steel panel"
+          ]
+        }
+      },
+      "occupancy": {
+        "type": "string",
+        "description": "Occupancy class of the building.",
+        "enum": [
+          "office",
+          "retail",
+          "warehouse",
+          "restaurant"
+        ],
+        "x-cues": {
+          "office": [
+            "office",
+            "professional offices"
+          ],
+          "retail": [
+            "retail",
+            "retail store"
+          ],
+          "warehouse": [
+            "warehouse",
+            "storage"
+          ],
+          "restaurant": [
+            "restaurant",
+            "full-service cooking"
+          ]
+        }
+      },
+      "protection_class": {
+        "type": "integer",
+        "description": "Public fire protection class from 1 (best) to 10 (worst)."
+      },
+      "loss_count": {
+        "type": "integer",
+        "description": "Number of claims in the last 5 years from the loss runs."
+      },
+      "flood_zone": {
+        "type": "string",
+        "description": "Whether the location is in a special flood hazard area.",
+        "enum": [
+          "in_flood_zone",
+          "not_in_flood_zone"
+        ],
+        "x-cues": {
+          "in_flood_zone": [
+            "Flood zone: Yes",
+            "inside the special flood hazard area"
+          ],
+          "not_in_flood_zone": [
+            "Flood zone: No",
+            "outside the special flood hazard area"
+          ]
+        }
+      },
+      "coverage_limit": {
+        "type": "integer",
+        "description": "Requested building coverage limit in whole dollars."
+      },
+      "base_premium": {
+        "type": "number",
+        "description": "Base annual premium in dollars before any surcharge."
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "policy_no": "CP-48213",
+      "insured": "Harbor Supply Co",
+      "construction": "masonry",
+      "occupancy": "warehouse",
+      "protection_class": 3,
+      "loss_count": 0,
+      "flood_zone": "not_in_flood_zone",
+      "coverage_limit": 500000,
+      "base_premium": 4200.0
+    },
+    {
+      "policy_no": "CP-77190",
+      "insured": "Northgate Diner LLC",
+      "construction": "frame",
+      "occupancy": "restaurant",
+      "protection_class": 8,
+      "loss_count": 2,
+      "flood_zone": "in_flood_zone",
+      "coverage_limit": 400000,
+      "base_premium": 6850.5
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "policy_no",
+      "insured",
+      "risk_points",
+      "risk_class",
+      "revised_limit",
+      "revised_premium",
+      "endorsements"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "policy_no": {
+        "type": "string",
+        "x-from-fact": "policy_no",
+        "description": "Policy number copied from the worksheet."
+      },
+      "insured": {
+        "type": "string",
+        "x-from-fact": "insured",
+        "description": "Insured name copied from the worksheet."
+      },
+      "risk_points": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Total debit points from the rating tables."
+      },
+      "risk_class": {
+        "type": "string",
+        "enum": [
+          "standard",
+          "substandard_moderate",
+          "substandard_severe"
+        ],
+        "description": "Risk class from total points."
+      },
+      "revised_limit": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Policy limit after the reduction for the class."
+      },
+      "revised_premium": {
+        "type": "number",
+        "minimum": 0,
+        "description": "Premium after the rating surcharge, two decimals."
+      },
+      "endorsements": {
+        "type": "array",
+        "maxItems": 5,
+        "items": {
+          "type": "string",
+          "enum": [
+            "coinsurance_90",
+            "wind_hail_deductible",
+            "flood_exclusion",
+            "cooking_suppression_warranty",
+            "loss_control_plan"
+          ]
+        },
+        "description": "Applicable endorsements in fixed order."
+      }
+    }
+  },
+  "onet_task_ids": [
+    "1264"
+  ]
+}
