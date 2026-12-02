@@ -321,6 +321,11 @@ class Grader:
         prompt_sha = hashlib.sha256(system.encode()).hexdigest()
         sha = attempts.skill_sha256(root / "skills" / sid)
         log, private = root / COVERAGE_DIR / f"{sid}.jsonl", self.folder(sid) / "coverage.jsonl"
+        logged = read_jsonl(log)
+        for row in read_jsonl(private):  # a rewind drops the worktree log; the PR still publishes earlier verdicts
+            if row not in logged:
+                append_jsonl(log, row)
+                logged.append(row)
         bound: dict[str, dict] = {}
         merged = jsonl_rows(base_file(root, (COVERAGE_DIR / f"{sid}.jsonl").as_posix()) or b"")
         for row in read_jsonl(private) + merged:  # the state copy survives a failed stage; the worktree's binds nothing

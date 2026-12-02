@@ -6,19 +6,23 @@ import contextlib
 import io
 import json
 import os
+from pathlib import Path
 from unittest import mock
 
 import p90.factory.queue as queue_module
 from p90.cli import main
 from p90.factory.ledger import STATE_ENV
-from p90.factory.queue import HELDOUT_FLOOR, HELDOUT_HOLD_REASON, StageContext, heldout_only_path, read_heldout_only
+from p90.factory.queue import (
+    HELDOUT_FLOOR, HELDOUT_HOLD_REASON, AnswerKeyFault, HeldoutFailed, QueueError, StageContext, heldout_only_path,
+    read_heldout_only,
+)
 from tests.test_factory_heldout_hold import CASES
 from tests.test_factory_queue import QueueHarness, stage_file
 
 AUTHOR_STAGES = ("spec", "generator", "dev_eval")
 
 
-class FloorCase(QueueHarness):
+class FloorHarness(QueueHarness):
     def setUp(self) -> None:
         super().setUp()
         self.graded: list[tuple[str, str]] = []
@@ -67,6 +71,12 @@ class FloorCase(QueueHarness):
         started = [e["stage"] for e in self.events if e.get("family_id") == family_id and e["status"] == "started"]
         self.assertNotIn("heldout", started)
 
+    def rewind_lines(self) -> list[dict]:
+        log = self.state / "rewinds.jsonl"
+        return [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
+
+
+class FloorCase(FloorHarness):
     def test_the_committed_floor_is_the_coverage_prompt_commit(self) -> None:
         self.assertEqual(HELDOUT_FLOOR, "ad0578b2baa8d25740e93ca04c736ea12781315d")
 
@@ -166,10 +176,6 @@ class FloorCase(QueueHarness):
         return sum(e.get("family_id") == family_id and e["stage"] == stage and e["status"] == "started"
                    for e in self.events)
 
-    def rewind_lines(self) -> list[dict]:
-        log = self.state / "rewinds.jsonl"
-        return [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
-
     def test_b9_a_spec_before_the_floor_is_rewound_before_the_generator_is_paid(self) -> None:
         with self.stamp_once("spec"):
             self.build("s0571")
@@ -239,6 +245,173 @@ class FloorCase(QueueHarness):
         self.assertEqual((row["stage"], row["attempts"]), ("spec", 2))
         self.assertTrue(row["parked_reason"].startswith("generator refused: built before factory floor"))
         self.assertEqual(self.started("s0593", "generator"), 0)
+
+
+class CoverageRebuildCase(FloorHarness):
+    """One rewind for a family that passed held-out grading, failed the coverage verdict and was built before the
+    floor (owner decision 2026-12-02). Every other family at or past held-out grading is never rewound."""
+    COVERAGE = "coverage verdict: samples 12 not represented"
+    REFUSED = "at heldout: a family at or past held-out grading is never rewound"
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.failure = ("certified", self.COVERAGE)
+
+    def folder(self, family_id: str):
+        return self.state / "factory" / "heldout" / family_id
+
+    def grade(self, ctx) -> None:
+        super().grade(ctx)
+        folder = self.folder(ctx.family_id)
+        if ctx.stage == "heldout":  # what the real grader keeps: an attempt file per try, the seed, the verdicts
+            folder.mkdir(parents=True, exist_ok=True)
+            (folder / f"attempt-{len(list(folder.glob('attempt-*.json'))) + 1}.json").write_text("{}")
+            (folder / "seed").write_text("1")
+            (folder / "coverage.jsonl").write_text("{}\n")
+        if ctx.stage == self.failure[0]:
+            raise HeldoutFailed(self.failure[1])
+
+    def coverage_failed(self, family_id: str, stamp: str | None = None, *, again: bool = False) -> None:
+        """Build `family_id` with stages stamped `stamp` (default a commit before the floor) while the floor was
+        still older, fail it at the coverage verdict, then run the factory on the floor."""
+        self.queue.heldout_floor = self.start
+        if again:
+            self.stamps = dict.fromkeys(AUTHOR_STAGES, stamp or self.start)
+            self.queue.resume(self.author, family_id)
+        else:
+            self.build(family_id, **dict.fromkeys(AUTHOR_STAGES, stamp or self.start))
+        self.queue.heldout_floor = self.queue.factory_commit = self.floor
+        row = self.queue.row(family_id)
+        self.assertEqual((row["stage"], row["status"]), ("heldout", "failed") if self.failure[0] == "certified"
+                         else ("dev_eval", "failed"))
+        self.assertEqual(row["parked_reason"], self.failure[1])
+
+    def assert_refused(self, family_id: str, text: str = REFUSED) -> None:
+        branch = self.queue.row(family_id)["branch"]
+        row, rewinds = self.queue.row(family_id), self.rewind_lines()
+        refs = (self.git(self.repo, "rev-parse", branch), self.git(self.origin, "rev-parse", branch))
+        with self.assertRaises(QueueError) as caught:
+            self.queue.rewind(family_id, "rebuild with fresh held-out cases")
+        self.assertIn(text, str(caught.exception))
+        self.assertEqual((self.queue.row(family_id), self.rewind_lines()), (row, rewinds))
+        self.assertEqual((self.git(self.repo, "rev-parse", branch), self.git(self.origin, "rev-parse", branch)), refs)
+        self.assertTrue((self.folder(family_id) / "seed").exists())
+
+    def test_c1_a_coverage_failure_built_before_the_floor_is_rebuilt_once(self) -> None:
+        self.coverage_failed("s0601")
+        commit = self.queue.rewind("s0601", "rebuild with fresh held-out cases")
+        row = self.queue.row("s0601")
+        self.assertEqual((row["stage"], row["status"], row["attempts"], row["last_commit"]),
+                         ("claimed", "queued", 0, commit))
+        [line] = self.rewind_lines()
+        self.assertEqual((line["stage_before"], line["cause"], line["reason"]),
+                         ("heldout", "coverage rebuild", "rebuild with fresh held-out cases"))
+        folder = self.folder("s0601")
+        self.assertFalse((folder / "seed").exists())  # the next attempt draws fresh cases
+        self.assertEqual(sorted(p.name for p in folder.iterdir()), ["attempt-1.json", "coverage.jsonl"])
+
+    def test_c2_a_coverage_failure_built_on_the_floor_is_refused(self) -> None:
+        self.coverage_failed("s0602", self.floor)
+        self.assert_refused("s0602")
+
+    def test_c3_a_heldout_or_certify_failure_is_refused(self) -> None:
+        for family_id, failure, text in (
+                ("s0603", ("heldout", "heldout 2 failures in 30 trials"), "failed held-out grading"),
+                ("s0604", ("certified", "not certified: 1 reasons"), self.REFUSED)):
+            with self.subTest(failure):
+                self.failure = failure
+                self.coverage_failed(family_id)
+                self.assert_refused(family_id, text)
+        self.failure = ("certified", self.COVERAGE)
+        self.coverage_failed("s0609")  # the coverage reason alone is not enough: the row must be at heldout, failed
+        for fields, text in (({"status": "queued"}, self.REFUSED), ({"stage": "dev_eval"}, "failed held-out grading")):
+            with self.subTest(fields):
+                self.queue._update("s0609", **{"stage": "heldout", "status": "failed", **fields})
+                self.assert_refused("s0609", text)
+
+    def test_c4_a_second_coverage_rebuild_is_refused(self) -> None:
+        self.coverage_failed("s0605")
+        self.queue.rewind("s0605", "rebuild with fresh held-out cases")
+        self.coverage_failed("s0605", again=True)
+        self.assertEqual(len(list(self.folder("s0605").glob("attempt-*.json"))), 2)
+        self.assert_refused("s0605")
+
+    def test_c5_a_spent_attempt_budget_is_refused(self) -> None:
+        self.coverage_failed("s0606")
+        for n in (2, 3):
+            (self.folder("s0606") / f"attempt-{n}.json").write_text("{}")
+        self.assert_refused("s0606")
+
+    def test_c6_a_factory_off_the_floor_is_refused(self) -> None:
+        self.coverage_failed("s0607")
+        self.queue.factory_commit = self.start
+        self.assert_refused("s0607")
+
+    def test_c7_a_failed_seed_delete_changes_nothing(self) -> None:
+        self.coverage_failed("s0608")
+        real = Path.unlink
+
+        def unlink(path, missing_ok=False):
+            if path.name == "seed":
+                raise PermissionError("read-only")
+            return real(path, missing_ok=missing_ok)
+
+        with mock.patch.object(Path, "unlink", unlink):
+            self.assert_refused("s0608", "held-out seed of s0608 was not removed (PermissionError)")
+
+
+    def test_c9_a_lost_rewind_line_refuses_the_rebuild(self) -> None:
+        """The rewinds.jsonl line alone allows one rebuild, so it is written before the row moves."""
+        self.coverage_failed("s0610")
+        real = queue_module.Queue._append_log
+
+        def full(queue, name: str, line: str) -> None:
+            if name == "rewinds.jsonl":
+                raise OSError(28, "No space left on device")
+            real(queue, name, line)
+
+        with mock.patch.object(queue_module.Queue, "_append_log", full):
+            with self.assertRaisesRegex(QueueError, "s0610 was not rewound: rewinds.jsonl was not written"):
+                self.queue.rewind("s0610", "rebuild with fresh held-out cases")
+        row = self.queue.row("s0610")
+        self.assertEqual((row["stage"], row["status"], self.rewind_lines()), ("heldout", "failed", []))
+        self.queue.rewind("s0610", "rebuild with fresh held-out cases")  # still the one rebuild
+        self.assertEqual([line["cause"] for line in self.rewind_lines()], ["coverage rebuild"])
+
+    def test_c10_a_rebuilt_family_rewinds_until_a_new_heldout_attempt(self) -> None:
+        self.coverage_failed("s0611")
+        self.queue.rewind("s0611", "rebuild with fresh held-out cases")
+        self.assertEqual(self.rewind_lines()[0]["heldout_attempts_before"], 1)
+
+        def author(ctx: StageContext) -> None:
+            if ctx.stage == "generator":
+                raise AnswerKeyFault("generator: answer key failed every row")
+            self.author(ctx)
+
+        self.stamps, self.queue.factory_commit = {}, self.floor
+        self.queue.resume(author, "s0611")
+        self.assertEqual([line["cause"] for line in self.rewind_lines()], ["coverage rebuild", "answer key"])
+        self.assertEqual(self.queue.row("s0611")["stage"], "claimed")
+        (self.folder("s0611") / "attempt-2.json").write_text("{}")  # the rebuild's blind cases were shown
+        with self.assertRaisesRegex(QueueError, "has a held-out attempt recorded by the grader"):
+            self.queue.rewind("s0611", "rebuilt again")
+
+    def test_c11_a_failed_step_before_the_row_moves_keeps_the_seed(self) -> None:
+        self.coverage_failed("s0612")
+
+        def broken(_family_id: str) -> None:
+            raise QueueError("kept runs of s0612 were not removed (PermissionError); nothing else changed")
+
+        with mock.patch.object(self.queue, "_drop_kept_runs", broken):
+            self.assert_refused("s0612", "kept runs of s0612 were not removed")
+
+    def test_c12_the_queue_own_rewinds_never_take_the_coverage_rebuild(self) -> None:
+        self.coverage_failed("s0613")
+        with self.assertRaisesRegex(QueueError, self.REFUSED):
+            self.queue._refuse_rewind("s0613", self.queue.row("s0613"))
+        self.assertFalse(self.queue._older_spec("s0613", "older spec", counted=False))
+        self.assertEqual(self.rewind_lines(), [])
+        self.assertTrue((self.folder("s0613") / "seed").exists())
 
 
 class SampledListCliCase(QueueHarness):
