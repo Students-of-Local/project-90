@@ -88,3 +88,11 @@ Every stage commit now carries `P90-Factory: <sha>`, the commit of the factory c
 | A listed family built before the floor | waits with the floor reason |
 | `p90 factory heldout-only --set s0012` | accepted |
 | Rewind or retry with `kept-runs/<family>/` present | the folder is gone |
+
+## Amendment, 2026-12-02: the floor rises to the coverage prompt commit
+
+Every family that reached the RUBRIC.md item 9b coverage check before this date failed it: 7 of 7 (rate-metrics, s0012, s0052, s0071, s0116, s0167, s0274). The checker passes a task only when its blind cases ask for the same work as the statement, exercise every action it names, look like real inputs and vary. The author prompts asked for realistic, varied inputs, but never for every action of the statement, and the blind cases can state only facts the spec's schema holds. Commit `6cd348c1782c` (merged as `ad0578b2baa8`) puts the four rules, verbatim from `research/frame/COVERAGE.md`, into the spec prompt, and the "every action" rule into the three case generator prompts.
+
+1. `HELDOUT_FLOOR` is `ad0578b2baa8d25740e93ca04c736ea12781315d`. A family whose stages ran on an earlier factory waits at dev_eval with the floor reason and needs `p90 factory rewind` to be rebuilt on the new prompts. Rules 2 to 4 of the amendment above are unchanged.
+2. No held-out row, output or verdict reason was read to make this change. It uses only the count of failed coverage checks the factory status reports and the pre-registered rubric text.
+3. The coverage prompt (`COVERAGE.md`) is unchanged, so no verdict is voided.

@@ -167,7 +167,9 @@ HELDOUT_HOLD_REASON = f"heldout hold: {HELDOUT_ONLY_FILE}"
 # starts held-out grading only when every stage commit since its latest claim carries a P90-Factory commit that is
 # this one or a descendant of it (PILOT-DECISION amendment rule 3); any other waits at dev_eval for a rewind, listed
 # in heldout-only.txt or not. Raising the floor holds families already built, so it is a reviewed change.
-HELDOUT_FLOOR = "5ed62bdc72e42cc471785da3e6f8cb4d7f6e05b3"
+# Raised 2026-12-02 to the commit that put the coverage check's rules in the author prompts (PILOT-DECISION
+# amendment of that date): every family built before it had failed coverage, 7 of 7.
+HELDOUT_FLOOR = "ad0578b2baa8d25740e93ca04c736ea12781315d"
 
 
 def floor_reason(floor: str) -> str:
