@@ -1,0 +1,187 @@
+{
+  "id": "s1346",
+  "title": "Locate tower sites using mapping software",
+  "domain": "Installation, Maintenance, and Repair Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s1346"
+  ],
+  "scope": "Given a work-order packet describing a tower site (site ID, coordinates in decimal degrees, nearest landmark, access notes, and a mapping-software export of distances), report the located tower site and the distance to the work location.",
+  "tags": [
+    "tower",
+    "mapping",
+    "locate",
+    "site"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Using the work-order packet and mapping export, locate the tower site where the work is to be performed and report its identifier, coordinates and distance from the access point.",
+  "facts_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "site",
+      "work_location",
+      "mapping"
+    ],
+    "properties": {
+      "site": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "site_id",
+          "latitude",
+          "longitude",
+          "status"
+        ],
+        "properties": {
+          "site_id": {
+            "type": "string",
+            "description": "Tower site identifier as written in the work order."
+          },
+          "latitude": {
+            "type": "number",
+            "description": "Site latitude in decimal degrees."
+          },
+          "longitude": {
+            "type": "number",
+            "description": "Site longitude in decimal degrees."
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "decommissioned",
+              "planned"
+            ],
+            "description": "Site status from the registry.",
+            "x-cues": {
+              "active": [
+                "in service",
+                "active"
+              ],
+              "decommissioned": [
+                "decommissioned",
+                "removed"
+              ],
+              "planned": [
+                "planned",
+                "proposed"
+              ]
+            }
+          }
+        }
+      },
+      "work_location": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "latitude",
+          "longitude"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Name of the work location as written in the packet."
+          },
+          "latitude": {
+            "type": "number",
+            "description": "Work location latitude in decimal degrees."
+          },
+          "longitude": {
+            "type": "number",
+            "description": "Work location longitude in decimal degrees."
+          }
+        }
+      },
+      "mapping": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "software",
+          "distance_km"
+        ],
+        "properties": {
+          "software": {
+            "type": "string",
+            "description": "Name of the mapping software that produced the export."
+          },
+          "distance_km": {
+            "type": "number",
+            "description": "Distance reported by the mapping export, in kilometres."
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "site": {
+        "site_id": "TX-4471",
+        "latitude": 32.7851,
+        "longitude": -96.8041,
+        "status": "active"
+      },
+      "work_location": {
+        "name": "Harbor Supply Co",
+        "latitude": 32.779,
+        "longitude": -96.795
+      },
+      "mapping": {
+        "software": "GeoRoute",
+        "distance_km": 1.2
+      }
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "site_id",
+      "latitude",
+      "longitude",
+      "status",
+      "work_location",
+      "distance_km"
+    ],
+    "properties": {
+      "site_id": {
+        "type": "string",
+        "x-from-fact": "site.site_id"
+      },
+      "latitude": {
+        "type": "number",
+        "description": "Site latitude, decimal degrees."
+      },
+      "longitude": {
+        "type": "number",
+        "description": "Site longitude, decimal degrees."
+      },
+      "status": {
+        "type": "string",
+        "enum": [
+          "active",
+          "decommissioned",
+          "planned"
+        ]
+      },
+      "work_location": {
+        "type": "string",
+        "x-from-fact": "work_location.name"
+      },
+      "distance_km": {
+        "type": "number",
+        "description": "Distance from the work location to the site, kilometres, rounded to 2 decimals."
+      }
+    }
+  },
+  "onet_task_ids": [
+    "19413"
+  ]
+}
