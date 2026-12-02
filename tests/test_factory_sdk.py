@@ -78,33 +78,46 @@ def api_error(kind: str, text: str) -> dict:
 
 @needs("anthropic")
 class AnthropicSDKCase(ProviderCase):
-    def test_anthropic_calls_and_batch_submits_are_hard_refused_with_no_network(self) -> None:
-        """Hard provider refusal: even direct SDK calls refuse Anthropic without touching the network."""
-        from p90.factory import sdk_providers
-
+    def test_reply_errors_and_no_sdk_retries(self) -> None:
         api = FakeAPI(self)
         target = lane("anthropic", api.url)
-        for fn in (
-            lambda: call(target, "claude-sonnet-5-5", "hi", output_cap=16, thinking=0, env=ENV),
-            lambda: sdk_providers.call_anthropic(target, "claude-haiku-5-5", "hi", output_cap=16, thinking=0, env=ENV),
-            lambda: submit_batch(target, "claude-haiku-5-5", "hi", output_cap=16, thinking=0, custom_id="c1", env=ENV),
-            lambda: sdk_providers.submit_anthropic_batch(
-                target, "claude-haiku-5-5", "hi", output_cap=16, thinking=0, custom_id="c1", env=ENV,
-            ),
-            lambda: sdk_providers.submit_bulk(
-                target, "claude-haiku-5-5",
-                [{"custom_id": "c1", "system": "S", "user": "U", "max_tokens": 16, "temperature": 0}],
-                env=ENV,
-            ),
-        ):
-            with self.assertRaises(ProviderError) as caught:
-                fn()
-            self.assertEqual(caught.exception.kind, "client")
-            self.assertIn("provider 'anthropic' is disabled", caught.exception.reason)
-        self.assertEqual(api.seen, [], "disabled anthropic provider must never touch the network")
+        api.replies.append((200, {}, message(output_tokens_details={"thinking_tokens": 2})))
+        reply = call(target, "claude-sonnet-5-5", "hi", output_cap=16, thinking=0, env=ENV)
+        self.assertEqual((reply.text, reply.tokens_in, reply.tokens_out, reply.tokens_thinking, reply.truncated), ("OK", 7, 3, 2, False))
+        self.assertEqual(json.loads(api.seen[0][2])["thinking"], {"type": "between_tools"})
 
-    def test_historical_batch_poll_still_collects_and_parses_usage(self) -> None:
-        """Polling an already-paid historical Anthropic batch stays read-only and parses thinking/cache/truncation."""
+        cut_msg = {**message(output_tokens=18048, output_tokens_details={"thinking_tokens": 9875}),
+                   "stop_reason": "max_tokens", "content": [{"type": "text", "text": '{"files": {"skills/rate-metrics/'}]}
+        api.replies.append((200, {}, cut_msg))
+        cut = call(target, "claude-sonnet-5-5", "hi", output_cap=18048, thinking=2048, env=ENV)
+        self.assertTrue(cut.truncated)
+        self.assertEqual((cut.tokens_out, cut.tokens_thinking), (8173, 9875))
+
+        api.replies.append((400, {}, api_error("invalid_request_error", f"Your credit balance is too low {KEY}")))
+        self.assertEqual(self.failure(target, MODELS[0] if target.provider == 'anthropic' else MODELS[2]).kind, "exhausted")
+        for status, kind in ((429, "rate_limit"), (500, "server")):
+            api.replies.append((status, {"retry-after": "30"}, api_error("api_error", "no")))
+            error = self.failure(target, MODELS[0] if target.provider == 'anthropic' else MODELS[2])
+            self.assertEqual((error.kind, error.retry_after), (kind, 30.0))
+        self.assertEqual(len(api.seen), 5, "the SDK must not retry on its own")
+        api.replies.append((400, {}, {**api_error("billing_error", "stop"), "error": {
+            "type": "billing_error", "message": "stop", "details": {"error_code": "enforced_spend_limit_reached"}}}))
+        self.assertEqual(self.failure(target, MODELS[0] if target.provider == 'anthropic' else MODELS[2]).kind, "exhausted", "error_code must reach classify")
+
+    def test_cache_writes_are_charged_at_twice_the_input_rate(self) -> None:
+        """A2-r1 H10: a cache write costs up to 2x input, so it is counted twice, never at 1x."""
+        api = FakeAPI(self)
+        api.replies.append((200, {}, message(cache_creation_input_tokens=10, cache_read_input_tokens=4)))
+        reply = call(lane("anthropic", api.url), "claude-haiku-5-5", "hi", output_cap=16, thinking=0, env=ENV)
+        self.assertEqual(reply.tokens_in, 7 + 2 * 10 + 4)
+
+    def test_lost_reply_may_be_billed_and_failed_connect_is_not(self) -> None:
+        refused = self.failure(lane("anthropic", "http://127.0.0.1:1"), "claude-haiku-5-5")
+        self.assertEqual((refused.kind, refused.maybe_billed), ("network", False))
+        lost = self.failure(lane("anthropic", cut_off_server(self)), "claude-haiku-5-5")
+        self.assertTrue(lost.maybe_billed, lost.kind)
+
+    def test_batch_submit_then_collect(self) -> None:
         api = FakeAPI(self)
         target = lane("anthropic", api.url)
         batch = {
@@ -114,26 +127,13 @@ class AnthropicSDKCase(ProviderCase):
             "ended_at": None, "archived_at": None, "cancel_initiated_at": None, "results_url": None,
         }
         ended = {**batch, "processing_status": "ended", "results_url": api.url + "/v1/messages/batches/msgbatch_1/results"}
-        ok_msg = message(cache_creation_input_tokens=10, cache_read_input_tokens=4,
-                         output_tokens_details={"thinking_tokens": 2})
-        cut_msg = {**message(output_tokens=18048, output_tokens_details={"thinking_tokens": 9875}),
-                   "stop_reason": "max_tokens", "content": [{"type": "text", "text": '{"files": {"skills/rate-metrics/'}]}
-        rows_jsonl = (
-            json.dumps({"custom_id": "c1", "result": {"type": "succeeded", "message": ok_msg}}) + "\n"
-            + json.dumps({"custom_id": "c2", "result": {"type": "succeeded", "message": cut_msg}}) + "\n"
-        )
-        api.replies += [
-            (200, {}, batch),
-            (200, {}, ended), (200, {}, ended), (200, {"content-type": "application/x-jsonl"}, rows_jsonl),
-            (200, {}, ended), (200, {}, ended), (200, {"content-type": "application/x-jsonl"}, rows_jsonl),
-        ]
-        self.assertIsNone(poll_batch(target, "msgbatch_1", "c1", env=ENV))
-        reply = poll_batch(target, "msgbatch_1", "c1", env=ENV)
-        self.assertEqual((reply.text, reply.tokens_in, reply.tokens_out, reply.tokens_thinking, reply.truncated),
-                         ("OK", 7 + 2 * 10 + 4, 3, 2, False))
-        cut = poll_batch(target, "msgbatch_1", "c2", env=ENV)
-        self.assertTrue(cut.truncated)
-        self.assertEqual((cut.tokens_out, cut.tokens_thinking), (8173, 9875))
+        row = {"custom_id": "c1", "result": {"type": "succeeded", "message": message()}}
+        api.replies += [(200, {}, batch), (200, {}, batch), (200, {}, ended), (200, {}, ended)]
+        api.replies.append((200, {"content-type": "application/x-jsonl"}, json.dumps(row) + "\n"))
+        batch_id = submit_batch(target, "claude-haiku-5-5", "hi", output_cap=16, thinking=0, custom_id="c1", env=ENV)
+        self.assertEqual(batch_id, "msgbatch_1")
+        self.assertIsNone(poll_batch(target, batch_id, "c1", env=ENV))
+        self.assertEqual(poll_batch(target, batch_id, "c1", env=ENV).text, "OK")
 
 
 @needs("google.genai")

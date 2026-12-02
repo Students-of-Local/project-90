@@ -34,29 +34,14 @@ class TestLaneConfig(unittest.TestCase):
         late = datetime(2026, 12, 26, 14, 1, tzinfo=EASTERN)
         for lane_id in ("claude-1", "claude-2"):
             enabled = replace(self.cfg.lanes[lane_id], enabled=True)
-            self.assertEqual(refusal(enabled, "claude-haiku-5-5", committed=D(0), worst=D(0), now=NOW),
-                             ("disabled", "provider 'anthropic' is disabled"))
-            generic = replace(enabled, provider="gemini")
-            self.assertEqual(refusal(generic, "claude-haiku-5-5", committed=D(0), worst=D(0), now=late)[0], "expired")
-            self.assertIsNone(refusal(generic, "claude-haiku-5-5", committed=D(0), worst=D(0), now=late - timedelta(minutes=2)))
+            self.assertEqual(refusal(enabled, "claude-haiku-5-5", committed=D(0), worst=D(0), now=late)[0], "expired")
+            self.assertIsNone(refusal(enabled, "claude-haiku-5-5", committed=D(0), worst=D(0), now=late - timedelta(minutes=2)))
 
     def test_each_claude_lane_has_its_own_budget(self) -> None:
-        c1 = replace(self.cfg.lanes["claude-1"], enabled=True, provider="gemini")
-        c2 = replace(self.cfg.lanes["claude-2"], enabled=True, provider="gemini")
+        c1 = replace(self.cfg.lanes["claude-1"], enabled=True)
+        c2 = replace(self.cfg.lanes["claude-2"], enabled=True)
         self.assertEqual(refusal(c2, "claude-haiku-5-5", committed=D("189.95"), worst=D("0.10"), now=NOW)[0], "budget")
         self.assertIsNone(refusal(c1, "claude-haiku-5-5", committed=D("0"), worst=D("0.10"), now=NOW))
-
-    def test_load_lanes_refuses_enabled_anthropic_lane(self) -> None:
-        bad = (
-            '[lanes.c1]\nprovider = "anthropic"\nkind = "credit"\nbase_url = "https://api.anthropic.com"\n'
-            'key_env = "P90_CLAUDE_1_KEY"\nmodels = ["claude-haiku-5-5"]\nbudget_usd = 10.0\nenabled = true\n'
-            '[[prices."claude-haiku-5-5"]]\neffective_from = 2026-11-30\ninput = 0.1\noutput = 0.5\n'
-        )
-        with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "lanes.toml"
-            path.write_text(bad, encoding="utf-8")
-            with self.assertRaisesRegex(ConfigError, "provider 'anthropic' is disabled"):
-                load_lanes(path)
 
     def test_openrouter_refuses_paid_model_ids(self) -> None:
         self.assertEqual(self.refused("openrouter", "meta/llama-x"), "not_free")

@@ -21,7 +21,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from p90.factory.lanes import CLI_PROVIDERS, DISABLED_PROVIDERS, Lane
+from p90.factory.lanes import CLI_PROVIDERS, Lane
 
 TIMEOUT_SECONDS = 180
 MAX_RETRY_AFTER = 3600.0
@@ -213,8 +213,6 @@ def call(
     env: Mapping[str, str] = os.environ, secrets: tuple[str, ...] = (), json_output: bool = False,
 ) -> Reply:
     """`output_cap` is the whole output limit; the `thinking` budget is already inside it."""
-    if lane.provider in DISABLED_PROVIDERS:
-        raise ProviderError("client", f"provider {lane.provider!r} is disabled; nothing was sent")
     if lane.free_models_only and not model.endswith(":free"):
         raise ProviderError("client", "free-only lane: a model without ':free' was refused; nothing was sent")
     if model not in lane.models:
