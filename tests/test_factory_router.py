@@ -22,14 +22,20 @@ from p90.factory.providers import ProviderError, Reply, classify
 from p90.factory.author import SPEC_MAX_TOKENS
 from p90.factory.router import (
     ADAPTIVE_THINKING_RESERVE, Candidate, LaneExhausted, NoOpenLane, ReplyLost, RouteError, Router, load_cascade,
+    thinking_headroom,
 )
 
 D = Decimal
 # The router's own behavior is tested on the real lanes, including the ones the owner keeps disabled
-# (tests.test_factory_lanes.AllowedLanes pins which those are), so those are switched back on here only.
+# (tests.test_factory_lanes.AllowedLanes pins which those are), so those are switched back on here only;
+# claude-1/claude-2 use provider="gemini" here to exercise generic credit-lane mechanics while provider="anthropic"
+# is hard-refused (tested explicitly below).
 CFG = load_lanes()
-CFG = replace(CFG, lanes={lane_id: replace(lane, enabled=True) if lane_id in {"cloudflare", "huggingface", "claude-1", "claude-2"} else lane
-                          for lane_id, lane in CFG.lanes.items()})
+CFG = replace(CFG, lanes={
+    lane_id: (replace(lane, enabled=True, provider="gemini") if lane_id in {"claude-1", "claude-2"}
+              else replace(lane, enabled=True) if lane_id in {"cloudflare", "huggingface"} else lane)
+    for lane_id, lane in CFG.lanes.items()
+})
 NOW = datetime(2026, 12, 1, tzinfo=timezone.utc)
 FAKE = {name: f"sk-fake-{name.lower()}-0123456789" for lane in CFG.lanes.values() for name in (lane.key_env, lane.account_env) if name}
 HAIKU, LITE = "claude-haiku-5-5", "gemini-3.1-flash-lite"
@@ -164,7 +170,7 @@ class RouterCase(RouterHarness):
 
     def test_credit_too_low_exhausts_on_disk_without_retry(self) -> None:
         router = self.router(("claude-1", HAIKU), ("claude-2", HAIKU))
-        self.script = [(400, "Your credit balance is too low to access the Anthropic API.")]
+        self.script = [(429, "monthly spending cap reached")]
         with self.assertRaises(LaneExhausted) as caught:
             router.route("t", "hello", 10)
         self.assertEqual((caught.exception.lane, len(self.calls), self.waits), ("claude-1", 1, []))
@@ -220,7 +226,7 @@ class RouterCase(RouterHarness):
             self.assertEqual(self.calls, [])
             self.script = [(429, f"echo {key}", 1.0), Reply("ok", tokens_in=1, request_id=key)]
             router.route("t", "hello", 10, family_id=key, stage=key)
-            self.script = [(400, f"{key}: credit balance is too low")]
+            self.script = [(429, f"{key}: monthly spending cap reached")]
             with self.assertRaises(LaneExhausted) as exhausted:
                 router.route("t", "hello", 10)
         seen = [str(leaked.exception), str(exhausted.exception), *logs.output]
@@ -333,15 +339,23 @@ class RouterCase(RouterHarness):
 
     def test_anthropic_adaptive_thinking_reserves_room_above_spec_max_tokens(self) -> None:
         # Live rate-metrics try 3: claude-sonnet-5-5 spent 9875 adaptive thinking tokens and hit 16000 + 2048 = 18048.
-        # Even if a caller configures an Anthropic candidate with thinking=2048, the router reserves ADAPTIVE_THINKING_RESERVE.
-        small_budget = Router(
-            CFG, {"t": ((Candidate("claude-1", "claude-sonnet-5-5", thinking=2048, mode="batch"),),)},
+        # thinking_headroom() keeps the ADAPTIVE_THINKING_RESERVE floor for Anthropic, while Router hard-refuses
+        # provider="anthropic" even if a stale config re-enables the lane.
+        real_claude = replace(load_lanes().lanes["claude-1"], enabled=True)
+        headroom = thinking_headroom(real_claude, Candidate("claude-1", "claude-sonnet-5-5", thinking=2048, mode="batch"))
+        self.assertEqual(headroom, ADAPTIVE_THINKING_RESERVE)
+        self.assertGreaterEqual(SPEC_MAX_TOKENS + headroom - 9875, SPEC_MAX_TOKENS)
+
+        bad_cfg = replace(CFG, lanes={**CFG.lanes, "claude-1": real_claude})
+        blocked = Router(
+            bad_cfg, {"t": ((Candidate("claude-1", "claude-sonnet-5-5", thinking=2048, mode="batch"),),)},
             self.ledger, env=FAKE, caller=self.caller, now=lambda: self.clock,
             sleep=self.waits.append, jitter=lambda: 0.5, batch=(self.submit, self.poll), batch_wait=0,
         )
-        small_budget.route("t", "spec prompt", SPEC_MAX_TOKENS, family_id="rate-metrics", stage="spec")
-        self.assertEqual(self.calls[-1], ("claude-1", "claude-sonnet-5-5", SPEC_MAX_TOKENS + ADAPTIVE_THINKING_RESERVE))
-        self.assertGreaterEqual(self.calls[-1][2] - 9875, SPEC_MAX_TOKENS)
+        with self.assertRaises(NoOpenLane) as caught:
+            blocked.route("t", "spec prompt", SPEC_MAX_TOKENS, family_id="rate-metrics", stage="spec")
+        self.assertEqual(self.calls, [], "a disabled anthropic provider must never be called")
+        self.assertEqual(caught.exception.refused[0][2], "disabled")
 
         # Non-thinking models keep the exact stage max_tokens cap with no extra reserve.
         self.router(("claude-1", HAIKU)).route("t", "spec prompt", SPEC_MAX_TOKENS)

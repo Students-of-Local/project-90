@@ -11,14 +11,12 @@ import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 
-from p90.factory.lanes import Lane
+from p90.factory.lanes import DISABLED_PROVIDERS, Lane
 from p90.factory.providers import TIMEOUT_SECONDS, ProviderError, Reply, classify, parse_retry_after
 
 
 def call_anthropic(lane: Lane, model: str, prompt: str, *, output_cap: int, thinking: int, env: Mapping[str, str]) -> Reply:
-    client = _anthropic_client(lane, env)
-    params = _anthropic_params(model, prompt, output_cap, thinking)
-    return _anthropic_reply(_anthropic_guard(lane, lambda: client.messages.create(**params)))
+    raise ProviderError("client", "provider 'anthropic' is disabled; nothing was sent")
 
 
 def _anthropic_params(model: str, prompt: str, output_cap: int, thinking: int) -> dict:
@@ -78,9 +76,7 @@ def _anthropic_reply(message) -> Reply:
 
 
 def submit_anthropic_batch(lane: Lane, model: str, prompt: str, *, output_cap: int, thinking: int, custom_id: str, env: Mapping[str, str]) -> str:
-    client = _anthropic_client(lane, env)
-    request = {"custom_id": custom_id, "params": _anthropic_params(model, prompt, output_cap, thinking)}
-    return _anthropic_guard(lane, lambda: client.messages.batches.create(requests=[request])).id
+    raise ProviderError("client", "provider 'anthropic' is disabled; nothing was sent")
 
 
 def poll_anthropic_batch(lane: Lane, batch_id: str, custom_id: str, *, env: Mapping[str, str]) -> Reply | None:
@@ -234,6 +230,8 @@ def poll_gemini_batch(lane: Lane, batch_id: str, custom_id: str, *, env: Mapping
 
 
 def submit_batch(lane: Lane, model: str, prompt: str, **kwargs) -> str:
+    if lane.provider in DISABLED_PROVIDERS:
+        raise ProviderError("client", f"provider {lane.provider!r} is disabled; nothing was sent")
     if lane.provider == "gemini":
         return submit_gemini_batch(lane, model, prompt, **kwargs)
     kwargs.pop("json_output", None)
@@ -338,12 +336,12 @@ def _gemini_file_item(lane: Lane, row: dict) -> BulkItem:
 
 def submit_bulk(lane: Lane, model: str, requests: list, *, env: Mapping[str, str]) -> str:
     """One batch holding every request; the batch id."""
+    if lane.provider in DISABLED_PROVIDERS:
+        raise ProviderError("client", f"provider {lane.provider!r} is disabled; nothing was sent")
     if lane.provider == "gemini":
         client = _gemini_client(lane, env)
         return _gemini_guard(lane, lambda: client.batches.create(model=model, src=_gemini_src(client, model, requests))).name
-    client = _anthropic_client(lane, env)
-    body = [_anthropic_bulk_request(model, req) for req in requests]
-    return _anthropic_guard(lane, lambda: client.messages.batches.create(requests=body)).id
+    raise ProviderError("client", f"provider {lane.provider!r} is disabled; nothing was sent")
 
 
 def poll_bulk(lane: Lane, batch_id: str, *, env: Mapping[str, str]) -> BulkPoll:
