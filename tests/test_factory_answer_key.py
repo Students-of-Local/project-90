@@ -250,8 +250,12 @@ class AnswerKeyInTheGeneratorStage(unittest.TestCase):
     def test_case_12_an_answer_the_checker_rejects(self) -> None:
         # Review r2 N1: every row's answer refused is the answer key's fault, so the spec's model is charged and the
         # generator's reply records no outcome; the queue sends the family back to spec (test_factory_rewind). Rule 3
-        # refuses a string count before the checker sees it, so the fault is answer.py's own.
-        self.write_answer(ANSWER_PY.replace('"count": facts["count"]}', '"count": str(facts["count"])}'))
+        # refuses a string count before the checker sees it, so the fault is answer.py's own. Keep facts_examples
+        # passing so refuse_an_older_spec accepts the spec and the generator-time AnswerKeyFault path runs.
+        self.write_answer(ANSWER_PY.replace(
+            '"count": facts["count"]}',
+            '"count": str(facts["count"]) if facts["name"].startswith("item") else facts["count"]}',
+        ))
         with self.assertRaisesRegex(AnswerKeyFault, r"^gate answer key failed: answer.py failed every row of the reply$"):
             self.run_gen(spec_model="claude-opus-5-5")
         self.assertEqual([(r["stage"], r["model"], r["passed"]) for r in outcomes(self.router.ledger)],
@@ -259,10 +263,25 @@ class AnswerKeyInTheGeneratorStage(unittest.TestCase):
         self.assertEqual(len(self.router.calls), 1)  # generator A only: no further reply is bought
 
     def test_r2_n1_answer_py_raising_on_every_row_charges_the_spec(self) -> None:
-        self.write_answer(ANSWER_PY.replace("    return", "    raise ValueError\n    return"))
+        self.write_answer(ANSWER_PY.replace(
+            "    return",
+            '    if facts["name"].startswith("item"):\n        raise ValueError\n    return',
+        ))
         with self.assertRaisesRegex(AnswerKeyFault, r"^gate answer key failed: answer.py failed every row of the reply$"):
             self.run_gen(spec_model="claude-opus-5-5")
         self.assertEqual([(r["stage"], r["passed"]) for r in outcomes(self.router.ledger)], [("spec", True), ("spec", False)])
+
+    def test_answer_py_failing_facts_examples_is_refused_as_older_spec(self) -> None:
+        from p90.factory.queue import OlderSpec
+
+        self.write_answer(ANSWER_PY.replace("    return", "    raise ValueError\n    return"))
+        with self.assertRaisesRegex(
+            OlderSpec,
+            r"^generator refused: the spec fails the current answer key gate \(answer\.py on facts_examples\[0\]\); rewind the family$",
+        ):
+            self.run_gen(spec_model="claude-opus-5-5")
+        self.assertEqual(self.router.calls, [])
+        self.assertEqual([(r["stage"], r["passed"]) for r in outcomes(self.router.ledger)], [("spec", True)])
 
 
 class SpecAnswerKey(unittest.TestCase):
