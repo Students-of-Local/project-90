@@ -210,7 +210,7 @@ class Daemon:
         first = not self.stopped.is_set()
         self.stopped.set()
         if self._in_pass and first:  # a second signal must not cut the queue's stop handler short
-            raise Stopping  # abandon the stage; it runs again, and an author stage gives its try back once
+            raise Stopping  # abandon the stage; it runs again, and an author stage gives its try back
 
     def serve(self) -> None:
         """Loop until SIGTERM or SIGINT."""

@@ -100,13 +100,12 @@ class Stopping(BaseException):
     """Raised on SIGTERM or SIGINT mid-pass; a BaseException so no `except Exception` parks a family for it.
 
     The abandoned stage runs again on the next pass, and the row goes back to queued with STOPPED_REASON.
-    An author stage (spec, generator, dev_eval) gives its try back, but only once per counted try: a stop at
-    a stage whose last try also ended in a stop keeps that try, so restarts faster than the stage can finish
-    still end in MAX_ATTEMPTS; a lane wait at that stage keeps the mark. A held-out stage (heldout, certified,
-    pr) always keeps its try. At heldout the grader logs the blind attempt before the student sees a case, so
-    a rerun of an unchanged skill fails the family unless the grader had already saved a pass: pause before a
-    stop. A stop after the stage committed only leaves its push, and the next pass pushes it whatever the try
-    count. A kill runs no handler, so a killed stage keeps its try unless it had committed."""
+    An author stage (spec, generator, dev_eval) always gives its try back on a stop, so operator restarts
+    never spend the 3-try cap or fail a family. A held-out stage (heldout, certified, pr) always keeps its
+    try. At heldout the grader logs the blind attempt before the student sees a case, so a rerun of an
+    unchanged skill fails the family unless the grader had already saved a pass: pause before a stop. A stop
+    after the stage committed only leaves its push, and the next pass pushes it whatever the try count. A
+    kill runs no handler, so a killed stage keeps its try unless it had committed."""
 
 
 STOPPED_REASON = "stopped mid-stage; it runs again"
@@ -1338,10 +1337,7 @@ class Queue:
             self.not_before[family_id] = self.now() + timedelta(seconds=REPLY_LOST_RECHECK_SECONDS)
             self.wakes.append(self.not_before[family_id])
         except LANE_WAITS as error:
-            reason = str(error)
-            if row["parked_reason"].startswith(STOPPED_REASON) and self.row(family_id)["stage"] == row["stage"]:
-                reason = f"{STOPPED_REASON}; {reason}"  # keep the mark, or stops alternating with waits never end
-            self._park(family_id, reason, counted=False, wait=wait_note(error))
+            self._park(family_id, str(error), counted=False, wait=wait_note(error))
             self.wakes.append(self._wake(error))
         except HeldoutHold as error:
             if error.counted:  # seen under the grading lock after the try was counted: give it back
@@ -1453,7 +1449,7 @@ class Queue:
                     self._guard(worktree, family_id, stage, parent, before, pinned)
                     self._commit(worktree, family_id, stage, parent)
                 except Stopping:  # not the stage's own failure: see Stopping for when the try is given back
-                    give_back = stage not in QUEUE_STAGES and not row["parked_reason"].startswith(STOPPED_REASON)
+                    give_back = stage not in QUEUE_STAGES
                     self._update(
                         family_id, attempts=row["attempts"] + (0 if give_back else 1),
                         parked_reason=STOPPED_REASON, status="queued",
