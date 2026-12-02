@@ -1,0 +1,271 @@
+{
+  "id": "s0221",
+  "title": "Accountants and Auditors: Prepare detailed reports on audit findings.",
+  "domain": "Business and Financial Operations Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0221"
+  ],
+  "scope": "Input: an audit test workpaper (client, materiality, clearly trivial threshold, and a table of ledger vs audited amounts with an evidence note per item). Output: one JSON findings report with per-item direction, amount, severity and action, plus totals and an overall conclusion.",
+  "tags": [
+    "audit",
+    "findings",
+    "misstatement",
+    "materiality",
+    "report"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1536,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is an audit testing workpaper with ledger amounts, audited amounts, notes, a materiality figure and a clearly trivial threshold. Prepare a detailed report on the audit findings: for each item say whether it is overstated or understated, by how much, how severe it is and what action is needed, then give the totals and an overall conclusion.",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "client": {
+        "type": "string",
+        "x-from-fact": "client",
+        "description": "Client name copied from the workpaper."
+      },
+      "findings": {
+        "type": "array",
+        "minItems": 1,
+        "description": "One entry per tested item, in input order.",
+        "items": {
+          "type": "object",
+          "properties": {
+            "ref": {
+              "type": "string",
+              "x-from-fact": "items[].ref",
+              "description": "Item reference copied from the workpaper."
+            },
+            "direction": {
+              "type": "string",
+              "enum": [
+                "overstated",
+                "understated",
+                "agreed"
+              ],
+              "description": "Recorded vs audited."
+            },
+            "amount": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Absolute difference in whole dollars."
+            },
+            "severity": {
+              "type": "string",
+              "enum": [
+                "none",
+                "trivial",
+                "reportable",
+                "material"
+              ],
+              "description": "Severity of the difference."
+            },
+            "action": {
+              "type": "string",
+              "enum": [
+                "no_action",
+                "correct_price",
+                "move_period",
+                "obtain_support",
+                "reverse_entry",
+                "investigate"
+              ],
+              "description": "Recommended follow-up."
+            }
+          },
+          "required": [
+            "ref",
+            "direction",
+            "amount",
+            "severity",
+            "action"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "exception_count": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Number of items with a non-zero difference."
+      },
+      "total_absolute": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Sum of all item amounts."
+      },
+      "net_misstatement": {
+        "type": "integer",
+        "description": "Sum of recorded minus audited over all items (overstated positive)."
+      },
+      "conclusion": {
+        "type": "string",
+        "enum": [
+          "no_exceptions",
+          "exceptions_noted",
+          "material_misstatement"
+        ],
+        "description": "Overall conclusion."
+      }
+    },
+    "required": [
+      "client",
+      "findings",
+      "exception_count",
+      "total_absolute",
+      "net_misstatement",
+      "conclusion"
+    ],
+    "additionalProperties": false
+  },
+  "facts_schema": {
+    "type": "object",
+    "properties": {
+      "client": {
+        "type": "string",
+        "description": "Client (entity audited) name, exactly as written in the workpaper header."
+      },
+      "materiality": {
+        "type": "integer",
+        "description": "Materiality threshold in whole dollars, stated in the workpaper header."
+      },
+      "trivial_threshold": {
+        "type": "integer",
+        "description": "Clearly trivial threshold in whole dollars, stated in the workpaper header."
+      },
+      "items": {
+        "type": "array",
+        "description": "Tested items, one table row each.",
+        "items": {
+          "type": "object",
+          "properties": {
+            "ref": {
+              "type": "string",
+              "description": "Item reference such as an invoice or ledger line number, exactly as written."
+            },
+            "recorded": {
+              "type": "integer",
+              "description": "Amount recorded in the ledger, whole dollars."
+            },
+            "audited": {
+              "type": "integer",
+              "description": "Amount supported by audit evidence, whole dollars."
+            },
+            "cause": {
+              "type": "string",
+              "enum": [
+                "pricing_error",
+                "cutoff",
+                "unsupported",
+                "duplicate",
+                "other",
+                "none"
+              ],
+              "description": "Auditor's note on why the amounts differ, or that they agree.",
+              "x-cues": {
+                "pricing_error": [
+                  "pricing error",
+                  "price differs from contract"
+                ],
+                "cutoff": [
+                  "cut-off error",
+                  "recorded in wrong period"
+                ],
+                "unsupported": [
+                  "no supporting document",
+                  "unsupported"
+                ],
+                "duplicate": [
+                  "duplicate posting",
+                  "posted twice"
+                ],
+                "other": [
+                  "other difference",
+                  "unexplained"
+                ],
+                "none": [
+                  "agreed to support",
+                  "no exception"
+                ]
+              }
+            }
+          },
+          "required": [
+            "ref",
+            "recorded",
+            "audited",
+            "cause"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": [
+      "client",
+      "materiality",
+      "trivial_threshold",
+      "items"
+    ],
+    "additionalProperties": false
+  },
+  "facts_examples": [
+    {
+      "client": "Harlow Tools Ltd",
+      "materiality": 5000,
+      "trivial_threshold": 250,
+      "items": [
+        {
+          "ref": "AP-1041",
+          "recorded": 12400,
+          "audited": 12400,
+          "cause": "none"
+        },
+        {
+          "ref": "AP-1042",
+          "recorded": 8150,
+          "audited": 7900,
+          "cause": "pricing_error"
+        },
+        {
+          "ref": "AP-1043",
+          "recorded": 3000,
+          "audited": 5600,
+          "cause": "cutoff"
+        },
+        {
+          "ref": "AP-1044",
+          "recorded": 14200,
+          "audited": 8000,
+          "cause": "duplicate"
+        }
+      ]
+    },
+    {
+      "client": "Brightwater Foods Inc",
+      "materiality": 20000,
+      "trivial_threshold": 1000,
+      "items": [
+        {
+          "ref": "INV-77",
+          "recorded": 4500,
+          "audited": 4500,
+          "cause": "none"
+        },
+        {
+          "ref": "INV-78",
+          "recorded": 9100,
+          "audited": 9400,
+          "cause": "other"
+        }
+      ]
+    }
+  ],
+  "onet_task_ids": [
+    "21505"
+  ]
+}
