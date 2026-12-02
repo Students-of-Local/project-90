@@ -1,0 +1,214 @@
+{
+  "id": "s0577",
+  "title": "Hydrologic Technicians: Locate and deliver information or data as requested by customers, such as contractors",
+  "domain": "Life, Physical, and Social Science Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0577"
+  ],
+  "scope": "Given a customer data request and a set of stations, gauge readings and records, locate the requested data and return it as a structured delivery record for the customer.",
+  "tags": [
+    "hydrology",
+    "data-delivery",
+    "records",
+    "customer-request"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "A customer asks for hydrologic data. Using the station records provided, locate the requested data and return a delivery record with the station, parameter, period, and values.",
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "station_id",
+      "parameter",
+      "period_start",
+      "period_end",
+      "unit",
+      "record_count",
+      "mean_value",
+      "recipient_category"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "station_id": {
+        "type": "string",
+        "x-from-fact": "station_id"
+      },
+      "parameter": {
+        "type": "string",
+        "enum": [
+          "stage",
+          "discharge",
+          "precipitation",
+          "water_temperature"
+        ]
+      },
+      "period_start": {
+        "type": "string",
+        "format": "date"
+      },
+      "period_end": {
+        "type": "string",
+        "format": "date"
+      },
+      "unit": {
+        "type": "string",
+        "enum": [
+          "ft",
+          "cfs",
+          "in",
+          "degC"
+        ]
+      },
+      "record_count": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "mean_value": {
+        "type": "number"
+      },
+      "recipient_category": {
+        "type": "string",
+        "enum": [
+          "contractor",
+          "government",
+          "public"
+        ]
+      }
+    }
+  },
+  "facts_schema": {
+    "type": "object",
+    "required": [
+      "station_id",
+      "parameter",
+      "unit",
+      "period_start",
+      "period_end",
+      "readings",
+      "recipient_category"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "station_id": {
+        "type": "string",
+        "description": "Station identifier as written in the log."
+      },
+      "parameter": {
+        "type": "string",
+        "enum": [
+          "stage",
+          "discharge",
+          "precipitation",
+          "water_temperature"
+        ],
+        "description": "Measured parameter requested.",
+        "x-cues": {
+          "stage": [
+            "stage",
+            "gage height"
+          ],
+          "discharge": [
+            "discharge",
+            "flow"
+          ],
+          "precipitation": [
+            "precipitation",
+            "rainfall"
+          ],
+          "water_temperature": [
+            "water temperature",
+            "temp"
+          ]
+        }
+      },
+      "unit": {
+        "type": "string",
+        "enum": [
+          "ft",
+          "cfs",
+          "in",
+          "degC"
+        ],
+        "description": "Unit of the readings.",
+        "x-cues": {
+          "ft": [
+            "ft",
+            "feet"
+          ],
+          "cfs": [
+            "cfs"
+          ],
+          "in": [
+            "in",
+            "inches"
+          ],
+          "degC": [
+            "degC",
+            "celsius"
+          ]
+        }
+      },
+      "period_start": {
+        "type": "string",
+        "description": "First day of the requested period, ISO date."
+      },
+      "period_end": {
+        "type": "string",
+        "description": "Last day of the requested period, ISO date."
+      },
+      "readings": {
+        "type": "array",
+        "description": "Numeric readings in the period.",
+        "items": {
+          "type": "number"
+        }
+      },
+      "recipient_category": {
+        "type": "string",
+        "enum": [
+          "contractor",
+          "government",
+          "public"
+        ],
+        "description": "Customer category.",
+        "x-cues": {
+          "contractor": [
+            "contractor"
+          ],
+          "government": [
+            "government",
+            "agency"
+          ],
+          "public": [
+            "member of the public",
+            "public"
+          ]
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "station_id": "HX-114",
+      "parameter": "stage",
+      "unit": "ft",
+      "period_start": "2026-02-01",
+      "period_end": "2026-02-03",
+      "readings": [
+        4.2,
+        4.5,
+        4.1
+      ],
+      "recipient_category": "contractor"
+    }
+  ],
+  "onet_task_ids": [
+    "22301"
+  ]
+}
