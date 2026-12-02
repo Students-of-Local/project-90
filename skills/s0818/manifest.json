@@ -1,0 +1,154 @@
+{
+  "id": "s0818",
+  "title": "Veterinarians: Perform administrative or business management tasks, such as scheduling appointments, accepting payments",
+  "domain": "Healthcare Practitioners and Technical Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0818"
+  ],
+  "scope": "Given a clinic business records packet (appointment requests, client payment ledger, budget lines), compute the administrative summary: scheduled appointment count, collected payment total, budget remaining, and the record reconciliation status.",
+  "tags": [
+    "veterinary",
+    "scheduling",
+    "payments",
+    "budgeting",
+    "records"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "A veterinary clinic sent its appointment requests, payment ledger and budget lines. Summarize the scheduled appointments, the total payments accepted, the remaining budget and whether the records reconcile.",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "clinic": {
+        "type": "string",
+        "x-from-fact": "clinic"
+      },
+      "scheduled_appointments": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "payments_total": {
+        "type": "number"
+      },
+      "budget_remaining": {
+        "type": "number"
+      },
+      "reconciliation": {
+        "type": "string",
+        "enum": [
+          "reconciled",
+          "mismatch"
+        ]
+      }
+    },
+    "required": [
+      "clinic",
+      "scheduled_appointments",
+      "payments_total",
+      "budget_remaining",
+      "reconciliation"
+    ],
+    "additionalProperties": false
+  },
+  "facts_schema": {
+    "type": "object",
+    "properties": {
+      "clinic": {
+        "type": "string",
+        "description": "Invented clinic name as written on the packet header."
+      },
+      "appointments": {
+        "type": "array",
+        "description": "One entry per appointment request line.",
+        "items": {
+          "type": "object",
+          "properties": {
+            "status": {
+              "type": "string",
+              "enum": [
+                "booked",
+                "cancelled"
+              ],
+              "description": "Booking state.",
+              "x-cues": {
+                "booked": [
+                  "confirmed",
+                  "booked"
+                ],
+                "cancelled": [
+                  "cancelled",
+                  "canceled"
+                ]
+              }
+            }
+          },
+          "required": [
+            "status"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "payments": {
+        "type": "array",
+        "description": "Client payment ledger amounts in dollars.",
+        "items": {
+          "type": "number"
+        }
+      },
+      "budget_allocated": {
+        "type": "number",
+        "description": "Budget allocated to administration, dollars."
+      },
+      "budget_spent": {
+        "type": "number",
+        "description": "Administrative spend recorded so far, dollars."
+      },
+      "ledger_total_stated": {
+        "type": "number",
+        "description": "Ledger total printed on the statement, dollars."
+      }
+    },
+    "required": [
+      "clinic",
+      "appointments",
+      "payments",
+      "budget_allocated",
+      "budget_spent",
+      "ledger_total_stated"
+    ],
+    "additionalProperties": false
+  },
+  "facts_examples": [
+    {
+      "clinic": "Harbor Animal Clinic",
+      "appointments": [
+        {
+          "status": "booked"
+        },
+        {
+          "status": "booked"
+        },
+        {
+          "status": "cancelled"
+        }
+      ],
+      "payments": [
+        120.5,
+        80.0,
+        45.25
+      ],
+      "budget_allocated": 2000.0,
+      "budget_spent": 1450.75,
+      "ledger_total_stated": 245.75
+    }
+  ],
+  "onet_task_ids": [
+    "18534"
+  ]
+}
