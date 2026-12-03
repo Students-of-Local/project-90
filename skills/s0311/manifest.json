@@ -1,0 +1,527 @@
+{
+  "id": "s0311",
+  "title": "Data warehouse documentation: column metadata, entity relationships and process flow",
+  "domain": "Computer and Mathematical Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0311"
+  ],
+  "scope": "Read a data warehouse design packet (source column list, foreign key list, business process step table) and produce one JSON document holding column metadata, entity relationship diagram entries (with Mermaid symbols) and process flow diagram entries.",
+  "tags": [
+    "data warehouse",
+    "metadata",
+    "entity relationship",
+    "process flow",
+    "documentation"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 3072,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here are my data warehouse design notes: a list of source columns, the foreign keys between tables, and the steps of a business process. Create the supporting documentation: metadata for each column, the entity relationship diagram entries, and the process flow diagram entries.",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "subject_area": {
+        "type": "string",
+        "x-from-fact": "subject_area"
+      },
+      "process_name": {
+        "type": "string",
+        "x-from-fact": "process_name"
+      },
+      "column_metadata": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "table_name": {
+              "type": "string",
+              "x-from-fact": "columns[].table_name"
+            },
+            "column_name": {
+              "type": "string",
+              "x-from-fact": "columns[].column_name"
+            },
+            "data_category": {
+              "type": "string",
+              "enum": [
+                "numeric",
+                "text",
+                "temporal"
+              ]
+            },
+            "key_type": {
+              "type": "string",
+              "enum": [
+                "primary",
+                "foreign",
+                "attribute"
+              ]
+            },
+            "is_required": {
+              "type": "string",
+              "enum": [
+                "yes",
+                "no"
+              ]
+            }
+          },
+          "required": [
+            "table_name",
+            "column_name",
+            "data_category",
+            "key_type",
+            "is_required"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "er_relationships": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "child_table": {
+              "type": "string",
+              "x-from-fact": "relationships[].child_table"
+            },
+            "parent_table": {
+              "type": "string",
+              "x-from-fact": "relationships[].parent_table"
+            },
+            "fk_column": {
+              "type": "string",
+              "x-from-fact": "relationships[].fk_column"
+            },
+            "cardinality": {
+              "type": "string",
+              "enum": [
+                "one_to_one",
+                "one_to_many"
+              ]
+            },
+            "parent_participation": {
+              "type": "string",
+              "enum": [
+                "mandatory",
+                "optional"
+              ]
+            },
+            "mermaid_symbol": {
+              "type": "string",
+              "enum": [
+                "||--o{",
+                "|o--o{",
+                "||--o|",
+                "|o--o|"
+              ]
+            }
+          },
+          "required": [
+            "child_table",
+            "parent_table",
+            "fk_column",
+            "cardinality",
+            "parent_participation",
+            "mermaid_symbol"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "process_flow": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "step_no": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "step_name": {
+              "type": "string",
+              "x-from-fact": "steps[].step_name"
+            },
+            "owner": {
+              "type": "string",
+              "x-from-fact": "steps[].owner"
+            },
+            "shape": {
+              "type": "string",
+              "enum": [
+                "terminator",
+                "rectangle",
+                "diamond"
+              ]
+            },
+            "next_step": {
+              "type": "string",
+              "x-from-fact": "steps[].next_step"
+            },
+            "handoff": {
+              "type": "string",
+              "enum": [
+                "yes",
+                "no"
+              ]
+            }
+          },
+          "required": [
+            "step_no",
+            "step_name",
+            "owner",
+            "shape",
+            "next_step",
+            "handoff"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "column_count": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "relationship_count": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "step_count": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "decision_count": {
+        "type": "integer",
+        "minimum": 0
+      }
+    },
+    "required": [
+      "subject_area",
+      "process_name",
+      "column_metadata",
+      "er_relationships",
+      "process_flow",
+      "column_count",
+      "relationship_count",
+      "step_count",
+      "decision_count"
+    ],
+    "additionalProperties": false
+  },
+  "facts_schema": {
+    "type": "object",
+    "properties": {
+      "subject_area": {
+        "type": "string",
+        "description": "Name of the warehouse subject area being documented, as written after 'Subject area:'."
+      },
+      "process_name": {
+        "type": "string",
+        "description": "Name of the business process, as written after 'Process name:'."
+      },
+      "columns": {
+        "type": "array",
+        "minItems": 1,
+        "description": "Source columns in the order the design packet lists them.",
+        "items": {
+          "type": "object",
+          "properties": {
+            "table_name": {
+              "type": "string",
+              "description": "Table the column belongs to (the text before the dot in table.column)."
+            },
+            "column_name": {
+              "type": "string",
+              "description": "Column name (the text after the dot in table.column)."
+            },
+            "sql_type": {
+              "type": "string",
+              "enum": [
+                "integer",
+                "decimal",
+                "varchar",
+                "date",
+                "timestamp"
+              ],
+              "description": "Declared SQL type of the column.",
+              "x-cues": {
+                "integer": [
+                  "INTEGER"
+                ],
+                "decimal": [
+                  "DECIMAL"
+                ],
+                "varchar": [
+                  "VARCHAR"
+                ],
+                "date": [
+                  "DATE"
+                ],
+                "timestamp": [
+                  "TIMESTAMP"
+                ]
+              }
+            },
+            "key_role": {
+              "type": "string",
+              "enum": [
+                "primary",
+                "foreign",
+                "none"
+              ],
+              "description": "Key role of the column.",
+              "x-cues": {
+                "primary": [
+                  "primary key"
+                ],
+                "foreign": [
+                  "foreign key"
+                ],
+                "none": [
+                  "no key"
+                ]
+              }
+            },
+            "nullability": {
+              "type": "string",
+              "enum": [
+                "not_null",
+                "nullable"
+              ],
+              "description": "Null rule of the column.",
+              "x-cues": {
+                "not_null": [
+                  "NOT NULL"
+                ],
+                "nullable": [
+                  "NULLABLE"
+                ]
+              }
+            }
+          },
+          "required": [
+            "table_name",
+            "column_name",
+            "sql_type",
+            "key_role",
+            "nullability"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "relationships": {
+        "type": "array",
+        "minItems": 1,
+        "description": "Foreign key links between tables in the order the packet lists them.",
+        "items": {
+          "type": "object",
+          "properties": {
+            "child_table": {
+              "type": "string",
+              "description": "Table that holds the foreign key column."
+            },
+            "parent_table": {
+              "type": "string",
+              "description": "Table the foreign key points to."
+            },
+            "fk_column": {
+              "type": "string",
+              "description": "Foreign key column name in the child table."
+            },
+            "fk_nullability": {
+              "type": "string",
+              "enum": [
+                "not_null",
+                "nullable"
+              ],
+              "description": "Null rule of the foreign key column.",
+              "x-cues": {
+                "not_null": [
+                  "NOT NULL"
+                ],
+                "nullable": [
+                  "NULLABLE"
+                ]
+              }
+            },
+            "uniqueness": {
+              "type": "string",
+              "enum": [
+                "unique",
+                "plain"
+              ],
+              "description": "Index type on the foreign key column.",
+              "x-cues": {
+                "unique": [
+                  "unique index"
+                ],
+                "plain": [
+                  "plain index"
+                ]
+              }
+            }
+          },
+          "required": [
+            "child_table",
+            "parent_table",
+            "fk_column",
+            "fk_nullability",
+            "uniqueness"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "steps": {
+        "type": "array",
+        "minItems": 1,
+        "description": "Business process steps in the order the packet lists them.",
+        "items": {
+          "type": "object",
+          "properties": {
+            "step_name": {
+              "type": "string",
+              "description": "Name of the process step."
+            },
+            "owner": {
+              "type": "string",
+              "description": "Team or role that performs the step."
+            },
+            "step_kind": {
+              "type": "string",
+              "enum": [
+                "start",
+                "task",
+                "decision",
+                "end"
+              ],
+              "description": "BPMN-style type of the step.",
+              "x-cues": {
+                "start": [
+                  "start event"
+                ],
+                "task": [
+                  "task"
+                ],
+                "decision": [
+                  "decision gateway"
+                ],
+                "end": [
+                  "end event"
+                ]
+              }
+            },
+            "next_step": {
+              "type": "string",
+              "description": "Name of the step that follows (main path), or the word none for an end step."
+            }
+          },
+          "required": [
+            "step_name",
+            "owner",
+            "step_kind",
+            "next_step"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": [
+      "subject_area",
+      "process_name",
+      "columns",
+      "relationships",
+      "steps"
+    ],
+    "additionalProperties": false
+  },
+  "facts_examples": [
+    {
+      "subject_area": "Order Management",
+      "process_name": "Order Fulfilment",
+      "columns": [
+        {
+          "table_name": "orders",
+          "column_name": "order_id",
+          "sql_type": "integer",
+          "key_role": "primary",
+          "nullability": "not_null"
+        },
+        {
+          "table_name": "orders",
+          "column_name": "customer_id",
+          "sql_type": "integer",
+          "key_role": "foreign",
+          "nullability": "not_null"
+        },
+        {
+          "table_name": "orders",
+          "column_name": "order_date",
+          "sql_type": "date",
+          "key_role": "none",
+          "nullability": "not_null"
+        },
+        {
+          "table_name": "customers",
+          "column_name": "customer_id",
+          "sql_type": "integer",
+          "key_role": "primary",
+          "nullability": "not_null"
+        },
+        {
+          "table_name": "customers",
+          "column_name": "region_name",
+          "sql_type": "varchar",
+          "key_role": "none",
+          "nullability": "nullable"
+        }
+      ],
+      "relationships": [
+        {
+          "child_table": "orders",
+          "parent_table": "customers",
+          "fk_column": "customer_id",
+          "fk_nullability": "not_null",
+          "uniqueness": "plain"
+        }
+      ],
+      "steps": [
+        {
+          "step_name": "Order received",
+          "owner": "Order Desk",
+          "step_kind": "start",
+          "next_step": "Check stock"
+        },
+        {
+          "step_name": "Check stock",
+          "owner": "Warehouse Team",
+          "step_kind": "decision",
+          "next_step": "Pick items"
+        },
+        {
+          "step_name": "Pick items",
+          "owner": "Warehouse Team",
+          "step_kind": "task",
+          "next_step": "Ship order"
+        },
+        {
+          "step_name": "Ship order",
+          "owner": "Dispatch",
+          "step_kind": "task",
+          "next_step": "Order closed"
+        },
+        {
+          "step_name": "Order closed",
+          "owner": "Dispatch",
+          "step_kind": "end",
+          "next_step": "none"
+        }
+      ]
+    }
+  ],
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "16129"
+  ]
+}
