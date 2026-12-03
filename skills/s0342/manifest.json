@@ -1,0 +1,194 @@
+{
+  "id": "s0342",
+  "title": "Install network software, including security or firewall software",
+  "domain": "Computer and Mathematical Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0342"
+  ],
+  "scope": "Given a network software installation request or install log (software name, version, target host or device, security or firewall software items, and install status), produce a structured install record listing what was installed and any blocking issues.",
+  "tags": [
+    "network",
+    "install",
+    "firewall",
+    "security"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Read this network software install request and produce an install record: list each network and security or firewall software package, its version, target host, and install status.",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "host": {
+        "type": "string",
+        "x-from-fact": "host"
+      },
+      "installs": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "software": {
+              "type": "string",
+              "x-from-fact": "installs[].software"
+            },
+            "category": {
+              "type": "string",
+              "enum": [
+                "network",
+                "security",
+                "firewall"
+              ]
+            },
+            "version": {
+              "type": "string",
+              "x-from-fact": "installs[].version"
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "installed",
+                "failed",
+                "pending"
+              ]
+            }
+          },
+          "required": [
+            "software",
+            "category",
+            "version",
+            "status"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "blocking_issues": {
+        "type": "integer",
+        "minimum": 0
+      }
+    },
+    "required": [
+      "host",
+      "installs",
+      "blocking_issues"
+    ],
+    "additionalProperties": false
+  },
+  "facts_schema": {
+    "type": "object",
+    "properties": {
+      "host": {
+        "type": "string",
+        "description": "Target host or device name as written."
+      },
+      "installs": {
+        "type": "array",
+        "description": "One entry per software package in the install request.",
+        "items": {
+          "type": "object",
+          "properties": {
+            "software": {
+              "type": "string",
+              "description": "Package name."
+            },
+            "category": {
+              "type": "string",
+              "enum": [
+                "network",
+                "security",
+                "firewall"
+              ],
+              "x-cues": {
+                "network": [
+                  "network",
+                  "router",
+                  "vpn client"
+                ],
+                "security": [
+                  "antivirus",
+                  "endpoint",
+                  "security"
+                ],
+                "firewall": [
+                  "firewall"
+                ]
+              }
+            },
+            "version": {
+              "type": "string",
+              "description": "Version string as written."
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "installed",
+                "failed",
+                "pending"
+              ],
+              "x-cues": {
+                "installed": [
+                  "installed",
+                  "completed"
+                ],
+                "failed": [
+                  "failed",
+                  "error"
+                ],
+                "pending": [
+                  "pending",
+                  "queued"
+                ]
+              }
+            }
+          },
+          "required": [
+            "software",
+            "category",
+            "version",
+            "status"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "blocking_issues": {
+        "type": "integer",
+        "description": "Count of issues stated as blocking the install."
+      }
+    },
+    "required": [
+      "host",
+      "installs",
+      "blocking_issues"
+    ],
+    "additionalProperties": false
+  },
+  "facts_examples": [
+    {
+      "host": "edge-rtr-07",
+      "installs": [
+        {
+          "software": "Harbor VPN Client",
+          "category": "network",
+          "version": "4.2.1",
+          "status": "installed"
+        },
+        {
+          "software": "Sentinel Firewall",
+          "category": "firewall",
+          "version": "9.0",
+          "status": "failed"
+        }
+      ],
+      "blocking_issues": 1
+    }
+  ],
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "18997"
+  ]
+}
