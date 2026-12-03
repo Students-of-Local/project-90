@@ -293,6 +293,23 @@ class ApplyDecisions(unittest.TestCase):
         self.assertEqual(json.loads(apply_decisions('{"status": "a"}', self.fields, answers, min_confidence=0.7)),
                          {"status": "a"})
 
+    def test_no_change_returns_the_reply_byte_for_byte(self) -> None:
+        answers = {"status": {"type": "choice", "choice": "c", "confidence": 0.8}, "ok": {"type": "noul", "noul": 0.9}}
+        same = '{"status":"c",  "ok":true,"total":3,"total":4}'  # odd spacing and a duplicate key survive
+        self.assertEqual(apply_decisions(same, self.fields, answers), same)
+        gated = '{"status": "a",  "ok": true}'
+        self.assertEqual(apply_decisions(gated, self.fields, answers, min_confidence=0.95), gated)
+        self.assertEqual(json.loads(apply_decisions('{"status":"c","ok":1}', self.fields, answers))["ok"], True)
+        self.assertIs(json.loads(apply_decisions('{"status":"c","ok":1}', self.fields, answers))["ok"], True)
+
+    def test_noul_outside_zero_to_one_is_not_an_answer(self) -> None:
+        from p90.decision import _answer_ok
+
+        question = {"type": "noul", "instructions": "ok"}
+        for value, ok in ((0.0, True), (1.0, True), (0.5, True), (1.5, False), (-0.1, False), (True, False)):
+            with self.subTest(value=value):
+                self.assertIs(_answer_ok(question, {"noul": value}), ok)
+
     def test_case7_non_object_reply_unchanged(self) -> None:
         answers = {"status": {"type": "choice", "choice": "c"}, "ok": {"type": "noul", "noul": 0.9}}
         for reply in ("not json", "[1,2]", '```json\n{"status": "a"}\n```'):
