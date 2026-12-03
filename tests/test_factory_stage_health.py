@@ -33,14 +33,10 @@ class StageHealthRoutingCase(RouterHarness):
         # Mirror live outcomes.jsonl: nemotron at 25% (3/12, or 9/36 -> last 30 has 7/30 = 23.3%), ernie at 75% (9/12).
         self.seed_outcomes("validation_gen", NEMOTRON, passed=7, failed=23, prefix="n")
         self.seed_outcomes("validation_gen", ERNIE, passed=9, failed=3, prefix="e")
-        # Park upstream lanes so validation_gen reaches openrouter where nemotron precedes ernie in cascade.toml.
-        for lane in ("cursor-cli", "cerebras", "cloudflare"):
-            self.ledger.mark_exhausted(lane, "test")
-
+        # Nemotron listed before Ernie, as a stage's tier may list them, so only demotion puts Ernie first.
+        router = self.router(("openrouter", NEMOTRON), ("openrouter", ERNIE))
         with self.assertLogs("p90.factory", logging.INFO) as logs:
-            result = self.router().route(
-                "validation_gen", "write validation cases", 100, family_id="s0999", stage="validation_gen",
-            )
+            result = router.route("t", "write validation cases", 100, family_id="s0999", stage="validation_gen")
         self.assertEqual((result.lane, result.model), ("openrouter", ERNIE))
         demotion_lines = [line for line in logs.output if "demoted" in line]
         self.assertEqual(len(demotion_lines), 1, logs.output)
