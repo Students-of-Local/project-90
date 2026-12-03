@@ -1,0 +1,142 @@
+{
+  "id": "s0617",
+  "title": "Library Technicians: Compile and maintain records relating to circulation, materials, and equipment.",
+  "domain": "Educational Instruction and Library Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0617"
+  ],
+  "scope": "Given a library circulation, materials, and equipment log excerpt, compile a maintained record summary with counts and status fields as a JSON object.",
+  "tags": [
+    "library",
+    "circulation",
+    "records",
+    "equipment"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "From this library log excerpt, compile and maintain the circulation, materials, and equipment records and return the summary as JSON.",
+  "facts_schema": {
+    "type": "object",
+    "required": [
+      "library_name",
+      "circulation_checkouts",
+      "circulation_returns",
+      "materials_total",
+      "materials_on_shelf",
+      "equipment_total",
+      "equipment_in_service",
+      "equipment_status"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "library_name": {
+        "type": "string",
+        "description": "The library branch name exactly as written in the log header, without any suffix."
+      },
+      "circulation_checkouts": {
+        "type": "integer",
+        "description": "Number of checkout transactions recorded in the circulation section."
+      },
+      "circulation_returns": {
+        "type": "integer",
+        "description": "Number of return transactions recorded in the circulation section."
+      },
+      "materials_total": {
+        "type": "integer",
+        "description": "Total count of catalogued materials listed in the materials section."
+      },
+      "materials_on_shelf": {
+        "type": "integer",
+        "description": "Count of materials listed as on shelf in the materials section."
+      },
+      "equipment_total": {
+        "type": "integer",
+        "description": "Total count of equipment items listed in the equipment section."
+      },
+      "equipment_in_service": {
+        "type": "integer",
+        "description": "Count of equipment items listed as in service."
+      },
+      "equipment_status": {
+        "type": "string",
+        "enum": [
+          "all_in_service",
+          "some_out_of_service",
+          "none_in_service"
+        ],
+        "description": "Overall equipment status.",
+        "x-cues": {
+          "all_in_service": [
+            "all in service",
+            "every item in service"
+          ],
+          "some_out_of_service": [
+            "out of service",
+            "under repair"
+          ],
+          "none_in_service": [
+            "none in service",
+            "all out of service"
+          ]
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "library_name": "Harbor Street Branch",
+      "circulation_checkouts": 412,
+      "circulation_returns": 388,
+      "materials_total": 2750,
+      "materials_on_shelf": 2611,
+      "equipment_total": 18,
+      "equipment_in_service": 15,
+      "equipment_status": "some_out_of_service"
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "library_name",
+      "net_circulation",
+      "materials_off_shelf",
+      "equipment_out_of_service",
+      "equipment_status"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "library_name": {
+        "type": "string",
+        "x-from-fact": "library_name"
+      },
+      "net_circulation": {
+        "type": "integer"
+      },
+      "materials_off_shelf": {
+        "type": "integer"
+      },
+      "equipment_out_of_service": {
+        "type": "integer"
+      },
+      "equipment_status": {
+        "type": "string",
+        "enum": [
+          "all_in_service",
+          "some_out_of_service",
+          "none_in_service"
+        ],
+        "x-from-fact": "equipment_status"
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "1702"
+  ]
+}
