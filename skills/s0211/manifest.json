@@ -1,0 +1,121 @@
+{
+  "id": "s0211",
+  "title": "Prepare reports to be submitted to company's data processing department",
+  "domain": "business-report",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0211"
+  ],
+  "scope": "Given a claims-adjusting work artifact (claim log rows or adjuster notes), produce a structured report record for submission to the company's data processing department.",
+  "tags": [
+    "claims",
+    "report",
+    "data-processing"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Prepare a report from this claims data to be submitted to the company's data processing department.",
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "report_id",
+      "claim_count",
+      "total_paid",
+      "status"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "report_id": {
+        "type": "string",
+        "x-from-fact": "report_id"
+      },
+      "claim_count": {
+        "type": "integer"
+      },
+      "total_paid": {
+        "type": "number"
+      },
+      "status": {
+        "type": "string",
+        "enum": [
+          "submitted",
+          "pending"
+        ]
+      }
+    }
+  },
+  "facts_schema": {
+    "type": "object",
+    "required": [
+      "report_id",
+      "claim_count",
+      "paid_amounts",
+      "status_hint"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "report_id": {
+        "type": "string",
+        "description": "Report identifier copied from the artifact header."
+      },
+      "claim_count": {
+        "type": "integer",
+        "description": "Number of claim rows in the artifact."
+      },
+      "paid_amounts": {
+        "type": "array",
+        "items": {
+          "type": "number"
+        },
+        "description": "Paid amounts per claim row, in dollars."
+      },
+      "status_hint": {
+        "type": "string",
+        "enum": [
+          "submitted",
+          "pending"
+        ],
+        "description": "Submission status stated in the artifact.",
+        "x-cues": {
+          "submitted": [
+            "submitted",
+            "sent to data processing"
+          ],
+          "pending": [
+            "pending",
+            "awaiting"
+          ]
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "report_id": "RPT-4417",
+      "claim_count": 3,
+      "paid_amounts": [
+        1200.5,
+        340,
+        99.25
+      ],
+      "status_hint": "submitted"
+    },
+    {
+      "report_id": "RPT-0932",
+      "claim_count": 2,
+      "paid_amounts": [
+        5000,
+        750
+      ],
+      "status_hint": "pending"
+    }
+  ],
+  "onet_task_ids": [
+    "21441"
+  ]
+}
