@@ -1,0 +1,135 @@
+{
+  "id": "s0851",
+  "title": "Protect medical record security to maintain confidentiality",
+  "domain": "healthcare-records-security",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0851"
+  ],
+  "scope": "Given an access/audit log excerpt for a medical records system, report whether confidentiality controls were maintained: unauthorized access events, encryption status, and remediation required.",
+  "tags": [
+    "medical-records",
+    "confidentiality",
+    "security",
+    "audit"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Review this medical records access log and tell me whether confidentiality was maintained.",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "facility": {
+        "type": "string",
+        "x-from-fact": "facility"
+      },
+      "records_reviewed": {
+        "type": "integer"
+      },
+      "unauthorized_access_events": {
+        "type": "integer"
+      },
+      "encryption_status": {
+        "type": "string",
+        "enum": [
+          "encrypted",
+          "partially_encrypted",
+          "unencrypted"
+        ]
+      },
+      "confidentiality_maintained": {
+        "type": "string",
+        "enum": [
+          "yes",
+          "no"
+        ]
+      },
+      "remediation_required": {
+        "type": "string",
+        "enum": [
+          "none",
+          "access_review",
+          "encryption_upgrade",
+          "both"
+        ]
+      }
+    },
+    "required": [
+      "facility",
+      "records_reviewed",
+      "unauthorized_access_events",
+      "encryption_status",
+      "confidentiality_maintained",
+      "remediation_required"
+    ],
+    "additionalProperties": false
+  },
+  "facts_schema": {
+    "type": "object",
+    "properties": {
+      "facility": {
+        "type": "string",
+        "description": "The facility name as written in the log header, exact."
+      },
+      "records_reviewed": {
+        "type": "integer",
+        "description": "Count of record access entries in the log."
+      },
+      "unauthorized_access_events": {
+        "type": "integer",
+        "description": "Count of entries flagged UNAUTHORIZED."
+      },
+      "encryption_status": {
+        "type": "string",
+        "enum": [
+          "encrypted",
+          "partially_encrypted",
+          "unencrypted"
+        ],
+        "x-cues": {
+          "encrypted": [
+            "encryption: full",
+            "AES-256 at rest"
+          ],
+          "partially_encrypted": [
+            "encryption: partial"
+          ],
+          "unencrypted": [
+            "encryption: none",
+            "unencrypted"
+          ]
+        }
+      }
+    },
+    "required": [
+      "facility",
+      "records_reviewed",
+      "unauthorized_access_events",
+      "encryption_status"
+    ],
+    "additionalProperties": false
+  },
+  "facts_examples": [
+    {
+      "facility": "Harbor View Clinic",
+      "records_reviewed": 14,
+      "unauthorized_access_events": 0,
+      "encryption_status": "encrypted"
+    },
+    {
+      "facility": "Northgate Family Care",
+      "records_reviewed": 9,
+      "unauthorized_access_events": 2,
+      "encryption_status": "partially_encrypted"
+    }
+  ],
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "22905"
+  ]
+}
