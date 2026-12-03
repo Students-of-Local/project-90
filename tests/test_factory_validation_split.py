@@ -389,7 +389,6 @@ class Paths(unittest.TestCase):
         self.assertEqual(len(tiers), 1)
         self.assertEqual([(c.lane, c.model) for c in tiers[0]],
                          [("cursor-cli", GROK), ("cerebras", GPT), ("cloudflare", "@cf/openai/gpt-oss-20b"),
-                          ("openrouter", "nvidia/nemotron-3-ultra-550b-a55b:free"),
                           ("openrouter", "baidu/ernie-5.5-flash-preview:free"),
                           ("huggingface", "meta-llama/Llama-3.2-3B-Instruct")])
         draft = {(c.lane, c.model) for tier in cascade["draft"] for c in tier}
