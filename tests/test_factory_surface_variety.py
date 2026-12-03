@@ -2,7 +2,7 @@
 
 1. generator_a.md (dev rows) asks for surface variety: a name opening the input and mid-sentence, thousands commas
    and plain digits, abbreviations and plain words, everyday synonyms for a limit with values on both sides of the
-   boundary and exactly at it.
+   boundary and exactly at it, at least 3 layouts, and at least 2 labels for each labeled fact.
 2. spec.md and dev_fix.md carry the small-model robustness checklist for SKILL.md: original capitalization, every
    digit kept when commas go, each enum value defined by its exact rule.
 3. Each prompt still renders through `fill()` with no `$` placeholder left over.
@@ -35,6 +35,8 @@ GENERATOR_A_RULES = (
     "always written exactly as the fact, same case",
     "with thousands commas (`233,000`) in some rows and as plain digits",
     "by its abbreviation (`YTD`, `PO`, `qty`) in some rows and only in plain words in others",
+    "Lay the input out in at least 3 ways across a task's rows",
+    "give each labeled fact at least 2 labels across the rows",
     "phrase the comparison with everyday synonyms (maximum, limit, ceiling, cap)",
     "values on both sides of the boundary and exactly at it",
 )
