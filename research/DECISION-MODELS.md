@@ -70,8 +70,9 @@ or per-field routing. d1-omni-600M is clearly worse. The gains are real but fami
 a per-family choice: keep the decision model where it lowers dev failures, drop it where it does not.
 
 The toaster cap counts parameters active at one time (ruling of 2026-12-03). Per request the decision model answers
-first and the student runs after it, so LFM3-1.7B plus d1-2B never has more than 1.92B parameters active, and the
-two quantized files together take about 2.2 GB.
+first and the student runs after it, so on one request at a time LFM3-1.7B plus d1-2B never has more than 1.92B
+parameters active, and the two quantized files together take about 2.2 GB. (The A/B runs above used 8 parallel
+workers for speed, so both servers were busy at once there; that is a test harness choice, not the deployed shape.)
 
 ## Rerun
 
