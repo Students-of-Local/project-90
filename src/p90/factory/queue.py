@@ -158,6 +158,20 @@ def failure_class(stage: str, reason: str, *, eval_begun: bool = True) -> str:
     return "writer" if stage in WRITER_STAGES else "other"
 
 
+def feedback_block(reason: str) -> str:
+    """The block an author prompt gets after an automatic rewind: the factory-written reason and a hint for it."""
+    from p90.honesty import FIXES
+
+    miss = DEV_MISS.fullmatch(reason)
+    if miss:
+        hint = (f"The last skill still failed {miss[2]} dev and {miss[3]} validation rows after {miss[4]} fix rounds; "
+                "make the rules in SKILL.md cover the row layouts and edge cases the dev rows show.")
+    else:
+        hint = " ".join(dict.fromkeys(FIXES[code] for code in re.findall(r"HONESTY_[A-Z_]+", reason) if code in FIXES))
+    lines = (f"An earlier build of this family failed: {reason}.", hint, "Write this build so that does not happen again.")
+    return "\n".join(line for line in lines if line)
+
+
 class Stopping(BaseException):
     """Raised on SIGTERM or SIGINT mid-pass; a BaseException so no `except Exception` parks a family for it.
 
@@ -194,6 +208,8 @@ class StageContext:
     lane_last_used: str
     # The generator stage only: stores the blind cases outside the worktree and every commit.
     write_heldout: Callable[[Iterable[Mapping]], int] | None = None
+    # After an automatic rewind: feedback_block of its reason, for the spec and generator prompts; else "".
+    feedback: str = ""
 
 
 @dataclass(frozen=True)
@@ -1525,6 +1541,22 @@ class Queue:
         self._rewind(family_id, row, logged, cause=AUTO_CAUSE, note=note,
                      extra={"failure_class": kind, "failed_stage": stage})
 
+    def _feedback(self, family_id: str, stage: str) -> str:
+        """feedback_block of the newest automatic rewind since the family's last hand rewind: for the spec prompt, and
+        for the generator prompt when that failure came from the generator or dev_eval stage; else ""."""
+        if stage not in ("spec", "generator"):
+            return ""
+        rewinds = self._family_records("rewinds.jsonl", family_id)
+        hand = max((n for n, record in enumerate(rewinds) if "cause" not in record), default=-1)
+        auto = [record for record in rewinds[hand + 1:] if record.get("cause") == AUTO_CAUSE]
+        if not auto:
+            return ""
+        failed, reason = str(auto[-1].get("failed_stage", "")), str(auto[-1].get("reason", ""))
+        if stage == "generator" and failed not in ("generator", "dev_eval"):
+            return ""
+        prefix = f"{AUTO_CAUSE}: {failed}: "
+        return feedback_block(reason[len(prefix):] if reason.startswith(prefix) else reason)
+
     def _claim_commit(self, last_commit: str) -> str:
         """The newest commit marked `P90-Stage: claimed` on the first-parent history of `last_commit`."""
         log = self._git("log", "--first-parent", "--format=%H %(trailers:key=P90-Stage,valueonly,separator=%x2C)",
@@ -1726,6 +1758,7 @@ class Queue:
                             runner(StageContext(
                                 family_id, stage, seeds, worktree, row["lane_last_used"],
                                 self._heldout_writer(family_id) if stage == "generator" else None,
+                                self._feedback(family_id, stage),
                             ))
                     except BaseException:  # a raising stage gets the same restore, then its own error goes on
                         try:

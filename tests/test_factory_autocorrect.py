@@ -1,7 +1,9 @@
-"""The queue corrects its own writer failures: the self-correction spec's cases but the writer feedback (rule 5)."""
+"""The queue corrects its own writer failures: cases 1 to 13 of the self-correction spec."""
 from __future__ import annotations
 
+import builtins
 import contextlib
+import dataclasses
 import io
 import json
 import os
@@ -12,16 +14,21 @@ from unittest import mock
 
 from p90 import attempts
 from p90.cli import main
+from p90.factory.author import Author
 from p90.factory.ledger import STATE_ENV
 from p90.factory.queue import (
-    DeterministicGate, HeldoutFailed, Queue, QueueError, failure_class,
+    DeterministicGate, HeldoutFailed, Queue, QueueError, failure_class, feedback_block,
 )
 from p90.factory.router import LaneExhausted, NoOpenLane
-from tests.test_factory_queue import QueueHarness, stage_file, write_cases
+from p90.honesty import FIXES
+from tests.factory_family_fixtures import FakeRouter, context, make_worktree, spec_commit, test_sandbox
+from tests.test_factory_queue import TEST_CASES, QueueHarness, stage_file, write_cases
 from tests.test_factory_router import CFG, FAKE
 
 AUDIT = "dev eval gate failed: checker audit: HONESTY_RUNTIME_LEAKS_EXPECTED (scripts/check.py)"
 MISS = "dev 3 failures (1 dev, 2 validation) after 3 fix rounds"
+MISS_HINT = ("The last skill still failed 1 dev and 2 validation rows after 3 fix rounds; make the rules in SKILL.md "
+             "cover the row layouts and edge cases the dev rows show.")
 NEVER_RETRIED = "a family that failed at held-out grading or later is never retried"
 
 
@@ -49,6 +56,21 @@ def grader(error: BaseException, *, begun: str = ""):
             attempts._append(ctx.worktree, {"event": "start", "skill": ctx.family_id, "command": "eval", "utc": "x"})
         raise error
     return grade
+
+
+@contextlib.contextmanager
+def opened_paths():
+    """Every path opened while the block runs."""
+    seen: list[str] = []
+
+    def watch(real):
+        def opened(path, *args, **kw):
+            seen.append(str(path))
+            return real(path, *args, **kw)
+        return opened
+    with mock.patch("builtins.open", watch(builtins.open)), mock.patch("io.open", watch(io.open)), \
+            mock.patch("os.open", watch(os.open)):
+        yield seen
 
 
 class AutoCorrectCase(QueueHarness):
@@ -190,6 +212,46 @@ class AutoCorrectCase(QueueHarness):
             self.assertEqual((len(self.lines("rewinds.jsonl")), self.family()["status"]), (count, status))
 
 
+    def test_case_3_the_next_writers_get_the_audit_and_its_fix(self) -> None:
+        self.resume(failing("dev_eval", DeterministicGate(AUDIT)))
+        seen: list = []
+        self.resume(failing("dev_eval", QueueError("other"), seen))
+        block = f"An earlier build of this family failed: {AUDIT}.\n{FIXES['HONESTY_RUNTIME_LEAKS_EXPECTED']}\n" \
+                "Write this build so that does not happen again."
+        self.assertEqual([(ctx.stage, ctx.feedback) for ctx in seen[:2]], [("spec", block), ("generator", block)])
+
+    def test_case_4_the_generator_gets_the_dev_miss_hint(self) -> None:
+        self.resume(failing("dev_eval", QueueError(MISS)), 3)
+        seen: list = []
+        self.resume(failing("dev_eval", QueueError(MISS), seen))
+        self.assertEqual((seen[1].stage, seen[1].feedback), ("generator", f"An earlier build of this family failed: "
+                         f"{MISS}.\n{MISS_HINT}\nWrite this build so that does not happen again."))
+
+    def test_case_12_a_held_out_gate_reason_reaches_the_prompt_alone(self) -> None:
+        reason = "held-out gate answer failed: row 3"
+        self.resume(failing("generator", QueueError(reason)), 3)
+        self.assertTrue((self.state / "heldout" / "f1.jsonl").exists())  # the store the prompt never reads
+        with opened_paths() as seen:
+            feedback = {stage: self.queue._feedback("f1", stage) for stage in ("spec", "generator")}
+        self.assertEqual(feedback, dict.fromkeys(("spec", "generator"), feedback_block(reason)))
+        self.assertEqual(feedback_block(reason), f"An earlier build of this family failed: {reason}.\n"
+                         "Write this build so that does not happen again.")
+        self.assertNotIn(TEST_CASES[0]["input"], feedback["spec"])
+        self.assertEqual([path for path in seen if "heldout" in path], [])
+        self.assertTrue(any(path.endswith("rewinds.jsonl") for path in seen))
+
+    def test_case_13_no_automatic_rewind_means_no_feedback(self) -> None:
+        self.assertEqual((self.queue._feedback("f1", "spec"), self.queue._feedback("f1", "generator")), ("", ""))
+        self.queue.rewind("f1", "hand rewind")
+        self.resume(failing("spec", QueueError("gate scan failed")), 3)  # an automatic rewind before a hand one
+        self.queue.rewind("f1", "hand rewind")
+        self.assertEqual((self.queue._feedback("f1", "spec"), self.queue._feedback("f1", "generator")), ("", ""))
+
+    def test_a_spec_failure_is_not_told_to_the_generator(self) -> None:
+        self.resume(failing("spec", QueueError("reply not parseable")), 3)
+        self.assertEqual((self.queue._feedback("f1", "spec") != "", self.queue._feedback("f1", "generator")), (True, ""))
+
+
 class FailureClass(unittest.TestCase):
     def test_classes(self) -> None:
         for stage, reason, begun, kind in (
@@ -208,6 +270,33 @@ class FailureClass(unittest.TestCase):
             with self.subTest(stage=stage, reason=reason):
                 self.assertEqual(failure_class(stage, reason, eval_begun=begun), kind)
         self.assertEqual(failure_class("heldout", "protocol changed"), "verdict")  # unknown counts as begun
+
+
+class AuthorPrompts(unittest.TestCase):
+    """The block is added to the spec and generator A prompts, and nothing else changes."""
+
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.worktree = make_worktree(self.root)
+
+    def prompt(self, stage: str, feedback: str) -> str:
+        router = FakeRouter(Path(tempfile.mkdtemp(dir=self.root)), [("no json here", "claude-haiku-5-5")])
+        ctx = dataclasses.replace(context(self.worktree, stage, lambda rows: 0), feedback=feedback)
+        with self.assertRaisesRegex(QueueError, "reply not parseable"):
+            Author(router=router, sandbox=test_sandbox, model="student-1", state=self.root / "state")(ctx)
+        return router.calls[0]["prompt"]
+
+    def test_cases_3_4_13_the_block_is_appended_and_absent_without_a_rewind(self) -> None:
+        for stage, block in (("spec", feedback_block(AUDIT)), ("generator", feedback_block(MISS))):
+            if stage == "generator":
+                spec_commit(self.worktree)
+            with self.subTest(stage=stage):
+                plain = self.prompt(stage, "")
+                self.assertEqual(self.prompt(stage, block), f"{plain}\n\n{block}\n")
+                self.assertNotIn("An earlier build", plain)
+                self.assertEqual(plain, self.prompt(stage, ""))
 
 
 class StartedCount(unittest.TestCase):
