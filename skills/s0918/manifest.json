@@ -1,0 +1,223 @@
+{
+  "id": "s0918",
+  "title": "Bartenders: Order or requisition liquors and supplies.",
+  "domain": "Food Preparation and Serving Related Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0918"
+  ],
+  "scope": "Input is a bar stock-count sheet (on-hand, reorder point, par, storeroom back stock, case pack, unit price, vendor per item). Output is a JSON purchase/requisition list: per item whether to requisition from the house storeroom, order from the vendor in whole cases, or do nothing, with costs and totals.",
+  "tags": [
+    "bartender",
+    "ordering",
+    "requisition",
+    "inventory",
+    "liquor",
+    "supplies"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1500,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is tonight's bar stock count sheet. Work out what liquor and supplies we must requisition from the storeroom and what we must order from vendors, in whole cases, with costs.",
+  "facts_schema": {
+    "type": "object",
+    "required": [
+      "bar_name",
+      "items"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "bar_name": {
+        "type": "string",
+        "description": "The name of the bar or venue exactly as written on the stock sheet header, with original capitalization (`Copper Door Tavern`)."
+      },
+      "items": {
+        "type": "array",
+        "description": "Every stock line of the sheet, in the order the sheet lists them (liquor, wine, beer, mixers, garnishes and bar supplies).",
+        "items": {
+          "type": "object",
+          "required": [
+            "name",
+            "vendor",
+            "on_hand",
+            "reorder_point",
+            "par",
+            "storeroom_stock",
+            "pack_size",
+            "unit_price"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "name": {
+              "type": "string",
+              "description": "The item description exactly as written on the sheet row, including any size such as 750ml, with original capitalization (`Aldous Gin 750ml`). No quantities or prices."
+            },
+            "vendor": {
+              "type": "string",
+              "description": "The supplier name exactly as written on that row, with original capitalization (`Harbor Supply Co`). No phone numbers or account numbers."
+            },
+            "on_hand": {
+              "type": "integer",
+              "description": "Units (bottles, packs, each) counted on the bar shelves now, as a whole number."
+            },
+            "reorder_point": {
+              "type": "integer",
+              "description": "The unit count at or below which the item must be restocked."
+            },
+            "par": {
+              "type": "integer",
+              "description": "The par level: the number of units the bar should hold after restocking."
+            },
+            "storeroom_stock": {
+              "type": "integer",
+              "description": "Units available in the house storeroom (back stock) that can be requisitioned to the bar at no purchase cost."
+            },
+            "pack_size": {
+              "type": "integer",
+              "description": "Units per case from the vendor; vendor orders are placed in whole cases only."
+            },
+            "unit_price": {
+              "type": "number",
+              "description": "Vendor price in dollars for ONE unit (one bottle or each), not per case, without the dollar sign (`18.5`)."
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "bar_name": "Copper Door Tavern",
+      "items": [
+        {
+          "name": "Aldous Gin 750ml",
+          "vendor": "Harbor Supply Co",
+          "on_hand": 2,
+          "reorder_point": 4,
+          "par": 12,
+          "storeroom_stock": 3,
+          "pack_size": 6,
+          "unit_price": 18.5
+        },
+        {
+          "name": "Lime Juice 1L",
+          "vendor": "Bayline Foods",
+          "on_hand": 6,
+          "reorder_point": 4,
+          "par": 10,
+          "storeroom_stock": 5,
+          "pack_size": 12,
+          "unit_price": 4.25
+        },
+        {
+          "name": "Cocktail Napkins",
+          "vendor": "Harbor Supply Co",
+          "on_hand": 1,
+          "reorder_point": 2,
+          "par": 5,
+          "storeroom_stock": 10,
+          "pack_size": 10,
+          "unit_price": 0.3
+        },
+        {
+          "name": "Dry Vermouth 1L",
+          "vendor": "Northgate Wine Merchants",
+          "on_hand": 3,
+          "reorder_point": 3,
+          "par": 6,
+          "storeroom_stock": 0,
+          "pack_size": 12,
+          "unit_price": 9.0
+        }
+      ]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "bar",
+      "lines",
+      "total_order_cost",
+      "total_cases"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "bar": {
+        "type": "string",
+        "x-from-fact": "bar_name",
+        "description": "Bar name copied from the sheet."
+      },
+      "lines": {
+        "type": "array",
+        "description": "One line per sheet item, in sheet order.",
+        "items": {
+          "type": "object",
+          "required": [
+            "name",
+            "vendor",
+            "action",
+            "requisition_units",
+            "order_cases",
+            "order_cost"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "name": {
+              "type": "string",
+              "x-from-fact": "items[].name",
+              "description": "Item name copied from the sheet."
+            },
+            "vendor": {
+              "type": "string",
+              "x-from-fact": "items[].vendor",
+              "description": "Vendor copied from the sheet."
+            },
+            "action": {
+              "type": "string",
+              "enum": [
+                "none",
+                "requisition",
+                "order",
+                "requisition_and_order"
+              ],
+              "description": "none: no restock. requisition: storeroom units only. order: vendor cases only. requisition_and_order: both."
+            },
+            "requisition_units": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Units to pull from the storeroom."
+            },
+            "order_cases": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Whole cases to order from the vendor."
+            },
+            "order_cost": {
+              "type": "number",
+              "minimum": 0,
+              "description": "Dollars for the vendor order of this line, 2 decimals."
+            }
+          }
+        }
+      },
+      "total_order_cost": {
+        "type": "number",
+        "minimum": 0,
+        "description": "Sum of all order_cost values."
+      },
+      "total_cases": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Sum of all order_cases values."
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "2233"
+  ]
+}
