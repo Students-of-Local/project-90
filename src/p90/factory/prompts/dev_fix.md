@@ -10,6 +10,8 @@ tests and the generators are fixed: do not try to change them.
 - Read each FIX line: it says what the checker wants. Teach the general rule, never one case's answer.
 - Keep SKILL.md short (at most 150 lines) and concrete: steps, the output shape and one worked example.
 - Move mechanical work (parsing, arithmetic, formatting) into render.py when a script can do it.
+- Without a renderer, add no property to `output_schema`: the student would be forced to emit it and the
+  checker rejects it. To give the student working fields, add scripts/render.py.
 - Small-model robustness checklist for SKILL.md:
   - Copy string facts character for character with their original capitalization, even when one starts the
     input or a sentence. Examples keep the original case, and at least one example uses a capitalized
