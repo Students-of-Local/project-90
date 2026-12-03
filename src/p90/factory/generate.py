@@ -6,6 +6,7 @@ facts_schema and counts), never a row's content.
 from __future__ import annotations
 
 import copy
+import dataclasses
 import datetime
 import json
 import math
@@ -17,6 +18,7 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 from p90.factory.queue import AnswerKeyFault, QueueError, _canon, _documents, _nodes, heldout_values
+from p90.honesty import _COPY_MAX_FILE_BYTES, _copied_case, _fold_ws, _heldout_needles
 from p90.script_runner import CHECK_DRIVER, checker_files, driver_stdin, driver_verdicts
 
 CHECK_TIMEOUT = 300
@@ -1106,27 +1108,28 @@ def data_gate(rows: list[dict], family: dict, per_task: int, check: Path, schema
 
 
 def overlap_gate(heldout: list[dict], dev: list[dict], facts: list | tuple = (), examples=None,
-                 facts_schema=None) -> None:
+                 skill_files: list | tuple = (), output_schema=None) -> None:
     """No held-out input equals a dev input, no ids are shared, and no dev value is, or holds as text, a held-out
     value the queue's leak check would refuse at commit. `dev` is every committed row: dev and validation.
 
-    Nor does a held-out row reuse the spec's `facts_examples`, which the manifest and often SKILL.md hold: its facts
-    (`facts[n]`, aligned with `heldout`) equal to an example's, or one of its non-enum string facts or expected
-    strings equal to an example's non-enum string fact. Enum values are the task's vocabulary, which the variety
-    gate makes every split use, so they are not compared."""
+    Nor does a held-out row reuse the spec's `facts_examples` (kind "example reuse"): its facts (`facts[n]`, aligned
+    with `heldout`) equal to an example's, or an expected answer that CI's honesty audit would flag as copied into
+    one of `skill_files` (the manifest and SKILL.md as they stand). That second test is the audit's own: its needles,
+    with its length floors and its exemption for text the committed rows hold, and its matcher. Only the answer
+    needles are used, since a held-out input line is not an example's value."""
     dev_inputs, dev_ids = {normalized(row["input"]) for row in dev}, {row["id"] for row in dev}
     for number, row in enumerate(heldout, 1):
         if normalized(row["input"]) in dev_inputs or row["id"] in dev_ids:
             raise GateFailed("overlap", f"row {number}")
-    shown = examples if isinstance(examples, list) else []
-    taken = {_canon(example) for example in shown}
-    reused = {_canon(value) for example in shown for value in free_strings(example, facts_schema)} - {""}
-    for number, row in enumerate(heldout, 1):
-        own = facts[number - 1] if number <= len(facts) else None
-        leaves = {_canon(value) for value in free_strings(own, facts_schema)}
-        leaves |= {_canon(node) for node in _nodes(row["expected"]) if isinstance(node, str)}
-        if (own is not None and _canon(own) in taken) or leaves & reused:
-            raise GateFailed("overlap", f"row {number}")
+    taken = {_canon(example) for example in (examples if isinstance(examples, list) else [])}
+    for number, own in enumerate(facts[:len(heldout)], 1):
+        if _canon(own) in taken:
+            raise GateFailed("example reuse", f"row {number}")
+    texts = [text for text in map(audit_lines, skill_files) if text is not None]
+    for number, needles in enumerate(_heldout_needles(heldout, dev, output_schema) if texts else (), 1):
+        answers = dataclasses.replace(needles, keys=frozenset(), lines=())
+        if any(_copied_case(lines, blob, answers, [], [], {}) is not None for lines, blob in texts):
+            raise GateFailed("example reuse", f"row {number}")
     needles, texts = heldout_values(json.dumps(row) for row in heldout)
     for number, row in enumerate(dev, 1):
         if any(_canon(node) in needles for doc in _documents(json.dumps(row)) for node in _nodes(doc)):
@@ -1136,10 +1139,14 @@ def overlap_gate(heldout: list[dict], dev: list[dict], facts: list | tuple = (),
             raise GateFailed("overlap", f"dev row {number}")
 
 
-def free_strings(facts, schema) -> list[str]:
-    """The string leaves of `facts` that are not `enum` values under `schema`; none when the facts do not fit it."""
-    return [value for _path, value, node in named_fact_leaves(facts, schema) or ()
-            if isinstance(value, str) and "enum" not in node]
+def audit_lines(path: Path) -> tuple[list[str], str] | None:
+    """A skill file's folded lines and their blob, read as the honesty audit's copy scan reads it; None for a file the
+    scan skips (missing, a symlink, or over its size cap)."""
+    path = Path(path)
+    if path.is_symlink() or not path.is_file() or path.stat().st_size > _COPY_MAX_FILE_BYTES:
+        return None
+    lines = [_fold_ws(line) for line in path.read_text(encoding="utf-8", errors="ignore").splitlines()]
+    return lines, "\n".join(lines)
 
 
 def validation_gate(rows: list[dict], dev: list[dict]) -> None:

@@ -738,8 +738,8 @@ class Author:
     def generator_b(self, ctx, family, schema, check, per_task, dev, shared, validation_model: str) -> list[dict]:
         """Sees the family file, the facts schema and the spec's facts examples only: never SKILL.md or the dev
         cases. `dev` holds the dev and validation rows, both committed, so neither may share a case with the blind
-        ones, and no blind row may reuse an example's values (overlap_gate). Its writer is from neither the spec
-        author's family nor the validation writer's."""
+        ones, and no blind row may repeat an example's facts or an answer the manifest or SKILL.md shows
+        (overlap_gate). Its writer is from neither the spec author's family nor the validation writer's."""
         author = self.author_family(ctx.family_id)
         kind = "heldout_gen_not_google" if author == "google" else "heldout_gen_not_anthropic"
         folder = self.heldout_dir(ctx.family_id)
@@ -749,12 +749,14 @@ class Author:
                                                HELDOUT_GEN, kind, banned)
         script = folder / "gen_heldout.py"
         write_private(script, text)
-        manifest = json.loads((ctx.worktree / skill_paths(ctx.family_id)["manifest"]).read_text(encoding="utf-8"))
+        paths = skill_paths(ctx.family_id)
+        manifest = json.loads((ctx.worktree / paths["manifest"]).read_text(encoding="utf-8"))
         facts: list = []
         try:
             rows = self.generate(ctx, script, [seed], per_task, "held-out", family, facts)
             data_gate(rows, family, per_task, check, schema, self.sandbox)
-            overlap_gate(rows, dev, facts, manifest.get("facts_examples"), manifest.get("facts_schema"))
+            overlap_gate(rows, dev, facts, manifest.get("facts_examples"),
+                         [ctx.worktree / paths["manifest"], ctx.worktree / paths["skill"]], manifest.get("output_schema"))
         except GateFailed as error:
             self.fail(ctx, model, f"held-out {error}", HELDOUT_GEN)
         record_outcome(self.ledger, ctx.family_id, HELDOUT_GEN, model, True)
