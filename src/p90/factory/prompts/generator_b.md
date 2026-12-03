@@ -22,6 +22,9 @@ cases grade a skill you will never see, so make them hard and varied the way rea
   A string fact is never empty or only whitespace (`""`, `" "`): it states nothing, so its row is refused.
   Write a negative number with its minus sign right before the digits, as in `balance -5`. Separate numbers
   in a list with a comma and a space; a comma directly between digits reads as a thousands separator.
+  A string fact follows its facts schema description, which the facts examples below only illustrate: keep a
+  suffix, prefix or unit (`Branch`, `Bay`, `kg`) only where they keep it. Never copy an example's names, IDs
+  or other distinctive values; units and similar conventions may repeat.
 - Facts are source materials in a realistic work artifact, not a pre-extracted arithmetic snippet. The input must be the kind of document the occupation actually works from: a packet of work orders and vendor invoices, a commercial invoice plus an HTS or tariff excerpt, a budget appropriation plus a payroll or purchasing register, a raw data file plus a codebook, a delivery log, or the equivalent. Every needed fact still appears in that document, as a line item, a schedule cell, a register row, or an equivalent field. Do not announce the facts as the whole case ("The base duty rate is 10.0% and the additional tariff rate is 3.5%", "has numerator 129 and denominator 205", "a repair cost of 14739 dollars", "Transaction TXN-961 for other was 1813 dollars", "planned amount 22760 with actual disbursed 25650", "Record REC-702 has value 1.61 and weight 4.24"). `answer.py` does the work the task statement names: looking up, classifying, reconciling, or estimating, not only adding figures the prompt already labeled. A row whose input only recites the facts as labeled figures is refused (`preextracted input`).
 - The same seed gives the same rows: derive every choice from `hashlib.sha256(f"{seed}-{n}".encode())`
   or `random.Random(seed)`. Invent neutral names, numbers and places; never copy real personal data.
@@ -44,6 +47,12 @@ $family_json
 
 ```json
 $facts_schema
+```
+
+## The facts examples
+
+```json
+$facts_examples
 ```
 
 $reply_format
