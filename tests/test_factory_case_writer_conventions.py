@@ -27,7 +27,7 @@ from p90.factory.queue import QueueError
 from p90.honesty import _load_eval_cases, _scan_heldout_copies
 from p90.schema import load_skill
 from tests.factory_family_fixtures import (
-    FAMILY_ID, GEN_HELDOUT, GEN_VALIDATION, MANIFEST, FakeRouter, context, family, generator, make_worktree, reply,
+    FAMILY_ID, GEN_DEV, GEN_HELDOUT, GEN_VALIDATION, MANIFEST, FakeRouter, context, family, generator, make_worktree, reply,
     spec_commit, test_sandbox,
 )
 
@@ -67,10 +67,10 @@ class CaseWriterPrompts(unittest.TestCase):
         self.worktree = make_worktree(self.root)
         spec_commit(self.worktree)
 
-    def run_gen(self, gen_b: str = GEN_HELDOUT) -> dict[str, str]:
+    def run_gen(self, gen_b: str = GEN_HELDOUT, gen_a: str = GEN_DEV, gen_c: str = GEN_VALIDATION) -> dict[str, str]:
         """The generator stage's three prompts, by kind of writer."""
-        replies = [(reply({f"{SKILL}/gen/gen_dev.py": generator()}), "claude-haiku-5-5"),
-                   (reply({"gen_validation.py": generator(GEN_VALIDATION)}), "gpt-oss-120b"),
+        replies = [(reply({f"{SKILL}/gen/gen_dev.py": generator(gen_a)}), "claude-haiku-5-5"),
+                   (reply({"gen_validation.py": generator(gen_c)}), "gpt-oss-120b"),
                    (reply({"gen_heldout.py": generator(gen_b)}), "gemini-3.1-flash-lite")]
         router = FakeRouter(self.root / "ledger", replies)
         record_outcome(router.ledger, FAMILY_ID, "spec", "claude-haiku-5-5", True)
@@ -103,8 +103,10 @@ class CaseWriterPrompts(unittest.TestCase):
     def test_case_7_the_overlap_gate_gets_each_blind_rows_facts_the_examples_and_both_skill_files(self) -> None:
         with mock.patch("p90.factory.author.overlap_gate", wraps=overlap_gate) as spy:
             self.run_gen()
-        _rows, _dev, facts, examples, files, schema = spy.call_args.args
+        _rows, dev, facts, examples, files, schema, exempt = spy.call_args.args
         self.assertEqual((len(facts), examples, schema), (10, MANIFEST["facts_examples"], MANIFEST["output_schema"]))
+        self.assertEqual({row["id"][:2] for row in dev}, {"d-", "v-"})
+        self.assertEqual(exempt, [row for row in dev if row["id"].startswith("d-")])
         self.assertEqual(files, [self.worktree / SKILL / "manifest.json", self.worktree / SKILL / "SKILL.md"])
         self.assertTrue(all(fact["name"].startswith("zed") for fact in facts))
 
@@ -116,6 +118,20 @@ class CaseWriterPrompts(unittest.TestCase):
             self.run_gen(copied)
         for word in ("demo", "family", "record"):
             self.assertNotIn(word, str(caught.exception).casefold())
+
+    def test_case_j_an_answer_only_a_validation_row_holds_is_still_refused(self) -> None:
+        name = 'name = "Demo family record" if (sample, k) == (11, 2) else f"{0}{{args.seed}}x{{sample}}x{{k}}"'
+        heldout = GEN_HELDOUT.replace('name = f"zed{args.seed}x{sample}x{k}"', name.format("zed"))
+        validation = GEN_VALIDATION.replace('name = f"val{args.seed}x{sample}x{k}"', name.format("val"))
+        with self.assertRaisesRegex(QueueError, r"^held-out gate example reuse failed: row 8$"):
+            self.run_gen(heldout, gen_c=validation)  # CI's audit loads only evals/dev.jsonl as dev
+
+    def test_case_j_the_same_answer_in_a_dev_row_passes(self) -> None:
+        name = 'name = "Demo family record" if (sample, k) == (11, 2) else f"{0}{{args.seed}}x{{sample}}x{{k}}"'
+        heldout = GEN_HELDOUT.replace('name = f"zed{args.seed}x{sample}x{k}"', name.format("zed"))
+        dev = GEN_DEV.replace('name = f"item{args.seed}x{sample}x{k}"', name.format("item").replace(
+            "if (sample, k)", 'if (args.seed, sample, k) == ("0", 11, 2) and (sample, k)'))  # one seed: inputs differ
+        self.run_gen(heldout, gen_a=dev)
 
     def test_case_h_a_short_name_an_example_holds_passes_the_stage(self) -> None:
         short = GEN_HELDOUT.replace('name = f"zed{args.seed}x{sample}x{k}"',
@@ -281,6 +297,22 @@ class HeldoutCopiesNoExample(unittest.TestCase):
             with self.subTest(case=case):
                 self.assertEqual(self.refused(case), row)
                 self.assertEqual(self.refused(case) is not None, self.audit_flags(case))
+
+    def test_case_j_validation_rows_exempt_nothing_dev_rows_do(self) -> None:
+        (rows, facts), _, _ = CASES["b"]
+        validation = lab(9, "Dana Whitfield", "g", "Loose rivets", prefix="v")[0]
+        dev_row = lab(9, "Dana Whitfield", "g", "Loose rivets", prefix="d")[0]
+        with self.assertRaisesRegex(GateFailed, r"^gate example reuse failed: row 2$"):
+            self.gate_with(rows, facts, [*DEV, validation], DEV)
+        self.gate_with(rows, facts, [*DEV, dev_row], [*DEV, dev_row])
+        # The audit agrees: with only DEV in evals/dev.jsonl it flags the copy.
+        CASES["j"] = ((rows, facts), DEV, 2)
+        self.addCleanup(CASES.pop, "j")
+        self.assertTrue(self.audit_flags("j"))
+
+    def gate_with(self, rows, facts, dev, exempt) -> None:
+        overlap_gate(rows, dev, facts, LAB_EXAMPLES, [self.skill / "manifest.json", self.skill / "SKILL.md"],
+                     LAB_SCHEMA, exempt)
 
     def test_a_dev_input_collision_keeps_the_overlap_kind(self) -> None:
         (rows, facts), _, _ = CASES["a"]

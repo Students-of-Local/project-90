@@ -739,7 +739,8 @@ class Author:
         """Sees the family file, the facts schema and the spec's facts examples only: never SKILL.md or the dev
         cases. `dev` holds the dev and validation rows, both committed, so neither may share a case with the blind
         ones, and no blind row may repeat an example's facts or an answer the manifest or SKILL.md shows
-        (overlap_gate). Its writer is from neither the spec author's family nor the validation writer's."""
+        (overlap_gate), unless evals/dev.jsonl holds it too, as CI's audit allows. Its writer is from neither the spec
+        author's family nor the validation writer's."""
         author = self.author_family(ctx.family_id)
         kind = "heldout_gen_not_google" if author == "google" else "heldout_gen_not_anthropic"
         folder = self.heldout_dir(ctx.family_id)
@@ -756,7 +757,8 @@ class Author:
             rows = self.generate(ctx, script, [seed], per_task, "held-out", family, facts)
             data_gate(rows, family, per_task, check, schema, self.sandbox)
             overlap_gate(rows, dev, facts, manifest.get("facts_examples"),
-                         [ctx.worktree / paths["manifest"], ctx.worktree / paths["skill"]], manifest.get("output_schema"))
+                         [ctx.worktree / paths["manifest"], ctx.worktree / paths["skill"]], manifest.get("output_schema"),
+                         parse_rows((ctx.worktree / paths["dev"]).read_bytes()))  # the audit's dev: evals/dev.jsonl
         except GateFailed as error:
             self.fail(ctx, model, f"held-out {error}", HELDOUT_GEN)
         record_outcome(self.ledger, ctx.family_id, HELDOUT_GEN, model, True)

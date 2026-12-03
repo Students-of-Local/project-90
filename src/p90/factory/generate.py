@@ -1108,15 +1108,16 @@ def data_gate(rows: list[dict], family: dict, per_task: int, check: Path, schema
 
 
 def overlap_gate(heldout: list[dict], dev: list[dict], facts: list | tuple = (), examples=None,
-                 skill_files: list | tuple = (), output_schema=None) -> None:
+                 skill_files: list | tuple = (), output_schema=None, exempt: list | None = None) -> None:
     """No held-out input equals a dev input, no ids are shared, and no dev value is, or holds as text, a held-out
     value the queue's leak check would refuse at commit. `dev` is every committed row: dev and validation.
 
     Nor does a held-out row reuse the spec's `facts_examples` (kind "example reuse"): its facts (`facts[n]`, aligned
     with `heldout`) equal to an example's, or an expected answer that CI's honesty audit would flag as copied into
     one of `skill_files` (the manifest and SKILL.md as they stand). That second test is the audit's own: its needles,
-    with its length floors and its exemption for text the committed rows hold, and its matcher. Only the answer
-    needles are used, since a held-out input line is not an example's value."""
+    with its length floors and its exemption for text in `exempt`, and its matcher. `exempt` is what the audit loads
+    as dev, the rows of evals/dev.jsonl only (`dev` when not given); validation rows exempt nothing there. Only the
+    answer needles are used, since a held-out input line is not an example's value."""
     dev_inputs, dev_ids = {normalized(row["input"]) for row in dev}, {row["id"] for row in dev}
     for number, row in enumerate(heldout, 1):
         if normalized(row["input"]) in dev_inputs or row["id"] in dev_ids:
@@ -1126,7 +1127,7 @@ def overlap_gate(heldout: list[dict], dev: list[dict], facts: list | tuple = (),
         if _canon(own) in taken:
             raise GateFailed("example reuse", f"row {number}")
     texts = [text for text in map(audit_lines, skill_files) if text is not None]
-    for number, needles in enumerate(_heldout_needles(heldout, dev, output_schema) if texts else (), 1):
+    for number, needles in enumerate(_heldout_needles(heldout, dev if exempt is None else exempt, output_schema) if texts else (), 1):
         answers = dataclasses.replace(needles, keys=frozenset(), lines=())
         if any(_copied_case(lines, blob, answers, [], [], {}) is not None for lines, blob in texts):
             raise GateFailed("example reuse", f"row {number}")
