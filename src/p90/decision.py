@@ -113,7 +113,7 @@ def _answer_ok(question: dict, answer: Any) -> bool:
     if question.get("type") == "choice":
         return isinstance(answer.get("choice"), str) and answer["choice"] in question.get("criteria", {})
     value = answer.get("noul")
-    return isinstance(value, (int, float)) and not isinstance(value, bool)
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and 0.0 <= value <= 1.0
 
 
 class DecisionBackend:
@@ -216,7 +216,7 @@ def apply_decisions(reply: str, fields: dict, answers: dict, threshold: float = 
 
     An enum field takes the answer's choice, a boolean takes noul >= threshold, but only when the answer's confidence
     is at least `min_confidence`; below it the student's value stays. A field missing from the reply is inserted when
-    its answer passes that gate.
+    its answer passes that gate. When no field changes, `reply` comes back byte for byte.
     """
     try:
         obj = json.loads(reply.strip())
@@ -224,8 +224,11 @@ def apply_decisions(reply: str, fields: dict, answers: dict, threshold: float = 
         return reply
     if not isinstance(obj, dict):
         return reply
+    changed = False
     for name, node in fields.items():
         read = read_answer(node, answers.get(name), threshold)
-        if read is not None and read[1] >= min_confidence:
+        if read is not None and read[1] >= min_confidence and (name not in obj or obj[name] != read[0]
+                                                               or type(obj[name]) is not type(read[0])):
             obj[name] = read[0]
-    return json.dumps(obj, ensure_ascii=False)
+            changed = True
+    return json.dumps(obj, ensure_ascii=False) if changed else reply
