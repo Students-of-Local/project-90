@@ -1,0 +1,377 @@
+{
+  "id": "s0511",
+  "title": "Geographers: create and modify maps, graphs, or diagrams from a map production job sheet",
+  "domain": "Life, Physical, and Social Science Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0511"
+  ],
+  "scope": "Read a map production job sheet (deliverable type, sheet frame width, ground width, and a control point register in degrees-minutes-seconds with elevations and edit notes) and return one JSON object with the layout, map scale, 1 km scale bar, contour interval, and per-point decimal-degree coordinates, UTM zone and add/update/delete action.",
+  "tags": [
+    "cartography",
+    "GIS",
+    "map scale",
+    "coordinates",
+    "contour",
+    "geography"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 2048,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is a map production job sheet with control points in degrees, minutes and seconds. Work out the map scale, contour interval, decimal coordinates, UTM zones and which points to add, update or delete, and give the result as JSON.",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "map_title": {
+        "type": "string",
+        "x-from-fact": "map_title",
+        "description": "Map title copied unchanged from the job sheet."
+      },
+      "layout": {
+        "type": "string",
+        "enum": [
+          "map_sheet",
+          "profile_chart",
+          "schematic_sheet"
+        ],
+        "description": "map_sheet for a thematic map, profile_chart for a profile graph, schematic_sheet for a schematic diagram."
+      },
+      "scale_denominator": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "N in 1:N, the smallest standard scale that fits the ground width on the frame; 0 for a schematic diagram."
+      },
+      "scale_bar_1km_cm": {
+        "type": "number",
+        "minimum": 0,
+        "description": "Length in cm of a 1 km scale bar at the chosen scale; 0 for a schematic diagram."
+      },
+      "contour_interval_m": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Standard contour interval in metres from the relief of kept points; 0 for a schematic diagram."
+      },
+      "points": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "x-from-fact": "points[].name",
+              "description": "Point name copied unchanged."
+            },
+            "longitude_dd": {
+              "type": "number",
+              "minimum": -180,
+              "maximum": 180,
+              "description": "Signed decimal longitude, 4 decimals, west negative."
+            },
+            "latitude_dd": {
+              "type": "number",
+              "minimum": -90,
+              "maximum": 90,
+              "description": "Signed decimal latitude, 4 decimals, south negative."
+            },
+            "utm_zone": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 60,
+              "description": "UTM zone number of the point longitude."
+            },
+            "action": {
+              "type": "string",
+              "enum": [
+                "add_to_map",
+                "update_on_map",
+                "delete_from_map"
+              ],
+              "description": "Edit to apply to the point on the map."
+            }
+          },
+          "required": [
+            "name",
+            "longitude_dd",
+            "latitude_dd",
+            "utm_zone",
+            "action"
+          ],
+          "additionalProperties": false
+        },
+        "description": "Every point of the register, in input order, including removed points."
+      }
+    },
+    "required": [
+      "map_title",
+      "layout",
+      "scale_denominator",
+      "scale_bar_1km_cm",
+      "contour_interval_m",
+      "points"
+    ],
+    "additionalProperties": false
+  },
+  "facts_schema": {
+    "type": "object",
+    "properties": {
+      "map_title": {
+        "type": "string",
+        "description": "The map, graph or diagram title exactly as written on the job sheet, without the label 'Title:' and without quotes (e.g. Cedar Ridge Trail Survey)."
+      },
+      "product": {
+        "type": "string",
+        "enum": [
+          "thematic_map",
+          "profile_graph",
+          "schematic_diagram"
+        ],
+        "x-cues": {
+          "thematic_map": [
+            "thematic map",
+            "base map"
+          ],
+          "profile_graph": [
+            "profile graph",
+            "elevation profile"
+          ],
+          "schematic_diagram": [
+            "schematic diagram",
+            "schematic"
+          ]
+        },
+        "x-task-values": {
+          "5503": [
+            "thematic_map",
+            "profile_graph",
+            "schematic_diagram"
+          ]
+        },
+        "description": "The deliverable type requested. thematic_map is a to-scale map, profile_graph is an elevation profile chart (to scale), schematic_diagram is a diagram not drawn to scale."
+      },
+      "paper_width_cm": {
+        "type": "number",
+        "description": "Width of the map frame on the sheet in centimetres, number only."
+      },
+      "ground_width_km": {
+        "type": "number",
+        "description": "Ground width the frame must cover in kilometres, number only."
+      },
+      "points": {
+        "type": "array",
+        "description": "The control point register rows in input order.",
+        "items": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "description": "Point name exactly as written, including any code prefix like CP-1 if it is part of the name, without separators or units (e.g. Ridge Gate)."
+            },
+            "lon_deg": {
+              "type": "integer",
+              "description": "Whole degrees of longitude, number only."
+            },
+            "lon_min": {
+              "type": "integer",
+              "description": "Arc minutes of longitude, number only."
+            },
+            "lon_sec": {
+              "type": "number",
+              "description": "Arc seconds of longitude, number only."
+            },
+            "lon_hem": {
+              "type": "string",
+              "enum": [
+                "east",
+                "west"
+              ],
+              "x-cues": {
+                "east": [
+                  "E",
+                  "East"
+                ],
+                "west": [
+                  "W",
+                  "West"
+                ]
+              },
+              "description": "Longitude hemisphere letter or word."
+            },
+            "lat_deg": {
+              "type": "integer",
+              "description": "Whole degrees of latitude, number only."
+            },
+            "lat_min": {
+              "type": "integer",
+              "description": "Arc minutes of latitude, number only."
+            },
+            "lat_sec": {
+              "type": "number",
+              "description": "Arc seconds of latitude, number only."
+            },
+            "lat_hem": {
+              "type": "string",
+              "enum": [
+                "north",
+                "south"
+              ],
+              "x-cues": {
+                "north": [
+                  "N",
+                  "North"
+                ],
+                "south": [
+                  "S",
+                  "South"
+                ]
+              },
+              "description": "Latitude hemisphere letter or word."
+            },
+            "elevation_m": {
+              "type": "number",
+              "description": "Elevation in metres above sea level, number only, negative if below."
+            },
+            "edit": {
+              "type": "string",
+              "enum": [
+                "new",
+                "revise",
+                "remove"
+              ],
+              "x-cues": {
+                "new": [
+                  "new point",
+                  "add",
+                  "digitize"
+                ],
+                "revise": [
+                  "revise",
+                  "correct",
+                  "relocate"
+                ],
+                "remove": [
+                  "remove",
+                  "retire",
+                  "delete"
+                ]
+              },
+              "description": "Edit note for the point: new = point not yet on the map, revise = point already on the map that is changed, remove = point taken off."
+            }
+          },
+          "required": [
+            "name",
+            "lon_deg",
+            "lon_min",
+            "lon_sec",
+            "lon_hem",
+            "lat_deg",
+            "lat_min",
+            "lat_sec",
+            "lat_hem",
+            "elevation_m",
+            "edit"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": [
+      "map_title",
+      "product",
+      "paper_width_cm",
+      "ground_width_km",
+      "points"
+    ],
+    "additionalProperties": false
+  },
+  "facts_examples": [
+    {
+      "map_title": "Cedar Ridge Trail Survey",
+      "product": "thematic_map",
+      "paper_width_cm": 20,
+      "ground_width_km": 4.2,
+      "points": [
+        {
+          "name": "Ridge Gate",
+          "lon_deg": 117,
+          "lon_min": 32,
+          "lon_sec": 15,
+          "lon_hem": "west",
+          "lat_deg": 34,
+          "lat_min": 10,
+          "lat_sec": 30,
+          "lat_hem": "north",
+          "elevation_m": 410,
+          "edit": "new"
+        },
+        {
+          "name": "Mill Spring",
+          "lon_deg": 117,
+          "lon_min": 30,
+          "lon_sec": 0,
+          "lon_hem": "west",
+          "lat_deg": 34,
+          "lat_min": 12,
+          "lat_sec": 45,
+          "lat_hem": "north",
+          "elevation_m": 655,
+          "edit": "revise"
+        },
+        {
+          "name": "Old Quarry",
+          "lon_deg": 117,
+          "lon_min": 28,
+          "lon_sec": 30,
+          "lon_hem": "west",
+          "lat_deg": 34,
+          "lat_min": 11,
+          "lat_sec": 0,
+          "lat_hem": "north",
+          "elevation_m": 520,
+          "edit": "remove"
+        }
+      ]
+    },
+    {
+      "map_title": "Harbor Supply Co Site Diagram",
+      "product": "schematic_diagram",
+      "paper_width_cm": 18,
+      "ground_width_km": 1.5,
+      "points": [
+        {
+          "name": "Gate A",
+          "lon_deg": 12,
+          "lon_min": 30,
+          "lon_sec": 0,
+          "lon_hem": "east",
+          "lat_deg": 41,
+          "lat_min": 54,
+          "lat_sec": 0,
+          "lat_hem": "south",
+          "elevation_m": 12,
+          "edit": "new"
+        },
+        {
+          "name": "Tank Farm",
+          "lon_deg": 12,
+          "lon_min": 31,
+          "lon_sec": 30,
+          "lon_hem": "east",
+          "lat_deg": 41,
+          "lat_min": 53,
+          "lat_sec": 30,
+          "lat_hem": "south",
+          "elevation_m": 8,
+          "edit": "revise"
+        }
+      ]
+    }
+  ],
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "5503"
+  ]
+}
