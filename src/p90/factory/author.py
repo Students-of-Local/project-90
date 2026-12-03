@@ -464,6 +464,11 @@ def _is_manifest_gate(gate: str | None) -> bool:
     return gate is not None and (gate in ("manifest", "renderer") or gate.startswith("closed text"))
 
 
+def with_feedback(ctx: StageContext) -> str:
+    """The queue's feedback block after an automatic rewind, set apart from the prompt; "" with none."""
+    return f"\n\n{ctx.feedback}\n" if ctx.feedback else ""
+
+
 def fill(name: str, **values: str) -> str:
     return Template((PROMPTS / name).read_text(encoding="utf-8")).substitute(values)
 
@@ -580,7 +585,7 @@ class Author:
             template_skill=(template / "SKILL.md").read_text(encoding="utf-8").strip(),
             template_check=(template / "scripts" / "check.py").read_text(encoding="utf-8").strip(),
             reply_format=Template(REPLY_FORMAT).substitute(allowed=", ".join(sorted(allowed))),
-        )
+        ) + with_feedback(ctx)
         result = self.router.route(
             "draft", prompt, SPEC_MAX_TOKENS, family_id=ctx.family_id, stage="spec",
             response_schema=files_response_schema(allowed, require_all=True),
@@ -648,7 +653,7 @@ class Author:
             "facts_examples": json.dumps(manifest.get("facts_examples"), indent=2, ensure_ascii=False),
         }
         prompt = fill("generator_a.md", family_id=ctx.family_id, manifest=manifest_text.strip(),
-                      reply_format=Template(REPLY_FORMAT).substitute(allowed=paths["gen"]), **shared)
+                      reply_format=Template(REPLY_FORMAT).substitute(allowed=paths["gen"]), **shared) + with_feedback(ctx)
         result = self.router.route(
             "draft", prompt, GEN_MAX_TOKENS, family_id=ctx.family_id, stage="generator",
             response_schema=files_response_schema((paths["gen"],), require_all=True),
