@@ -1,0 +1,206 @@
+{
+  "id": "s1202",
+  "title": "Document quantity, quality, type, weight, test result data, and value of materials or products in shipping, receiving, and production records",
+  "domain": "office-admin",
+  "version": "0.1.0",
+  "fulfills": [
+    "s1202"
+  ],
+  "scope": "Given a receiving or production record excerpt (shipment lines, weigh tickets, inspection results, unit values), produce a structured recordkeeping entry with quantity, quality grade, material type, weight, test result and total value.",
+  "tags": [
+    "recordkeeping",
+    "receiving",
+    "shipping",
+    "quality",
+    "weight"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "From this shipping/receiving record, document the quantity, quality, material type, weight, test result and total value of the materials as a structured record.",
+  "facts_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "record_id",
+      "material",
+      "quantity_units",
+      "net_weight_kg",
+      "quality_grade",
+      "test_result",
+      "unit_value",
+      "value_currency"
+    ],
+    "properties": {
+      "record_id": {
+        "type": "string",
+        "description": "The record identifier exactly as written (e.g. `RX-40917`)."
+      },
+      "material": {
+        "type": "string",
+        "description": "The material or product name exactly as written, without the item code."
+      },
+      "quantity_units": {
+        "type": "integer",
+        "description": "The number of units received or produced, as a whole number."
+      },
+      "net_weight_kg": {
+        "type": "number",
+        "description": "The net weight in kilograms as written."
+      },
+      "quality_grade": {
+        "type": "string",
+        "enum": [
+          "A",
+          "B",
+          "C",
+          "reject"
+        ],
+        "x-cues": {
+          "A": [
+            "grade A",
+            "grade: A"
+          ],
+          "B": [
+            "grade B",
+            "grade: B"
+          ],
+          "C": [
+            "grade C",
+            "grade: C"
+          ],
+          "reject": [
+            "rejected",
+            "reject"
+          ]
+        }
+      },
+      "test_result": {
+        "type": "string",
+        "enum": [
+          "pass",
+          "fail",
+          "not tested"
+        ],
+        "x-cues": {
+          "pass": [
+            "test passed",
+            "test: pass"
+          ],
+          "fail": [
+            "test failed",
+            "test: fail"
+          ],
+          "not tested": [
+            "not tested",
+            "no test"
+          ]
+        }
+      },
+      "unit_value": {
+        "type": "number",
+        "description": "The unit value as a number, without the currency symbol."
+      },
+      "value_currency": {
+        "type": "string",
+        "enum": [
+          "USD",
+          "EUR",
+          "GBP"
+        ],
+        "x-cues": {
+          "USD": [
+            "USD",
+            "$"
+          ],
+          "EUR": [
+            "EUR",
+            "€"
+          ],
+          "GBP": [
+            "GBP",
+            "£"
+          ]
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "record_id": "RX-40917",
+      "material": "Copper wire spool",
+      "quantity_units": 12,
+      "net_weight_kg": 348.5,
+      "quality_grade": "A",
+      "test_result": "pass",
+      "unit_value": 41.25,
+      "value_currency": "USD"
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "record_id",
+      "material",
+      "quantity_units",
+      "net_weight_kg",
+      "quality_grade",
+      "test_result",
+      "total_value",
+      "value_currency"
+    ],
+    "properties": {
+      "record_id": {
+        "type": "string",
+        "x-from-fact": "record_id"
+      },
+      "material": {
+        "type": "string",
+        "x-from-fact": "material"
+      },
+      "quantity_units": {
+        "type": "integer"
+      },
+      "net_weight_kg": {
+        "type": "number"
+      },
+      "quality_grade": {
+        "type": "string",
+        "enum": [
+          "A",
+          "B",
+          "C",
+          "reject"
+        ]
+      },
+      "test_result": {
+        "type": "string",
+        "enum": [
+          "pass",
+          "fail",
+          "not tested"
+        ]
+      },
+      "total_value": {
+        "type": "number"
+      },
+      "value_currency": {
+        "type": "string",
+        "enum": [
+          "USD",
+          "EUR",
+          "GBP"
+        ]
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "11380"
+  ]
+}
