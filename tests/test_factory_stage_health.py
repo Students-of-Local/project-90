@@ -48,10 +48,9 @@ class StageHealthRoutingCase(RouterHarness):
 
     def test_no_demotion_log_when_upstream_healthy_model_wins(self) -> None:
         self.seed_outcomes("validation_gen", NEMOTRON, passed=3, failed=12, prefix="n")
+        router = self.router(("cursor-cli", GROK), ("openrouter", NEMOTRON), ("openrouter", ERNIE))
         with self.assertNoLogs("p90.factory", logging.INFO):
-            result = self.router().route(
-                "validation_gen", "write validation cases", 100, family_id="s0998", stage="validation_gen",
-            )
+            result = router.route("t", "write validation cases", 100, family_id="s0998", stage="validation_gen")
         self.assertEqual((result.lane, result.model), ("cursor-cli", GROK))
 
     def test_no_demotion_below_min_samples_or_at_threshold(self) -> None:
