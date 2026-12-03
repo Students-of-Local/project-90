@@ -1,0 +1,214 @@
+{
+  "id": "s1074",
+  "title": "Procurement Clerks: Monitor in-house inventory movement and complete inventory transfer forms for bookkeeping purposes.",
+  "domain": "office-admin",
+  "version": "0.1.0",
+  "fulfills": [
+    "s1074"
+  ],
+  "scope": "Given an inventory movement log between in-house storage locations, produce the inventory transfer form fields (item, quantity, source, destination, date, reference and totals) for bookkeeping.",
+  "tags": [
+    "inventory",
+    "transfer",
+    "bookkeeping",
+    "procurement"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Monitor the in-house inventory movement log and complete the inventory transfer form entries for bookkeeping.",
+  "facts_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "transfer_reference",
+      "transfer_date",
+      "source_location",
+      "destination_location",
+      "movement_status",
+      "lines"
+    ],
+    "properties": {
+      "transfer_reference": {
+        "type": "string",
+        "description": "The transfer document reference number exactly as written (for example `TR-40213`), with no added prefix or suffix."
+      },
+      "transfer_date": {
+        "type": "string",
+        "description": "The transfer date as written in the log, in `YYYY-MM-DD` form."
+      },
+      "source_location": {
+        "type": "string",
+        "description": "The source storage location name exactly as written, including any `Store` or `Room` word, with no added text."
+      },
+      "destination_location": {
+        "type": "string",
+        "description": "The destination storage location name exactly as written, with no added text."
+      },
+      "movement_status": {
+        "type": "string",
+        "enum": [
+          "completed",
+          "pending",
+          "cancelled"
+        ],
+        "x-cues": {
+          "completed": [
+            "completed",
+            "moved",
+            "posted"
+          ],
+          "pending": [
+            "pending",
+            "awaiting",
+            "queued"
+          ],
+          "cancelled": [
+            "cancelled",
+            "voided",
+            "reversed"
+          ]
+        },
+        "description": "The movement status: completed when the move was posted, pending when still awaiting, cancelled when voided."
+      },
+      "lines": {
+        "type": "array",
+        "description": "Each moved item line in the order it appears in the log.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "item_name",
+            "item_code",
+            "quantity",
+            "unit",
+            "unit_value"
+          ],
+          "properties": {
+            "item_name": {
+              "type": "string",
+              "description": "The item name exactly as written, with no added code or unit."
+            },
+            "item_code": {
+              "type": "string",
+              "description": "The item code exactly as written (for example `SKU-0421`)."
+            },
+            "quantity": {
+              "type": "integer",
+              "description": "The number of units moved, as a whole number."
+            },
+            "unit": {
+              "type": "string",
+              "description": "The unit of measure exactly as written (for example `each`, `case`)."
+            },
+            "unit_value": {
+              "type": "number",
+              "description": "The unit value in dollars as a plain number, with thousands separators removed."
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "transfer_reference": "TR-40213",
+      "transfer_date": "2026-03-14",
+      "source_location": "Harbor Store",
+      "destination_location": "Cedar Room",
+      "movement_status": "completed",
+      "lines": [
+        {
+          "item_name": "Copy Paper Ream",
+          "item_code": "SKU-0421",
+          "quantity": 12,
+          "unit": "each",
+          "unit_value": 4.5
+        }
+      ]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "transfer_reference",
+      "transfer_date",
+      "source_location",
+      "destination_location",
+      "movement_status",
+      "lines",
+      "total_quantity",
+      "total_value"
+    ],
+    "properties": {
+      "transfer_reference": {
+        "type": "string",
+        "x-from-fact": "transfer_reference"
+      },
+      "transfer_date": {
+        "type": "string",
+        "format": "date"
+      },
+      "source_location": {
+        "type": "string",
+        "x-from-fact": "source_location"
+      },
+      "destination_location": {
+        "type": "string",
+        "x-from-fact": "destination_location"
+      },
+      "movement_status": {
+        "type": "string",
+        "enum": [
+          "completed",
+          "pending",
+          "cancelled"
+        ]
+      },
+      "lines": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "item_name",
+            "item_code",
+            "quantity",
+            "line_value"
+          ],
+          "properties": {
+            "item_name": {
+              "type": "string",
+              "x-from-fact": "lines[].item_name"
+            },
+            "item_code": {
+              "type": "string",
+              "x-from-fact": "lines[].item_code"
+            },
+            "quantity": {
+              "type": "integer"
+            },
+            "line_value": {
+              "type": "number"
+            }
+          }
+        }
+      },
+      "total_quantity": {
+        "type": "integer"
+      },
+      "total_value": {
+        "type": "number"
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "2546"
+  ]
+}
