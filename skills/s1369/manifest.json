@@ -1,0 +1,181 @@
+{
+  "id": "s1369",
+  "title": "Read blueprints, work orders, or production schedules to determine welding, soldering, or brazing job instructions or specifications",
+  "domain": "Production Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s1369"
+  ],
+  "scope": "Given a work order, production schedule, or blueprint excerpt for a welding, soldering, or brazing setup, extract the job instructions and specifications (process, material, dimensions, tolerances, quantities, due dates, and setup parameters) into a structured answer.",
+  "tags": [
+    "welding",
+    "soldering",
+    "brazing",
+    "blueprint",
+    "work-order",
+    "production-schedule"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "From this work order and production schedule for a welding job, tell me the job instructions and specifications: the process, base material, part dimensions and tolerance, quantity, and due date.",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "job_id": {
+        "type": "string",
+        "x-from-fact": "job_id"
+      },
+      "process": {
+        "type": "string",
+        "enum": [
+          "welding",
+          "soldering",
+          "brazing"
+        ]
+      },
+      "base_material": {
+        "type": "string",
+        "x-from-fact": "base_material"
+      },
+      "part_length_mm": {
+        "type": "number"
+      },
+      "tolerance_mm": {
+        "type": "number"
+      },
+      "quantity": {
+        "type": "integer"
+      },
+      "due_date": {
+        "type": "string",
+        "format": "date"
+      },
+      "schedule_status": {
+        "type": "string",
+        "enum": [
+          "on_schedule",
+          "behind_schedule",
+          "ahead_of_schedule"
+        ]
+      }
+    },
+    "required": [
+      "job_id",
+      "process",
+      "base_material",
+      "part_length_mm",
+      "tolerance_mm",
+      "quantity",
+      "due_date",
+      "schedule_status"
+    ],
+    "additionalProperties": false
+  },
+  "facts_schema": {
+    "type": "object",
+    "properties": {
+      "job_id": {
+        "type": "string",
+        "description": "the work order identifier exactly as printed (e.g. `WO-40217`)"
+      },
+      "process": {
+        "type": "string",
+        "enum": [
+          "welding",
+          "soldering",
+          "brazing"
+        ],
+        "x-cues": {
+          "welding": [
+            "weld",
+            "welding",
+            "MIG",
+            "TIG"
+          ],
+          "soldering": [
+            "solder",
+            "soldering"
+          ],
+          "brazing": [
+            "braze",
+            "brazing"
+          ]
+        }
+      },
+      "base_material": {
+        "type": "string",
+        "description": "the base material name exactly as printed (e.g. `Harbor Steel 4130`)"
+      },
+      "part_length_mm": {
+        "type": "number",
+        "description": "nominal part length in millimetres"
+      },
+      "tolerance_mm": {
+        "type": "number",
+        "description": "plus/minus tolerance in millimetres"
+      },
+      "quantity": {
+        "type": "integer",
+        "description": "number of pieces ordered"
+      },
+      "due_date": {
+        "type": "string",
+        "description": "due date in ISO form YYYY-MM-DD"
+      },
+      "schedule_status": {
+        "type": "string",
+        "enum": [
+          "on_schedule",
+          "behind_schedule",
+          "ahead_of_schedule"
+        ],
+        "x-cues": {
+          "on_schedule": [
+            "on schedule",
+            "on track"
+          ],
+          "behind_schedule": [
+            "behind schedule",
+            "late"
+          ],
+          "ahead_of_schedule": [
+            "ahead of schedule",
+            "early"
+          ]
+        }
+      }
+    },
+    "required": [
+      "job_id",
+      "process",
+      "base_material",
+      "part_length_mm",
+      "tolerance_mm",
+      "quantity",
+      "due_date",
+      "schedule_status"
+    ],
+    "additionalProperties": false
+  },
+  "facts_examples": [
+    {
+      "job_id": "WO-40217",
+      "process": "brazing",
+      "base_material": "Harbor Steel 4130",
+      "part_length_mm": 250.5,
+      "tolerance_mm": 0.2,
+      "quantity": 120,
+      "due_date": "2026-03-14",
+      "schedule_status": "on_schedule"
+    }
+  ],
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "10274"
+  ]
+}
