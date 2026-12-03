@@ -1,0 +1,134 @@
+{
+  "id": "s0153",
+  "title": "Logistics Engineers: Develop or maintain cost estimates, forecasts, or cost models.",
+  "domain": "Business and Financial Operations Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0153"
+  ],
+  "scope": "Given a logistics cost-model worksheet (lane rates, volumes, fuel and accessorial charges, fixed overheads), compute a cost estimate or forecast total and its per-unit cost.",
+  "tags": [
+    "cost estimate",
+    "forecast",
+    "cost model",
+    "logistics"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Develop or maintain a cost estimate, forecast, or cost model for the logistics operation described below and report the totals.",
+  "facts_schema": {
+    "type": "object",
+    "required": [
+      "lane",
+      "model",
+      "lanes",
+      "overhead"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "lane": {
+        "type": "string",
+        "description": "The lane name as written, without any trailing label (e.g. `Harbor Supply Co`)."
+      },
+      "model": {
+        "type": "string",
+        "enum": [
+          "estimate",
+          "forecast",
+          "maintain"
+        ],
+        "x-cues": {
+          "estimate": [
+            "estimate",
+            "quote"
+          ],
+          "forecast": [
+            "forecast",
+            "projection"
+          ],
+          "maintain": [
+            "update",
+            "maintain",
+            "revise"
+          ]
+        },
+        "description": "Which cost-model activity the worksheet asks for."
+      },
+      "lanes": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "rate_per_mile",
+            "miles",
+            "loads"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "rate_per_mile": {
+              "type": "number",
+              "description": "Base rate per mile in dollars."
+            },
+            "miles": {
+              "type": "integer",
+              "description": "Miles per load."
+            },
+            "loads": {
+              "type": "integer",
+              "description": "Number of loads."
+            }
+          }
+        },
+        "description": "One entry per lane leg in the worksheet."
+      },
+      "overhead": {
+        "type": "number",
+        "description": "Fixed overhead in dollars, as written."
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "lane": "Harbor Supply Co",
+      "model": "estimate",
+      "lanes": [
+        {
+          "rate_per_mile": 2.5,
+          "miles": 400,
+          "loads": 3
+        }
+      ],
+      "overhead": 1200
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "lane",
+      "total_cost",
+      "cost_per_load"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "lane": {
+        "type": "string",
+        "x-from-fact": "lane"
+      },
+      "total_cost": {
+        "type": "number"
+      },
+      "cost_per_load": {
+        "type": "number"
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "15872"
+  ]
+}
