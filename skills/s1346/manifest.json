@@ -1,0 +1,172 @@
+{
+  "id": "s1346",
+  "title": "Locate tower sites using mapping software",
+  "domain": "Installation, Maintenance, and Repair Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s1346"
+  ],
+  "scope": "Given a tower work-order packet listing site records (site ID, coordinates, elevation, access notes), report the tower site where the work is to be performed, using the mapped coordinates and the work-order fields.",
+  "tags": [
+    "tower",
+    "mapping",
+    "site-location",
+    "telecom"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Given this tower work order packet, locate the tower site where the work is to be performed and report its site ID, coordinates, and access notes.",
+  "facts_schema": {
+    "type": "object",
+    "required": [
+      "work_order",
+      "site"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "work_order": {
+        "type": "object",
+        "required": [
+          "order_number",
+          "work_type"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "order_number": {
+            "type": "string",
+            "description": "the work order number exactly as printed, including its prefix (e.g. `WO-40217`)"
+          },
+          "work_type": {
+            "type": "string",
+            "enum": [
+              "antenna_install",
+              "antenna_repair",
+              "line_replacement",
+              "inspection"
+            ],
+            "x-cues": {
+              "antenna_install": [
+                "install",
+                "new antenna"
+              ],
+              "antenna_repair": [
+                "repair",
+                "fault"
+              ],
+              "line_replacement": [
+                "replace",
+                "feedline"
+              ],
+              "inspection": [
+                "inspect",
+                "survey"
+              ]
+            }
+          }
+        }
+      },
+      "site": {
+        "type": "object",
+        "required": [
+          "site_id",
+          "latitude",
+          "longitude",
+          "tower_height_ft",
+          "access_note"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "site_id": {
+            "type": "string",
+            "description": "the tower site identifier exactly as printed (e.g. `TS-0912-B`)"
+          },
+          "latitude": {
+            "type": "number",
+            "description": "decimal latitude as written in the packet"
+          },
+          "longitude": {
+            "type": "number",
+            "description": "decimal longitude as written in the packet"
+          },
+          "tower_height_ft": {
+            "type": "integer",
+            "description": "tower height in whole feet"
+          },
+          "access_note": {
+            "type": "string",
+            "description": "the access note text exactly as written, without surrounding quotes"
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "work_order": {
+        "order_number": "WO-40217",
+        "work_type": "antenna_install"
+      },
+      "site": {
+        "site_id": "TS-0912-B",
+        "latitude": 41.2387,
+        "longitude": -95.9341,
+        "tower_height_ft": 180,
+        "access_note": "Gate code at east fence"
+      }
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "order_number",
+      "site_id",
+      "latitude",
+      "longitude",
+      "tower_height_ft",
+      "access_note",
+      "work_type"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "order_number": {
+        "type": "string",
+        "x-from-fact": "work_order.order_number"
+      },
+      "site_id": {
+        "type": "string",
+        "x-from-fact": "site.site_id"
+      },
+      "latitude": {
+        "type": "number"
+      },
+      "longitude": {
+        "type": "number"
+      },
+      "tower_height_ft": {
+        "type": "integer"
+      },
+      "access_note": {
+        "type": "string",
+        "x-from-fact": "site.access_note"
+      },
+      "work_type": {
+        "type": "string",
+        "enum": [
+          "antenna_install",
+          "antenna_repair",
+          "line_replacement",
+          "inspection"
+        ]
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "19413"
+  ]
+}
