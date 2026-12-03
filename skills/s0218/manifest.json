@@ -1,0 +1,181 @@
+{
+  "id": "s0218",
+  "title": "Monitor project milestones and deliverables",
+  "domain": "project-status",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0218"
+  ],
+  "scope": "Given a project plan extract listing milestones with planned and actual completion dates and deliverable statuses, report which milestones are on time, late, or pending and which deliverables are complete.",
+  "tags": [
+    "project management",
+    "milestones",
+    "deliverables",
+    "status"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Monitor the project milestones and deliverables in this status extract and report each milestone's status and the deliverables that are complete.",
+  "facts_schema": {
+    "type": "object",
+    "required": [
+      "project_name",
+      "as_of_date",
+      "milestones"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "project_name": {
+        "type": "string",
+        "description": "The project name exactly as written, without any status prefix."
+      },
+      "as_of_date": {
+        "type": "string",
+        "description": "The reporting date in YYYY-MM-DD form."
+      },
+      "milestones": {
+        "type": "array",
+        "description": "Every milestone listed in the extract, in the order given.",
+        "items": {
+          "type": "object",
+          "required": [
+            "milestone_name",
+            "planned_date",
+            "actual_date",
+            "deliverable_name",
+            "deliverable_status"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "milestone_name": {
+              "type": "string",
+              "description": "The milestone name exactly as written."
+            },
+            "planned_date": {
+              "type": "string",
+              "description": "The planned completion date in YYYY-MM-DD form."
+            },
+            "actual_date": {
+              "type": "string",
+              "description": "The actual completion date in YYYY-MM-DD form, or the word none if not yet completed."
+            },
+            "deliverable_name": {
+              "type": "string",
+              "description": "The deliverable name exactly as written."
+            },
+            "deliverable_status": {
+              "type": "string",
+              "enum": [
+                "complete",
+                "in_progress",
+                "not_started"
+              ],
+              "x-cues": {
+                "complete": [
+                  "complete",
+                  "completed",
+                  "delivered",
+                  "accepted"
+                ],
+                "in_progress": [
+                  "in progress",
+                  "underway",
+                  "ongoing"
+                ],
+                "not_started": [
+                  "not started",
+                  "pending",
+                  "queued"
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "project_name": "Harbor Supply Co Migration",
+      "as_of_date": "2026-03-10",
+      "milestones": [
+        {
+          "milestone_name": "Requirements signoff",
+          "planned_date": "2026-02-01",
+          "actual_date": "2026-02-03",
+          "deliverable_name": "Requirements document",
+          "deliverable_status": "complete"
+        },
+        {
+          "milestone_name": "Vendor integration",
+          "planned_date": "2026-03-01",
+          "actual_date": "none",
+          "deliverable_name": "Integration report",
+          "deliverable_status": "in_progress"
+        }
+      ]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "project_name",
+      "as_of_date",
+      "milestones"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "project_name": {
+        "type": "string",
+        "x-from-fact": "project_name"
+      },
+      "as_of_date": {
+        "type": "string",
+        "format": "date"
+      },
+      "milestones": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "milestone_name",
+            "status",
+            "deliverable_name",
+            "deliverable_complete"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "milestone_name": {
+              "type": "string",
+              "x-from-fact": "milestones[].milestone_name"
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "on_time",
+                "late",
+                "pending"
+              ]
+            },
+            "deliverable_name": {
+              "type": "string",
+              "x-from-fact": "milestones[].deliverable_name"
+            },
+            "deliverable_complete": {
+              "type": "boolean"
+            }
+          }
+        }
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "21470"
+  ]
+}
