@@ -1,0 +1,186 @@
+{
+  "id": "s0868",
+  "title": "Medical Transcriptionists: Return dictated reports for physician review, signature",
+  "domain": "Healthcare Support Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0868"
+  ],
+  "scope": "Given a dictated medical report transcript and patient/encounter details, produce a structured return packet of the report ready for physician review, signature, corrections, and filing in the medical record.",
+  "tags": [
+    "medical transcription",
+    "physician signature",
+    "medical records",
+    "report return"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Format this dictated medical report as a return packet for the physician to review and sign, for the patient's record.",
+  "facts_schema": {
+    "type": "object",
+    "required": [
+      "patient_name",
+      "record_number",
+      "encounter_date",
+      "physician_name",
+      "report_type",
+      "report_text",
+      "delivery_channel"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "patient_name": {
+        "type": "string",
+        "description": "The patient's full name as written in the header, without titles (e.g. 'Marisol Quintero')."
+      },
+      "record_number": {
+        "type": "string",
+        "description": "The medical record number exactly as written, with its 'MRN' prefix removed (e.g. 'K-40817')."
+      },
+      "encounter_date": {
+        "type": "string",
+        "description": "The date of the encounter in ISO form YYYY-MM-DD."
+      },
+      "physician_name": {
+        "type": "string",
+        "description": "The dictating physician's name with 'Dr.' removed (e.g. 'Hollis Brandt')."
+      },
+      "report_type": {
+        "type": "string",
+        "enum": [
+          "operative",
+          "discharge_summary",
+          "consultation",
+          "progress_note",
+          "radiology"
+        ],
+        "x-cues": {
+          "operative": [
+            "operative report",
+            "op note",
+            "procedure performed"
+          ],
+          "discharge_summary": [
+            "discharge summary",
+            "discharged"
+          ],
+          "consultation": [
+            "consultation",
+            "consult"
+          ],
+          "progress_note": [
+            "progress note",
+            "follow-up visit"
+          ],
+          "radiology": [
+            "radiology",
+            "imaging study",
+            "x-ray report"
+          ]
+        }
+      },
+      "report_text": {
+        "type": "string",
+        "description": "The full dictated report body exactly as transcribed, without the header lines."
+      },
+      "delivery_channel": {
+        "type": "string",
+        "enum": [
+          "printed",
+          "electronic"
+        ],
+        "x-cues": {
+          "printed": [
+            "print copy",
+            "paper copy",
+            "printed"
+          ],
+          "electronic": [
+            "electronic",
+            "EHR",
+            "secure message"
+          ]
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "patient_name": "Marisol Quintero",
+      "record_number": "K-40817",
+      "encounter_date": "2026-02-11",
+      "physician_name": "Hollis Brandt",
+      "report_type": "operative",
+      "report_text": "Procedure performed: laparoscopic cholecystectomy. Findings unremarkable.",
+      "delivery_channel": "electronic"
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "patient_name",
+      "record_number",
+      "encounter_date",
+      "physician_name",
+      "report_type",
+      "report_text",
+      "delivery_channel",
+      "status"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "patient_name": {
+        "type": "string",
+        "x-from-fact": "patient_name"
+      },
+      "record_number": {
+        "type": "string",
+        "x-from-fact": "record_number"
+      },
+      "encounter_date": {
+        "type": "string",
+        "format": "date"
+      },
+      "physician_name": {
+        "type": "string",
+        "x-from-fact": "physician_name"
+      },
+      "report_type": {
+        "type": "string",
+        "enum": [
+          "operative",
+          "discharge_summary",
+          "consultation",
+          "progress_note",
+          "radiology"
+        ]
+      },
+      "report_text": {
+        "type": "string",
+        "x-from-fact": "report_text"
+      },
+      "delivery_channel": {
+        "type": "string",
+        "enum": [
+          "printed",
+          "electronic"
+        ]
+      },
+      "status": {
+        "type": "string",
+        "enum": [
+          "pending_signature"
+        ]
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "9416"
+  ]
+}
