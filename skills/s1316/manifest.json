@@ -1,0 +1,225 @@
+{
+  "id": "s1316",
+  "title": "Recreational Vehicle Service Technicians: List parts needed, estimate costs, and plan work procedures",
+  "domain": "Installation, Maintenance, and Repair Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s1316"
+  ],
+  "scope": "Given a recreational vehicle service work order with parts list, labor rates, and procedure notes, list the parts needed, estimate the total cost, and state the ordered work procedure.",
+  "tags": [
+    "rv",
+    "parts",
+    "cost-estimate",
+    "work-procedure"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "From this RV service work order, list the parts needed, estimate the total parts and labor cost, and give the work steps in order.",
+  "facts_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "vehicle_model",
+      "parts",
+      "labor_hours",
+      "labor_rate",
+      "tax_rate",
+      "procedure_steps"
+    ],
+    "properties": {
+      "vehicle_model": {
+        "type": "string",
+        "description": "The RV make and model name as written in the work order header, without the year (example: Trailcrest Voyager 28)."
+      },
+      "parts": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "part_name",
+            "part_number",
+            "quantity",
+            "unit_price"
+          ],
+          "properties": {
+            "part_name": {
+              "type": "string",
+              "description": "The part name as listed in the parts table (example: Water pump assembly)."
+            },
+            "part_number": {
+              "type": "string",
+              "description": "The catalog part number exactly as printed (example: WP-4410-B)."
+            },
+            "quantity": {
+              "type": "integer",
+              "description": "Units of this part needed, a whole number."
+            },
+            "unit_price": {
+              "type": "number",
+              "description": "Price in dollars for one unit of the part, as written."
+            }
+          }
+        }
+      },
+      "labor_hours": {
+        "type": "number",
+        "description": "Total labor hours quoted on the work order."
+      },
+      "labor_rate": {
+        "type": "number",
+        "description": "Shop labor rate in dollars per hour."
+      },
+      "tax_rate": {
+        "type": "number",
+        "description": "Sales tax rate on parts, stated as a percent in the input.",
+        "x-percent": true
+      },
+      "procedure_steps": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "step_no",
+            "action"
+          ],
+          "properties": {
+            "step_no": {
+              "type": "integer",
+              "description": "Step number as written in the procedure list."
+            },
+            "action": {
+              "type": "string",
+              "description": "The action text of the step, copied as written (example: Drain coolant from the lines)."
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "vehicle_model": "Trailcrest Voyager 28",
+      "parts": [
+        {
+          "part_name": "Water pump assembly",
+          "part_number": "WP-4410-B",
+          "quantity": 1,
+          "unit_price": 84.5
+        },
+        {
+          "part_name": "Gasket set",
+          "part_number": "GS-220",
+          "quantity": 2,
+          "unit_price": 12.25
+        }
+      ],
+      "labor_hours": 2.5,
+      "labor_rate": 95,
+      "tax_rate": 6,
+      "procedure_steps": [
+        {
+          "step_no": 1,
+          "action": "Drain coolant from the lines"
+        },
+        {
+          "step_no": 2,
+          "action": "Replace the water pump"
+        }
+      ]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "parts_needed",
+      "parts_subtotal",
+      "labor_cost",
+      "tax_amount",
+      "total_cost",
+      "procedure"
+    ],
+    "properties": {
+      "parts_needed": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "part_number",
+            "part_name",
+            "quantity",
+            "line_total"
+          ],
+          "properties": {
+            "part_number": {
+              "type": "string",
+              "x-from-fact": "parts[].part_number"
+            },
+            "part_name": {
+              "type": "string",
+              "x-from-fact": "parts[].part_name"
+            },
+            "quantity": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "line_total": {
+              "type": "number",
+              "minimum": 0
+            }
+          }
+        }
+      },
+      "parts_subtotal": {
+        "type": "number",
+        "minimum": 0
+      },
+      "labor_cost": {
+        "type": "number",
+        "minimum": 0
+      },
+      "tax_amount": {
+        "type": "number",
+        "minimum": 0
+      },
+      "total_cost": {
+        "type": "number",
+        "minimum": 0
+      },
+      "procedure": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "step_no",
+            "action"
+          ],
+          "properties": {
+            "step_no": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "action": {
+              "type": "string",
+              "x-from-fact": "procedure_steps[].action"
+            }
+          }
+        }
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "10009"
+  ]
+}
