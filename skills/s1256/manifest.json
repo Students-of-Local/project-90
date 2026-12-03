@@ -1,0 +1,159 @@
+{
+  "id": "s1256",
+  "title": "Court, Municipal, and License Clerks: Coordinate or maintain office tracking systems for correspondence or follow-up",
+  "domain": "office-admin",
+  "version": "0.1.0",
+  "fulfills": [
+    "s1256"
+  ],
+  "scope": "Given a log of correspondence items with received dates, due dates and status, report which follow-up actions are open, overdue, or closed as of a stated review date, in a fixed JSON form.",
+  "tags": [
+    "tracking",
+    "correspondence",
+    "follow-up",
+    "clerk"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Coordinate or maintain the office tracking system for correspondence and follow-up actions from the log below. Report each item's follow-up status as of the review date.",
+  "facts_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "office",
+      "review_date",
+      "items"
+    ],
+    "properties": {
+      "office": {
+        "type": "string",
+        "description": "The clerk office name exactly as written, including any word Office or Clerk."
+      },
+      "review_date": {
+        "type": "string",
+        "description": "The as-of review date in YYYY-MM-DD form."
+      },
+      "items": {
+        "type": "array",
+        "description": "Each correspondence item in the log, in order.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "reference",
+            "correspondent",
+            "due_date",
+            "status"
+          ],
+          "properties": {
+            "reference": {
+              "type": "string",
+              "description": "The item reference code exactly as written."
+            },
+            "correspondent": {
+              "type": "string",
+              "description": "The correspondent name exactly as written, without any trailing note."
+            },
+            "due_date": {
+              "type": "string",
+              "description": "The follow-up due date in YYYY-MM-DD form."
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "open",
+                "closed"
+              ],
+              "x-cues": {
+                "open": [
+                  "open",
+                  "pending",
+                  "awaiting"
+                ],
+                "closed": [
+                  "closed",
+                  "resolved",
+                  "completed"
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "office": "Brindle County Clerk Office",
+      "review_date": "2026-03-10",
+      "items": [
+        {
+          "reference": "CR-4410",
+          "correspondent": "Alder Rowe",
+          "due_date": "2026-03-01",
+          "status": "open"
+        },
+        {
+          "reference": "CR-4411",
+          "correspondent": "Tessa Vance",
+          "due_date": "2026-03-15",
+          "status": "closed"
+        }
+      ]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "office",
+      "review_date",
+      "items"
+    ],
+    "properties": {
+      "office": {
+        "type": "string",
+        "x-from-fact": "office"
+      },
+      "review_date": {
+        "type": "string",
+        "format": "date"
+      },
+      "items": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "reference",
+            "follow_up_state"
+          ],
+          "properties": {
+            "reference": {
+              "type": "string",
+              "x-from-fact": "items[].reference"
+            },
+            "follow_up_state": {
+              "type": "string",
+              "enum": [
+                "overdue",
+                "due_within_7_days",
+                "on_track",
+                "closed"
+              ]
+            }
+          }
+        }
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "23287"
+  ]
+}
