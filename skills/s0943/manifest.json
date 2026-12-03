@@ -1,0 +1,307 @@
+{
+  "id": "s0943",
+  "title": "Amusement and Recreation Attendants: Schedule the use of recreation facilities, such as golf courses, tennis courts",
+  "domain": "Personal Care and Service Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0943"
+  ],
+  "scope": "Given a recreation facility request log and the facility's booking calendar, produce the scheduled booking for one facility use request (facility, date, start and end time, party), noting any conflict with existing bookings.",
+  "tags": [
+    "scheduling",
+    "recreation",
+    "facilities",
+    "booking"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Schedule a booking for a recreation facility request given the facility calendar, and report whether it conflicts with existing bookings.",
+  "facts_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "facility",
+      "request",
+      "calendar"
+    ],
+    "properties": {
+      "facility": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "kind"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "the facility name as written, without any trailing unit label (`Court 2`)"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "golf_course",
+              "tennis_court",
+              "bowling_alley",
+              "softball_diamond"
+            ],
+            "x-cues": {
+              "golf_course": [
+                "golf course",
+                "golf"
+              ],
+              "tennis_court": [
+                "tennis court",
+                "tennis"
+              ],
+              "bowling_alley": [
+                "bowling alley",
+                "bowling"
+              ],
+              "softball_diamond": [
+                "softball diamond",
+                "softball"
+              ]
+            }
+          }
+        }
+      },
+      "request": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "party",
+          "date",
+          "start_time",
+          "duration_minutes"
+        ],
+        "properties": {
+          "party": {
+            "type": "string",
+            "description": "the name of the requesting party as written, without any title (`Mr.`) or suffix"
+          },
+          "date": {
+            "type": "string",
+            "description": "the requested date as written, in ISO form YYYY-MM-DD"
+          },
+          "start_time": {
+            "type": "string",
+            "description": "the requested start time as written, in 24-hour HH:MM"
+          },
+          "duration_minutes": {
+            "type": "integer",
+            "description": "the requested length of the booking in whole minutes"
+          }
+        }
+      },
+      "calendar": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "bookings"
+        ],
+        "properties": {
+          "bookings": {
+            "type": "array",
+            "description": "existing bookings on the same facility and date, one entry per booking, in calendar order",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "holder",
+                "start_time",
+                "end_time"
+              ],
+              "properties": {
+                "holder": {
+                  "type": "string",
+                  "description": "the existing booking holder name as written"
+                },
+                "start_time": {
+                  "type": "string",
+                  "description": "the existing booking start time in 24-hour HH:MM"
+                },
+                "end_time": {
+                  "type": "string",
+                  "description": "the existing booking end time in 24-hour HH:MM"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "facility": {
+        "name": "Pinecrest Court",
+        "kind": "tennis_court"
+      },
+      "request": {
+        "party": "Ilse Varga",
+        "date": "2026-04-11",
+        "start_time": "10:00",
+        "duration_minutes": 60
+      },
+      "calendar": {
+        "bookings": [
+          {
+            "holder": "Dorn Achebe",
+            "start_time": "09:30",
+            "end_time": "10:30"
+          }
+        ]
+      }
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "facility",
+      "party",
+      "date",
+      "start_time",
+      "end_time",
+      "status"
+    ],
+    "properties": {
+      "facility": {
+        "type": "string",
+        "x-from-fact": "facility.name"
+      },
+      "party": {
+        "type": "string",
+        "x-from-fact": "request.party"
+      },
+      "date": {
+        "type": "string",
+        "format": "date"
+      },
+      "start_time": {
+        "type": "string",
+        "enum": [
+          "00:00",
+          "00:30",
+          "01:00",
+          "01:30",
+          "02:00",
+          "02:30",
+          "03:00",
+          "03:30",
+          "04:00",
+          "04:30",
+          "05:00",
+          "05:30",
+          "06:00",
+          "06:30",
+          "07:00",
+          "07:30",
+          "08:00",
+          "08:30",
+          "09:00",
+          "09:30",
+          "10:00",
+          "10:30",
+          "11:00",
+          "11:30",
+          "12:00",
+          "12:30",
+          "13:00",
+          "13:30",
+          "14:00",
+          "14:30",
+          "15:00",
+          "15:30",
+          "16:00",
+          "16:30",
+          "17:00",
+          "17:30",
+          "18:00",
+          "18:30",
+          "19:00",
+          "19:30",
+          "20:00",
+          "20:30",
+          "21:00",
+          "21:30",
+          "22:00",
+          "22:30",
+          "23:00",
+          "23:30"
+        ]
+      },
+      "end_time": {
+        "type": "string",
+        "enum": [
+          "00:00",
+          "00:30",
+          "01:00",
+          "01:30",
+          "02:00",
+          "02:30",
+          "03:00",
+          "03:30",
+          "04:00",
+          "04:30",
+          "05:00",
+          "05:30",
+          "06:00",
+          "06:30",
+          "07:00",
+          "07:30",
+          "08:00",
+          "08:30",
+          "09:00",
+          "09:30",
+          "10:00",
+          "10:30",
+          "11:00",
+          "11:30",
+          "12:00",
+          "12:30",
+          "13:00",
+          "13:30",
+          "14:00",
+          "14:30",
+          "15:00",
+          "15:30",
+          "16:00",
+          "16:30",
+          "17:00",
+          "17:30",
+          "18:00",
+          "18:30",
+          "19:00",
+          "19:30",
+          "20:00",
+          "20:30",
+          "21:00",
+          "21:30",
+          "22:00",
+          "22:30",
+          "23:00",
+          "23:30",
+          "23:59"
+        ]
+      },
+      "status": {
+        "type": "string",
+        "enum": [
+          "booked",
+          "conflict"
+        ]
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "5133"
+  ]
+}
