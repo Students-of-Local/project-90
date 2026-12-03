@@ -829,7 +829,10 @@ class Author:
         for round_no in range(FIX_ROUNDS + 1):
             audit = self.checker_audit(ctx.worktree, ctx.family_id)  # SKILL.md and output_schema change in a fix
             if audit:
-                raise DeterministicGate(f"dev eval gate failed: checker audit: {audit}")  # check.py is the spec's
+                # Round 0 audits the spec's check.py on the generator's rows, the same on every try. A later round's
+                # finding can come from the fixer's own FIX_KEYS edits, which a new try starts without: a normal try.
+                gate = DeterministicGate if round_no == 0 else QueueError
+                raise gate(f"dev eval gate failed: checker audit: {audit}")
             failing = self.failing_trials(ctx, pinned, round_no)
             if not failing:  # rule 6: a clean run passes only when the next run, on the same skill, is clean too
                 failing = self.failing_trials(ctx, pinned, round_no, confirming=True)
