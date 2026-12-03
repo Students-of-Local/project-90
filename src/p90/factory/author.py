@@ -21,6 +21,7 @@ from functools import cached_property
 from pathlib import Path, PurePosixPath
 from string import Template
 
+from p90.decision import DecisionUnavailable, decision_fields, decision_url
 from p90.factory.family import MIN_TRIALS, SEEDS, cases_per_task, family_sha256, load_family
 from p90.factory.generate import (
     DATE_FORMATS, GateFailed, answer_key_problem, answer_rows, data_gate, examples_fit, facts_schema_problem, strings,
@@ -29,7 +30,7 @@ from p90.factory.generate import (
 from p90.factory.ledger import Ledger, state_dir
 from p90.factory.outcomes import outcomes, record_outcome
 from p90.factory.queue import (
-    FIX_KEYS, AnswerKeyFault, OlderSpec, QueueError, StageContext, manifest_core, manifest_hash, path_hash, snapshot,
+    FIX_KEYS, AnswerKeyFault, DecisionServerDown, OlderSpec, QueueError, StageContext, manifest_core, manifest_hash, path_hash, snapshot,
 )
 from p90.factory.router import model_family
 from p90.factory.sandbox import sandbox_executor, sandbox_run
@@ -55,6 +56,7 @@ VALIDATION_GEN = "validation_gen"  # outcome and route stage of generator C, the
 VALIDATION_SEED = "validation"  # one fixed seed: a rerun of the stage reproduces the validation rows
 VALIDATION_KIND = "validation_gen"  # route kind of generator C: no Anthropic or Google model, for any author
 VALIDATION_BANNED = ("anthropic", "google")  # the families the spec author and generator B are drawn from
+DECISION_MODEL = "d1-2B"  # the decision model dev_eval tries on a family with an enum or boolean output field
 # Pre-registered in protocol.json: every gate a family passes before it is P90 Certified.
 GATES = (
     "SKILL.md length", "manifest", "scan", "checker tests", "bad output test", "answer key", "closed text",
@@ -326,6 +328,33 @@ def turn_on_runtime_input(path: Path) -> None:
         path.write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
 
+def uses_decision_model(path: Path) -> bool:
+    """Whether the manifest at `path` names a decision model."""
+    manifest = read_manifest(path)
+    return isinstance(manifest, dict) and "decision_model" in manifest
+
+
+def set_decision_model(path: Path, on: bool) -> None:
+    """Set the manifest's decision_model to DECISION_MODEL, or remove it, writing the file only when that changes it;
+    every other key stays as it is. A manifest that is not a JSON object is left to the gates."""
+    manifest = read_manifest(path)
+    if not isinstance(manifest, dict):
+        return
+    if on and manifest.get("decision_model") != DECISION_MODEL:
+        manifest["decision_model"] = DECISION_MODEL
+    elif not on and "decision_model" in manifest:
+        del manifest["decision_model"]
+    else:
+        return
+    path.write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+
+def tries_decision_model(root: Path, family_id: str) -> bool:
+    """Whether dev_eval runs a decision arm: a decision server is set and the manifest has a field it can answer."""
+    manifest = read_manifest(root / skill_paths(family_id)["manifest"])
+    return bool(decision_url()) and isinstance(manifest, dict) and bool(decision_fields(manifest.get("output_schema")))
+
+
 def _canonical_json(value) -> str:
     return json.dumps(value, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
 
@@ -448,13 +477,15 @@ def student_url() -> str:
     return os.environ.get("P90_STUDENT_BASE_URL") or STUDENT_URL
 
 
-def evaluate_dev(root: Path, family_id: str, model: str, sandbox=sandbox_run, first_seed: int = 1) -> dict:
+def evaluate_dev(root: Path, family_id: str, model: str, sandbox=sandbox_run, first_seed: int = 1,
+                 decision: bool | None = None) -> dict:
     """The distilled dev eval, in process, on a copy of the skill; the checker and renderer run in `sandbox`.
 
     The copy gets an empty held-out file because the loader wants one; the dev split never reads it,
     and no file of that name is ever written in the worktree. The copy's dev.jsonl holds the dev rows followed by the
     validation rows, so both are graded; the worktree's own dev.jsonl is not changed. Seeds run from `first_seed`; the
     confirming run of rule 6 starts after the first run's seeds, so it samples the student afresh instead of replaying.
+    `decision` True or False sets or removes the copy's decision_model; None leaves the manifest as it is.
     """
     from p90.runner import evaluate_skill
 
@@ -465,6 +496,8 @@ def evaluate_dev(root: Path, family_id: str, model: str, sandbox=sandbox_run, fi
         lines = [line for name in ("dev.jsonl", "validation.jsonl") if (skill / "evals" / name).is_file()
                  for line in (skill / "evals" / name).read_text(encoding="utf-8").splitlines() if line.strip()]
         (skill / "evals" / "dev.jsonl").write_text("".join(line + "\n" for line in lines), encoding="utf-8")
+        if decision is not None:
+            set_decision_model(skill / "manifest.json", decision)
         return evaluate_skill(family_id, mode="distilled", split="dev", seeds=SEEDS, model=model, backend_name="openai",
                               first_seed=first_seed, base_url=student_url(), workers=DEV_WORKERS, verbose=False, root=Path(tmp),
                               executor=sandbox_executor(sandbox))
@@ -568,7 +601,8 @@ class Author:
     def stamp_manifest(self, ctx: StageContext, family: dict, model: str) -> None:
         """Write the family's O*NET Task IDs into the manifest, so `p90.attempts` budgets every task, name the
         family as the one skill it fulfills, set runtime_reads_input, whatever the model wrote, and register the skill in its own registry
-        shard, so `p90 verify` passes on the family branch."""
+        shard, so `p90 verify` passes on the family branch. A decision_model the model wrote is dropped: only dev_eval
+        sets it."""
         path = ctx.worktree / skill_paths(ctx.family_id)["manifest"]
         try:
             manifest = json.loads(path.read_text(encoding="utf-8"))
@@ -579,6 +613,7 @@ class Author:
         manifest["fulfills"] = [ctx.family_id]
         manifest["runtime_reads_input"] = True  # check_runtime(input, output) gets the case input, as spec.md says
         manifest["onet_task_ids"] = sorted({task["task_id"] for task in family["tasks"]}, key=int)
+        manifest.pop("decision_model", None)
         path.write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
         shard = ctx.worktree / "registry" / "domains" / f"factory-{ctx.family_id}.json"
         shard.parent.mkdir(parents=True, exist_ok=True)
@@ -936,17 +971,46 @@ class Author:
     def failing_trials(self, ctx: StageContext, pinned: dict[str, str | None], round_no: int,
                        confirming: bool = False) -> list[dict]:
         """The failing trials of one dev eval, logged with the fix round it ran in."""
-        failing = [t for t in self.dev_trials(ctx, pinned, SEEDS + 1 if confirming else 1) if not t["grade_passed"]]
+        failing = [t for t in self.dev_trials(ctx, pinned, SEEDS + 1 if confirming else 1, confirming=confirming)
+                   if not t["grade_passed"]]
         on_validation = sum(str(t["case_id"]).startswith("v-") for t in failing)
         LOG.info("family %s: dev eval round %d: %d dev and %d validation failures%s", ctx.family_id, round_no,
                  len(failing) - on_validation, on_validation, " (confirming run)" if confirming else "")
         return failing
 
-    def dev_trials(self, ctx: StageContext, pinned: dict[str, str | None], first_seed: int = 1) -> list[dict]:
-        """One dev eval, between two checks that nothing which grades the skill has changed in the stage."""
+    def dev_trials(self, ctx: StageContext, pinned: dict[str, str | None], first_seed: int = 1,
+                   confirming: bool = False) -> list[dict]:
+        """One dev eval, between two checks that nothing which grades the skill has changed in the stage.
+
+        With a decision server and a field it can answer, two arms run on the same seeds, the manifest as it is and
+        with decision_model toggled; the one with fewer failing trials, the arm without it on a tie, is the result,
+        and its decision_model goes into the worktree manifest. A confirming run evaluates only the arm it confirms."""
         self.unchanged(ctx, pinned)
-        result = self.evaluate(ctx.worktree, ctx.family_id, self.model, sandbox=self.sandbox, first_seed=first_seed)
-        self.unchanged(ctx, pinned)
+        if not tries_decision_model(ctx.worktree, ctx.family_id):
+            manifest = ctx.worktree / skill_paths(ctx.family_id)["manifest"]
+            if uses_decision_model(manifest):  # adopted while a decision server was set: without one it cannot run
+                set_decision_model(manifest, False)
+                LOG.info("family %s: decision arm off (no decision server)", ctx.family_id)
+            result = self.evaluate(ctx.worktree, ctx.family_id, self.model, sandbox=self.sandbox, first_seed=first_seed)
+            self.unchanged(ctx, pinned)
+        else:
+            manifest = ctx.worktree / skill_paths(ctx.family_id)["manifest"]
+            current = uses_decision_model(manifest)
+            results = {}
+            for on in [current] if confirming else [current, not current]:
+                try:
+                    results[on] = self.evaluate(ctx.worktree, ctx.family_id, self.model, sandbox=self.sandbox,
+                                                first_seed=first_seed, decision=on)
+                except DecisionUnavailable:  # an outage, not the skill failing: wait without spending a try
+                    raise DecisionServerDown("decision server down") from None
+                self.unchanged(ctx, pinned)
+            fails = {on: sum(not t["grade_passed"] for t in r["trials"]) for on, r in results.items()}
+            won = True in fails and (False not in fails or fails[True] < fails[False])
+            result = results[won]
+            if not confirming:
+                set_decision_model(manifest, won)
+                LOG.info("family %s: decision arm %s (%d vs %d failures)", ctx.family_id, "on" if won else "off",
+                         fails[won], fails[not won])
         out = ctx.worktree / "runs" / ctx.family_id / "dev_distilled.json"  # gitignored
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_text(json.dumps(result, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")

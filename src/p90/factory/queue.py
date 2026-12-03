@@ -341,11 +341,14 @@ def path_hash(path: Path) -> str | None:
 # The manifest keys a dev fix may change: they shape what the student writes and how render.py is audited, not
 # how the skill is graded. Every other key grades the skill, and no stage after spec may change it.
 FIX_KEYS = ("renderer", "output_schema", "honesty_probe_inputs")
+# Manifest keys only dev_eval's own code writes (no fixer may): whether the skill ships with its decision model.
+FACTORY_KEYS = ("decision_model",)
 
 
 def manifest_core(manifest: dict) -> str:
-    """A manifest object as canonical JSON, without FIX_KEYS: equal exactly when every grading key is equal."""
-    kept = {k: v for k, v in manifest.items() if k not in FIX_KEYS}
+    """A manifest object as canonical JSON, without FIX_KEYS and FACTORY_KEYS: equal exactly when every grading key
+    is equal."""
+    kept = {k: v for k, v in manifest.items() if k not in FIX_KEYS and k not in FACTORY_KEYS}
     return json.dumps(kept, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
 
 
@@ -638,7 +641,7 @@ class Queue:
         self._on_floor: set[tuple[str, str]] = set()  # (stage commit, floor) pairs that passed; ancestry never changes
         self.now: Callable[[], datetime] = lambda: datetime.now(timezone.utc)
         self.wakes: list[datetime | None] = []
-        self.not_before: dict[str, datetime] = {}  # families resting after a lost reply
+        self.not_before: dict[str, datetime] = {}  # families resting after a lost reply or a decision server outage
         self._parked_posted: tuple | None = None  # the queue state of the last queue-level parked event
 
     @contextmanager
@@ -1506,7 +1509,8 @@ class Queue:
             self.wakes.append(self._wake(error))
         except DecisionServerDown as error:
             self._park(family_id, str(error), counted=False, wait=DECISION_WAIT)
-            self.wakes.append(self.now() + timedelta(seconds=DECISION_RECHECK_SECONDS))
+            self.not_before[family_id] = self.now() + timedelta(seconds=DECISION_RECHECK_SECONDS)
+            self.wakes.append(self.not_before[family_id])
         except HeldoutHold as error:
             if error.counted:  # seen under the grading lock after the try was counted: give it back
                 self._park(family_id, str(error), counted=False, hold=True)

@@ -11,13 +11,14 @@ import json
 import os
 import tempfile
 import unittest
+from datetime import timedelta
 from pathlib import Path
 from unittest import mock
 
 from p90 import cli
 from p90.catalog import build_catalog, evaluate_certification, report_to_dict
 from p90.decision import DECISION_MODELS, DecisionBackend, DecisionError, DecisionUnavailable
-from p90.factory.queue import MAX_ATTEMPTS, DecisionServerDown, QueueError, StageContext, board_event
+from p90.factory.queue import DECISION_RECHECK_SECONDS, MAX_ATTEMPTS, DecisionServerDown, QueueError, StageContext, board_event
 from p90.runner import evaluate_skill, run_trial
 from p90.schema import load_jsonl, load_skill, validate_skill
 from tests.test_decision import SCHEMA, FakeStudent, dead_url, dev_rows, start_server, write_skill
@@ -304,13 +305,18 @@ class QueueWait(QueueHarness):
 
     def test_h1_three_probe_failures_spend_no_try_and_never_fail(self) -> None:
         self.queue.add("f1")
-        for _ in range(3):
+        clock = [self.queue.now()]
+        self.queue.now = lambda: clock[0]
+        for n in range(3):
             self.queue.resume(self.author, "f1")
             row = self.queue.row("f1")
             self.assertEqual((row["stage"], row["status"], row["attempts"]), ("dev_eval", "queued", 0))
             self.assertEqual(row["parked_reason"], "decision server down")
             self.assertEqual(len(self.queue.wakes), 1)
             self.assertGreater(self.queue.wakes[0], self.queue.now())
+            self.queue.resume(self.author, "f1")  # before the wait is over: no probe, no new park
+            self.assertEqual(self.graded, n + 1)
+            clock[0] += timedelta(seconds=DECISION_RECHECK_SECONDS + 1)
         self.assertEqual(self.graded, 3)
         self.assertEqual(MAX_ATTEMPTS, 3)  # three counted tries would have failed the family
         self.assertFalse([e for e in self.events if e.get("status") == "failed"])
