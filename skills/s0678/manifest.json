@@ -1,0 +1,267 @@
+{
+  "id": "s0678",
+  "title": "Family and Consumer Sciences Teachers, Postsecondary: Compile bibliographies of specialized materials for outside reading assignments",
+  "domain": "Educational Instruction and Library Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0678"
+  ],
+  "scope": "Given an assignment memo (topic, earliest year, page limit) and a messy catalog list of candidate sources, screen every source and rank the kept ones alphabetically to compile an outside-reading bibliography as JSON.",
+  "tags": [
+    "bibliography",
+    "reading list",
+    "family and consumer sciences",
+    "course materials"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 2048,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is my assignment memo and a catalog export of candidate readings. Compile the bibliography for the outside reading assignment: keep only sources on the topic that are recent enough, not the course textbook, and short enough, and put them in alphabetical order.",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "entries": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "author": {
+              "type": "string",
+              "x-from-fact": "items[].author",
+              "description": "Author copied from the source."
+            },
+            "title": {
+              "type": "string",
+              "x-from-fact": "items[].title",
+              "description": "Title copied from the source."
+            },
+            "decision": {
+              "type": "string",
+              "enum": [
+                "include",
+                "skip_wrong_topic",
+                "skip_course_textbook",
+                "skip_too_old",
+                "skip_too_long"
+              ],
+              "description": "Screening result, first matching rule."
+            },
+            "rank": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Position in the alphabetical bibliography for included sources, 0 for skipped."
+            }
+          },
+          "required": [
+            "author",
+            "title",
+            "decision",
+            "rank"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "included_count": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Number of included sources."
+      }
+    },
+    "required": [
+      "entries",
+      "included_count"
+    ],
+    "additionalProperties": false
+  },
+  "facts_schema": {
+    "type": "object",
+    "properties": {
+      "course_topic": {
+        "type": "string",
+        "enum": [
+          "nutrition",
+          "textiles",
+          "child_development",
+          "family_finance",
+          "housing"
+        ],
+        "x-cues": {
+          "nutrition": [
+            "nutrition"
+          ],
+          "textiles": [
+            "textiles"
+          ],
+          "child_development": [
+            "child development"
+          ],
+          "family_finance": [
+            "family finance"
+          ],
+          "housing": [
+            "housing"
+          ]
+        },
+        "description": "The topic of the outside reading assignment, stated in the memo."
+      },
+      "min_year": {
+        "type": "integer",
+        "description": "Earliest acceptable publication year from the memo, as written, no punctuation (2012)."
+      },
+      "max_pages": {
+        "type": "integer",
+        "description": "Maximum number of pages allowed for one reading, from the memo, digits only (40)."
+      },
+      "items": {
+        "type": "array",
+        "description": "Candidate sources in the order listed in the catalog export.",
+        "items": {
+          "type": "object",
+          "properties": {
+            "author": {
+              "type": "string",
+              "description": "Author or issuing body exactly as listed, with its capitalization and punctuation (`Brandt, K.` or `Harbor Valley Extension Service`); no year, no title."
+            },
+            "title": {
+              "type": "string",
+              "description": "Title of the source exactly as listed, without quotes, year or page count (`Plant Proteins in Diets`)."
+            },
+            "year": {
+              "type": "integer",
+              "description": "Publication year as a four-digit number (2020)."
+            },
+            "type": {
+              "type": "string",
+              "enum": [
+                "journal_article",
+                "book",
+                "textbook",
+                "report"
+              ],
+              "x-cues": {
+                "journal_article": [
+                  "journal article"
+                ],
+                "book": [
+                  "monograph"
+                ],
+                "textbook": [
+                  "course textbook"
+                ],
+                "report": [
+                  "agency report"
+                ]
+              },
+              "description": "Kind of material. book means a monograph; textbook means the required course textbook."
+            },
+            "topic": {
+              "type": "string",
+              "enum": [
+                "nutrition",
+                "textiles",
+                "child_development",
+                "family_finance",
+                "housing"
+              ],
+              "x-cues": {
+                "nutrition": [
+                  "nutrition"
+                ],
+                "textiles": [
+                  "textiles"
+                ],
+                "child_development": [
+                  "child development"
+                ],
+                "family_finance": [
+                  "family finance"
+                ],
+                "housing": [
+                  "housing"
+                ]
+              },
+              "description": "Subject heading of the source."
+            },
+            "pages": {
+              "type": "integer",
+              "description": "Length of the source in pages, digits only (38), without the unit."
+            }
+          },
+          "required": [
+            "author",
+            "title",
+            "year",
+            "type",
+            "topic",
+            "pages"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": [
+      "course_topic",
+      "min_year",
+      "max_pages",
+      "items"
+    ],
+    "additionalProperties": false
+  },
+  "facts_examples": [
+    {
+      "course_topic": "nutrition",
+      "min_year": 2012,
+      "max_pages": 40,
+      "items": [
+        {
+          "author": "Okafor, N.",
+          "title": "Whole Grains and Satiety",
+          "year": 2018,
+          "type": "journal_article",
+          "topic": "nutrition",
+          "pages": 22
+        },
+        {
+          "author": "Brandt, L.",
+          "title": "Dyeing with Plant Fibers",
+          "year": 2016,
+          "type": "book",
+          "topic": "textiles",
+          "pages": 120
+        },
+        {
+          "author": "Lindqvist, A.",
+          "title": "Foundations of Nutrition",
+          "year": 2019,
+          "type": "textbook",
+          "topic": "nutrition",
+          "pages": 480
+        },
+        {
+          "author": "Harbor Valley Extension Service",
+          "title": "Feeding Toddlers",
+          "year": 2021,
+          "type": "report",
+          "topic": "nutrition",
+          "pages": 64
+        },
+        {
+          "author": "Brandt, K.",
+          "title": "Plant Proteins in Diets",
+          "year": 2020,
+          "type": "book",
+          "topic": "nutrition",
+          "pages": 38
+        }
+      ]
+    }
+  ],
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "6418"
+  ]
+}
