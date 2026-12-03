@@ -1,0 +1,269 @@
+{
+  "id": "s0408",
+  "title": "Industrial Engineering Technologists and Technicians: Aid in planning work assignments in accordance with worker performance, machine capacity, production schedules, or anticipated delays",
+  "domain": "Architecture and Engineering Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0408"
+  ],
+  "scope": "Read a shift planning packet (operator performance roster, machine capacity and expected downtime sheet, production schedule of jobs with quantities and due hours) and, for every scheduled job in order, compute the required minutes, the available minutes and a keep / reassign / reschedule decision.",
+  "tags": [
+    "industrial engineering",
+    "work assignment",
+    "shift planning",
+    "machine capacity",
+    "scheduling"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is a shift planning packet with an operator performance roster, machine capacities with expected downtime, and a production schedule. Tell me which job assignments will work, which need a better-performing operator, and which should be rescheduled.",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "jobs": {
+        "type": "array",
+        "description": "One entry per scheduled job, in the same order as the production schedule.",
+        "items": {
+          "type": "object",
+          "properties": {
+            "job_id": {
+              "type": "string",
+              "x-from-fact": "jobs[].job_id",
+              "description": "Job number copied exactly from the schedule."
+            },
+            "required_minutes": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Minutes the job needs with the operator named on the schedule, rounded up to a whole minute."
+            },
+            "available_minutes": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Minutes between shift start and the due time, minus the machine's expected downtime; never below 0."
+            },
+            "decision": {
+              "type": "string",
+              "enum": [
+                "run_as_planned",
+                "reassign_to_top_worker",
+                "reschedule"
+              ],
+              "description": "run_as_planned: planned operator finishes in time. reassign_to_top_worker: planned operator is too slow but the highest-rated operator on the roster would finish in time. reschedule: even the highest-rated operator would not finish in time."
+            }
+          },
+          "required": [
+            "job_id",
+            "required_minutes",
+            "available_minutes",
+            "decision"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": [
+      "jobs"
+    ],
+    "additionalProperties": false
+  },
+  "facts_schema": {
+    "type": "object",
+    "properties": {
+      "workers": {
+        "type": "array",
+        "description": "Operator performance roster, one row per operator, in the order listed.",
+        "items": {
+          "type": "object",
+          "properties": {
+            "worker_name": {
+              "type": "string",
+              "description": "Operator name exactly as written in the roster and on the schedule, with original capitalization and no title or ID (`Dana Whitlock`)."
+            },
+            "performance_pct": {
+              "type": "number",
+              "x-percent": true,
+              "description": "The operator's recent average performance as a percent of the standard rate, without the percent sign (`90` for 90%)."
+            }
+          },
+          "required": [
+            "worker_name",
+            "performance_pct"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "machines": {
+        "type": "array",
+        "description": "Machine sheet, one row per machine, in the order listed.",
+        "items": {
+          "type": "object",
+          "properties": {
+            "machine_id": {
+              "type": "string",
+              "description": "Machine identifier exactly as written (`CNC-04`)."
+            },
+            "capacity_per_hour": {
+              "type": "integer",
+              "description": "Rated capacity of the machine in units per hour at the standard rate, digits only (no thousands separator, no unit)."
+            },
+            "delay_minutes": {
+              "type": "integer",
+              "description": "Anticipated downtime or delay for this machine during the shift, in whole minutes (maintenance, changeover, waiting on material); 0 if none."
+            }
+          },
+          "required": [
+            "machine_id",
+            "capacity_per_hour",
+            "delay_minutes"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "jobs": {
+        "type": "array",
+        "description": "Production schedule rows, one per job, in the order listed.",
+        "items": {
+          "type": "object",
+          "properties": {
+            "job_id": {
+              "type": "string",
+              "description": "Job or work order number exactly as written (`J-2417`)."
+            },
+            "machine_id": {
+              "type": "string",
+              "description": "Machine identifier the job is scheduled on, exactly as written; matches a machine on the machine sheet."
+            },
+            "worker_name": {
+              "type": "string",
+              "description": "Name of the operator the job is assigned to, exactly as written; matches an operator on the roster."
+            },
+            "quantity": {
+              "type": "integer",
+              "description": "Units to produce for the job, digits only (no thousands separator)."
+            },
+            "due_hours": {
+              "type": "integer",
+              "description": "Whole hours after shift start by which the job must be finished."
+            }
+          },
+          "required": [
+            "job_id",
+            "machine_id",
+            "worker_name",
+            "quantity",
+            "due_hours"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": [
+      "workers",
+      "machines",
+      "jobs"
+    ],
+    "additionalProperties": false
+  },
+  "facts_examples": [
+    {
+      "workers": [
+        {
+          "worker_name": "Dana Whitlock",
+          "performance_pct": 90
+        },
+        {
+          "worker_name": "Priya Raman",
+          "performance_pct": 110
+        },
+        {
+          "worker_name": "Marcus Ode",
+          "performance_pct": 85
+        }
+      ],
+      "machines": [
+        {
+          "machine_id": "CNC-04",
+          "capacity_per_hour": 60,
+          "delay_minutes": 30
+        },
+        {
+          "machine_id": "PRS-12",
+          "capacity_per_hour": 120,
+          "delay_minutes": 0
+        }
+      ],
+      "jobs": [
+        {
+          "job_id": "J-2417",
+          "machine_id": "CNC-04",
+          "worker_name": "Dana Whitlock",
+          "quantity": 300,
+          "due_hours": 6
+        },
+        {
+          "job_id": "J-2418",
+          "machine_id": "PRS-12",
+          "worker_name": "Priya Raman",
+          "quantity": 500,
+          "due_hours": 4
+        },
+        {
+          "job_id": "J-2419",
+          "machine_id": "CNC-04",
+          "worker_name": "Marcus Ode",
+          "quantity": 400,
+          "due_hours": 3
+        }
+      ]
+    },
+    {
+      "workers": [
+        {
+          "worker_name": "Harbor Lindqvist",
+          "performance_pct": 97.5
+        },
+        {
+          "worker_name": "Sam Okafor",
+          "performance_pct": 104
+        }
+      ],
+      "machines": [
+        {
+          "machine_id": "LTH-02",
+          "capacity_per_hour": 45,
+          "delay_minutes": 45
+        },
+        {
+          "machine_id": "WLD-07",
+          "capacity_per_hour": 1200,
+          "delay_minutes": 90
+        }
+      ],
+      "jobs": [
+        {
+          "job_id": "WO-88105",
+          "machine_id": "LTH-02",
+          "worker_name": "Harbor Lindqvist",
+          "quantity": 210,
+          "due_hours": 8
+        },
+        {
+          "job_id": "WO-88106",
+          "machine_id": "WLD-07",
+          "worker_name": "Sam Okafor",
+          "quantity": 2400,
+          "due_hours": 2
+        }
+      ]
+    }
+  ],
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "3663"
+  ]
+}
