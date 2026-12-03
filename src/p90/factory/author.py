@@ -29,7 +29,8 @@ from p90.factory.generate import (
 from p90.factory.ledger import Ledger, state_dir
 from p90.factory.outcomes import outcomes, record_outcome
 from p90.factory.queue import (
-    FIX_KEYS, AnswerKeyFault, OlderSpec, QueueError, StageContext, manifest_core, manifest_hash, path_hash, snapshot,
+    FIX_KEYS, AnswerKeyFault, DeterministicGate, OlderSpec, QueueError, StageContext, manifest_core, manifest_hash,
+    path_hash, snapshot,
 )
 from p90.factory.router import model_family
 from p90.factory.sandbox import sandbox_executor, sandbox_run
@@ -828,7 +829,7 @@ class Author:
         for round_no in range(FIX_ROUNDS + 1):
             audit = self.checker_audit(ctx.worktree, ctx.family_id)  # SKILL.md and output_schema change in a fix
             if audit:
-                raise QueueError(f"dev eval gate failed: checker audit: {audit}")
+                raise DeterministicGate(f"dev eval gate failed: checker audit: {audit}")  # check.py is the spec's
             failing = self.failing_trials(ctx, pinned, round_no)
             if not failing:  # rule 6: a clean run passes only when the next run, on the same skill, is clean too
                 failing = self.failing_trials(ctx, pinned, round_no, confirming=True)

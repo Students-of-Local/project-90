@@ -14,7 +14,7 @@ from p90.factory.ledger import STATE_ENV
 from p90.factory.queue import (
     HELDOUT_HOLD_REASON, STAGES, HeldoutFailed, QueueError, StageContext, failed_before_heldout, heldout_only_path,
 )
-from tests.test_factory_queue import QueueHarness, stage_file
+from tests.test_factory_queue import QueueHarness, no_auto_rewinds, stage_file
 
 CASES = [{"input": "a blind input kept for the prune tests", "expected": "a blind answer for them"}]
 DEV = {"summary": {"passed": 7, "total": 7, "failures": 0}}
@@ -100,6 +100,7 @@ class PruneCase(PruneHarness):
         self.assertNotIn(str(self.worktree("a").resolve()), self.git(self.repo, "worktree", "list"))
         self.assertEqual(json.loads((self.kept("a") / "dev_distilled.json").read_text()), DEV)
 
+    @no_auto_rewinds
     def test_case_2_failed_family_loses_its_worktree(self) -> None:
         self.fail_stage = "spec"
         self.queue.add("a")
@@ -110,6 +111,7 @@ class PruneCase(PruneHarness):
         self.assertFalse(self.worktree("a").exists())
         self.assertTrue(self.branch_exists("a"))
 
+    @no_auto_rewinds
     def test_a_stage_that_failed_after_writing_still_loses_its_worktree(self) -> None:
         def author(ctx: StageContext) -> None:
             if ctx.stage == "spec":
@@ -232,6 +234,7 @@ class PruneCase(PruneHarness):
         self.assertTrue(self.worktree("a").is_dir())
         self.assertIn("family a: worktree kept: prune failed (QueueError)", "\n".join(logs.output))
 
+    @no_auto_rewinds
     def test_case_9_a_failed_family_retried_after_its_prune_runs_in_a_rebuilt_worktree(self) -> None:
         self.fail_stage = "generator"
         self.queue.add("a")

@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 
 from p90.factory.queue import MAX_ATTEMPTS, HeldoutHold, QueueError, board_event, heldout_only_path, wait_note
 from p90.factory.router import BatchPending, LaneExhausted, NoOpenLane
-from tests.test_factory_queue import QueueHarness, stage_file, write_cases
+from tests.test_factory_queue import QueueHarness, no_auto_rewinds, stage_file, write_cases
 
 FID = "s0055"
 REFUSAL = "spec gate failed: closed text (scheduled_date)"
@@ -48,6 +48,7 @@ class FeedNoteCase(QueueHarness):
         self.assertIn(f"trying again (try 1 of {MAX_ATTEMPTS})", note)
         self.assertNotIn("parked", note)
 
+    @no_auto_rewinds
     def test_2_a_refusal_with_every_try_spent_waits_for_a_person(self) -> None:
         self.queue.add(FID)
         for _ in range(MAX_ATTEMPTS):
