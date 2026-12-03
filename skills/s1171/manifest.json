@@ -1,0 +1,132 @@
+{
+  "id": "s1171",
+  "title": "Compute balances, totals, or commissions",
+  "domain": "office-admin",
+  "version": "0.1.0",
+  "fulfills": [
+    "s1171"
+  ],
+  "scope": "Given a financial record set (ledger lines, sales rows, or commission schedules) compute a requested balance, total, or commission and return it as JSON.",
+  "tags": [
+    "balance",
+    "totals",
+    "commission",
+    "ledger"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Compute the balance, total, or commission from the records below and report it.",
+  "facts_schema": {
+    "type": "object",
+    "required": [
+      "account_name",
+      "opening_balance",
+      "transactions",
+      "commission_rate_percent",
+      "sales_total"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "account_name": {
+        "type": "string",
+        "description": "The account holder name exactly as written, without any prefix."
+      },
+      "opening_balance": {
+        "type": "number",
+        "description": "The opening balance in dollars."
+      },
+      "transactions": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "kind",
+            "amount"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": [
+                "credit",
+                "debit"
+              ],
+              "description": "credit adds, debit subtracts.",
+              "x-cues": {
+                "credit": [
+                  "deposit",
+                  "credit"
+                ],
+                "debit": [
+                  "withdrawal",
+                  "debit"
+                ]
+              }
+            },
+            "amount": {
+              "type": "number",
+              "description": "Positive amount in dollars."
+            }
+          }
+        }
+      },
+      "commission_rate_percent": {
+        "type": "number",
+        "description": "Commission rate as a percent.",
+        "x-percent": true
+      },
+      "sales_total": {
+        "type": "number",
+        "description": "Total sales in dollars on which commission is computed."
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "account_name": "Harbor Supply Co",
+      "opening_balance": 1200.5,
+      "transactions": [
+        {
+          "kind": "credit",
+          "amount": 300
+        },
+        {
+          "kind": "debit",
+          "amount": 125.25
+        }
+      ],
+      "commission_rate_percent": 4,
+      "sales_total": 5000
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "account_name",
+      "balance",
+      "commission"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "account_name": {
+        "type": "string",
+        "x-from-fact": "account_name"
+      },
+      "balance": {
+        "type": "number"
+      },
+      "commission": {
+        "type": "number"
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "9715"
+  ]
+}
