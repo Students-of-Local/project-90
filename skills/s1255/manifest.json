@@ -1,0 +1,317 @@
+{
+  "id": "s1255",
+  "title": "Court, Municipal, and License Clerks: Perform general office duties, such as taking or transcribing dictation, typing",
+  "domain": "Office and Administrative Support Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s1255"
+  ],
+  "scope": "Given a batch of office correspondence and scheduling/filing requests as text, produce a structured record of: the transcribed letter text, the proofreading corrections, the official form filing assignment, and the appointment schedule entries.",
+  "tags": [
+    "clerical",
+    "transcription",
+    "proofreading",
+    "filing",
+    "scheduling"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "A clerk gives you a batch of dictated notes, a letter to proofread, official forms to file, and appointment requests. Produce a structured record of the transcription, the proofreading fixes, the filing assignments, and the scheduled appointments.",
+  "facts_schema": {
+    "type": "object",
+    "required": [
+      "dictation",
+      "correspondence",
+      "forms",
+      "appointments"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "dictation": {
+        "type": "object",
+        "required": [
+          "speaker_label",
+          "transcribed_text"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "speaker_label": {
+            "type": "string",
+            "description": "The name of the person dictating, exactly as written, with no title prefix."
+          },
+          "transcribed_text": {
+            "type": "string",
+            "description": "The full dictated text, exactly as spoken, with original capitalization."
+          }
+        }
+      },
+      "correspondence": {
+        "type": "object",
+        "required": [
+          "letter_text",
+          "errors"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "letter_text": {
+            "type": "string",
+            "description": "The letter body as provided, before any corrections."
+          },
+          "errors": {
+            "type": "array",
+            "description": "List of planted typos, each with its wrong form and its correct form.",
+            "items": {
+              "type": "object",
+              "required": [
+                "wrong",
+                "correct"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "wrong": {
+                  "type": "string",
+                  "description": "The misspelled word exactly as it appears."
+                },
+                "correct": {
+                  "type": "string",
+                  "description": "The correct spelling of the same word."
+                }
+              }
+            }
+          }
+        }
+      },
+      "forms": {
+        "type": "array",
+        "description": "Official forms to distribute or file, one object per form.",
+        "items": {
+          "type": "object",
+          "required": [
+            "form_number",
+            "action",
+            "destination"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "form_number": {
+              "type": "string",
+              "description": "The form identifier exactly as printed (e.g. `CM-22`)."
+            },
+            "action": {
+              "type": "string",
+              "enum": [
+                "distribute",
+                "file"
+              ],
+              "x-cues": {
+                "distribute": [
+                  "distribute",
+                  "send out",
+                  "hand out"
+                ],
+                "file": [
+                  "file",
+                  "filed",
+                  "put away"
+                ]
+              }
+            },
+            "destination": {
+              "type": "string",
+              "description": "The filing cabinet or recipient name, exactly as written."
+            }
+          }
+        }
+      },
+      "appointments": {
+        "type": "array",
+        "description": "Appointment requests to schedule, one object per request.",
+        "items": {
+          "type": "object",
+          "required": [
+            "client_name",
+            "date",
+            "time"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "client_name": {
+              "type": "string",
+              "description": "The client name exactly as written, original capitalization."
+            },
+            "date": {
+              "type": "string",
+              "description": "Appointment date as YYYY-MM-DD."
+            },
+            "time": {
+              "type": "string",
+              "description": "Appointment start time as HH:MM in 24-hour form."
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "dictation": {
+        "speaker_label": "Dana Whitcombe",
+        "transcribed_text": "Please confirm the hearing for Harbor Supply Co."
+      },
+      "correspondence": {
+        "letter_text": "Dear Mr. Lindqvist, the notice of hearng is enclosed.",
+        "errors": [
+          {
+            "wrong": "hearng",
+            "correct": "hearing"
+          }
+        ]
+      },
+      "forms": [
+        {
+          "form_number": "CM-22",
+          "action": "file",
+          "destination": "Cabinet B"
+        }
+      ],
+      "appointments": [
+        {
+          "client_name": "Harbor Supply Co",
+          "date": "2026-03-14",
+          "time": "09:30"
+        }
+      ]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "transcription",
+      "proofreading",
+      "filings",
+      "schedule"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "transcription": {
+        "type": "object",
+        "required": [
+          "speaker",
+          "text"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "speaker": {
+            "type": "string",
+            "x-from-fact": "dictation.speaker_label"
+          },
+          "text": {
+            "type": "string",
+            "x-from-fact": "dictation.transcribed_text"
+          }
+        }
+      },
+      "proofreading": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "wrong",
+            "correct"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "wrong": {
+              "type": "string",
+              "x-from-fact": "correspondence.errors[].wrong"
+            },
+            "correct": {
+              "type": "string",
+              "x-from-fact": "correspondence.errors[].correct"
+            }
+          }
+        }
+      },
+      "filings": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "form_number",
+            "action",
+            "destination"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "form_number": {
+              "type": "string",
+              "x-from-fact": "forms[].form_number"
+            },
+            "action": {
+              "type": "string",
+              "enum": [
+                "distribute",
+                "file"
+              ]
+            },
+            "destination": {
+              "type": "string",
+              "x-from-fact": "forms[].destination"
+            }
+          }
+        }
+      },
+      "schedule": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "client_name",
+            "date",
+            "time"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "client_name": {
+              "type": "string",
+              "x-from-fact": "appointments[].client_name"
+            },
+            "date": {
+              "type": "string",
+              "format": "date"
+            },
+            "time": {
+              "type": "string",
+              "enum": [
+                "09:00",
+                "09:30",
+                "10:00",
+                "10:30",
+                "11:00",
+                "11:30",
+                "13:00",
+                "13:30",
+                "14:00",
+                "14:30",
+                "15:00",
+                "15:30",
+                "16:00",
+                "16:30",
+                "17:00"
+              ]
+            }
+          }
+        }
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "23283"
+  ]
+}
