@@ -641,7 +641,7 @@ class Queue:
         self._on_floor: set[tuple[str, str]] = set()  # (stage commit, floor) pairs that passed; ancestry never changes
         self.now: Callable[[], datetime] = lambda: datetime.now(timezone.utc)
         self.wakes: list[datetime | None] = []
-        self.not_before: dict[str, datetime] = {}  # families resting after a lost reply
+        self.not_before: dict[str, datetime] = {}  # families resting after a lost reply or a decision server outage
         self._parked_posted: tuple | None = None  # the queue state of the last queue-level parked event
 
     @contextmanager
@@ -1509,7 +1509,8 @@ class Queue:
             self.wakes.append(self._wake(error))
         except DecisionServerDown as error:
             self._park(family_id, str(error), counted=False, wait=DECISION_WAIT)
-            self.wakes.append(self.now() + timedelta(seconds=DECISION_RECHECK_SECONDS))
+            self.not_before[family_id] = self.now() + timedelta(seconds=DECISION_RECHECK_SECONDS)
+            self.wakes.append(self.not_before[family_id])
         except HeldoutHold as error:
             if error.counted:  # seen under the grading lock after the try was counted: give it back
                 self._park(family_id, str(error), counted=False, hold=True)

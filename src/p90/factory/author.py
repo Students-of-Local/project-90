@@ -21,7 +21,7 @@ from functools import cached_property
 from pathlib import Path, PurePosixPath
 from string import Template
 
-from p90.decision import decision_fields, decision_url
+from p90.decision import DecisionUnavailable, decision_fields, decision_url
 from p90.factory.family import MIN_TRIALS, SEEDS, cases_per_task, family_sha256, load_family
 from p90.factory.generate import (
     DATE_FORMATS, GateFailed, answer_key_problem, answer_rows, data_gate, examples_fit, facts_schema_problem, strings,
@@ -30,7 +30,7 @@ from p90.factory.generate import (
 from p90.factory.ledger import Ledger, state_dir
 from p90.factory.outcomes import outcomes, record_outcome
 from p90.factory.queue import (
-    FIX_KEYS, AnswerKeyFault, OlderSpec, QueueError, StageContext, manifest_core, manifest_hash, path_hash, snapshot,
+    FIX_KEYS, AnswerKeyFault, DecisionServerDown, OlderSpec, QueueError, StageContext, manifest_core, manifest_hash, path_hash, snapshot,
 )
 from p90.factory.router import model_family
 from p90.factory.sandbox import sandbox_executor, sandbox_run
@@ -998,8 +998,11 @@ class Author:
             current = uses_decision_model(manifest)
             results = {}
             for on in [current] if confirming else [current, not current]:
-                results[on] = self.evaluate(ctx.worktree, ctx.family_id, self.model, sandbox=self.sandbox,
-                                            first_seed=first_seed, decision=on)
+                try:
+                    results[on] = self.evaluate(ctx.worktree, ctx.family_id, self.model, sandbox=self.sandbox,
+                                                first_seed=first_seed, decision=on)
+                except DecisionUnavailable:  # an outage, not the skill failing: wait without spending a try
+                    raise DecisionServerDown("decision server down") from None
                 self.unchanged(ctx, pinned)
             fails = {on: sum(not t["grade_passed"] for t in r["trials"]) for on, r in results.items()}
             won = True in fails and (False not in fails or fails[True] < fails[False])

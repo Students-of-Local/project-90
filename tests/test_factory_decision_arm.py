@@ -13,11 +13,11 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from p90.decision import DecisionBackend
+from p90.decision import DecisionBackend, DecisionUnavailable
 from p90.factory.author import Author, evaluate_dev, graded_files, rebuild_fix_manifest, set_decision_model
 from p90.factory.family import SEEDS
 from p90.factory.outcomes import outcomes
-from p90.factory.queue import FIX_KEYS, QueueError
+from p90.factory.queue import FIX_KEYS, DecisionServerDown, QueueError
 from p90.runner import run_trial
 from p90.schema import load_jsonl, load_skill
 from tests.factory_family_fixtures import FAMILY_ID, context, reply, test_sandbox
@@ -159,6 +159,18 @@ class DecisionArms(Arms):
         prompt = self.router.calls[0]["prompt"]
         self.assertIn("fails 2 ", prompt)  # the fix prompt shows the winning arm's failures
         self.assertIn('"decision_model": "d1-2B"', prompt)
+
+    def test_a_down_decision_server_waits_instead_of_failing_dev_eval(self) -> None:
+        def evaluate(root: Path, sid: str, model: str, sandbox=None, first_seed=1, **kw) -> dict:
+            if kw.get("decision"):
+                raise DecisionUnavailable("decision server unreachable: Connection refused")
+            return self.evaluate(root, sid, model, sandbox, first_seed, **kw)
+
+        with self.assertRaises(DecisionServerDown) as caught:
+            self.run_dev([5], [], evaluate=evaluate)
+        self.assertEqual(str(caught.exception), "decision server down")
+        self.assertNotIn("decision_model", self.manifest())
+        self.assertEqual(self.router.calls, [])  # no fix round was bought
 
     def test_d4_a_tie_keeps_the_arm_without_the_decision_model(self) -> None:
         lines = self.run_dev([3, 3, 0, 0, 0], [fix_reply(1)])
