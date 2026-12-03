@@ -1,0 +1,391 @@
+{
+  "id": "s0068",
+  "title": "Loss Prevention Managers: Review loss prevention exception reports and cash discrepancies to ensure adherence",
+  "domain": "Management Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0068"
+  ],
+  "scope": "Given a store's loss prevention exception report (voids, refunds, discounts, price overrides with approval status), a drawer cash count log and a guideline excerpt with limits, decide for each exception and each drawer whether it adheres to the guidelines, and give totals and an overall status as JSON.",
+  "tags": [
+    "loss prevention",
+    "exception report",
+    "cash discrepancy",
+    "compliance review"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1500,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is our store's loss prevention exception report, the drawer cash count log and the guideline limits. Review every exception and every cash discrepancy and tell me which ones follow the guidelines and which do not.",
+  "facts_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "store_name",
+      "limits",
+      "cash_tolerance",
+      "escalation_amount",
+      "exceptions",
+      "cash"
+    ],
+    "properties": {
+      "store_name": {
+        "type": "string",
+        "description": "Store name exactly as written in the report header."
+      },
+      "limits": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "Guideline table: the highest amount per exception type that may be processed without manager approval.",
+        "required": [
+          "void",
+          "refund",
+          "discount",
+          "price_override"
+        ],
+        "properties": {
+          "void": {
+            "type": "number",
+            "description": "Dollar limit for a void without manager approval."
+          },
+          "refund": {
+            "type": "number",
+            "description": "Dollar limit for a refund without manager approval."
+          },
+          "discount": {
+            "type": "number",
+            "description": "Dollar limit for a discount without manager approval."
+          },
+          "price_override": {
+            "type": "number",
+            "description": "Dollar limit for a price override without manager approval."
+          }
+        }
+      },
+      "cash_tolerance": {
+        "type": "number",
+        "description": "Largest drawer variance in dollars (either direction) that needs no follow-up."
+      },
+      "escalation_amount": {
+        "type": "number",
+        "description": "Shortage in dollars at or above which the drawer goes to investigation."
+      },
+      "exceptions": {
+        "type": "array",
+        "description": "Rows of the exception report in report order.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "txn_id",
+            "exception_type",
+            "amount",
+            "approval"
+          ],
+          "properties": {
+            "txn_id": {
+              "type": "string",
+              "description": "Transaction id exactly as written."
+            },
+            "exception_type": {
+              "type": "string",
+              "description": "Kind of exception on the row.",
+              "enum": [
+                "void",
+                "refund",
+                "discount",
+                "price_override"
+              ],
+              "x-cues": {
+                "void": [
+                  "VOID",
+                  "voided sale"
+                ],
+                "refund": [
+                  "REFUND",
+                  "refunded"
+                ],
+                "discount": [
+                  "DISCOUNT",
+                  "manual discount"
+                ],
+                "price_override": [
+                  "PRICE OVERRIDE",
+                  "price overridden"
+                ]
+              },
+              "x-task-values": {
+                "15781": [
+                  "void",
+                  "refund",
+                  "discount",
+                  "price_override"
+                ]
+              }
+            },
+            "amount": {
+              "type": "number",
+              "description": "Dollar amount of the exception."
+            },
+            "approval": {
+              "type": "string",
+              "description": "Who approved the exception on the row.",
+              "enum": [
+                "manager",
+                "none",
+                "self"
+              ],
+              "x-cues": {
+                "manager": [
+                  "approved by manager",
+                  "MGR APPROVED"
+                ],
+                "none": [
+                  "NO APPROVAL",
+                  "not approved"
+                ],
+                "self": [
+                  "cashier self-approved",
+                  "SELF-APPROVED"
+                ]
+              },
+              "x-task-values": {
+                "15781": [
+                  "manager",
+                  "none",
+                  "self"
+                ]
+              }
+            }
+          }
+        }
+      },
+      "cash": {
+        "type": "array",
+        "description": "Drawer count rows in log order.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "drawer_id",
+            "expected_cash",
+            "counted_cash"
+          ],
+          "properties": {
+            "drawer_id": {
+              "type": "string",
+              "description": "Drawer id exactly as written."
+            },
+            "expected_cash": {
+              "type": "number",
+              "description": "Cash the register says should be in the drawer, dollars."
+            },
+            "counted_cash": {
+              "type": "number",
+              "description": "Cash actually counted in the drawer, dollars."
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "store_name": "Harbor Supply Co",
+      "limits": {
+        "void": 50.0,
+        "refund": 75.0,
+        "discount": 40.0,
+        "price_override": 25.0
+      },
+      "cash_tolerance": 5.0,
+      "escalation_amount": 50.0,
+      "exceptions": [
+        {
+          "txn_id": "T-1001",
+          "exception_type": "void",
+          "amount": 62.5,
+          "approval": "none"
+        },
+        {
+          "txn_id": "T-1002",
+          "exception_type": "refund",
+          "amount": 75.0,
+          "approval": "none"
+        },
+        {
+          "txn_id": "T-1003",
+          "exception_type": "discount",
+          "amount": 120.0,
+          "approval": "manager"
+        },
+        {
+          "txn_id": "T-1004",
+          "exception_type": "price_override",
+          "amount": 30.0,
+          "approval": "self"
+        }
+      ],
+      "cash": [
+        {
+          "drawer_id": "D-01",
+          "expected_cash": 850.0,
+          "counted_cash": 847.5
+        },
+        {
+          "drawer_id": "D-02",
+          "expected_cash": 1200.0,
+          "counted_cash": 1131.25
+        },
+        {
+          "drawer_id": "D-03",
+          "expected_cash": 400.0,
+          "counted_cash": 409.0
+        },
+        {
+          "drawer_id": "D-04",
+          "expected_cash": 600.0,
+          "counted_cash": 590.0
+        }
+      ]
+    },
+    {
+      "store_name": "Maple Street Market",
+      "limits": {
+        "void": 30.0,
+        "refund": 60.0,
+        "discount": 25.0,
+        "price_override": 20.0
+      },
+      "cash_tolerance": 2.0,
+      "escalation_amount": 40.0,
+      "exceptions": [
+        {
+          "txn_id": "X-77",
+          "exception_type": "refund",
+          "amount": 45.0,
+          "approval": "self"
+        },
+        {
+          "txn_id": "X-78",
+          "exception_type": "void",
+          "amount": 12.4,
+          "approval": "none"
+        }
+      ],
+      "cash": [
+        {
+          "drawer_id": "R2",
+          "expected_cash": 300.0,
+          "counted_cash": 301.5
+        },
+        {
+          "drawer_id": "R5",
+          "expected_cash": 515.2,
+          "counted_cash": 518.0
+        }
+      ]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "store_name",
+      "exception_reviews",
+      "cash_reviews",
+      "net_variance",
+      "exception_violation_count",
+      "cash_flag_count",
+      "overall"
+    ],
+    "properties": {
+      "store_name": {
+        "type": "string",
+        "x-from-fact": "store_name"
+      },
+      "exception_reviews": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "txn_id",
+            "decision"
+          ],
+          "properties": {
+            "txn_id": {
+              "type": "string",
+              "x-from-fact": "exceptions[].txn_id"
+            },
+            "decision": {
+              "type": "string",
+              "enum": [
+                "adherent",
+                "missing_approval",
+                "self_approved"
+              ]
+            }
+          }
+        }
+      },
+      "cash_reviews": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "drawer_id",
+            "variance",
+            "decision"
+          ],
+          "properties": {
+            "drawer_id": {
+              "type": "string",
+              "x-from-fact": "cash[].drawer_id"
+            },
+            "variance": {
+              "type": "number"
+            },
+            "decision": {
+              "type": "string",
+              "enum": [
+                "within_tolerance",
+                "shortage_document",
+                "shortage_escalate",
+                "overage_document"
+              ]
+            }
+          }
+        }
+      },
+      "net_variance": {
+        "type": "number"
+      },
+      "exception_violation_count": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "cash_flag_count": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "overall": {
+        "type": "string",
+        "enum": [
+          "all_clear",
+          "follow_up",
+          "escalate"
+        ]
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "15781"
+  ]
+}
