@@ -1,0 +1,295 @@
+{
+  "id": "s0276",
+  "title": "Test system modifications to prepare for implementation",
+  "domain": "Computer and Mathematical Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0276"
+  ],
+  "scope": "Given a description of a system modification (change request, release notes, test results and environment facts), decide whether the modification is ready for implementation and report the test outcome, defects and the implementation readiness decision.",
+  "tags": [
+    "software testing",
+    "quality assurance",
+    "change management",
+    "release readiness"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Test a system modification before it is implemented. Report which tests passed and failed, the open defects, and whether it is ready to implement.",
+  "facts_schema": {
+    "type": "object",
+    "required": [
+      "modification",
+      "tests",
+      "defects",
+      "environment"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "modification": {
+        "type": "object",
+        "required": [
+          "change_id",
+          "system_name",
+          "change_type",
+          "requested_by"
+        ],
+        "additionalProperties": false,
+        "description": "Identity of the system modification under test.",
+        "properties": {
+          "change_id": {
+            "type": "string",
+            "description": "Change request identifier as written in the input."
+          },
+          "system_name": {
+            "type": "string",
+            "description": "Name of the system being modified, copied exactly."
+          },
+          "change_type": {
+            "type": "string",
+            "enum": [
+              "feature",
+              "bugfix",
+              "configuration",
+              "security_patch"
+            ],
+            "description": "Kind of change.",
+            "x-cues": {
+              "feature": [
+                "new feature",
+                "feature change",
+                "enhancement"
+              ],
+              "bugfix": [
+                "bug fix",
+                "defect fix",
+                "hotfix"
+              ],
+              "configuration": [
+                "configuration change",
+                "config update"
+              ],
+              "security_patch": [
+                "security patch",
+                "vulnerability fix"
+              ]
+            }
+          },
+          "requested_by": {
+            "type": "string",
+            "description": "Name of the requesting team or person, copied exactly."
+          }
+        }
+      },
+      "tests": {
+        "type": "object",
+        "required": [
+          "total_cases",
+          "passed_cases",
+          "failed_cases",
+          "coverage_percent"
+        ],
+        "additionalProperties": false,
+        "description": "Test execution results for the modification.",
+        "properties": {
+          "total_cases": {
+            "type": "integer",
+            "description": "Total number of test cases executed."
+          },
+          "passed_cases": {
+            "type": "integer",
+            "description": "Number of test cases that passed."
+          },
+          "failed_cases": {
+            "type": "integer",
+            "description": "Number of test cases that failed."
+          },
+          "coverage_percent": {
+            "type": "number",
+            "x-percent": true,
+            "description": "Code coverage of the modified area, stated as a percent."
+          }
+        }
+      },
+      "defects": {
+        "type": "array",
+        "description": "Defects found during testing, one entry per defect in input order.",
+        "items": {
+          "type": "object",
+          "required": [
+            "defect_id",
+            "severity",
+            "status"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "defect_id": {
+              "type": "string",
+              "description": "Defect identifier as written."
+            },
+            "severity": {
+              "type": "string",
+              "enum": [
+                "critical",
+                "major",
+                "minor"
+              ],
+              "description": "Severity of the defect.",
+              "x-cues": {
+                "critical": [
+                  "critical",
+                  "blocker"
+                ],
+                "major": [
+                  "major",
+                  "high severity"
+                ],
+                "minor": [
+                  "minor",
+                  "low severity",
+                  "cosmetic"
+                ]
+              }
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "open",
+                "resolved"
+              ],
+              "description": "Whether the defect is still open.",
+              "x-cues": {
+                "open": [
+                  "open",
+                  "unresolved"
+                ],
+                "resolved": [
+                  "resolved",
+                  "closed",
+                  "fixed"
+                ]
+              }
+            }
+          }
+        }
+      },
+      "environment": {
+        "type": "object",
+        "required": [
+          "test_environment",
+          "test_date"
+        ],
+        "additionalProperties": false,
+        "description": "Where and when the tests ran.",
+        "properties": {
+          "test_environment": {
+            "type": "string",
+            "enum": [
+              "staging",
+              "integration",
+              "production_mirror"
+            ],
+            "description": "Environment the tests ran in.",
+            "x-cues": {
+              "staging": [
+                "staging",
+                "stage environment"
+              ],
+              "integration": [
+                "integration environment",
+                "integration"
+              ],
+              "production_mirror": [
+                "production mirror",
+                "prod-like"
+              ]
+            }
+          },
+          "test_date": {
+            "type": "string",
+            "format": "date",
+            "description": "Date the tests were executed, YYYY-MM-DD."
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "modification": {
+        "change_id": "CR-2041",
+        "system_name": "Harbor Supply Co Order Portal",
+        "change_type": "bugfix",
+        "requested_by": "Billing Team"
+      },
+      "tests": {
+        "total_cases": 48,
+        "passed_cases": 45,
+        "failed_cases": 3,
+        "coverage_percent": 81.5
+      },
+      "defects": [
+        {
+          "defect_id": "DEF-310",
+          "severity": "critical",
+          "status": "open"
+        },
+        {
+          "defect_id": "DEF-312",
+          "severity": "minor",
+          "status": "resolved"
+        }
+      ],
+      "environment": {
+        "test_environment": "integration",
+        "test_date": "2026-02-11"
+      }
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "change_id",
+      "tests_run",
+      "tests_failed",
+      "open_defects",
+      "ready_for_implementation",
+      "test_date"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "change_id": {
+        "type": "string",
+        "x-from-fact": "modification.change_id"
+      },
+      "tests_run": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "tests_failed": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "open_defects": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "ready_for_implementation": {
+        "type": "boolean"
+      },
+      "test_date": {
+        "type": "string",
+        "format": "date"
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "14639"
+  ]
+}
