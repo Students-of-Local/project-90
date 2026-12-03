@@ -30,7 +30,9 @@ from p90.factory.generate import normalized, private_dir, write_private
 from p90.factory.lanes import git_env
 from p90.factory.ledger import state_dir
 from p90.factory.outcomes import outcomes
-from p90.factory.queue import GIT_SAFE, OLDER_SPEC_REASON, GradeContext, HeldoutFailed, OlderSpec, QueueError
+from p90.factory.queue import (
+    GIT_SAFE, OLDER_SPEC_REASON, DecisionServerDown, GradeContext, HeldoutFailed, OlderSpec, QueueError,
+)
 from p90.factory.router import model_family
 from p90.factory.sandbox import sandbox_executor
 from p90.security import scan_path
@@ -270,12 +272,17 @@ class Grader:
         if any(set(hashes) & set(entry["case_hashes"]) if "case_hashes" in entry else entry.get("heldout_sha256") == cases
                for entry in saved):
             raise HeldoutFailed(CASES_REUSED)
-        manifest = json.loads((root / "skills" / sid / "manifest.json").read_text(encoding="utf-8"))
-        if manifest.get("decision_model"):  # a down server must spend no attempt and no cases: retry later
+        try:
+            manifest = json.loads((root / "skills" / sid / "manifest.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            manifest = None
+        if not isinstance(manifest, dict):
+            raise QueueError("held-out gate failed: manifest.json is not a JSON object")
+        if manifest.get("decision_model"):  # a down server must spend no attempt and no cases: the queue waits
             try:
                 probe(decision_url())
             except DecisionError:
-                raise QueueError("decision server down") from None
+                raise DecisionServerDown("decision server down") from None
         shutil.copyfile(ctx.heldout, root / "skills" / sid / "evals" / "heldout.jsonl")
         model, before = protocol["student_model"], attempts.read_log(root)
         try:

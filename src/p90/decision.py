@@ -7,6 +7,7 @@ one forward pass at POST <base>/v1/systemone. Standard library only.
 """
 from __future__ import annotations
 
+import http.client
 import json
 import os
 import re
@@ -107,6 +108,12 @@ class DecisionError(Exception):
     """The decision backend could not answer: transport error, bad status, bad body or a missing answer."""
 
 
+class DecisionUnavailable(DecisionError):
+    """The decision server is out of reach: no connection, a timeout, a non-200 status or a body that is not JSON.
+
+    A missing or invalid answer from a server that did reply stays a plain DecisionError."""
+
+
 def _answer_ok(question: dict, answer: Any) -> bool:
     if not isinstance(answer, dict):
         return False
@@ -141,17 +148,17 @@ class DecisionBackend:
                 body = resp.read()
         except urllib.error.HTTPError as exc:
             exc.close()
-            raise DecisionError(f"HTTP {exc.code} from {url}") from exc
-        except (urllib.error.URLError, OSError) as exc:
-            raise DecisionError(f"could not reach {url}: {getattr(exc, 'reason', exc)}") from exc
+            raise DecisionUnavailable(f"HTTP {exc.code} from {url}") from exc
+        except (urllib.error.URLError, OSError, http.client.HTTPException) as exc:
+            raise DecisionUnavailable(f"could not reach {url}: {getattr(exc, 'reason', exc)}") from exc
         finally:
             self._local.latency_ms = round((time.perf_counter() - t0) * 1000.0, 1)
         if status != 200:
-            raise DecisionError(f"HTTP {status} from {url}")
+            raise DecisionUnavailable(f"HTTP {status} from {url}")
         try:
             parsed = json.loads(body.decode("utf-8"))
         except (UnicodeDecodeError, ValueError) as exc:
-            raise DecisionError(f"body from {url} is not JSON") from exc
+            raise DecisionUnavailable(f"body from {url} is not JSON") from exc
         answers = parsed.get("answers") if isinstance(parsed, dict) else None
         if not isinstance(answers, dict):
             raise DecisionError(f"no answers object from {url}")
@@ -169,7 +176,7 @@ def decision_url() -> str | None:
 def probe(base_url: str | None, timeout: float = 10.0) -> None:
     """Ask the decision server one trivial question; raise DecisionError when it cannot answer."""
     if not base_url:
-        raise DecisionError(f"no decision server: {DECISION_URL_ENV} is unset")
+        raise DecisionUnavailable(f"no decision server: {DECISION_URL_ENV} is unset")
     question = {"ready": {"type": "noul", "instructions": "Is this text non-empty?"}}
     DecisionBackend(base_url, timeout=timeout).decide("ok", question)
 

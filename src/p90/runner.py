@@ -16,7 +16,7 @@ from typing import Any
 
 from p90.backends import LocalBackend, ModelInfo
 from p90.decision import (
-    DECISION_MODELS, DecisionBackend, DecisionError, apply_decisions, build_questions, decision_fields,
+    DECISION_MODELS, DecisionBackend, DecisionError, DecisionUnavailable, apply_decisions, build_questions, decision_fields,
     decision_record, decision_url,
 )
 from p90.schema import MAX_TOASTER_PARAMS_B, SkillSpec, load_jsonl, load_skill, repo_root, resolve_bare_output_schema
@@ -195,6 +195,8 @@ def run_trial(
         try:
             answers = decision.decide(input_text, build_questions(fields, skill_text))
         except DecisionError as exc:
+            if mode == "distilled" and isinstance(exc, DecisionUnavailable):
+                raise  # a shipped skill's server outage is not the skill failing a case; hybrid records it
             message = f"decision backend error: {exc}"
             return HybridTrialRecord(
                 case_id=str(case["id"]),

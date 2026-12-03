@@ -45,6 +45,8 @@ REPLY_LOST_RECHECK_SECONDS = 600
 GATE_SLICE_SECONDS = 30.0  # a gated sleep sees a closed gate within this long
 # A closed lane is not the stage's fault, so these parks do not use up a try.
 LANE_WAITS = (NoOpenLane, LaneExhausted, BatchPending)
+DECISION_RECHECK_SECONDS = 300  # nor is a skill's decision server that is down: the queue asks it again this often
+DECISION_WAIT = "decision server down; tries again in 5 minutes"
 FAMILY_ID = re.compile(r"[a-z0-9][a-z0-9-]{0,63}")
 QUEUE_REASON_MAX = 120  # a pause reason in a board note is cut to this many characters
 # The live board has its own stage names; writing the spec and the generator is authoring there.
@@ -119,6 +121,10 @@ def floor_rewind_reason(stage: str, floor: str) -> str:
 
 class HeldoutFailed(QueueError):
     """The blind grading failed: terminal for this attempt, so the family fails at once with no retries."""
+
+
+class DecisionServerDown(QueueError):
+    """The skill's decision server did not answer before held-out grading began: no try is spent, and it waits."""
 
 
 class Stopping(BaseException):
@@ -1501,6 +1507,9 @@ class Queue:
         except LANE_WAITS as error:
             self._park(family_id, str(error), counted=False, wait=wait_note(error))
             self.wakes.append(self._wake(error))
+        except DecisionServerDown as error:
+            self._park(family_id, str(error), counted=False, wait=DECISION_WAIT)
+            self.wakes.append(self.now() + timedelta(seconds=DECISION_RECHECK_SECONDS))
         except HeldoutHold as error:
             if error.counted:  # seen under the grading lock after the try was counted: give it back
                 self._park(family_id, str(error), counted=False, hold=True)
