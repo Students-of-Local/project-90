@@ -630,7 +630,7 @@ class Author:
             )
 
     def generate(self, ctx: StageContext, script: Path, seeds: list[str], per_task: int, split: str,
-                 family: dict) -> list[dict]:
+                 family: dict, facts: list | None = None) -> list[dict]:
         """The script's facts rows for each seed, each given its expected by the spec's answer key (rule 1) in one
         run, so an answer key that fails every row of the reply is told from one that fails some. Then the variety
         gate (rule 4) runs on the whole split's facts, so a refusal is charged to the split's writer, as coverage and
@@ -647,6 +647,8 @@ class Author:
         filled = answer_rows(rows, ctx.worktree / paths["answer"], manifest.get("facts_schema"), self.sandbox,
                              manifest.get("output_schema"))
         variety_gate(rows, manifest["facts_schema"], family, split)
+        if facts is not None:  # each row's facts, in row order, for a gate that needs them after answer_rows
+            facts.extend(row["facts"] for row in rows)
         return filled
 
     def spec_author(self, family_id: str) -> str:
@@ -734,9 +736,10 @@ class Author:
         return rows, model
 
     def generator_b(self, ctx, family, schema, check, per_task, dev, shared, validation_model: str) -> list[dict]:
-        """Sees the family file, the facts schema and the spec's facts examples only: never SKILL.md or the dev cases. `dev` holds
-        the dev and validation rows, both committed, so neither may share a case with the blind ones. Its writer is
-        from neither the spec author's family nor the validation writer's."""
+        """Sees the family file, the facts schema and the spec's facts examples only: never SKILL.md or the dev
+        cases. `dev` holds the dev and validation rows, both committed, so neither may share a case with the blind
+        ones, and no blind row may reuse an example's values (overlap_gate). Its writer is from neither the spec
+        author's family nor the validation writer's."""
         author = self.author_family(ctx.family_id)
         kind = "heldout_gen_not_google" if author == "google" else "heldout_gen_not_anthropic"
         folder = self.heldout_dir(ctx.family_id)
@@ -746,10 +749,12 @@ class Author:
                                                HELDOUT_GEN, kind, banned)
         script = folder / "gen_heldout.py"
         write_private(script, text)
+        manifest = json.loads((ctx.worktree / skill_paths(ctx.family_id)["manifest"]).read_text(encoding="utf-8"))
+        facts: list = []
         try:
-            rows = self.generate(ctx, script, [seed], per_task, "held-out", family)
+            rows = self.generate(ctx, script, [seed], per_task, "held-out", family, facts)
             data_gate(rows, family, per_task, check, schema, self.sandbox)
-            overlap_gate(rows, dev)
+            overlap_gate(rows, dev, facts, manifest.get("facts_examples"), manifest.get("facts_schema"))
         except GateFailed as error:
             self.fail(ctx, model, f"held-out {error}", HELDOUT_GEN)
         record_outcome(self.ledger, ctx.family_id, HELDOUT_GEN, model, True)

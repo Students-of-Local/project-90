@@ -1105,12 +1105,27 @@ def data_gate(rows: list[dict], family: dict, per_task: int, check: Path, schema
             raise GateFailed("mutation", f"row {number} ({kind})")
 
 
-def overlap_gate(heldout: list[dict], dev: list[dict]) -> None:
+def overlap_gate(heldout: list[dict], dev: list[dict], facts: list | tuple = (), examples=None,
+                 facts_schema=None) -> None:
     """No held-out input equals a dev input, no ids are shared, and no dev value is, or holds as text, a held-out
-    value the queue's leak check would refuse at commit. `dev` is every committed row: dev and validation."""
+    value the queue's leak check would refuse at commit. `dev` is every committed row: dev and validation.
+
+    Nor does a held-out row reuse the spec's `facts_examples`, which the manifest and often SKILL.md hold: its facts
+    (`facts[n]`, aligned with `heldout`) equal to an example's, or one of its non-enum string facts or expected
+    strings equal to an example's non-enum string fact. Enum values are the task's vocabulary, which the variety
+    gate makes every split use, so they are not compared."""
     dev_inputs, dev_ids = {normalized(row["input"]) for row in dev}, {row["id"] for row in dev}
     for number, row in enumerate(heldout, 1):
         if normalized(row["input"]) in dev_inputs or row["id"] in dev_ids:
+            raise GateFailed("overlap", f"row {number}")
+    shown = examples if isinstance(examples, list) else []
+    taken = {_canon(example) for example in shown}
+    reused = {_canon(value) for example in shown for value in free_strings(example, facts_schema)} - {""}
+    for number, row in enumerate(heldout, 1):
+        own = facts[number - 1] if number <= len(facts) else None
+        leaves = {_canon(value) for value in free_strings(own, facts_schema)}
+        leaves |= {_canon(node) for node in _nodes(row["expected"]) if isinstance(node, str)}
+        if (own is not None and _canon(own) in taken) or leaves & reused:
             raise GateFailed("overlap", f"row {number}")
     needles, texts = heldout_values(json.dumps(row) for row in heldout)
     for number, row in enumerate(dev, 1):
@@ -1119,6 +1134,12 @@ def overlap_gate(heldout: list[dict], dev: list[dict]) -> None:
         flat = [" ".join(json.dumps(row, ensure_ascii=escaped).split()) for escaped in (False, True)]
         if any(form in text for form in texts for text in flat):  # a held-out text inside a value, as the queue refuses
             raise GateFailed("overlap", f"dev row {number}")
+
+
+def free_strings(facts, schema) -> list[str]:
+    """The string leaves of `facts` that are not `enum` values under `schema`; none when the facts do not fit it."""
+    return [value for _path, value, node in named_fact_leaves(facts, schema) or ()
+            if isinstance(value, str) and "enum" not in node]
 
 
 def validation_gate(rows: list[dict], dev: list[dict]) -> None:

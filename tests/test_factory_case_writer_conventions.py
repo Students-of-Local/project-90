@@ -6,6 +6,7 @@ Case 3: generator A's prompt is unchanged.
 Case 4: the spec prompt asks each string fact's description to say what the value includes, and lets an `integer`
 field accept a whole float (30.0, never 30.4) while `number` fields keep the tolerance and "30" still fails.
 Case 6: a checker that follows that rule still passes the mutation gate, which turns a number into "1".
+Case 7: no held-out row reuses an example's non-enum string or whole facts; enum values may repeat.
 (Case 5 was dropped: the spec gate refuses a spec without facts_examples before any generator runs.)
 """
 from __future__ import annotations
@@ -15,10 +16,12 @@ import tempfile
 import unittest
 from pathlib import Path
 from string import Template
+from unittest import mock
 
 from p90.factory.author import REPLY_FORMAT, Author, fill
-from p90.factory.generate import GateFailed, data_gate, mutations
+from p90.factory.generate import GateFailed, data_gate, mutations, overlap_gate, variety_gate
 from p90.factory.outcomes import record_outcome
+from p90.factory.queue import QueueError
 from tests.factory_family_fixtures import (
     FAMILY_ID, GEN_HELDOUT, GEN_VALIDATION, MANIFEST, FakeRouter, context, family, generator, make_worktree, reply,
     spec_commit, test_sandbox,
@@ -60,11 +63,11 @@ class CaseWriterPrompts(unittest.TestCase):
         self.worktree = make_worktree(self.root)
         spec_commit(self.worktree)
 
-    def run_gen(self) -> dict[str, str]:
+    def run_gen(self, gen_b: str = GEN_HELDOUT) -> dict[str, str]:
         """The generator stage's three prompts, by kind of writer."""
         replies = [(reply({f"{SKILL}/gen/gen_dev.py": generator()}), "claude-haiku-5-5"),
                    (reply({"gen_validation.py": generator(GEN_VALIDATION)}), "gpt-oss-120b"),
-                   (reply({"gen_heldout.py": generator(GEN_HELDOUT)}), "gemini-3.1-flash-lite")]
+                   (reply({"gen_heldout.py": generator(gen_b)}), "gemini-3.1-flash-lite")]
         router = FakeRouter(self.root / "ledger", replies)
         record_outcome(router.ledger, FAMILY_ID, "spec", "claude-haiku-5-5", True)
         Author(router=router, sandbox=test_sandbox, model="student-1", state=self.root / "state")(
@@ -92,6 +95,20 @@ class CaseWriterPrompts(unittest.TestCase):
                       facts_schema=json.dumps(loaded["facts_schema"], indent=2, ensure_ascii=False))
         self.assertEqual(self.run_gen()["a"], before)
         self.assertNotIn("$facts_examples", (PROMPTS / "generator_a.md").read_text(encoding="utf-8"))
+
+    def test_case_7_the_overlap_gate_gets_each_blind_rows_facts_and_the_examples(self) -> None:
+        with mock.patch("p90.factory.author.overlap_gate", wraps=overlap_gate) as spy:
+            self.run_gen()
+        _rows, _dev, facts, examples, schema = spy.call_args.args
+        self.assertEqual((len(facts), examples, schema), (10, MANIFEST["facts_examples"], MANIFEST["facts_schema"]))
+        self.assertTrue(all(fact["name"].startswith("zed") for fact in facts))
+
+    def test_case_7_a_blind_row_naming_an_examples_item_is_refused_by_number(self) -> None:
+        reuse = GEN_HELDOUT.replace('name = f"zed{args.seed}x{sample}x{k}"',
+                                    'name = "bolt" if (sample, k) == (11, 2) else f"zed{args.seed}x{sample}x{k}"')
+        with self.assertRaisesRegex(QueueError, r"^held-out gate overlap failed: row 8$") as caught:
+            self.run_gen(reuse)
+        self.assertNotIn("bolt", str(caught.exception))
 
 
 class SpecPromptConventions(unittest.TestCase):
@@ -128,6 +145,60 @@ class EqualNumbersAndTheMutationGate(unittest.TestCase):
         self.assertEqual(namespace["check_grade"](case, '{"count": 30.0, "name": "a"}'), [])
         self.assertTrue(namespace["check_grade"](case, '{"count": 30.4, "name": "a"}'))
         self.assertTrue(namespace["check_grade"](case, '{"count": "30", "name": "a"}'))
+
+
+ENUM_SCHEMA = {
+    "type": "object", "additionalProperties": False, "required": ["branch", "status", "count"],
+    "properties": {"branch": {"type": "string", "description": "The branch name with its Branch suffix."},
+                   "status": {"type": "string", "enum": ["open", "closed"],
+                              "x-cues": {"open": ["open"], "closed": ["closed"]}, "description": "Ticket state."},
+                   "count": {"type": "integer", "description": "Tickets."}},
+}
+BRANCH_EXAMPLES = [{"branch": "Harbor Branch", "status": "open", "count": 3}]
+WORDS = ["Desk log", "Shift sheet", "Queue board", "Branch tally", "Ticket roll"]
+
+
+def blind(branches, statuses, expected=lambda n, branch: {"total": n}) -> tuple[list[dict], list[dict]]:
+    """Held-out rows and their facts, two tasks, varied wording, counts 10 and up."""
+    rows, facts = [], []
+    for n, (branch, status) in enumerate(zip(branches, statuses)):
+        rows.append({"id": f"h-{n}", "sample_no": 10 + n % 2, "expected": expected(n, branch),
+                     "input": f"{WORDS[n // 2]}: {branch} has {10 + n} {status} tickets"})
+        facts.append({"branch": branch, "status": status, "count": 10 + n})
+    return rows, facts
+
+
+class HeldoutReusesNoExample(unittest.TestCase):
+    def check(self, rows, facts, examples=BRANCH_EXAMPLES, schema=ENUM_SCHEMA) -> None:
+        overlap_gate(rows, [], facts, examples, schema)
+
+    def test_case_7_a_fresh_name_and_a_shared_enum_value_pass_both_gates(self) -> None:
+        statuses = ["open", "open", "closed", "closed", "open", "closed"]  # each task gets both values
+        rows, facts = blind([f"Quay{n} Branch" for n in range(6)], statuses)
+        self.check(rows, facts)  # "open" is the example's value too: enum values are vocabulary
+        variety_gate([{**row, "facts": fact} for row, fact in zip(rows, facts)], ENUM_SCHEMA, family(2), "held-out")
+
+    def test_case_7_an_examples_string_fact_reused_is_refused_without_its_value(self) -> None:
+        rows, facts = blind(["Quay Branch", "Harbor  Branch", "Mill Branch"], ["open", "closed", "open"])
+        with self.assertRaises(GateFailed) as caught:
+            self.check(rows, facts)
+        self.assertEqual(str(caught.exception), "gate overlap failed: row 2")
+
+    def test_case_7_an_examples_string_in_the_expected_answer_is_refused(self) -> None:
+        rows, facts = blind(["Quay Branch", "Mill Branch"], ["open", "closed"],
+                            lambda n, branch: {"label": "Harbor Branch" if n else branch})
+        with self.assertRaisesRegex(GateFailed, r"^gate overlap failed: row 2$"):
+            self.check(rows, facts)
+
+    def test_case_7_facts_equal_to_an_example_are_refused(self) -> None:
+        schema = {**ENUM_SCHEMA, "required": ["status", "count"],
+                  "properties": {k: v for k, v in ENUM_SCHEMA["properties"].items() if k != "branch"}}
+        examples = [{"status": "open", "count": 11}]
+        rows, facts = blind(["a", "b"], ["open", "open"])
+        facts = [{"status": fact["status"], "count": fact["count"]} for fact in facts]
+        self.check(rows[:1], facts[:1], examples, schema)  # same enum value, other count
+        with self.assertRaisesRegex(GateFailed, r"^gate overlap failed: row 2$"):
+            self.check(rows, facts, examples, schema)
 
 
 if __name__ == "__main__":
