@@ -7,6 +7,7 @@ import dataclasses
 import io
 import json
 import os
+import re
 import tempfile
 import unittest
 from pathlib import Path
@@ -17,12 +18,14 @@ from p90.cli import main
 from p90.factory.author import Author
 from p90.factory.ledger import STATE_ENV
 from p90.factory.queue import (
-    DeterministicGate, HeldoutFailed, Queue, QueueError, failure_class, feedback_block,
+    DeterministicGate, HeldoutFailed, Queue, QueueError, board_event, failure_class, feedback_block,
 )
 from p90.factory.router import LaneExhausted, NoOpenLane
 from p90.honesty import FIXES
 from tests.factory_family_fixtures import FakeRouter, context, make_worktree, spec_commit, test_sandbox
-from tests.test_factory_queue import TEST_CASES, QueueHarness, stage_file, write_cases
+from tests.test_factory_grader import SKILL_MD_PATH
+from tests.test_factory_queue import TEST_CASES, QueueHarness, no_auto_rewinds, stage_file, write_cases
+from tests.test_factory_renderer_wiring import FIXED_MD, Wiring
 from tests.test_factory_router import CFG, FAKE
 
 AUDIT = "dev eval gate failed: checker audit: HONESTY_RUNTIME_LEAKS_EXPECTED (scripts/check.py)"
@@ -30,6 +33,10 @@ MISS = "dev 3 failures (1 dev, 2 validation) after 3 fix rounds"
 MISS_HINT = ("The last skill still failed 1 dev and 2 validation rows after 3 fix rounds; make the rules in SKILL.md "
              "cover the row layouts and edge cases the dev rows show.")
 NEVER_RETRIED = "a family that failed at held-out grading or later is never retried"
+
+
+class Killed(BaseException):
+    """A kill: nothing in the queue catches it."""
 
 
 def failing(stage: str, error: BaseException, seen: list | None = None):
@@ -251,6 +258,72 @@ class AutoCorrectCase(QueueHarness):
         self.resume(failing("spec", QueueError("reply not parseable")), 3)
         self.assertEqual((self.queue._feedback("f1", "spec") != "", self.queue._feedback("f1", "generator")), (True, ""))
 
+    def test_a_later_round_checker_audit_is_a_counted_try(self) -> None:
+        self.resume(failing("dev_eval", QueueError(AUDIT)))  # what dev_eval raises for a finding after a fix round
+        self.assertEqual(self.where(), ("generator", "queued", 1))
+        self.assertEqual(self.lines("rewinds.jsonl"), [])
+
+    def test_an_automatic_rewind_is_logged_before_the_row_moves(self) -> None:
+        runner = failing("spec", QueueError("gate scan failed"))
+        self.resume(runner, 2)
+        update = self.queue._update
+
+        def killed_on_the_move(family_id: str, **fields) -> None:
+            if fields.get("stage") == "claimed":
+                raise Killed()
+            update(family_id, **fields)
+        with mock.patch.object(self.queue, "_update", killed_on_the_move), self.assertRaises(Killed):
+            self.resume(runner)
+        self.assertEqual((self.queue._auto_used("f1", "writer"), self.where()[0], self.where()[2]), (1, "claimed", 3))
+        self.queue = Queue(self.repo, self.state, cfg=CFG, env=FAKE, grader=self.queue.grader)  # a new process
+        self.resume(runner)
+        self.assertEqual((len(self.lines("rewinds.jsonl")), self.where()), (2, ("claimed", "queued", 0)))
+        self.resume(runner, 3)  # the logged rewind counted: the budget of 2 is spent
+        self.assertEqual((len(self.lines("rewinds.jsonl")), self.where()), (2, ("claimed", "failed", 3)))
+
+    def test_an_unwritable_log_fails_the_family_instead_of_escaping(self) -> None:
+        append = self.queue._append_log
+
+        def full_disk(name: str, line: str) -> None:
+            if name in ("rewinds.jsonl", "retries.jsonl"):
+                raise OSError("no space left")
+            append(name, line)
+        with mock.patch.object(self.queue, "_append_log", full_disk):
+            self.resume(failing("spec", QueueError("gate scan failed")), 3)
+        self.assertEqual((self.where(), self.lines("rewinds.jsonl")), (("claimed", "failed", 3), []))
+
+    def test_an_unwritable_log_fails_an_infra_retry_instead_of_escaping(self) -> None:
+        self.to_heldout()
+        self.queue.grader = grader(QueueError("protocol changed"))
+        with mock.patch.object(self.queue, "_append_log", mock.Mock(side_effect=OSError("no space left"))):
+            self.resume(failing("x", AssertionError()), 3)
+        self.assertEqual((self.where(), self.lines("retries.jsonl")), (("dev_eval", "failed", 3), []))
+
+    @no_auto_rewinds
+    def test_a_failed_gate_says_one_try(self) -> None:
+        self.resume(failing("dev_eval", DeterministicGate(AUDIT)))
+        self.assertEqual(self.where(), ("generator", "failed", 1))
+        [event] = [e for e in self.events if e["status"] == "failed"]
+        self.assertEqual(event["reason"], f"1 try: {AUDIT}")
+        self.assertTrue(board_event(event)["note"].startswith(f"f1 dev_eval failed (1 try: {AUDIT}); parked"))
+
+
+class CheckerAuditRounds(Wiring):
+    """Only a round 0 checker audit finding is a DeterministicGate; after a fix round it is a normal try."""
+    FINDING = "HONESTY_CHECKER_ACCEPT_INVALID (scripts/check.py)"
+
+    def test_a_round_0_finding_is_a_deterministic_gate(self) -> None:
+        self.checker_audit.side_effect = [self.FINDING]
+        with self.assertRaises(DeterministicGate):
+            self.run_dev([], {SKILL_MD_PATH: FIXED_MD})
+
+    def test_a_round_1_finding_after_the_fixer_is_a_normal_try(self) -> None:
+        self.checker_audit.side_effect = [None, self.FINDING]
+        with self.assertRaisesRegex(QueueError, f"^dev eval gate failed: checker audit: {re.escape(self.FINDING)}$") as caught:
+            self.run_dev([1], {SKILL_MD_PATH: FIXED_MD})
+        self.assertNotIsInstance(caught.exception, DeterministicGate)
+        self.assertEqual((self.results, self.router.replies), ([], []))  # round 0 ran and the fixer replied
+
 
 class FailureClass(unittest.TestCase):
     def test_classes(self) -> None:
@@ -260,7 +333,6 @@ class FailureClass(unittest.TestCase):
             ("dev_eval", MISS, False, "dev_miss"),
             ("spec", "family file factory/families/s0027.json is missing", False, "missing_family"),
             ("heldout", "protocol changed", False, "preheldout_infra"),
-            ("heldout", "decision server down", False, "preheldout_infra"),
             ("heldout", "protocol changed; parked after 1 automatic retries until a person acts", False, "preheldout_infra"),
             ("heldout", "protocol changed", True, "verdict"),
             ("heldout", "OSError", False, "other"),

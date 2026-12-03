@@ -132,7 +132,7 @@ AUTO_CAUSE = "auto"
 AUTO_REWINDS = 2  # writer failures before held-out grading
 AUTO_DEV_REWINDS = 1  # dev fix-loop misses, counted apart
 AUTO_INFRA_RETRIES = 1  # held-out failures before any eval attempt began; not counted against MAX_RETRIES
-INFRA_REASONS = ("protocol changed", "decision server down")
+INFRA_REASONS = ("protocol changed",)
 WRITER_STAGES = ("claimed", "spec", "generator", "dev_eval")
 DEV_MISS = re.compile(r"dev (\d+) failures \((\d+) dev, (\d+) validation\) after (\d+) fix rounds")
 # What the queue adds to a failed row's parked_reason after its budget; failure_class reads the reason without it.
@@ -1263,7 +1263,10 @@ class Queue:
             "attempts_before": row["attempts"], "parked_reason_before": row["parked_reason"],
             "reason": reason, "retry": number,
         }
-        self._append_log("retries.jsonl", json.dumps({**record, "cause": cause} if cause else record))  # before the row moves
+        try:  # before the row moves: no retry goes unlogged
+            self._append_log("retries.jsonl", json.dumps({**record, "cause": cause} if cause else record))
+        except OSError as error:
+            raise QueueError(f"{family_id} was not requeued: retries.jsonl was not written ({type(error).__name__})") from None
         try:
             self._update(family_id, status="queued", attempts=0, parked_reason=note)
         except Exception as error:
@@ -1376,20 +1379,24 @@ class Queue:
         if rebuild:  # the attempts it starts from, which `_heldout_started` no longer counts
             record["heldout_attempts_before"] = len(list(self._heldout_folder(family_id).glob("attempt-*.json")))
         line = json.dumps({**record, "cause": cause} if cause else record)
-        if rebuild:  # this line alone allows one rebuild: written before the row moves, so none goes unlogged
+        # A rebuild's line alone allows it, and an automatic rewind's counts against its budget: both are written before
+        # the row moves, so a kill between the two never leaves one unlogged.
+        early = rebuild or cause == AUTO_CAUSE
+        if rebuild:
             try:
                 (self._heldout_folder(family_id) / "seed").unlink(missing_ok=True)
             except OSError as error:
                 raise QueueError(f"the held-out seed of {family_id} was not removed ({type(error).__name__}); "
                                  "the family was not rewound") from None
+        if early:
             try:
                 self._append_log("rewinds.jsonl", line)
             except OSError as error:
-                raise QueueError(f"{family_id} was not rewound: rewinds.jsonl was not written "
-                                 f"({type(error).__name__}); its held-out seed was removed") from None
+                raise QueueError(f"{family_id} was not rewound: rewinds.jsonl was not written ({type(error).__name__})"
+                                 + ("; its held-out seed was removed" if rebuild else "")) from None
         self._update(family_id, stage=STAGES[0], status="queued", attempts=attempts, parked_reason=note,
                      last_commit=commit)
-        if not rebuild:
+        if not early:
             try:  # logged once the row has moved, as `_emit` is: no logged rewind that never happened
                 self._append_log("rewinds.jsonl", line)
             except OSError as error:
@@ -1669,7 +1676,8 @@ class Queue:
             self._exhausted(family_id)  # a verdict: it fails, and failure_class never lets the queue correct it
             self.wakes.append(None)
         except DeterministicGate as error:  # the same files fail the same way on every try: none is spent again
-            self._update(family_id, parked_reason=str(error), lane_last_used=self._last_lane(family_id), status="queued")
+            self._update(family_id, parked_reason=str(error), lane_last_used=self._last_lane(family_id), status="queued",
+                         attempts=max(self.row(family_id)["attempts"], 1))  # the one try it took
             self._exhausted(family_id)
             self.wakes.append(None if self.row(family_id)["status"] == "failed" else self.now())
         except (RouteError, QueueError) as error:
@@ -1832,7 +1840,8 @@ class Queue:
         """Mark the family failed for a person; `note` is the feed's words when the queue has its own."""
         row = self.row(family_id)
         self._update(family_id, status="failed")
-        self._emit(family_id, self._attempting(row), "failed", f"{row['attempts']} tries: {row['parked_reason']}",
+        tries = "1 try" if row["attempts"] == 1 else f"{row['attempts']} tries"
+        self._emit(family_id, self._attempting(row), "failed", f"{tries}: {row['parked_reason']}",
                    **({"note": self.ledger.redact(note)} if note else {}))
         self._prune(family_id)
 
