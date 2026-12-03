@@ -417,3 +417,28 @@ class GateOrderAndExistingFixtures(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+S0167_REGISTER = """Port of Tacoma customs entry register, week 47
+Entry    Shipment  Importer              Goods                  Entered value  General duty  Add-on tariff
+E-4410   LOG-2631  Cedar Bay Supply      copper tubing          USD 8,120.00   3.0%          0.0%
+E-4411   LOG-2666  North Harbor Imports  steel fittings, nesoi  USD 27,645.00  10.0%         3.5%
+E-4412   LOG-2690  Ridgeway Tools        hand saws              USD 4,310.00   5.5%          1.0%
+"""
+S0167_PROSE = ("North Harbor Imports booked LOG-2666 through the east port on Tuesday. The broker put the customs value "
+               "of the steel fittings at $27,645.00, and the schedule line for those fittings carries a 10.0% general "
+               "duty plus a 3.5% additional tariff, which the importer has asked the broker to confirm before release.")
+S0167_FORM = ("ENTRY FORM\nShipment ID: LOG-2666\nDeclared value: 27,645.00\nDuty rate percent: 10.0\n"
+              "Tariff rate percent: 3.5\nSigned: broker")
+
+
+class GeneratorALayouts(unittest.TestCase):
+    """generator_a.md names 3 layouts for dev rows and warns that a bare labeled form is refused; both hold."""
+
+    def test_each_named_layout_passes_the_row_gates(self) -> None:
+        for name, text in (("register", S0167_REGISTER), ("prose", S0167_PROSE), ("packet", S0167_DOCUMENT)):
+            with self.subTest(layout=name):
+                self.assertEqual(accepted(S0167_FACTS, S0167_SCHEMA, text), "accepted")
+
+    def test_a_bare_labeled_form_is_refused(self) -> None:
+        self.assertNotEqual(accepted(S0167_FACTS, S0167_SCHEMA, S0167_FORM), "accepted")

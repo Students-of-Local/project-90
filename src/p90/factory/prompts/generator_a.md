@@ -45,10 +45,12 @@ the facts it states; the family's answer key computes the expected answer from t
   - Write numbers of 1,000 or more with thousands commas (`233,000`) in some rows and as plain digits
     (`233000`) in others.
   - Name a figure by its abbreviation (`YTD`, `PO`, `qty`) in some rows and only in plain words in others.
-  - Lay the input out in at least 3 ways across a task's rows: a register or table, running prose, a form of
-    labeled fields, or a packet of several short documents. Change the field order too, and give each labeled
-    fact at least 2 labels across the rows (a synonym, an abbreviation, or a form's own field name), so no one
-    layout or label is the only one the skill sees. Blind cases are laid out by another writer.
+  - Lay the input out 3 ways across a task's rows: a register or table with other rows and columns around the
+    figures, running prose, and a packet of several short documents. Change the field order too, and name each
+    fact at least 2 ways across the rows (a synonym or an abbreviation), so no one layout or label is the only
+    one the skill sees. Every figure still sits among the document's other content: a bare form of one labeled
+    figure per line is refused (`preextracted input` or `fact not in input`). Blind cases are laid out by
+    another writer.
   - When an enum's value names could be read in their everyday sense (within, below or above a limit; on or
     over budget), phrase the comparison with everyday synonyms (maximum, limit, ceiling, cap) and include
     values on both sides of the boundary and exactly at it.
