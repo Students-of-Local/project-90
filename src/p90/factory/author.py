@@ -573,6 +573,8 @@ class Author:
         shared = {  # no checker or answer key: a generator writes facts, and answer.py alone sets each expected
             "family_json": json.dumps(family, indent=2, ensure_ascii=False), "per_task": str(per_task),
             "facts_schema": json.dumps(manifest.get("facts_schema"), indent=2, ensure_ascii=False),
+            # the spec author's own examples, written before any case: B and C follow their string conventions
+            "facts_examples": json.dumps(manifest.get("facts_examples") or [], indent=2, ensure_ascii=False),
         }
         prompt = fill("generator_a.md", family_id=ctx.family_id, manifest=manifest_text.strip(),
                       reply_format=Template(REPLY_FORMAT).substitute(allowed=paths["gen"]), **shared)
@@ -675,8 +677,8 @@ class Author:
         unknown or one of `banned`, (family, whose family it is) pairs checked in order. The router skips the banned
         families' candidates first, so no refused reply is bought; the checks here are the backstop.
 
-        The prompt sees the family file and the facts schema only: never SKILL.md, the checker, the answer key or the
-        dev cases.
+        The prompt sees the family file, the facts schema and the spec's facts examples only: never SKILL.md, the
+        checker, the answer key or the dev cases.
         Returns the reply's model and the script's text.
         """
         prompt = fill(prompt_name, reply_format=Template(REPLY_FORMAT).substitute(allowed=script), **shared)
@@ -732,7 +734,7 @@ class Author:
         return rows, model
 
     def generator_b(self, ctx, family, schema, check, per_task, dev, shared, validation_model: str) -> list[dict]:
-        """Sees the family file and the facts schema only: never SKILL.md or the dev cases. `dev` holds
+        """Sees the family file, the facts schema and the spec's facts examples only: never SKILL.md or the dev cases. `dev` holds
         the dev and validation rows, both committed, so neither may share a case with the blind ones. Its writer is
         from neither the spec author's family nor the validation writer's."""
         author = self.author_family(ctx.family_id)
