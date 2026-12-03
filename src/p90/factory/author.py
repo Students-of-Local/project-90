@@ -33,7 +33,7 @@ from p90.factory.queue import (
 )
 from p90.factory.router import model_family
 from p90.factory.sandbox import sandbox_executor, sandbox_run
-from p90.honesty import _matches_top_level_schema, _valid_probe_item, renderer_findings
+from p90.honesty import _matches_top_level_schema, _valid_probe_item, checker_findings, renderer_findings
 from p90.schema import MAX_SKILL_LINES, validate_skill
 from p90.security import scan_path
 
@@ -775,6 +775,9 @@ class Author:
         dev_cases = {str(row["id"]): row for row in parse_rows((ctx.worktree / paths["dev"]).read_bytes())}
         fixer, fixer_miss_recorded = "", False
         for round_no in range(FIX_ROUNDS + 1):
+            audit = self.checker_audit(ctx.worktree, ctx.family_id)  # SKILL.md and output_schema change in a fix
+            if audit:
+                raise QueueError(f"dev eval gate failed: checker audit: {audit}")
             failing = self.failing_trials(ctx, pinned, round_no)
             if not failing:  # rule 6: a clean run passes only when the next run, on the same skill, is clean too
                 failing = self.failing_trials(ctx, pinned, round_no, confirming=True)
@@ -932,6 +935,17 @@ class Author:
             if finding.blocking:
                 return f"renderer audit {finding.code}"
         return None
+
+    def checker_audit(self, root: Path, family_id: str) -> str | None:
+        """CI's audit-honesty checker probes, run on the dev and validation cases with check.py in the sandbox: the
+        codes and file of each finding CI would block on, else None. Held-out cases are not in the worktree at this
+        stage, so CI's probes on them and its held-out text scan are left out."""
+        paths = skill_paths(family_id)
+        cases = [row for key in ("dev", "validation") if (root / paths[key]).is_file()
+                 for row in parse_rows((root / paths[key]).read_bytes())]
+        found = checker_findings(family_id, root, cases, executor=sandbox_executor(self.sandbox))
+        blocking = sorted({f"{f.code} ({f.file})" for f in found if f.blocking})
+        return ", ".join(blocking) or None
 
     def spec_gate(self, root: Path, family_id: str) -> str | None:
         """The first spec gate that fails, else None.

@@ -14,10 +14,11 @@ from unittest import mock
 from p90.backends import ChatResponse, ModelInfo
 from p90.factory.author import Author, evaluate_dev
 from p90.factory.grade import check_protocol
-from p90.factory.queue import OlderSpec
-from p90.honesty import audit_skill_honesty
+from p90.factory.queue import QUEUE_STAGES, OlderSpec, QueueError
+from p90.honesty import HonestyFinding, audit_skill_honesty
+from p90.script_runner import CHECK_DRIVER
 from tests.factory_family_fixtures import CHECK_PY, FAMILY_ID, context, reply, test_sandbox
-from tests.test_factory_grader import SKILL, Harness, rows, write_jsonl
+from tests.test_factory_grader import CHECKER_AUDIT, SKILL, Harness, rows, write_jsonl
 from tests.test_factory_router import FAKE
 
 MANIFEST_PATH = f"{SKILL}/manifest.json"
@@ -49,6 +50,17 @@ def check_grade''', '''    found = re.search(r"name: (\\S+); count: (\\d+)", cas
 
 
 def check_grade''').replace("import json\n", "import json\nimport re\n")
+# A runtime layer that echoes the input's name in its FIX: line: that names the answer, though the input has it too.
+ECHO_CHECK = CHECK_PY.replace('''    return fixes
+
+
+def check_grade''', '''    found = re.search(r"name: (\\S+);", case_input or "")
+    if not fixes and found and data["name"] != found.group(1):
+        fixes.append(f"FIX: Copy the name '{found.group(1)}' exactly.")
+    return fixes
+
+
+def check_grade''').replace("import json\n", "import json\nimport re\n")
 
 
 class StudentAnswersRight:
@@ -75,6 +87,7 @@ class RuntimeInput(Harness):
         super().setUp()
         self.runs: list[set[str]] = []
         self.flags: list[object] = []  # runtime_reads_input on disk at each dev evaluation
+        self.checker_audit.side_effect = CHECKER_AUDIT  # the Harness stubs it
 
     def manifest(self) -> dict:
         return json.loads((self.worktree / MANIFEST_PATH).read_text())
@@ -94,6 +107,7 @@ class RuntimeInput(Harness):
     def run_dev(self, runs: list[set[str]], replies: list[tuple[str, str]] = (), **kw) -> None:
         self.runs, self.router.replies = list(runs), list(replies)
         kw.setdefault("evaluate", self.evaluate)
+        kw.setdefault("sandbox", test_sandbox)
         Author(router=self.router, model="student-1", state=self.state, **kw)(context(self.worktree, "dev_eval"))
 
     def stamp(self) -> None:
@@ -169,3 +183,59 @@ class RuntimeInput(Harness):
         except OlderSpec as error:  # an OlderSpec is a QueueError too: name it apart
             self.fail(f"OlderSpec: {error}")
         self.assertEqual(found, registered)
+
+    def checker(self, source: str) -> list[dict]:
+        """Write check.py; the dev and validation rows it is probed on."""
+        (self.worktree / SKILL / "scripts" / "check.py").write_text(source)
+        return [json.loads(line) for name in ("dev", "validation")
+                for line in (self.worktree / SKILL / "evals" / f"{name}.jsonl").read_text().splitlines()]
+
+    def test_case_9_a_runtime_that_echoes_the_input_name_fails_dev_eval_before_held_out(self) -> None:
+        self.checker(ECHO_CHECK)
+        with self.assertRaisesRegex(QueueError, "^dev eval gate failed: checker audit: .*HONESTY_RUNTIME_LEAKS_EXPECTED"):
+            self.run_dev([set(), set()])
+        self.assertEqual(self.flags, [])  # it failed before any evaluation
+        self.assertNotIn("dev_eval", QUEUE_STAGES)  # failed at a stage before held-out: `p90 factory retry` takes it
+
+    def test_case_10_the_honest_grounded_checker_passes_the_audit_and_dev_eval(self) -> None:
+        self.checker(GROUNDED_CHECK)
+        self.run_dev([set(), set()])
+        self.assertEqual(self.flags, [True, True])
+
+    def test_case_11_the_reason_names_codes_and_files_only(self) -> None:
+        cases = self.checker(ECHO_CHECK)
+        with self.assertRaises(QueueError) as caught:
+            self.run_dev([set(), set()])
+        reason = str(caught.exception)
+        self.assertEqual(reason, "dev eval gate failed: checker audit: HONESTY_RUNTIME_LEAKS_EXPECTED (scripts/check.py)")
+        for case in cases:
+            for text in (case["input"], case["expected"]["name"], json.dumps(case["expected"])):
+                self.assertNotIn(text, reason)
+
+    def test_case_12_the_audit_runs_with_no_held_out_file_and_is_never_handed_one(self) -> None:
+        self.checker(GROUNDED_CHECK)
+        handed: list[str] = []
+        ran: list[list[str]] = []
+
+        def recording(argv, files, timeout, **kw):
+            ran.append(list(argv))
+            handed.append(json.dumps([list(argv), {k: str(v) for k, v in files.items()}]))
+            handed.extend(str(path) for source in files.values() if Path(source).is_dir()
+                          for path in Path(source).rglob("*"))
+            handed.append(kw.get("stdin", b"").decode("utf-8", "replace"))
+            return test_sandbox(argv, files, timeout, **kw)
+
+        def refuse(*_a, **_kw):
+            raise AssertionError("the checker audit went through the held-out case loader")
+
+        self.assertFalse(any("heldout" in p.name for p in (self.worktree / SKILL).rglob("*")))
+        with mock.patch("p90.honesty._load_eval_cases", refuse):
+            self.run_dev([set(), set()], sandbox=recording)
+        self.assertIn(["python3", "-I", "-c", CHECK_DRIVER], ran)  # the probes ran, in the sandbox
+        self.assertEqual([item for item in handed if "heldout" in item], [])
+
+    def test_an_info_finding_does_not_fail_dev_eval(self) -> None:
+        info = HonestyFinding("HONESTY_RENDERER_PROBE_SKIPPED", "info", "grandfathered", "scripts/check.py")
+        with mock.patch("p90.factory.author.checker_findings", return_value=[info]):
+            self.run_dev([set(), set()])
+        self.assertEqual(self.flags, [True, True])
