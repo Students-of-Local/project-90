@@ -21,7 +21,9 @@ from unittest import mock
 
 from p90.cli import main
 from p90.factory import daemon as d
+from p90.factory import credits as credits_module
 from p90.factory.credits import CreditsEmitter
+from p90.factory.sample import SampleEmitter
 from p90.factory.ledger import STATE_ENV, Ledger
 from p90.factory.queue import WebhookProgress
 from tests.test_factory_queue import QueueHarness, grade, write_cases
@@ -38,7 +40,7 @@ class FakeQueue:
         self.events: list[str] = []
         self.runs = 0
 
-    def _emit_queue(self, status: str, until) -> None:
+    def _emit_queue(self, status: str, until, reason: str = "") -> None:
         self.events.append(status)
 
     def run(self, runner, *, sleep, gate=None) -> list:
@@ -159,6 +161,14 @@ class DaemonCase(unittest.TestCase):
 
     def test_m2_stopping_is_a_base_exception_and_not_an_exception(self) -> None:
         self.assertTrue(issubclass(d.Stopping, BaseException) and not issubclass(d.Stopping, Exception))
+
+    def test_only_the_first_signal_in_a_pass_raises(self) -> None:
+        daemon = self.daemon()
+        daemon._in_pass = True
+        with self.assertRaises(d.Stopping):
+            daemon._on_signal(signal.SIGTERM, None)
+        daemon._on_signal(signal.SIGTERM, None)  # lands in the queue's stop handler: it must finish its write
+        self.assertTrue(daemon.stopped.is_set())
 
     def test_l3_a_paused_file_that_is_not_a_json_object_or_unreadable_still_pauses(self) -> None:
         paused = self.queue.directory / "factory" / "PAUSED"
@@ -330,10 +340,11 @@ class DaemonCliCase(QueueHarness):
 
         threading.Thread(target=terminate, daemon=True).start()
         with mock.patch.dict(sys.modules, {"fake_daemon_runner": module}), \
-                mock.patch.object(CreditsEmitter, "stop", autospec=True, side_effect=CreditsEmitter.stop) as stop, \
+                mock.patch.object(credits_module, "stop_all", wraps=credits_module.stop_all) as stop, \
                 mock.patch.object(WebhookProgress, "flush", autospec=True, side_effect=WebhookProgress.flush) as flush:
             code, _, _ = self.run_cli("daemon", "--runner", "fake_daemon_runner:run", "--grader", "fake_daemon_runner:grade")
         self.assertEqual((code, stop.call_count, flush.call_count, self.family()["stage"]), (0, 1, 1, "pr"))
+        self.assertEqual([type(poster) for poster in stop.call_args.args], [CreditsEmitter, SampleEmitter])
         self.assertLess(time.monotonic() - sent[0], 2)
         self.assertEqual(signal.getsignal(signal.SIGTERM), signal.SIG_DFL)
 
@@ -354,7 +365,8 @@ class DaemonCliCase(QueueHarness):
         with mock.patch.dict(sys.modules, {"fake_stage_runner": module}):
             code, _, _ = self.run_cli("daemon", "--runner", "fake_stage_runner:run", "--grader", "fake_stage_runner:grade")
         self.assertLess(time.monotonic() - sent[0], 2)
-        self.assertEqual((code, calls, self.family()["status"], self.family()["stage"]), (0, ["spec"], "running", "claimed"))
+        row = self.family()  # the stopped stage gave its try back
+        self.assertEqual((code, calls, row["status"], row["stage"], row["attempts"]), (0, ["spec"], "queued", "claimed", 0))
         d.Daemon(self.queue, write_cases, meminfo=self.root / "none", wait=lambda seconds: True).serve()
         self.assertEqual(self.family()["stage"], "pr")  # the abandoned stage is redone on the next start
 
@@ -380,7 +392,7 @@ class DaemonCliCase(QueueHarness):
         self.assertEqual(self.run_cli("unpause")[:2], (0, "not paused\n"))
 
     def test_case13_a_key_in_the_reason_is_stored_and_printed_redacted(self) -> None:
-        os.environ["P90_CLAUDE_1_KEY"] = PLANTED
+        os.environ["P90_CLAUDE_2_KEY"] = PLANTED
         self.run_cli("pause", "--reason", f"rotating {PLANTED}")
         stored = (Path(os.environ[STATE_ENV]) / "factory" / "PAUSED").read_text()
         _, out, _ = self.run_cli("status")

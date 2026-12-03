@@ -118,7 +118,7 @@ class Checkers(unittest.TestCase):
 
     def gate_accepts(self, check: Path, output: str) -> bool:
         try:
-            return not rejected(test_sandbox, check, [(CASE, output)])[0]
+            return not rejected(test_sandbox, check, [(CASE, output)], "mutation")[0]
         except GateFailed:  # no verdict from the driver
             return False
 

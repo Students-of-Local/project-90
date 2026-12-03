@@ -6,11 +6,13 @@ the scratch dir's .tmp is its one place to write; each tmpfs holds at most TMPFS
 worktree, the factory's git repo, the state dir, unix sockets there, or any network, and every process it starts
 dies with the call. Each process gets at most MEMORY_BYTES of address space and FILE_BYTES per file, and the run
 at most SPARE_TASKS more tasks than the user already has. Results come back through stdout and the exit code only,
-and a run that writes more than OUTPUT_BYTES to stdout and stderr together is killed (exit code 125).
+and a run that writes more than OUTPUT_BYTES to stdout and stderr together is killed (exit code 125). When
+bubblewrap starts no child, the whole run is tried once more with a fresh task count.
 """
 from __future__ import annotations
 
 import json
+import logging
 import os
 import selectors
 import shutil
@@ -24,13 +26,16 @@ from pathlib import Path
 
 from p90.factory.queue import QueueError
 
+LOG = logging.getLogger("p90.factory")
 BWRAP = "bwrap"
 LANG = "C.UTF-8"
 TMPFS_BYTES = 64 * 2**20
 FILE_BYTES = 64 * 2**20
 MEMORY_BYTES = 2**30
 OUTPUT_BYTES = 8 * 2**20
-SPARE_TASKS = 64  # the task limit counts every process and thread the user has on the host
+# The task limit counts every process and thread the user has on the host, so tasks others start between the count
+# and bubblewrap's fork come out of this margin. 512 leaves room for them and still stops a fork bomb.
+SPARE_TASKS = 512
 TIMEOUT_CODE, OUTPUT_CODE = 124, 125
 
 
@@ -153,6 +158,14 @@ def copy_in(scratch: Path, files: Mapping[str, Path]) -> None:
                     shutil.copyfile(here / name, dest / name)
 
 
+class NotStarted(QueueError):
+    """bubblewrap never exec'd the program, so none of it ran and the run can be tried again."""
+
+    def __init__(self, why: str):
+        super().__init__("no sandbox")
+        self.why = why  # a fixed phrase: no paths, output or exception text
+
+
 def started(status: bytes) -> tuple[bool, bool]:
     """Whether bubblewrap's status lines report a started child, and an exit code for it."""
     child = exited = False
@@ -181,11 +194,23 @@ def sandbox_run(argv: Sequence[str], files: Mapping[str, Path], timeout: float, 
     """Run `argv` in a fresh scratch dir holding a copy of `files` ({relative path: source}), inside bubblewrap.
 
     Refuses with QueueError `no sandbox` when bubblewrap is missing or fails to start: it never runs unsandboxed,
-    and a host-side failure is never returned as the program's own exit code. A run past `timeout` comes back with
+    and a host-side failure is never returned as the program's own exit code. When bubblewrap exits on its own without
+    reporting an exit code, the whole run is tried once more: the program never ran, unless bubblewrap's own monitor
+    failed after starting it (a kernel resource error), which is the one case a retry can run it twice. A run past `timeout` comes back with
     exit code 124, one past OUTPUT_BYTES of output with 125. The scratch dir is deleted before this returns.
     """
     if not _probe and not sandbox_available():
         raise QueueError("no sandbox")
+    try:
+        return _sandbox_once(argv, files, timeout, stdin)
+    except NotStarted as first:
+        LOG.warning("sandbox: %s; trying once more", first.why)
+    return _sandbox_once(argv, files, timeout, stdin)
+
+
+def _sandbox_once(argv: Sequence[str], files: Mapping[str, Path], timeout: float,
+                  stdin: bytes | None) -> subprocess.CompletedProcess:
+    """One sandboxed run in its own scratch dir, under a task limit counted now. NotStarted when the program never ran."""
     scratch = Path(os.path.realpath(tempfile.mkdtemp(prefix="p90-sandbox-")))
     status_read, status_write = os.pipe()
     try:
@@ -201,7 +226,7 @@ def sandbox_run(argv: Sequence[str], files: Mapping[str, Path], timeout: float, 
                 env=sandbox_env(str(scratch), home),
             )
         except OSError as exc:
-            raise QueueError("no sandbox") from exc
+            raise NotStarted("bubblewrap did not start") from exc
         os.close(status_write)
         status_write = -1
         try:
@@ -229,8 +254,14 @@ def sandbox_run(argv: Sequence[str], files: Mapping[str, Path], timeout: float, 
                 break
             chunks.append(chunk)
         child, exited = started(b"".join(chunks))
-        if not (child and exited):
-            raise QueueError("no sandbox")
+        if not child:
+            raise NotStarted("bubblewrap started no child")
+        if not exited:
+            # bubblewrap reports an exit code once the program is exec'd, so its own exit without one means setup or
+            # its fork for pid 1 failed, or (rarely) its monitor died after the start. Killed by a signal, it may have run.
+            if proc.returncode < 0:
+                raise QueueError("no sandbox")
+            raise NotStarted("bubblewrap started no program")
         return subprocess.CompletedProcess(list(argv), proc.returncode, out, err)
     finally:
         os.close(status_read)
