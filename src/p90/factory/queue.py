@@ -45,6 +45,8 @@ REPLY_LOST_RECHECK_SECONDS = 600
 GATE_SLICE_SECONDS = 30.0  # a gated sleep sees a closed gate within this long
 # A closed lane is not the stage's fault, so these parks do not use up a try.
 LANE_WAITS = (NoOpenLane, LaneExhausted, BatchPending)
+DECISION_RECHECK_SECONDS = 300  # nor is a skill's decision server that is down: the queue asks it again this often
+DECISION_WAIT = "decision server down; tries again in 5 minutes"
 FAMILY_ID = re.compile(r"[a-z0-9][a-z0-9-]{0,63}")
 QUEUE_REASON_MAX = 120  # a pause reason in a board note is cut to this many characters
 # The live board has its own stage names; writing the spec and the generator is authoring there.
@@ -119,6 +121,11 @@ def floor_rewind_reason(stage: str, floor: str) -> str:
 
 class HeldoutFailed(QueueError):
     """The blind grading failed: terminal for this attempt, so the family fails at once with no retries."""
+
+
+class DecisionServerDown(QueueError):
+    """The skill's decision server did not answer, before held-out grading began or in a dev_eval decision arm: no try
+    is spent, and it waits."""
 
 
 class DeterministicGate(QueueError):
@@ -388,11 +395,14 @@ def path_hash(path: Path) -> str | None:
 # The manifest keys a dev fix may change: they shape what the student writes and how render.py is audited, not
 # how the skill is graded. Every other key grades the skill, and no stage after spec may change it.
 FIX_KEYS = ("renderer", "output_schema", "honesty_probe_inputs")
+# Manifest keys only dev_eval's own code writes (no fixer may): whether the skill ships with its decision model.
+FACTORY_KEYS = ("decision_model",)
 
 
 def manifest_core(manifest: dict) -> str:
-    """A manifest object as canonical JSON, without FIX_KEYS: equal exactly when every grading key is equal."""
-    kept = {k: v for k, v in manifest.items() if k not in FIX_KEYS}
+    """A manifest object as canonical JSON, without FIX_KEYS and FACTORY_KEYS: equal exactly when every grading key
+    is equal."""
+    kept = {k: v for k, v in manifest.items() if k not in FIX_KEYS and k not in FACTORY_KEYS}
     return json.dumps(kept, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
 
 
@@ -687,7 +697,7 @@ class Queue:
         self._on_floor: set[tuple[str, str]] = set()  # (stage commit, floor) pairs that passed; ancestry never changes
         self.now: Callable[[], datetime] = lambda: datetime.now(timezone.utc)
         self.wakes: list[datetime | None] = []
-        self.not_before: dict[str, datetime] = {}  # families resting after a lost reply
+        self.not_before: dict[str, datetime] = {}  # families resting after a lost reply or a decision server outage
         self._parked_posted: tuple | None = None  # the queue state of the last queue-level parked event
 
     @contextmanager
@@ -1659,6 +1669,10 @@ class Queue:
         except LANE_WAITS as error:
             self._park(family_id, str(error), counted=False, wait=wait_note(error))
             self.wakes.append(self._wake(error))
+        except DecisionServerDown as error:
+            self._park(family_id, str(error), counted=False, wait=DECISION_WAIT)
+            self.not_before[family_id] = self.now() + timedelta(seconds=DECISION_RECHECK_SECONDS)
+            self.wakes.append(self.not_before[family_id])
         except HeldoutHold as error:
             if error.counted:  # seen under the grading lock after the try was counted: give it back
                 self._park(family_id, str(error), counted=False, hold=True)
