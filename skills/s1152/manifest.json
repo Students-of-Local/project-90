@@ -1,0 +1,204 @@
+{
+  "id": "s1152",
+  "title": "New Accounts Clerks: Compile information about new accounts, enter account information into computers, and file related forms or other documents",
+  "domain": "Office and Administrative Support Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s1152"
+  ],
+  "scope": "Given a new-account intake record for one customer account, compile the account details, produce the data-entry record that would be keyed into the account system, and name the related forms or documents to file.",
+  "tags": [
+    "accounts",
+    "data-entry",
+    "filing",
+    "clerical"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is a new account intake record. Compile the account information, give me the entry record to key into the system, and list the related forms or documents to file.",
+  "facts_schema": {
+    "type": "object",
+    "required": [
+      "account_holder",
+      "account_type",
+      "account_number",
+      "opened_on",
+      "branch",
+      "documents"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "account_holder": {
+        "type": "string",
+        "description": "The full name of the account holder exactly as written, without titles (`Mara Lindqvist`)."
+      },
+      "account_type": {
+        "type": "string",
+        "enum": [
+          "checking",
+          "savings",
+          "money_market"
+        ],
+        "x-cues": {
+          "checking": [
+            "checking"
+          ],
+          "savings": [
+            "savings"
+          ],
+          "money_market": [
+            "money market"
+          ]
+        },
+        "description": "The product category of the new account."
+      },
+      "account_number": {
+        "type": "string",
+        "description": "The assigned account number exactly as written, digits only (`400318`)."
+      },
+      "opened_on": {
+        "type": "string",
+        "description": "The opening date as written in ISO form (`2026-03-14`)."
+      },
+      "branch": {
+        "type": "string",
+        "description": "The branch name exactly as written, without the word Branch (`Harbor Supply Co`)."
+      },
+      "documents": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "name",
+            "kind"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "name": {
+              "type": "string",
+              "description": "The document name exactly as written (`Signature card`)."
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "form",
+                "document"
+              ],
+              "x-cues": {
+                "form": [
+                  "form"
+                ],
+                "document": [
+                  "document",
+                  "disclosure",
+                  "agreement"
+                ]
+              },
+              "description": "Whether the item is a form or another document."
+            }
+          }
+        },
+        "description": "The related forms or documents to file, in the order listed."
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "account_holder": "Mara Lindqvist",
+      "account_type": "savings",
+      "account_number": "400318",
+      "opened_on": "2026-03-14",
+      "branch": "Harbor Supply Co",
+      "documents": [
+        {
+          "name": "Signature card",
+          "kind": "form"
+        },
+        {
+          "name": "Privacy disclosure",
+          "kind": "document"
+        }
+      ]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "entry_record",
+      "files"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "entry_record": {
+        "type": "object",
+        "required": [
+          "account_holder",
+          "account_type",
+          "account_number",
+          "opened_on",
+          "branch"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "account_holder": {
+            "type": "string",
+            "x-from-fact": "account_holder"
+          },
+          "account_type": {
+            "type": "string",
+            "enum": [
+              "checking",
+              "savings",
+              "money_market"
+            ]
+          },
+          "account_number": {
+            "type": "string",
+            "x-from-fact": "account_number"
+          },
+          "opened_on": {
+            "type": "string",
+            "format": "date"
+          },
+          "branch": {
+            "type": "string",
+            "x-from-fact": "branch"
+          }
+        }
+      },
+      "files": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "name",
+            "kind"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "name": {
+              "type": "string",
+              "x-from-fact": "documents[].name"
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "form",
+                "document"
+              ]
+            }
+          }
+        }
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "4723"
+  ]
+}
