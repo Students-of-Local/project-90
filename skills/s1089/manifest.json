@@ -1,0 +1,229 @@
+{
+  "id": "s1089",
+  "title": "Customer Service Representatives: Check to ensure that appropriate changes were made to resolve customers' problems.",
+  "domain": "Office and Administrative Support Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s1089"
+  ],
+  "scope": "Given a customer service case record listing the problem, the changes made, and the verification data, verify whether the changes resolved the problem and report the verification result.",
+  "tags": [
+    "customer service",
+    "verification",
+    "resolution check"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Check whether the changes made to a customer's account actually resolved the reported problem, and report the result.",
+  "facts_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "case_id",
+      "problem_category",
+      "problem_reported",
+      "changes",
+      "verification"
+    ],
+    "properties": {
+      "case_id": {
+        "type": "string",
+        "description": "The case identifier exactly as written (e.g. `CS-40213`)."
+      },
+      "problem_category": {
+        "type": "string",
+        "enum": [
+          "billing",
+          "delivery",
+          "account_access",
+          "product_defect"
+        ],
+        "x-cues": {
+          "billing": [
+            "billing",
+            "charge",
+            "invoice"
+          ],
+          "delivery": [
+            "delivery",
+            "shipment",
+            "package"
+          ],
+          "account_access": [
+            "login",
+            "password",
+            "access"
+          ],
+          "product_defect": [
+            "defect",
+            "broken",
+            "faulty"
+          ]
+        },
+        "description": "The problem category, one of the enum values."
+      },
+      "problem_reported": {
+        "type": "string",
+        "description": "The customer's reported problem as a short phrase copied exactly."
+      },
+      "changes": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "description",
+            "applied"
+          ],
+          "properties": {
+            "description": {
+              "type": "string",
+              "description": "The change description copied exactly."
+            },
+            "applied": {
+              "type": "string",
+              "enum": [
+                "yes",
+                "no"
+              ],
+              "x-cues": {
+                "yes": [
+                  "applied",
+                  "completed",
+                  "done"
+                ],
+                "no": [
+                  "not applied",
+                  "pending",
+                  "skipped"
+                ]
+              },
+              "description": "Whether the change was applied."
+            }
+          }
+        }
+      },
+      "verification": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "checked_by",
+          "result"
+        ],
+        "properties": {
+          "checked_by": {
+            "type": "string",
+            "description": "The name of the person or system that verified the fix, exactly as written."
+          },
+          "result": {
+            "type": "string",
+            "enum": [
+              "resolved",
+              "not_resolved",
+              "not_checked"
+            ],
+            "x-cues": {
+              "resolved": [
+                "verified",
+                "resolved",
+                "confirmed"
+              ],
+              "not_resolved": [
+                "still failing",
+                "not resolved",
+                "reproduced"
+              ],
+              "not_checked": [
+                "not checked",
+                "unverified"
+              ]
+            },
+            "description": "The verification outcome."
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "case_id": "CS-40213",
+      "problem_category": "billing",
+      "problem_reported": "double charge on invoice",
+      "changes": [
+        {
+          "description": "Refund issued for duplicate charge",
+          "applied": "yes"
+        },
+        {
+          "description": "Update billing address",
+          "applied": "no"
+        }
+      ],
+      "verification": {
+        "checked_by": "Dana Whitfield",
+        "result": "resolved"
+      }
+    },
+    {
+      "case_id": "CS-77105",
+      "problem_category": "delivery",
+      "problem_reported": "package never arrived",
+      "changes": [
+        {
+          "description": "Reship order to new address",
+          "applied": "yes"
+        }
+      ],
+      "verification": {
+        "checked_by": "Harbor Supply Co",
+        "result": "not_checked"
+      }
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "case_id",
+      "problem_category",
+      "changes_applied",
+      "resolution_status"
+    ],
+    "properties": {
+      "case_id": {
+        "type": "string",
+        "x-from-fact": "case_id"
+      },
+      "problem_category": {
+        "type": "string",
+        "enum": [
+          "billing",
+          "delivery",
+          "account_access",
+          "product_defect"
+        ]
+      },
+      "changes_applied": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "resolution_status": {
+        "type": "string",
+        "enum": [
+          "resolved",
+          "not_resolved",
+          "not_checked"
+        ]
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "2580"
+  ]
+}
