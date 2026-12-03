@@ -1,0 +1,160 @@
+{
+  "id": "s0599",
+  "title": "Summarize pertinent legal or insurance details or statute sections",
+  "domain": "legal",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0599"
+  ],
+  "scope": "Given a reference-book excerpt containing legal or insurance details or statute/case-law sections, produce a structured summary of the pertinent details for use in examinations, proofs, or ready reference.",
+  "tags": [
+    "summarize",
+    "legal",
+    "insurance",
+    "statute",
+    "case-law",
+    "abstract"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Summarize the pertinent legal or insurance details, or the relevant statute or case-law sections, from this reference excerpt for use as a ready reference.",
+  "facts_schema": {
+    "type": "object",
+    "required": [
+      "instrument",
+      "jurisdiction",
+      "section_label",
+      "effective_year",
+      "coverage_limit",
+      "exclusions",
+      "holding"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "instrument": {
+        "type": "string",
+        "description": "The name of the statute, policy form, or case, exactly as printed, without surrounding quotes."
+      },
+      "jurisdiction": {
+        "type": "string",
+        "description": "The governing jurisdiction, exactly as printed (for example `State of Varn`)."
+      },
+      "section_label": {
+        "type": "string",
+        "description": "The section or clause label, exactly as printed (for example `Section 14.2(b)`)."
+      },
+      "effective_year": {
+        "type": "integer",
+        "description": "The four-digit year the provision took effect."
+      },
+      "coverage_limit": {
+        "type": "number",
+        "description": "The monetary coverage limit stated, as a plain number with thousands separators removed."
+      },
+      "exclusions": {
+        "type": "array",
+        "description": "The exclusion items listed, each a short string exactly as printed.",
+        "items": {
+          "type": "string",
+          "description": "One exclusion item exactly as printed, without the leading bullet."
+        }
+      },
+      "holding": {
+        "type": "string",
+        "enum": [
+          "applies",
+          "does_not_apply",
+          "partial"
+        ],
+        "x-cues": {
+          "applies": [
+            "shall apply",
+            "is held to apply",
+            "applies to"
+          ],
+          "does_not_apply": [
+            "shall not apply",
+            "does not apply",
+            "is not held to apply"
+          ],
+          "partial": [
+            "applies only in part",
+            "partially applies"
+          ]
+        },
+        "description": "Whether the provision applies to the stated facts."
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "instrument": "Marlow Fire Policy",
+      "jurisdiction": "State of Varn",
+      "section_label": "Section 14.2(b)",
+      "effective_year": 2011,
+      "coverage_limit": 250000,
+      "exclusions": [
+        "flood damage",
+        "intentional acts"
+      ],
+      "holding": "applies"
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "instrument",
+      "jurisdiction",
+      "section_label",
+      "effective_year",
+      "coverage_limit",
+      "exclusions",
+      "holding"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "instrument": {
+        "type": "string",
+        "x-from-fact": "instrument"
+      },
+      "jurisdiction": {
+        "type": "string",
+        "x-from-fact": "jurisdiction"
+      },
+      "section_label": {
+        "type": "string",
+        "x-from-fact": "section_label"
+      },
+      "effective_year": {
+        "type": "integer"
+      },
+      "coverage_limit": {
+        "type": "number"
+      },
+      "exclusions": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "x-from-fact": "exclusions[]"
+        }
+      },
+      "holding": {
+        "type": "string",
+        "enum": [
+          "applies",
+          "does_not_apply",
+          "partial"
+        ]
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "9242"
+  ]
+}
