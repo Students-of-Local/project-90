@@ -1,0 +1,257 @@
+{
+  "id": "s1351",
+  "title": "Schedule work with customers and initiate work orders, house requisitions, and orders from stock",
+  "domain": "Installation, Maintenance, and Repair Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s1351"
+  ],
+  "scope": "Given a customer service request record with availability and stock notes, produce a schedule entry, a work order initiation, a house requisition and any stock orders needed.",
+  "tags": [
+    "scheduling",
+    "work orders",
+    "requisitions",
+    "HVAC"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "A customer called about an HVAC job. Schedule the visit, open the work order, and list the parts to requisition from the house and to order from stock.",
+  "facts_schema": {
+    "type": "object",
+    "required": [
+      "customer",
+      "request",
+      "availability",
+      "parts"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "customer": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "the customer's full name exactly as written, with no titles"
+          }
+        }
+      },
+      "request": {
+        "type": "object",
+        "required": [
+          "service_type",
+          "urgency",
+          "unit_description"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "service_type": {
+            "type": "string",
+            "enum": [
+              "repair",
+              "maintenance",
+              "installation"
+            ],
+            "description": "the kind of service requested",
+            "x-cues": {
+              "repair": [
+                "repair",
+                "not working",
+                "broken"
+              ],
+              "maintenance": [
+                "maintenance",
+                "tune-up",
+                "inspection"
+              ],
+              "installation": [
+                "install",
+                "new unit",
+                "replacement"
+              ]
+            }
+          },
+          "urgency": {
+            "type": "string",
+            "enum": [
+              "emergency",
+              "standard"
+            ],
+            "description": "emergency only when the input says no heat or no cooling today",
+            "x-cues": {
+              "emergency": [
+                "no heat",
+                "no cooling",
+                "emergency"
+              ],
+              "standard": [
+                "whenever",
+                "next available",
+                "routine"
+              ]
+            }
+          },
+          "unit_description": {
+            "type": "string",
+            "description": "the equipment description exactly as written"
+          }
+        }
+      },
+      "availability": {
+        "type": "object",
+        "required": [
+          "technician_day",
+          "technician_slot_hour"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "technician_day": {
+            "type": "string",
+            "enum": [
+              "monday",
+              "tuesday",
+              "wednesday",
+              "thursday",
+              "friday",
+              "saturday"
+            ],
+            "description": "the first day the technician is free, lowercase",
+            "x-cues": {
+              "monday": [
+                "monday"
+              ],
+              "tuesday": [
+                "tuesday"
+              ],
+              "wednesday": [
+                "wednesday"
+              ],
+              "thursday": [
+                "thursday"
+              ],
+              "friday": [
+                "friday"
+              ],
+              "saturday": [
+                "saturday"
+              ]
+            }
+          },
+          "technician_slot_hour": {
+            "type": "integer",
+            "minimum": 8,
+            "maximum": 17,
+            "description": "the start hour of the free slot on a 24-hour clock"
+          }
+        }
+      },
+      "parts": {
+        "type": "object",
+        "required": [
+          "house_stock_count",
+          "order_needed_count"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "house_stock_count": {
+            "type": "integer",
+            "description": "number of part lines the house has on hand"
+          },
+          "order_needed_count": {
+            "type": "integer",
+            "description": "number of part lines that must be ordered from stock"
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "customer": {
+        "name": "Maya Ortiz"
+      },
+      "request": {
+        "service_type": "repair",
+        "urgency": "emergency",
+        "unit_description": "rooftop unit, 4 ton"
+      },
+      "availability": {
+        "technician_day": "tuesday",
+        "technician_slot_hour": 9
+      },
+      "parts": {
+        "house_stock_count": 2,
+        "order_needed_count": 1
+      }
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "customer_name",
+      "service_type",
+      "scheduled_day",
+      "scheduled_hour",
+      "work_order_status",
+      "house_requisition_count",
+      "stock_order_count"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "customer_name": {
+        "type": "string",
+        "x-from-fact": "customer.name"
+      },
+      "service_type": {
+        "type": "string",
+        "enum": [
+          "repair",
+          "maintenance",
+          "installation"
+        ]
+      },
+      "scheduled_day": {
+        "type": "string",
+        "enum": [
+          "monday",
+          "tuesday",
+          "wednesday",
+          "thursday",
+          "friday",
+          "saturday"
+        ]
+      },
+      "scheduled_hour": {
+        "type": "integer",
+        "minimum": 8,
+        "maximum": 17
+      },
+      "work_order_status": {
+        "type": "string",
+        "enum": [
+          "opened"
+        ]
+      },
+      "house_requisition_count": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "stock_order_count": {
+        "type": "integer",
+        "minimum": 0
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "23575"
+  ]
+}
