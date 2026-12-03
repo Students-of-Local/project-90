@@ -601,7 +601,8 @@ class Author:
     def stamp_manifest(self, ctx: StageContext, family: dict, model: str) -> None:
         """Write the family's O*NET Task IDs into the manifest, so `p90.attempts` budgets every task, name the
         family as the one skill it fulfills, set runtime_reads_input, whatever the model wrote, and register the skill in its own registry
-        shard, so `p90 verify` passes on the family branch."""
+        shard, so `p90 verify` passes on the family branch. A decision_model the model wrote is dropped: only dev_eval
+        sets it."""
         path = ctx.worktree / skill_paths(ctx.family_id)["manifest"]
         try:
             manifest = json.loads(path.read_text(encoding="utf-8"))
@@ -612,6 +613,7 @@ class Author:
         manifest["fulfills"] = [ctx.family_id]
         manifest["runtime_reads_input"] = True  # check_runtime(input, output) gets the case input, as spec.md says
         manifest["onet_task_ids"] = sorted({task["task_id"] for task in family["tasks"]}, key=int)
+        manifest.pop("decision_model", None)
         path.write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
         shard = ctx.worktree / "registry" / "domains" / f"factory-{ctx.family_id}.json"
         shard.parent.mkdir(parents=True, exist_ok=True)
@@ -985,6 +987,10 @@ class Author:
         and its decision_model goes into the worktree manifest. A confirming run evaluates only the arm it confirms."""
         self.unchanged(ctx, pinned)
         if not tries_decision_model(ctx.worktree, ctx.family_id):
+            manifest = ctx.worktree / skill_paths(ctx.family_id)["manifest"]
+            if uses_decision_model(manifest):  # adopted while a decision server was set: without one it cannot run
+                set_decision_model(manifest, False)
+                LOG.info("family %s: decision arm off (no decision server)", ctx.family_id)
             result = self.evaluate(ctx.worktree, ctx.family_id, self.model, sandbox=self.sandbox, first_seed=first_seed)
             self.unchanged(ctx, pinned)
         else:

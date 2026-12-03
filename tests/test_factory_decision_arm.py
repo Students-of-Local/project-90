@@ -14,13 +14,13 @@ from pathlib import Path
 from unittest import mock
 
 from p90.decision import DecisionBackend
-from p90.factory.author import Author, evaluate_dev, rebuild_fix_manifest, set_decision_model
+from p90.factory.author import Author, evaluate_dev, graded_files, rebuild_fix_manifest, set_decision_model
 from p90.factory.family import SEEDS
 from p90.factory.outcomes import outcomes
 from p90.factory.queue import FIX_KEYS, QueueError
 from p90.runner import run_trial
 from p90.schema import load_jsonl, load_skill
-from tests.factory_family_fixtures import FAMILY_ID, context, reply
+from tests.factory_family_fixtures import FAMILY_ID, context, reply, test_sandbox
 from tests.test_decision import CHECK_PY, SCHEMA, FakeStudent, dev_rows, start_server, write_skill
 from tests.test_factory_grader import CHECK_PATH, SKILL, SKILL_MD_PATH, Harness
 from tests.test_factory_queue import QueueHarness, stage_file, write_cases
@@ -84,6 +84,50 @@ class NoArms(Arms):
         self.assertEqual(self.calls, [(1, ABSENT, False), (SEEDS + 1, ABSENT, False)])
         self.assertEqual((self.worktree / MANIFEST_PATH).read_bytes(), before)
         self.assertEqual(self.arm_lines(lines), [])
+
+
+class NoServer(Arms):
+    """M2 of review round 1: only the factory sets decision_model, and only while a decision server is set."""
+
+    def test_m2_a_teacher_written_key_is_stripped_at_spec(self) -> None:
+        for value in ("d1-2B", "d1-7B"):
+            with self.subTest(value):
+                written = {**self.manifest(), "decision_model": value}
+                (self.worktree / MANIFEST_PATH).write_text(json.dumps(written))
+                Author(router=self.router, model="student-1", state=self.state).stamp_manifest(
+                    context(self.worktree, "spec"), self.fam, HAIKU)
+                stamped = self.manifest()
+                self.assertNotIn("decision_model", stamped)
+                self.assertEqual(stamped["output_schema"], written["output_schema"])
+
+    def test_m2_a_key_without_a_decision_server_is_removed_before_evaluating(self) -> None:
+        set_decision_model(self.worktree / MANIFEST_PATH, True)
+        lines = self.run_dev([0, 0], [])
+        self.assertEqual(self.calls, [(1, ABSENT, False), (SEEDS + 1, ABSENT, False)])
+        self.assertNotIn("decision_model", self.manifest())
+        self.assertEqual(self.arm_lines(lines), [f"family {FAMILY_ID}: decision arm off (no decision server)"])
+
+    def test_m2_the_real_evaluation_runs_without_the_decision_model(self) -> None:
+        set_decision_model(self.worktree / MANIFEST_PATH, True)
+        with mock.patch("p90.runner.LocalBackend", FakeStudent):
+            with self.assertRaisesRegex(ValueError, "needs a decision server"):  # the failure M2 fixes
+                evaluate_dev(self.worktree, FAMILY_ID, "student-1", sandbox=test_sandbox)
+            author = Author(router=self.router, model="student-1", state=self.state, sandbox=test_sandbox)
+            trials = author.dev_trials(context(self.worktree, "dev_eval"), graded_files(self.worktree, FAMILY_ID))
+        self.assertEqual(len(trials), 8 * SEEDS)  # 6 dev and 2 validation rows
+        self.assertNotIn("decisions", trials[0])
+        self.assertNotIn("decision_model", self.manifest())
+
+    def test_m2_env_unset_and_no_key_is_as_today(self) -> None:
+        before = (self.worktree / MANIFEST_PATH).read_bytes()
+        lines = self.run_dev([1, 0, 0], [fix_reply(1)])
+        self.assertEqual(lines, [
+            f"family {FAMILY_ID}: dev eval round 0: 1 dev and 0 validation failures",
+            f"family {FAMILY_ID}: dev eval round 1: 0 dev and 0 validation failures",
+            f"family {FAMILY_ID}: dev eval round 1: 0 dev and 0 validation failures (confirming run)",
+        ])
+        self.assertEqual(self.calls, [(1, ABSENT, False), (1, ABSENT, False), (SEEDS + 1, ABSENT, False)])
+        self.assertEqual((self.worktree / MANIFEST_PATH).read_bytes(), before)
 
 
 class NoDecisionField(Arms):
