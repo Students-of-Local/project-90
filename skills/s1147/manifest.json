@@ -1,0 +1,222 @@
+{
+  "id": "s1147",
+  "title": "Cash checks and process credit card advances for patrons (gambling cage)",
+  "domain": "office-admin",
+  "version": "0.1.0",
+  "fulfills": [
+    "s1147"
+  ],
+  "scope": "Given a patron cage transaction record (a check to cash and/or a credit card advance request with amounts, limits and ID status), decide the cashing and advance outcome and the amount paid to the patron.",
+  "tags": [
+    "cage",
+    "cash-check",
+    "credit-advance",
+    "gaming"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "A patron at a casino cage wants to cash a check and take a credit card advance. Given the transaction details, work out whether each is approved and how much cash the patron receives.",
+  "facts_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "patron",
+      "check",
+      "advance"
+    ],
+    "properties": {
+      "patron": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "id_status"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The patron's full name as written on the cage slip (no title, no trailing punctuation)."
+          },
+          "id_status": {
+            "type": "string",
+            "enum": [
+              "verified",
+              "expired",
+              "missing"
+            ],
+            "description": "Whether a valid government photo ID was verified for this visit.",
+            "x-cues": {
+              "verified": [
+                "ID verified",
+                "valid ID",
+                "ID checked"
+              ],
+              "expired": [
+                "ID expired",
+                "expired ID"
+              ],
+              "missing": [
+                "no ID",
+                "ID missing",
+                "ID not presented"
+              ]
+            }
+          }
+        }
+      },
+      "check": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "face_amount",
+          "bank_status"
+        ],
+        "properties": {
+          "face_amount": {
+            "type": "integer",
+            "description": "The face value of the check in whole dollars, digits only (e.g. 1500 for $1,500.00)."
+          },
+          "bank_status": {
+            "type": "string",
+            "enum": [
+              "clears",
+              "returned",
+              "pending"
+            ],
+            "description": "The bank verification result for the check.",
+            "x-cues": {
+              "clears": [
+                "bank verified",
+                "clears",
+                "good funds"
+              ],
+              "returned": [
+                "returned",
+                "NSF",
+                "bounced"
+              ],
+              "pending": [
+                "pending",
+                "awaiting bank"
+              ]
+            }
+          }
+        }
+      },
+      "advance": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "requested_amount",
+          "daily_limit",
+          "card_status"
+        ],
+        "properties": {
+          "requested_amount": {
+            "type": "integer",
+            "description": "The credit card cash advance amount requested, in whole dollars, digits only."
+          },
+          "daily_limit": {
+            "type": "integer",
+            "description": "The patron's remaining daily advance limit in whole dollars, digits only."
+          },
+          "card_status": {
+            "type": "string",
+            "enum": [
+              "accepted",
+              "declined"
+            ],
+            "description": "Whether the card issuer accepted the authorization.",
+            "x-cues": {
+              "accepted": [
+                "authorized",
+                "accepted",
+                "approved"
+              ],
+              "declined": [
+                "declined",
+                "rejected"
+              ]
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "patron": {
+        "name": "Maren Holloway",
+        "id_status": "verified"
+      },
+      "check": {
+        "face_amount": 1500,
+        "bank_status": "clears"
+      },
+      "advance": {
+        "requested_amount": 800,
+        "daily_limit": 1000,
+        "card_status": "accepted"
+      }
+    },
+    {
+      "patron": {
+        "name": "Tobias Reyne",
+        "id_status": "expired"
+      },
+      "check": {
+        "face_amount": 400,
+        "bank_status": "returned"
+      },
+      "advance": {
+        "requested_amount": 200,
+        "daily_limit": 500,
+        "card_status": "declined"
+      }
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "patron_name",
+      "check_decision",
+      "advance_decision",
+      "cash_paid"
+    ],
+    "properties": {
+      "patron_name": {
+        "type": "string",
+        "x-from-fact": "patron.name"
+      },
+      "check_decision": {
+        "type": "string",
+        "enum": [
+          "cashed",
+          "refused",
+          "held"
+        ]
+      },
+      "advance_decision": {
+        "type": "string",
+        "enum": [
+          "approved",
+          "denied"
+        ]
+      },
+      "cash_paid": {
+        "type": "integer",
+        "minimum": 0
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "4668"
+  ]
+}
