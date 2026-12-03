@@ -362,6 +362,10 @@ def fix_manifest_problem(before, after) -> str | None:
     if not isinstance(schema, dict) or schema.get("type") != "object":
         got = type(schema).__name__ if not isinstance(schema, dict) else f"type={schema.get('type')!r}"
         return f"output_schema must be an object schema (got {got})"
+    if "renderer" not in after:
+        drift = schema_keys_problem(before.get("output_schema"), schema)
+        if drift:
+            return drift
     if "honesty_probe_inputs" not in after:
         return "honesty_probe_inputs missing while renderer is set" if "renderer" in after else None
     probes = after["honesty_probe_inputs"]
@@ -378,6 +382,38 @@ def fix_manifest_problem(before, after) -> str | None:
     if mismatched:
         return f"honesty_probe_inputs schema mismatch at index {mismatched}"
     return None
+
+
+def schema_keys_problem(before_schema, after_schema) -> str | None:
+    """Why a fix with no renderer may not make `after_schema`: its property keys, at every object level, differ from
+    `before_schema`'s, else None. Constrained decoding forces an added key on the student and the checker rejects it."""
+    old = {path for path, _ in _iter_schema_fields(before_schema)}
+    new = {path for path, _ in _iter_schema_fields(after_schema)}
+    if old == new:
+        return None
+    changes = [f"{word} {', '.join(sorted(paths))}" for word, paths in (("added", new - old), ("removed", old - new))
+               if paths]
+    return f"output_schema property keys changed without a renderer ({'; '.join(changes)})"[:300]
+
+
+def fix_files(root: Path, family_id: str) -> dict[str, bytes | None]:
+    """The bytes of each file a dev fix may edit (SKILL.md, render.py, manifest), None for a missing one."""
+    paths = skill_paths(family_id)
+    found = {}
+    for key in ("skill", "render", "manifest"):
+        path = root / paths[key]
+        found[paths[key]] = path.read_bytes() if path.is_file() and not path.is_symlink() else None
+    return found
+
+
+def restore_fix_files(root: Path, files: dict[str, bytes | None]) -> None:
+    """Put each fix-editable file back to `files`' bytes, removing one that was missing."""
+    for name, data in files.items():
+        path = root / name
+        if path.is_symlink() or path.is_file():
+            path.unlink()
+        if data is not None:
+            path.write_bytes(data)
 
 
 def fix_manifest_ok(before, after) -> bool:
@@ -762,7 +798,11 @@ class Author:
         one on the same skill, which spends no fix round. Both clean: the stage passes. The confirming one fails: its
         failures start the next fix round, as any failing evaluation does. "Consecutive" means on the same skill
         text: a fix round changes the skill, so it resets the count, and a clean run before a fix never pairs with
-        one after it."""
+        one after it.
+
+        The best round is the one with the fewest failures, the earlier on a tie. A fix always starts from it: a round
+        with more failures goes back to the best round's SKILL.md, render.py and manifest, and the fix prompt shows the
+        best round's failures. A family that never passes parks with the best round's files and counts."""
         paths = skill_paths(ctx.family_id)
         split = ctx.worktree / paths["validation"]
         validation = parse_rows(split.read_bytes()) if split.is_file() else []
@@ -774,6 +814,7 @@ class Author:
         pinned = graded_files(ctx.worktree, ctx.family_id)  # as the generator commit has them: the queue checked it out
         dev_cases = {str(row["id"]): row for row in parse_rows((ctx.worktree / paths["dev"]).read_bytes())}
         fixer, fixer_miss_recorded = "", False
+        best: tuple[int, list[dict], dict[str, bytes | None]] | None = None  # (round, failing, fix files)
         for round_no in range(FIX_ROUNDS + 1):
             audit = self.checker_audit(ctx.worktree, ctx.family_id)  # SKILL.md and output_schema change in a fix
             if audit:
@@ -781,13 +822,20 @@ class Author:
             failing = self.failing_trials(ctx, pinned, round_no)
             if not failing:  # rule 6: a clean run passes only when the next run, on the same skill, is clean too
                 failing = self.failing_trials(ctx, pinned, round_no, confirming=True)
-            on_validation = sum(str(t["case_id"]).startswith("v-") for t in failing)
             if not failing:
                 if fixer:
                     record_outcome(self.ledger, ctx.family_id, "dev_eval", fixer, True)
                 return
             if fixer and not fixer_miss_recorded:
                 record_outcome(self.ledger, ctx.family_id, "dev_eval", fixer, False)
+            if best is None or len(failing) < len(best[1]):  # fewest failures; a tie keeps the earlier round
+                best = (round_no, failing, fix_files(ctx.worktree, ctx.family_id))
+            if best[0] != round_no and (round_no == FIX_ROUNDS or len(failing) > len(best[1])):
+                LOG.info("family %s: back to fix round %d's files and its %d failures (round %d had %d)",
+                         ctx.family_id, best[0], len(best[1]), round_no, len(failing))
+                restore_fix_files(ctx.worktree, best[2])  # the fixer works from the best state, and a park keeps it
+                failing = best[1]
+            on_validation = sum(str(t["case_id"]).startswith("v-") for t in failing)
             if round_no == FIX_ROUNDS:
                 raise QueueError(f"dev {len(failing)} failures ({len(failing) - on_validation} dev, {on_validation} "
                                  f"validation) after {FIX_ROUNDS} fix rounds")
