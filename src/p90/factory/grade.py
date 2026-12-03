@@ -92,8 +92,11 @@ def git(worktree: Path, *args: str) -> subprocess.CompletedProcess:
 
 def base_file(worktree: Path, name: str) -> bytes | None:
     """A file as the base branch had it when the family was claimed: at the claim commit's parent, by sha, so
-    nothing a teacher or a sandboxed script wrote on the family branch feeds into it. None if it was not there."""
-    found = git(worktree, "log", "--format=%H", "--grep=^P90-Stage: claimed$")
+    nothing a teacher or a sandboxed script wrote on the family branch feeds into it. None if it was not there.
+
+    Only first-parent history counts: other families' claim commits reach the base branch through merge commits,
+    and the oldest of those predates this family's file (live 2026-12-03: s0194, s0211, s0231, s0326, s0333)."""
+    found = git(worktree, "log", "--first-parent", "--format=%H", "--grep=^P90-Stage: claimed$")
     claims = found.stdout.decode().split() if found.returncode == 0 else []
     shown = git(worktree, "show", f"{claims[-1]}^:{name}") if claims else None
     return shown.stdout if shown is not None and shown.returncode == 0 else None
