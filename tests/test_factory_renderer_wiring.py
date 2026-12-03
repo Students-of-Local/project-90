@@ -48,6 +48,13 @@ DROP = object()  # a manifest change that removes the key
 
 
 class Wiring(Harness):
+    def setUp(self) -> None:
+        """The spec commit's manifest carries runtime_reads_input, as stamp_manifest writes it, so dev_eval leaves
+        the manifest bytes as the spec stage wrote them."""
+        super().setUp()
+        self.write(MANIFEST_PATH, json.dumps({**self.manifest(), "runtime_reads_input": True}))
+        self.git("commit", "-q", "--amend", "--no-edit", "-a")
+
     def manifest(self) -> dict:
         return json.loads((self.worktree / MANIFEST_PATH).read_text())
 

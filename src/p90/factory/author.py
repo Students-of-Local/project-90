@@ -33,7 +33,7 @@ from p90.factory.queue import (
 )
 from p90.factory.router import model_family
 from p90.factory.sandbox import sandbox_executor, sandbox_run
-from p90.honesty import _matches_top_level_schema, _valid_probe_item, renderer_findings
+from p90.honesty import _matches_top_level_schema, _valid_probe_item, checker_findings, renderer_findings
 from p90.schema import MAX_SKILL_LINES, validate_skill
 from p90.security import scan_path
 
@@ -316,6 +316,16 @@ def read_manifest(path: Path):
         return None
 
 
+def turn_on_runtime_input(path: Path) -> None:
+    """Set runtime_reads_input to true in the manifest on disk, so the checker's runtime layer sees the case input;
+    the queue lets dev_eval make this one grading-key change. A manifest that is not a JSON object is left to the
+    gates."""
+    manifest = read_manifest(path)
+    if isinstance(manifest, dict) and manifest.get("runtime_reads_input") is not True:
+        manifest["runtime_reads_input"] = True
+        path.write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+
 def _canonical_json(value) -> str:
     return json.dumps(value, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
 
@@ -522,7 +532,7 @@ class Author:
 
     def stamp_manifest(self, ctx: StageContext, family: dict, model: str) -> None:
         """Write the family's O*NET Task IDs into the manifest, so `p90.attempts` budgets every task, name the
-        family as the one skill it fulfills, whatever the model wrote, and register the skill in its own registry
+        family as the one skill it fulfills, set runtime_reads_input, whatever the model wrote, and register the skill in its own registry
         shard, so `p90 verify` passes on the family branch."""
         path = ctx.worktree / skill_paths(ctx.family_id)["manifest"]
         try:
@@ -532,6 +542,7 @@ class Author:
         if not isinstance(manifest, dict):
             self.fail(ctx, model, "spec gate failed: manifest")
         manifest["fulfills"] = [ctx.family_id]
+        manifest["runtime_reads_input"] = True  # check_runtime(input, output) gets the case input, as spec.md says
         manifest["onet_task_ids"] = sorted({task["task_id"] for task in family["tasks"]}, key=int)
         path.write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
         shard = ctx.worktree / "registry" / "domains" / f"factory-{ctx.family_id}.json"
@@ -759,10 +770,14 @@ class Author:
             raise QueueError("dev eval gate failed: no validation split")
         if not scan_path(ctx.worktree / "skills" / ctx.family_id, strict=True).passed:
             raise QueueError("dev eval gate failed: scan")
+        turn_on_runtime_input(ctx.worktree / paths["manifest"])  # a spec from before stamp_manifest set it
         pinned = graded_files(ctx.worktree, ctx.family_id)  # as the generator commit has them: the queue checked it out
         dev_cases = {str(row["id"]): row for row in parse_rows((ctx.worktree / paths["dev"]).read_bytes())}
         fixer, fixer_miss_recorded = "", False
         for round_no in range(FIX_ROUNDS + 1):
+            audit = self.checker_audit(ctx.worktree, ctx.family_id)  # SKILL.md and output_schema change in a fix
+            if audit:
+                raise QueueError(f"dev eval gate failed: checker audit: {audit}")
             failing = self.failing_trials(ctx, pinned, round_no)
             if not failing:  # rule 6: a clean run passes only when the next run, on the same skill, is clean too
                 failing = self.failing_trials(ctx, pinned, round_no, confirming=True)
@@ -920,6 +935,17 @@ class Author:
             if finding.blocking:
                 return f"renderer audit {finding.code}"
         return None
+
+    def checker_audit(self, root: Path, family_id: str) -> str | None:
+        """CI's audit-honesty checker probes, run on the dev and validation cases with check.py in the sandbox: the
+        codes and file of each finding CI would block on, else None. Held-out cases are not in the worktree at this
+        stage, so CI's probes on them and its held-out text scan are left out."""
+        paths = skill_paths(family_id)
+        cases = [row for key in ("dev", "validation") if (root / paths[key]).is_file()
+                 for row in parse_rows((root / paths[key]).read_bytes())]
+        found = checker_findings(family_id, root, cases, executor=sandbox_executor(self.sandbox))
+        blocking = sorted({f"{f.code} ({f.file})" for f in found if f.blocking})
+        return ", ".join(blocking) or None
 
     def spec_gate(self, root: Path, family_id: str) -> str | None:
         """The first spec gate that fails, else None.

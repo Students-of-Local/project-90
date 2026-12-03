@@ -32,6 +32,7 @@ from tests.test_factory_router import FAKE
 
 SKILL = f"skills/{FAMILY_ID}"
 SKILL_MD_PATH, CHECK_PATH = f"{SKILL}/SKILL.md", f"{SKILL}/scripts/check.py"
+CHECKER_AUDIT = Author.checker_audit  # the real one, so a test that runs setUp twice specs the stub from it
 
 
 def rows(samples: dict[int, int], prefix: str = "h") -> list[dict]:
@@ -87,6 +88,11 @@ class Harness(unittest.TestCase):
         self.router = FakeRouter(self.root / "ledger", [])
         record_outcome(self.router.ledger, FAMILY_ID, "spec", "claude-haiku-5-5", True)
         self.failures, self.evaluated, self.certified = {"bare": 4, "distilled": 0}, [], []
+        # dev_eval's checker audit runs check.py in the sandbox; tests/test_factory_runtime_input.py tests it, and
+        # sets this stub's side_effect to the real audit. Elsewhere it passes, so CI without bubblewrap stays green.
+        patcher = mock.patch.object(Author, "checker_audit", autospec=CHECKER_AUDIT, return_value=None)
+        self.checker_audit = patcher.start()
+        self.addCleanup(patcher.stop)
 
     def write_protocol(self, fam: dict | None = None, model: str = "student-1") -> None:
         record = protocol(fam or self.fam, family_sha256(self.worktree, FAMILY_ID), model)
