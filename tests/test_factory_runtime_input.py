@@ -14,7 +14,7 @@ from unittest import mock
 from p90.backends import ChatResponse, ModelInfo
 from p90.factory.author import Author, evaluate_dev
 from p90.factory.grade import check_protocol
-from p90.factory.queue import QUEUE_STAGES, OlderSpec, QueueError
+from p90.factory.queue import QUEUE_STAGES, DeterministicGate, OlderSpec, QueueError
 from p90.honesty import HonestyFinding, audit_skill_honesty
 from p90.script_runner import CHECK_DRIVER
 from tests.factory_family_fixtures import CHECK_PY, FAMILY_ID, context, reply, test_sandbox
@@ -192,7 +192,8 @@ class RuntimeInput(Harness):
 
     def test_case_9_a_runtime_that_echoes_the_input_name_fails_dev_eval_before_held_out(self) -> None:
         self.checker(ECHO_CHECK)
-        with self.assertRaisesRegex(QueueError, "^dev eval gate failed: checker audit: .*HONESTY_RUNTIME_LEAKS_EXPECTED"):
+        # a DeterministicGate: the same check.py fails the same way on every try, so the queue spends no second one
+        with self.assertRaisesRegex(DeterministicGate, "^dev eval gate failed: checker audit: .*HONESTY_RUNTIME_LEAKS_EXPECTED"):
             self.run_dev([set(), set()])
         self.assertEqual(self.flags, [])  # it failed before any evaluation
         self.assertNotIn("dev_eval", QUEUE_STAGES)  # failed at a stage before held-out: `p90 factory retry` takes it

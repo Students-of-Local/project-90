@@ -19,7 +19,7 @@ from p90.factory.ledger import Ledger
 from p90.factory.providers import ProviderError, classify
 from p90.factory.queue import MAX_ATTEMPTS, REPLY_LOST_RECHECK_SECONDS, STAGES, Queue, QueueError, WebhookProgress
 from p90.factory.router import Candidate, NoOpenLane, Router
-from tests.test_factory_queue import KEY, QueueHarness, grade, stage_file, write_cases
+from tests.test_factory_queue import KEY, QueueHarness, grade, no_auto_rewinds, stage_file, write_cases
 from tests.test_factory_router import CFG, FAKE, HAIKU, NOW, OK
 from tests.test_webhook import _RecordingServer, _SlowServer
 
@@ -167,6 +167,7 @@ class ResumeCase(QueueHarness):
         [row] = ledger.records()
         self.assertEqual((row["hold_id"], Decimal(str(row["cost_usd"])), row["note"][:11]), (holds["orphan"], Decimal("0.4"), "reconciled:"))
 
+    @no_auto_rewinds
     def test_a_stage_that_keeps_failing_is_marked_failed(self) -> None:
         """A2-r1 #44 F6: a try limit, a failed status that resume skips, and counts."""
         def closed(ctx) -> None:

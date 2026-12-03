@@ -10,7 +10,7 @@ from p90.factory.grade import Grader
 from p90.factory.queue import MAX_ATTEMPTS, STOPPED_REASON, QueueError, Stopping
 from p90.factory.router import LaneExhausted
 from tests.factory_family_fixtures import FAMILY_ID, MANIFEST, ROOT, family, skill_files
-from tests.test_factory_queue import QueueHarness, stage_file, write_cases
+from tests.test_factory_queue import QueueHarness, no_auto_rewinds, stage_file, write_cases
 
 
 class StopHarness(QueueHarness):
@@ -80,6 +80,7 @@ class StopKeepsAttempt(StopHarness):
         self.queue.resume(runner)
         self.assertEqual(self.where(), ("pr", "done", 0))
 
+    @no_auto_rewinds
     def test_repeated_stops_preserve_full_real_tries_and_real_failures_still_fail_at_max(self) -> None:
         errors = [
             Stopping(), Stopping(), Stopping(), Stopping(),
