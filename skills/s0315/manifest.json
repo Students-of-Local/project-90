@@ -1,0 +1,294 @@
+{
+  "id": "s0315",
+  "title": "Information Technology Project Managers: Submit project deliverables, ensuring adherence to quality standards.",
+  "domain": "Computer and Mathematical Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0315"
+  ],
+  "scope": "Read an IT project submission packet (quality standard, test log, defect register, sign-off sheet, documentation checklist) and decide for each deliverable whether it is submitted or held back because it fails a quality standard, then give the package status as JSON.",
+  "tags": [
+    "project management",
+    "deliverables",
+    "quality standards",
+    "submission",
+    "release gate"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is our project submission packet with the quality standard, test results, defect counts, sign-off status and documentation status for each deliverable. Tell me which deliverables can be submitted to the recipient and which must be held back because they do not meet the quality standard.",
+  "facts_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "project_name",
+      "recipient",
+      "min_pass_rate_percent",
+      "max_major_defects",
+      "deliverables"
+    ],
+    "properties": {
+      "project_name": {
+        "type": "string",
+        "description": "The project name exactly as written after 'Project:' in the packet, with no prefix or trailing punctuation (e.g. `Harbor Supply Co Portal Upgrade`)."
+      },
+      "recipient": {
+        "type": "string",
+        "description": "The client, sponsor or PMO office the package is submitted to, exactly as written after 'Submit to:' (e.g. `Harbor Supply Co PMO`)."
+      },
+      "min_pass_rate_percent": {
+        "type": "number",
+        "x-percent": true,
+        "description": "The quality standard's minimum test pass rate, as a percent number without the % sign (e.g. 95 for 95%)."
+      },
+      "max_major_defects": {
+        "type": "integer",
+        "description": "The quality standard's maximum number of open major defects allowed per deliverable."
+      },
+      "deliverables": {
+        "type": "array",
+        "description": "One entry per deliverable, in the order the packet lists them.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "name",
+            "tests_run",
+            "tests_passed",
+            "critical_defects",
+            "major_defects",
+            "signoff",
+            "documentation"
+          ],
+          "properties": {
+            "name": {
+              "type": "string",
+              "description": "The deliverable name exactly as written in the packet (e.g. `Data Migration Scripts`)."
+            },
+            "tests_run": {
+              "type": "integer",
+              "description": "Number of tests executed for this deliverable in the test log (at least 1)."
+            },
+            "tests_passed": {
+              "type": "integer",
+              "description": "Number of those tests that passed."
+            },
+            "critical_defects": {
+              "type": "integer",
+              "description": "Number of open critical defects for this deliverable in the defect register."
+            },
+            "major_defects": {
+              "type": "integer",
+              "description": "Number of open major defects for this deliverable in the defect register."
+            },
+            "signoff": {
+              "type": "string",
+              "enum": [
+                "approved",
+                "pending",
+                "rejected"
+              ],
+              "x-cues": {
+                "approved": [
+                  "Sign-off approved"
+                ],
+                "pending": [
+                  "Sign-off pending"
+                ],
+                "rejected": [
+                  "Sign-off rejected"
+                ]
+              },
+              "x-task-values": {
+                "16152": [
+                  "approved",
+                  "pending",
+                  "rejected"
+                ]
+              },
+              "description": "Reviewer sign-off state of the deliverable."
+            },
+            "documentation": {
+              "type": "string",
+              "enum": [
+                "complete",
+                "incomplete"
+              ],
+              "x-cues": {
+                "complete": [
+                  "Docs complete"
+                ],
+                "incomplete": [
+                  "Docs incomplete"
+                ]
+              },
+              "x-task-values": {
+                "16152": [
+                  "complete",
+                  "incomplete"
+                ]
+              },
+              "description": "Whether the documentation checklist for the deliverable is finished."
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "project_name": "Harbor Supply Co Portal Upgrade",
+      "recipient": "Harbor Supply Co PMO",
+      "min_pass_rate_percent": 95,
+      "max_major_defects": 2,
+      "deliverables": [
+        {
+          "name": "Data Migration Scripts",
+          "tests_run": 200,
+          "tests_passed": 192,
+          "critical_defects": 0,
+          "major_defects": 1,
+          "signoff": "approved",
+          "documentation": "complete"
+        },
+        {
+          "name": "User Guide",
+          "tests_run": 40,
+          "tests_passed": 40,
+          "critical_defects": 0,
+          "major_defects": 0,
+          "signoff": "pending",
+          "documentation": "complete"
+        },
+        {
+          "name": "API Gateway Build",
+          "tests_run": 150,
+          "tests_passed": 135,
+          "critical_defects": 0,
+          "major_defects": 0,
+          "signoff": "approved",
+          "documentation": "complete"
+        },
+        {
+          "name": "Reporting Module",
+          "tests_run": 80,
+          "tests_passed": 80,
+          "critical_defects": 1,
+          "major_defects": 0,
+          "signoff": "approved",
+          "documentation": "complete"
+        }
+      ]
+    },
+    {
+      "project_name": "Quillon Billing Rollout",
+      "recipient": "Quillon Steering Committee",
+      "min_pass_rate_percent": 92.5,
+      "max_major_defects": 3,
+      "deliverables": [
+        {
+          "name": "Billing Engine v2",
+          "tests_run": 400,
+          "tests_passed": 370,
+          "critical_defects": 0,
+          "major_defects": 3,
+          "signoff": "approved",
+          "documentation": "complete"
+        },
+        {
+          "name": "Runbook",
+          "tests_run": 12,
+          "tests_passed": 12,
+          "critical_defects": 0,
+          "major_defects": 4,
+          "signoff": "approved",
+          "documentation": "incomplete"
+        }
+      ]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "project_name",
+      "recipient",
+      "deliverables",
+      "submitted_count",
+      "held_count",
+      "package_status"
+    ],
+    "properties": {
+      "project_name": {
+        "type": "string",
+        "x-from-fact": "project_name"
+      },
+      "recipient": {
+        "type": "string",
+        "x-from-fact": "recipient"
+      },
+      "deliverables": {
+        "type": "array",
+        "minItems": 1,
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "name",
+            "decision",
+            "reason"
+          ],
+          "properties": {
+            "name": {
+              "type": "string",
+              "x-from-fact": "deliverables[].name"
+            },
+            "decision": {
+              "type": "string",
+              "enum": [
+                "submit",
+                "hold"
+              ]
+            },
+            "reason": {
+              "type": "string",
+              "enum": [
+                "meets_standards",
+                "critical_defects_open",
+                "signoff_not_approved",
+                "pass_rate_below_minimum",
+                "major_defects_over_limit",
+                "documentation_incomplete"
+              ]
+            }
+          }
+        }
+      },
+      "submitted_count": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "held_count": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "package_status": {
+        "type": "string",
+        "enum": [
+          "submit_all",
+          "submit_partial",
+          "hold_all"
+        ]
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "16152"
+  ]
+}
