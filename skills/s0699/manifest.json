@@ -1,0 +1,263 @@
+{
+  "id": "s0699",
+  "title": "Maintain accurate and complete preschool special education student records",
+  "domain": "Educational Instruction and Library Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0699"
+  ],
+  "scope": "Given a preschool special education student record extract (enrollment, IEP and service logs, assessment dates, consent status), produce a compliance-check summary of the record fields as required by law and district policy.",
+  "tags": [
+    "student records",
+    "special education",
+    "compliance",
+    "preschool",
+    "IEP"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Review this preschool special education student record extract and report whether the records are accurate and complete as required by law and district policy.",
+  "facts_schema": {
+    "type": "object",
+    "required": [
+      "student",
+      "iep",
+      "consent",
+      "services",
+      "record_fields"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "student": {
+        "type": "object",
+        "required": [
+          "student_name",
+          "student_id",
+          "age_years"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "student_name": {
+            "type": "string",
+            "description": "the full student name as written in the record, without honorifics"
+          },
+          "student_id": {
+            "type": "string",
+            "description": "the district student identifier exactly as written"
+          },
+          "age_years": {
+            "type": "integer",
+            "description": "the student's age in whole years at the record date"
+          }
+        }
+      },
+      "iep": {
+        "type": "object",
+        "required": [
+          "iep_status",
+          "days_since_iep_review",
+          "review_interval_days"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "iep_status": {
+            "type": "string",
+            "enum": [
+              "current",
+              "overdue",
+              "missing"
+            ],
+            "description": "the IEP status category",
+            "x-cues": {
+              "current": [
+                "IEP current",
+                "review on schedule"
+              ],
+              "overdue": [
+                "IEP overdue",
+                "review past due"
+              ],
+              "missing": [
+                "no IEP on file",
+                "IEP missing"
+              ]
+            }
+          },
+          "days_since_iep_review": {
+            "type": "integer",
+            "description": "number of days from the last IEP review to the record date"
+          },
+          "review_interval_days": {
+            "type": "integer",
+            "description": "the required review interval in days"
+          }
+        }
+      },
+      "consent": {
+        "type": "object",
+        "required": [
+          "consent_status"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "consent_status": {
+            "type": "string",
+            "enum": [
+              "on_file",
+              "missing",
+              "expired"
+            ],
+            "description": "the parental consent status category",
+            "x-cues": {
+              "on_file": [
+                "consent on file",
+                "consent signed"
+              ],
+              "missing": [
+                "consent missing",
+                "no consent"
+              ],
+              "expired": [
+                "consent expired",
+                "consent lapsed"
+              ]
+            }
+          }
+        }
+      },
+      "services": {
+        "type": "object",
+        "required": [
+          "service_log_status",
+          "sessions_logged",
+          "sessions_required"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "service_log_status": {
+            "type": "string",
+            "enum": [
+              "complete",
+              "incomplete"
+            ],
+            "description": "whether every required service session has a log entry",
+            "x-cues": {
+              "complete": [
+                "service log complete",
+                "all sessions logged"
+              ],
+              "incomplete": [
+                "service log incomplete",
+                "sessions missing"
+              ]
+            }
+          },
+          "sessions_logged": {
+            "type": "integer",
+            "description": "count of service sessions with a log entry"
+          },
+          "sessions_required": {
+            "type": "integer",
+            "description": "count of service sessions the IEP requires"
+          }
+        }
+      },
+      "record_fields": {
+        "type": "object",
+        "required": [
+          "fields_present",
+          "fields_required"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "fields_present": {
+            "type": "integer",
+            "description": "count of required record fields that are filled in"
+          },
+          "fields_required": {
+            "type": "integer",
+            "description": "count of record fields the regulation requires"
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "student": {
+        "student_name": "Mira Ostrowe",
+        "student_id": "PS-40217",
+        "age_years": 4
+      },
+      "iep": {
+        "iep_status": "current",
+        "days_since_iep_review": 120,
+        "review_interval_days": 365
+      },
+      "consent": {
+        "consent_status": "on_file"
+      },
+      "services": {
+        "service_log_status": "complete",
+        "sessions_logged": 36,
+        "sessions_required": 36
+      },
+      "record_fields": {
+        "fields_present": 14,
+        "fields_required": 15
+      }
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "student_id",
+      "iep_status",
+      "consent_status",
+      "service_log_status",
+      "record_complete"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "student_id": {
+        "type": "string",
+        "x-from-fact": "student.student_id"
+      },
+      "iep_status": {
+        "type": "string",
+        "enum": [
+          "current",
+          "overdue",
+          "missing"
+        ]
+      },
+      "consent_status": {
+        "type": "string",
+        "enum": [
+          "on_file",
+          "missing",
+          "expired"
+        ]
+      },
+      "service_log_status": {
+        "type": "string",
+        "enum": [
+          "complete",
+          "incomplete"
+        ]
+      },
+      "record_complete": {
+        "type": "boolean"
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "19093"
+  ]
+}
