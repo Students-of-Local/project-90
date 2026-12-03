@@ -1,0 +1,150 @@
+{
+  "id": "s0822",
+  "title": "Magnetic Resonance Imaging Technologists: Schedule appointments for research subjects or clinical patients.",
+  "domain": "Healthcare Practitioners and Technical Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0822"
+  ],
+  "scope": "Given a scheduling request for a research subject or clinical patient (availability windows, scanner slots, prep constraints), produce the appointment schedule entries as a structured record.",
+  "tags": [
+    "scheduling",
+    "mri",
+    "appointments",
+    "healthcare"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Schedule an MRI appointment for a research subject or clinical patient from the request below and return the appointment record.",
+  "facts_schema": {
+    "type": "object",
+    "required": [
+      "subject_name",
+      "subject_type",
+      "requested_date",
+      "window_start",
+      "window_end",
+      "scan_minutes",
+      "prep_minutes",
+      "scanner"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "subject_name": {
+        "type": "string",
+        "description": "The subject or patient full name exactly as written (e.g. `Marisol Teague`)."
+      },
+      "subject_type": {
+        "type": "string",
+        "enum": [
+          "research_subject",
+          "clinical_patient"
+        ],
+        "x-cues": {
+          "research_subject": [
+            "research subject",
+            "study participant",
+            "enrolled in the study"
+          ],
+          "clinical_patient": [
+            "clinical patient",
+            "patient referral",
+            "referred by"
+          ]
+        },
+        "description": "Whether the person is a research subject or a clinical patient."
+      },
+      "requested_date": {
+        "type": "string",
+        "format": "date",
+        "description": "The requested scan date as YYYY-MM-DD."
+      },
+      "window_start": {
+        "type": "string",
+        "format": "date-time",
+        "description": "Earliest acceptable start time as YYYY-MM-DDTHH:MM:SSZ."
+      },
+      "window_end": {
+        "type": "string",
+        "format": "date-time",
+        "description": "Latest acceptable end time as YYYY-MM-DDTHH:MM:SSZ."
+      },
+      "scan_minutes": {
+        "type": "integer",
+        "minimum": 1,
+        "description": "Scan duration in whole minutes."
+      },
+      "prep_minutes": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Preparation time in whole minutes before the scan."
+      },
+      "scanner": {
+        "type": "string",
+        "description": "The scanner name exactly as written, including its `Scanner` word if present (e.g. `Quillon 3T Scanner`)."
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "subject_name": "Orrin Vautrin",
+      "subject_type": "research_subject",
+      "requested_date": "2026-03-14",
+      "window_start": "2026-03-14T09:00:00Z",
+      "window_end": "2026-03-14T12:00:00Z",
+      "scan_minutes": 45,
+      "prep_minutes": 15,
+      "scanner": "Quillon 3T Scanner"
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "subject_name",
+      "subject_type",
+      "scanner",
+      "start_time",
+      "end_time",
+      "prep_start_time"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "subject_name": {
+        "type": "string",
+        "x-from-fact": "subject_name"
+      },
+      "subject_type": {
+        "type": "string",
+        "enum": [
+          "research_subject",
+          "clinical_patient"
+        ]
+      },
+      "scanner": {
+        "type": "string",
+        "x-from-fact": "scanner"
+      },
+      "prep_start_time": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "start_time": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "end_time": {
+        "type": "string",
+        "format": "date-time"
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "19235"
+  ]
+}
