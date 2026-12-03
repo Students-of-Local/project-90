@@ -1,0 +1,365 @@
+{
+  "id": "s0881",
+  "title": "Security guard shift log to activity and incident report",
+  "domain": "Protective Service Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0881"
+  ],
+  "scope": "Input: a raw security guard shift log (header with site, officer and date, then timed entries with location, note, estimated loss and action taken). Output: one JSON shift report that sorts each entry into daily activity or irregularity (equipment damage, property damage, theft, unauthorized person, unusual occurrence), grades severity, totals losses and sets the report due date.",
+  "tags": [
+    "security guard",
+    "incident report",
+    "shift log",
+    "daily activity report"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 2048,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is my security shift log. Write up the report of the daily activities and any irregularities such as damage, theft, unauthorized persons or unusual occurrences.",
+  "facts_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "site",
+      "guard",
+      "shift_date",
+      "entries"
+    ],
+    "properties": {
+      "site": {
+        "type": "string",
+        "description": "Site or client name from the log header exactly as written, with capitals and no label (`Harbor Supply Co`)."
+      },
+      "guard": {
+        "type": "string",
+        "description": "Full name of the reporting officer exactly as written, without rank or label (`Dana Whitfield`)."
+      },
+      "shift_date": {
+        "type": "string",
+        "description": "Date the shift started, written as YYYY-MM-DD with digits and hyphens only (`2026-03-31`)."
+      },
+      "entries": {
+        "type": "array",
+        "description": "Every timed log entry in the order written in the log, none skipped.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "time",
+            "location",
+            "event",
+            "loss_value",
+            "action_taken"
+          ],
+          "properties": {
+            "time": {
+              "type": "string",
+              "description": "Entry time in 24-hour HH:MM exactly as written (`22:40`)."
+            },
+            "location": {
+              "type": "string",
+              "description": "Place of the entry exactly as written, with capitals and no punctuation around it (`Dock 3`)."
+            },
+            "event": {
+              "type": "string",
+              "enum": [
+                "routine_patrol",
+                "access_control",
+                "equipment_damage",
+                "property_damage",
+                "theft",
+                "unauthorized_person",
+                "unusual_occurrence"
+              ],
+              "description": "What the entry note reports. routine_patrol and access_control are daily activities; the other five are irregularities.",
+              "x-cues": {
+                "routine_patrol": [
+                  "patrol completed",
+                  "rounds completed",
+                  "all secure",
+                  "doors checked and locked"
+                ],
+                "access_control": [
+                  "visitor signed in",
+                  "delivery received",
+                  "badge issued",
+                  "vehicle logged",
+                  "contractor signed out"
+                ],
+                "equipment_damage": [
+                  "camera broken",
+                  "alarm panel fault",
+                  "forklift damaged",
+                  "radio damaged",
+                  "gate motor failed"
+                ],
+                "property_damage": [
+                  "window broken",
+                  "fence cut",
+                  "door forced",
+                  "graffiti on wall",
+                  "vehicle dented"
+                ],
+                "theft": [
+                  "stolen",
+                  "theft",
+                  "missing from",
+                  "burglary"
+                ],
+                "unauthorized_person": [
+                  "unauthorized person",
+                  "trespasser",
+                  "no badge",
+                  "unescorted visitor",
+                  "found in restricted area"
+                ],
+                "unusual_occurrence": [
+                  "strange noise",
+                  "unexplained alarm",
+                  "suspicious package",
+                  "water leak",
+                  "smell of smoke"
+                ]
+              },
+              "x-task-values": {
+                "2134": [
+                  "routine_patrol",
+                  "access_control",
+                  "equipment_damage",
+                  "property_damage",
+                  "theft",
+                  "unauthorized_person",
+                  "unusual_occurrence"
+                ]
+              }
+            },
+            "loss_value": {
+              "type": "number",
+              "description": "Estimated dollar value of items damaged or stolen in the entry, digits and decimal point only, without dollar sign or thousands commas (6200.00); 0 when the entry states none."
+            },
+            "action_taken": {
+              "type": "string",
+              "enum": [
+                "none",
+                "resolved_on_site",
+                "supervisor_notified",
+                "police_called"
+              ],
+              "description": "The response the officer recorded for the entry. none means no action was needed.",
+              "x-cues": {
+                "none": [
+                  "no action needed",
+                  "nothing further"
+                ],
+                "resolved_on_site": [
+                  "resolved on site",
+                  "handled by officer"
+                ],
+                "supervisor_notified": [
+                  "supervisor notified",
+                  "called supervisor"
+                ],
+                "police_called": [
+                  "police called",
+                  "police notified"
+                ]
+              },
+              "x-task-values": {
+                "2134": [
+                  "none",
+                  "resolved_on_site",
+                  "supervisor_notified",
+                  "police_called"
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "site": "Harbor Supply Co",
+      "guard": "Dana Whitfield",
+      "shift_date": "2026-03-31",
+      "entries": [
+        {
+          "time": "22:05",
+          "location": "North Gate",
+          "event": "routine_patrol",
+          "loss_value": 0,
+          "action_taken": "none"
+        },
+        {
+          "time": "22:40",
+          "location": "Dock 3",
+          "event": "access_control",
+          "loss_value": 0,
+          "action_taken": "none"
+        },
+        {
+          "time": "23:15",
+          "location": "Warehouse B",
+          "event": "property_damage",
+          "loss_value": 350.0,
+          "action_taken": "supervisor_notified"
+        },
+        {
+          "time": "01:20",
+          "location": "Yard",
+          "event": "theft",
+          "loss_value": 6200.0,
+          "action_taken": "police_called"
+        }
+      ]
+    },
+    {
+      "site": "Quillon Depot",
+      "guard": "Marcus Odell",
+      "shift_date": "2026-02-28",
+      "entries": [
+        {
+          "time": "18:10",
+          "location": "Main Lobby",
+          "event": "access_control",
+          "loss_value": 0,
+          "action_taken": "none"
+        },
+        {
+          "time": "19:45",
+          "location": "Parking Level 2",
+          "event": "routine_patrol",
+          "loss_value": 0,
+          "action_taken": "none"
+        },
+        {
+          "time": "21:30",
+          "location": "Server Room",
+          "event": "unusual_occurrence",
+          "loss_value": 0,
+          "action_taken": "resolved_on_site"
+        }
+      ]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "site",
+      "guard",
+      "shift_date",
+      "report_due",
+      "entries",
+      "irregularity_count",
+      "total_loss",
+      "highest_severity",
+      "overall_status"
+    ],
+    "properties": {
+      "site": {
+        "type": "string",
+        "x-from-fact": "site"
+      },
+      "guard": {
+        "type": "string",
+        "x-from-fact": "guard"
+      },
+      "shift_date": {
+        "type": "string",
+        "format": "date"
+      },
+      "report_due": {
+        "type": "string",
+        "format": "date"
+      },
+      "entries": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "time",
+            "location",
+            "category",
+            "section",
+            "severity"
+          ],
+          "properties": {
+            "time": {
+              "type": "string",
+              "x-from-fact": "entries[].time"
+            },
+            "location": {
+              "type": "string",
+              "x-from-fact": "entries[].location"
+            },
+            "category": {
+              "type": "string",
+              "enum": [
+                "routine_patrol",
+                "access_control",
+                "equipment_damage",
+                "property_damage",
+                "theft",
+                "unauthorized_person",
+                "unusual_occurrence"
+              ]
+            },
+            "section": {
+              "type": "string",
+              "enum": [
+                "daily_activity",
+                "incident_report"
+              ]
+            },
+            "severity": {
+              "type": "string",
+              "enum": [
+                "none",
+                "minor",
+                "major",
+                "critical"
+              ]
+            }
+          }
+        }
+      },
+      "irregularity_count": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "total_loss": {
+        "type": "number",
+        "minimum": 0
+      },
+      "highest_severity": {
+        "type": "string",
+        "enum": [
+          "none",
+          "minor",
+          "major",
+          "critical"
+        ]
+      },
+      "overall_status": {
+        "type": "string",
+        "enum": [
+          "all_routine",
+          "irregularities_logged",
+          "escalate"
+        ]
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "2134"
+  ]
+}
