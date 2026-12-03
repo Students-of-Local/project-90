@@ -1,0 +1,129 @@
+{
+  "id": "s1149",
+  "title": "Gambling Cage Workers: Prepare bank deposits, balancing assigned funds as necessary.",
+  "domain": "office-admin",
+  "version": "0.1.0",
+  "fulfills": [
+    "s1149"
+  ],
+  "scope": "Given a cage fund ledger (assigned funds by drawer, counted cash, and cash slips), produce a bank deposit slip with the deposited amount and the balanced residual per drawer.",
+  "tags": [
+    "cage",
+    "bank deposit",
+    "balancing",
+    "cash"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Prepare a bank deposit from this cage fund ledger, balancing assigned funds as necessary.",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "deposit_total": {
+        "type": "number"
+      },
+      "drawers": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "drawer": {
+              "type": "string",
+              "x-from-fact": "drawers[].drawer"
+            },
+            "assigned": {
+              "type": "number"
+            },
+            "counted": {
+              "type": "number"
+            },
+            "deposit": {
+              "type": "number"
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "balanced",
+                "over",
+                "short"
+              ]
+            }
+          },
+          "required": [
+            "drawer",
+            "assigned",
+            "counted",
+            "deposit",
+            "status"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": [
+      "deposit_total",
+      "drawers"
+    ],
+    "additionalProperties": false
+  },
+  "facts_schema": {
+    "type": "object",
+    "properties": {
+      "drawers": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "drawer": {
+              "type": "string",
+              "description": "the drawer name as written, including its prefix (`Drawer 3`)"
+            },
+            "assigned": {
+              "type": "number",
+              "description": "the assigned cage fund in dollars"
+            },
+            "counted": {
+              "type": "number",
+              "description": "the cash counted in the drawer in dollars"
+            }
+          },
+          "required": [
+            "drawer",
+            "assigned",
+            "counted"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": [
+      "drawers"
+    ],
+    "additionalProperties": false
+  },
+  "facts_examples": [
+    {
+      "drawers": [
+        {
+          "drawer": "Drawer 3",
+          "assigned": 5000,
+          "counted": 5120
+        },
+        {
+          "drawer": "Drawer 7",
+          "assigned": 3000,
+          "counted": 2980
+        }
+      ]
+    }
+  ],
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "4675"
+  ]
+}
