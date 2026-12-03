@@ -1,0 +1,170 @@
+{
+  "id": "s0936",
+  "title": "Recreation Workers: Complete and maintain time and attendance forms and inventory lists.",
+  "domain": "Personal Care and Service Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0936"
+  ],
+  "scope": "Given a recreation program's raw roster/attendance notes and inventory counts, produce a completed time-and-attendance summary and inventory list with reconciled totals.",
+  "tags": [
+    "time-attendance",
+    "inventory",
+    "recreation",
+    "forms"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Complete and maintain time and attendance forms and inventory lists for this recreation program. Return the totals as JSON.",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "worker": {
+        "type": "string",
+        "x-from-fact": "worker"
+      },
+      "total_hours": {
+        "type": "number"
+      },
+      "overtime_hours": {
+        "type": "number"
+      },
+      "items": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "item": {
+              "type": "string",
+              "x-from-fact": "inventory[].item"
+            },
+            "on_hand": {
+              "type": "integer"
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "ok",
+                "low",
+                "missing"
+              ]
+            }
+          },
+          "required": [
+            "item",
+            "on_hand",
+            "status"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": [
+      "worker",
+      "total_hours",
+      "overtime_hours",
+      "items"
+    ],
+    "additionalProperties": false
+  },
+  "facts_schema": {
+    "type": "object",
+    "properties": {
+      "worker": {
+        "type": "string",
+        "description": "the worker's full name as written"
+      },
+      "shifts": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "hours": {
+              "type": "number",
+              "description": "hours worked in the shift"
+            }
+          },
+          "required": [
+            "hours"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "overtime_threshold": {
+        "type": "number",
+        "description": "weekly hours above which overtime applies"
+      },
+      "inventory": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "item": {
+              "type": "string",
+              "description": "the item name exactly as listed"
+            },
+            "count": {
+              "type": "integer",
+              "description": "units counted on hand"
+            },
+            "minimum": {
+              "type": "integer",
+              "description": "reorder minimum count"
+            }
+          },
+          "required": [
+            "item",
+            "count",
+            "minimum"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": [
+      "worker",
+      "shifts",
+      "overtime_threshold",
+      "inventory"
+    ],
+    "additionalProperties": false
+  },
+  "facts_examples": [
+    {
+      "worker": "Dana Pellerin",
+      "shifts": [
+        {
+          "hours": 8
+        },
+        {
+          "hours": 9.5
+        },
+        {
+          "hours": 7
+        }
+      ],
+      "overtime_threshold": 20,
+      "inventory": [
+        {
+          "item": "Volleyballs",
+          "count": 4,
+          "minimum": 6
+        },
+        {
+          "item": "Pool noodles",
+          "count": 12,
+          "minimum": 10
+        }
+      ]
+    }
+  ],
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "2388"
+  ]
+}
