@@ -1,0 +1,253 @@
+{
+  "id": "s0173",
+  "title": "Fraud Examiners, Investigators and Analysts: Gather financial documents related to investigations.",
+  "domain": "Business and Financial Operations Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0173"
+  ],
+  "scope": "Given an investigation memo (subject, related parties, review period) and a document tracker, decide for each listed document whether to gather it, mark it already held, or exclude it, and name who to request it from.",
+  "tags": [
+    "fraud",
+    "investigation",
+    "evidence",
+    "document request",
+    "financial records"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 2048,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is my fraud case memo and document tracker. Tell me which financial documents I still need to gather, which I already hold, and which are out of scope.",
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "documents",
+      "gather_count"
+    ],
+    "properties": {
+      "documents": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "doc_id",
+            "action",
+            "source"
+          ],
+          "properties": {
+            "doc_id": {
+              "type": "string",
+              "x-from-fact": "documents[].doc_id",
+              "description": "Document id copied from the tracker."
+            },
+            "action": {
+              "type": "string",
+              "enum": [
+                "gather",
+                "already_held",
+                "exclude"
+              ],
+              "description": "gather = in scope and not yet received; already_held = in scope and received; exclude = out of scope."
+            },
+            "source": {
+              "type": "string",
+              "enum": [
+                "bank",
+                "vendor",
+                "client_accounting",
+                "tax_authority",
+                "none"
+              ],
+              "description": "Where to request the document when action is gather; none otherwise."
+            }
+          }
+        }
+      },
+      "gather_count": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Number of documents whose action is gather."
+      }
+    }
+  },
+  "facts_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "subject_name",
+      "related_parties",
+      "scope_start",
+      "scope_end",
+      "documents"
+    ],
+    "properties": {
+      "subject_name": {
+        "type": "string",
+        "description": "Name of the investigation subject exactly as written in the memo, e.g. Harbor Supply Co."
+      },
+      "related_parties": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "description": "A related person or company name exactly as written in the memo, without titles or punctuation."
+        },
+        "description": "Related parties named in the memo whose records are also in scope."
+      },
+      "scope_start": {
+        "type": "string",
+        "description": "First day of the review period as written, YYYY-MM-DD."
+      },
+      "scope_end": {
+        "type": "string",
+        "description": "Last day of the review period as written, YYYY-MM-DD."
+      },
+      "documents": {
+        "type": "array",
+        "description": "Tracker rows in the order listed.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "doc_id",
+            "doc_type",
+            "holder",
+            "doc_date",
+            "status"
+          ],
+          "properties": {
+            "doc_id": {
+              "type": "string",
+              "description": "Tracker id exactly as written, e.g. D-01."
+            },
+            "doc_type": {
+              "type": "string",
+              "enum": [
+                "bank_statement",
+                "invoice",
+                "cancelled_check",
+                "payroll_register",
+                "tax_return",
+                "general_ledger",
+                "expense_report",
+                "wire_record",
+                "email",
+                "meeting_notes"
+              ],
+              "x-cues": {
+                "bank_statement": [
+                  "bank statement"
+                ],
+                "invoice": [
+                  "invoice"
+                ],
+                "cancelled_check": [
+                  "cancelled check",
+                  "check image"
+                ],
+                "payroll_register": [
+                  "payroll register"
+                ],
+                "tax_return": [
+                  "tax return"
+                ],
+                "general_ledger": [
+                  "general ledger"
+                ],
+                "expense_report": [
+                  "expense report"
+                ],
+                "wire_record": [
+                  "wire transfer record"
+                ],
+                "email": [
+                  "email correspondence"
+                ],
+                "meeting_notes": [
+                  "meeting notes"
+                ]
+              },
+              "description": "Kind of document named in the tracker row."
+            },
+            "holder": {
+              "type": "string",
+              "description": "Person or company the document belongs to, exactly as written in the row."
+            },
+            "doc_date": {
+              "type": "string",
+              "description": "Date of the document as written, YYYY-MM-DD."
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "in_file",
+                "not_in_file"
+              ],
+              "x-cues": {
+                "in_file": [
+                  "RECEIVED",
+                  "on file"
+                ],
+                "not_in_file": [
+                  "OUTSTANDING",
+                  "not yet obtained"
+                ]
+              },
+              "description": "Whether the document is already in the case file."
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "subject_name": "Harbor Supply Co",
+      "related_parties": [
+        "Dale Quist",
+        "Quist Holdings LLC"
+      ],
+      "scope_start": "2023-01-01",
+      "scope_end": "2023-12-31",
+      "documents": [
+        {
+          "doc_id": "D-01",
+          "doc_type": "bank_statement",
+          "holder": "Harbor Supply Co",
+          "doc_date": "2023-03-31",
+          "status": "in_file"
+        },
+        {
+          "doc_id": "D-02",
+          "doc_type": "invoice",
+          "holder": "Quist Holdings LLC",
+          "doc_date": "2023-06-15",
+          "status": "not_in_file"
+        },
+        {
+          "doc_id": "D-03",
+          "doc_type": "email",
+          "holder": "Harbor Supply Co",
+          "doc_date": "2023-05-02",
+          "status": "in_file"
+        },
+        {
+          "doc_id": "D-04",
+          "doc_type": "tax_return",
+          "holder": "Northgate Foods",
+          "doc_date": "2023-04-15",
+          "status": "not_in_file"
+        }
+      ]
+    }
+  ],
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "16051"
+  ]
+}
