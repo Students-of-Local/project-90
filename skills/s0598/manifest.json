@@ -1,0 +1,158 @@
+{
+  "id": "s0598",
+  "title": "Title Commitments and Title Insurance Policies from Title Search Findings",
+  "domain": "legal",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0598"
+  ],
+  "scope": "Given a title search summary (parcel, prior owner, recorded liens/encumbrances, search date, premium inputs), produce a title commitment and title insurance policy summary with exceptions and required requirements.",
+  "tags": [
+    "title",
+    "insurance",
+    "commitment",
+    "policy",
+    "search"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "From the title search findings below, prepare the title commitment and the title insurance policy summary.",
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "commitment_no",
+      "parcel_id",
+      "vested_owner",
+      "policy_amount",
+      "exceptions",
+      "requirements",
+      "status"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "commitment_no": {
+        "type": "string",
+        "x-from-fact": "commitment_no"
+      },
+      "parcel_id": {
+        "type": "string",
+        "x-from-fact": "parcel_id"
+      },
+      "vested_owner": {
+        "type": "string",
+        "x-from-fact": "vested_owner"
+      },
+      "policy_amount": {
+        "type": "integer"
+      },
+      "exceptions": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "x-from-fact": "exceptions[]"
+        }
+      },
+      "requirements": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "x-from-fact": "requirements[]"
+        }
+      },
+      "status": {
+        "type": "string",
+        "enum": [
+          "clear",
+          "open_items"
+        ]
+      }
+    }
+  },
+  "facts_schema": {
+    "type": "object",
+    "required": [
+      "commitment_no",
+      "parcel_id",
+      "vested_owner",
+      "purchase_price",
+      "exceptions",
+      "requirements",
+      "status"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "commitment_no": {
+        "type": "string",
+        "description": "the commitment number as written, e.g. `TC-2024-0417`"
+      },
+      "parcel_id": {
+        "type": "string",
+        "description": "the parcel identifier as written, e.g. `APN 123-45-678`"
+      },
+      "vested_owner": {
+        "type": "string",
+        "description": "the name of the record owner as written, e.g. `Harbor Supply Co`"
+      },
+      "purchase_price": {
+        "type": "number",
+        "description": "the purchase price in dollars, digits only"
+      },
+      "exceptions": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "description": "each recorded exception as written"
+        }
+      },
+      "requirements": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "description": "each open requirement as written"
+        }
+      },
+      "status": {
+        "type": "string",
+        "enum": [
+          "clear",
+          "open_items"
+        ],
+        "x-cues": {
+          "clear": [
+            "no open",
+            "all requirements satisfied"
+          ],
+          "open_items": [
+            "open",
+            "outstanding",
+            "pending"
+          ]
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "commitment_no": "TC-2024-0417",
+      "parcel_id": "APN 123-45-678",
+      "vested_owner": "Harbor Supply Co",
+      "purchase_price": 233000,
+      "exceptions": [
+        "Easement for utilities recorded in Book 12 Page 40"
+      ],
+      "requirements": [
+        "Payoff letter from First Ridge Bank"
+      ],
+      "status": "open_items"
+    }
+  ],
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "9241"
+  ]
+}
