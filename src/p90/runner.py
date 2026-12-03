@@ -16,7 +16,8 @@ from typing import Any
 
 from p90.backends import LocalBackend, ModelInfo
 from p90.decision import (
-    DecisionBackend, DecisionError, apply_decisions, build_questions, decision_fields, decision_record,
+    DECISION_MODELS, DecisionBackend, DecisionError, DecisionUnavailable, apply_decisions, build_questions, decision_fields,
+    decision_record, decision_url,
 )
 from p90.schema import MAX_TOASTER_PARAMS_B, SkillSpec, load_jsonl, load_skill, repo_root, resolve_bare_output_schema
 from p90.script_runner import CheckResult, Executor, run_checker, run_renderer, runtime_case_payload
@@ -40,7 +41,7 @@ class TrialRecord:
 
 @dataclass(frozen=True)
 class HybridTrialRecord(TrialRecord):
-    """A hybrid trial: also the decision model's chosen value and confidence per field, for later analysis."""
+    """A trial with a decision model: also its chosen value and confidence per field, for later analysis."""
 
     decisions: dict[str, dict] = field(default_factory=dict)
 
@@ -128,8 +129,10 @@ def run_trial(
     decision: DecisionBackend | None = None,
     decision_min_confidence: float = 0.0,
 ) -> TrialRecord:
-    if mode == "hybrid" and decision is None:
-        raise ValueError("hybrid mode needs a decision backend")
+    # Hybrid forces the decision model on any skill; a skill naming one in its manifest uses it when distilled.
+    uses_decision = mode == "hybrid" or (mode == "distilled" and bool(spec.manifest.get("decision_model")))
+    if uses_decision and decision is None:
+        raise ValueError(f"{mode} mode on this skill needs a decision backend")
     input_text = _format_case_input(case["input"])
     reads_input = spec.runtime_reads_input
     if not isinstance(reads_input, bool):
@@ -177,14 +180,16 @@ def run_trial(
     else:
         output_schema = None
 
-    # Hybrid: the decision model answers the enum and boolean fields once per trial, before any attempt
-    fields = decision_fields(output_schema) if mode == "hybrid" else {}
+    # The decision model answers the enum and boolean fields once per trial, before any attempt
+    fields = decision_fields(output_schema) if uses_decision else {}
     answers: dict[str, Any] = {}
     if fields:
         assert decision is not None
         try:
             answers = decision.decide(input_text, build_questions(fields, skill_text))
         except DecisionError as exc:
+            if mode == "distilled" and isinstance(exc, DecisionUnavailable):
+                raise  # a shipped skill's server outage is not the skill failing a case; hybrid records it
             message = f"decision backend error: {exc}"
             return HybridTrialRecord(
                 case_id=str(case["id"]),
@@ -281,7 +286,7 @@ def run_trial(
         tok_per_sec=avg_tps,
         final_output=final_output[:2000],
     )
-    if mode == "hybrid":
+    if uses_decision:
         return HybridTrialRecord(**common, decisions=decision_record(fields, answers))
     return TrialRecord(**common)
 
@@ -322,6 +327,15 @@ def evaluate_skill(
         raise ValueError("heldout certification runs must use --workers 1 (strictly sequential single-stream provenance)")
     base = (root or repo_root()).resolve()
     spec = load_skill(skill_id, base)
+    decision_id = spec.manifest.get("decision_model") if mode == "distilled" else None
+    if decision_id:
+        if decision_id not in DECISION_MODELS:
+            raise ValueError(f"Skill {skill_id} names decision_model {decision_id!r}, not in DECISION_MODELS")
+        if decision is None:
+            url = decision_url()
+            if url is None:
+                raise ValueError(f"Skill {skill_id} needs a decision server: pass one or set P90_DECISION_BASE_URL")
+            decision = DecisionBackend(url)
     cases_path = spec.heldout_path if split == "heldout" else spec.dev_path
     cases = load_jsonl(cases_path)
     if limit is not None:
@@ -451,6 +465,9 @@ def evaluate_skill(
         "seeds": seeds,
         "cases_count": len(cases),
         "model": asdict(info),
+        **({"decision_model": {"id": decision_id, **{k: DECISION_MODELS[decision_id][k]
+                                                     for k in ("parameter_count_b", "disk_size_gb")}}}
+           if decision_id else {}),
         "sampling": {
             "temperature": eff_temp,
             "max_tokens": eff_max_tokens,

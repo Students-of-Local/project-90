@@ -1,12 +1,15 @@
-"""A decision-model arm for the dev eval (experiment only): a small decision model answers a skill's enum and
-boolean output fields, and its answers replace the student's values in the reply before the renderer and checker.
+"""A decision model for a skill: a small decision model answers a skill's enum and boolean output fields, and its
+answers replace the student's values in the reply before the renderer and checker.
 
-Decision models answer named questions over a state in one forward pass at POST <base>/v1/systemone. Nothing here
-touches certification or held-out data. Standard library only.
+Mode hybrid forces this on any skill as a dev experiment; a skill whose manifest names a `decision_model` from
+DECISION_MODELS ships with it, and its distilled runs use it. Decision models answer named questions over a state in
+one forward pass at POST <base>/v1/systemone. Standard library only.
 """
 from __future__ import annotations
 
+import http.client
 import json
+import os
 import re
 import threading
 import time
@@ -15,6 +18,12 @@ import urllib.request
 from typing import Any
 
 DECISION_PATH = "/v1/systemone"
+# The decision models a skill may name in its manifest's `decision_model`. Each runs alone before the student on a
+# request, so the toaster cap applies to each model by itself; both stay resident, so their disk sizes add up.
+DECISION_MODELS: dict[str, dict[str, Any]] = {
+    "d1-2B": {"parameter_count_b": 1.92, "disk_size_gb": 1.1, "gguf": "LiquidAI/d1-2B-GGUF:Q4_K_M"},
+}
+DECISION_URL_ENV = "P90_DECISION_BASE_URL"
 INSTRUCTION_LINES = 3  # SKILL.md lines naming a field, added to its question
 INSTRUCTION_CLIP = 300
 CRITERION_CLIP = 200
@@ -99,6 +108,12 @@ class DecisionError(Exception):
     """The decision backend could not answer: transport error, bad status, bad body or a missing answer."""
 
 
+class DecisionUnavailable(DecisionError):
+    """The decision server is out of reach: no connection, a timeout, a non-200 status or a body that is not JSON.
+
+    A missing or invalid answer from a server that did reply stays a plain DecisionError."""
+
+
 def _answer_ok(question: dict, answer: Any) -> bool:
     if not isinstance(answer, dict):
         return False
@@ -133,17 +148,17 @@ class DecisionBackend:
                 body = resp.read()
         except urllib.error.HTTPError as exc:
             exc.close()
-            raise DecisionError(f"HTTP {exc.code} from {url}") from exc
-        except (urllib.error.URLError, OSError) as exc:
-            raise DecisionError(f"could not reach {url}: {getattr(exc, 'reason', exc)}") from exc
+            raise DecisionUnavailable(f"HTTP {exc.code} from {url}") from exc
+        except (urllib.error.URLError, OSError, http.client.HTTPException) as exc:
+            raise DecisionUnavailable(f"could not reach {url}: {getattr(exc, 'reason', exc)}") from exc
         finally:
             self._local.latency_ms = round((time.perf_counter() - t0) * 1000.0, 1)
         if status != 200:
-            raise DecisionError(f"HTTP {status} from {url}")
+            raise DecisionUnavailable(f"HTTP {status} from {url}")
         try:
             parsed = json.loads(body.decode("utf-8"))
         except (UnicodeDecodeError, ValueError) as exc:
-            raise DecisionError(f"body from {url} is not JSON") from exc
+            raise DecisionUnavailable(f"body from {url} is not JSON") from exc
         answers = parsed.get("answers") if isinstance(parsed, dict) else None
         if not isinstance(answers, dict):
             raise DecisionError(f"no answers object from {url}")
@@ -151,6 +166,19 @@ class DecisionBackend:
         if missing:
             raise DecisionError(f"no usable answer for {', '.join(missing)}")
         return answers
+
+
+def decision_url() -> str | None:
+    """The decision server named by P90_DECISION_BASE_URL, else None."""
+    return os.environ.get(DECISION_URL_ENV) or None
+
+
+def probe(base_url: str | None, timeout: float = 10.0) -> None:
+    """Ask the decision server one trivial question; raise DecisionError when it cannot answer."""
+    if not base_url:
+        raise DecisionUnavailable(f"no decision server: {DECISION_URL_ENV} is unset")
+    question = {"ready": {"type": "noul", "instructions": "Is this text non-empty?"}}
+    DecisionBackend(base_url, timeout=timeout).decide("ok", question)
 
 
 def _number(value: Any) -> float | None:

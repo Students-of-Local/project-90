@@ -492,7 +492,7 @@ class EvalCli(unittest.TestCase):
         with mock.patch.object(cli, "evaluate_skill", boom), mock.patch.object(cli, "scan_path", boom), \
                 contextlib.redirect_stdout(io.StringIO()):
             self.assertNotEqual(cli.main(["eval", "conventional-commit", "--mode", "hybrid", "--split", "dev"]), 0)
-            self.assertNotEqual(cli.main(["eval", "conventional-commit", "--mode", "distilled", "--split", "dev",
+            self.assertNotEqual(cli.main(["eval", "conventional-commit", "--mode", "bare", "--split", "dev",
                                           "--decision-url", "http://127.0.0.1:9"]), 0)
             self.assertNotEqual(cli.main(["eval", "conventional-commit", "--mode", "distilled", "--split", "dev",
                                           "--decision-min-confidence", "0.8"]), 0)
