@@ -1,0 +1,167 @@
+{
+  "id": "s0215",
+  "title": "Collect fees for licenses",
+  "domain": "business-financial-compliance",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0215"
+  ],
+  "scope": "Given a license fee register or license application log, compute the total fee collected for licenses and list each fee line with its status, outputting a structured record of collected license fees.",
+  "tags": [
+    "license fees",
+    "compliance",
+    "fee collection"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Collect the fees for these licenses from the register below and report the total collected and each line's status.",
+  "facts_schema": {
+    "type": "object",
+    "required": [
+      "register_title",
+      "license_lines"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "register_title": {
+        "type": "string",
+        "description": "The title of the license fee register, exactly as written, without any trailing period."
+      },
+      "license_lines": {
+        "type": "array",
+        "description": "One entry per license line in the register, in input order.",
+        "items": {
+          "type": "object",
+          "required": [
+            "license_no",
+            "holder",
+            "fee_amount",
+            "payment_status"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "license_no": {
+              "type": "string",
+              "description": "The license number exactly as written, including any prefix (e.g. `LIC-0442`)."
+            },
+            "holder": {
+              "type": "string",
+              "description": "The license holder name exactly as written, including suffixes like `Co` or `LLC`."
+            },
+            "fee_amount": {
+              "type": "number",
+              "description": "The fee amount in dollars as a plain number, with thousands separators removed."
+            },
+            "payment_status": {
+              "type": "string",
+              "enum": [
+                "collected",
+                "pending",
+                "waived"
+              ],
+              "description": "Payment status of the fee.",
+              "x-cues": {
+                "collected": [
+                  "collected",
+                  "paid",
+                  "received"
+                ],
+                "pending": [
+                  "pending",
+                  "due",
+                  "outstanding"
+                ],
+                "waived": [
+                  "waived",
+                  "exempt"
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "register_title": "Quarterly License Fee Register",
+      "license_lines": [
+        {
+          "license_no": "LIC-0101",
+          "holder": "Harbor Supply Co",
+          "fee_amount": 1250,
+          "payment_status": "collected"
+        },
+        {
+          "license_no": "LIC-0102",
+          "holder": "Northfield Works",
+          "fee_amount": 480,
+          "payment_status": "pending"
+        },
+        {
+          "license_no": "LIC-0103",
+          "holder": "Bramwell Goods",
+          "fee_amount": 2200,
+          "payment_status": "waived"
+        }
+      ]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "total_collected",
+      "lines"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "total_collected": {
+        "type": "number",
+        "description": "Sum of fee_amount for lines whose payment_status is collected."
+      },
+      "lines": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "license_no",
+            "holder",
+            "fee_amount",
+            "payment_status"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "license_no": {
+              "type": "string",
+              "x-from-fact": "license_lines[].license_no"
+            },
+            "holder": {
+              "type": "string",
+              "x-from-fact": "license_lines[].holder"
+            },
+            "fee_amount": {
+              "type": "number"
+            },
+            "payment_status": {
+              "type": "string",
+              "enum": [
+                "collected",
+                "pending",
+                "waived"
+              ]
+            }
+          }
+        }
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "21453"
+  ]
+}
