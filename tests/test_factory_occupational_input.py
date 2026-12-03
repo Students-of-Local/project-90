@@ -428,8 +428,8 @@ E-4412   LOG-2690  Ridgeway Tools        hand saws              USD 4,310.00   5
 S0167_PROSE = ("North Harbor Imports booked LOG-2666 through the east port on Tuesday. The broker put the customs value "
                "of the steel fittings at $27,645.00, and the schedule line for those fittings carries a 10.0% general "
                "duty plus a 3.5% additional tariff, which the importer has asked the broker to confirm before release.")
-S0167_FORM = ("ENTRY FORM\nShipment ID: LOG-2666\nDeclared value: 27,645.00\nDuty rate percent: 10.0\n"
-              "Tariff rate percent: 3.5\nSigned: broker")
+S0167_FORM = ("ENTRY FORM\nShipment ID: LOG-2666\nDeclared value: $27,645.00\nDuty rate: 10.0%\n"
+              "Tariff rate: 3.5%\nSigned: broker")
 
 
 class GeneratorALayouts(unittest.TestCase):
@@ -441,4 +441,5 @@ class GeneratorALayouts(unittest.TestCase):
                 self.assertEqual(accepted(S0167_FACTS, S0167_SCHEMA, text), "accepted")
 
     def test_a_bare_labeled_form_is_refused(self) -> None:
-        self.assertNotEqual(accepted(S0167_FACTS, S0167_SCHEMA, S0167_FORM), "accepted")
+        self.assertTrue(decide(S0167_FACTS, S0167_SCHEMA, S0167_FORM))
+        self.assertEqual(accepted(S0167_FACTS, S0167_SCHEMA, S0167_FORM), REFUSED)

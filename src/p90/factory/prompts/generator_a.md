@@ -48,7 +48,8 @@ the facts it states; the family's answer key computes the expected answer from t
   - Lay the input out 3 ways across a task's rows: a register or table with other rows and columns around the
     figures, running prose, and a packet of several short documents. Change the field order too, and name each
     fact at least 2 ways across the rows (a synonym or an abbreviation), so no one layout or label is the only
-    one the skill sees. Every figure still sits among the document's other content: a bare form of one labeled
+    one the skill sees. Only the label changes: an enum value still uses one of its `x-cues` phrases, and a
+    string fact is still written exactly. Every figure still sits among the document's other content: a bare form of one labeled
     figure per line is refused (`preextracted input` or `fact not in input`). Blind cases are laid out by
     another writer.
   - When an enum's value names could be read in their everyday sense (within, below or above a limit; on or

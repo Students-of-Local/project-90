@@ -42,6 +42,7 @@ GENERATOR_A_RULES = (
     "Change the field order too",
     "name each\n    fact at least 2 ways across the rows",
     "a bare form of one labeled\n    figure per line is refused",
+    "an enum value still uses one of its `x-cues` phrases, and a\n    string fact is still written exactly",
     "phrase the comparison with everyday synonyms (maximum, limit, ceiling, cap)",
     "values on both sides of the boundary and exactly at it",
 )
