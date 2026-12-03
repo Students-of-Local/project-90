@@ -1,0 +1,109 @@
+{
+  "id": "s1436",
+  "title": "Inspectors, Testers, Sorters, Samplers, and Weighers: Compute usable amounts of items in shipments.",
+  "domain": "Production Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s1436"
+  ],
+  "scope": "Given a shipment record listing item counts with defect or rejected counts, compute the usable quantity (total received minus rejected) and the usable percentage.",
+  "tags": [
+    "inspection",
+    "shipment",
+    "usable",
+    "yield"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "A shipment arrived with some items rejected during inspection. Compute how many items are usable and what percentage of the shipment is usable.",
+  "facts_schema": {
+    "type": "object",
+    "required": [
+      "shipment"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "shipment": {
+        "type": "object",
+        "required": [
+          "shipment_id",
+          "supplier",
+          "item_name",
+          "received_count",
+          "rejected_count",
+          "usable_percent_rounded"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "shipment_id": {
+            "type": "string",
+            "description": "The shipment identifier exactly as written, including any prefix (e.g. `SH-4471`)."
+          },
+          "supplier": {
+            "type": "string",
+            "description": "The supplier name exactly as written, without any trailing account code."
+          },
+          "item_name": {
+            "type": "string",
+            "description": "The item name exactly as written."
+          },
+          "received_count": {
+            "type": "integer",
+            "description": "Total units received, as a whole number."
+          },
+          "rejected_count": {
+            "type": "integer",
+            "description": "Units rejected during inspection, as a whole number."
+          },
+          "usable_percent_rounded": {
+            "type": "number",
+            "x-percent": true,
+            "description": "Usable share stated in the input as a percent, with one decimal place."
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "shipment": {
+        "shipment_id": "SH-4471",
+        "supplier": "Harbor Supply Co",
+        "item_name": "steel hinge",
+        "received_count": 1200,
+        "rejected_count": 84,
+        "usable_percent_rounded": 93.0
+      }
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "shipment_id",
+      "usable_count",
+      "usable_percent"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "shipment_id": {
+        "type": "string",
+        "x-from-fact": "shipment.shipment_id"
+      },
+      "usable_count": {
+        "type": "integer"
+      },
+      "usable_percent": {
+        "type": "number"
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "20308"
+  ]
+}
