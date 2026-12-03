@@ -1,0 +1,328 @@
+{
+  "id": "s0392",
+  "title": "Civil Engineering Technologists and Technicians: Read and review project blueprints and structural specifications",
+  "domain": "Architecture and Engineering Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0392"
+  ],
+  "scope": "Read a structural drawing note block and concrete element schedule (footings, slabs, pier pads) with spec notes, then determine element dimensions (areas), concrete volumes, ordered concrete with waste, stone base under slabs, mix strength and truck count, as one JSON object.",
+  "tags": [
+    "blueprint",
+    "structural specifications",
+    "takeoff",
+    "concrete",
+    "quantities"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1500,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here are structural drawing notes and a concrete schedule. Work out each element's footprint area and concrete volume, the total concrete to order including waste, the stone base needed under slabs, the mix strength and the number of ready-mix truck loads.",
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "project_name",
+      "sheet_no",
+      "mix_psi",
+      "elements",
+      "total_area_sf",
+      "total_volume_cf",
+      "order_cy",
+      "base_stone_cy",
+      "trucks"
+    ],
+    "properties": {
+      "project_name": {
+        "type": "string",
+        "x-from-fact": "project_name",
+        "description": "Project name copied from the drawing."
+      },
+      "sheet_no": {
+        "type": "string",
+        "x-from-fact": "sheet_no",
+        "description": "Sheet number copied from the drawing."
+      },
+      "mix_psi": {
+        "type": "string",
+        "enum": [
+          "3000",
+          "4000",
+          "5000"
+        ],
+        "description": "Specified concrete compressive strength in psi, digits only."
+      },
+      "elements": {
+        "type": "array",
+        "minItems": 1,
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "mark",
+            "kind",
+            "area_sf",
+            "volume_cf"
+          ],
+          "properties": {
+            "mark": {
+              "type": "string",
+              "x-from-fact": "elements[].mark",
+              "description": "Element mark copied from the schedule."
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "footing",
+                "slab",
+                "pier"
+              ],
+              "description": "Element type."
+            },
+            "area_sf": {
+              "type": "number",
+              "minimum": 0,
+              "description": "length x width x quantity, square feet, 2 decimals."
+            },
+            "volume_cf": {
+              "type": "number",
+              "minimum": 0,
+              "description": "length x width x thickness_in / 12 x quantity, cubic feet, 2 decimals."
+            }
+          }
+        }
+      },
+      "total_area_sf": {
+        "type": "number",
+        "minimum": 0,
+        "description": "Sum of element areas."
+      },
+      "total_volume_cf": {
+        "type": "number",
+        "minimum": 0,
+        "description": "Sum of element volumes."
+      },
+      "order_cy": {
+        "type": "number",
+        "minimum": 0,
+        "description": "Total volume x (1 + waste/100) / 27, cubic yards, 2 decimals."
+      },
+      "base_stone_cy": {
+        "type": "number",
+        "minimum": 0,
+        "description": "Stone base under slab elements only, cubic yards, 2 decimals."
+      },
+      "trucks": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "order_cy divided by truck capacity, rounded up."
+      }
+    }
+  },
+  "facts_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "project_name",
+      "sheet_no",
+      "mix_psi",
+      "waste_percent",
+      "base_in",
+      "truck_capacity_cy",
+      "elements"
+    ],
+    "properties": {
+      "project_name": {
+        "type": "string",
+        "description": "Project name as written in the title block, without the sheet number and without any prefix such as Project (for example `Harbor View Annex`)."
+      },
+      "sheet_no": {
+        "type": "string",
+        "description": "Drawing sheet number exactly as written in the title block, with no prefix word (for example `S-201`)."
+      },
+      "mix_psi": {
+        "type": "string",
+        "enum": [
+          "3000",
+          "4000",
+          "5000"
+        ],
+        "description": "Specified concrete compressive strength in psi, digits only, no unit and no comma.",
+        "x-cues": {
+          "3000": [
+            "3000 psi",
+            "3,000 psi"
+          ],
+          "4000": [
+            "4000 psi",
+            "4,000 psi"
+          ],
+          "5000": [
+            "5000 psi",
+            "5,000 psi"
+          ]
+        },
+        "x-task-values": {
+          "1464": [
+            "3000",
+            "4000",
+            "5000"
+          ]
+        }
+      },
+      "waste_percent": {
+        "type": "number",
+        "x-percent": true,
+        "description": "Concrete waste and overage allowance from the spec notes, as a percent."
+      },
+      "base_in": {
+        "type": "number",
+        "description": "Thickness in inches of the compacted stone base specified under slabs on grade."
+      },
+      "truck_capacity_cy": {
+        "type": "number",
+        "description": "Capacity of one ready-mix truck load in cubic yards, from the spec notes."
+      },
+      "elements": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "mark",
+            "kind",
+            "length_ft",
+            "width_ft",
+            "thickness_in",
+            "quantity"
+          ],
+          "properties": {
+            "mark": {
+              "type": "string",
+              "description": "Element mark as written in the schedule, with original capitalization and hyphens (for example `F1` or `S-2`)."
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "footing",
+                "slab",
+                "pier"
+              ],
+              "description": "Type of concrete element named in the schedule.",
+              "x-cues": {
+                "footing": [
+                  "spread footing",
+                  "strip footing",
+                  "continuous footing"
+                ],
+                "slab": [
+                  "slab on grade",
+                  "floor slab",
+                  "concrete slab"
+                ],
+                "pier": [
+                  "pier pad",
+                  "column pad",
+                  "pedestal pad"
+                ]
+              },
+              "x-task-values": {
+                "1464": [
+                  "footing",
+                  "slab",
+                  "pier"
+                ]
+              }
+            },
+            "length_ft": {
+              "type": "number",
+              "description": "Plan length of one element in feet, number only."
+            },
+            "width_ft": {
+              "type": "number",
+              "description": "Plan width of one element in feet, number only."
+            },
+            "thickness_in": {
+              "type": "number",
+              "description": "Thickness or depth of one element in inches, number only."
+            },
+            "quantity": {
+              "type": "integer",
+              "description": "Number of identical elements with this mark."
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "project_name": "Harbor View Annex",
+      "sheet_no": "S-201",
+      "mix_psi": "4000",
+      "waste_percent": 5,
+      "base_in": 4,
+      "truck_capacity_cy": 9,
+      "elements": [
+        {
+          "mark": "F1",
+          "kind": "footing",
+          "length_ft": 4,
+          "width_ft": 4,
+          "thickness_in": 12,
+          "quantity": 6
+        },
+        {
+          "mark": "S1",
+          "kind": "slab",
+          "length_ft": 20,
+          "width_ft": 15,
+          "thickness_in": 6,
+          "quantity": 1
+        },
+        {
+          "mark": "P1",
+          "kind": "pier",
+          "length_ft": 3,
+          "width_ft": 3,
+          "thickness_in": 10,
+          "quantity": 4
+        }
+      ]
+    },
+    {
+      "project_name": "Quillon Depot Garage",
+      "sheet_no": "S-102",
+      "mix_psi": "3000",
+      "waste_percent": 8,
+      "base_in": 6,
+      "truck_capacity_cy": 10,
+      "elements": [
+        {
+          "mark": "S1",
+          "kind": "slab",
+          "length_ft": 30,
+          "width_ft": 24,
+          "thickness_in": 5,
+          "quantity": 1
+        },
+        {
+          "mark": "F-2",
+          "kind": "footing",
+          "length_ft": 2.5,
+          "width_ft": 2.5,
+          "thickness_in": 10,
+          "quantity": 8
+        }
+      ]
+    }
+  ],
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "1464"
+  ]
+}
