@@ -9,12 +9,15 @@ import statistics
 import subprocess
 import time
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 from p90.backends import LocalBackend, ModelInfo
+from p90.decision import (
+    DecisionBackend, DecisionError, apply_decisions, build_questions, decision_fields, decision_record,
+)
 from p90.schema import MAX_TOASTER_PARAMS_B, SkillSpec, load_jsonl, load_skill, repo_root, resolve_bare_output_schema
 from p90.script_runner import CheckResult, Executor, run_checker, run_renderer, runtime_case_payload
 
@@ -33,6 +36,13 @@ class TrialRecord:
     tokens_out: int
     tok_per_sec: float
     final_output: str
+
+
+@dataclass(frozen=True)
+class HybridTrialRecord(TrialRecord):
+    """A hybrid trial: also the decision model's chosen value and confidence per field, for later analysis."""
+
+    decisions: dict[str, dict] = field(default_factory=dict)
 
 
 def _strip_frontmatter(text: str) -> str:
@@ -115,7 +125,11 @@ def run_trial(
     max_attempts: int,
     think: bool | None,
     executor: Executor | None = None,
+    decision: DecisionBackend | None = None,
+    decision_min_confidence: float = 0.0,
 ) -> TrialRecord:
+    if mode == "hybrid" and decision is None:
+        raise ValueError("hybrid mode needs a decision backend")
     input_text = _format_case_input(case["input"])
     reads_input = spec.runtime_reads_input
     if not isinstance(reads_input, bool):
@@ -129,7 +143,7 @@ def run_trial(
             {"role": "user", "content": f"{spec.manifest['bare_prompt']}\n\n{input_text}"},
         ]
         attempts_limit = 1
-    elif mode == "distilled":
+    elif mode in {"distilled", "hybrid"}:
         skill_text = _strip_frontmatter(spec.skill_md_path.read_text(encoding="utf-8"))
         messages = [
             {"role": "system", "content": skill_text},
@@ -150,7 +164,7 @@ def run_trial(
     canonical_sid = spec.skill_dir.name
     raw_id = str(spec.manifest.get("id") or canonical_sid)
     schema_name = "".join(ch if (ch.isalnum() or ch in "_-") else "_" for ch in raw_id) or "result"
-    renderer_path = spec.renderer_path if mode == "distilled" else None
+    renderer_path = spec.renderer_path if mode in {"distilled", "hybrid"} else None
     if mode == "bare_schema":
         output_schema = resolve_bare_output_schema(spec.manifest)
         if output_schema is None:
@@ -158,10 +172,35 @@ def run_trial(
                 f"Skill {raw_id} defines no graded bare_output_schema for bare_schema mode "
                 "(skills with a renderer require explicit bare_output_schema)"
             )
-    elif mode == "distilled":
+    elif mode in {"distilled", "hybrid"}:
         output_schema = spec.manifest.get("output_schema")
     else:
         output_schema = None
+
+    # Hybrid: the decision model answers the enum and boolean fields once per trial, before any attempt
+    fields = decision_fields(output_schema) if mode == "hybrid" else {}
+    answers: dict[str, Any] = {}
+    if fields:
+        assert decision is not None
+        try:
+            answers = decision.decide(input_text, build_questions(fields, skill_text))
+        except DecisionError as exc:
+            message = f"decision backend error: {exc}"
+            return HybridTrialRecord(
+                case_id=str(case["id"]),
+                seed=seed,
+                mode=mode,
+                attempts=0,
+                runtime_passed=False,
+                grade_passed=False,
+                runtime_log=message[:1200],
+                grade_log=message[:1200],
+                latency_ms=round(decision.last_latency_ms, 1),
+                tokens_out=0,
+                tok_per_sec=0.0,
+                final_output="",
+            )
+        total_latency_ms += decision.last_latency_ms
 
     for attempt in range(1, attempts_limit + 1):
         attempts_used = attempt
@@ -176,6 +215,8 @@ def run_trial(
             schema_name=schema_name,
         )
         raw_reply = resp.content
+        if fields:
+            raw_reply = apply_decisions(raw_reply, fields, answers, min_confidence=decision_min_confidence)
         total_latency_ms += resp.latency_ms
         total_tokens_out += resp.tokens_out
         if resp.tok_per_sec > 0:
@@ -226,7 +267,7 @@ def run_trial(
     grade = run_checker(spec.checker_path, "grade", case, final_output, executor=executor)
     avg_tps = round(statistics.mean(tps_samples), 1) if tps_samples else 0.0
 
-    return TrialRecord(
+    common = dict(
         case_id=str(case["id"]),
         seed=seed,
         mode=mode,
@@ -240,6 +281,9 @@ def run_trial(
         tok_per_sec=avg_tps,
         final_output=final_output[:2000],
     )
+    if mode == "hybrid":
+        return HybridTrialRecord(**common, decisions=decision_record(fields, answers))
+    return TrialRecord(**common)
 
 
 def evaluate_skill(
@@ -261,9 +305,17 @@ def evaluate_skill(
     verbose: bool = True,
     root: Path | None = None,
     executor: Executor | None = None,
+    decision: DecisionBackend | None = None,
+    decision_min_confidence: float = 0.0,
 ) -> dict[str, Any]:
     if workers < 1:
         raise ValueError("workers must be >= 1")
+    if mode == "hybrid" and decision is None:
+        raise ValueError("hybrid mode needs a decision backend")
+    if mode == "hybrid" and split == "heldout":
+        raise ValueError("hybrid mode is an experiment and never runs on the heldout split")
+    if not 0.0 <= decision_min_confidence <= 1.0:
+        raise ValueError("decision_min_confidence must be between 0 and 1")
     if first_seed < 1 or (split == "heldout" and first_seed != 1):
         raise ValueError("first_seed must be >= 1, and 1 on the heldout split")
     if split == "heldout" and workers > 1:
@@ -295,7 +347,7 @@ def evaluate_skill(
                 f"Skill {skill_id} defines no graded bare_output_schema for bare_schema mode "
                 "(skills with a renderer require explicit bare_output_schema)"
             )
-    elif mode == "distilled":
+    elif mode in {"distilled", "hybrid"}:
         eff_schema = spec.manifest.get("output_schema")
     else:
         eff_schema = None
@@ -331,6 +383,8 @@ def evaluate_skill(
                 max_attempts=eff_attempts,
                 think=eff_think,
                 executor=executor,
+                decision=decision,
+                decision_min_confidence=decision_min_confidence,
             )
             trials.append(rec)
             if verbose:
@@ -358,6 +412,8 @@ def evaluate_skill(
                 max_attempts=eff_attempts,
                 think=eff_think,
                 executor=executor,
+                decision=decision,
+                decision_min_confidence=decision_min_confidence,
             )
 
         with ThreadPoolExecutor(max_workers=workers) as pool:
@@ -383,7 +439,7 @@ def evaluate_skill(
     tps_vals = [t.tok_per_sec for t in trials if t.tok_per_sec > 0]
     median_tps = round(statistics.median(tps_vals), 1) if tps_vals else 0.0
 
-    return {
+    result: dict[str, Any] = {
         "schema_version": "1.0",
         "timestamp_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "git_sha": git_sha,
@@ -435,6 +491,11 @@ def evaluate_skill(
         },
         "trials": [asdict(t) for t in trials],
     }
+    if mode == "hybrid":
+        assert decision is not None
+        result["decision"] = {"base_url": decision.base_url, "fields": list(decision_fields(eff_schema)),
+                              "min_confidence": decision_min_confidence}
+    return result
 
 
 def save_result(result: dict[str, Any], root: Path | None = None) -> Path:
