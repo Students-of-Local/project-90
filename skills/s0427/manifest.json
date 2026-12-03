@@ -1,0 +1,181 @@
+{
+  "id": "s0427",
+  "title": "Create back-ups of robot programs or parameters",
+  "domain": "architecture-engineering",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0427"
+  ],
+  "scope": "Given a robot controller inventory listing program and parameter files with their revisions and sizes, produce a backup plan that records each program or parameter set to back up, its destination, and its verification status.",
+  "tags": [
+    "robotics",
+    "backup",
+    "programs",
+    "parameters"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Create back-ups of robot programs or parameters from this controller inventory and report what was backed up and verified.",
+  "facts_schema": {
+    "type": "object",
+    "required": [
+      "controller",
+      "items"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "controller": {
+        "type": "string",
+        "description": "Name of the robot controller as written in the inventory header."
+      },
+      "items": {
+        "type": "array",
+        "description": "Every program or parameter file listed in the inventory, in input order.",
+        "items": {
+          "type": "object",
+          "required": [
+            "name",
+            "kind",
+            "size_kb",
+            "revision",
+            "checksum_ok"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "name": {
+              "type": "string",
+              "description": "File name exactly as written."
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "program",
+                "parameter"
+              ],
+              "description": "Whether the file is a robot program or a parameter set.",
+              "x-cues": {
+                "program": [
+                  "program",
+                  "prog",
+                  "job"
+                ],
+                "parameter": [
+                  "parameter",
+                  "param",
+                  "config"
+                ]
+              }
+            },
+            "size_kb": {
+              "type": "number",
+              "description": "File size in kilobytes as written."
+            },
+            "revision": {
+              "type": "integer",
+              "description": "Revision number of the file."
+            },
+            "checksum_ok": {
+              "type": "string",
+              "enum": [
+                "yes",
+                "no"
+              ],
+              "description": "Whether the stored checksum matched.",
+              "x-cues": {
+                "yes": [
+                  "checksum ok",
+                  "checksum match"
+                ],
+                "no": [
+                  "checksum fail",
+                  "checksum mismatch"
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "controller": "Line Four Controller",
+      "items": [
+        {
+          "name": "weld_seq_a.job",
+          "kind": "program",
+          "size_kb": 12.5,
+          "revision": 4,
+          "checksum_ok": "yes"
+        },
+        {
+          "name": "servo_gain.cfg",
+          "kind": "parameter",
+          "size_kb": 3.25,
+          "revision": 2,
+          "checksum_ok": "no"
+        }
+      ]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "controller",
+      "backups"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "controller": {
+        "type": "string",
+        "x-from-fact": "controller"
+      },
+      "backups": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "name",
+            "kind",
+            "revision",
+            "status"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "name": {
+              "type": "string",
+              "x-from-fact": "items[].name"
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "program",
+                "parameter"
+              ]
+            },
+            "revision": {
+              "type": "integer"
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "backed_up",
+                "verified",
+                "failed_checksum"
+              ]
+            }
+          }
+        }
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "16516"
+  ]
+}
