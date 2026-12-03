@@ -1,0 +1,273 @@
+{
+  "id": "s1175",
+  "title": "Reservation and Transportation Ticket Agents and Travel Clerks: Determine whether space is available on travel dates",
+  "domain": "Office and Administrative Support Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s1175"
+  ],
+  "scope": "Given a seat or cabin availability chart (rows with space id, travel date, class, status) and a queue of customer requests (date, class, party size), decide per request whether space is available and assign the first open matching spaces in chart order, all or nothing.",
+  "tags": [
+    "reservations",
+    "availability",
+    "seat assignment",
+    "travel clerk"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1500,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is a seat availability chart and a list of customer travel requests. For each request, say whether space is available on the requested date and class, and assign the spaces when it is.",
+  "facts_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "spaces",
+      "requests"
+    ],
+    "properties": {
+      "spaces": {
+        "type": "array",
+        "description": "Every row of the availability chart, in the order printed.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "space_id",
+            "travel_date",
+            "space_class",
+            "status"
+          ],
+          "properties": {
+            "space_id": {
+              "type": "string",
+              "description": "The seat, berth or cabin label exactly as printed in the chart row, with no date or class (for example `Car 3 Seat 12A` or `Cabin 14`)."
+            },
+            "travel_date": {
+              "type": "string",
+              "description": "The travel date of the chart row written as YYYY-MM-DD (for example `2026-06-02`), nothing else."
+            },
+            "space_class": {
+              "type": "string",
+              "enum": [
+                "standard",
+                "premium"
+              ],
+              "x-cues": {
+                "standard": [
+                  "standard",
+                  "coach"
+                ],
+                "premium": [
+                  "premium",
+                  "first class"
+                ]
+              },
+              "description": "The class of the space in the chart row."
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "open",
+                "booked",
+                "blocked"
+              ],
+              "x-cues": {
+                "open": [
+                  "open",
+                  "available"
+                ],
+                "booked": [
+                  "booked",
+                  "sold"
+                ],
+                "blocked": [
+                  "blocked",
+                  "out of service"
+                ]
+              },
+              "description": "Current status of the space in the chart row. Only open spaces can be assigned."
+            }
+          }
+        }
+      },
+      "requests": {
+        "type": "array",
+        "description": "Customer travel requests in the order they are listed in the queue.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "customer",
+            "travel_date",
+            "space_class",
+            "party_size"
+          ],
+          "properties": {
+            "customer": {
+              "type": "string",
+              "description": "The customer or company name exactly as written in the request, with original capitalization (for example `Harbor Supply Co`), no party size or date."
+            },
+            "travel_date": {
+              "type": "string",
+              "description": "The requested travel date written as YYYY-MM-DD, nothing else."
+            },
+            "space_class": {
+              "type": "string",
+              "enum": [
+                "standard",
+                "premium"
+              ],
+              "x-cues": {
+                "standard": [
+                  "standard",
+                  "coach"
+                ],
+                "premium": [
+                  "premium",
+                  "first class"
+                ]
+              },
+              "description": "The class of space the customer asks for."
+            },
+            "party_size": {
+              "type": "integer",
+              "description": "Number of spaces (travelers) the customer needs, a whole number from 1 to 6."
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "spaces": [
+        {
+          "space_id": "C1-1A",
+          "travel_date": "2026-06-02",
+          "space_class": "standard",
+          "status": "open"
+        },
+        {
+          "space_id": "C1-1B",
+          "travel_date": "2026-06-02",
+          "space_class": "standard",
+          "status": "open"
+        },
+        {
+          "space_id": "C1-2A",
+          "travel_date": "2026-06-02",
+          "space_class": "standard",
+          "status": "booked"
+        },
+        {
+          "space_id": "C1-3A",
+          "travel_date": "2026-06-02",
+          "space_class": "premium",
+          "status": "open"
+        },
+        {
+          "space_id": "C1-1A",
+          "travel_date": "2026-06-03",
+          "space_class": "standard",
+          "status": "open"
+        }
+      ],
+      "requests": [
+        {
+          "customer": "Harbor Supply Co",
+          "travel_date": "2026-06-02",
+          "space_class": "standard",
+          "party_size": 2
+        },
+        {
+          "customer": "Dana Okoye",
+          "travel_date": "2026-06-02",
+          "space_class": "standard",
+          "party_size": 1
+        },
+        {
+          "customer": "Lee Park",
+          "travel_date": "2026-06-02",
+          "space_class": "premium",
+          "party_size": 1
+        }
+      ]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "requests",
+      "spaces"
+    ],
+    "properties": {
+      "requests": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "customer",
+            "open_matching",
+            "decision",
+            "spaces_assigned"
+          ],
+          "properties": {
+            "customer": {
+              "type": "string",
+              "x-from-fact": "requests[].customer"
+            },
+            "open_matching": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Open, not yet assigned spaces with the requested date and class when this request is processed."
+            },
+            "decision": {
+              "type": "string",
+              "enum": [
+                "assigned",
+                "not_available"
+              ]
+            },
+            "spaces_assigned": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "party size if assigned, else 0"
+            }
+          }
+        }
+      },
+      "spaces": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "space_id",
+            "assigned_request"
+          ],
+          "properties": {
+            "space_id": {
+              "type": "string",
+              "x-from-fact": "spaces[].space_id"
+            },
+            "assigned_request": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "1-based number of the request that received this space, 0 if none"
+            }
+          }
+        }
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "9754"
+  ]
+}
