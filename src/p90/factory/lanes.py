@@ -130,12 +130,21 @@ class LaneConfig:
         return (tokens_in * rate_in + (tokens_out + tokens_thinking) * rate_out) / MILLION
 
 
+def removed_reason(lane: Lane) -> str | None:
+    """Why `lane` may not run because it, or the key it uses, was removed from the factory, else None."""
+    if lane.id in FORBIDDEN_LANES:
+        return f"lane {lane.id!r} was removed from the factory"
+    if lane.key_env in FORBIDDEN_KEY_ENVS:
+        return f"lane {lane.id!r} uses {lane.key_env}, a key that was removed from the factory"
+    return None
+
+
 def refusal(
     lane: Lane, model: str, *, committed: Decimal, worst: Decimal, now: datetime
 ) -> tuple[str, str] | None:
     """(code, reason) when this call must not be made, else None. `committed` is spent plus held."""
-    if lane.id in FORBIDDEN_LANES or lane.key_env in FORBIDDEN_KEY_ENVS:
-        return "disabled", f"lane {lane.id!r} was removed from the factory"
+    if removed := removed_reason(lane):
+        return "disabled", removed
     if lane.provider in CREDIT_ONLY_PROVIDERS and lane.kind != "credit":
         return "disabled", f"provider {lane.provider!r} is restricted to prepaid credit lanes"
     if not lane.enabled:
@@ -195,10 +204,8 @@ def _lane(lane_id: str, row: dict) -> Lane:
         lane = Lane(id=lane_id, **{**row, "models": tuple(row["models"])})
     except (KeyError, TypeError) as exc:
         raise ConfigError(f"Bad lane {lane_id!r}: {exc}") from None
-    if lane.id in FORBIDDEN_LANES or lane.key_env in FORBIDDEN_KEY_ENVS:
-        raise ConfigError(
-            f"Lane {lane_id!r} was removed from the factory (owner, 2026-12-02; removed: {', '.join(FORBIDDEN_LANES)})."
-        )
+    if removed := removed_reason(lane):
+        raise ConfigError(f"{removed[0].upper()}{removed[1:]} (owner, 2026-12-02).")
     if lane.provider in FORBIDDEN_PROVIDERS:
         raise ConfigError(f"Lane {lane_id!r}: the Claude CLI may not be used by the factory (owner, 2026-12-01).")
     if lane.provider in CREDIT_ONLY_PROVIDERS and (lane.kind != "credit" or lane.budget_usd <= 0):

@@ -257,13 +257,13 @@ class AllowedLanes(unittest.TestCase):
         self.assertNotIn("synthetic", {c.lane for tiers in load_cascade(cfg).values() for tier in tiers for c in tier})
         self.assertNotIn("synthetic", {lid for lanes in FRAME_LANES.values() for lid in lanes})
         # A Lane built in code under the old id or key is refused at call time.
-        for bad_lane in (
-            replace(cfg.lanes["cursor-cli"], id="synthetic"),
-            replace(cfg.lanes["openrouter"], id="other", key_env="P90_SYNTHETIC_KEY"),
+        for bad_lane, reason in (
+            (replace(cfg.lanes["cursor-cli"], id="synthetic"), "lane 'synthetic' was removed from the factory"),
+            (replace(cfg.lanes["openrouter"], id="other", key_env="P90_SYNTHETIC_KEY"),
+             "lane 'other' uses P90_SYNTHETIC_KEY, a key that was removed from the factory"),
         ):
             with self.subTest(bad_lane.id):
-                self.assertEqual(refusal(bad_lane, "x:free", committed=D(0), worst=D(0), now=NOW),
-                                 ("disabled", f"lane {bad_lane.id!r} was removed from the factory"))
+                self.assertEqual(refusal(bad_lane, "x:free", committed=D(0), worst=D(0), now=NOW), ("disabled", reason))
         # A lanes.toml that adds it back, by id or by key, does not load.
         by_id = (
             '[lanes.synthetic]\nprovider = "openai"\nkind = "subscription"\nbase_url = "https://example.invalid/v1"\n'
@@ -274,7 +274,7 @@ class AllowedLanes(unittest.TestCase):
             path = Path(tmp) / "lanes.toml"
             for bad in (by_id, by_env):
                 path.write_text(bad, encoding="utf-8")
-                with self.subTest(bad[:20]), self.assertRaisesRegex(ConfigError, "was removed from the factory"):
+                with self.subTest(bad[:20]), self.assertRaisesRegex(ConfigError, "removed from the factory .owner"):
                     load_lanes(path)
 
     def test_no_lane_uses_the_claude_cli(self) -> None:

@@ -391,7 +391,7 @@ class Paths(unittest.TestCase):
                          [("cursor-cli", GROK), ("cerebras", GPT), ("cloudflare", "@cf/openai/gpt-oss-20b"),
                           ("openrouter", "nvidia/nemotron-3-ultra-550b-a55b:free"),
                           ("openrouter", "baidu/ernie-5.5-flash-preview:free"),
-                          ("huggingface", "meta-llama/Llama-3.2-3B-Instruct"), ("synthetic", "hf:zai-org/GLM-4.7-Flash")])
+                          ("huggingface", "meta-llama/Llama-3.2-3B-Instruct")])
         draft = {(c.lane, c.model) for tier in cascade["draft"] for c in tier}
         for candidate in tiers[0]:
             self.assertNotIn(model_family(candidate.model), ("anthropic", "google", "unknown"))
