@@ -1,0 +1,189 @@
+{
+  "id": "s0144",
+  "title": "Online Merchants: Deliver e-mail confirmation of completed transactions and shipment.",
+  "domain": "business-financial",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0144"
+  ],
+  "scope": "Given a merchant order record with transaction and shipment details, produce the e-mail confirmation content for a completed transaction and its shipment.",
+  "tags": [
+    "e-mail",
+    "confirmation",
+    "transaction",
+    "shipment",
+    "online-merchant"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Write an e-mail confirmation to the customer for their completed order and shipment.",
+  "facts_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "order_id",
+      "customer_name",
+      "customer_email",
+      "transaction_status",
+      "transaction_total",
+      "currency",
+      "shipment"
+    ],
+    "properties": {
+      "order_id": {
+        "type": "string",
+        "description": "Merchant order identifier exactly as written in the record."
+      },
+      "customer_name": {
+        "type": "string",
+        "description": "Customer full name exactly as written."
+      },
+      "customer_email": {
+        "type": "string",
+        "description": "Customer e-mail address exactly as written."
+      },
+      "transaction_status": {
+        "type": "string",
+        "enum": [
+          "completed",
+          "pending",
+          "failed"
+        ],
+        "description": "Transaction status.",
+        "x-cues": {
+          "completed": [
+            "completed",
+            "paid",
+            "settled"
+          ],
+          "pending": [
+            "pending",
+            "awaiting"
+          ],
+          "failed": [
+            "failed",
+            "declined"
+          ]
+        }
+      },
+      "transaction_total": {
+        "type": "number",
+        "description": "Total charged amount as a number."
+      },
+      "currency": {
+        "type": "string",
+        "enum": [
+          "USD",
+          "EUR",
+          "GBP"
+        ],
+        "description": "Currency code.",
+        "x-cues": {
+          "USD": [
+            "USD",
+            "$"
+          ],
+          "EUR": [
+            "EUR",
+            "euro"
+          ],
+          "GBP": [
+            "GBP",
+            "pound"
+          ]
+        }
+      },
+      "shipment": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "carrier",
+          "tracking_number",
+          "ship_date",
+          "items_shipped"
+        ],
+        "properties": {
+          "carrier": {
+            "type": "string",
+            "description": "Carrier name exactly as written."
+          },
+          "tracking_number": {
+            "type": "string",
+            "description": "Tracking number exactly as written."
+          },
+          "ship_date": {
+            "type": "string",
+            "description": "Ship date in YYYY-MM-DD."
+          },
+          "items_shipped": {
+            "type": "integer",
+            "description": "Count of items shipped."
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "order_id": "ORD-48213",
+      "customer_name": "Dana Whitfield",
+      "customer_email": "dana.w@example.com",
+      "transaction_status": "completed",
+      "transaction_total": 84.5,
+      "currency": "USD",
+      "shipment": {
+        "carrier": "Harbor Freight Post",
+        "tracking_number": "HF7741920",
+        "ship_date": "2026-03-02",
+        "items_shipped": 3
+      }
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "to",
+      "subject",
+      "transaction_summary",
+      "shipment_summary"
+    ],
+    "properties": {
+      "to": {
+        "type": "string",
+        "x-from-fact": "customer_email"
+      },
+      "subject": {
+        "type": "string",
+        "enum": [
+          "Your order has shipped",
+          "Order confirmation"
+        ]
+      },
+      "transaction_summary": {
+        "type": "string",
+        "enum": [
+          "Payment completed",
+          "Payment pending",
+          "Payment failed"
+        ]
+      },
+      "shipment_summary": {
+        "type": "string",
+        "enum": [
+          "Shipped",
+          "Not yet shipped"
+        ]
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "15709"
+  ]
+}
