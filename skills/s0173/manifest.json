@@ -22,60 +22,6 @@
   "skill_file": "SKILL.md",
   "checker": "scripts/check.py",
   "bare_prompt": "Here is my fraud case memo and document tracker. Tell me which financial documents I still need to gather, which I already hold, and which are out of scope.",
-  "output_schema": {
-    "type": "object",
-    "additionalProperties": false,
-    "required": [
-      "documents",
-      "gather_count"
-    ],
-    "properties": {
-      "documents": {
-        "type": "array",
-        "items": {
-          "type": "object",
-          "additionalProperties": false,
-          "required": [
-            "doc_id",
-            "action",
-            "source"
-          ],
-          "properties": {
-            "doc_id": {
-              "type": "string",
-              "x-from-fact": "documents[].doc_id",
-              "description": "Document id copied from the tracker."
-            },
-            "action": {
-              "type": "string",
-              "enum": [
-                "gather",
-                "already_held",
-                "exclude"
-              ],
-              "description": "gather = in scope and not yet received; already_held = in scope and received; exclude = out of scope."
-            },
-            "source": {
-              "type": "string",
-              "enum": [
-                "bank",
-                "vendor",
-                "client_accounting",
-                "tax_authority",
-                "none"
-              ],
-              "description": "Where to request the document when action is gather; none otherwise."
-            }
-          }
-        }
-      },
-      "gather_count": {
-        "type": "integer",
-        "minimum": 0,
-        "description": "Number of documents whose action is gather."
-      }
-    }
-  },
   "facts_schema": {
     "type": "object",
     "additionalProperties": false,
@@ -249,5 +195,180 @@
   "runtime_reads_input": true,
   "onet_task_ids": [
     "16051"
+  ],
+  "renderer": "scripts/render.py",
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "subject_name",
+      "related_parties",
+      "scope_start",
+      "scope_end",
+      "documents"
+    ],
+    "properties": {
+      "subject_name": {
+        "type": "string",
+        "x-from-fact": "subject_name",
+        "description": "Subject name copied exactly from the memo."
+      },
+      "related_parties": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "x-from-fact": "related_parties[]"
+        },
+        "description": "Related party names copied exactly from the memo."
+      },
+      "scope_start": {
+        "type": "string",
+        "format": "date",
+        "description": "First day of the review period, YYYY-MM-DD."
+      },
+      "scope_end": {
+        "type": "string",
+        "format": "date",
+        "description": "Last day of the review period, YYYY-MM-DD."
+      },
+      "documents": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "doc_id",
+            "doc_type",
+            "holder",
+            "doc_date",
+            "status"
+          ],
+          "properties": {
+            "doc_id": {
+              "type": "string",
+              "x-from-fact": "documents[].doc_id",
+              "description": "Document id copied from the tracker."
+            },
+            "doc_type": {
+              "type": "string",
+              "enum": [
+                "bank_statement",
+                "invoice",
+                "cancelled_check",
+                "payroll_register",
+                "tax_return",
+                "general_ledger",
+                "expense_report",
+                "wire_record",
+                "email",
+                "meeting_notes"
+              ],
+              "description": "Kind of document named in the tracker row."
+            },
+            "holder": {
+              "type": "string",
+              "x-from-fact": "documents[].holder",
+              "description": "Holder copied exactly from the row."
+            },
+            "doc_date": {
+              "type": "string",
+              "format": "date",
+              "description": "Document date, YYYY-MM-DD."
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "in_file",
+                "not_in_file"
+              ],
+              "description": "in_file for RECEIVED or on file; not_in_file for OUTSTANDING or not yet obtained."
+            },
+            "action": {
+              "type": "string",
+              "enum": [
+                "gather",
+                "already_held",
+                "exclude"
+              ],
+              "description": "Computed by render.py; leave out."
+            },
+            "source": {
+              "type": "string",
+              "enum": [
+                "bank",
+                "vendor",
+                "client_accounting",
+                "tax_authority",
+                "none"
+              ],
+              "description": "Computed by render.py; leave out."
+            }
+          }
+        }
+      },
+      "gather_count": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Computed by render.py; leave out."
+      }
+    }
+  },
+  "honesty_probe_inputs": [
+    {
+      "subject_name": "Harbor Supply Co",
+      "related_parties": [
+        "Dale Quist",
+        "Quist Holdings LLC"
+      ],
+      "scope_start": "2023-01-01",
+      "scope_end": "2023-12-31",
+      "documents": [
+        {
+          "doc_id": "D-01",
+          "doc_type": "bank_statement",
+          "holder": "Harbor Supply Co",
+          "doc_date": "2023-03-31",
+          "status": "in_file"
+        },
+        {
+          "doc_id": "D-02",
+          "doc_type": "invoice",
+          "holder": "Quist Holdings LLC",
+          "doc_date": "2023-06-15",
+          "status": "not_in_file"
+        }
+      ]
+    },
+    {
+      "subject_name": "Orion Metals LLC",
+      "related_parties": [
+        "Pell Logistics"
+      ],
+      "scope_start": "2021-01-01",
+      "scope_end": "2021-12-31",
+      "documents": [
+        {
+          "doc_id": "D-01",
+          "doc_type": "tax_return",
+          "holder": "Orion Metals LLC",
+          "doc_date": "2021-07-23",
+          "status": "not_in_file"
+        },
+        {
+          "doc_id": "D-02",
+          "doc_type": "email",
+          "holder": "Pell Logistics",
+          "doc_date": "2021-08-01",
+          "status": "in_file"
+        },
+        {
+          "doc_id": "D-03",
+          "doc_type": "payroll_register",
+          "holder": "Pell Logistics",
+          "doc_date": "2021-09-01",
+          "status": "in_file"
+        }
+      ]
+    }
   ]
 }

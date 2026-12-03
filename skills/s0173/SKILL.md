@@ -3,56 +3,63 @@ name: s0173
 description: Decide which financial documents to gather, which are already held, and which to exclude for a fraud investigation, from a case memo and document tracker.
 ---
 
-# Gather Investigation Documents (Project 90, <= 3B Tier)
+# Gather Investigation Documents
 
 Input: a case memo (subject, related parties, review period) and a tracker with one row per document:
-`id | document type | holder | document date | status`.
-Output: ONE JSON object. No ``` fences, no extra words.
+`id | document type | holder <name> | dated <date> | status`.
+
+Your job is ONLY to copy facts out of the memo into one JSON object. A script (render.py) then applies the gather / already_held / exclude rules. Do NOT decide actions or sources yourself and do NOT write `action`, `source` or `gather_count`.
+
+Output ONE JSON object. No ``` fences, no extra words.
 
 ## Output Format
 
-{"documents": [{"doc_id": "D-01", "action": "gather", "source": "bank"}], "gather_count": 1}
+{"subject_name": "...", "related_parties": ["..."], "scope_start": "YYYY-MM-DD", "scope_end": "YYYY-MM-DD", "documents": [{"doc_id": "D-01", "doc_type": "bank_statement", "holder": "...", "doc_date": "YYYY-MM-DD", "status": "in_file"}]}
 
-- One entry per tracker row, in the same order as the tracker. Never skip or add rows.
-- `doc_id`: copy the id character for character.
-- `action` is exactly one of: `gather`, `already_held`, `exclude`.
-- `source` is exactly one of: `bank`, `vendor`, `client_accounting`, `tax_authority`, `none`.
-- `gather_count`: a whole number, how many rows have action `gather`.
+## Steps
 
-## Steps (do them for each row, stop at the first rule that fits)
+1. `subject_name`: the name after `subject`, copied letter for letter with its original capitalization (for example `Harbor Supply Co`). A period that only ends the sentence (as in `subject Summit Dairy Co. Review period`) is NOT part of the name: write `Summit Dairy Co`, never `Summit Dairy Co.`. Do not change `Co` to `Inc` or `LLC`.
+2. `related_parties`: every name listed after `Related parties:`, each copied exactly, as a list of strings. People and companies both go in. Do not add the subject. Leave out the final period of the sentence.
+3. `scope_start` and `scope_end`: the two dates of the review period (YYYY-MM-DD).
+4. `documents`: FIRST count the tracker rows (lines starting with `D-`). Output exactly that many entries, same order, never skip, stop early or add rows. Every row gets an entry, even rows with a stranger holder, and even rows that look unimportant:
+   - `doc_id`: copy exactly (e.g. `D-01`).
+   - `doc_type`: pick from the table below.
+   - `holder`: the name after the word `holder`, copied exactly, including endings like `LLC`, `Inc`, `Co`. Keep capital letters. Do not include the word `holder`.
+   - `doc_date`: the date after `dated` (YYYY-MM-DD).
+   - `status`: `in_file` if the row says `RECEIVED` or `on file`; `not_in_file` if it says `OUTSTANDING` or `not yet obtained`.
 
-1. Type is `Email correspondence` or `Meeting notes` -> action `exclude`, source `none`. (Not a financial document.)
-2. Holder is NOT the subject and NOT one of the related parties (compare the full name, letter for letter) -> `exclude`, `none`.
-3. Document date is before the review start or after the review end -> `exclude`, `none`. A date equal to the start or the end is INSIDE the period.
-4. Otherwise the row is in scope. Status `RECEIVED` or `on file` -> action `already_held`, source `none`.
-5. Otherwise (status `OUTSTANDING` or `not yet obtained`) -> action `gather`, and source comes from the type:
-   - Bank statement, Cancelled check, Check image, Wire transfer record -> `bank`
-   - Invoice -> `vendor`
-   - Payroll register, General ledger, Expense report -> `client_accounting`
-   - Tax return -> `tax_authority`
-6. Count the `gather` rows and write `gather_count`.
+## doc_type table (write the value on the right)
 
-## Traps (Do Not Do These)
+- bank statement -> `bank_statement`
+- invoice -> `invoice`
+- cancelled check, check image -> `cancelled_check`
+- payroll register -> `payroll_register`
+- tax return -> `tax_return`
+- general ledger -> `general_ledger`
+- expense report -> `expense_report`
+- wire transfer record -> `wire_record`
+- email correspondence -> `email`
+- meeting notes -> `meeting_notes`
 
-- `exclude` here means out of scope only. A document that is out of scope is `exclude` even if it is OUTSTANDING.
-- `source` is `none` for every row that is not `gather`.
-- Dates are YYYY-MM-DD: compare year, then month, then day.
-- A similar company name is NOT the subject. `Harbor Supply Inc` is not `Harbor Supply Co`.
+## Traps
+
+- Copy names letter for letter. A similar name is a different name: `Harbor Supply Inc` is not `Harbor Supply Co`.
+- Do not drop rows whose holder is a stranger; list every row. The script excludes them.
+- Do not drop rows that are OUTSTANDING; those are the ones to gather.
 - Do not reorder rows. Do not wrap in ``` fences.
+- If the script replies with a line starting `FIX:`, correct your reply as it says and send the whole object again.
 
 ## Example
 
 Input:
-Case 24-117. Subject: Harbor Supply Co. Related parties: Dale Quist; Quist Holdings LLC.
-Review period 2023-01-01 through 2023-12-31.
-D-01 | Bank statement | Harbor Supply Co | 2023-03-31 | RECEIVED
-D-02 | Invoice | Quist Holdings LLC | 2023-06-15 | OUTSTANDING
-D-03 | Wire transfer record | Harbor Supply Co | 2024-02-10 | OUTSTANDING
-D-04 | Email correspondence | Harbor Supply Co | 2023-05-02 | RECEIVED
-D-05 | Tax return | Northgate Foods | 2023-04-15 | OUTSTANDING
-D-06 | Payroll register | Dale Quist | 2023-12-31 | OUTSTANDING
+Investigation memo: subject Harbor Supply Co. Review period 2023-01-01 to 2023-12-31.
+Related parties: Dale Quist, Quist Holdings LLC.
+Document tracker:
+D-01 | bank statement | holder Harbor Supply Co | dated 2023-03-31 | RECEIVED
+D-02 | invoice | holder Quist Holdings LLC | dated 2023-06-15 | OUTSTANDING
+D-03 | email correspondence | holder Harbor Supply Co | dated 2023-05-02 | RECEIVED
+D-04 | tax return | holder Northgate Foods | dated 2023-04-15 | not yet obtained
+D-05 | check image | holder Dale Quist | dated 2023-12-31 | not yet obtained
 
-Reasoning: D-01 in scope, received. D-02 in scope, outstanding, invoice -> vendor. D-03 after 2023-12-31. D-04 email. D-05 holder not a party. D-06 date equals the end, in scope, payroll -> client_accounting.
-
-Output:
-{"documents": [{"doc_id": "D-01", "action": "already_held", "source": "none"}, {"doc_id": "D-02", "action": "gather", "source": "vendor"}, {"doc_id": "D-03", "action": "exclude", "source": "none"}, {"doc_id": "D-04", "action": "exclude", "source": "none"}, {"doc_id": "D-05", "action": "exclude", "source": "none"}, {"doc_id": "D-06", "action": "gather", "source": "client_accounting"}], "gather_count": 2}
+(5 rows, so 5 entries.) Output:
+{"subject_name": "Harbor Supply Co", "related_parties": ["Dale Quist", "Quist Holdings LLC"], "scope_start": "2023-01-01", "scope_end": "2023-12-31", "documents": [{"doc_id": "D-01", "doc_type": "bank_statement", "holder": "Harbor Supply Co", "doc_date": "2023-03-31", "status": "in_file"}, {"doc_id": "D-02", "doc_type": "invoice", "holder": "Quist Holdings LLC", "doc_date": "2023-06-15", "status": "not_in_file"}, {"doc_id": "D-03", "doc_type": "email", "holder": "Harbor Supply Co", "doc_date": "2023-05-02", "status": "in_file"}, {"doc_id": "D-04", "doc_type": "tax_return", "holder": "Northgate Foods", "doc_date": "2023-04-15", "status": "not_in_file"}, {"doc_id": "D-05", "doc_type": "cancelled_check", "holder": "Dale Quist", "doc_date": "2023-12-31", "status": "not_in_file"}]}
