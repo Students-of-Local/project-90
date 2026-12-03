@@ -335,11 +335,14 @@ def path_hash(path: Path) -> str | None:
 # The manifest keys a dev fix may change: they shape what the student writes and how render.py is audited, not
 # how the skill is graded. Every other key grades the skill, and no stage after spec may change it.
 FIX_KEYS = ("renderer", "output_schema", "honesty_probe_inputs")
+# Manifest keys only dev_eval's own code writes (no fixer may): whether the skill ships with its decision model.
+FACTORY_KEYS = ("decision_model",)
 
 
 def manifest_core(manifest: dict) -> str:
-    """A manifest object as canonical JSON, without FIX_KEYS: equal exactly when every grading key is equal."""
-    kept = {k: v for k, v in manifest.items() if k not in FIX_KEYS}
+    """A manifest object as canonical JSON, without FIX_KEYS and FACTORY_KEYS: equal exactly when every grading key
+    is equal."""
+    kept = {k: v for k, v in manifest.items() if k not in FIX_KEYS and k not in FACTORY_KEYS}
     return json.dumps(kept, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
 
 

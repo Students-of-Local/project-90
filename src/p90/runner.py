@@ -113,6 +113,12 @@ def _format_case_input(raw_input: Any) -> str:
     return json.dumps(raw_input, ensure_ascii=False, indent=2)
 
 
+def _fix_names(feedback: str, name: str) -> bool:
+    """Whether a FIX line of the runtime checker's feedback names `name` as a whole word."""
+    pattern = re.compile(r"(?<!\w)" + re.escape(name) + r"(?!\w)")
+    return any(pattern.search(line) for line in feedback.splitlines() if "FIX" in line)
+
+
 def run_trial(
     spec: SkillSpec,
     case: dict[str, Any],
@@ -182,6 +188,7 @@ def run_trial(
 
     # The decision model answers the enum and boolean fields once per trial, before any attempt
     fields = decision_fields(output_schema) if uses_decision else {}
+    active = dict(fields)  # the fields the decision still overrides; one a FIX line names goes back to the student
     answers: dict[str, Any] = {}
     if fields:
         assert decision is not None
@@ -218,8 +225,8 @@ def run_trial(
             schema_name=schema_name,
         )
         raw_reply = resp.content
-        if fields:
-            raw_reply = apply_decisions(raw_reply, fields, answers, min_confidence=decision_min_confidence)
+        if active:
+            raw_reply = apply_decisions(raw_reply, active, answers, min_confidence=decision_min_confidence)
         total_latency_ms += resp.latency_ms
         total_tokens_out += resp.tokens_out
         if resp.tok_per_sec > 0:
@@ -251,6 +258,8 @@ def run_trial(
 
         if mode in {"bare", "bare_schema"} or last_runtime.passed or attempt == attempts_limit:
             break
+        if active:
+            active = {name: node for name, node in active.items() if not _fix_names(last_runtime.output, name)}
 
         # Layer 1 FIX feedback loop (purely runtime diagnostics, zero ground-truth leakage)
         messages = [

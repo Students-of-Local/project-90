@@ -30,6 +30,11 @@ exec <secret-manager> run --env-file "$HOME/.config/p90/factory.env" -- \
 
 Keys live only in the process environment. They are never written to disk, to the unit, or to logs.
 
+The same env file sets `P90_DECISION_BASE_URL` to the decision server's root on hosts that run one. With it set,
+dev_eval tries the decision model on each family with an enum or boolean output field and keeps it only where it
+lowers dev failures, and the held-out grader probes the server before grading a skill that names one. Unset, the
+factory never tries one. This repo names no URL.
+
 ## Operating it
 
 - `p90 factory pause --reason TEXT` and `p90 factory unpause` flip `<state dir>/factory/PAUSED`.
