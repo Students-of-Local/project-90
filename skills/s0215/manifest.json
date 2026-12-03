@@ -1,0 +1,174 @@
+{
+  "id": "s0215",
+  "title": "Compliance Officers: Collect fees for licenses.",
+  "domain": "business-finance",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0215"
+  ],
+  "scope": "Given a license-fee schedule and a list of license applications with their type, size, and payment status, compute the fee due and the fee collected for each license, and report the total fees collected, for the license categories named in the input.",
+  "tags": [
+    "license",
+    "fees",
+    "compliance",
+    "collection"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is a license-fee schedule and a list of license applications. For each application compute the fee due from the schedule and whether it was paid, then give the total fees collected.",
+  "facts_schema": {
+    "type": "object",
+    "required": [
+      "schedule_currency",
+      "licenses"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "schedule_currency": {
+        "type": "string",
+        "description": "Currency code stated for the fee schedule, e.g. USD."
+      },
+      "licenses": {
+        "type": "array",
+        "description": "One entry per license application, in input order.",
+        "items": {
+          "type": "object",
+          "required": [
+            "license_id",
+            "applicant",
+            "license_type",
+            "fee_due",
+            "amount_paid"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "license_id": {
+              "type": "string",
+              "description": "Issued license or application identifier."
+            },
+            "applicant": {
+              "type": "string",
+              "description": "Applicant name exactly as written."
+            },
+            "license_type": {
+              "type": "string",
+              "enum": [
+                "retail",
+                "wholesale",
+                "food_service",
+                "other"
+              ],
+              "description": "License category.",
+              "x-cues": {
+                "retail": [
+                  "retail"
+                ],
+                "wholesale": [
+                  "wholesale"
+                ],
+                "food_service": [
+                  "food service",
+                  "food-service"
+                ],
+                "other": [
+                  "other"
+                ]
+              }
+            },
+            "fee_due": {
+              "type": "number",
+              "description": "Fee due in the schedule currency as stated."
+            },
+            "amount_paid": {
+              "type": "number",
+              "description": "Amount actually paid in the schedule currency; 0 if unpaid."
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "schedule_currency": "USD",
+      "licenses": [
+        {
+          "license_id": "LIC-1001",
+          "applicant": "Harbor Supply Co",
+          "license_type": "retail",
+          "fee_due": 250.0,
+          "amount_paid": 250.0
+        },
+        {
+          "license_id": "LIC-1002",
+          "applicant": "Mill Street Deli",
+          "license_type": "food_service",
+          "fee_due": 400.0,
+          "amount_paid": 0.0
+        }
+      ]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "currency",
+      "licenses",
+      "total_collected"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "currency": {
+        "type": "string",
+        "x-from-fact": "schedule_currency"
+      },
+      "licenses": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "license_id",
+            "fee_due",
+            "collected",
+            "status"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "license_id": {
+              "type": "string",
+              "x-from-fact": "licenses[].license_id"
+            },
+            "fee_due": {
+              "type": "number",
+              "minimum": 0
+            },
+            "collected": {
+              "type": "number",
+              "minimum": 0
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "paid_in_full",
+                "partially_paid",
+                "unpaid"
+              ]
+            }
+          }
+        }
+      },
+      "total_collected": {
+        "type": "number",
+        "minimum": 0
+      }
+    }
+  },
+  "onet_task_ids": [
+    "21453"
+  ]
+}
