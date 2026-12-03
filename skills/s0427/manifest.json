@@ -1,0 +1,178 @@
+{
+  "id": "s0427",
+  "title": "Back up robot programs or parameters",
+  "domain": "architecture-engineering",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0427"
+  ],
+  "scope": "Given a robot backup log listing program and parameter files with their versions and checksums, produce a backup record that lists each program or parameter set to back up, its destination, and whether it is complete.",
+  "tags": [
+    "robotics",
+    "backup",
+    "parameters",
+    "programs"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is a robot controller backup log. Create the backup records for each robot program and parameter set, giving destination and completeness.",
+  "facts_schema": {
+    "type": "object",
+    "required": [
+      "robot_name",
+      "items"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "robot_name": {
+        "type": "string",
+        "description": "The robot cell name as written in the log header (e.g. `Cell Alpha 3`)."
+      },
+      "items": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "item_name",
+            "kind",
+            "version",
+            "size_kb",
+            "checksum_ok",
+            "destination"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "item_name": {
+              "type": "string",
+              "description": "The program or parameter file name exactly as written (e.g. `WELD_SEQ_04.PRG`)."
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "program",
+                "parameter"
+              ],
+              "x-cues": {
+                "program": [
+                  "program",
+                  "prg"
+                ],
+                "parameter": [
+                  "parameter",
+                  "param",
+                  "config"
+                ]
+              },
+              "description": "Whether the item is a robot program or a parameter set."
+            },
+            "version": {
+              "type": "string",
+              "description": "The version tag exactly as written (e.g. `v2.1`)."
+            },
+            "size_kb": {
+              "type": "number",
+              "description": "The file size in kilobytes as stated."
+            },
+            "checksum_ok": {
+              "type": "string",
+              "enum": [
+                "yes",
+                "no"
+              ],
+              "x-cues": {
+                "yes": [
+                  "checksum ok",
+                  "verified"
+                ],
+                "no": [
+                  "checksum mismatch",
+                  "unverified"
+                ]
+              },
+              "description": "Whether the checksum verified."
+            },
+            "destination": {
+              "type": "string",
+              "description": "The backup destination path exactly as written."
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "robot_name": "Cell Beta 7",
+      "items": [
+        {
+          "item_name": "PICK_TRAY.PRG",
+          "kind": "program",
+          "version": "v3.0",
+          "size_kb": 42.5,
+          "checksum_ok": "yes",
+          "destination": "/srv/bk/beta7"
+        }
+      ]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "robot_name",
+      "records"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "robot_name": {
+        "type": "string",
+        "x-from-fact": "robot_name"
+      },
+      "records": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "item_name",
+            "kind",
+            "destination",
+            "complete"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "item_name": {
+              "type": "string",
+              "x-from-fact": "items[].item_name"
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "program",
+                "parameter"
+              ]
+            },
+            "destination": {
+              "type": "string",
+              "x-from-fact": "items[].destination"
+            },
+            "complete": {
+              "type": "string",
+              "enum": [
+                "yes",
+                "no"
+              ]
+            }
+          }
+        }
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "16516"
+  ]
+}
