@@ -16,12 +16,13 @@ from unittest import mock
 
 from p90 import cli
 from p90.catalog import build_catalog, evaluate_certification, report_to_dict
-from p90.decision import DECISION_MODELS, DecisionBackend
-from p90.factory.queue import QueueError
+from p90.decision import DECISION_MODELS, DecisionBackend, DecisionError, DecisionUnavailable
+from p90.factory.queue import MAX_ATTEMPTS, DecisionServerDown, QueueError, StageContext, board_event
 from p90.runner import evaluate_skill, run_trial
 from p90.schema import load_jsonl, load_skill, validate_skill
 from tests.test_decision import SCHEMA, FakeStudent, dead_url, dev_rows, start_server, write_skill
 from tests.test_factory_grader import SKILL, Harness
+from tests.test_factory_queue import QueueHarness, stage_file
 
 GOLDEN = Path(__file__).resolve().parent / "fixtures" / "decision_distilled_golden.json"
 D1 = {"id": "d1-2B", "parameter_count_b": 1.92, "disk_size_gb": 1.1}
@@ -166,6 +167,40 @@ class DistilledRun(TempRoot):
         self.assertNotIn("decision", result)  # the hybrid experiment's block, with its server URL, stays out
         self.assertEqual(result["trials"][0]["decisions"]["status"], {"value": "c", "confidence": 0.97})
 
+    def test_h2_transport_failures_are_unavailable_and_a_bad_answer_is_not(self) -> None:
+        questions = {"status": {"type": "choice", "instructions": "s", "criteria": {"a": "a", "c": "c"}},
+                     "ok": {"type": "noul", "instructions": "o"}}
+        with self.assertRaises(DecisionUnavailable):
+            DecisionBackend(dead_url(), timeout=5).decide("x", questions)
+        for behavior in ("error", "notjson"):
+            self.server.behavior = behavior
+            with self.assertRaises(DecisionUnavailable):
+                DecisionBackend(self.server.url).decide("x", questions)
+        self.server.behavior = "missing"
+        with self.assertRaises(DecisionError) as caught:
+            DecisionBackend(self.server.url).decide("x", questions)
+        self.assertNotIsInstance(caught.exception, DecisionUnavailable)
+
+    def test_h2_distilled_outage_raises_instead_of_failing_the_case(self) -> None:
+        keyed_skill(self.root)
+        spec = load_skill("demo", self.root)
+        case = load_jsonl(spec.dev_path)[0]
+        student = FakeStudent()
+        with self.assertRaises(DecisionUnavailable):
+            trial(spec, case, student, "distilled", DecisionBackend(dead_url(), timeout=5))
+        self.assertEqual(student.calls, [])
+        rec = trial(spec, case, FakeStudent(), "hybrid", DecisionBackend(dead_url(), timeout=5))  # hybrid: as before
+        self.assertTrue(rec.runtime_log.startswith("decision backend error:"), rec.runtime_log)
+
+    def test_h2_a_bad_answer_is_a_graded_failure_as_today(self) -> None:
+        keyed_skill(self.root)
+        spec = load_skill("demo", self.root)
+        self.server.behavior = "missing"
+        rec = trial(spec, load_jsonl(spec.dev_path)[0], FakeStudent(), "distilled", DecisionBackend(self.server.url))
+        self.assertFalse(rec.grade_passed)
+        self.assertEqual(rec.attempts, 0)
+        self.assertTrue(rec.grade_log.startswith("decision backend error: no usable answer"), rec.grade_log)
+
 
 class EvalCli(TempRoot):
     def test_c10_key_set_and_no_url_exits_before_running(self) -> None:
@@ -218,7 +253,7 @@ class HeldoutProbe(Harness):
         self.set_key()
         os.environ["P90_DECISION_BASE_URL"] = dead_url()
         with mock.patch("p90.attempts.begin") as begin:
-            with self.assertRaisesRegex(QueueError, "^decision server down$"):
+            with self.assertRaisesRegex(DecisionServerDown, "^decision server down$"):
                 self.grade("heldout")
             begin.assert_not_called()
         self.assertEqual(self.evaluated, [])
@@ -232,11 +267,57 @@ class HeldoutProbe(Harness):
         probe.assert_called_once()
         self.assertEqual(self.evaluated, [("bare", "student-1"), ("distilled", "student-1")])
 
+    def test_m3_a_manifest_that_is_not_an_object_is_a_gate_failure(self) -> None:
+        (self.worktree / SKILL / "manifest.json").write_text("[]")
+        with mock.patch("p90.factory.grade.probe") as probe:
+            with self.assertRaisesRegex(QueueError, "^held-out gate failed: manifest.json is not a JSON object$"):
+                self.grade("heldout")
+        probe.assert_not_called()
+        self.assertEqual(self.evaluated, [])
+        self.assertFalse((self.worktree / SKILL / "evals" / "heldout.jsonl").exists())
+
     def test_c12_key_absent_never_probes(self) -> None:
         with mock.patch("p90.factory.grade.probe") as probe:
             self.grade("heldout")
         probe.assert_not_called()
         self.assertEqual(self.evaluated, [("bare", "student-1"), ("distilled", "student-1")])
+
+
+class QueueWait(QueueHarness):
+    """H1: a down decision server parks the family with no try spent, however often it happens."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.events: list[dict] = []
+        self.graded = 0
+        self.queue.progress = self.events.append
+        self.queue.grader = self.grade
+
+    def author(self, ctx: StageContext) -> None:
+        stage_file(ctx, ctx.stage)
+        if ctx.stage == "generator":
+            ctx.write_heldout([{"input": "a blind input for grading", "expected": "a blind answer"}])
+
+    def grade(self, ctx) -> None:
+        self.graded += 1
+        raise DecisionServerDown("decision server down")
+
+    def test_h1_three_probe_failures_spend_no_try_and_never_fail(self) -> None:
+        self.queue.add("f1")
+        for _ in range(3):
+            self.queue.resume(self.author, "f1")
+            row = self.queue.row("f1")
+            self.assertEqual((row["stage"], row["status"], row["attempts"]), ("dev_eval", "queued", 0))
+            self.assertEqual(row["parked_reason"], "decision server down")
+            self.assertEqual(len(self.queue.wakes), 1)
+            self.assertGreater(self.queue.wakes[0], self.queue.now())
+        self.assertEqual(self.graded, 3)
+        self.assertEqual(MAX_ATTEMPTS, 3)  # three counted tries would have failed the family
+        self.assertFalse([e for e in self.events if e.get("status") == "failed"])
+        parks = [e for e in self.events if e.get("family_id") == "f1" and e.get("status") == "parked"]
+        self.assertEqual(len(parks), 3)
+        note = board_event({**parks[-1], "lanes": []})["note"]
+        self.assertIn("heldout waiting: decision server down; tries again in 5 minutes; no try spent (0 of", note)
 
 
 class Certification(TempRoot):
@@ -282,6 +363,18 @@ class Certification(TempRoot):
         self.assertTrue(skill["p90_certified"])
         self.assertEqual(skill["evidence"]["decision_model"], D1)
         self.assertEqual(DECISION_MODELS["d1-2B"]["parameter_count_b"], D1["parameter_count_b"])
+
+    def test_m1_manifest_names_a_decision_model_the_evidence_lacks(self) -> None:
+        keyed_skill(self.root)
+        self.evidence(None)  # the skill now ships d1-2B; its held-out run had none
+        self.assertEqual(evaluate_certification("demo", self.root).reasons,
+                         ["demo: manifest decision_model 'd1-2B' != distilled evidence None"])
+
+    def test_m1_evidence_names_a_decision_model_the_manifest_lacks(self) -> None:
+        keyed_skill(self.root, decision_model=None)
+        self.evidence(dict(D1))
+        self.assertEqual(evaluate_certification("demo", self.root).reasons,
+                         ["demo: manifest decision_model None != distilled evidence 'd1-2B'"])
 
     def test_without_the_key_report_and_catalog_have_no_decision_model(self) -> None:
         keyed_skill(self.root, decision_model=None)

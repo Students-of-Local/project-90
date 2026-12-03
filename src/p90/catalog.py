@@ -143,8 +143,10 @@ def evaluate_certification(skill_id: str, root: Path | None = None, *, official:
     reasons.extend(val_errors)
 
     fulfills: list[str] = [skill_id]
+    manifest: dict[str, Any] = {}
     try:
         spec = load_skill(skill_id, base)
+        manifest = spec.manifest
         raw_fulfills = spec.manifest.get("fulfills")
         if isinstance(raw_fulfills, list) and raw_fulfills:
             fulfills = [str(x) for x in raw_fulfills]
@@ -204,6 +206,10 @@ def evaluate_certification(skill_id: str, root: Path | None = None, *, official:
             reasons.append(
                 f"{skill_id}: student parameter_count_b={params_b!r} violates <= {MAX_TOASTER_PARAMS_B}B toaster cap"
             )
+        shipped, ran = manifest.get("decision_model"), dist.get("decision_model")
+        ran = ran.get("id") if isinstance(ran, dict) else ran
+        if shipped != ran:  # the evidence must be for the decision model the skill ships with, or for none
+            reasons.append(f"{skill_id}: manifest decision_model {shipped!r} != distilled evidence {ran!r}")
         if "decision_model" in dist:
             recorded = dist["decision_model"]
             reasons.extend(decision_model_reasons(skill_id, recorded, disk_gb))
