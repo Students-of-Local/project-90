@@ -385,15 +385,14 @@ def fix_manifest_problem(before, after) -> str | None:
 
 
 def schema_keys_problem(before_schema, after_schema) -> str | None:
-    """Why a fix with no renderer may not make `after_schema`: its property keys, at every object level, differ from
-    `before_schema`'s, else None. Constrained decoding forces an added key on the student and the checker rejects it."""
+    """Why a fix with no renderer may not make `after_schema`: it adds a property key, at any object level, that
+    `before_schema` lacks, else None. Constrained decoding forces an added key on the student and the checker rejects
+    it. Removing a key is allowed: it can drop an optional field the checker refuses."""
     old = {path for path, _ in _iter_schema_fields(before_schema)}
-    new = {path for path, _ in _iter_schema_fields(after_schema)}
-    if old == new:
+    added = {path for path, _ in _iter_schema_fields(after_schema)} - old
+    if not added:
         return None
-    changes = [f"{word} {', '.join(sorted(paths))}" for word, paths in (("added", new - old), ("removed", old - new))
-               if paths]
-    return f"output_schema property keys changed without a renderer ({'; '.join(changes)})"[:300]
+    return f"output_schema property keys added without a renderer (added {', '.join(sorted(added))})"[:300]
 
 
 def fix_files(root: Path, family_id: str) -> dict[str, bytes | None]:

@@ -22,7 +22,7 @@ def skill_md(tag: str) -> str:
 
 
 class SchemaKeys(Wiring):
-    """Rule 1: with no renderer a fix keeps output_schema's property keys at every level."""
+    """Rule 1: with no renderer a fix adds no output_schema property key at any level."""
 
     def schema(self, **properties) -> dict:
         schema = json.loads(json.dumps(self.manifest()["output_schema"]))
@@ -34,7 +34,7 @@ class SchemaKeys(Wiring):
         self.assertIn("added on_hand", fix_manifest_problem(self.manifest(), {**self.manifest(), "output_schema": added}))
         self.reverted({SKILL_MD_PATH: skill_md("fixed"), MANIFEST_PATH: self.changed(output_schema=added)})
 
-    def test_case_2_a_removed_or_nested_added_property_is_reverted_as_a_fixer_miss(self) -> None:
+    def test_case_2_a_nested_added_property_is_reverted_and_a_removed_one_is_accepted(self) -> None:
         removed = self.schema()
         del removed["properties"]["count"]
         removed["required"] = ["name"]
@@ -47,8 +47,11 @@ class SchemaKeys(Wiring):
                                                                     "properties": {"qty": {"type": "integer"}}}})
         array_after = self.schema(rows={"type": "array", "items": {"type": "object", "properties": {}}})
         before = {**self.manifest(), "output_schema": array_before}
-        self.assertIn("removed rows[].qty", fix_manifest_problem(before, {**before, "output_schema": array_after}))
-        self.reverted({SKILL_MD_PATH: skill_md("fixed"), MANIFEST_PATH: self.changed(output_schema=removed)})
+        self.assertIsNone(fix_manifest_problem(before, {**before, "output_schema": array_after}))
+        self.assertIsNone(fix_manifest_problem(self.manifest(), {**self.manifest(), "output_schema": removed}))
+        nested_only = self.schema(lines={"type": "object", "properties": {"fee": {"type": "integer"}}})
+        self.assertIn("added lines", fix_manifest_problem(self.manifest(), {**self.manifest(), "output_schema": nested_only}))
+        self.reverted({SKILL_MD_PATH: skill_md("fixed"), MANIFEST_PATH: self.changed(output_schema=nested_only)})
 
     def test_case_3_a_description_or_enum_change_is_accepted(self) -> None:
         described = self.schema(count={"type": "integer", "description": "How many."})
