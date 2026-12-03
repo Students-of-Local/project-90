@@ -1,0 +1,586 @@
+{
+  "id": "s0330",
+  "title": "Write database query scripts from a data request ticket",
+  "domain": "Computer and Mathematical Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0330"
+  ],
+  "scope": "Input: a bioinformatics data request ticket (table, schema with column types, wanted columns, filter conditions, sort, paging, engine, script language, export format). Output: one JSON query-script specification that fixes every part of the query program: table, parameter style, query kind, selected columns, typed WHERE conditions, sort, LIMIT/OFFSET and export format.",
+  "tags": [
+    "sql",
+    "database query",
+    "script",
+    "bioinformatics",
+    "query spec"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1500,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is a data request ticket with a table schema. Write the script that queries the database for what the ticket asks: the table, the columns, the filters, the sort order, the paging and the export format.",
+  "facts_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "ticket_id",
+      "table_name",
+      "language",
+      "engine",
+      "schema_columns",
+      "request_kind",
+      "select_columns",
+      "conditions",
+      "join_mode",
+      "sort_column",
+      "sort_direction",
+      "page_size",
+      "start_page",
+      "page_count",
+      "output_format"
+    ],
+    "properties": {
+      "ticket_id": {
+        "type": "string",
+        "description": "Ticket or request identifier exactly as printed, e.g. BIO-2291."
+      },
+      "table_name": {
+        "type": "string",
+        "description": "Name of the database table to query, exactly as printed."
+      },
+      "language": {
+        "type": "string",
+        "enum": [
+          "python",
+          "sql_script"
+        ],
+        "description": "Kind of script the requester wants delivered.",
+        "x-cues": {
+          "python": [
+            "Python script",
+            "python program"
+          ],
+          "sql_script": [
+            "plain SQL script",
+            ".sql file"
+          ]
+        }
+      },
+      "engine": {
+        "type": "string",
+        "enum": [
+          "sqlite",
+          "postgresql",
+          "mysql"
+        ],
+        "description": "Database engine that holds the table.",
+        "x-cues": {
+          "sqlite": [
+            "SQLite"
+          ],
+          "postgresql": [
+            "PostgreSQL"
+          ],
+          "mysql": [
+            "MySQL"
+          ]
+        }
+      },
+      "schema_columns": {
+        "type": "array",
+        "description": "Columns of the table as listed in the schema excerpt, with their declared type.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "name",
+            "data_type"
+          ],
+          "properties": {
+            "name": {
+              "type": "string",
+              "description": "Column name exactly as printed."
+            },
+            "data_type": {
+              "type": "string",
+              "enum": [
+                "text",
+                "integer",
+                "real",
+                "date"
+              ],
+              "description": "Declared column type.",
+              "x-cues": {
+                "text": [
+                  "TEXT",
+                  "VARCHAR"
+                ],
+                "integer": [
+                  "INTEGER",
+                  "BIGINT"
+                ],
+                "real": [
+                  "REAL",
+                  "DOUBLE"
+                ],
+                "date": [
+                  "DATE"
+                ]
+              }
+            }
+          }
+        }
+      },
+      "request_kind": {
+        "type": "string",
+        "enum": [
+          "plain_list",
+          "distinct_list",
+          "count_per_group"
+        ],
+        "description": "What kind of result the requester wants.",
+        "x-cues": {
+          "plain_list": [
+            "list the rows with",
+            "pull the rows with"
+          ],
+          "distinct_list": [
+            "unique values of",
+            "each distinct combination of"
+          ],
+          "count_per_group": [
+            "how many rows for each",
+            "count of rows per"
+          ]
+        }
+      },
+      "select_columns": {
+        "type": "array",
+        "description": "Columns the requester asks for, in the order requested (at least one).",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "name"
+          ],
+          "properties": {
+            "name": {
+              "type": "string",
+              "description": "Column name exactly as printed."
+            }
+          }
+        }
+      },
+      "conditions": {
+        "type": "array",
+        "description": "Row filters in the order listed in the request (at least one).",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "column",
+            "operator",
+            "value"
+          ],
+          "properties": {
+            "column": {
+              "type": "string",
+              "description": "Filtered column name exactly as printed."
+            },
+            "operator": {
+              "type": "string",
+              "enum": [
+                "equals",
+                "not_equals",
+                "greater_than",
+                "at_least",
+                "less_than",
+                "at_most",
+                "contains"
+              ],
+              "description": "How the column is compared to the value.",
+              "x-cues": {
+                "equals": [
+                  "is exactly",
+                  "equal to"
+                ],
+                "not_equals": [
+                  "is not",
+                  "other than"
+                ],
+                "greater_than": [
+                  "greater than",
+                  "more than"
+                ],
+                "at_least": [
+                  "at least",
+                  "no less than"
+                ],
+                "less_than": [
+                  "less than",
+                  "below"
+                ],
+                "at_most": [
+                  "at most",
+                  "no more than"
+                ],
+                "contains": [
+                  "contains",
+                  "includes the text"
+                ]
+              }
+            },
+            "value": {
+              "type": "string",
+              "description": "Comparison value exactly as printed in the request."
+            }
+          }
+        }
+      },
+      "join_mode": {
+        "type": "string",
+        "enum": [
+          "all",
+          "any"
+        ],
+        "description": "Whether every condition must hold or any one of them.",
+        "x-cues": {
+          "all": [
+            "all of the following",
+            "every condition below"
+          ],
+          "any": [
+            "any one of the following",
+            "either condition below"
+          ]
+        }
+      },
+      "sort_column": {
+        "type": "string",
+        "description": "Column the result is sorted by, exactly as printed."
+      },
+      "sort_direction": {
+        "type": "string",
+        "enum": [
+          "asc",
+          "desc"
+        ],
+        "description": "Sort direction.",
+        "x-cues": {
+          "asc": [
+            "oldest first",
+            "smallest first",
+            "A to Z"
+          ],
+          "desc": [
+            "newest first",
+            "largest first",
+            "Z to A"
+          ]
+        }
+      },
+      "page_size": {
+        "type": "integer",
+        "description": "Rows per page, at least 1."
+      },
+      "start_page": {
+        "type": "integer",
+        "description": "First page to fetch, counting from 1."
+      },
+      "page_count": {
+        "type": "integer",
+        "description": "Number of pages to fetch, at least 1."
+      },
+      "output_format": {
+        "type": "string",
+        "enum": [
+          "csv",
+          "tsv",
+          "json_lines"
+        ],
+        "description": "File format the script writes the result to.",
+        "x-cues": {
+          "csv": [
+            "CSV"
+          ],
+          "tsv": [
+            "tab-delimited"
+          ],
+          "json_lines": [
+            "JSON Lines"
+          ]
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "ticket_id": "BIO-2291",
+      "table_name": "sample_registry",
+      "language": "python",
+      "engine": "postgresql",
+      "schema_columns": [
+        {
+          "name": "sample_id",
+          "data_type": "text"
+        },
+        {
+          "name": "collected_on",
+          "data_type": "date"
+        },
+        {
+          "name": "site",
+          "data_type": "text"
+        },
+        {
+          "name": "read_count",
+          "data_type": "integer"
+        }
+      ],
+      "request_kind": "distinct_list",
+      "select_columns": [
+        {
+          "name": "site"
+        },
+        {
+          "name": "collected_on"
+        }
+      ],
+      "conditions": [
+        {
+          "column": "read_count",
+          "operator": "at_least",
+          "value": "5000"
+        },
+        {
+          "column": "site",
+          "operator": "not_equals",
+          "value": "Harbor Genomics Core"
+        }
+      ],
+      "join_mode": "all",
+      "sort_column": "collected_on",
+      "sort_direction": "asc",
+      "page_size": 200,
+      "start_page": 3,
+      "page_count": 2,
+      "output_format": "csv"
+    },
+    {
+      "ticket_id": "GX-0417",
+      "table_name": "variant_calls",
+      "language": "sql_script",
+      "engine": "sqlite",
+      "schema_columns": [
+        {
+          "name": "call_id",
+          "data_type": "integer"
+        },
+        {
+          "name": "gene",
+          "data_type": "text"
+        },
+        {
+          "name": "quality",
+          "data_type": "real"
+        },
+        {
+          "name": "filter_status",
+          "data_type": "text"
+        }
+      ],
+      "request_kind": "count_per_group",
+      "select_columns": [
+        {
+          "name": "gene"
+        }
+      ],
+      "conditions": [
+        {
+          "column": "quality",
+          "operator": "greater_than",
+          "value": "30.5"
+        },
+        {
+          "column": "filter_status",
+          "operator": "contains",
+          "value": "PASS"
+        }
+      ],
+      "join_mode": "any",
+      "sort_column": "gene",
+      "sort_direction": "desc",
+      "page_size": 50,
+      "start_page": 1,
+      "page_count": 4,
+      "output_format": "tsv"
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "ticket_id",
+      "table",
+      "language",
+      "placeholder",
+      "query_kind",
+      "select_columns",
+      "conditions",
+      "join_word",
+      "sort_column",
+      "sort_direction",
+      "row_limit",
+      "row_offset",
+      "output_format"
+    ],
+    "properties": {
+      "ticket_id": {
+        "type": "string",
+        "x-from-fact": "ticket_id",
+        "description": "Ticket id copied from the input."
+      },
+      "table": {
+        "type": "string",
+        "x-from-fact": "table_name",
+        "description": "Table to query."
+      },
+      "language": {
+        "type": "string",
+        "enum": [
+          "python",
+          "sql_script"
+        ],
+        "description": "Script language requested."
+      },
+      "placeholder": {
+        "type": "string",
+        "enum": [
+          "inline_literal",
+          "question_mark",
+          "percent_s"
+        ],
+        "description": "How values are passed into the query."
+      },
+      "query_kind": {
+        "type": "string",
+        "enum": [
+          "plain_list",
+          "distinct_list",
+          "count_per_group"
+        ],
+        "description": "Kind of query."
+      },
+      "select_columns": {
+        "type": "array",
+        "description": "Requested columns in requested order.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "name"
+          ],
+          "properties": {
+            "name": {
+              "type": "string",
+              "x-from-fact": "select_columns[].name",
+              "description": "Column name."
+            }
+          }
+        }
+      },
+      "conditions": {
+        "type": "array",
+        "description": "WHERE conditions in listed order.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "column",
+            "operator",
+            "value",
+            "value_kind"
+          ],
+          "properties": {
+            "column": {
+              "type": "string",
+              "x-from-fact": "conditions[].column",
+              "description": "Filtered column."
+            },
+            "operator": {
+              "type": "string",
+              "enum": [
+                "equals",
+                "not_equals",
+                "greater_than",
+                "at_least",
+                "less_than",
+                "at_most",
+                "contains"
+              ],
+              "description": "Comparison operator."
+            },
+            "value": {
+              "type": "string",
+              "x-from-fact": "conditions[].value",
+              "description": "Comparison value."
+            },
+            "value_kind": {
+              "type": "string",
+              "enum": [
+                "text",
+                "number"
+              ],
+              "description": "number when the column type is integer or real and the operator is not contains; otherwise text."
+            }
+          }
+        }
+      },
+      "join_word": {
+        "type": "string",
+        "enum": [
+          "and",
+          "or"
+        ],
+        "description": "How conditions are combined."
+      },
+      "sort_column": {
+        "type": "string",
+        "x-from-fact": "sort_column",
+        "description": "ORDER BY column."
+      },
+      "sort_direction": {
+        "type": "string",
+        "enum": [
+          "asc",
+          "desc"
+        ],
+        "description": "ORDER BY direction."
+      },
+      "row_limit": {
+        "type": "integer",
+        "description": "LIMIT = page_size * page_count."
+      },
+      "row_offset": {
+        "type": "integer",
+        "description": "OFFSET = page_size * (start_page - 1)."
+      },
+      "output_format": {
+        "type": "string",
+        "enum": [
+          "csv",
+          "tsv",
+          "json_lines"
+        ],
+        "description": "Export file format."
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "17720"
+  ]
+}
