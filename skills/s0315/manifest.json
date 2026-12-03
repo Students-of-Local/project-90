@@ -1,0 +1,240 @@
+{
+  "id": "s0315",
+  "title": "Submit project deliverables, ensuring adherence to quality standards",
+  "domain": "Computer and Mathematical Occupations",
+  "version": "0.2.0",
+  "fulfills": [
+    "s0315"
+  ],
+  "scope": "Given an IT project submission packet (quality standards plus a register of deliverables with reviewer status, test pass rate and open defects), check every deliverable against the standards and decide which to submit and which to hold.",
+  "tags": [
+    "project-management",
+    "quality-gate",
+    "deliverables",
+    "submission"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 2048,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is our project submission packet with the quality standards and the list of deliverables. Check each deliverable against the standards and tell me which ones can be submitted to the client and which must be held back.",
+  "facts_schema": {
+    "type": "object",
+    "required": [
+      "min_pass_rate",
+      "max_open_defects",
+      "deliverables"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "min_pass_rate": {
+        "type": "number",
+        "x-percent": true,
+        "description": "Minimum test pass rate in percent that the quality standard requires, as the number only (95 for 95%). A deliverable meets it when its pass rate is at least this number."
+      },
+      "max_open_defects": {
+        "type": "integer",
+        "description": "Largest number of open defects the quality standard allows for a deliverable to be submitted, written without commas."
+      },
+      "deliverables": {
+        "type": "array",
+        "description": "The deliverables in the order the register or list first names them.",
+        "items": {
+          "type": "object",
+          "required": [
+            "name",
+            "review_status",
+            "pass_rate",
+            "open_defects"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "name": {
+              "type": "string",
+              "description": "The deliverable name exactly as written in the register, with its original capitalization and no ID code, quotes or punctuation added (Inventory Sync Module)."
+            },
+            "review_status": {
+              "type": "string",
+              "enum": [
+                "approved",
+                "conditional",
+                "pending",
+                "rejected"
+              ],
+              "x-cues": {
+                "approved": [
+                  "Approved",
+                  "Signed off"
+                ],
+                "conditional": [
+                  "Conditionally approved",
+                  "Approved with conditions"
+                ],
+                "pending": [
+                  "Pending",
+                  "In review",
+                  "Awaiting review"
+                ],
+                "rejected": [
+                  "Rejected",
+                  "Returned for rework"
+                ]
+              },
+              "x-task-values": {
+                "16152": [
+                  "approved",
+                  "conditional",
+                  "pending",
+                  "rejected"
+                ]
+              },
+              "description": "The reviewer sign-off state of the deliverable. Only approved counts as meeting the review standard; conditional, pending and rejected do not."
+            },
+            "pass_rate": {
+              "type": "number",
+              "x-percent": true,
+              "description": "Test pass rate of this deliverable in percent, as the number only (96.5 for 96.5%)."
+            },
+            "open_defects": {
+              "type": "integer",
+              "description": "Number of defects still open for this deliverable, written without commas."
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "min_pass_rate": 95,
+      "max_open_defects": 2,
+      "deliverables": [
+        {
+          "name": "Inventory Sync Module",
+          "review_status": "approved",
+          "pass_rate": 97.5,
+          "open_defects": 1
+        },
+        {
+          "name": "Warehouse Dashboard",
+          "review_status": "conditional",
+          "pass_rate": 96,
+          "open_defects": 0
+        },
+        {
+          "name": "API Test Report",
+          "review_status": "approved",
+          "pass_rate": 95,
+          "open_defects": 3
+        },
+        {
+          "name": "User Training Guide",
+          "review_status": "pending",
+          "pass_rate": 93.2,
+          "open_defects": 2
+        }
+      ]
+    },
+    {
+      "min_pass_rate": 90,
+      "max_open_defects": 0,
+      "deliverables": [
+        {
+          "name": "Harbor Supply Co Billing Portal",
+          "review_status": "approved",
+          "pass_rate": 98.1,
+          "open_defects": 0
+        },
+        {
+          "name": "Release Notes",
+          "review_status": "approved",
+          "pass_rate": 100,
+          "open_defects": 0
+        }
+      ]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "deliverables",
+      "submit_count",
+      "hold_count",
+      "package"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "deliverables": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "name",
+            "review_check",
+            "defect_check",
+            "pass_rate_check",
+            "decision"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "name": {
+              "type": "string",
+              "x-from-fact": "deliverables[].name"
+            },
+            "review_check": {
+              "type": "string",
+              "enum": [
+                "pass",
+                "fail"
+              ]
+            },
+            "defect_check": {
+              "type": "string",
+              "enum": [
+                "pass",
+                "fail"
+              ]
+            },
+            "pass_rate_check": {
+              "type": "string",
+              "enum": [
+                "pass",
+                "fail"
+              ]
+            },
+            "decision": {
+              "type": "string",
+              "enum": [
+                "submit",
+                "hold"
+              ]
+            }
+          }
+        }
+      },
+      "submit_count": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "hold_count": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "package": {
+        "type": "string",
+        "enum": [
+          "full_package",
+          "partial_package",
+          "nothing_to_submit"
+        ]
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "16152"
+  ]
+}
