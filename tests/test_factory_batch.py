@@ -222,7 +222,7 @@ class BatchCase(RouterHarness):
         self.assertEqual((self.holds(), len(self.ledger.records())), ([], 1))
 
     def test_settled_lane_order(self) -> None:
-        """Expiring Claude credit batches first, then Gemini credit batches, cursor-cli, free lanes, and Synthetic."""
+        """Expiring Claude credit batches first, then Gemini credit batches, cursor-cli, then free lanes."""
         cascade = load_cascade(CFG)
         tail = [
             ("cursor-cli", "grok-4.7-medium", "standard"),
@@ -231,7 +231,6 @@ class BatchCase(RouterHarness):
             ("openrouter", "nvidia/nemotron-3-ultra-550b-a55b:free", "standard"),
             ("openrouter", "baidu/ernie-5.5-flash-preview:free", "standard"),
             ("huggingface", "meta-llama/Llama-3.2-3B-Instruct", "standard"),
-            ("synthetic", "hf:zai-org/GLM-4.7-Flash", "standard"),
         ]
         self.assertEqual([[(c.lane, c.model, c.mode) for c in tier] for tier in cascade["draft"]], [
             [("claude-2", "claude-haiku-5-5", "batch"),
