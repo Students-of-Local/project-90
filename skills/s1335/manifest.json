@@ -1,0 +1,236 @@
+{
+  "id": "s1335",
+  "title": "Audiovisual Equipment Installers and Repairers: Keep records of work orders and test and maintenance reports.",
+  "domain": "Installation, Maintenance, and Repair Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s1335"
+  ],
+  "scope": "Given a work-order packet with technician notes, test readings and maintenance entries for audiovisual equipment, produce a structured record of the work order and its test and maintenance report.",
+  "tags": [
+    "audiovisual",
+    "work orders",
+    "maintenance records",
+    "test reports"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Keep records of this audiovisual equipment work order and its test and maintenance report.",
+  "facts_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "work_order_id",
+      "site",
+      "equipment",
+      "service_type",
+      "test_result",
+      "readings",
+      "maintenance_items"
+    ],
+    "properties": {
+      "work_order_id": {
+        "type": "string",
+        "description": "The work order number exactly as printed (e.g. `WO-40721`), including any prefix."
+      },
+      "site": {
+        "type": "string",
+        "description": "The site or room name exactly as printed, without any trailing punctuation."
+      },
+      "equipment": {
+        "type": "string",
+        "description": "The equipment item name exactly as printed (e.g. `Projector PJ-220`)."
+      },
+      "service_type": {
+        "type": "string",
+        "enum": [
+          "installation",
+          "repair",
+          "maintenance",
+          "test"
+        ],
+        "x-cues": {
+          "installation": [
+            "installed",
+            "installation"
+          ],
+          "repair": [
+            "repaired",
+            "repair"
+          ],
+          "maintenance": [
+            "serviced",
+            "maintenance"
+          ],
+          "test": [
+            "tested",
+            "test only"
+          ]
+        },
+        "description": "The category of service performed."
+      },
+      "test_result": {
+        "type": "string",
+        "enum": [
+          "pass",
+          "fail"
+        ],
+        "x-cues": {
+          "pass": [
+            "passed",
+            "pass"
+          ],
+          "fail": [
+            "failed",
+            "fail"
+          ]
+        },
+        "description": "The overall test outcome."
+      },
+      "readings": {
+        "type": "array",
+        "description": "Each measured test reading in input order.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "parameter",
+            "value",
+            "unit"
+          ],
+          "properties": {
+            "parameter": {
+              "type": "string",
+              "description": "The measured parameter name exactly as printed (e.g. `Audio level`)."
+            },
+            "value": {
+              "type": "number",
+              "description": "The numeric reading as written."
+            },
+            "unit": {
+              "type": "string",
+              "description": "The unit exactly as printed (e.g. `dB`), without surrounding spaces."
+            }
+          }
+        }
+      },
+      "maintenance_items": {
+        "type": "array",
+        "description": "Each maintenance action in input order.",
+        "items": {
+          "type": "string",
+          "description": "The maintenance action text exactly as printed."
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "work_order_id": "WO-40721",
+      "site": "Harbor Supply Co",
+      "equipment": "Projector PJ-220",
+      "service_type": "maintenance",
+      "test_result": "pass",
+      "readings": [
+        {
+          "parameter": "Lamp hours",
+          "value": 1420,
+          "unit": "h"
+        },
+        {
+          "parameter": "Audio level",
+          "value": 82.5,
+          "unit": "dB"
+        }
+      ],
+      "maintenance_items": [
+        "Cleaned air filter",
+        "Replaced lamp cooling fan"
+      ]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "work_order_id",
+      "site",
+      "equipment",
+      "service_type",
+      "test_result",
+      "readings",
+      "maintenance_items"
+    ],
+    "properties": {
+      "work_order_id": {
+        "type": "string",
+        "x-from-fact": "work_order_id"
+      },
+      "site": {
+        "type": "string",
+        "x-from-fact": "site"
+      },
+      "equipment": {
+        "type": "string",
+        "x-from-fact": "equipment"
+      },
+      "service_type": {
+        "type": "string",
+        "enum": [
+          "installation",
+          "repair",
+          "maintenance",
+          "test"
+        ]
+      },
+      "test_result": {
+        "type": "string",
+        "enum": [
+          "pass",
+          "fail"
+        ]
+      },
+      "readings": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "parameter",
+            "value",
+            "unit"
+          ],
+          "properties": {
+            "parameter": {
+              "type": "string",
+              "x-from-fact": "readings[].parameter"
+            },
+            "value": {
+              "type": "number"
+            },
+            "unit": {
+              "type": "string",
+              "x-from-fact": "readings[].unit"
+            }
+          }
+        }
+      },
+      "maintenance_items": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "x-from-fact": "maintenance_items[]"
+        }
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "13745"
+  ]
+}
