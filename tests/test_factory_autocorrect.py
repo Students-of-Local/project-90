@@ -18,7 +18,7 @@ from p90.cli import main
 from p90.factory.author import Author
 from p90.factory.ledger import STATE_ENV
 from p90.factory.queue import (
-    DeterministicGate, HeldoutFailed, Queue, QueueError, board_event, failure_class, feedback_block,
+    ANSWER_KEY_CAUSE, AUTO_CAUSE, COVERAGE_REBUILD_CAUSE, OLDER_SPEC_CAUSE, DeterministicGate, HeldoutFailed, Queue, QueueError, board_event, failure_class, feedback_block,
 )
 from p90.factory.router import LaneExhausted, NoOpenLane
 from p90.honesty import FIXES
@@ -253,6 +253,24 @@ class AutoCorrectCase(QueueHarness):
         self.resume(failing("spec", QueueError("gate scan failed")), 3)  # an automatic rewind before a hand one
         self.queue.rewind("f1", "hand rewind")
         self.assertEqual((self.queue._feedback("f1", "spec"), self.queue._feedback("f1", "generator")), ("", ""))
+
+    def test_a_damaged_rewinds_log_gives_no_feedback_and_the_spec_still_runs(self) -> None:
+        self.resume(failing("spec", QueueError("gate scan failed")), 3)  # an automatic rewind
+        with (self.state / "rewinds.jsonl").open("a") as log:
+            log.write("not json\n")
+        seen: list = []
+        self.resume(failing("spec", QueueError("other"), seen))
+        self.assertEqual([(ctx.stage, ctx.feedback) for ctx in seen], [("spec", "")])
+        self.assertEqual(self.where(), ("claimed", "queued", 1))  # a normal counted try, not a failed stage
+
+    def test_a_rewind_for_another_cause_clears_the_feedback(self) -> None:
+        for cause in (ANSWER_KEY_CAUSE, OLDER_SPEC_CAUSE, COVERAGE_REBUILD_CAUSE):
+            with self.subTest(cause=cause):
+                self.queue._rewind("f1", self.family(), "auto: spec: gate scan failed", cause=AUTO_CAUSE,
+                                   extra={"failure_class": "writer", "failed_stage": "spec"})
+                self.assertEqual(self.queue._feedback("f1", "spec"), feedback_block("gate scan failed"))
+                self.queue._rewind("f1", self.family(), "another cause", cause=cause)
+                self.assertEqual(self.queue._feedback("f1", "spec"), "")
 
     def test_a_spec_failure_is_not_told_to_the_generator(self) -> None:
         self.resume(failing("spec", QueueError("reply not parseable")), 3)

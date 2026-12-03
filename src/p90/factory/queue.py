@@ -1549,16 +1549,20 @@ class Queue:
                      extra={"failure_class": kind, "failed_stage": stage})
 
     def _feedback(self, family_id: str, stage: str) -> str:
-        """feedback_block of the newest automatic rewind since the family's last hand rewind: for the spec prompt, and
-        for the generator prompt when that failure came from the generator or dev_eval stage; else ""."""
+        """feedback_block of the family's newest rewind when it was automatic: for the spec prompt, and for the generator
+        prompt when that failure came from the generator or dev_eval stage; else "". Any later rewind, by hand or for
+        another cause, clears it. Feedback is optional, so a damaged rewinds.jsonl gives none instead of failing the
+        stage; the budgets still refuse on it."""
         if stage not in ("spec", "generator"):
             return ""
-        rewinds = self._family_records("rewinds.jsonl", family_id)
-        hand = max((n for n, record in enumerate(rewinds) if "cause" not in record), default=-1)
-        auto = [record for record in rewinds[hand + 1:] if record.get("cause") == AUTO_CAUSE]
-        if not auto:
+        try:
+            rewinds = self._family_records("rewinds.jsonl", family_id)
+        except QueueError as error:
+            LOG.warning("family %s: no feedback for %s: %s", family_id, stage, error)
             return ""
-        failed, reason = str(auto[-1].get("failed_stage", "")), str(auto[-1].get("reason", ""))
+        if not rewinds or rewinds[-1].get("cause") != AUTO_CAUSE:
+            return ""
+        failed, reason = str(rewinds[-1].get("failed_stage", "")), str(rewinds[-1].get("reason", ""))
         if stage == "generator" and failed not in ("generator", "dev_eval"):
             return ""
         prefix = f"{AUTO_CAUSE}: {failed}: "
