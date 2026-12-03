@@ -1,12 +1,12 @@
 """The case writers and the checker share the spec's conventions (2026-12-02).
 
-1. Generators B and C get the spec's `facts_examples` as JSON, the way generator A reads them in the manifest, so
-   they write a string fact with the suffix, prefix or unit the spec author's examples use.
-2. Generator A's prompt is unchanged.
-3. The spec prompt asks each string fact's description to say what the value includes, and a checker to treat JSON
-   numbers of equal value as equal while still rejecting a number written as a string.
-4. A spec with no facts_examples still builds the B and C prompts.
-5. A checker that treats equal numbers as equal still passes the mutation gate, which turns a number into "1".
+Cases 1 and 2: generators B and C get the spec's `facts_examples` as JSON, the way generator A reads them in the
+manifest, with the schema descriptions winning, and B is told never to reuse an example's values.
+Case 3: generator A's prompt is unchanged.
+Case 4: the spec prompt asks each string fact's description to say what the value includes, and lets an `integer`
+field accept a whole float (30.0, never 30.4) while `number` fields keep the tolerance and "30" still fails.
+Case 6: a checker that follows that rule still passes the mutation gate, which turns a number into "1".
+(Case 5 was dropped: the spec gate refuses a spec without facts_examples before any generator runs.)
 """
 from __future__ import annotations
 
@@ -15,7 +15,6 @@ import tempfile
 import unittest
 from pathlib import Path
 from string import Template
-from unittest import mock
 
 from p90.factory.author import REPLY_FORMAT, Author, fill
 from p90.factory.generate import GateFailed, data_gate, mutations
@@ -28,8 +27,10 @@ from tests.factory_family_fixtures import (
 SKILL = f"skills/{FAMILY_ID}"
 PROMPTS = Path(__file__).resolve().parents[1] / "src" / "p90" / "factory" / "prompts"
 EXAMPLES = json.dumps(MANIFEST["facts_examples"], indent=2, ensure_ascii=False)
-CONVENTION = "A string fact follows the facts examples below"
-# Follows spec.md rule 3: a number's JSON type is checked first (a bool or a string is not a number), then its value.
+CONVENTION = "A string fact follows its facts schema description, which the facts examples below only illustrate"
+NO_REUSE = "Never reuse an example's values; the examples show conventions only."
+# Follows spec.md rule 3: an integer field's JSON type is checked first (a bool or a string is not a number), then
+# its value exactly, so a whole float passes and 30.4 does not.
 EQUAL_NUMBERS = '''import json
 
 
@@ -45,7 +46,7 @@ def check_grade(case, output):
         return ["FIX: give count as a JSON number"]
     if not isinstance(data["name"], str) or data["name"] != case["expected"]["name"]:
         return ["FAIL: name differs"]
-    if abs(count - case["expected"]["count"]) >= 0.5:
+    if count != case["expected"]["count"]:
         return ["FAIL: count differs"]
     return []
 '''
@@ -74,11 +75,13 @@ class CaseWriterPrompts(unittest.TestCase):
         prompt = self.run_gen()["b"]
         self.assertIn(f"## The facts examples\n\n```json\n{EXAMPLES}\n```", prompt)
         self.assertIn(CONVENTION, prompt)
+        self.assertIn(" ".join(NO_REUSE.split()), " ".join(prompt.split()))
 
     def test_case_2_generator_c_gets_the_facts_examples(self) -> None:
         prompt = self.run_gen()["c"]
         self.assertIn(f"## The facts examples\n\n```json\n{EXAMPLES}\n```", prompt)
         self.assertIn(CONVENTION, prompt)
+        self.assertNotIn("Never reuse", prompt)
 
     def test_case_3_generator_a_prompt_is_unchanged(self) -> None:
         manifest = (self.worktree / SKILL / "manifest.json").read_text(encoding="utf-8")
@@ -90,28 +93,21 @@ class CaseWriterPrompts(unittest.TestCase):
         self.assertEqual(self.run_gen()["a"], before)
         self.assertNotIn("$facts_examples", (PROMPTS / "generator_a.md").read_text(encoding="utf-8"))
 
-    def test_case_5_a_spec_without_facts_examples_still_builds_b_and_c(self) -> None:
-        path = self.worktree / SKILL / "manifest.json"
-        manifest = json.loads(path.read_text(encoding="utf-8"))
-        del manifest["facts_examples"]
-        path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
-        with mock.patch.object(Author, "refuse_an_older_spec", lambda *_args: None):  # the spec gate refuses this today
-            prompts = self.run_gen()
-        for name in ("b", "c"):
-            with self.subTest(writer=name):
-                self.assertIn("## The facts examples\n\n```json\n[]\n```", prompts[name])
-
 
 class SpecPromptConventions(unittest.TestCase):
-    def test_case_4_spec_prompt_states_the_string_fact_and_equal_number_rules(self) -> None:
+    def test_case_4_spec_prompt_states_the_string_fact_and_integer_rules(self) -> None:
         text = " ".join((PROMPTS / "spec.md").read_text(encoding="utf-8").split())
         self.assertIn("string fact's description says exactly what the value includes and leaves out", text)
-        self.assertIn("Treat JSON numbers of equal value as equal: an answer of `30.0` for an expected `30` passes", text)
-        self.assertIn('the string `"30"` still fails its type check', text)
+        self.assertIn("An `integer` field accepts a float only when it is a whole number (`30.0` passes for `30`, "
+                      "`30.4` fails); `number` fields use the tolerance above.", text)
+        self.assertIn("compare numbers within a tolerance smaller than one unit of the answer's last written digit", text)
+        self.assertIn('The string `"30"` still fails its type check', text)
+        self.assertIn("`Quillon Depot`", text)
+        self.assertNotIn("Harbor Branch", text)
 
 
 class EqualNumbersAndTheMutationGate(unittest.TestCase):
-    def test_case_6_an_equal_numbers_checker_still_rejects_the_string_1(self) -> None:
+    def test_case_6_an_integer_checker_still_rejects_the_string_1_and_30_4(self) -> None:
         rows = [{"id": f"d-{n}", "sample_no": 10 + n % 2, "input": f"count: {30 + n}; name: a{n}",
                  "expected": {"count": 30 + n, "name": f"a{n}"}} for n in range(4)]
         schema = MANIFEST["output_schema"]
@@ -122,7 +118,7 @@ class EqualNumbersAndTheMutationGate(unittest.TestCase):
             data_gate(rows, family(2), 2, check, schema, test_sandbox)  # every mutation rejected, "1" included
             check.write_text(EQUAL_NUMBERS.replace(
                 "    if isinstance(count, bool) or not isinstance(count, (int, float)):\n", "    if False:\n")
-                .replace("abs(count - ", "abs(float(count) - "))
+                .replace("if count != ", "if float(count) != "))
             with self.assertRaisesRegex(GateFailed, r"^gate mutation failed: row \d \(change type\)$"):
                 data_gate([{**row, "expected": {"count": 1, "name": row["expected"]["name"]}} for row in rows],
                           family(2), 2, check, schema, test_sandbox)
@@ -130,6 +126,7 @@ class EqualNumbersAndTheMutationGate(unittest.TestCase):
         exec(EQUAL_NUMBERS, namespace)  # noqa: S102 - the test's own checker text
         case = {"expected": {"count": 30, "name": "a"}}
         self.assertEqual(namespace["check_grade"](case, '{"count": 30.0, "name": "a"}'), [])
+        self.assertTrue(namespace["check_grade"](case, '{"count": 30.4, "name": "a"}'))
         self.assertTrue(namespace["check_grade"](case, '{"count": "30", "name": "a"}'))
 
 

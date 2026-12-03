@@ -574,7 +574,7 @@ class Author:
             "family_json": json.dumps(family, indent=2, ensure_ascii=False), "per_task": str(per_task),
             "facts_schema": json.dumps(manifest.get("facts_schema"), indent=2, ensure_ascii=False),
             # the spec author's own examples, written before any case: B and C follow their string conventions
-            "facts_examples": json.dumps(manifest.get("facts_examples") or [], indent=2, ensure_ascii=False),
+            "facts_examples": json.dumps(manifest.get("facts_examples"), indent=2, ensure_ascii=False),
         }
         prompt = fill("generator_a.md", family_id=ctx.family_id, manifest=manifest_text.strip(),
                       reply_format=Template(REPLY_FORMAT).substitute(allowed=paths["gen"]), **shared)
