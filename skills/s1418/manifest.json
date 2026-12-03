@@ -1,0 +1,198 @@
+{
+  "id": "s1418",
+  "title": "Record details of machine malfunctions",
+  "domain": "Production Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s1418"
+  ],
+  "scope": "Given a machine tender's shift log or malfunction report text, extract the machine malfunction details (machine ID, date, time, malfunction type, description, action taken, downtime minutes) into a structured record.",
+  "tags": [
+    "malfunction",
+    "machine",
+    "record",
+    "extrusion",
+    "fiber"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Record the details of each machine malfunction described in this shift log as a structured record.",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "malfunctions": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "machine_id": {
+              "type": "string",
+              "x-from-fact": "malfunctions[].machine_id"
+            },
+            "date": {
+              "type": "string",
+              "format": "date"
+            },
+            "time": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "malfunction_type": {
+              "type": "string",
+              "enum": [
+                "jam",
+                "temperature_fault",
+                "pressure_fault",
+                "motor_fault",
+                "spinneret_clog",
+                "other"
+              ]
+            },
+            "description": {
+              "type": "string",
+              "x-from-fact": "malfunctions[].description"
+            },
+            "action_taken": {
+              "type": "string",
+              "x-from-fact": "malfunctions[].action_taken"
+            },
+            "downtime_minutes": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "machine_id",
+            "date",
+            "time",
+            "malfunction_type",
+            "description",
+            "action_taken",
+            "downtime_minutes"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": [
+      "malfunctions"
+    ],
+    "additionalProperties": false
+  },
+  "facts_schema": {
+    "type": "object",
+    "properties": {
+      "malfunctions": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "machine_id": {
+              "type": "string",
+              "description": "the machine identifier as written, e.g. `Line 4 Extruder`"
+            },
+            "date": {
+              "type": "string",
+              "description": "the date of the malfunction in YYYY-MM-DD form"
+            },
+            "time": {
+              "type": "string",
+              "description": "the time of the malfunction as an ISO timestamp in UTC, YYYY-MM-DDTHH:MM:SSZ"
+            },
+            "malfunction_type": {
+              "type": "string",
+              "enum": [
+                "jam",
+                "temperature_fault",
+                "pressure_fault",
+                "motor_fault",
+                "spinneret_clog",
+                "other"
+              ],
+              "x-cues": {
+                "jam": [
+                  "jam",
+                  "jammed",
+                  "blockage"
+                ],
+                "temperature_fault": [
+                  "temperature",
+                  "overheat",
+                  "thermocouple"
+                ],
+                "pressure_fault": [
+                  "pressure",
+                  "low pressure",
+                  "high pressure"
+                ],
+                "motor_fault": [
+                  "motor",
+                  "drive",
+                  "belt"
+                ],
+                "spinneret_clog": [
+                  "spinneret",
+                  "clogged",
+                  "plugged"
+                ],
+                "other": [
+                  "other",
+                  "unknown"
+                ]
+              }
+            },
+            "description": {
+              "type": "string",
+              "description": "the malfunction description as written"
+            },
+            "action_taken": {
+              "type": "string",
+              "description": "the corrective action as written"
+            },
+            "downtime_minutes": {
+              "type": "integer",
+              "description": "the number of minutes the machine was down"
+            }
+          },
+          "required": [
+            "machine_id",
+            "date",
+            "time",
+            "malfunction_type",
+            "description",
+            "action_taken",
+            "downtime_minutes"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": [
+      "malfunctions"
+    ],
+    "additionalProperties": false
+  },
+  "facts_examples": [
+    {
+      "malfunctions": [
+        {
+          "machine_id": "Line 4 Extruder",
+          "date": "2026-03-14",
+          "time": "2026-03-14T09:30:00Z",
+          "malfunction_type": "spinneret_clog",
+          "description": "spinneret plate partially clogged",
+          "action_taken": "cleaned spinneret with solvent",
+          "downtime_minutes": 45
+        }
+      ]
+    }
+  ],
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "14212"
+  ]
+}
