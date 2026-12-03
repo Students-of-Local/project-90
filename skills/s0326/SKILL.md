@@ -1,31 +1,43 @@
 ---
 name: s0326
-description: Compute on-time completion rate, open query count and SOP compliance status from a clinical data management monitoring report.
+description: Extract counts from a clinical data management monitoring report; render.py computes on-time rate and SOP compliance.
 ---
 
-# Clinical Data Management Productivity and Quality Monitoring (Project 90)
+# Clinical Data Management Productivity and Quality Monitoring
+
+The student only copies facts. render.py does all arithmetic and the compliance comparison, and prints the final answer.
 
 ## Output Format
 
-Return one JSON object with exactly these keys, no fences, no prose:
-{"study": ..., "items_completed": ..., "items_total": ..., "on_time_rate_pct": ..., "queries_open": ..., "quality_status": ..., "productivity_status": ...}
+Return one JSON object, no fences, no prose, exactly these keys:
+
+{"study": ..., "items_total": ..., "items_completed": ..., "items_on_time": ..., "on_time_target_pct": ..., "queries_open": ..., "quality_status": ..., "on_time_rate_pct": 0, "productivity_status": "non_compliant"}
 
 ## Steps
 
-1. Copy the study name exactly, keeping original capitalization.
-2. items_total: count of work items listed. items_completed: count of items marked completed.
-3. on_time_rate_pct = 100 * on-time completed items / completed items, rounded to 1 decimal. On-time means finished on or before the due date.
-4. queries_open: copy the number of open data queries.
-5. quality_status: copy from the quality review line, `compliant` or `non_compliant`.
-6. productivity_status is `compliant` only when on_time_rate_pct is greater than or equal to the SOP on-time target; otherwise `non_compliant`.
+1. study: copy the study/protocol name from the header character for character, with original capitalization (e.g. `Harbor Trial HX-14`, `Northgate Protocol NG-45`). Do not include a trailing period.
+2. items_total: the number after "Work items listed".
+3. items_completed: the number after "Items with status completed".
+4. items_on_time: the number after "Completed on or before due date". Do NOT divide anything.
+5. on_time_target_pct: the SOP on-time completion target as a plain number (`95.0 percent` or `95.0%` becomes `95.0`).
+6. queries_open: the number after "Data queries still open". Ignore the "maximum open queries allowed" line.
+7. quality_status, from the quality line only:
+   - `compliant` if it says "quality review passed" or "review: pass"
+   - `non_compliant` if it says "quality review failed" or "review: fail"
+8. on_time_rate_pct and productivity_status are placeholders: always write `0` and `"non_compliant"`. render.py replaces them with the computed values.
 
 ## Traps
 
-- Do not wrap output in ``` fences.
-- Remove thousands separators but keep every digit.
-- Do not invent fields.
+- Remove thousands separators but keep every digit: `1,200` becomes `1200`.
+- Use integers for counts and a number for the target; no quotes around numbers.
+- Do not wrap output in ``` fences. Do not add other fields.
+- If the reply is rejected, a `FIX:` line says what to change; fix and answer again.
 
 ## Example
 
-Input: Study Harbor Trial HX-14. 40 items, 36 completed, 30 on time. SOP target 85%. 7 queries open. Quality review passed.
-Output: {"study": "Harbor Trial HX-14", "items_completed": 36, "items_total": 40, "on_time_rate_pct": 83.3, "queries_open": 7, "quality_status": "compliant", "productivity_status": "non_compliant"}
+Input: Study Harbor Trial HX-14. Work items listed: 40; Items with status completed: 36; Completed on or before due date: 30; SOP on-time completion target: 85.0%; Data queries still open: 7; SOP maximum open queries allowed: 10; Quality line: quality review passed.
+
+Reply:
+{"study": "Harbor Trial HX-14", "items_total": 40, "items_completed": 36, "items_on_time": 30, "on_time_target_pct": 85.0, "queries_open": 7, "quality_status": "compliant", "on_time_rate_pct": 0, "productivity_status": "non_compliant"}
+
+render.py then prints on_time_rate_pct 83.3 (30/36) and productivity_status non_compliant (83.3 < 85.0).
