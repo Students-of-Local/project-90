@@ -33,24 +33,25 @@ jobs:
             echo "run_clamav=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          if ! CHANGED=$(git diff --no-renames --name-only "origin/${BASE_REF}...HEAD"); then
+          DIFF_FILE="$RUNNER_TEMP/clamav-changed.z"
+          if ! git diff --no-renames --name-only -z "origin/${BASE_REF}...HEAD" > "$DIFF_FILE"; then
             echo "git diff failed; failing closed to run ClamAV scan"
             echo "run_clamav=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          if [ -z "$CHANGED" ]; then
+          if [ ! -s "$DIFF_FILE" ]; then
             echo "Empty diff; failing closed to run ClamAV scan"
             echo "run_clamav=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          while IFS= read -r path; do
+          while IFS= read -r -d '' path; do
             [ -z "$path" ] && continue
             if [[ "$path" =~ ^skills?/ ]] || [[ "$path" == ".github/workflows/ci.yml" ]]; then
               echo "Skill or workflow path changed ($path); running ClamAV scan"
               echo "run_clamav=true" >> "$GITHUB_OUTPUT"
               exit 0
             fi
-          done <<< "$CHANGED"
+          done < "$DIFF_FILE"
           echo "No skill or workflow paths changed; skipping ClamAV on PR (zero-execution p90 scan still ran)"
           echo "run_clamav=false" >> "$GITHUB_OUTPUT"
       - name: Install and update ClamAV virus scanner
@@ -112,17 +113,18 @@ jobs:
             echo "run_browser=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          if ! CHANGED=$(git diff --no-renames --name-only "origin/${BASE_REF}...HEAD"); then
+          DIFF_FILE="$RUNNER_TEMP/site-changed.z"
+          if ! git diff --no-renames --name-only -z "origin/${BASE_REF}...HEAD" > "$DIFF_FILE"; then
             echo "git diff failed; failing closed to run site browser test"
             echo "run_browser=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          if [ -z "$CHANGED" ]; then
+          if [ ! -s "$DIFF_FILE" ]; then
             echo "Empty diff; failing closed to run site browser test"
             echo "run_browser=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          while IFS= read -r path; do
+          while IFS= read -r -d '' path; do
             [ -z "$path" ] && continue
             if [[ "$path" =~ ^site/ ]] || \
                [[ "$path" =~ ^src/p90/(catalog|cli)\.py$ ]] || \
@@ -133,7 +135,7 @@ jobs:
               echo "run_browser=true" >> "$GITHUB_OUTPUT"
               exit 0
             fi
-          done <<< "$CHANGED"
+          done < "$DIFF_FILE"
           echo "No site-related paths changed; skipping Playwright Chromium install and site browser test on PR"
           echo "run_browser=false" >> "$GITHUB_OUTPUT"
       - if: steps.site-scope.outputs.run_browser == 'true'

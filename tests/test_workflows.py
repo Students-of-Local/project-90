@@ -55,11 +55,13 @@ class WorkflowContracts(unittest.TestCase):
         jobs = job_blocks(text)
         scan, verify = jobs["security-and-virus-scan"], jobs["verify"]
         self.assertIn("fetch-depth: 0", scan)
-        self.assertIn("git diff --no-renames --name-only", scan)
+        self.assertIn("git diff --no-renames --name-only -z", scan)
+        self.assertIn("read -r -d ''", scan)
         self.assertIn("^skills?/", scan)
         self.assertIn("clamscan --recursive --infected --no-summary skills/ skill/", scan)
         self.assertIn("fetch-depth: 0", verify)
-        self.assertIn("git diff --no-renames --name-only", verify)
+        self.assertIn("git diff --no-renames --name-only -z", verify)
+        self.assertIn("read -r -d ''", verify)
         self.assertIn("playwright install --with-deps chromium", verify)
         self.assertIn("for attempt in 1 2 3; do", verify)
 
