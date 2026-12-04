@@ -1,0 +1,472 @@
+{
+  "id": "s0144",
+  "title": "Online Merchants: Deliver e-mail confirmation of completed transactions and shipment.",
+  "domain": "Business and Financial Operations Occupations",
+  "version": "0.2.0",
+  "fulfills": [
+    "s0144"
+  ],
+  "scope": "Read a web-store order export (customer, payment status, fulfillment status, carrier, tracking number, e-mail log, line items, shipping fee) and produce the confirmation e-mail delivery queue: for every order, the recipient, the order total to print, whether the order confirmation and the shipment confirmation e-mails are sent now, already sent, waiting, or held, plus the tracking number and carrier tracking site to put in the shipment e-mail.",
+  "tags": [
+    "e-commerce",
+    "order confirmation",
+    "shipping confirmation",
+    "e-mail",
+    "online merchant"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 2048,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is today's order export from our online store. For each order, tell me which confirmation e-mails (order confirmation for the completed transaction, shipping confirmation with tracking) should be delivered now, which were already sent, which must wait or be held, and give the recipient, order total and tracking details.",
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "store_name",
+      "from_address",
+      "orders"
+    ],
+    "properties": {
+      "store_name": {
+        "type": "string",
+        "x-from-fact": "store_name",
+        "description": "Store name copied from the export header."
+      },
+      "from_address": {
+        "type": "string",
+        "x-from-fact": "from_address",
+        "description": "Sender e-mail address copied from the export header."
+      },
+      "orders": {
+        "type": "array",
+        "description": "One entry per order, in input order.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "order_id",
+            "greeting_name",
+            "to_address",
+            "order_total",
+            "order_confirmation",
+            "shipment_confirmation",
+            "tracking_number",
+            "tracking_site"
+          ],
+          "properties": {
+            "order_id": {
+              "type": "string",
+              "x-from-fact": "orders[].order_id",
+              "description": "Order number copied unchanged."
+            },
+            "greeting_name": {
+              "type": "string",
+              "x-from-fact": "orders[].customer_name",
+              "description": "Customer name for the greeting line, copied unchanged."
+            },
+            "to_address": {
+              "type": "string",
+              "x-from-fact": "orders[].customer_email",
+              "description": "Recipient e-mail address copied unchanged."
+            },
+            "order_total": {
+              "type": "number",
+              "description": "Sum of quantity times unit price over all lines, plus the shipping fee, rounded to 2 decimals."
+            },
+            "order_confirmation": {
+              "type": "string",
+              "enum": [
+                "send",
+                "already_sent",
+                "hold"
+              ],
+              "description": "Status of the order (completed transaction) confirmation e-mail."
+            },
+            "shipment_confirmation": {
+              "type": "string",
+              "enum": [
+                "send",
+                "already_sent",
+                "wait",
+                "hold"
+              ],
+              "description": "Status of the shipment confirmation e-mail."
+            },
+            "tracking_number": {
+              "type": "string",
+              "x-from-fact": "orders[].tracking_number",
+              "description": "Tracking number copied unchanged (PENDING when none)."
+            },
+            "tracking_site": {
+              "type": "string",
+              "enum": [
+                "ups.com",
+                "fedex.com",
+                "usps.com",
+                "dhl.com",
+                "none"
+              ],
+              "description": "Carrier tracking site for the shipment e-mail link."
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "store_name",
+      "from_address",
+      "orders"
+    ],
+    "properties": {
+      "store_name": {
+        "type": "string",
+        "description": "Store name exactly as printed in the export header, with its capitalization and any suffix such as Co (Harbor Supply Co); no dates or labels."
+      },
+      "from_address": {
+        "type": "string",
+        "description": "The store's sending (From) e-mail address exactly as printed in the header (orders@harborsupply.example); no angle brackets."
+      },
+      "orders": {
+        "type": "array",
+        "description": "Every order in the export, in the order printed.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "order_id",
+            "customer_name",
+            "customer_email",
+            "payment_status",
+            "shipment_status",
+            "carrier",
+            "tracking_number",
+            "order_email_log",
+            "ship_email_log",
+            "shipping_fee",
+            "lines"
+          ],
+          "properties": {
+            "order_id": {
+              "type": "string",
+              "description": "Order number exactly as printed, with its prefix (HS-20417); no # sign."
+            },
+            "customer_name": {
+              "type": "string",
+              "description": "Customer full name exactly as printed, with capitalization; no e-mail address."
+            },
+            "customer_email": {
+              "type": "string",
+              "description": "Customer e-mail address exactly as printed (dana.whitfield@mailbox.example); no angle brackets or spaces."
+            },
+            "payment_status": {
+              "type": "string",
+              "enum": [
+                "paid",
+                "auth_only",
+                "declined",
+                "refunded"
+              ],
+              "description": "Payment state of the order.",
+              "x-cues": {
+                "paid": [
+                  "PAID",
+                  "Captured"
+                ],
+                "auth_only": [
+                  "AUTH ONLY",
+                  "Authorized"
+                ],
+                "declined": [
+                  "DECLINED",
+                  "Card failed"
+                ],
+                "refunded": [
+                  "REFUNDED",
+                  "Refund issued"
+                ]
+              }
+            },
+            "shipment_status": {
+              "type": "string",
+              "enum": [
+                "shipped",
+                "packing",
+                "backorder",
+                "cancelled"
+              ],
+              "description": "Fulfillment state of the order.",
+              "x-cues": {
+                "shipped": [
+                  "SHIPPED",
+                  "Dispatched"
+                ],
+                "packing": [
+                  "PACKING",
+                  "Picking"
+                ],
+                "backorder": [
+                  "BACKORDER",
+                  "Awaiting stock"
+                ],
+                "cancelled": [
+                  "CANCELLED",
+                  "Order voided"
+                ]
+              }
+            },
+            "carrier": {
+              "type": "string",
+              "enum": [
+                "ups",
+                "fedex",
+                "usps",
+                "dhl",
+                "none"
+              ],
+              "description": "Carrier assigned to the parcel; none when no carrier is assigned yet.",
+              "x-cues": {
+                "ups": [
+                  "UPS"
+                ],
+                "fedex": [
+                  "FedEx"
+                ],
+                "usps": [
+                  "USPS"
+                ],
+                "dhl": [
+                  "DHL"
+                ],
+                "none": [
+                  "no carrier",
+                  "carrier TBD"
+                ]
+              }
+            },
+            "tracking_number": {
+              "type": "string",
+              "description": "Tracking number exactly as printed (1Z999AA10123456784), or the word PENDING when none has been assigned; no carrier name."
+            },
+            "order_email_log": {
+              "type": "string",
+              "enum": [
+                "done",
+                "open"
+              ],
+              "description": "E-mail log state of the order confirmation e-mail.",
+              "x-cues": {
+                "done": [
+                  "order e-mail DONE",
+                  "order conf DONE"
+                ],
+                "open": [
+                  "order e-mail OPEN",
+                  "order conf OPEN"
+                ]
+              }
+            },
+            "ship_email_log": {
+              "type": "string",
+              "enum": [
+                "done",
+                "open"
+              ],
+              "description": "E-mail log state of the shipment confirmation e-mail.",
+              "x-cues": {
+                "done": [
+                  "ship e-mail DONE",
+                  "ship conf DONE"
+                ],
+                "open": [
+                  "ship e-mail OPEN",
+                  "ship conf OPEN"
+                ]
+              }
+            },
+            "shipping_fee": {
+              "type": "number",
+              "description": "Shipping fee charged on the order in dollars, digits only without currency sign or thousands separators (7.95)."
+            },
+            "lines": {
+              "type": "array",
+              "description": "Line items of the order.",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "item",
+                  "quantity",
+                  "unit_price"
+                ],
+                "properties": {
+                  "item": {
+                    "type": "string",
+                    "description": "Item description exactly as printed (Cedar planter box); no quantity or price."
+                  },
+                  "quantity": {
+                    "type": "integer",
+                    "description": "Units ordered on this line."
+                  },
+                  "unit_price": {
+                    "type": "number",
+                    "description": "Price of one unit in dollars, digits only without currency sign or thousands separators."
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "store_name": "Harbor Supply Co",
+      "from_address": "orders@harborsupply.example",
+      "orders": [
+        {
+          "order_id": "HS-20417",
+          "customer_name": "Dana Whitfield",
+          "customer_email": "dana.whitfield@mailbox.example",
+          "payment_status": "paid",
+          "shipment_status": "shipped",
+          "carrier": "ups",
+          "tracking_number": "1Z999AA10123456784",
+          "order_email_log": "done",
+          "ship_email_log": "open",
+          "shipping_fee": 7.95,
+          "lines": [
+            {
+              "item": "Cedar planter box",
+              "quantity": 2,
+              "unit_price": 34.5
+            },
+            {
+              "item": "Garden kneeler",
+              "quantity": 1,
+              "unit_price": 18.25
+            }
+          ]
+        },
+        {
+          "order_id": "HS-20418",
+          "customer_name": "Priya Nair",
+          "customer_email": "priya.nair@mailbox.example",
+          "payment_status": "auth_only",
+          "shipment_status": "packing",
+          "carrier": "none",
+          "tracking_number": "PENDING",
+          "order_email_log": "open",
+          "ship_email_log": "open",
+          "shipping_fee": 5.5,
+          "lines": [
+            {
+              "item": "Brass hose nozzle",
+              "quantity": 1,
+              "unit_price": 12.0
+            }
+          ]
+        },
+        {
+          "order_id": "HS-20419",
+          "customer_name": "Tom Reyes",
+          "customer_email": "tom.reyes@mailbox.example",
+          "payment_status": "paid",
+          "shipment_status": "backorder",
+          "carrier": "none",
+          "tracking_number": "PENDING",
+          "order_email_log": "open",
+          "ship_email_log": "open",
+          "shipping_fee": 6.0,
+          "lines": [
+            {
+              "item": "Terracotta pot",
+              "quantity": 3,
+              "unit_price": 9.99
+            }
+          ]
+        },
+        {
+          "order_id": "HS-20420",
+          "customer_name": "Mei-Lin O'Connor",
+          "customer_email": "meilin.oconnor@mailbox.example",
+          "payment_status": "paid",
+          "shipment_status": "shipped",
+          "carrier": "fedex",
+          "tracking_number": "794612345678",
+          "order_email_log": "done",
+          "ship_email_log": "done",
+          "shipping_fee": 0.0,
+          "lines": [
+            {
+              "item": "Rain gauge",
+              "quantity": 4,
+              "unit_price": 6.25
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "store_name": "Juniper Pet Goods",
+      "from_address": "shop@juniperpet.example",
+      "orders": [
+        {
+          "order_id": "JP-88102",
+          "customer_name": "Luis Ferreira",
+          "customer_email": "lferreira@inbox.example",
+          "payment_status": "refunded",
+          "shipment_status": "cancelled",
+          "carrier": "none",
+          "tracking_number": "PENDING",
+          "order_email_log": "done",
+          "ship_email_log": "open",
+          "shipping_fee": 8.0,
+          "lines": [
+            {
+              "item": "Orthopedic dog bed XL",
+              "quantity": 1,
+              "unit_price": 1249.99
+            }
+          ]
+        },
+        {
+          "order_id": "JP-88103",
+          "customer_name": "Alice Brandt",
+          "customer_email": "alice.brandt@inbox.example",
+          "payment_status": "paid",
+          "shipment_status": "shipped",
+          "carrier": "usps",
+          "tracking_number": "9400111899223344556677",
+          "order_email_log": "open",
+          "ship_email_log": "open",
+          "shipping_fee": 4.99,
+          "lines": [
+            {
+              "item": "Salmon treats 12 oz",
+              "quantity": 6,
+              "unit_price": 7.49
+            },
+            {
+              "item": "Clip-on bird feeder",
+              "quantity": 2,
+              "unit_price": 11.0
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "15709"
+  ]
+}
