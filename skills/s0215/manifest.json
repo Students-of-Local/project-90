@@ -1,0 +1,171 @@
+{
+  "id": "s0215",
+  "title": "Collect fees for licenses",
+  "domain": "Business and Financial Operations Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0215"
+  ],
+  "scope": "Given a license fee schedule and a list of license applications, compute the fee owed for each application and the total to collect, applying the stated fee rules exactly.",
+  "tags": [
+    "compliance",
+    "license fees",
+    "fee collection"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is a license fee schedule and a set of license applications. For each application, work out the fee to collect and give the total amount to collect.",
+  "facts_schema": {
+    "type": "object",
+    "required": [
+      "schedule_name",
+      "base_fee",
+      "applications"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "schedule_name": {
+        "type": "string",
+        "description": "The fee schedule name exactly as written in its heading (for example `Regional Licensing Schedule 2026`), without the surrounding quotes."
+      },
+      "base_fee": {
+        "type": "number",
+        "description": "The base fee in dollars that every application pays, as written in the schedule."
+      },
+      "applications": {
+        "type": "array",
+        "description": "One entry per license application, in the order they appear in the input.",
+        "items": {
+          "type": "object",
+          "required": [
+            "applicant",
+            "category",
+            "surcharge_percent",
+            "late"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "applicant": {
+              "type": "string",
+              "description": "The applicant name exactly as written, including any legal suffix such as `Co` or `LLC`."
+            },
+            "category": {
+              "type": "string",
+              "enum": [
+                "retail",
+                "wholesale",
+                "manufacturing"
+              ],
+              "x-cues": {
+                "retail": [
+                  "retail",
+                  "storefront"
+                ],
+                "wholesale": [
+                  "wholesale",
+                  "distributor"
+                ],
+                "manufacturing": [
+                  "manufacturing",
+                  "factory",
+                  "plant"
+                ]
+              },
+              "description": "The license category, one of retail, wholesale or manufacturing."
+            },
+            "surcharge_percent": {
+              "type": "number",
+              "x-percent": true,
+              "description": "The category surcharge stated as a percent in the input (for example `5%` gives 5)."
+            },
+            "late": {
+              "type": "string",
+              "enum": [
+                "yes",
+                "no"
+              ],
+              "x-cues": {
+                "yes": [
+                  "filed late",
+                  "late filing"
+                ],
+                "no": [
+                  "filed on time",
+                  "on time"
+                ]
+              },
+              "description": "Whether the application was filed late."
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "schedule_name": "Regional Licensing Schedule 2026",
+      "base_fee": 150,
+      "applications": [
+        {
+          "applicant": "Harbor Supply Co",
+          "category": "wholesale",
+          "surcharge_percent": 10,
+          "late": "no"
+        },
+        {
+          "applicant": "Quillon Foods LLC",
+          "category": "retail",
+          "surcharge_percent": 5,
+          "late": "yes"
+        }
+      ]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "schedule_name",
+      "applications",
+      "total_to_collect"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "schedule_name": {
+        "type": "string",
+        "x-from-fact": "schedule_name"
+      },
+      "applications": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "applicant",
+            "fee"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "applicant": {
+              "type": "string",
+              "x-from-fact": "applications[].applicant"
+            },
+            "fee": {
+              "type": "number"
+            }
+          }
+        }
+      },
+      "total_to_collect": {
+        "type": "number"
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "21453"
+  ]
+}
