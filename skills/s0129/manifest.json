@@ -1,0 +1,254 @@
+{
+  "id": "s0129",
+  "title": "Tax Preparers: Review financial records to determine forms needed",
+  "domain": "Business and Financial Operations Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0129"
+  ],
+  "scope": "Given a taxpayer document packet (income statements and expenditure records with amounts and a standard deduction), route each record to the tax form it needs and list the extra forms to file.",
+  "tags": [
+    "tax",
+    "forms",
+    "schedules",
+    "1040"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is a client's packet of income statements and expense documents. Which tax forms and schedules are needed to prepare the return?",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "taxpayer": {
+        "type": "string",
+        "x-from-fact": "taxpayer"
+      },
+      "record_forms": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "issuer": {
+              "type": "string",
+              "x-from-fact": "records[].issuer"
+            },
+            "form": {
+              "type": "string",
+              "enum": [
+                "No extra form",
+                "Schedule 1",
+                "Schedule A",
+                "Schedule B",
+                "Schedule C",
+                "Schedule D and Form 8949",
+                "Schedule E",
+                "Form 8863"
+              ]
+            }
+          },
+          "required": [
+            "issuer",
+            "form"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "forms_to_file": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "enum": [
+            "Schedule 1",
+            "Schedule A",
+            "Schedule B",
+            "Schedule C",
+            "Schedule D and Form 8949",
+            "Schedule E",
+            "Form 8863"
+          ]
+        }
+      }
+    },
+    "required": [
+      "taxpayer",
+      "record_forms",
+      "forms_to_file"
+    ],
+    "additionalProperties": false
+  },
+  "facts_schema": {
+    "type": "object",
+    "properties": {
+      "taxpayer": {
+        "type": "string",
+        "description": "Taxpayer full name exactly as written in the packet, no title or punctuation (Dana Whitfield)."
+      },
+      "standard_deduction": {
+        "type": "number",
+        "description": "Standard deduction amount for the taxpayer's filing status, in dollars, no dollar sign or commas."
+      },
+      "records": {
+        "type": "array",
+        "description": "Every document in the packet, in the order listed.",
+        "items": {
+          "type": "object",
+          "properties": {
+            "issuer": {
+              "type": "string",
+              "description": "Name of the employer, bank, payer, vendor or organization on the document, exactly as written (Harbor Supply Co)."
+            },
+            "doc_type": {
+              "type": "string",
+              "description": "Kind of document or record.",
+              "enum": [
+                "w2_wages",
+                "nec_income",
+                "business_expense",
+                "interest_income",
+                "dividend_income",
+                "broker_sale",
+                "rental_income",
+                "mortgage_interest",
+                "property_tax",
+                "charitable_gift",
+                "tuition_statement",
+                "student_loan_interest",
+                "unemployment_income",
+                "social_security_benefits"
+              ],
+              "x-cues": {
+                "w2_wages": [
+                  "Form W-2",
+                  "W-2 wages"
+                ],
+                "nec_income": [
+                  "1099-NEC"
+                ],
+                "business_expense": [
+                  "business expense receipt"
+                ],
+                "interest_income": [
+                  "1099-INT"
+                ],
+                "dividend_income": [
+                  "1099-DIV"
+                ],
+                "broker_sale": [
+                  "1099-B"
+                ],
+                "rental_income": [
+                  "rental income statement"
+                ],
+                "mortgage_interest": [
+                  "1098 mortgage interest"
+                ],
+                "property_tax": [
+                  "property tax bill"
+                ],
+                "charitable_gift": [
+                  "charitable donation receipt"
+                ],
+                "tuition_statement": [
+                  "1098-T"
+                ],
+                "student_loan_interest": [
+                  "1098-E"
+                ],
+                "unemployment_income": [
+                  "1099-G"
+                ],
+                "social_security_benefits": [
+                  "SSA-1099"
+                ]
+              }
+            },
+            "amount": {
+              "type": "number",
+              "description": "Dollar amount on the document, no dollar sign or commas (233000 for 233,000)."
+            }
+          },
+          "required": [
+            "issuer",
+            "doc_type",
+            "amount"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": [
+      "taxpayer",
+      "standard_deduction",
+      "records"
+    ],
+    "additionalProperties": false
+  },
+  "facts_examples": [
+    {
+      "taxpayer": "Dana Whitfield",
+      "standard_deduction": 14600,
+      "records": [
+        {
+          "issuer": "Harbor Supply Co",
+          "doc_type": "nec_income",
+          "amount": 8200
+        },
+        {
+          "issuer": "First Lake Bank",
+          "doc_type": "interest_income",
+          "amount": 420
+        },
+        {
+          "issuer": "Pine Fund",
+          "doc_type": "dividend_income",
+          "amount": 900
+        },
+        {
+          "issuer": "Northfield College",
+          "doc_type": "tuition_statement",
+          "amount": 3000
+        }
+      ]
+    },
+    {
+      "taxpayer": "Omar Tell",
+      "standard_deduction": 29200,
+      "records": [
+        {
+          "issuer": "Cedar Mortgage Co",
+          "doc_type": "mortgage_interest",
+          "amount": 21500
+        },
+        {
+          "issuer": "Ridge County",
+          "doc_type": "property_tax",
+          "amount": 9800
+        },
+        {
+          "issuer": "Hope Pantry",
+          "doc_type": "charitable_gift",
+          "amount": 1500
+        },
+        {
+          "issuer": "Bluebird Realty LLC",
+          "doc_type": "rental_income",
+          "amount": 12000
+        },
+        {
+          "issuer": "Summit Brokerage",
+          "doc_type": "broker_sale",
+          "amount": 5400
+        }
+      ]
+    }
+  ],
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "7362"
+  ]
+}
