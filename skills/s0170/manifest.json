@@ -1,0 +1,210 @@
+{
+  "id": "s0170",
+  "title": "Business Continuity Planners: Prepare reports summarizing operational results, financial performance, or accomplishments",
+  "domain": "business-report",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0170"
+  ],
+  "scope": "Given a source packet of operational and financial records for a continuity program, produce a structured summary report stating whether each specified objective was met, with the actual value, target, variance and status.",
+  "tags": [
+    "report",
+    "summary",
+    "objectives",
+    "operational results",
+    "financial performance"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Write a summary report of the operational results and financial performance against each objective in this continuity planning packet.",
+  "facts_schema": {
+    "type": "object",
+    "required": [
+      "program",
+      "period",
+      "objectives"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "program": {
+        "type": "string",
+        "description": "The continuity program name exactly as written in the packet header, without any trailing period."
+      },
+      "period": {
+        "type": "string",
+        "description": "The reporting period label exactly as written (for example `FY2025 Q3`)."
+      },
+      "objectives": {
+        "type": "array",
+        "description": "One entry per objective listed in the plan, in the order they appear.",
+        "items": {
+          "type": "object",
+          "required": [
+            "name",
+            "kind",
+            "target",
+            "actual",
+            "status_cue"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "name": {
+              "type": "string",
+              "description": "The objective name exactly as written in the plan line, without the leading bullet or number."
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "operational",
+                "financial"
+              ],
+              "x-cues": {
+                "operational": [
+                  "uptime",
+                  "recovery",
+                  "drill",
+                  "incident",
+                  "availability"
+                ],
+                "financial": [
+                  "cost",
+                  "spend",
+                  "budget",
+                  "revenue",
+                  "savings"
+                ]
+              },
+              "description": "Whether the objective measures operations or money."
+            },
+            "target": {
+              "type": "number",
+              "description": "The target value stated in the plan, as a plain number (thousands separators removed)."
+            },
+            "actual": {
+              "type": "number",
+              "description": "The actual result reported in the records, as a plain number (thousands separators removed)."
+            },
+            "status_cue": {
+              "type": "string",
+              "enum": [
+                "met",
+                "exceeded",
+                "missed"
+              ],
+              "x-cues": {
+                "met": [
+                  "met target",
+                  "on target"
+                ],
+                "exceeded": [
+                  "exceeded",
+                  "above target"
+                ],
+                "missed": [
+                  "missed",
+                  "below target"
+                ]
+              },
+              "description": "The status word the records attach to the objective."
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "program": "Harbor Supply Co Continuity",
+      "period": "FY2025 Q3",
+      "objectives": [
+        {
+          "name": "Recovery drill completion",
+          "kind": "operational",
+          "target": 12,
+          "actual": 14,
+          "status_cue": "exceeded"
+        },
+        {
+          "name": "Recovery cost ceiling",
+          "kind": "financial",
+          "target": 233000,
+          "actual": 241500,
+          "status_cue": "missed"
+        }
+      ]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "program",
+      "period",
+      "results"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "program": {
+        "type": "string",
+        "x-from-fact": "program"
+      },
+      "period": {
+        "type": "string",
+        "x-from-fact": "period"
+      },
+      "results": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "objective",
+            "kind",
+            "target",
+            "actual",
+            "variance",
+            "status"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "objective": {
+              "type": "string",
+              "x-from-fact": "objectives[].name"
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "operational",
+                "financial"
+              ]
+            },
+            "target": {
+              "type": "number"
+            },
+            "actual": {
+              "type": "number"
+            },
+            "variance": {
+              "type": "number"
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "met",
+                "exceeded",
+                "missed"
+              ]
+            }
+          }
+        }
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "15959"
+  ]
+}
