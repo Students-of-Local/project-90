@@ -1,0 +1,390 @@
+{
+  "id": "s0339",
+  "title": "Computer Network Support Specialists: Configure and define parameters for installation or testing of local area network",
+  "domain": "Computer and Mathematical Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0339"
+  ],
+  "scope": "Read a LAN/WAN installation or test work order (address pool, VLAN segment table, equipment table) and output JSON with the subnet parameters for each segment and the configuration profile and step for each hub, switch, router, controller or multiplexer.",
+  "tags": [
+    "network",
+    "subnet",
+    "VLAN",
+    "LAN",
+    "WAN",
+    "router",
+    "switch",
+    "configuration"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 2048,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is a network installation work order with an address pool, a table of VLAN segments with host counts and growth, and a table of network equipment. Work out the subnet parameters for every segment and the configuration profile for every device.",
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "segments",
+      "devices"
+    ],
+    "properties": {
+      "segments": {
+        "type": "array",
+        "description": "One entry per segment, in input order.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "name",
+            "vlan_id",
+            "prefix_length",
+            "usable_hosts",
+            "network_octet2",
+            "network_octet3",
+            "network_octet4",
+            "gateway_octet4"
+          ],
+          "properties": {
+            "name": {
+              "type": "string",
+              "x-from-fact": "segments[].name",
+              "description": "Segment name copied from the input."
+            },
+            "vlan_id": {
+              "type": "integer",
+              "description": "VLAN number copied from the input."
+            },
+            "prefix_length": {
+              "type": "integer",
+              "minimum": 8,
+              "maximum": 30,
+              "description": "CIDR prefix length of the subnet."
+            },
+            "usable_hosts": {
+              "type": "integer",
+              "minimum": 2,
+              "description": "Block size minus 2."
+            },
+            "network_octet2": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 255,
+              "description": "Second octet of the network address (the pool octet)."
+            },
+            "network_octet3": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 255,
+              "description": "Third octet of the network address."
+            },
+            "network_octet4": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 255,
+              "description": "Fourth octet of the network address."
+            },
+            "gateway_octet4": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 255,
+              "description": "Fourth octet of the gateway: network_octet4 plus 1."
+            }
+          }
+        }
+      },
+      "devices": {
+        "type": "array",
+        "description": "One entry per device, in input order.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "hostname",
+            "profile",
+            "step",
+            "spare_ports"
+          ],
+          "properties": {
+            "hostname": {
+              "type": "string",
+              "x-from-fact": "devices[].hostname",
+              "description": "Device hostname copied from the input."
+            },
+            "profile": {
+              "type": "string",
+              "enum": [
+                "passive_repeat",
+                "vlan_trunk",
+                "inter_vlan_routing",
+                "wan_uplink",
+                "controller_adopt",
+                "channel_map"
+              ],
+              "description": "Configuration profile for the device."
+            },
+            "step": {
+              "type": "string",
+              "enum": [
+                "apply_config",
+                "run_tests"
+              ],
+              "description": "apply_config for install work, run_tests for test work."
+            },
+            "spare_ports": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Total ports minus ports in use."
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "pool_octet2",
+      "segments",
+      "devices"
+    ],
+    "properties": {
+      "pool_octet2": {
+        "type": "integer",
+        "description": "Second octet of the site address pool 10.X.0.0/16 as written in the work order (42 for 10.42.0.0/16). Between 1 and 250."
+      },
+      "segments": {
+        "type": "array",
+        "description": "Network segments (VLANs) listed in the work order, in the order listed. Between 2 and 6 segments.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "name",
+            "vlan_id",
+            "hosts",
+            "growth_percent"
+          ],
+          "properties": {
+            "name": {
+              "type": "string",
+              "description": "Segment name exactly as written, with original capitalization and no VLAN number (Front Office)."
+            },
+            "vlan_id": {
+              "type": "integer",
+              "description": "VLAN number as written, digits only (10)."
+            },
+            "hosts": {
+              "type": "integer",
+              "description": "Number of hosts currently on the segment, between 2 and 500."
+            },
+            "growth_percent": {
+              "type": "number",
+              "x-percent": true,
+              "description": "Planned growth allowance for the segment as a percent, number only (10 for 10%). Between 0 and 100."
+            }
+          }
+        }
+      },
+      "devices": {
+        "type": "array",
+        "description": "Network equipment listed in the work order, in the order listed. Between 2 and 8 devices.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "hostname",
+            "device_type",
+            "scope",
+            "mode",
+            "ports_total",
+            "ports_used"
+          ],
+          "properties": {
+            "hostname": {
+              "type": "string",
+              "description": "Device hostname exactly as written, with original capitalization and hyphens (SW-2F-01)."
+            },
+            "device_type": {
+              "type": "string",
+              "enum": [
+                "hub",
+                "switch",
+                "router",
+                "controller",
+                "multiplexer"
+              ],
+              "x-cues": {
+                "hub": [
+                  "hub"
+                ],
+                "switch": [
+                  "switch"
+                ],
+                "router": [
+                  "router"
+                ],
+                "controller": [
+                  "controller"
+                ],
+                "multiplexer": [
+                  "multiplexer"
+                ]
+              },
+              "description": "Kind of equipment, named by the cue word in the work order."
+            },
+            "scope": {
+              "type": "string",
+              "enum": [
+                "lan",
+                "wan"
+              ],
+              "x-cues": {
+                "lan": [
+                  "LAN"
+                ],
+                "wan": [
+                  "WAN"
+                ]
+              },
+              "description": "Network the device sits in: LAN or WAN."
+            },
+            "mode": {
+              "type": "string",
+              "enum": [
+                "install",
+                "test"
+              ],
+              "x-cues": {
+                "install": [
+                  "install"
+                ],
+                "test": [
+                  "test"
+                ]
+              },
+              "description": "Work requested for the device: install or test."
+            },
+            "ports_total": {
+              "type": "integer",
+              "description": "Total ports on the device, as written."
+            },
+            "ports_used": {
+              "type": "integer",
+              "description": "Ports already in use, as written; never more than ports_total."
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "pool_octet2": 42,
+      "segments": [
+        {
+          "name": "Front Office",
+          "vlan_id": 10,
+          "hosts": 50,
+          "growth_percent": 10
+        },
+        {
+          "name": "Warehouse Scanners",
+          "vlan_id": 20,
+          "hosts": 120,
+          "growth_percent": 20
+        },
+        {
+          "name": "Guest WiFi",
+          "vlan_id": 30,
+          "hosts": 12,
+          "growth_percent": 25
+        },
+        {
+          "name": "Printers",
+          "vlan_id": 40,
+          "hosts": 5,
+          "growth_percent": 0
+        }
+      ],
+      "devices": [
+        {
+          "hostname": "SW-2F-01",
+          "device_type": "switch",
+          "scope": "lan",
+          "mode": "install",
+          "ports_total": 24,
+          "ports_used": 18
+        },
+        {
+          "hostname": "RTR-EDGE-1",
+          "device_type": "router",
+          "scope": "wan",
+          "mode": "test",
+          "ports_total": 8,
+          "ports_used": 3
+        }
+      ]
+    },
+    {
+      "pool_octet2": 17,
+      "segments": [
+        {
+          "name": "Lab",
+          "vlan_id": 110,
+          "hosts": 30,
+          "growth_percent": 12.5
+        },
+        {
+          "name": "Harbor Supply Co Dock",
+          "vlan_id": 120,
+          "hosts": 200,
+          "growth_percent": 50
+        }
+      ],
+      "devices": [
+        {
+          "hostname": "HUB-A1",
+          "device_type": "hub",
+          "scope": "lan",
+          "mode": "test",
+          "ports_total": 12,
+          "ports_used": 12
+        },
+        {
+          "hostname": "MUX-03",
+          "device_type": "multiplexer",
+          "scope": "wan",
+          "mode": "install",
+          "ports_total": 16,
+          "ports_used": 4
+        },
+        {
+          "hostname": "WLC-01",
+          "device_type": "controller",
+          "scope": "lan",
+          "mode": "install",
+          "ports_total": 4,
+          "ports_used": 1
+        },
+        {
+          "hostname": "RTR-CORE",
+          "device_type": "router",
+          "scope": "lan",
+          "mode": "install",
+          "ports_total": 8,
+          "ports_used": 5
+        }
+      ]
+    }
+  ],
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "18990"
+  ]
+}
