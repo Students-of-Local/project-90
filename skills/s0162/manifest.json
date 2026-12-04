@@ -1,0 +1,486 @@
+{
+  "id": "s0162",
+  "title": "Customs Brokers: Request or compile necessary import documentation, such as customs invoices, certificates of origin, and cargo-control documents",
+  "domain": "Business and Financial Operations Occupations",
+  "version": "0.2.0",
+  "fulfills": [
+    "s0162"
+  ],
+  "scope": "Input: a customs broker's shipment intake sheet (importer, exporter, carrier, transport mode, goods category, preference claim) plus a log of the documents received so far, each with a label, reference number and remark. Output: one JSON object that works out the required import documents, compiles the usable received documents into the entry package and lists the documents to request (missing or defective) from the exporter or carrier.",
+  "tags": [
+    "customs",
+    "import documentation",
+    "commercial invoice",
+    "certificate of origin",
+    "cargo control"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is a shipment file and the log of documents received so far. Work out which import documents (customs invoice, packing list, certificate of origin, cargo-control document, etc.) are needed, compile the ones that are good and tell me which ones to request from the exporter or carrier.",
+  "facts_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "importer",
+      "shipment_ref",
+      "exporter",
+      "carrier",
+      "mode",
+      "goods_category",
+      "preference_claim",
+      "received_documents"
+    ],
+    "properties": {
+      "importer": {
+        "type": "string",
+        "description": "Importer of record name exactly as written in the file header, with any suffix such as Co or Ltd and no extra punctuation (`Harbor Supply Co`)."
+      },
+      "shipment_ref": {
+        "type": "string",
+        "description": "The broker's file or shipment reference exactly as written, with its prefix and dash (`SH-20418`)."
+      },
+      "exporter": {
+        "type": "string",
+        "description": "Name of the foreign supplier/exporter/shipper exactly as written, with suffix (`Lianxing Fasteners Ltd`)."
+      },
+      "carrier": {
+        "type": "string",
+        "description": "Name of the carrier or airline/trucking line exactly as written (`Nordsea Lines`)."
+      },
+      "mode": {
+        "type": "string",
+        "enum": [
+          "sea",
+          "air",
+          "truck"
+        ],
+        "x-cues": {
+          "sea": [
+            "ocean freight",
+            "vessel",
+            "container ship",
+            "sea"
+          ],
+          "air": [
+            "air freight",
+            "flight",
+            "airline",
+            "air"
+          ],
+          "truck": [
+            "truck",
+            "road freight",
+            "trailer",
+            "border crossing by road"
+          ]
+        },
+        "description": "Transport mode of the shipment. Sea = ocean vessel, air = aircraft, truck = road trailer."
+      },
+      "goods_category": {
+        "type": "string",
+        "enum": [
+          "general",
+          "food_product",
+          "steel_product"
+        ],
+        "x-cues": {
+          "general": [
+            "general merchandise",
+            "hardware",
+            "consumer goods",
+            "machinery parts"
+          ],
+          "food_product": [
+            "food product",
+            "edible",
+            "fresh produce",
+            "processed food"
+          ],
+          "steel_product": [
+            "steel product",
+            "steel bars",
+            "steel coil",
+            "steel pipe"
+          ]
+        },
+        "description": "Kind of goods in the shipment: general merchandise, food product, or steel product."
+      },
+      "preference_claim": {
+        "type": "string",
+        "enum": [
+          "claimed",
+          "not_claimed"
+        ],
+        "x-cues": {
+          "claimed": [
+            "preferential tariff claimed",
+            "FTA claim: yes",
+            "free trade agreement rate requested"
+          ],
+          "not_claimed": [
+            "no preference claimed",
+            "FTA claim: no",
+            "general tariff rate only"
+          ]
+        },
+        "description": "Whether the importer claims preferential (trade agreement) tariff treatment on this entry."
+      },
+      "received_documents": {
+        "type": "array",
+        "description": "Log of documents already received in the file, in the order listed. May include duplicates, extras and documents that are not required.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "doc_type",
+            "reference",
+            "condition"
+          ],
+          "properties": {
+            "doc_type": {
+              "type": "string",
+              "enum": [
+                "commercial_invoice",
+                "packing_list",
+                "bill_of_lading",
+                "air_waybill",
+                "truck_manifest",
+                "certificate_of_origin",
+                "health_certificate",
+                "mill_certificate",
+                "pro_forma_invoice",
+                "other_document"
+              ],
+              "x-cues": {
+                "commercial_invoice": [
+                  "commercial invoice",
+                  "customs invoice"
+                ],
+                "packing_list": [
+                  "packing list",
+                  "packing slip"
+                ],
+                "bill_of_lading": [
+                  "ocean bill of lading",
+                  "bill of lading",
+                  "B/L"
+                ],
+                "air_waybill": [
+                  "air waybill",
+                  "AWB"
+                ],
+                "truck_manifest": [
+                  "truck manifest",
+                  "cargo control document",
+                  "CCD"
+                ],
+                "certificate_of_origin": [
+                  "certificate of origin",
+                  "origin certificate"
+                ],
+                "health_certificate": [
+                  "health certificate",
+                  "phytosanitary certificate"
+                ],
+                "mill_certificate": [
+                  "mill test certificate",
+                  "mill cert"
+                ],
+                "pro_forma_invoice": [
+                  "pro forma invoice",
+                  "proforma invoice"
+                ],
+                "other_document": [
+                  "insurance certificate",
+                  "delivery order",
+                  "inspection note"
+                ]
+              },
+              "description": "Kind of document as labelled in the log."
+            },
+            "reference": {
+              "type": "string",
+              "description": "The document's own number exactly as written in the log, including letters, dashes and digits (`INV-77031`). No label words."
+            },
+            "condition": {
+              "type": "string",
+              "enum": [
+                "complete",
+                "defective"
+              ],
+              "x-cues": {
+                "complete": [
+                  "checked OK",
+                  "verified",
+                  "reviewed - no issues"
+                ],
+                "defective": [
+                  "unsigned",
+                  "missing page",
+                  "incomplete",
+                  "illegible",
+                  "no value shown",
+                  "not stamped"
+                ]
+              },
+              "description": "Remark on the received copy. complete = the remark says it is fine; defective = the remark names a problem and a corrected copy is needed."
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "importer": "Harbor Supply Co",
+      "shipment_ref": "SH-20418",
+      "exporter": "Lianxing Fasteners Ltd",
+      "carrier": "Nordsea Lines",
+      "mode": "sea",
+      "goods_category": "general",
+      "preference_claim": "claimed",
+      "received_documents": [
+        {
+          "doc_type": "commercial_invoice",
+          "reference": "INV-77031",
+          "condition": "complete"
+        },
+        {
+          "doc_type": "packing_list",
+          "reference": "PL-77031",
+          "condition": "defective"
+        },
+        {
+          "doc_type": "bill_of_lading",
+          "reference": "NSL4402917",
+          "condition": "complete"
+        },
+        {
+          "doc_type": "pro_forma_invoice",
+          "reference": "PF-9920",
+          "condition": "complete"
+        }
+      ]
+    },
+    {
+      "importer": "Quillon Foods Inc",
+      "shipment_ref": "SH-30571",
+      "exporter": "Valle Verde Exports",
+      "carrier": "Skyline Air Cargo",
+      "mode": "air",
+      "goods_category": "food_product",
+      "preference_claim": "not_claimed",
+      "received_documents": [
+        {
+          "doc_type": "commercial_invoice",
+          "reference": "CI-5521",
+          "condition": "defective"
+        },
+        {
+          "doc_type": "commercial_invoice",
+          "reference": "CI-5521-R",
+          "condition": "complete"
+        },
+        {
+          "doc_type": "packing_list",
+          "reference": "PL-5521",
+          "condition": "complete"
+        },
+        {
+          "doc_type": "air_waybill",
+          "reference": "176-55501234",
+          "condition": "complete"
+        },
+        {
+          "doc_type": "health_certificate",
+          "reference": "HC-0097",
+          "condition": "complete"
+        },
+        {
+          "doc_type": "other_document",
+          "reference": "IC-12",
+          "condition": "complete"
+        }
+      ]
+    },
+    {
+      "importer": "Pinecrest Steel Works",
+      "shipment_ref": "SH-41190",
+      "exporter": "Dorsal Metals GmbH",
+      "carrier": "Redline Freight",
+      "mode": "truck",
+      "goods_category": "steel_product",
+      "preference_claim": "claimed",
+      "received_documents": [
+        {
+          "doc_type": "truck_manifest",
+          "reference": "CCD-88231",
+          "condition": "defective"
+        },
+        {
+          "doc_type": "mill_certificate",
+          "reference": "MTC-4410",
+          "condition": "complete"
+        },
+        {
+          "doc_type": "bill_of_lading",
+          "reference": "BL-1002",
+          "condition": "complete"
+        }
+      ]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "shipment_ref",
+      "importer",
+      "exporter",
+      "carrier",
+      "required_documents",
+      "file_review",
+      "compiled_documents",
+      "requests",
+      "compiled_count",
+      "request_count",
+      "ready_to_file"
+    ],
+    "properties": {
+      "shipment_ref": {
+        "type": "string",
+        "x-from-fact": "shipment_ref"
+      },
+      "importer": {
+        "type": "string",
+        "x-from-fact": "importer"
+      },
+      "exporter": {
+        "type": "string",
+        "x-from-fact": "exporter"
+      },
+      "carrier": {
+        "type": "string",
+        "x-from-fact": "carrier"
+      },
+      "required_documents": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "enum": [
+            "commercial_invoice",
+            "packing_list",
+            "bill_of_lading",
+            "air_waybill",
+            "truck_manifest",
+            "certificate_of_origin",
+            "health_certificate",
+            "mill_certificate"
+          ]
+        }
+      },
+      "file_review": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "reference",
+            "disposition"
+          ],
+          "properties": {
+            "reference": {
+              "type": "string",
+              "x-from-fact": "received_documents[].reference"
+            },
+            "disposition": {
+              "type": "string",
+              "enum": [
+                "compile",
+                "replace",
+                "set_aside"
+              ]
+            }
+          }
+        }
+      },
+      "compiled_documents": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "enum": [
+            "commercial_invoice",
+            "packing_list",
+            "bill_of_lading",
+            "air_waybill",
+            "truck_manifest",
+            "certificate_of_origin",
+            "health_certificate",
+            "mill_certificate"
+          ]
+        }
+      },
+      "requests": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "document",
+            "send_to",
+            "reason"
+          ],
+          "properties": {
+            "document": {
+              "type": "string",
+              "enum": [
+                "commercial_invoice",
+                "packing_list",
+                "bill_of_lading",
+                "air_waybill",
+                "truck_manifest",
+                "certificate_of_origin",
+                "health_certificate",
+                "mill_certificate"
+              ]
+            },
+            "send_to": {
+              "type": "string",
+              "enum": [
+                "exporter",
+                "carrier"
+              ]
+            },
+            "reason": {
+              "type": "string",
+              "enum": [
+                "missing",
+                "defective"
+              ]
+            }
+          }
+        }
+      },
+      "compiled_count": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "request_count": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "ready_to_file": {
+        "type": "boolean"
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "15932"
+  ]
+}
