@@ -50,6 +50,10 @@ factory never tries one. This repo names no URL.
   commit, then exits without starting another. A stop while a worker only waits for that lock stops at once
   and keeps the try (no blind attempt was logged). The unit uses `KillMode=mixed`, so SIGTERM reaches only the
   daemon and not the grading checks, and `TimeoutStopSec=3600`, so systemd does not SIGKILL a held-out stage.
+  Any other unit that runs the daemon (an extra worker such as `p90-factory-worker@.service`) needs the same
+  two settings, for example in `~/.config/systemd/user/<unit>.d/stop.conf`, then `systemctl --user
+  daemon-reload`; check with `systemctl --user show <unit> -p KillMode -p TimeoutStopUSec` (`mixed`, `1h`)
+  before any restart. Without them systemd sends SIGTERM to the grading checks, which then fail.
   A stop or kill after a stage committed costs nothing: the next pass only pushes it. Any other kill
   (SIGKILL, power loss) always counts.
 - Pause, stop and the disk floor are checked before every family and every stage, so a running stage
