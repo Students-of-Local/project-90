@@ -1,0 +1,235 @@
+{
+  "id": "s0390",
+  "title": "Mechanical Engineers: Read and interpret blueprints, technical drawings, schematics, or computer-generated reports.",
+  "domain": "Architecture and Engineering Occupations",
+  "version": "0.2.0",
+  "fulfills": [
+    "s0390"
+  ],
+  "scope": "Input is a drawing title block and feature table (nominal size, tolerances) plus a computer-generated inspection report with measured values; output is a JSON disposition (accept, rework, scrap) per feature, a lot decision and a nonconforming count.",
+  "tags": [
+    "blueprint",
+    "tolerance",
+    "inspection",
+    "drawing",
+    "mechanical engineering"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is a part drawing with its feature table and the inspection report. Read them and tell me which features are acceptable, need rework or must be scrapped, and what to do with the lot.",
+  "facts_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "drawing_number",
+      "part_name",
+      "features"
+    ],
+    "properties": {
+      "drawing_number": {
+        "type": "string",
+        "description": "The drawing number from the title block exactly as written, including prefix and revision suffix (`DWG-2207-C`)."
+      },
+      "part_name": {
+        "type": "string",
+        "description": "The part name from the title block exactly as written, with original capitalization and no units or punctuation added (`Gear Shaft Support`)."
+      },
+      "features": {
+        "type": "array",
+        "description": "Dimensioned features in drawing feature-table order, 3 to 8 rows. Each has a measured value in the inspection report.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "feature_id",
+            "feature_type",
+            "nominal",
+            "tol_plus",
+            "tol_minus",
+            "measured"
+          ],
+          "properties": {
+            "feature_id": {
+              "type": "string",
+              "description": "The feature identifier from the feature table exactly as written, with no spaces added (`H1`)."
+            },
+            "feature_type": {
+              "type": "string",
+              "enum": [
+                "internal",
+                "external"
+              ],
+              "x-cues": {
+                "internal": [
+                  "bore",
+                  "hole",
+                  "slot",
+                  "pocket"
+                ],
+                "external": [
+                  "shaft",
+                  "pin OD",
+                  "boss",
+                  "outside diameter",
+                  "overall length"
+                ]
+              },
+              "x-task-values": {
+                "1411": [
+                  "internal",
+                  "external"
+                ]
+              },
+              "description": "internal means material is removed (bore, hole, slot, pocket); external means material is left (shaft, pin, boss, outside diameter, length)."
+            },
+            "nominal": {
+              "type": "number",
+              "description": "The nominal size from the feature table as written, without units (20.00)."
+            },
+            "tol_plus": {
+              "type": "number",
+              "description": "The plus (upper) tolerance amount as a positive number without the sign or units (+0.03 gives 0.03)."
+            },
+            "tol_minus": {
+              "type": "number",
+              "description": "The minus (lower) tolerance amount as a positive number without the sign or units (-0.02 gives 0.02)."
+            },
+            "measured": {
+              "type": "number",
+              "description": "The measured value for this feature from the inspection report as written, without units (20.05)."
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "drawing_number": "DWG-2207-C",
+      "part_name": "Gear Shaft Support",
+      "features": [
+        {
+          "feature_id": "H1",
+          "feature_type": "internal",
+          "nominal": 20.0,
+          "tol_plus": 0.03,
+          "tol_minus": 0.0,
+          "measured": 20.05
+        },
+        {
+          "feature_id": "S1",
+          "feature_type": "external",
+          "nominal": 8.0,
+          "tol_plus": 0.0,
+          "tol_minus": 0.02,
+          "measured": 8.01
+        },
+        {
+          "feature_id": "L1",
+          "feature_type": "external",
+          "nominal": 120.0,
+          "tol_plus": 0.5,
+          "tol_minus": 0.5,
+          "measured": 120.4
+        }
+      ]
+    },
+    {
+      "drawing_number": "PM-5531-A",
+      "part_name": "Harbor Pump Cover",
+      "features": [
+        {
+          "feature_id": "B1",
+          "feature_type": "internal",
+          "nominal": 35.0,
+          "tol_plus": 0.04,
+          "tol_minus": 0.0,
+          "measured": 34.98
+        },
+        {
+          "feature_id": "B2",
+          "feature_type": "internal",
+          "nominal": 6.5,
+          "tol_plus": 0.05,
+          "tol_minus": 0.05,
+          "measured": 6.55
+        },
+        {
+          "feature_id": "D1",
+          "feature_type": "external",
+          "nominal": 80.0,
+          "tol_plus": 0.1,
+          "tol_minus": 0.1,
+          "measured": 79.95
+        }
+      ]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "drawing_number",
+      "part_name",
+      "features",
+      "lot_decision",
+      "nonconforming_count"
+    ],
+    "properties": {
+      "drawing_number": {
+        "type": "string",
+        "x-from-fact": "drawing_number"
+      },
+      "part_name": {
+        "type": "string",
+        "x-from-fact": "part_name"
+      },
+      "features": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "feature_id",
+            "disposition"
+          ],
+          "properties": {
+            "feature_id": {
+              "type": "string",
+              "x-from-fact": "features[].feature_id"
+            },
+            "disposition": {
+              "type": "string",
+              "enum": [
+                "accept",
+                "rework",
+                "scrap"
+              ]
+            }
+          }
+        }
+      },
+      "lot_decision": {
+        "type": "string",
+        "enum": [
+          "release",
+          "rework",
+          "scrap"
+        ]
+      },
+      "nonconforming_count": {
+        "type": "integer",
+        "minimum": 0
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "1411"
+  ]
+}
