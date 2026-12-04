@@ -1,0 +1,354 @@
+{
+  "id": "s0317",
+  "title": "Video Game Designers: Provide test specifications to quality assurance staff",
+  "domain": "Computer and Mathematical Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0317"
+  ],
+  "scope": "Read a game design change list (feature rows with area, change type, risk, scope, acceptance criteria and platform counts) and produce the QA test specification handoff as one JSON object: per-feature test type, QA team, priority and test case count, plus totals.",
+  "tags": [
+    "game design",
+    "QA handoff",
+    "test specification",
+    "test plan"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 2048,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is the design change list for our next game build. Write the test specifications for the QA team: for each feature say what kind of testing it needs, which QA team gets it, its priority and how many test cases to run.",
+  "output_schema": {
+    "type": "object",
+    "description": "Test specification handoff for QA staff.",
+    "properties": {
+      "game_title": {
+        "type": "string",
+        "x-from-fact": "game_title",
+        "description": "Game title copied unchanged."
+      },
+      "build_number": {
+        "type": "string",
+        "x-from-fact": "build_number",
+        "description": "Build number copied unchanged."
+      },
+      "features": {
+        "type": "array",
+        "description": "One entry per feature, in the same order as the input.",
+        "items": {
+          "type": "object",
+          "properties": {
+            "feature_id": {
+              "type": "string",
+              "x-from-fact": "features[].feature_id",
+              "description": "Feature ID copied unchanged."
+            },
+            "feature_name": {
+              "type": "string",
+              "x-from-fact": "features[].feature_name",
+              "description": "Feature name copied unchanged."
+            },
+            "test_type": {
+              "type": "string",
+              "enum": [
+                "gameplay_functional",
+                "ui_usability",
+                "audio_sync",
+                "network_load",
+                "balance_exploit",
+                "save_integrity",
+                "none"
+              ],
+              "description": "Kind of testing required; none for deferred features."
+            },
+            "qa_team": {
+              "type": "string",
+              "enum": [
+                "gameplay_qa",
+                "media_qa",
+                "online_qa",
+                "systems_qa",
+                "none"
+              ],
+              "description": "QA team that receives the spec; none for deferred features."
+            },
+            "priority": {
+              "type": "string",
+              "enum": [
+                "P1",
+                "P2",
+                "P3",
+                "none"
+              ],
+              "description": "Test priority from the score rule; none for deferred features."
+            },
+            "test_case_count": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Acceptance criteria times platforms; 0 for deferred features."
+            }
+          },
+          "required": [
+            "feature_id",
+            "feature_name",
+            "test_type",
+            "qa_team",
+            "priority",
+            "test_case_count"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "total_test_cases": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Sum of test_case_count over all features."
+      },
+      "p1_feature_count": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Number of features whose priority is P1."
+      }
+    },
+    "required": [
+      "game_title",
+      "build_number",
+      "features",
+      "total_test_cases",
+      "p1_feature_count"
+    ],
+    "additionalProperties": false
+  },
+  "facts_schema": {
+    "type": "object",
+    "description": "Facts read from a game design change list prepared for a QA handoff.",
+    "properties": {
+      "game_title": {
+        "type": "string",
+        "description": "The game title exactly as written in the document, without build number or studio name (for example Ember Reach)."
+      },
+      "build_number": {
+        "type": "string",
+        "description": "The build number exactly as written, digits and dots only, without any build or v prefix (for example 0.9.14)."
+      },
+      "features": {
+        "type": "array",
+        "description": "The feature records of the change list in document order, between 1 and 8 entries.",
+        "items": {
+          "type": "object",
+          "properties": {
+            "feature_id": {
+              "type": "string",
+              "description": "The feature ID exactly as written: letters, hyphen and digits, no spaces (for example FT-204)."
+            },
+            "feature_name": {
+              "type": "string",
+              "description": "The feature name exactly as written, with original capitalization and no ID or quotes (for example Dash Cancel Combo)."
+            },
+            "area": {
+              "type": "string",
+              "enum": [
+                "combat",
+                "interface",
+                "audio",
+                "multiplayer",
+                "economy",
+                "save_data"
+              ],
+              "description": "The game system the feature belongs to.",
+              "x-cues": {
+                "combat": [
+                  "combat",
+                  "weapons",
+                  "enemy AI"
+                ],
+                "interface": [
+                  "menu",
+                  "HUD",
+                  "interface"
+                ],
+                "audio": [
+                  "audio",
+                  "sound",
+                  "music"
+                ],
+                "multiplayer": [
+                  "multiplayer",
+                  "matchmaking",
+                  "online co-op"
+                ],
+                "economy": [
+                  "economy",
+                  "shop",
+                  "currency"
+                ],
+                "save_data": [
+                  "save data",
+                  "save file",
+                  "cloud save"
+                ]
+              }
+            },
+            "change_type": {
+              "type": "string",
+              "enum": [
+                "new_feature",
+                "rework",
+                "bug_fix"
+              ],
+              "description": "What kind of change the feature is in this build.",
+              "x-cues": {
+                "new_feature": [
+                  "new feature",
+                  "newly added"
+                ],
+                "rework": [
+                  "reworked",
+                  "redesigned"
+                ],
+                "bug_fix": [
+                  "bug fix",
+                  "defect fix"
+                ]
+              }
+            },
+            "risk": {
+              "type": "string",
+              "enum": [
+                "high",
+                "medium",
+                "low"
+              ],
+              "description": "The risk level the designer gave the feature.",
+              "x-cues": {
+                "high": [
+                  "high risk"
+                ],
+                "medium": [
+                  "medium risk"
+                ],
+                "low": [
+                  "low risk"
+                ]
+              }
+            },
+            "scope_status": {
+              "type": "string",
+              "enum": [
+                "in_build",
+                "deferred"
+              ],
+              "description": "Whether the feature ships in this build or is pushed out of it.",
+              "x-cues": {
+                "in_build": [
+                  "in build",
+                  "included in this build"
+                ],
+                "deferred": [
+                  "deferred",
+                  "cut from this build"
+                ]
+              }
+            },
+            "criteria_count": {
+              "type": "integer",
+              "description": "Number of acceptance criteria listed for the feature, a whole number of at least 1."
+            },
+            "platform_count": {
+              "type": "integer",
+              "description": "Number of platforms the feature must be tested on, a whole number of at least 1."
+            }
+          },
+          "required": [
+            "feature_id",
+            "feature_name",
+            "area",
+            "change_type",
+            "risk",
+            "scope_status",
+            "criteria_count",
+            "platform_count"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": [
+      "game_title",
+      "build_number",
+      "features"
+    ],
+    "additionalProperties": false
+  },
+  "facts_examples": [
+    {
+      "game_title": "Ember Reach",
+      "build_number": "0.9.14",
+      "features": [
+        {
+          "feature_id": "FT-204",
+          "feature_name": "Dash Cancel Combo",
+          "area": "combat",
+          "change_type": "new_feature",
+          "risk": "high",
+          "scope_status": "in_build",
+          "criteria_count": 4,
+          "platform_count": 3
+        },
+        {
+          "feature_id": "FT-212",
+          "feature_name": "Inventory Sort Button",
+          "area": "interface",
+          "change_type": "bug_fix",
+          "risk": "low",
+          "scope_status": "in_build",
+          "criteria_count": 2,
+          "platform_count": 2
+        },
+        {
+          "feature_id": "FT-230",
+          "feature_name": "Seasonal Shop Rotation",
+          "area": "economy",
+          "change_type": "new_feature",
+          "risk": "medium",
+          "scope_status": "deferred",
+          "criteria_count": 3,
+          "platform_count": 3
+        }
+      ]
+    },
+    {
+      "game_title": "Harbor Lights",
+      "build_number": "1.2.0",
+      "features": [
+        {
+          "feature_id": "HL-31",
+          "feature_name": "Ranked Matchmaking Queue",
+          "area": "multiplayer",
+          "change_type": "rework",
+          "risk": "high",
+          "scope_status": "in_build",
+          "criteria_count": 6,
+          "platform_count": 2
+        },
+        {
+          "feature_id": "HL-35",
+          "feature_name": "Boss Theme Crossfade",
+          "area": "audio",
+          "change_type": "rework",
+          "risk": "low",
+          "scope_status": "in_build",
+          "criteria_count": 3,
+          "platform_count": 4
+        }
+      ]
+    }
+  ],
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "16195"
+  ]
+}
