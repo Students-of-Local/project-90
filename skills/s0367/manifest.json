@@ -1,0 +1,252 @@
+{
+  "id": "s0367",
+  "title": "Document penetration test findings",
+  "domain": "computer-math-document",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0367"
+  ],
+  "scope": "Given a penetration test log of findings (host, service, severity, status, evidence), produce a structured findings document entry list with counts per severity.",
+  "tags": [
+    "penetration testing",
+    "security findings",
+    "documentation"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Document these penetration test findings as a structured report with counts per severity.",
+  "facts_schema": {
+    "type": "object",
+    "required": [
+      "engagement",
+      "findings"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "engagement": {
+        "type": "string",
+        "description": "The engagement name exactly as written in the log header, without the leading label."
+      },
+      "findings": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "id",
+            "host",
+            "title",
+            "severity",
+            "status"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "type": "string",
+              "description": "The finding identifier exactly as written (e.g. PT-014)."
+            },
+            "host": {
+              "type": "string",
+              "description": "The affected host name exactly as written, including any domain suffix."
+            },
+            "title": {
+              "type": "string",
+              "description": "The finding title exactly as written, without the severity tag."
+            },
+            "severity": {
+              "type": "string",
+              "enum": [
+                "critical",
+                "high",
+                "medium",
+                "low",
+                "informational"
+              ],
+              "x-cues": {
+                "critical": [
+                  "critical",
+                  "sev 1"
+                ],
+                "high": [
+                  "high",
+                  "sev 2"
+                ],
+                "medium": [
+                  "medium",
+                  "moderate",
+                  "sev 3"
+                ],
+                "low": [
+                  "low",
+                  "sev 4"
+                ],
+                "informational": [
+                  "informational",
+                  "info",
+                  "sev 5"
+                ]
+              }
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "open",
+                "remediated",
+                "accepted",
+                "false_positive"
+              ],
+              "x-cues": {
+                "open": [
+                  "open",
+                  "unresolved"
+                ],
+                "remediated": [
+                  "remediated",
+                  "fixed"
+                ],
+                "accepted": [
+                  "accepted",
+                  "risk accepted"
+                ],
+                "false_positive": [
+                  "false positive",
+                  "not reproducible"
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "engagement": "Northwind Web Assessment Q3",
+      "findings": [
+        {
+          "id": "PT-001",
+          "host": "app01.corp.example",
+          "title": "Reflected XSS in search",
+          "severity": "high",
+          "status": "open"
+        },
+        {
+          "id": "PT-002",
+          "host": "db02.corp.example",
+          "title": "Default credentials on admin console",
+          "severity": "critical",
+          "status": "remediated"
+        },
+        {
+          "id": "PT-003",
+          "host": "mail.corp.example",
+          "title": "Verbose server banner",
+          "severity": "low",
+          "status": "accepted"
+        }
+      ]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "engagement",
+      "total",
+      "counts",
+      "entries"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "engagement": {
+        "type": "string",
+        "x-from-fact": "engagement"
+      },
+      "total": {
+        "type": "integer"
+      },
+      "counts": {
+        "type": "object",
+        "required": [
+          "critical",
+          "high",
+          "medium",
+          "low",
+          "informational"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "critical": {
+            "type": "integer"
+          },
+          "high": {
+            "type": "integer"
+          },
+          "medium": {
+            "type": "integer"
+          },
+          "low": {
+            "type": "integer"
+          },
+          "informational": {
+            "type": "integer"
+          }
+        }
+      },
+      "entries": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "id",
+            "host",
+            "title",
+            "severity",
+            "status"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "type": "string",
+              "x-from-fact": "findings[].id"
+            },
+            "host": {
+              "type": "string",
+              "x-from-fact": "findings[].host"
+            },
+            "title": {
+              "type": "string",
+              "x-from-fact": "findings[].title"
+            },
+            "severity": {
+              "type": "string",
+              "enum": [
+                "critical",
+                "high",
+                "medium",
+                "low",
+                "informational"
+              ]
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "open",
+                "remediated",
+                "accepted",
+                "false_positive"
+              ]
+            }
+          }
+        }
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "21754"
+  ]
+}
