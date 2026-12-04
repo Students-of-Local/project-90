@@ -1,0 +1,279 @@
+{
+  "id": "s0068",
+  "title": "Loss Prevention Managers: Review loss prevention exception reports and cash discrepancies to ensure adherence",
+  "domain": "Management Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0068"
+  ],
+  "scope": "Input: a store loss prevention exception report (voids, refunds, price overrides, cash over/short lines) with the policy limits. Output: one JSON verdict per exception row (compliant, document_variance, investigate, missing_approval) plus a flagged count and overall status.",
+  "tags": [
+    "loss prevention",
+    "exception report",
+    "cash over short",
+    "policy adherence"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1536,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is a store's loss prevention exception report with its policy limits. Review every exception and cash discrepancy and tell me which ones follow the guidelines and which do not.",
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "store",
+      "report_id",
+      "entries",
+      "flagged_count",
+      "overall"
+    ],
+    "properties": {
+      "store": {
+        "type": "string",
+        "x-from-fact": "store",
+        "description": "Store name copied from the report."
+      },
+      "report_id": {
+        "type": "string",
+        "x-from-fact": "report_id",
+        "description": "Report number copied from the report."
+      },
+      "entries": {
+        "type": "array",
+        "description": "One verdict per exception row, in report order.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "ref",
+            "decision"
+          ],
+          "properties": {
+            "ref": {
+              "type": "string",
+              "x-from-fact": "entries[].ref",
+              "description": "Exception reference copied from the row."
+            },
+            "decision": {
+              "type": "string",
+              "enum": [
+                "compliant",
+                "document_variance",
+                "investigate",
+                "missing_approval"
+              ],
+              "description": "Verdict for the row."
+            }
+          }
+        }
+      },
+      "flagged_count": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Number of rows whose decision is not compliant."
+      },
+      "overall": {
+        "type": "string",
+        "enum": [
+          "all_compliant",
+          "exceptions_found"
+        ],
+        "description": "all_compliant only when flagged_count is 0."
+      }
+    }
+  },
+  "facts_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "store",
+      "report_id",
+      "cash_tolerance",
+      "investigate_limit",
+      "approval_limit",
+      "entries"
+    ],
+    "properties": {
+      "store": {
+        "type": "string",
+        "description": "The store name exactly as written in the report header, with any suffix such as Co or Inc, without the store number (`Harbor Supply Co`)."
+      },
+      "report_id": {
+        "type": "string",
+        "description": "The exception report number exactly as written, including its prefix and dash (`LPX-20418`), without the words Report or No."
+      },
+      "cash_tolerance": {
+        "type": "number",
+        "description": "Largest cash over/short size in dollars that needs no action, no dollar sign (5.00 is written 5.0)."
+      },
+      "investigate_limit": {
+        "type": "number",
+        "description": "Cash over/short size in dollars above which the variance must be investigated, no dollar sign."
+      },
+      "approval_limit": {
+        "type": "number",
+        "description": "Dollar amount above which a void, refund or price override needs manager approval, no dollar sign."
+      },
+      "entries": {
+        "type": "array",
+        "description": "The exception rows of the report in the order they appear.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "ref",
+            "kind",
+            "amount",
+            "approval"
+          ],
+          "properties": {
+            "ref": {
+              "type": "string",
+              "description": "The row reference exactly as written (`R2-0101`), without list numbers or punctuation around it."
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "cash_variance",
+                "void",
+                "refund",
+                "price_override"
+              ],
+              "description": "Type of exception on the row.",
+              "x-cues": {
+                "cash_variance": [
+                  "cash over/short",
+                  "drawer variance",
+                  "till variance",
+                  "cash short",
+                  "cash over"
+                ],
+                "void": [
+                  "void",
+                  "voided transaction"
+                ],
+                "refund": [
+                  "refund"
+                ],
+                "price_override": [
+                  "price override",
+                  "manual price change"
+                ]
+              }
+            },
+            "amount": {
+              "type": "number",
+              "description": "Dollar size of the exception without sign, dollar sign or thousands separators (1,120.00 is 1120.0); for cash lines the size of the over or short."
+            },
+            "approval": {
+              "type": "string",
+              "enum": [
+                "manager",
+                "self",
+                "none",
+                "not_required"
+              ],
+              "description": "Who approved the row.",
+              "x-cues": {
+                "manager": [
+                  "manager approved",
+                  "mgr override",
+                  "approved by manager"
+                ],
+                "self": [
+                  "self-approved",
+                  "cashier override"
+                ],
+                "none": [
+                  "no approval",
+                  "unapproved",
+                  "none"
+                ],
+                "not_required": [
+                  "n/a",
+                  "not required"
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "store": "Harbor Supply Co",
+      "report_id": "LPX-20418",
+      "cash_tolerance": 5.0,
+      "investigate_limit": 25.0,
+      "approval_limit": 50.0,
+      "entries": [
+        {
+          "ref": "R2-0101",
+          "kind": "cash_variance",
+          "amount": 4.75,
+          "approval": "not_required"
+        },
+        {
+          "ref": "R2-0102",
+          "kind": "void",
+          "amount": 50.0,
+          "approval": "none"
+        },
+        {
+          "ref": "R2-0103",
+          "kind": "refund",
+          "amount": 1120.0,
+          "approval": "manager"
+        },
+        {
+          "ref": "R2-0104",
+          "kind": "price_override",
+          "amount": 62.4,
+          "approval": "self"
+        },
+        {
+          "ref": "R2-0105",
+          "kind": "cash_variance",
+          "amount": 25.0,
+          "approval": "not_required"
+        },
+        {
+          "ref": "R2-0106",
+          "kind": "cash_variance",
+          "amount": 38.2,
+          "approval": "not_required"
+        }
+      ]
+    },
+    {
+      "store": "Lakeview Pharmacy",
+      "report_id": "LPX-7731",
+      "cash_tolerance": 2.0,
+      "investigate_limit": 10.0,
+      "approval_limit": 100.0,
+      "entries": [
+        {
+          "ref": "V-88",
+          "kind": "void",
+          "amount": 100.01,
+          "approval": "manager"
+        },
+        {
+          "ref": "V-89",
+          "kind": "refund",
+          "amount": 99.99,
+          "approval": "none"
+        }
+      ]
+    }
+  ],
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "15781"
+  ]
+}
