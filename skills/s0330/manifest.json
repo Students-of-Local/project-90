@@ -1,0 +1,393 @@
+{
+  "id": "s0330",
+  "title": "Bioinformatics Technicians: write database query scripts",
+  "domain": "Computer and Mathematical Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0330"
+  ],
+  "scope": "Read a lab ticket with a database table schema and a plain-language data request, then give the query script plan as fixed JSON: database, table, language, aggregate, comparison, filter value, sort order, and each column's clause and literal style.",
+  "tags": [
+    "sql",
+    "query",
+    "bioinformatics",
+    "database"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is a database table description and a request from a researcher. Write the query script that answers the request.",
+  "facts_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "database",
+      "table",
+      "script_language",
+      "aggregate",
+      "comparison",
+      "filter_value",
+      "sort_direction",
+      "columns"
+    ],
+    "properties": {
+      "database": {
+        "type": "string",
+        "description": "The database name exactly as written in the ticket, e.g. Harbor Genomics DB. No engine name in brackets."
+      },
+      "table": {
+        "type": "string",
+        "description": "The table name exactly as written in the schema, e.g. gene_expression. No database prefix."
+      },
+      "script_language": {
+        "type": "string",
+        "enum": [
+          "sql",
+          "python"
+        ],
+        "x-cues": {
+          "sql": [
+            "plain SQL script",
+            "a .sql file"
+          ],
+          "python": [
+            "Python script",
+            "python with sqlite3"
+          ]
+        },
+        "description": "Kind of script the requester asks for."
+      },
+      "aggregate": {
+        "type": "string",
+        "enum": [
+          "none",
+          "count",
+          "average",
+          "maximum",
+          "minimum"
+        ],
+        "x-cues": {
+          "none": [
+            "list each row",
+            "list the rows"
+          ],
+          "count": [
+            "how many rows",
+            "count the rows"
+          ],
+          "average": [
+            "average of",
+            "mean of"
+          ],
+          "maximum": [
+            "largest single value of",
+            "maximum of"
+          ],
+          "minimum": [
+            "smallest single value of",
+            "minimum of"
+          ]
+        },
+        "description": "Summary the request wants over the matching rows."
+      },
+      "comparison": {
+        "type": "string",
+        "enum": [
+          "equal",
+          "greater",
+          "at_least",
+          "less",
+          "at_most"
+        ],
+        "x-cues": {
+          "equal": [
+            "is exactly",
+            "equals"
+          ],
+          "greater": [
+            "is above",
+            "is greater than"
+          ],
+          "at_least": [
+            "is at least",
+            "or more"
+          ],
+          "less": [
+            "is below",
+            "is less than"
+          ],
+          "at_most": [
+            "is at most",
+            "or less"
+          ]
+        },
+        "description": "How the filter column is compared with the filter value."
+      },
+      "filter_value": {
+        "type": "string",
+        "description": "The value the filter column is compared with, as written, without quotes or units, e.g. liver or 0.05."
+      },
+      "sort_direction": {
+        "type": "string",
+        "enum": [
+          "ascending",
+          "descending",
+          "unsorted"
+        ],
+        "x-cues": {
+          "ascending": [
+            "smallest first",
+            "ascending"
+          ],
+          "descending": [
+            "largest first",
+            "descending"
+          ],
+          "unsorted": [
+            "no sorting needed",
+            "any order"
+          ]
+        },
+        "description": "Order wanted for the sort column."
+      },
+      "columns": {
+        "type": "array",
+        "description": "Every column of the table in schema order.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "name",
+            "data_type",
+            "role"
+          ],
+          "properties": {
+            "name": {
+              "type": "string",
+              "description": "Column name exactly as written in the schema, no type."
+            },
+            "data_type": {
+              "type": "string",
+              "enum": [
+                "text",
+                "integer",
+                "real"
+              ],
+              "x-cues": {
+                "text": [
+                  "TEXT"
+                ],
+                "integer": [
+                  "INTEGER"
+                ],
+                "real": [
+                  "REAL"
+                ]
+              },
+              "description": "Declared type of the column in the schema."
+            },
+            "role": {
+              "type": "string",
+              "enum": [
+                "return",
+                "filter",
+                "sort",
+                "unused"
+              ],
+              "x-cues": {
+                "return": [
+                  "report",
+                  "show me",
+                  "return"
+                ],
+                "filter": [
+                  "only rows where",
+                  "restrict to rows where"
+                ],
+                "sort": [
+                  "sort by",
+                  "order by"
+                ],
+                "unused": [
+                  "not needed",
+                  "ignore"
+                ]
+              },
+              "description": "What the request does with this column."
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "database": "Harbor Genomics DB",
+      "table": "gene_expression",
+      "script_language": "python",
+      "aggregate": "none",
+      "comparison": "equal",
+      "filter_value": "liver",
+      "sort_direction": "descending",
+      "columns": [
+        {
+          "name": "gene_symbol",
+          "data_type": "text",
+          "role": "return"
+        },
+        {
+          "name": "tissue",
+          "data_type": "text",
+          "role": "filter"
+        },
+        {
+          "name": "fold_change",
+          "data_type": "real",
+          "role": "sort"
+        },
+        {
+          "name": "sample_id",
+          "data_type": "integer",
+          "role": "return"
+        },
+        {
+          "name": "p_value",
+          "data_type": "real",
+          "role": "unused"
+        }
+      ]
+    },
+    {
+      "database": "Variant Registry",
+      "table": "variant_calls",
+      "script_language": "sql",
+      "aggregate": "count",
+      "comparison": "at_least",
+      "filter_value": "30",
+      "sort_direction": "unsorted",
+      "columns": [
+        {
+          "name": "variant_id",
+          "data_type": "integer",
+          "role": "return"
+        },
+        {
+          "name": "read_depth",
+          "data_type": "integer",
+          "role": "filter"
+        },
+        {
+          "name": "chrom",
+          "data_type": "text",
+          "role": "unused"
+        }
+      ]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "database",
+      "table",
+      "language",
+      "aggregate",
+      "comparison",
+      "filter_value",
+      "sort_order",
+      "columns"
+    ],
+    "properties": {
+      "database": {
+        "type": "string",
+        "x-from-fact": "database"
+      },
+      "table": {
+        "type": "string",
+        "x-from-fact": "table"
+      },
+      "language": {
+        "type": "string",
+        "enum": [
+          "SQL",
+          "Python"
+        ]
+      },
+      "aggregate": {
+        "type": "string",
+        "enum": [
+          "none",
+          "COUNT",
+          "AVG",
+          "MAX",
+          "MIN"
+        ]
+      },
+      "comparison": {
+        "type": "string",
+        "enum": [
+          "=",
+          ">",
+          ">=",
+          "<",
+          "<="
+        ]
+      },
+      "filter_value": {
+        "type": "string",
+        "x-from-fact": "filter_value"
+      },
+      "sort_order": {
+        "type": "string",
+        "enum": [
+          "ASC",
+          "DESC",
+          "NONE"
+        ]
+      },
+      "columns": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "name",
+            "clause",
+            "literal"
+          ],
+          "properties": {
+            "name": {
+              "type": "string",
+              "x-from-fact": "columns[].name"
+            },
+            "clause": {
+              "type": "string",
+              "enum": [
+                "select",
+                "where",
+                "order_by",
+                "skip"
+              ]
+            },
+            "literal": {
+              "type": "string",
+              "enum": [
+                "quoted",
+                "bare",
+                "not_applicable"
+              ]
+            }
+          }
+        }
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "17720"
+  ]
+}
