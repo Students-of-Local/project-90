@@ -1,0 +1,115 @@
+{
+  "id": "s0167",
+  "title": "Customs Brokers: Calculate duty and tariff payments owed on shipments.",
+  "domain": "Business and Financial Operations Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0167"
+  ],
+  "scope": "Given a shipment's commercial invoice lines with HTS classification, declared value and rate data, compute the total duty and tariff payment owed on the shipment.",
+  "tags": [
+    "customs",
+    "duty",
+    "tariff",
+    "shipment"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Calculate the total duty and tariff payment owed on this shipment from its invoice lines and rates.",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "shipment_id": {
+        "type": "string",
+        "x-from-fact": "shipment_id"
+      },
+      "currency": {
+        "type": "string",
+        "enum": [
+          "USD"
+        ]
+      },
+      "total_duty": {
+        "type": "number"
+      },
+      "total_payment": {
+        "type": "number"
+      }
+    },
+    "required": [
+      "shipment_id",
+      "currency",
+      "total_duty",
+      "total_payment"
+    ],
+    "additionalProperties": false
+  },
+  "facts_schema": {
+    "type": "object",
+    "properties": {
+      "shipment_id": {
+        "type": "string",
+        "description": "The shipment identifier exactly as written (e.g. `SH-40821`)."
+      },
+      "lines": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "declared_value": {
+              "type": "number",
+              "description": "Declared customs value of the line in USD."
+            },
+            "base_rate": {
+              "type": "number",
+              "x-percent": true,
+              "description": "Base (general) duty rate stated as a percent."
+            },
+            "additional_rate": {
+              "type": "number",
+              "x-percent": true,
+              "description": "Additional tariff rate stated as a percent, zero if none."
+            }
+          },
+          "required": [
+            "declared_value",
+            "base_rate",
+            "additional_rate"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": [
+      "shipment_id",
+      "lines"
+    ],
+    "additionalProperties": false
+  },
+  "facts_examples": [
+    {
+      "shipment_id": "SH-40821",
+      "lines": [
+        {
+          "declared_value": 12000,
+          "base_rate": 10.0,
+          "additional_rate": 3.5
+        },
+        {
+          "declared_value": 4500,
+          "base_rate": 5.0,
+          "additional_rate": 0.0
+        }
+      ]
+    }
+  ],
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "15942"
+  ]
+}
