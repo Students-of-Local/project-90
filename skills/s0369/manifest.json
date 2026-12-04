@@ -1,0 +1,240 @@
+{
+  "id": "s0369",
+  "title": "Information Security Engineers: Assess the quality of security controls, using performance indicators.",
+  "domain": "Computer and Mathematical Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0369"
+  ],
+  "scope": "Read a security control performance scorecard (one row per control with indicator, direction, target, critical limit and measured value) and rate each control effective, needs_improvement or ineffective, then give the counts and an overall posture.",
+  "tags": [
+    "security controls",
+    "performance indicators",
+    "KPI",
+    "assessment"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is our quarterly security control scorecard with performance indicators, targets and measured values. Assess the quality of each security control and tell me the overall posture.",
+  "facts_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "controls"
+    ],
+    "properties": {
+      "controls": {
+        "type": "array",
+        "minItems": 1,
+        "description": "One entry per scorecard row, in the order the rows appear in the scorecard.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "control_id",
+            "control_name",
+            "indicator",
+            "direction",
+            "target",
+            "critical_limit",
+            "measured"
+          ],
+          "properties": {
+            "control_id": {
+              "type": "string",
+              "description": "The control identifier exactly as written in the scorecard, e.g. `AC-2`; no spaces added, no punctuation added."
+            },
+            "control_name": {
+              "type": "string",
+              "description": "The control name exactly as written, with original capitalization, e.g. `Endpoint Patch Compliance`; no control id."
+            },
+            "indicator": {
+              "type": "string",
+              "description": "The performance indicator name exactly as written, e.g. `Critical patches applied within 14 days`; no unit symbol and no target value."
+            },
+            "direction": {
+              "type": "string",
+              "description": "Which way is good for the indicator: higher_is_better when the measured value should be at least the target, lower_is_better when it should be at most the target.",
+              "enum": [
+                "higher_is_better",
+                "lower_is_better"
+              ],
+              "x-cues": {
+                "higher_is_better": [
+                  "higher is better",
+                  "at least",
+                  "minimum",
+                  "min",
+                  ">="
+                ],
+                "lower_is_better": [
+                  "lower is better",
+                  "at most",
+                  "maximum",
+                  "max",
+                  "<="
+                ]
+              },
+              "x-task-values": {
+                "21766": [
+                  "higher_is_better",
+                  "lower_is_better"
+                ]
+              }
+            },
+            "target": {
+              "type": "number",
+              "description": "The target value of the indicator as written, without unit or percent sign and without thousands separators."
+            },
+            "critical_limit": {
+              "type": "number",
+              "description": "The critical (floor or ceiling) threshold of the indicator as written, without unit or percent sign and without thousands separators. Never better than the target."
+            },
+            "measured": {
+              "type": "number",
+              "description": "The measured value for the reporting period as written, without unit or percent sign and without thousands separators."
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "controls": [
+        {
+          "control_id": "AC-2",
+          "control_name": "Account Review",
+          "indicator": "Stale accounts",
+          "direction": "lower_is_better",
+          "target": 2,
+          "critical_limit": 5,
+          "measured": 1.8
+        },
+        {
+          "control_id": "PM-1",
+          "control_name": "Patch Management",
+          "indicator": "Critical patches applied within 14 days",
+          "direction": "higher_is_better",
+          "target": 95,
+          "critical_limit": 85,
+          "measured": 91
+        },
+        {
+          "control_id": "IR-4",
+          "control_name": "Incident Response",
+          "indicator": "Mean hours to contain",
+          "direction": "lower_is_better",
+          "target": 4,
+          "critical_limit": 8,
+          "measured": 9.5
+        }
+      ]
+    },
+    {
+      "controls": [
+        {
+          "control_id": "BK-3",
+          "control_name": "Backup Verification",
+          "indicator": "Restore tests passed",
+          "direction": "higher_is_better",
+          "target": 98,
+          "critical_limit": 90,
+          "measured": 98
+        },
+        {
+          "control_id": "EP-7",
+          "control_name": "Endpoint Protection Coverage",
+          "indicator": "Devices with active agent",
+          "direction": "higher_is_better",
+          "target": 99,
+          "critical_limit": 95,
+          "measured": 99.4
+        },
+        {
+          "control_id": "LG-1",
+          "control_name": "Log Monitoring",
+          "indicator": "Alerts open over 72 hours",
+          "direction": "lower_is_better",
+          "target": 10,
+          "critical_limit": 40,
+          "measured": 1200
+        }
+      ]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "controls",
+      "effective_count",
+      "needs_improvement_count",
+      "ineffective_count",
+      "overall"
+    ],
+    "properties": {
+      "controls": {
+        "type": "array",
+        "description": "One entry per scorecard row, same order as the scorecard.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "control_id",
+            "rating"
+          ],
+          "properties": {
+            "control_id": {
+              "type": "string",
+              "x-from-fact": "controls[].control_id",
+              "description": "Control id copied exactly from the scorecard."
+            },
+            "rating": {
+              "type": "string",
+              "enum": [
+                "effective",
+                "needs_improvement",
+                "ineffective"
+              ],
+              "description": "effective = measured meets the target (equal counts as meeting); needs_improvement = misses target but still meets the critical limit (equal counts as meeting); ineffective = misses the critical limit."
+            }
+          }
+        }
+      },
+      "effective_count": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Number of controls rated effective."
+      },
+      "needs_improvement_count": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Number of controls rated needs_improvement."
+      },
+      "ineffective_count": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Number of controls rated ineffective."
+      },
+      "overall": {
+        "type": "string",
+        "enum": [
+          "strong",
+          "adequate",
+          "weak"
+        ],
+        "description": "weak if ineffective_count*3 >= total; else strong if ineffective_count is 0 and effective_count*4 >= total*3; else adequate."
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "21766"
+  ]
+}
