@@ -1,0 +1,358 @@
+{
+  "id": "s0151",
+  "title": "Online Merchants: Calculate revenue, sales, and expenses, using financial accounting or spreadsheet software.",
+  "domain": "Business and Financial Operations Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0151"
+  ],
+  "scope": "Given an online store's period ledger (order lines with quantity, unit price and status; categorized expense lines; a card processing fee rate), compute gross sales, refunds, net revenue, expenses by category including processing fees, total expenses and net profit as one JSON object.",
+  "tags": [
+    "ecommerce",
+    "revenue",
+    "sales",
+    "expenses",
+    "ledger",
+    "spreadsheet"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is my online store's order list and expense list for the month. Calculate the sales, revenue, expenses and net profit.",
+  "facts_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "store_name",
+      "period",
+      "processing_fee_rate_percent",
+      "orders",
+      "expenses"
+    ],
+    "properties": {
+      "store_name": {
+        "type": "string",
+        "description": "The store's name exactly as written in the ledger header, with capitalization and any suffix such as Co (Harbor Supply Co). No period or date."
+      },
+      "period": {
+        "type": "string",
+        "description": "The reporting period label exactly as written in the ledger header (March 2025). No store name."
+      },
+      "processing_fee_rate_percent": {
+        "type": "number",
+        "x-percent": true,
+        "description": "The card/payment processing fee rate charged on gross sales, written in the ledger as N% (for example 2.9% gives 2.9). Digits only, no percent sign."
+      },
+      "orders": {
+        "type": "array",
+        "description": "Every order line in the sales export, in listed order. Several lines (about 4 to 12), each with its own status.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "order_id",
+            "quantity",
+            "unit_price",
+            "status"
+          ],
+          "properties": {
+            "order_id": {
+              "type": "string",
+              "description": "The order number exactly as written, with its prefix (HS-1001). No quantity or price."
+            },
+            "quantity": {
+              "type": "integer",
+              "description": "Units ordered on that line, a whole number with no thousands separator."
+            },
+            "unit_price": {
+              "type": "number",
+              "description": "Price of one unit in dollars as written, without the dollar sign or thousands separator (15.00 or 7.25)."
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "shipped",
+                "refunded",
+                "cancelled"
+              ],
+              "description": "shipped = the sale stands. refunded = the sale was made and the full line amount was later returned to the customer. cancelled = the order never completed and is not a sale.",
+              "x-cues": {
+                "shipped": [
+                  "shipped",
+                  "delivered",
+                  "fulfilled"
+                ],
+                "refunded": [
+                  "refunded",
+                  "returned",
+                  "refund issued"
+                ],
+                "cancelled": [
+                  "cancelled",
+                  "canceled",
+                  "voided"
+                ]
+              }
+            }
+          }
+        }
+      },
+      "expenses": {
+        "type": "array",
+        "description": "Every expense line in the expense register, in listed order (about 4 to 10 lines). Card processing fees are NOT listed here; they come from the fee rate.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "description",
+            "amount",
+            "category"
+          ],
+          "properties": {
+            "description": {
+              "type": "string",
+              "description": "The expense memo text exactly as written (Packing tape). No amount."
+            },
+            "amount": {
+              "type": "number",
+              "description": "The expense amount in dollars as written, without the dollar sign or thousands separator (38.50)."
+            },
+            "category": {
+              "type": "string",
+              "enum": [
+                "cost_of_goods",
+                "shipping",
+                "advertising",
+                "software",
+                "other"
+              ],
+              "description": "cost_of_goods = inventory or wholesale purchases. shipping = postage, labels, freight. advertising = ads and promotion. software = store platform or tool subscriptions. other = anything else such as supplies or office costs.",
+              "x-cues": {
+                "cost_of_goods": [
+                  "cost of goods",
+                  "COGS",
+                  "wholesale",
+                  "inventory purchase"
+                ],
+                "shipping": [
+                  "shipping",
+                  "postage",
+                  "freight"
+                ],
+                "advertising": [
+                  "advertising",
+                  "ads",
+                  "promotion"
+                ],
+                "software": [
+                  "software",
+                  "subscription",
+                  "platform fee"
+                ],
+                "other": [
+                  "other",
+                  "supplies",
+                  "office"
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "store_name": "Harbor Supply Co",
+      "period": "March 2025",
+      "processing_fee_rate_percent": 3,
+      "orders": [
+        {
+          "order_id": "HS-1001",
+          "quantity": 2,
+          "unit_price": 15.0,
+          "status": "shipped"
+        },
+        {
+          "order_id": "HS-1002",
+          "quantity": 1,
+          "unit_price": 40.0,
+          "status": "refunded"
+        },
+        {
+          "order_id": "HS-1003",
+          "quantity": 3,
+          "unit_price": 10.0,
+          "status": "cancelled"
+        },
+        {
+          "order_id": "HS-1004",
+          "quantity": 4,
+          "unit_price": 7.25,
+          "status": "shipped"
+        }
+      ],
+      "expenses": [
+        {
+          "description": "Wholesale restock",
+          "amount": 38.5,
+          "category": "cost_of_goods"
+        },
+        {
+          "description": "Postage labels",
+          "amount": 12.0,
+          "category": "shipping"
+        },
+        {
+          "description": "Facebook ads",
+          "amount": 20.0,
+          "category": "advertising"
+        },
+        {
+          "description": "Shop platform subscription",
+          "amount": 29.0,
+          "category": "software"
+        },
+        {
+          "description": "Packing tape",
+          "amount": 6.5,
+          "category": "other"
+        }
+      ]
+    },
+    {
+      "store_name": "Juniper Lane Goods",
+      "period": "Q2 2025",
+      "processing_fee_rate_percent": 2.9,
+      "orders": [
+        {
+          "order_id": "JL-220",
+          "quantity": 12,
+          "unit_price": 18.99,
+          "status": "shipped"
+        },
+        {
+          "order_id": "JL-221",
+          "quantity": 3,
+          "unit_price": 125.5,
+          "status": "shipped"
+        },
+        {
+          "order_id": "JL-222",
+          "quantity": 1,
+          "unit_price": 1250.0,
+          "status": "refunded"
+        }
+      ],
+      "expenses": [
+        {
+          "description": "Supplier invoice 8841",
+          "amount": 1432.17,
+          "category": "cost_of_goods"
+        },
+        {
+          "description": "Freight to warehouse",
+          "amount": 210.4,
+          "category": "shipping"
+        },
+        {
+          "description": "Search ads",
+          "amount": 350.0,
+          "category": "advertising"
+        }
+      ]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "store_name",
+      "period",
+      "gross_sales",
+      "refunds",
+      "net_revenue",
+      "expenses",
+      "net_profit"
+    ],
+    "properties": {
+      "store_name": {
+        "type": "string",
+        "x-from-fact": "store_name",
+        "description": "Store name copied unchanged."
+      },
+      "period": {
+        "type": "string",
+        "x-from-fact": "period",
+        "description": "Period label copied unchanged."
+      },
+      "gross_sales": {
+        "type": "number",
+        "description": "Sum of quantity x unit_price over shipped and refunded orders."
+      },
+      "refunds": {
+        "type": "number",
+        "description": "Sum of quantity x unit_price over refunded orders."
+      },
+      "net_revenue": {
+        "type": "number",
+        "description": "gross_sales minus refunds."
+      },
+      "expenses": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "cost_of_goods",
+          "shipping",
+          "advertising",
+          "software",
+          "other",
+          "processing_fees",
+          "total"
+        ],
+        "properties": {
+          "cost_of_goods": {
+            "type": "number",
+            "description": "Sum of cost_of_goods expense lines."
+          },
+          "shipping": {
+            "type": "number",
+            "description": "Sum of shipping expense lines."
+          },
+          "advertising": {
+            "type": "number",
+            "description": "Sum of advertising expense lines."
+          },
+          "software": {
+            "type": "number",
+            "description": "Sum of software expense lines."
+          },
+          "other": {
+            "type": "number",
+            "description": "Sum of other expense lines."
+          },
+          "processing_fees": {
+            "type": "number",
+            "description": "gross_sales times the fee rate percent divided by 100, rounded to cents."
+          },
+          "total": {
+            "type": "number",
+            "description": "Sum of the six expense amounts above."
+          }
+        }
+      },
+      "net_profit": {
+        "type": "number",
+        "description": "net_revenue minus expenses.total; negative when there is a loss."
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "15735"
+  ]
+}
