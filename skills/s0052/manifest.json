@@ -1,0 +1,189 @@
+{
+  "id": "s0052",
+  "title": "Clinical Research Coordinators: Participate in preparation and management of research budgets and monetary disbursements",
+  "domain": "Management Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0052"
+  ],
+  "scope": "Given a clinical study budget appropriation plus a ledger of planned and actual monetary disbursements, reconcile disbursements against the budget and report per-category totals, variances and status.",
+  "tags": [
+    "budget",
+    "disbursement",
+    "clinical-research",
+    "reconciliation"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is a study budget and a ledger of disbursements. Reconcile them by category and report totals, variances and status.",
+  "facts_schema": {
+    "type": "object",
+    "required": [
+      "study_id",
+      "currency",
+      "categories"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "study_id": {
+        "type": "string",
+        "description": "The study identifier exactly as written in the budget header, including any prefix such as `PRT-` (`PRT-0412`)."
+      },
+      "currency": {
+        "type": "string",
+        "description": "The three-letter currency code exactly as written (`USD`)."
+      },
+      "categories": {
+        "type": "array",
+        "description": "One entry per budget category line, in the order the budget lists them.",
+        "items": {
+          "type": "object",
+          "required": [
+            "name",
+            "budgeted",
+            "disbursed",
+            "status_cue"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "name": {
+              "type": "string",
+              "description": "The category name exactly as written in the budget (`Site Payments`), without any trailing code in brackets."
+            },
+            "budgeted": {
+              "type": "integer",
+              "description": "The approved budget amount for the category in whole currency units."
+            },
+            "disbursed": {
+              "type": "integer",
+              "description": "The total amount disbursed against the category in whole currency units, summed over ledger entries."
+            },
+            "status_cue": {
+              "type": "string",
+              "enum": [
+                "within",
+                "over",
+                "under"
+              ],
+              "description": "Classification of the category: within, over, or under budget.",
+              "x-cues": {
+                "within": [
+                  "on budget",
+                  "within budget",
+                  "as planned"
+                ],
+                "over": [
+                  "overrun",
+                  "over budget",
+                  "exceeded"
+                ],
+                "under": [
+                  "underspent",
+                  "under budget",
+                  "savings"
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "study_id": "PRT-0412",
+      "currency": "USD",
+      "categories": [
+        {
+          "name": "Site Payments",
+          "budgeted": 45000,
+          "disbursed": 43000,
+          "status_cue": "under"
+        },
+        {
+          "name": "Lab Services",
+          "budgeted": 12000,
+          "disbursed": 12000,
+          "status_cue": "within"
+        }
+      ]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "study_id",
+      "currency",
+      "categories",
+      "total_budgeted",
+      "total_disbursed",
+      "total_variance"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "study_id": {
+        "type": "string",
+        "x-from-fact": "study_id"
+      },
+      "currency": {
+        "type": "string",
+        "x-from-fact": "currency"
+      },
+      "categories": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "name",
+            "budgeted",
+            "disbursed",
+            "variance",
+            "status"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "name": {
+              "type": "string",
+              "x-from-fact": "categories[].name"
+            },
+            "budgeted": {
+              "type": "integer"
+            },
+            "disbursed": {
+              "type": "integer"
+            },
+            "variance": {
+              "type": "integer"
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "within",
+                "over",
+                "under"
+              ]
+            }
+          }
+        }
+      },
+      "total_budgeted": {
+        "type": "integer"
+      },
+      "total_disbursed": {
+        "type": "integer"
+      },
+      "total_variance": {
+        "type": "integer"
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "15586"
+  ]
+}
