@@ -1,0 +1,234 @@
+{
+  "id": "s0392",
+  "title": "Civil Engineering Technologists and Technicians: Read and review project blueprints and structural specifications",
+  "domain": "Architecture and Engineering Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0392"
+  ],
+  "scope": "Read a slab foundation plan (grid bay dimensions, general notes) and its structural specification excerpt, and return the slab dimensions, governing concrete strength, concrete order quantity and rebar takeoff as one JSON object.",
+  "tags": [
+    "blueprints",
+    "structural specifications",
+    "takeoff",
+    "concrete",
+    "rebar"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is a foundation plan sheet and the structural specification section for a concrete slab. Work out the slab dimensions, the concrete to order and the rebar needed.",
+  "facts_schema": {
+    "type": "object",
+    "properties": {
+      "project_name": {
+        "type": "string",
+        "description": "The project name exactly as written in the title block, without sheet number, revision or date (`Harbor Pump Station`)."
+      },
+      "direction_1_bays_ft": {
+        "type": "array",
+        "items": {
+          "type": "integer"
+        },
+        "description": "Whole-foot bay dimensions between consecutive grid lines in the first grid direction of the slab plan, in the order shown (18'-0\" is 18)."
+      },
+      "direction_2_bays_ft": {
+        "type": "array",
+        "items": {
+          "type": "integer"
+        },
+        "description": "Whole-foot bay dimensions between consecutive grid lines in the second grid direction of the slab plan, in the order shown (15'-0\" is 15)."
+      },
+      "thickness_in": {
+        "type": "integer",
+        "description": "Slab thickness in inches from the specification, number only (6 for `6 in`)."
+      },
+      "notes_strength_psi": {
+        "type": "integer",
+        "description": "Concrete compressive strength in psi stated in the general notes, digits only (3000 for `3,000 psi`)."
+      },
+      "spec_strength_psi": {
+        "type": "integer",
+        "description": "Concrete compressive strength in psi stated in the specification section, digits only (4000 for `4,000 psi`)."
+      },
+      "waste_pct": {
+        "type": "number",
+        "x-percent": true,
+        "description": "Concrete waste allowance stated as a percent, number only without the percent sign (5 for `5%`)."
+      },
+      "bar_size": {
+        "type": "string",
+        "enum": [
+          "#3",
+          "#4",
+          "#5",
+          "#6"
+        ],
+        "x-cues": {
+          "#3": [
+            "#3 bars",
+            "No. 3 bars",
+            "#3 at"
+          ],
+          "#4": [
+            "#4 bars",
+            "No. 4 bars",
+            "#4 at"
+          ],
+          "#5": [
+            "#5 bars",
+            "No. 5 bars",
+            "#5 at"
+          ],
+          "#6": [
+            "#6 bars",
+            "No. 6 bars",
+            "#6 at"
+          ]
+        },
+        "x-task-values": {
+          "1464": [
+            "#3",
+            "#4",
+            "#5",
+            "#6"
+          ]
+        },
+        "description": "Slab mat reinforcing bar size; the value is the bar number with a leading hash (`#4`)."
+      },
+      "bar_spacing_in": {
+        "type": "integer",
+        "description": "Slab mat bar spacing in inches, each way, number only (16 for `16 in o.c.`)."
+      }
+    },
+    "required": [
+      "project_name",
+      "direction_1_bays_ft",
+      "direction_2_bays_ft",
+      "thickness_in",
+      "notes_strength_psi",
+      "spec_strength_psi",
+      "waste_pct",
+      "bar_size",
+      "bar_spacing_in"
+    ],
+    "additionalProperties": false
+  },
+  "facts_examples": [
+    {
+      "project_name": "Harbor Pump Station",
+      "direction_1_bays_ft": [
+        18,
+        18,
+        16
+      ],
+      "direction_2_bays_ft": [
+        15,
+        15
+      ],
+      "thickness_in": 6,
+      "notes_strength_psi": 3000,
+      "spec_strength_psi": 4000,
+      "waste_pct": 5,
+      "bar_size": "#4",
+      "bar_spacing_in": 16
+    },
+    {
+      "project_name": "Cedar Ridge Lab Annex",
+      "direction_1_bays_ft": [
+        12,
+        12
+      ],
+      "direction_2_bays_ft": [
+        20,
+        20,
+        20
+      ],
+      "thickness_in": 8,
+      "notes_strength_psi": 4000,
+      "spec_strength_psi": 3500,
+      "waste_pct": 10,
+      "bar_size": "#5",
+      "bar_spacing_in": 18
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "project_name": {
+        "type": "string",
+        "x-from-fact": "project_name"
+      },
+      "long_side_ft": {
+        "type": "integer"
+      },
+      "short_side_ft": {
+        "type": "integer"
+      },
+      "area_sqft": {
+        "type": "integer"
+      },
+      "thickness_in": {
+        "type": "integer"
+      },
+      "strength_psi": {
+        "type": "integer"
+      },
+      "waste_pct": {
+        "type": "number"
+      },
+      "concrete_cuyd": {
+        "type": "integer"
+      },
+      "bar_size": {
+        "type": "string",
+        "enum": [
+          "#3",
+          "#4",
+          "#5",
+          "#6"
+        ]
+      },
+      "bar_spacing_in": {
+        "type": "integer"
+      },
+      "bars_parallel_long": {
+        "type": "integer"
+      },
+      "bars_parallel_short": {
+        "type": "integer"
+      },
+      "rebar_lf": {
+        "type": "integer"
+      },
+      "rebar_lb": {
+        "type": "integer"
+      }
+    },
+    "required": [
+      "project_name",
+      "long_side_ft",
+      "short_side_ft",
+      "area_sqft",
+      "thickness_in",
+      "strength_psi",
+      "waste_pct",
+      "concrete_cuyd",
+      "bar_size",
+      "bar_spacing_in",
+      "bars_parallel_long",
+      "bars_parallel_short",
+      "rebar_lf",
+      "rebar_lb"
+    ],
+    "additionalProperties": false
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "1464"
+  ]
+}
