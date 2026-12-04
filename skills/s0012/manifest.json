@@ -1,0 +1,483 @@
+{
+  "id": "s0012",
+  "title": "Food Service Managers: monitor budgets and payroll records, and review financial transactions to ensure expenditures are authorized and budgeted",
+  "domain": "Management Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0012"
+  ],
+  "scope": "Given a restaurant cost-control packet (budget schedule, approval authority list, invoice register, payroll register with overtime rule), decide for every invoice whether it is ok, unauthorized, unbudgeted or over budget, report each budget line's spend and balance, and check each payroll row and the payroll total against budget.",
+  "tags": [
+    "budget",
+    "payroll",
+    "invoices",
+    "authorization",
+    "food service"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 2048,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is this week's budget schedule, approval limits, invoice register and payroll register for our restaurant. Check that every expenditure is authorized and budgeted, track each budget line, and verify the payroll records against the payroll budget.",
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "transactions",
+      "budget_lines",
+      "payroll",
+      "payroll_total_paid",
+      "payroll_status"
+    ],
+    "properties": {
+      "transactions": {
+        "type": "array",
+        "description": "One entry per invoice, in input order.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "ref",
+            "decision"
+          ],
+          "properties": {
+            "ref": {
+              "type": "string",
+              "x-from-fact": "transactions[].ref"
+            },
+            "decision": {
+              "type": "string",
+              "enum": [
+                "ok",
+                "unauthorized",
+                "unbudgeted",
+                "over_budget"
+              ]
+            }
+          }
+        }
+      },
+      "budget_lines": {
+        "type": "array",
+        "description": "One entry per budget line, in input order.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "category",
+            "total_spent",
+            "remaining",
+            "status"
+          ],
+          "properties": {
+            "category": {
+              "type": "string",
+              "enum": [
+                "food",
+                "beverage",
+                "paper_goods",
+                "cleaning",
+                "repairs",
+                "utilities",
+                "equipment",
+                "marketing"
+              ]
+            },
+            "total_spent": {
+              "type": "number"
+            },
+            "remaining": {
+              "type": "number"
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "within_budget",
+                "over_budget"
+              ]
+            }
+          }
+        }
+      },
+      "payroll": {
+        "type": "array",
+        "description": "One entry per payroll row, in input order.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "employee",
+            "expected_gross",
+            "status"
+          ],
+          "properties": {
+            "employee": {
+              "type": "string",
+              "x-from-fact": "payroll[].employee"
+            },
+            "expected_gross": {
+              "type": "number"
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "correct",
+                "overpaid",
+                "underpaid"
+              ]
+            }
+          }
+        }
+      },
+      "payroll_total_paid": {
+        "type": "number"
+      },
+      "payroll_status": {
+        "type": "string",
+        "enum": [
+          "within_budget",
+          "over_budget"
+        ]
+      }
+    }
+  },
+  "facts_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "budget_lines",
+      "approvers",
+      "transactions",
+      "overtime_after_hours",
+      "overtime_multiplier",
+      "payroll_budget",
+      "payroll"
+    ],
+    "properties": {
+      "budget_lines": {
+        "type": "array",
+        "description": "Budget schedule rows, one per budget category, each category once, in the order listed.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "category",
+            "budget",
+            "spent_before"
+          ],
+          "properties": {
+            "category": {
+              "type": "string",
+              "description": "The budget category of the schedule row, written in the document with one of its cue names.",
+              "enum": [
+                "food",
+                "beverage",
+                "paper_goods",
+                "cleaning",
+                "repairs",
+                "utilities",
+                "equipment",
+                "marketing"
+              ],
+              "x-cues": {
+                "food": [
+                  "Food Purchases",
+                  "Food Cost"
+                ],
+                "beverage": [
+                  "Beverage Purchases",
+                  "Bar and Beverage"
+                ],
+                "paper_goods": [
+                  "Paper Goods",
+                  "Disposables"
+                ],
+                "cleaning": [
+                  "Cleaning Supplies",
+                  "Janitorial"
+                ],
+                "repairs": [
+                  "Repairs & Maintenance",
+                  "Repair Service"
+                ],
+                "utilities": [
+                  "Utilities",
+                  "Gas and Electric"
+                ],
+                "equipment": [
+                  "Smallwares and Equipment",
+                  "New Equipment"
+                ],
+                "marketing": [
+                  "Marketing",
+                  "Advertising"
+                ]
+              },
+              "x-task-values": {
+                "1081": [
+                  "food",
+                  "beverage",
+                  "paper_goods",
+                  "cleaning",
+                  "repairs",
+                  "utilities",
+                  "equipment",
+                  "marketing"
+                ]
+              }
+            },
+            "budget": {
+              "type": "number",
+              "description": "The budget amount for the period in dollars, no dollar sign and no thousands separators."
+            },
+            "spent_before": {
+              "type": "number",
+              "description": "Dollars already spent in this category before the listed invoices, no dollar sign and no thousands separators."
+            }
+          }
+        }
+      },
+      "approvers": {
+        "type": "array",
+        "description": "The approval authority list, one row per person.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "name",
+            "limit"
+          ],
+          "properties": {
+            "name": {
+              "type": "string",
+              "description": "The approver's full name exactly as written in the authority list, e.g. Dana Ruiz, with no title."
+            },
+            "limit": {
+              "type": "number",
+              "description": "The largest single invoice amount in dollars this person may approve."
+            }
+          }
+        }
+      },
+      "transactions": {
+        "type": "array",
+        "description": "Invoice or check register rows in the order listed.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "ref",
+            "category",
+            "amount",
+            "approver"
+          ],
+          "properties": {
+            "ref": {
+              "type": "string",
+              "description": "The invoice or check reference exactly as written with its prefix, e.g. INV-101."
+            },
+            "category": {
+              "type": "string",
+              "description": "The expense category of the invoice, written in the document with one of its cue names.",
+              "enum": [
+                "food",
+                "beverage",
+                "paper_goods",
+                "cleaning",
+                "repairs",
+                "utilities",
+                "equipment",
+                "marketing"
+              ],
+              "x-cues": {
+                "food": [
+                  "Food Purchases",
+                  "Food Cost"
+                ],
+                "beverage": [
+                  "Beverage Purchases",
+                  "Bar and Beverage"
+                ],
+                "paper_goods": [
+                  "Paper Goods",
+                  "Disposables"
+                ],
+                "cleaning": [
+                  "Cleaning Supplies",
+                  "Janitorial"
+                ],
+                "repairs": [
+                  "Repairs & Maintenance",
+                  "Repair Service"
+                ],
+                "utilities": [
+                  "Utilities",
+                  "Gas and Electric"
+                ],
+                "equipment": [
+                  "Smallwares and Equipment",
+                  "New Equipment"
+                ],
+                "marketing": [
+                  "Marketing",
+                  "Advertising"
+                ]
+              },
+              "x-task-values": {
+                "1081": [
+                  "food",
+                  "beverage",
+                  "paper_goods",
+                  "cleaning",
+                  "repairs",
+                  "utilities",
+                  "equipment",
+                  "marketing"
+                ]
+              }
+            },
+            "amount": {
+              "type": "number",
+              "description": "The invoice amount in dollars, no dollar sign and no thousands separators."
+            },
+            "approver": {
+              "type": "string",
+              "description": "The full name of the person who approved the invoice exactly as written, or None when no approval is shown."
+            }
+          }
+        }
+      },
+      "overtime_after_hours": {
+        "type": "number",
+        "description": "Weekly hours after which the overtime rate applies, e.g. 40."
+      },
+      "overtime_multiplier": {
+        "type": "number",
+        "description": "The overtime pay multiplier as written, e.g. 1.5 for 1.5x."
+      },
+      "payroll_budget": {
+        "type": "number",
+        "description": "The payroll budget for the period in dollars, no dollar sign and no thousands separators."
+      },
+      "payroll": {
+        "type": "array",
+        "description": "Payroll register rows in the order listed.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "employee",
+            "hours",
+            "rate",
+            "paid"
+          ],
+          "properties": {
+            "employee": {
+              "type": "string",
+              "description": "The employee's full name exactly as written in the register, e.g. Ana Torres."
+            },
+            "hours": {
+              "type": "number",
+              "description": "Hours worked in the week."
+            },
+            "rate": {
+              "type": "number",
+              "description": "Hourly pay rate in dollars, no dollar sign."
+            },
+            "paid": {
+              "type": "number",
+              "description": "Gross pay recorded in the register in dollars, no dollar sign and no thousands separators."
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "budget_lines": [
+        {
+          "category": "food",
+          "budget": 9000,
+          "spent_before": 3200
+        },
+        {
+          "category": "cleaning",
+          "budget": 600,
+          "spent_before": 150
+        },
+        {
+          "category": "utilities",
+          "budget": 1200,
+          "spent_before": 900
+        }
+      ],
+      "approvers": [
+        {
+          "name": "Dana Ruiz",
+          "limit": 2500
+        },
+        {
+          "name": "Lee Chao",
+          "limit": 500
+        }
+      ],
+      "transactions": [
+        {
+          "ref": "INV-101",
+          "category": "food",
+          "amount": 1800,
+          "approver": "Dana Ruiz"
+        },
+        {
+          "ref": "INV-102",
+          "category": "cleaning",
+          "amount": 480,
+          "approver": "Lee Chao"
+        },
+        {
+          "ref": "INV-103",
+          "category": "utilities",
+          "amount": 350,
+          "approver": "Lee Chao"
+        },
+        {
+          "ref": "INV-104",
+          "category": "marketing",
+          "amount": 220,
+          "approver": "Dana Ruiz"
+        },
+        {
+          "ref": "INV-105",
+          "category": "food",
+          "amount": 3100,
+          "approver": "None"
+        }
+      ],
+      "overtime_after_hours": 40,
+      "overtime_multiplier": 1.5,
+      "payroll_budget": 2000,
+      "payroll": [
+        {
+          "employee": "Ana Torres",
+          "hours": 44,
+          "rate": 15,
+          "paid": 690
+        },
+        {
+          "employee": "Ben Okafor",
+          "hours": 38,
+          "rate": 14.5,
+          "paid": 560
+        }
+      ]
+    }
+  ],
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "1081"
+  ]
+}
