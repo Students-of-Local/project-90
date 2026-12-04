@@ -1,0 +1,308 @@
+{
+  "id": "s0367",
+  "title": "Document penetration test findings",
+  "domain": "data-extract",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0367"
+  ],
+  "scope": "Given a penetration test engagement record (target, scope, tester, dates, and a list of raw findings with severity, CVSS score, status and evidence), produce a structured findings document: an executive count per severity, per-finding entries with normalized titles, and the remediation due dates computed from the severity SLA.",
+  "tags": [
+    "penetration-testing",
+    "security",
+    "findings",
+    "report"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Document the penetration test findings from this engagement record as a structured report with severity counts and remediation due dates.",
+  "facts_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "engagement",
+      "findings"
+    ],
+    "properties": {
+      "engagement": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "client_name",
+          "target_name",
+          "tester_name",
+          "test_end_date"
+        ],
+        "properties": {
+          "client_name": {
+            "type": "string",
+            "description": "The client organization name exactly as written, without any trailing punctuation (`Harbor Supply Co`)."
+          },
+          "target_name": {
+            "type": "string",
+            "description": "The system or application under test, exactly as written (`Quillon Portal`)."
+          },
+          "tester_name": {
+            "type": "string",
+            "description": "The lead tester's name exactly as written (`Dara Okonkwo`)."
+          },
+          "test_end_date": {
+            "type": "string",
+            "description": "The engagement end date as written in the input, ISO form YYYY-MM-DD."
+          }
+        }
+      },
+      "findings": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "raw_title",
+            "severity",
+            "cvss_score",
+            "status",
+            "evidence_summary"
+          ],
+          "properties": {
+            "raw_title": {
+              "type": "string",
+              "description": "The finding title exactly as written in the input, with its original capitalization and punctuation (`SQL injection in login form`)."
+            },
+            "severity": {
+              "type": "string",
+              "enum": [
+                "critical",
+                "high",
+                "medium",
+                "low",
+                "informational"
+              ],
+              "x-cues": {
+                "critical": [
+                  "critical",
+                  "sev-crit",
+                  "CRIT"
+                ],
+                "high": [
+                  "high",
+                  "sev-high",
+                  "HIGH"
+                ],
+                "medium": [
+                  "medium",
+                  "moderate",
+                  "sev-med",
+                  "MED"
+                ],
+                "low": [
+                  "low",
+                  "sev-low",
+                  "LOW"
+                ],
+                "informational": [
+                  "informational",
+                  "info",
+                  "sev-info",
+                  "INFO"
+                ]
+              },
+              "x-task-values": {
+                "21754": [
+                  "critical",
+                  "high",
+                  "medium",
+                  "low",
+                  "informational"
+                ]
+              }
+            },
+            "cvss_score": {
+              "type": "number",
+              "description": "The CVSS base score as a plain number from 0.0 to 10.0 (`7.5`)."
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "open",
+                "remediated",
+                "accepted",
+                "retest_pending"
+              ],
+              "x-cues": {
+                "open": [
+                  "open",
+                  "unresolved"
+                ],
+                "remediated": [
+                  "remediated",
+                  "fixed",
+                  "patched"
+                ],
+                "accepted": [
+                  "accepted",
+                  "risk accepted",
+                  "waived"
+                ],
+                "retest_pending": [
+                  "retest pending",
+                  "awaiting retest"
+                ]
+              }
+            },
+            "evidence_summary": {
+              "type": "string",
+              "description": "A one-line summary of the evidence, exactly as written in the input."
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "engagement": {
+        "client_name": "Harbor Supply Co",
+        "target_name": "Quillon Portal",
+        "tester_name": "Dara Okonkwo",
+        "test_end_date": "2026-02-20"
+      },
+      "findings": [
+        {
+          "raw_title": "SQL injection in login form",
+          "severity": "critical",
+          "cvss_score": 9.8,
+          "status": "open",
+          "evidence_summary": "Payload returned the admin row."
+        },
+        {
+          "raw_title": "Verbose stack traces on 500 errors",
+          "severity": "low",
+          "cvss_score": 3.1,
+          "status": "remediated",
+          "evidence_summary": "Full trace visible in response body."
+        }
+      ]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "client_name",
+      "target_name",
+      "tester_name",
+      "test_end_date",
+      "severity_counts",
+      "findings"
+    ],
+    "properties": {
+      "client_name": {
+        "type": "string",
+        "x-from-fact": "engagement.client_name"
+      },
+      "target_name": {
+        "type": "string",
+        "x-from-fact": "engagement.target_name"
+      },
+      "tester_name": {
+        "type": "string",
+        "x-from-fact": "engagement.tester_name"
+      },
+      "test_end_date": {
+        "type": "string",
+        "format": "date"
+      },
+      "severity_counts": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "critical",
+          "high",
+          "medium",
+          "low",
+          "informational"
+        ],
+        "properties": {
+          "critical": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "high": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "medium": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "low": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "informational": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "findings": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "title",
+            "severity",
+            "cvss_score",
+            "status",
+            "remediation_due_date"
+          ],
+          "properties": {
+            "title": {
+              "type": "string",
+              "x-from-fact": "findings[].raw_title"
+            },
+            "severity": {
+              "type": "string",
+              "enum": [
+                "critical",
+                "high",
+                "medium",
+                "low",
+                "informational"
+              ]
+            },
+            "cvss_score": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 10
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "open",
+                "remediated",
+                "accepted",
+                "retest_pending"
+              ]
+            },
+            "remediation_due_date": {
+              "type": "string",
+              "format": "date"
+            }
+          }
+        }
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "21754"
+  ]
+}
