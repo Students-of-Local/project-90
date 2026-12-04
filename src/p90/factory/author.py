@@ -58,6 +58,8 @@ VALIDATION_SEED = "validation"  # one fixed seed: a rerun of the stage reproduce
 VALIDATION_KIND = "validation_gen"  # route kind of generator C: no Anthropic or Google model, for any author
 VALIDATION_BANNED = ("anthropic", "google")  # the families the spec author and generator B are drawn from
 DECISION_MODEL = "d1-2B"  # the decision model dev_eval tries on a family with an enum or boolean output field
+DEV_COVERAGE_ENV = "P90_DEV_COVERAGE"  # "0" turns dev_eval's early coverage check off
+DEV_COVERAGE_REASON = 200  # characters of the checker's reason kept in the gate's message
 # Pre-registered in protocol.json: every gate a family passes before it is P90 Certified.
 GATES = (
     "SKILL.md length", "manifest", "scan", "checker tests", "bad output test", "answer key", "closed text",
@@ -509,6 +511,15 @@ def evaluate_dev(root: Path, family_id: str, model: str, sandbox=sandbox_run, fi
                               executor=sandbox_executor(sandbox))
 
 
+def _sample_no(line: str):
+    """A committed case line's sample_no, or None when the line is not a JSON object."""
+    try:
+        row = json.loads(line)
+    except ValueError:
+        return None
+    return row.get("sample_no") if isinstance(row, dict) else None
+
+
 def protocol(family: dict, sha256: str, model: str) -> dict:
     """The pre-registration: what the family is graded on, fixed before any teacher writes a line.
 
@@ -862,6 +873,7 @@ class Author:
         if not scan_path(ctx.worktree / "skills" / ctx.family_id, strict=True).passed:
             raise QueueError("dev eval gate failed: scan")
         turn_on_runtime_input(ctx.worktree / paths["manifest"])  # a spec from before stamp_manifest set it
+        self.dev_coverage(ctx)
         pinned = graded_files(ctx.worktree, ctx.family_id)  # as the generator commit has them: the queue checked it out
         dev_cases = {str(row["id"]): row for row in parse_rows((ctx.worktree / paths["dev"]).read_bytes())}
         fixer, fixer_miss_recorded = "", False
@@ -976,6 +988,56 @@ class Author:
             if manifest_discarded:
                 record_outcome(self.ledger, ctx.family_id, "dev_eval", result.model, False)
                 fixer_miss_recorded = True
+
+    def dev_coverage(self, ctx: StageContext) -> None:
+        """RUBRIC.md item 9b's coverage check, run early on the committed dev and validation cases so a spec that
+        scopes a narrower subtask is sent back before the blind attempt is spent. It binds nothing and writes nothing:
+        the certified stage still runs the binding check on the held-out cases.
+
+        Per task in family-file order, one checker call over the dev then validation lines with its sample_no. A
+        "narrower" or "different" verdict raises DeterministicGate, so the queue rewinds the family with the reason.
+        A reply from another model or one that does not parse skips the check (the binding check still runs after
+        held-out) and records a failed dev_coverage outcome, which drops the router's stored reply, so the next
+        dev_eval try asks the checker again instead of reusing it. A checker fault never spends a writer rewind."""
+        if os.environ.get(DEV_COVERAGE_ENV) == "0":
+            return
+        from p90.factory.grade import (  # grade imports this module
+            COVERAGE_BLOCK, COVERAGE_MAX_TOKENS, COVERAGE_PROMPT, COVERAGE_RESPONSE_SCHEMA, coverage_checker,
+            coverage_user_text, occupations, parse_verdict,
+        )
+
+        root, paths = ctx.worktree, skill_paths(ctx.family_id)
+        here = root / COVERAGE_PROMPT
+        block = COVERAGE_BLOCK.search(here.read_text(encoding="utf-8")) if here.is_file() and not here.is_symlink() \
+            else None
+        if block is None:
+            raise QueueError("dev coverage: no coverage prompt")
+        system = block.group(1).strip()
+        kind, checker = coverage_checker(self.skill_text_authors(ctx.family_id))
+        family = load_family(root, ctx.family_id)
+        lines = [line for split in ("dev", "validation") if (root / paths[split]).is_file()
+                 for line in (root / paths[split]).read_text(encoding="utf-8").splitlines() if line.strip()]
+        samples = [_sample_no(line) for line in lines]
+        titles = occupations(root, {t["task_id"] for t in family["tasks"]})
+        for task in family["tasks"]:
+            tid = task["task_id"]
+            cases = [line for line, sample in zip(lines, samples) if sample == task["sample_no"]]
+            prompt = coverage_user_text(system, tid, titles.get(tid, "unknown"), task["onet_soc"], task["statement"],
+                                        cases)
+            result = self.router.route(kind, prompt, COVERAGE_MAX_TOKENS, family_id=ctx.family_id,
+                                       stage="dev_coverage", response_schema=COVERAGE_RESPONSE_SCHEMA)
+            try:
+                if result.model != checker:
+                    raise QueueError(f"coverage checker must be {checker}")
+                verdict = parse_verdict(result.text, tid)
+            except QueueError as error:  # the checker's fault, not the writer's: drop its stored reply, go on
+                record_outcome(self.ledger, ctx.family_id, "dev_coverage", result.model, False)
+                LOG.warning("family %s: dev coverage skipped: %s", ctx.family_id, error)
+                return
+            LOG.info("family %s: dev coverage %s: %s", ctx.family_id, tid, verdict["verdict"])
+            if verdict["verdict"] != "represents":
+                reason = verdict["reason"].replace("\r", " ").replace("\n", " ")[:DEV_COVERAGE_REASON]
+                raise DeterministicGate(f"dev coverage: {verdict['verdict']}: {reason}")
 
     def failing_trials(self, ctx: StageContext, pinned: dict[str, str | None], round_no: int,
                        confirming: bool = False) -> list[dict]:

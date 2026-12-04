@@ -62,6 +62,7 @@ class Harness(unittest.TestCase):
         self.root = Path(tmp.name).resolve()
         before = dict(os.environ)
         os.environ.update(GIT_ENV)
+        os.environ["P90_DEV_COVERAGE"] = "0"  # dev_eval's coverage check: tests/test_factory_dev_coverage.py runs it
         self.addCleanup(lambda: (os.environ.clear(), os.environ.update(before)))
         self.fam = family(len(self.SAMPLES))
         for task, sample in zip(self.fam["tasks"], self.SAMPLES):

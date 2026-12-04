@@ -141,6 +141,7 @@ AUTO_DEV_REWINDS = 1  # dev fix-loop misses, counted apart
 AUTO_INFRA_RETRIES = 1  # held-out failures before any eval attempt began; not counted against MAX_RETRIES
 INFRA_REASONS = ("protocol changed",)
 WRITER_STAGES = ("claimed", "spec", "generator", "dev_eval")
+DEV_COVERAGE = re.compile(r"dev coverage: (narrower|different): ")  # Author.dev_coverage's DeterministicGate
 DEV_MISS = re.compile(r"dev (\d+) failures \((\d+) dev, (\d+) validation\) after (\d+) fix rounds")
 # What the queue adds to a failed row's parked_reason after its budget; failure_class reads the reason without it.
 AUTO_PARK_NOTE = re.compile(r"; (?:parked after \d+ automatic (?:rewinds|retries) until a person acts|needs a family file)$")
@@ -169,10 +170,15 @@ def feedback_block(reason: str) -> str:
     """The block an author prompt gets after an automatic rewind: the factory-written reason and a hint for it."""
     from p90.honesty import FIXES
 
-    miss = DEV_MISS.fullmatch(reason)
+    miss, coverage = DEV_MISS.fullmatch(reason), DEV_COVERAGE.match(reason)
     if miss:
         hint = (f"The last skill still failed {miss[2]} dev and {miss[3]} validation rows after {miss[4]} fix rounds; "
                 "make the rules in SKILL.md cover the row layouts and edge cases the dev rows show.")
+    elif coverage:
+        hint = ("A coverage checker from another model family read each task statement with the dev and validation "
+                f"cases and judged them {coverage[1]}. Write the facts schema, the facts examples and the generators "
+                "so the cases do every action the statement names, on realistic and varied work documents a worker "
+                "in that occupation gets, not a narrower or easier part of it.")
     else:
         hint = " ".join(dict.fromkeys(FIXES[code] for code in re.findall(r"HONESTY_[A-Z_]+", reason) if code in FIXES))
     lines = (f"An earlier build of this family failed: {reason}.", hint, "Write this build so that does not happen again.")
