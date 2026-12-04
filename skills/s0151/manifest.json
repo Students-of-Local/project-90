@@ -1,0 +1,382 @@
+{
+  "id": "s0151",
+  "title": "Online Merchants: Calculate revenue, sales, and expenses, using financial accounting or spreadsheet software.",
+  "domain": "Business and Financial Operations Occupations",
+  "version": "0.2.0",
+  "fulfills": [
+    "s0151"
+  ],
+  "scope": "Given an online store's order export (qty, unit price, discount, status) and an expense ledger, output per-order line totals, sales, refunds, net revenue, expenses by category, total expenses and net profit as one JSON object.",
+  "tags": [
+    "ecommerce",
+    "revenue",
+    "sales",
+    "expenses",
+    "spreadsheet"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1500,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is my online store's order export and expense ledger for the month. Calculate the sales, refunds, net revenue, expenses by category and net profit.",
+  "facts_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "store_name",
+      "orders",
+      "expenses"
+    ],
+    "properties": {
+      "store_name": {
+        "type": "string",
+        "description": "The store name exactly as written in the report header, with any suffix and capitalization (`Harbor Supply Co`)."
+      },
+      "orders": {
+        "type": "array",
+        "description": "Every order line of the export, in the order they appear.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "order_id",
+            "item",
+            "quantity",
+            "unit_price",
+            "discount",
+            "status"
+          ],
+          "properties": {
+            "order_id": {
+              "type": "string",
+              "description": "The order number exactly as written, with prefix and dashes (`A-1001`), no spaces added."
+            },
+            "item": {
+              "type": "string",
+              "description": "The product name as written on the line, no SKU and no quantity."
+            },
+            "quantity": {
+              "type": "integer",
+              "description": "Units sold on the line, a whole number."
+            },
+            "unit_price": {
+              "type": "number",
+              "description": "Price of one unit in dollars, without the $ sign or thousands separators."
+            },
+            "discount": {
+              "type": "number",
+              "description": "Dollars taken off the whole line (coupon or promo); 0 when the line shows none. Not a percent."
+            },
+            "status": {
+              "type": "string",
+              "description": "Order status shown on the line.",
+              "enum": [
+                "completed",
+                "cancelled",
+                "refunded"
+              ],
+              "x-cues": {
+                "completed": [
+                  "Shipped",
+                  "Delivered",
+                  "Paid",
+                  "Completed",
+                  "Fulfilled"
+                ],
+                "cancelled": [
+                  "Cancelled",
+                  "Canceled",
+                  "Voided"
+                ],
+                "refunded": [
+                  "Refunded",
+                  "Returned",
+                  "Refund issued"
+                ]
+              }
+            }
+          }
+        }
+      },
+      "expenses": {
+        "type": "array",
+        "description": "Every expense ledger line, in the order they appear.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "description",
+            "category",
+            "amount"
+          ],
+          "properties": {
+            "description": {
+              "type": "string",
+              "description": "The ledger memo text as written, without the amount."
+            },
+            "category": {
+              "type": "string",
+              "description": "Expense type of the ledger line.",
+              "enum": [
+                "product_cost",
+                "shipping",
+                "platform_fees",
+                "advertising",
+                "other"
+              ],
+              "x-cues": {
+                "product_cost": [
+                  "Inventory",
+                  "Wholesale",
+                  "Cost of goods",
+                  "Supplier invoice"
+                ],
+                "shipping": [
+                  "Postage",
+                  "Freight",
+                  "Carrier",
+                  "Shipping labels"
+                ],
+                "platform_fees": [
+                  "Marketplace fee",
+                  "Payment processing",
+                  "Listing fee",
+                  "Transaction fee"
+                ],
+                "advertising": [
+                  "Ads",
+                  "Sponsored",
+                  "Promotion",
+                  "Advertising"
+                ],
+                "other": [
+                  "Software",
+                  "Subscription",
+                  "Office supplies",
+                  "Other"
+                ]
+              }
+            },
+            "amount": {
+              "type": "number",
+              "description": "Dollar amount of the line without $ or thousands separators; negative when the ledger shows a credit (minus sign or parentheses)."
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "store_name": "Harbor Supply Co",
+      "orders": [
+        {
+          "order_id": "A-1001",
+          "item": "Canvas Tote",
+          "quantity": 3,
+          "unit_price": 12.5,
+          "discount": 0,
+          "status": "completed"
+        },
+        {
+          "order_id": "A-1002",
+          "item": "Steel Bottle",
+          "quantity": 2,
+          "unit_price": 18.0,
+          "discount": 4.0,
+          "status": "refunded"
+        },
+        {
+          "order_id": "A-1003",
+          "item": "Desk Lamp",
+          "quantity": 1,
+          "unit_price": 45.0,
+          "discount": 0,
+          "status": "cancelled"
+        },
+        {
+          "order_id": "A-1004",
+          "item": "Candle Set",
+          "quantity": 4,
+          "unit_price": 9.75,
+          "discount": 2.5,
+          "status": "completed"
+        }
+      ],
+      "expenses": [
+        {
+          "description": "Wholesale restock",
+          "category": "product_cost",
+          "amount": 40.0
+        },
+        {
+          "description": "Postage",
+          "category": "shipping",
+          "amount": 12.4
+        },
+        {
+          "description": "Marketplace fee",
+          "category": "platform_fees",
+          "amount": 8.3
+        },
+        {
+          "description": "Sponsored listing",
+          "category": "advertising",
+          "amount": 15.0
+        },
+        {
+          "description": "Carrier credit",
+          "category": "shipping",
+          "amount": -2.4
+        }
+      ]
+    },
+    {
+      "store_name": "Juniper Lane Goods",
+      "orders": [
+        {
+          "order_id": "JL-20931",
+          "item": "Oak Cutting Board",
+          "quantity": 25,
+          "unit_price": 48.99,
+          "discount": 60.0,
+          "status": "completed"
+        },
+        {
+          "order_id": "JL-20932",
+          "item": "Linen Apron",
+          "quantity": 2,
+          "unit_price": 22.0,
+          "discount": 0,
+          "status": "cancelled"
+        }
+      ],
+      "expenses": [
+        {
+          "description": "Supplier invoice 7731",
+          "category": "product_cost",
+          "amount": 640.0
+        },
+        {
+          "description": "Monthly software subscription",
+          "category": "other",
+          "amount": 29.0
+        }
+      ]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "store",
+      "orders",
+      "sales",
+      "refunds",
+      "revenue",
+      "expenses",
+      "total_expenses",
+      "net_profit"
+    ],
+    "properties": {
+      "store": {
+        "type": "string",
+        "x-from-fact": "store_name",
+        "description": "Store name copied exactly."
+      },
+      "orders": {
+        "type": "array",
+        "description": "One entry per order line, in input order.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "order_id",
+            "status",
+            "line_total"
+          ],
+          "properties": {
+            "order_id": {
+              "type": "string",
+              "x-from-fact": "orders[].order_id",
+              "description": "Order number copied exactly."
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "completed",
+                "cancelled",
+                "refunded"
+              ],
+              "description": "Normalized status."
+            },
+            "line_total": {
+              "type": "number",
+              "description": "quantity x unit_price minus discount, 2 decimals."
+            }
+          }
+        }
+      },
+      "sales": {
+        "type": "number",
+        "description": "Sum of line_total of completed and refunded orders."
+      },
+      "refunds": {
+        "type": "number",
+        "description": "Sum of line_total of refunded orders."
+      },
+      "revenue": {
+        "type": "number",
+        "description": "sales minus refunds."
+      },
+      "expenses": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "product_cost",
+          "shipping",
+          "platform_fees",
+          "advertising",
+          "other"
+        ],
+        "properties": {
+          "product_cost": {
+            "type": "number",
+            "description": "Sum of product_cost ledger lines."
+          },
+          "shipping": {
+            "type": "number",
+            "description": "Sum of shipping ledger lines."
+          },
+          "platform_fees": {
+            "type": "number",
+            "description": "Sum of platform_fees ledger lines."
+          },
+          "advertising": {
+            "type": "number",
+            "description": "Sum of advertising ledger lines."
+          },
+          "other": {
+            "type": "number",
+            "description": "Sum of other ledger lines."
+          }
+        }
+      },
+      "total_expenses": {
+        "type": "number",
+        "description": "Sum of the five expense categories."
+      },
+      "net_profit": {
+        "type": "number",
+        "description": "revenue minus total_expenses; may be negative."
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "15735"
+  ]
+}
