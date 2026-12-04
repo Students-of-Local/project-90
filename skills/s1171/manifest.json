@@ -1,0 +1,144 @@
+{
+  "id": "s1171",
+  "title": "Compute balances and totals from office ledger records",
+  "domain": "office-admin-compute",
+  "version": "0.1.0",
+  "fulfills": [
+    "s1171"
+  ],
+  "scope": "Given a ledger or record excerpt containing account opening balances, transactions, line amounts, or commission inputs, compute the requested balance, total, or commission figures and return them as a JSON object.",
+  "tags": [
+    "balance",
+    "total",
+    "commission",
+    "ledger",
+    "arithmetic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Read the ledger excerpt and compute the requested balance, total, or commission figures. Return them as a JSON object.",
+  "facts_schema": {
+    "type": "object",
+    "required": [
+      "account_name",
+      "opening_balance",
+      "transactions",
+      "commission_rate_percent",
+      "sales_total"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "account_name": {
+        "type": "string",
+        "description": "The account name exactly as written in the ledger header, without any trailing punctuation."
+      },
+      "opening_balance": {
+        "type": "number",
+        "description": "The opening balance stated for the account, in dollars, as a signed number."
+      },
+      "transactions": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "date",
+            "kind",
+            "amount"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "date": {
+              "type": "string",
+              "description": "The transaction date as written."
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "debit",
+                "credit"
+              ],
+              "x-cues": {
+                "debit": [
+                  "debit",
+                  "dr",
+                  "charge",
+                  "withdrawal"
+                ],
+                "credit": [
+                  "credit",
+                  "cr",
+                  "deposit",
+                  "payment"
+                ]
+              },
+              "description": "Whether the line increases (debit) or decreases (credit) the balance."
+            },
+            "amount": {
+              "type": "number",
+              "description": "The unsigned amount of the line in dollars."
+            }
+          }
+        }
+      },
+      "commission_rate_percent": {
+        "type": "number",
+        "x-percent": true,
+        "description": "The commission rate stated as a percent (for example 4.5%)."
+      },
+      "sales_total": {
+        "type": "number",
+        "description": "The gross sales figure in dollars with thousands separators removed."
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "account_name": "Harbor Supply Co",
+      "opening_balance": 1200.5,
+      "transactions": [
+        {
+          "date": "2026-01-04",
+          "kind": "debit",
+          "amount": 300
+        },
+        {
+          "date": "2026-01-09",
+          "kind": "credit",
+          "amount": 125.25
+        }
+      ],
+      "commission_rate_percent": 4.5,
+      "sales_total": 233000
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "account_name",
+      "closing_balance",
+      "commission"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "account_name": {
+        "type": "string",
+        "x-from-fact": "account_name"
+      },
+      "closing_balance": {
+        "type": "number"
+      },
+      "commission": {
+        "type": "number"
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "9715"
+  ]
+}
