@@ -1,0 +1,223 @@
+{
+  "id": "s0668",
+  "title": "Maintain student attendance records, grades, and other required records",
+  "domain": "Educational Instruction and Library Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0668"
+  ],
+  "scope": "Given a registrar-style record packet (attendance log rows, grade entries, and required-record fields for students in one course), produce a maintained record summary: per-student attendance counts, attendance rate, letter grade and grade-point, and a record status flag, following fixed institutional conventions.",
+  "tags": [
+    "attendance",
+    "grades",
+    "records",
+    "postsecondary",
+    "registrar"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Maintain the attendance records and grades for these students and return the summary.",
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "course",
+      "term",
+      "students"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "course": {
+        "type": "string",
+        "x-from-fact": "course"
+      },
+      "term": {
+        "type": "string",
+        "x-from-fact": "term"
+      },
+      "students": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "student_id",
+            "name",
+            "sessions_held",
+            "sessions_attended",
+            "attendance_rate",
+            "letter_grade",
+            "grade_points",
+            "record_status"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "student_id": {
+              "type": "string",
+              "x-from-fact": "students[].student_id"
+            },
+            "name": {
+              "type": "string",
+              "x-from-fact": "students[].name"
+            },
+            "sessions_held": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "sessions_attended": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "attendance_rate": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 100
+            },
+            "letter_grade": {
+              "type": "string",
+              "enum": [
+                "A",
+                "A-",
+                "B+",
+                "B",
+                "B-",
+                "C+",
+                "C",
+                "C-",
+                "D",
+                "F",
+                "INC",
+                "W"
+              ]
+            },
+            "grade_points": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 4
+            },
+            "record_status": {
+              "type": "string",
+              "enum": [
+                "complete",
+                "incomplete",
+                "withdrawn"
+              ]
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_schema": {
+    "type": "object",
+    "required": [
+      "course",
+      "term",
+      "students"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "course": {
+        "type": "string",
+        "description": "the course code and title exactly as written in the register header, without the trailing section number (e.g. `COMM 210 Public Speaking`)"
+      },
+      "term": {
+        "type": "string",
+        "description": "the term label exactly as written (e.g. `Fall 2025`)"
+      },
+      "students": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "student_id",
+            "name",
+            "sessions_held",
+            "sessions_attended",
+            "sessions_excused",
+            "final_mark",
+            "withdrew"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "student_id": {
+              "type": "string",
+              "description": "the student ID exactly as written, e.g. `S-40718`"
+            },
+            "name": {
+              "type": "string",
+              "description": "the student's name exactly as written, including capitalization, e.g. `Harbor Supply Co` style multi-word names kept intact"
+            },
+            "sessions_held": {
+              "type": "integer",
+              "description": "the number of class sessions held in the term, a whole number"
+            },
+            "sessions_attended": {
+              "type": "integer",
+              "description": "the number of sessions the student was marked present, a whole number"
+            },
+            "sessions_excused": {
+              "type": "integer",
+              "description": "the number of sessions marked excused, a whole number, counted as neither attended nor missed"
+            },
+            "final_mark": {
+              "type": "number",
+              "description": "the final numeric percentage score, as written with two decimals or fewer"
+            },
+            "withdrew": {
+              "type": "string",
+              "enum": [
+                "yes",
+                "no"
+              ],
+              "x-cues": {
+                "yes": [
+                  "withdrew",
+                  "withdrawal",
+                  "dropped"
+                ],
+                "no": [
+                  "enrolled",
+                  "active"
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "course": "COMM 210 Public Speaking",
+      "term": "Fall 2025",
+      "students": [
+        {
+          "student_id": "S-40718",
+          "name": "Harbor Supply Co",
+          "sessions_held": 20,
+          "sessions_attended": 18,
+          "sessions_excused": 1,
+          "final_mark": 84.5,
+          "withdrew": "no"
+        },
+        {
+          "student_id": "S-40719",
+          "name": "Maren Quill",
+          "sessions_held": 20,
+          "sessions_attended": 12,
+          "sessions_excused": 0,
+          "final_mark": 58.0,
+          "withdrew": "yes"
+        }
+      ]
+    }
+  ],
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "6293"
+  ]
+}
