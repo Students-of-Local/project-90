@@ -45,7 +45,7 @@ SPEC_MAX_TOKENS = 16_000
 GEN_MAX_TOKENS = 16_000
 TEST_TIMEOUT = 120
 GEN_TIMEOUT = 300
-FIX_ROUNDS = 3
+FIX_ROUNDS = 5
 FIX_ROWS = 10  # failing dev rows shown per fix prompt
 FIX_CLIP = 1500  # characters kept of each shown field
 DEV_WORKERS = 4
@@ -852,7 +852,7 @@ class Author:
         return rows
 
     def dev_eval(self, ctx: StageContext) -> None:
-        """0 failures over the dev and validation rows in two consecutive evaluations, with up to 3 fix rounds that
+        """0 failures over the dev and validation rows in two consecutive evaluations, with up to 5 fix rounds that
         may change only SKILL.md, render.py, and the manifest's FIX_KEYS; render.py exists if and only if the manifest
         names it.
 
@@ -903,8 +903,10 @@ class Author:
                 failing = best[1]
             on_validation = sum(str(t["case_id"]).startswith("v-") for t in failing)
             if round_no == FIX_ROUNDS:
-                raise QueueError(f"dev {len(failing)} failures ({len(failing) - on_validation} dev, {on_validation} "
-                                 f"validation) after {FIX_ROUNDS} fix rounds")
+                raise DeterministicGate(
+                    f"dev {len(failing)} failures ({len(failing) - on_validation} dev, {on_validation} "
+                    f"validation) after {FIX_ROUNDS} fix rounds"
+                )
             allowed = {paths["skill"], paths["render"], paths["manifest"]}
             render, manifest = ctx.worktree / paths["render"], ctx.worktree / paths["manifest"]
             before_existed = manifest.is_file() and not manifest.is_symlink()

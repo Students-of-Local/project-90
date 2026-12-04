@@ -115,8 +115,10 @@ class BestRound(Wiring):
         start = (self.worktree / MANIFEST_PATH).read_bytes()
         fixes = [{SKILL_MD_PATH: skill_md("Alpha")}, {SKILL_MD_PATH: skill_md("Bravo")},
                  {SKILL_MD_PATH: skill_md("Charlie"), MANIFEST_PATH: self.described("charlie count")}]
+        fixes += [{SKILL_MD_PATH: skill_md(f"Extra {n}")} for n in range(4, FIX_ROUNDS + 1)]
+        results = [(10, 6, "r0"), (2, 1, "r1")] + [(30, 10, f"r{n}") for n in range(2, FIX_ROUNDS + 1)]
         with self.assertRaisesRegex(QueueError, rf"^dev 3 failures \(2 dev, 1 validation\) after {FIX_ROUNDS} fix rounds$"):
-            self.loop([(10, 6, "r0"), (2, 1, "r1"), (30, 10, "r2"), (30, 10, "r3")], fixes)
+            self.loop(results, fixes)
         self.assertEqual((self.worktree / SKILL_MD_PATH).read_text(), skill_md("Alpha"))
         self.assertEqual((self.worktree / MANIFEST_PATH).read_bytes(), start)
         self.assertIn("FIX: r1 name", self.prompt(2))
@@ -124,11 +126,16 @@ class BestRound(Wiring):
     def test_case_7_a_tie_keeps_the_earlier_round(self) -> None:
         generator = (self.worktree / SKILL_MD_PATH).read_text()
         fixes = [{SKILL_MD_PATH: skill_md("Alpha")}, {SKILL_MD_PATH: skill_md("Bravo")}, {SKILL_MD_PATH: skill_md("Charlie")}]
-        with self.assertRaisesRegex(QueueError, r"^dev 5 failures \(4 dev, 1 validation\) after 3 fix rounds$"):
-            self.loop([(4, 1, "r0"), (4, 1, "r1"), (4, 1, "r2"), (4, 1, "r3")], fixes)
+        fixes += [{SKILL_MD_PATH: skill_md(f"Extra {n}")} for n in range(4, FIX_ROUNDS + 1)]
+        results = [(4, 1, f"r{n}") for n in range(FIX_ROUNDS + 1)]
+        with self.assertRaisesRegex(QueueError, rf"^dev 5 failures \(4 dev, 1 validation\) after {FIX_ROUNDS} fix rounds$"):
+            self.loop(results, fixes)
         self.assertEqual((self.worktree / SKILL_MD_PATH).read_text(), generator)  # round 0 is the best
         self.assertIn("# Alpha", self.prompt(1))  # a tie is not worse, so fix 2 starts from round 1 as it is
-        self.assertEqual([re.search(r"Fix round (\d)", c["prompt"]).group(1) for c in self.router.calls], ["1", "2", "3"])
+        self.assertEqual(
+            [re.search(r"Fix round (\d)", c["prompt"]).group(1) for c in self.router.calls],
+            [str(n) for n in range(1, FIX_ROUNDS + 1)],
+        )
 
     def test_case_8_a_round_that_passes_passes_there(self) -> None:
         fixes = [{SKILL_MD_PATH: skill_md("Alpha")}, {SKILL_MD_PATH: skill_md("Bravo")}]

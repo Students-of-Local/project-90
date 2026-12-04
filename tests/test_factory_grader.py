@@ -744,12 +744,16 @@ class DevEvalStage(Harness):
         self.assertEqual((self.worktree / CHECK_PATH).read_text(), before)
         self.assertEqual(self.dev_outcomes(), [("claude-haiku-5-5", False)])
 
-    def test_case_20_still_failing_after_3_rounds(self) -> None:
+    def test_case_20_still_failing_after_fix_rounds(self) -> None:
+        from p90.factory.author import FIX_ROUNDS
         fix = lambda n: (reply({SKILL_MD_PATH: f"---\nname: demo-fam\ndescription: try {n}\n---\n\n# Try {n}\n"}), "claude-haiku-5-5")  # noqa: E731
-        with self.assertRaisesRegex(QueueError, r"^dev 2 failures \(2 dev, 0 validation\) after 3 fix rounds$"):
-            self.run_dev([2, 2, 2, 2], [fix(1), fix(2), fix(3)])
-        self.assertEqual([re.search(r"Fix round (\d)", c["prompt"]).group(1) for c in self.router.calls], ["1", "2", "3"])
-        self.assertEqual(self.dev_outcomes(), [("claude-haiku-5-5", False)] * 3)
+        with self.assertRaisesRegex(QueueError, rf"^dev 2 failures \(2 dev, 0 validation\) after {FIX_ROUNDS} fix rounds$"):
+            self.run_dev([2] * (FIX_ROUNDS + 1), [fix(n) for n in range(1, FIX_ROUNDS + 1)])
+        self.assertEqual(
+            [re.search(r"Fix round (\d)", c["prompt"]).group(1) for c in self.router.calls],
+            [str(n) for n in range(1, FIX_ROUNDS + 1)],
+        )
+        self.assertEqual(self.dev_outcomes(), [("claude-haiku-5-5", False)] * FIX_ROUNDS)
 
     def test_a_graded_file_changed_during_the_stage_is_refused(self) -> None:
         """76-2: the checker, its test file, gen/, the dev cases, manifest and protocol stay as committed."""

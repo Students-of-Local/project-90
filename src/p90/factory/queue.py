@@ -34,6 +34,13 @@ from p90.webhook import emit_webhook_event
 
 LOG = logging.getLogger("p90.factory")
 STAGES = ("claimed", "spec", "generator", "dev_eval", "heldout", "certified", "pr")
+
+
+def _resume_order(row: Mapping) -> tuple[int, int, int, str]:
+    """Prioritize furthest stage, then fewer attempts, then untouched rows before rewound/parked rows."""
+    stage = str(row["stage"])
+    rank = -STAGES.index(stage) if stage in STAGES else 1
+    return (rank, int(row["attempts"]), 1 if row.get("parked_reason") else 0, str(row["id"]))
 STATUSES = ("queued", "running", "done", "failed")
 DEFAULT_SEEDS = (0, 1, 2)
 MAX_ATTEMPTS = 3  # tries of one stage before the family is marked failed for a person to look at
@@ -1642,7 +1649,7 @@ class Queue:
             raise QueueError(f"family {family_id} is not queued")
         self.ledger.reconcile_orphans()
         self.wakes = []
-        for row in self.rows():
+        for row in sorted(self.rows(), key=_resume_order):
             if row["status"] in ("done", "failed") or family_id not in (None, row["id"]):
                 continue
             if gate is not None and not gate():
