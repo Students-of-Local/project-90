@@ -1,0 +1,427 @@
+{
+  "id": "s0038",
+  "title": "Payroll deductions: compute, withhold and account for one employee's paycheck",
+  "domain": "Management Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0038"
+  ],
+  "scope": "Given a payroll register extract, deduction elections and federal withholding tables for one employee and one pay period, compute every payroll deduction (retirement, health premium, federal and state income tax, Social Security, Medicare, garnishment, union dues), the net pay and the federal tax deposit, and answer as one JSON object.",
+  "tags": [
+    "payroll",
+    "withholding",
+    "deductions",
+    "FICA",
+    "net pay"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1536,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is a payroll register line, the employee's deduction elections and the withholding tables. Work out every payroll deduction, withhold it, and give the net pay and the federal tax deposit for this pay period.",
+  "facts_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "employee_name",
+      "filing_status",
+      "regular_pay",
+      "overtime_pay",
+      "retirement_type",
+      "retirement_pct",
+      "health_premium",
+      "state_rate_pct",
+      "ytd_ss_wages",
+      "ss_wage_base",
+      "garnishment",
+      "union_dues",
+      "single_brackets",
+      "married_brackets"
+    ],
+    "properties": {
+      "employee_name": {
+        "type": "string",
+        "description": "Employee name exactly as printed on the payroll register, first and last name only, no ID number or title (`Marisol Quenby`)."
+      },
+      "filing_status": {
+        "type": "string",
+        "enum": [
+          "single",
+          "married"
+        ],
+        "x-cues": {
+          "single": [
+            "Single",
+            "Single or Married filing separately"
+          ],
+          "married": [
+            "Married filing jointly",
+            "Married"
+          ]
+        },
+        "x-task-values": {
+          "8873": [
+            "single",
+            "married"
+          ]
+        },
+        "description": "The employee's own withholding filing status line; it decides which bracket table applies."
+      },
+      "regular_pay": {
+        "type": "number",
+        "description": "Regular earnings for this pay period in dollars, no $ sign or commas (2400.00)."
+      },
+      "overtime_pay": {
+        "type": "number",
+        "description": "Overtime earnings for this pay period in dollars; 0 when none were paid."
+      },
+      "retirement_type": {
+        "type": "string",
+        "enum": [
+          "traditional",
+          "roth"
+        ],
+        "x-cues": {
+          "traditional": [
+            "Traditional 401(k)",
+            "pre-tax 401(k)"
+          ],
+          "roth": [
+            "Roth 401(k)",
+            "after-tax 401(k)"
+          ]
+        },
+        "x-task-values": {
+          "8873": [
+            "traditional",
+            "roth"
+          ]
+        },
+        "description": "Kind of 401(k) deferral the employee elected."
+      },
+      "retirement_pct": {
+        "type": "number",
+        "x-percent": true,
+        "description": "Elected 401(k) deferral as a percent of gross pay, number only (5 for 5%)."
+      },
+      "health_premium": {
+        "type": "number",
+        "description": "Employee health premium per pay period in dollars (Section 125 pre-tax); 0 when none."
+      },
+      "state_rate_pct": {
+        "type": "number",
+        "x-percent": true,
+        "description": "Flat state income tax rate as a percent of taxable wages, number only (3 for 3%)."
+      },
+      "ytd_ss_wages": {
+        "type": "number",
+        "description": "Social Security wages paid year to date before this paycheck, in dollars, no commas."
+      },
+      "ss_wage_base": {
+        "type": "number",
+        "description": "Annual Social Security wage base in dollars, no commas (168600.00)."
+      },
+      "garnishment": {
+        "type": "number",
+        "description": "Court-ordered garnishment withheld per pay period in dollars; 0 when none."
+      },
+      "union_dues": {
+        "type": "number",
+        "description": "Union dues withheld per pay period in dollars; 0 when none."
+      },
+      "single_brackets": {
+        "type": "array",
+        "description": "Rows of the per-pay-period federal withholding table for single employees, ascending by over.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "over",
+            "base",
+            "rate_pct"
+          ],
+          "properties": {
+            "over": {
+              "type": "number",
+              "description": "Lower limit of the row in dollars (taxable wages over this amount)."
+            },
+            "base": {
+              "type": "number",
+              "description": "Dollar withholding already owed at the lower limit of the row."
+            },
+            "rate_pct": {
+              "type": "number",
+              "x-percent": true,
+              "description": "Percent applied to wages above the lower limit, number only (12 for 12%)."
+            }
+          }
+        }
+      },
+      "married_brackets": {
+        "type": "array",
+        "description": "Rows of the per-pay-period federal withholding table for married employees, ascending by over.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "over",
+            "base",
+            "rate_pct"
+          ],
+          "properties": {
+            "over": {
+              "type": "number",
+              "description": "Lower limit of the row in dollars (taxable wages over this amount)."
+            },
+            "base": {
+              "type": "number",
+              "description": "Dollar withholding already owed at the lower limit of the row."
+            },
+            "rate_pct": {
+              "type": "number",
+              "x-percent": true,
+              "description": "Percent applied to wages above the lower limit, number only (12 for 12%)."
+            }
+          }
+        }
+      }
+    }
+  },
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "employee_name",
+      "filing_status",
+      "retirement_type",
+      "gross_pay",
+      "retirement_deferral",
+      "health_premium",
+      "fica_wages",
+      "taxable_wages",
+      "federal_withholding",
+      "state_withholding",
+      "social_security_status",
+      "social_security",
+      "medicare",
+      "garnishment",
+      "union_dues",
+      "total_deductions",
+      "net_pay",
+      "federal_deposit"
+    ],
+    "properties": {
+      "employee_name": {
+        "type": "string",
+        "x-from-fact": "employee_name",
+        "description": "Employee name copied exactly."
+      },
+      "filing_status": {
+        "type": "string",
+        "enum": [
+          "single",
+          "married"
+        ],
+        "description": "Filing status used to pick the bracket table."
+      },
+      "retirement_type": {
+        "type": "string",
+        "enum": [
+          "traditional",
+          "roth"
+        ],
+        "description": "traditional lowers taxable wages; roth does not."
+      },
+      "gross_pay": {
+        "type": "number",
+        "description": "Regular plus overtime pay."
+      },
+      "retirement_deferral": {
+        "type": "number",
+        "description": "Gross pay times the 401(k) percent."
+      },
+      "health_premium": {
+        "type": "number",
+        "description": "Health premium withheld."
+      },
+      "fica_wages": {
+        "type": "number",
+        "description": "Gross pay minus health premium."
+      },
+      "taxable_wages": {
+        "type": "number",
+        "description": "Wages subject to federal and state income tax."
+      },
+      "federal_withholding": {
+        "type": "number",
+        "description": "Federal income tax withheld from the table."
+      },
+      "state_withholding": {
+        "type": "number",
+        "description": "State income tax withheld."
+      },
+      "social_security_status": {
+        "type": "string",
+        "enum": [
+          "full",
+          "partial",
+          "none"
+        ],
+        "description": "full: all FICA wages are taxed for Social Security; partial: the wage base is reached during this check; none: year-to-date wages already at or over the base."
+      },
+      "social_security": {
+        "type": "number",
+        "description": "Employee Social Security tax withheld."
+      },
+      "medicare": {
+        "type": "number",
+        "description": "Employee Medicare tax withheld."
+      },
+      "garnishment": {
+        "type": "number",
+        "description": "Garnishment withheld."
+      },
+      "union_dues": {
+        "type": "number",
+        "description": "Union dues withheld."
+      },
+      "total_deductions": {
+        "type": "number",
+        "description": "Sum of all eight deductions."
+      },
+      "net_pay": {
+        "type": "number",
+        "description": "Gross pay minus total deductions."
+      },
+      "federal_deposit": {
+        "type": "number",
+        "description": "Federal income tax withheld plus employee and employer Social Security and Medicare."
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "employee_name": "Marisol Quenby",
+      "filing_status": "single",
+      "regular_pay": 2400.0,
+      "overtime_pay": 150.0,
+      "retirement_type": "traditional",
+      "retirement_pct": 5,
+      "health_premium": 120.0,
+      "state_rate_pct": 3,
+      "ytd_ss_wages": 12000.0,
+      "ss_wage_base": 168600.0,
+      "garnishment": 75.0,
+      "union_dues": 25.0,
+      "single_brackets": [
+        {
+          "over": 0,
+          "base": 0,
+          "rate_pct": 0
+        },
+        {
+          "over": 600,
+          "base": 0,
+          "rate_pct": 10
+        },
+        {
+          "over": 1500,
+          "base": 90,
+          "rate_pct": 12
+        },
+        {
+          "over": 3000,
+          "base": 270,
+          "rate_pct": 22
+        }
+      ],
+      "married_brackets": [
+        {
+          "over": 0,
+          "base": 0,
+          "rate_pct": 0
+        },
+        {
+          "over": 1000,
+          "base": 0,
+          "rate_pct": 10
+        },
+        {
+          "over": 2500,
+          "base": 150,
+          "rate_pct": 12
+        },
+        {
+          "over": 4500,
+          "base": 390,
+          "rate_pct": 22
+        }
+      ]
+    },
+    {
+      "employee_name": "Tavian Brooks",
+      "filing_status": "married",
+      "regular_pay": 3000.0,
+      "overtime_pay": 0,
+      "retirement_type": "roth",
+      "retirement_pct": 10,
+      "health_premium": 100.0,
+      "state_rate_pct": 4,
+      "ytd_ss_wages": 167000.0,
+      "ss_wage_base": 168600.0,
+      "garnishment": 0,
+      "union_dues": 0,
+      "single_brackets": [
+        {
+          "over": 0,
+          "base": 0,
+          "rate_pct": 0
+        },
+        {
+          "over": 600,
+          "base": 0,
+          "rate_pct": 10
+        },
+        {
+          "over": 1500,
+          "base": 90,
+          "rate_pct": 12
+        },
+        {
+          "over": 3000,
+          "base": 270,
+          "rate_pct": 22
+        }
+      ],
+      "married_brackets": [
+        {
+          "over": 0,
+          "base": 0,
+          "rate_pct": 0
+        },
+        {
+          "over": 1000,
+          "base": 0,
+          "rate_pct": 10
+        },
+        {
+          "over": 2500,
+          "base": 150,
+          "rate_pct": 12
+        },
+        {
+          "over": 4500,
+          "base": 390,
+          "rate_pct": 22
+        }
+      ]
+    }
+  ],
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "8873"
+  ]
+}
