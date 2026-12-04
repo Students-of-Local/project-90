@@ -1,0 +1,320 @@
+{
+  "id": "s0339",
+  "title": "Computer Network Support Specialists: Configure and define parameters for installation or testing of local area network",
+  "domain": "Computer and Mathematical Occupations",
+  "version": "0.2.0",
+  "fulfills": [
+    "s0339"
+  ],
+  "scope": "Read a network equipment work order (routers, switches, hubs, controllers, multiplexers on a LAN or WAN, each marked install or test) and output the configuration profile, management host number, test step and usable port count for every device as one JSON object.",
+  "tags": [
+    "network",
+    "LAN",
+    "WAN",
+    "router",
+    "switch",
+    "provisioning"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 2048,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is a work order listing network devices (routers, switches, hubs, controllers, multiplexers) to install or test on a LAN or WAN. Define the configuration parameters for each device: profile, management address number, test step and usable ports.",
+  "facts_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "site_name",
+      "first_mgmt_host",
+      "devices"
+    ],
+    "properties": {
+      "site_name": {
+        "type": "string",
+        "description": "The customer or site name exactly as written in the work order, without any label such as 'Site:' (for example `Harbor Supply Co`)."
+      },
+      "first_mgmt_host": {
+        "type": "integer",
+        "description": "The host number (last octet only) of the first management address to hand out, as a bare number between 2 and 200 (21 for an order that says start at 10.20.5.21 or .21)."
+      },
+      "devices": {
+        "type": "array",
+        "description": "Every device row of the work order, in the order the document lists them (between 2 and 10 devices).",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "hostname",
+            "device_type",
+            "segment",
+            "work",
+            "ports",
+            "uplink_ports"
+          ],
+          "properties": {
+            "hostname": {
+              "type": "string",
+              "description": "The device hostname exactly as written, same capitalization and hyphens (`SW-ACC-02`, `rtr-edge-01`)."
+            },
+            "device_type": {
+              "type": "string",
+              "description": "Kind of equipment named for the device.",
+              "enum": [
+                "router",
+                "switch",
+                "hub",
+                "controller",
+                "multiplexer"
+              ],
+              "x-cues": {
+                "router": [
+                  "router",
+                  "edge router",
+                  "gateway router"
+                ],
+                "switch": [
+                  "switch",
+                  "access switch",
+                  "L3 switch"
+                ],
+                "hub": [
+                  "hub",
+                  "repeater hub"
+                ],
+                "controller": [
+                  "controller",
+                  "wireless controller",
+                  "WLAN controller"
+                ],
+                "multiplexer": [
+                  "multiplexer",
+                  "mux"
+                ]
+              },
+              "x-task-values": {
+                "18990": [
+                  "router",
+                  "switch",
+                  "hub",
+                  "controller",
+                  "multiplexer"
+                ]
+              }
+            },
+            "segment": {
+              "type": "string",
+              "description": "The network the device sits on: lan means the local area network side, wan means the wide area network or carrier side.",
+              "enum": [
+                "lan",
+                "wan"
+              ],
+              "x-cues": {
+                "lan": [
+                  "LAN",
+                  "campus",
+                  "inside network"
+                ],
+                "wan": [
+                  "WAN",
+                  "carrier circuit",
+                  "ISP handoff"
+                ]
+              },
+              "x-task-values": {
+                "18990": [
+                  "lan",
+                  "wan"
+                ]
+              }
+            },
+            "work": {
+              "type": "string",
+              "description": "The work requested for this device: install means configure it for installation, test means prepare it for testing.",
+              "enum": [
+                "install",
+                "test"
+              ],
+              "x-cues": {
+                "install": [
+                  "Install",
+                  "installation",
+                  "deploy"
+                ],
+                "test": [
+                  "Test",
+                  "acceptance test",
+                  "verify"
+                ]
+              },
+              "x-task-values": {
+                "18990": [
+                  "install",
+                  "test"
+                ]
+              }
+            },
+            "ports": {
+              "type": "integer",
+              "description": "Total number of ports on the device, as the plain number written (at least 1)."
+            },
+            "uplink_ports": {
+              "type": "integer",
+              "description": "Number of those ports reserved for uplink or trunk use (0 up to ports)."
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "site_name": "Harbor Supply Co",
+      "first_mgmt_host": 21,
+      "devices": [
+        {
+          "hostname": "rtr-edge-01",
+          "device_type": "router",
+          "segment": "wan",
+          "work": "install",
+          "ports": 4,
+          "uplink_ports": 1
+        },
+        {
+          "hostname": "SW-ACC-02",
+          "device_type": "switch",
+          "segment": "lan",
+          "work": "test",
+          "ports": 26,
+          "uplink_ports": 2
+        },
+        {
+          "hostname": "HUB-03",
+          "device_type": "hub",
+          "segment": "lan",
+          "work": "install",
+          "ports": 8,
+          "uplink_ports": 0
+        },
+        {
+          "hostname": "mux-04",
+          "device_type": "multiplexer",
+          "segment": "wan",
+          "work": "test",
+          "ports": 16,
+          "uplink_ports": 2
+        }
+      ]
+    },
+    {
+      "site_name": "Quillon Depot",
+      "first_mgmt_host": 40,
+      "devices": [
+        {
+          "hostname": "Core-R1",
+          "device_type": "router",
+          "segment": "lan",
+          "work": "test",
+          "ports": 8,
+          "uplink_ports": 2
+        },
+        {
+          "hostname": "WLC-7",
+          "device_type": "controller",
+          "segment": "lan",
+          "work": "install",
+          "ports": 4,
+          "uplink_ports": 1
+        }
+      ]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "site_name",
+      "devices",
+      "managed_devices",
+      "total_access_ports"
+    ],
+    "properties": {
+      "site_name": {
+        "type": "string",
+        "x-from-fact": "site_name",
+        "description": "Site name copied unchanged."
+      },
+      "devices": {
+        "type": "array",
+        "description": "One record per device, in input order.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "hostname",
+            "profile",
+            "check",
+            "mgmt_host",
+            "access_ports"
+          ],
+          "properties": {
+            "hostname": {
+              "type": "string",
+              "x-from-fact": "devices[].hostname",
+              "description": "Hostname copied unchanged."
+            },
+            "profile": {
+              "type": "string",
+              "enum": [
+                "wan_edge",
+                "lan_core",
+                "lan_access",
+                "shared_hub",
+                "wlan_ctrl",
+                "tdm_mux"
+              ],
+              "description": "Configuration profile for the device."
+            },
+            "check": {
+              "type": "string",
+              "enum": [
+                "apply_config",
+                "ping_test",
+                "loopback_test",
+                "link_light_test"
+              ],
+              "description": "The step to carry out on the device."
+            },
+            "mgmt_host": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 254,
+              "description": "Management host number, 0 for an unmanaged hub."
+            },
+            "access_ports": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "ports minus uplink_ports."
+            }
+          }
+        }
+      },
+      "managed_devices": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Count of devices that received a management host number."
+      },
+      "total_access_ports": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Sum of access_ports over all devices."
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "18990"
+  ]
+}
