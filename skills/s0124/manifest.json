@@ -1,0 +1,345 @@
+{
+  "id": "s0124",
+  "title": "Examine accounting records for method appropriateness and statutory compliance",
+  "domain": "Business and Financial Operations Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0124"
+  ],
+  "scope": "Given a taxpayer ledger excerpt (entity type, three-year average gross receipts, accounting method on file, and ledger entries with type, treatment and amount), decide whether the overall method is permitted, whether each entry's treatment complies, and the examiner's conclusion. Returns one JSON object.",
+  "tags": [
+    "tax examiner",
+    "revenue agent",
+    "accounting method",
+    "compliance",
+    "ledger review"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1500,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is a taxpayer's ledger excerpt. Examine the accounting records and tell me whether the accounting method used and each entry's treatment are appropriate and in compliance with the statutory rules.",
+  "facts_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "taxpayer",
+      "entity_type",
+      "avg_gross_receipts",
+      "method_elected",
+      "lines"
+    ],
+    "properties": {
+      "taxpayer": {
+        "type": "string",
+        "description": "The taxpayer name exactly as written in the input, with any suffix such as Co or LLC and original capitalization (Harbor Supply Co); no label or punctuation around it."
+      },
+      "entity_type": {
+        "type": "string",
+        "enum": [
+          "c_corporation",
+          "s_corporation",
+          "sole_proprietor"
+        ],
+        "x-cues": {
+          "c_corporation": [
+            "C corporation",
+            "Form 1120 filer"
+          ],
+          "s_corporation": [
+            "S corporation",
+            "Form 1120-S filer"
+          ],
+          "sole_proprietor": [
+            "sole proprietor",
+            "Schedule C filer"
+          ]
+        },
+        "description": "Tax filing entity type of the taxpayer."
+      },
+      "avg_gross_receipts": {
+        "type": "integer",
+        "description": "Average annual gross receipts of the prior three years in whole dollars, digits only (no dollar sign, no commas)."
+      },
+      "method_elected": {
+        "type": "string",
+        "enum": [
+          "cash",
+          "accrual"
+        ],
+        "x-cues": {
+          "cash": [
+            "cash method",
+            "cash receipts and disbursements method"
+          ],
+          "accrual": [
+            "accrual method",
+            "accrual basis"
+          ]
+        },
+        "description": "Overall accounting method on file for the taxpayer."
+      },
+      "lines": {
+        "type": "array",
+        "minItems": 1,
+        "description": "Ledger entries under examination, in the order listed in the input.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "description",
+            "item_type",
+            "treatment",
+            "amount"
+          ],
+          "properties": {
+            "description": {
+              "type": "string",
+              "description": "The ledger entry description exactly as written, original capitalization, without the entry number or amount (Dock lease payment)."
+            },
+            "item_type": {
+              "type": "string",
+              "enum": [
+                "sales_revenue",
+                "operating_expense",
+                "equipment_purchase",
+                "bad_debt"
+              ],
+              "x-cues": {
+                "sales_revenue": [
+                  "sales revenue",
+                  "revenue"
+                ],
+                "operating_expense": [
+                  "operating expense",
+                  "expense account"
+                ],
+                "equipment_purchase": [
+                  "equipment purchase",
+                  "fixed asset purchase"
+                ],
+                "bad_debt": [
+                  "bad debt",
+                  "uncollectible account"
+                ]
+              },
+              "description": "Kind of ledger entry."
+            },
+            "treatment": {
+              "type": "string",
+              "enum": [
+                "recognized_when_earned",
+                "recognized_when_received",
+                "deducted_when_incurred",
+                "deducted_when_paid",
+                "capitalized_and_depreciated",
+                "expensed_immediately",
+                "direct_write_off",
+                "reserve_method"
+              ],
+              "x-cues": {
+                "recognized_when_earned": [
+                  "recognized when earned",
+                  "recognized at invoice date"
+                ],
+                "recognized_when_received": [
+                  "recognized when received",
+                  "recognized at collection"
+                ],
+                "deducted_when_incurred": [
+                  "deducted when incurred",
+                  "deducted at invoice date"
+                ],
+                "deducted_when_paid": [
+                  "deducted when paid",
+                  "deducted at payment"
+                ],
+                "capitalized_and_depreciated": [
+                  "capitalized and depreciated",
+                  "capitalized"
+                ],
+                "expensed_immediately": [
+                  "expensed immediately",
+                  "fully expensed in year of purchase"
+                ],
+                "direct_write_off": [
+                  "direct write-off",
+                  "specific charge-off"
+                ],
+                "reserve_method": [
+                  "reserve method",
+                  "allowance for doubtful accounts"
+                ]
+              },
+              "description": "How the books treated the entry."
+            },
+            "amount": {
+              "type": "integer",
+              "description": "Entry amount in whole dollars, digits only (no dollar sign, no commas)."
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "taxpayer": "Harbor Supply Co",
+      "entity_type": "c_corporation",
+      "avg_gross_receipts": 41250000,
+      "method_elected": "cash",
+      "lines": [
+        {
+          "description": "Customer invoices",
+          "item_type": "sales_revenue",
+          "treatment": "recognized_when_received",
+          "amount": 180000
+        },
+        {
+          "description": "Dock lease payment",
+          "item_type": "operating_expense",
+          "treatment": "deducted_when_paid",
+          "amount": 4200
+        },
+        {
+          "description": "Forklift",
+          "item_type": "equipment_purchase",
+          "treatment": "expensed_immediately",
+          "amount": 18500
+        }
+      ]
+    },
+    {
+      "taxpayer": "Pine Ridge Bakery",
+      "entity_type": "sole_proprietor",
+      "avg_gross_receipts": 920000,
+      "method_elected": "accrual",
+      "lines": [
+        {
+          "description": "Wholesale orders",
+          "item_type": "sales_revenue",
+          "treatment": "recognized_when_received",
+          "amount": 64000
+        },
+        {
+          "description": "Flour supplier bills",
+          "item_type": "operating_expense",
+          "treatment": "deducted_when_incurred",
+          "amount": 9100
+        },
+        {
+          "description": "Label printer",
+          "item_type": "equipment_purchase",
+          "treatment": "expensed_immediately",
+          "amount": 2500
+        },
+        {
+          "description": "Past-due cafe account",
+          "item_type": "bad_debt",
+          "treatment": "reserve_method",
+          "amount": 1300
+        }
+      ]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "taxpayer",
+      "method_elected",
+      "method_permitted",
+      "entries",
+      "exception_count",
+      "conclusion"
+    ],
+    "properties": {
+      "taxpayer": {
+        "type": "string",
+        "x-from-fact": "taxpayer"
+      },
+      "method_elected": {
+        "type": "string",
+        "enum": [
+          "cash",
+          "accrual"
+        ]
+      },
+      "method_permitted": {
+        "type": "string",
+        "enum": [
+          "permitted",
+          "not_permitted"
+        ]
+      },
+      "entries": {
+        "type": "array",
+        "minItems": 1,
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "description",
+            "item_type",
+            "treatment",
+            "decision"
+          ],
+          "properties": {
+            "description": {
+              "type": "string",
+              "x-from-fact": "lines[].description"
+            },
+            "item_type": {
+              "type": "string",
+              "enum": [
+                "sales_revenue",
+                "operating_expense",
+                "equipment_purchase",
+                "bad_debt"
+              ]
+            },
+            "treatment": {
+              "type": "string",
+              "enum": [
+                "recognized_when_earned",
+                "recognized_when_received",
+                "deducted_when_incurred",
+                "deducted_when_paid",
+                "capitalized_and_depreciated",
+                "expensed_immediately",
+                "direct_write_off",
+                "reserve_method"
+              ]
+            },
+            "decision": {
+              "type": "string",
+              "enum": [
+                "compliant",
+                "exception"
+              ]
+            }
+          }
+        }
+      },
+      "exception_count": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "conclusion": {
+        "type": "string",
+        "enum": [
+          "no_change",
+          "adjust_entries",
+          "change_method"
+        ]
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "5299"
+  ]
+}
