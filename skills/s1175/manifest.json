@@ -1,0 +1,342 @@
+{
+  "id": "s1175",
+  "title": "Reservation and Transportation Ticket Agents and Travel Clerks: Determine whether space is available on travel dates",
+  "domain": "Office and Administrative Support Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s1175"
+  ],
+  "scope": "Given a travel inventory chart (capacity, booked, sale status per date and cabin) and an ordered list of customer requests, decide for each request whether space is available on the requested date and cabin and assign space numbers when it is, tracking running bookings.",
+  "tags": [
+    "reservations",
+    "availability",
+    "ticketing",
+    "inventory",
+    "travel"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 2048,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is the seat inventory for our service and a list of customer requests with travel dates, cabins and party sizes. For each request, in order, tell me whether space is available and assign the seat numbers when it is.",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "results": {
+        "type": "array",
+        "description": "One result per customer request, in request order.",
+        "items": {
+          "type": "object",
+          "properties": {
+            "customer": {
+              "type": "string",
+              "x-from-fact": "requests[].customer",
+              "description": "Customer name copied exactly from the request."
+            },
+            "decision": {
+              "type": "string",
+              "enum": [
+                "assigned",
+                "insufficient_space",
+                "not_operating"
+              ],
+              "description": "assigned: row open and enough spaces, spaces given. insufficient_space: row open but fewer spaces remain than the party size. not_operating: no row for that date and cabin, or the row is on stop sale."
+            },
+            "first_space": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "First assigned space number (booked so far + 1), or 0 when not assigned."
+            },
+            "last_space": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Last assigned space number (booked so far + party size), or 0 when not assigned."
+            },
+            "open_after": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Spaces still open on that date and cabin after this request; 0 when not_operating."
+            }
+          },
+          "required": [
+            "customer",
+            "decision",
+            "first_space",
+            "last_space",
+            "open_after"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": [
+      "results"
+    ],
+    "additionalProperties": false
+  },
+  "facts_schema": {
+    "type": "object",
+    "properties": {
+      "service_name": {
+        "type": "string",
+        "description": "Name of the train, flight, sailing or tour the inventory chart belongs to, as printed in the chart heading (for example `Coastal Express 214`)."
+      },
+      "inventory": {
+        "type": "array",
+        "description": "Inventory chart rows, one per travel date and cabin; no date and cabin pair repeats.",
+        "items": {
+          "type": "object",
+          "properties": {
+            "date": {
+              "type": "string",
+              "description": "Travel date of the row in ISO form YYYY-MM-DD (`2026-05-02`), no time or weekday."
+            },
+            "cabin": {
+              "type": "string",
+              "enum": [
+                "economy",
+                "business",
+                "first"
+              ],
+              "x-cues": {
+                "economy": [
+                  "Economy",
+                  "Coach"
+                ],
+                "business": [
+                  "Business"
+                ],
+                "first": [
+                  "First"
+                ]
+              },
+              "x-task-values": {
+                "9754": [
+                  "economy",
+                  "business",
+                  "first"
+                ]
+              },
+              "description": "Cabin or class of the row."
+            },
+            "capacity": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Total spaces in that date and cabin, as a whole number without separators."
+            },
+            "booked": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Spaces already booked before any request in the list; never above capacity."
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "open",
+                "stop_sale"
+              ],
+              "x-cues": {
+                "open": [
+                  "OPEN"
+                ],
+                "stop_sale": [
+                  "STOP SALE"
+                ]
+              },
+              "x-task-values": {
+                "9754": [
+                  "open",
+                  "stop_sale"
+                ]
+              },
+              "description": "Whether the row is open for sale or on stop sale."
+            }
+          },
+          "required": [
+            "date",
+            "cabin",
+            "capacity",
+            "booked",
+            "status"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "requests": {
+        "type": "array",
+        "description": "Customer requests in the order they are listed.",
+        "items": {
+          "type": "object",
+          "properties": {
+            "customer": {
+              "type": "string",
+              "description": "Customer or company name exactly as written in the request, with original capitalization and no title or punctuation added (`Harbor Supply Co`)."
+            },
+            "date": {
+              "type": "string",
+              "description": "Requested travel date in ISO form YYYY-MM-DD (`2026-05-02`)."
+            },
+            "cabin": {
+              "type": "string",
+              "enum": [
+                "economy",
+                "business",
+                "first"
+              ],
+              "x-cues": {
+                "economy": [
+                  "Economy",
+                  "Coach"
+                ],
+                "business": [
+                  "Business"
+                ],
+                "first": [
+                  "First"
+                ]
+              },
+              "x-task-values": {
+                "9754": [
+                  "economy",
+                  "business",
+                  "first"
+                ]
+              },
+              "description": "Cabin or class requested."
+            },
+            "party_size": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Number of spaces requested, as a whole number."
+            }
+          },
+          "required": [
+            "customer",
+            "date",
+            "cabin",
+            "party_size"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": [
+      "service_name",
+      "inventory",
+      "requests"
+    ],
+    "additionalProperties": false
+  },
+  "facts_examples": [
+    {
+      "service_name": "Coastal Express 214",
+      "inventory": [
+        {
+          "date": "2026-05-02",
+          "cabin": "economy",
+          "capacity": 40,
+          "booked": 37,
+          "status": "open"
+        },
+        {
+          "date": "2026-05-02",
+          "cabin": "business",
+          "capacity": 12,
+          "booked": 12,
+          "status": "open"
+        },
+        {
+          "date": "2026-05-03",
+          "cabin": "economy",
+          "capacity": 40,
+          "booked": 10,
+          "status": "stop_sale"
+        }
+      ],
+      "requests": [
+        {
+          "customer": "Harbor Supply Co",
+          "date": "2026-05-02",
+          "cabin": "economy",
+          "party_size": 2
+        },
+        {
+          "customer": "Dana Pike",
+          "date": "2026-05-02",
+          "cabin": "economy",
+          "party_size": 2
+        },
+        {
+          "customer": "Ivo Reyes",
+          "date": "2026-05-02",
+          "cabin": "business",
+          "party_size": 1
+        },
+        {
+          "customer": "Lena Ortiz",
+          "date": "2026-05-03",
+          "cabin": "economy",
+          "party_size": 1
+        },
+        {
+          "customer": "Omar Vale",
+          "date": "2026-05-04",
+          "cabin": "economy",
+          "party_size": 1
+        },
+        {
+          "customer": "Pat Lowe",
+          "date": "2026-05-02",
+          "cabin": "economy",
+          "party_size": 1
+        }
+      ]
+    },
+    {
+      "service_name": "Northline Sailing 8",
+      "inventory": [
+        {
+          "date": "2026-07-10",
+          "cabin": "first",
+          "capacity": 8,
+          "booked": 2,
+          "status": "open"
+        },
+        {
+          "date": "2026-07-10",
+          "cabin": "economy",
+          "capacity": 60,
+          "booked": 55,
+          "status": "open"
+        }
+      ],
+      "requests": [
+        {
+          "customer": "Tamsin Ruiz",
+          "date": "2026-07-10",
+          "cabin": "first",
+          "party_size": 4
+        },
+        {
+          "customer": "Brook Valley Tours",
+          "date": "2026-07-10",
+          "cabin": "economy",
+          "party_size": 5
+        },
+        {
+          "customer": "Kai Moreno",
+          "date": "2026-07-10",
+          "cabin": "first",
+          "party_size": 3
+        }
+      ]
+    }
+  ],
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "9754"
+  ]
+}
