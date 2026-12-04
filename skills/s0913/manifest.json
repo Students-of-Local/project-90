@@ -1,0 +1,187 @@
+{
+  "id": "s0913",
+  "title": "Compile and balance end-of-day cash receipts",
+  "domain": "Food Preparation and Serving Related Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0913"
+  ],
+  "scope": "Given a day's cash register tape, till counts and deposit slip as text, compile total receipts by tender, compare counted cash to expected cash and report the variance and balance status.",
+  "tags": [
+    "cash",
+    "reconciliation",
+    "end-of-day",
+    "receipts"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Compile the day's cash receipts from this register tape and till count, and say whether the drawer balances.",
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "store",
+      "business_date",
+      "cash_sales_total",
+      "card_sales_total",
+      "total_receipts",
+      "expected_cash",
+      "counted_cash",
+      "variance",
+      "balance_status"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "store": {
+        "type": "string",
+        "x-from-fact": "store"
+      },
+      "business_date": {
+        "type": "string",
+        "format": "date"
+      },
+      "cash_sales_total": {
+        "type": "number"
+      },
+      "card_sales_total": {
+        "type": "number"
+      },
+      "total_receipts": {
+        "type": "number"
+      },
+      "expected_cash": {
+        "type": "number"
+      },
+      "counted_cash": {
+        "type": "number"
+      },
+      "variance": {
+        "type": "number"
+      },
+      "balance_status": {
+        "type": "string",
+        "enum": [
+          "balanced",
+          "over",
+          "short"
+        ]
+      }
+    }
+  },
+  "facts_schema": {
+    "type": "object",
+    "required": [
+      "store",
+      "business_date",
+      "opening_float",
+      "sales_lines",
+      "counted_cash",
+      "deposit_amount"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "store": {
+        "type": "string",
+        "description": "the store name exactly as printed on the register tape header, without any trailing location code"
+      },
+      "business_date": {
+        "type": "string",
+        "format": "date",
+        "description": "the business date of the register day, written YYYY-MM-DD"
+      },
+      "opening_float": {
+        "type": "number",
+        "description": "cash placed in the drawer at opening, in dollars"
+      },
+      "sales_lines": {
+        "type": "array",
+        "description": "each sales line on the tape, one object per tender line",
+        "items": {
+          "type": "object",
+          "required": [
+            "tender",
+            "amount"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "tender": {
+              "type": "string",
+              "enum": [
+                "cash",
+                "card",
+                "gift_card",
+                "refund"
+              ],
+              "x-cues": {
+                "cash": [
+                  "CASH",
+                  "Cash tender"
+                ],
+                "card": [
+                  "CARD",
+                  "Credit",
+                  "Debit"
+                ],
+                "gift_card": [
+                  "GIFT",
+                  "Gift card"
+                ],
+                "refund": [
+                  "REFUND",
+                  "Refund"
+                ]
+              }
+            },
+            "amount": {
+              "type": "number",
+              "description": "the line amount in dollars; refunds are entered as positive amounts and subtracted by the answer"
+            }
+          }
+        }
+      },
+      "counted_cash": {
+        "type": "number",
+        "description": "cash counted in the drawer at close, in dollars, excluding the opening float"
+      },
+      "deposit_amount": {
+        "type": "number",
+        "description": "the amount on the deposit slip in dollars; informational only"
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "store": "Harbor Lane Cafe",
+      "business_date": "2026-03-14",
+      "opening_float": 200,
+      "sales_lines": [
+        {
+          "tender": "cash",
+          "amount": 812.5
+        },
+        {
+          "tender": "card",
+          "amount": 1034.25
+        },
+        {
+          "tender": "gift_card",
+          "amount": 40
+        },
+        {
+          "tender": "refund",
+          "amount": 15
+        }
+      ],
+      "counted_cash": 1000,
+      "deposit_amount": 800
+    }
+  ],
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "2144"
+  ]
+}
