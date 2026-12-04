@@ -1,0 +1,309 @@
+{
+  "id": "s0221",
+  "title": "Prepare a detailed audit findings report from a substantive testing workpaper",
+  "domain": "Business and Financial Operations Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0221"
+  ],
+  "scope": "Input: an audit workpaper listing tested items (ref, account area, amount per client books, amount per audit support) with a materiality and a clearly-trivial threshold. Output: one JSON findings report that classifies every item, gives the direction, difference and recommended action, totals the misstatements and states the overall conclusion.",
+  "tags": [
+    "audit",
+    "findings",
+    "report",
+    "misstatement",
+    "workpaper"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1500,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is an audit testing workpaper with ledger amounts, amounts per supporting evidence, a materiality figure and a trivial threshold. Prepare the detailed report of the audit findings: classify each tested item, total the misstatements and give the overall conclusion.",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "entity": {
+        "type": "string",
+        "x-from-fact": "entity",
+        "description": "Client name copied exactly"
+      },
+      "period_end": {
+        "type": "string",
+        "format": "date",
+        "description": "Audit period end date, YYYY-MM-DD"
+      },
+      "items": {
+        "type": "array",
+        "description": "One finding per tested item, in input order",
+        "items": {
+          "type": "object",
+          "properties": {
+            "ref": {
+              "type": "string",
+              "x-from-fact": "items[].ref",
+              "description": "Workpaper reference copied exactly"
+            },
+            "area": {
+              "type": "string",
+              "enum": [
+                "revenue",
+                "receivables",
+                "inventory",
+                "payables",
+                "payroll",
+                "fixed_assets",
+                "cash"
+              ]
+            },
+            "finding": {
+              "type": "string",
+              "enum": [
+                "no_exception",
+                "trivial",
+                "immaterial",
+                "material"
+              ]
+            },
+            "direction": {
+              "type": "string",
+              "enum": [
+                "none",
+                "overstated",
+                "understated"
+              ]
+            },
+            "difference": {
+              "type": "number",
+              "minimum": 0,
+              "description": "Absolute difference between recorded and verified amounts, 2 decimals"
+            },
+            "action": {
+              "type": "string",
+              "enum": [
+                "none",
+                "note_only",
+                "propose_adjustment",
+                "escalate_to_partner"
+              ]
+            }
+          },
+          "required": [
+            "ref",
+            "area",
+            "finding",
+            "direction",
+            "difference",
+            "action"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "items_tested": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "exception_count": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "material_count": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "gross_misstatement": {
+        "type": "number",
+        "minimum": 0
+      },
+      "net_misstatement": {
+        "type": "number"
+      },
+      "conclusion": {
+        "type": "string",
+        "enum": [
+          "unmodified",
+          "qualified",
+          "adverse"
+        ]
+      }
+    },
+    "required": [
+      "entity",
+      "period_end",
+      "items",
+      "items_tested",
+      "exception_count",
+      "material_count",
+      "gross_misstatement",
+      "net_misstatement",
+      "conclusion"
+    ],
+    "additionalProperties": false
+  },
+  "facts_schema": {
+    "type": "object",
+    "properties": {
+      "entity": {
+        "type": "string",
+        "description": "The client name exactly as written, with any suffix such as Co or Ltd (Harbor Supply Co), no punctuation added"
+      },
+      "period_end": {
+        "type": "string",
+        "description": "The audit period end date in ISO form YYYY-MM-DD, written exactly that way in the input (2025-12-31)"
+      },
+      "materiality": {
+        "type": "number",
+        "description": "Overall materiality in dollars as a plain number, no dollar sign or comma; stated in the workpaper header, at most 2 decimals, greater than the trivial threshold"
+      },
+      "trivial_threshold": {
+        "type": "number",
+        "description": "Clearly-trivial threshold in dollars as a plain number, no dollar sign or comma; stated in the workpaper header, at most 2 decimals, smaller than materiality"
+      },
+      "items": {
+        "type": "array",
+        "description": "The tested items, 3 to 10 rows, in the order the workpaper lists them",
+        "items": {
+          "type": "object",
+          "properties": {
+            "ref": {
+              "type": "string",
+              "description": "The workpaper reference of the tested item exactly as written (T-101), unique within the case"
+            },
+            "area": {
+              "type": "string",
+              "enum": [
+                "revenue",
+                "receivables",
+                "inventory",
+                "payables",
+                "payroll",
+                "fixed_assets",
+                "cash"
+              ],
+              "description": "The account area the item belongs to, shown in the input by one of its cue phrases",
+              "x-cues": {
+                "revenue": [
+                  "Revenue",
+                  "Sales"
+                ],
+                "receivables": [
+                  "Accounts receivable",
+                  "A/R"
+                ],
+                "inventory": [
+                  "Inventory",
+                  "Stock count"
+                ],
+                "payables": [
+                  "Accounts payable",
+                  "A/P"
+                ],
+                "payroll": [
+                  "Payroll",
+                  "Wages"
+                ],
+                "fixed_assets": [
+                  "Fixed assets",
+                  "Property and equipment"
+                ],
+                "cash": [
+                  "Cash",
+                  "Bank"
+                ]
+              }
+            },
+            "recorded": {
+              "type": "number",
+              "description": "Amount per the client's books or ledger in dollars, as a plain number with at most 2 decimals (the Per ledger column)"
+            },
+            "verified": {
+              "type": "number",
+              "description": "Amount per the auditor's supporting evidence (confirmation, count, recomputation, invoice) in dollars, as a plain number with at most 2 decimals (the Per support column)"
+            }
+          },
+          "required": [
+            "ref",
+            "area",
+            "recorded",
+            "verified"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": [
+      "entity",
+      "period_end",
+      "materiality",
+      "trivial_threshold",
+      "items"
+    ],
+    "additionalProperties": false
+  },
+  "facts_examples": [
+    {
+      "entity": "Harbor Supply Co",
+      "period_end": "2025-12-31",
+      "materiality": 5000,
+      "trivial_threshold": 250,
+      "items": [
+        {
+          "ref": "T-101",
+          "area": "receivables",
+          "recorded": 12400.0,
+          "verified": 12400.0
+        },
+        {
+          "ref": "T-102",
+          "area": "inventory",
+          "recorded": 48250.0,
+          "verified": 46900.0
+        },
+        {
+          "ref": "T-103",
+          "area": "revenue",
+          "recorded": 91000.0,
+          "verified": 91180.0
+        },
+        {
+          "ref": "T-104",
+          "area": "payroll",
+          "recorded": 22000.0,
+          "verified": 16800.0
+        }
+      ]
+    },
+    {
+      "entity": "Quillon Tools Ltd",
+      "period_end": "2026-06-30",
+      "materiality": 1200.5,
+      "trivial_threshold": 60,
+      "items": [
+        {
+          "ref": "B-7",
+          "area": "cash",
+          "recorded": 3310.25,
+          "verified": 3310.25
+        },
+        {
+          "ref": "B-8",
+          "area": "payables",
+          "recorded": 8100.0,
+          "verified": 8190.75
+        },
+        {
+          "ref": "B-9",
+          "area": "fixed_assets",
+          "recorded": 15000.0,
+          "verified": 10100.0
+        }
+      ]
+    }
+  ],
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "21505"
+  ]
+}
