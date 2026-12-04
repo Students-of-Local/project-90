@@ -1,0 +1,283 @@
+{
+  "id": "s0055",
+  "title": "Clinical Research Coordinators: Schedule subjects for appointments, procedures, or inpatient stays as required by study protocols",
+  "domain": "Management Occupations",
+  "version": "0.2.0",
+  "fulfills": [
+    "s0055"
+  ],
+  "scope": "Given a protocol schedule of activities (clinic visits, procedures, inpatient stays with study day and window), a subject's baseline date and the clinic closure dates, book every activity on a real date inside its protocol window and report the target, window, booked and end dates.",
+  "tags": [
+    "clinical research",
+    "scheduling",
+    "visit windows",
+    "protocol"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 2048,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is the protocol schedule of activities for a study, the subject's baseline date and the clinic closure dates. Schedule the subject for every appointment, procedure and inpatient stay the protocol requires, inside each visit window.",
+  "facts_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "subject_id",
+      "baseline_date",
+      "closed_dates",
+      "visits"
+    ],
+    "properties": {
+      "subject_id": {
+        "type": "string",
+        "description": "The subject identifier exactly as written, with prefix and hyphen and no other words (for example `S-1042`)."
+      },
+      "baseline_date": {
+        "type": "string",
+        "description": "The subject's baseline date (study Day 0) written as YYYY-MM-DD with ASCII digits and nothing else, in the years 2026 or 2027 (for example `2026-03-02`)."
+      },
+      "closed_dates": {
+        "type": "array",
+        "description": "Dates on which the clinic and procedure suite are closed (holidays, shutdowns), in the order listed. Weekends are not listed here.",
+        "items": {
+          "type": "string",
+          "description": "One closure date written as YYYY-MM-DD with nothing else (for example `2026-03-16`)."
+        }
+      },
+      "visits": {
+        "type": "array",
+        "description": "The protocol schedule of activities, one entry per row, in the order the protocol lists them.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "name",
+            "visit_type",
+            "target_day",
+            "window_before",
+            "window_after",
+            "stay_nights"
+          ],
+          "properties": {
+            "name": {
+              "type": "string",
+              "description": "The activity name exactly as written in the schedule, with its capitalization and without the type or day (for example `Week 2 Visit`)."
+            },
+            "visit_type": {
+              "type": "string",
+              "description": "Kind of activity: clinic_visit is an outpatient appointment, procedure is a scheduled test or procedure in the procedure suite, inpatient_stay is an overnight hospital stay.",
+              "enum": [
+                "clinic_visit",
+                "procedure",
+                "inpatient_stay"
+              ],
+              "x-cues": {
+                "clinic_visit": [
+                  "clinic visit",
+                  "outpatient visit"
+                ],
+                "procedure": [
+                  "procedure",
+                  "suite procedure"
+                ],
+                "inpatient_stay": [
+                  "inpatient stay",
+                  "inpatient admission"
+                ]
+              },
+              "x-task-values": {
+                "15612": [
+                  "clinic_visit",
+                  "procedure",
+                  "inpatient_stay"
+                ]
+              }
+            },
+            "target_day": {
+              "type": "integer",
+              "description": "The study day number of the activity, counted in days after the baseline date (baseline date is Day 0). A whole number of days, 0 or more."
+            },
+            "window_before": {
+              "type": "integer",
+              "description": "Allowed days earlier than the target date (the number after the minus sign in the window, for example 2 for -2/+3)."
+            },
+            "window_after": {
+              "type": "integer",
+              "description": "Allowed days later than the target date (the number after the plus sign in the window, for example 3 for -2/+3)."
+            },
+            "stay_nights": {
+              "type": "integer",
+              "description": "Number of nights in the hospital for an inpatient stay; 0 for a clinic visit or procedure."
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "subject_id": "S-1042",
+      "baseline_date": "2026-03-02",
+      "closed_dates": [
+        "2026-03-16"
+      ],
+      "visits": [
+        {
+          "name": "Week 2 Visit",
+          "visit_type": "clinic_visit",
+          "target_day": 14,
+          "window_before": 2,
+          "window_after": 2,
+          "stay_nights": 0
+        },
+        {
+          "name": "Biopsy Procedure",
+          "visit_type": "procedure",
+          "target_day": 28,
+          "window_before": 3,
+          "window_after": 3,
+          "stay_nights": 0
+        },
+        {
+          "name": "Inpatient PK Stay",
+          "visit_type": "inpatient_stay",
+          "target_day": 33,
+          "window_before": 1,
+          "window_after": 1,
+          "stay_nights": 3
+        }
+      ]
+    },
+    {
+      "subject_id": "R-207",
+      "baseline_date": "2026-12-21",
+      "closed_dates": [
+        "2026-12-25",
+        "2026-12-28",
+        "2027-01-01"
+      ],
+      "visits": [
+        {
+          "name": "Day 4 Check",
+          "visit_type": "clinic_visit",
+          "target_day": 4,
+          "window_before": 0,
+          "window_after": 0,
+          "stay_nights": 0
+        },
+        {
+          "name": "Day 7 MRI Procedure",
+          "visit_type": "procedure",
+          "target_day": 7,
+          "window_before": 1,
+          "window_after": 3,
+          "stay_nights": 0
+        },
+        {
+          "name": "Day 12 Visit",
+          "visit_type": "clinic_visit",
+          "target_day": 12,
+          "window_before": 2,
+          "window_after": 1,
+          "stay_nights": 0
+        }
+      ]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "subject_id",
+      "visits",
+      "unplaced_count"
+    ],
+    "properties": {
+      "subject_id": {
+        "type": "string",
+        "x-from-fact": "subject_id",
+        "description": "Subject identifier copied unchanged."
+      },
+      "visits": {
+        "type": "array",
+        "description": "One entry per schedule row, in the same order as the input.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "visit_name",
+            "visit_type",
+            "target_date",
+            "window_open",
+            "window_close",
+            "scheduled_date",
+            "end_date",
+            "status"
+          ],
+          "properties": {
+            "visit_name": {
+              "type": "string",
+              "x-from-fact": "visits[].name",
+              "description": "Activity name copied unchanged."
+            },
+            "visit_type": {
+              "type": "string",
+              "enum": [
+                "clinic_visit",
+                "procedure",
+                "inpatient_stay"
+              ],
+              "description": "Kind of activity."
+            },
+            "target_date": {
+              "type": "string",
+              "format": "date",
+              "description": "Baseline date plus the target day."
+            },
+            "window_open": {
+              "type": "string",
+              "format": "date",
+              "description": "Earliest allowed date: target date minus days before."
+            },
+            "window_close": {
+              "type": "string",
+              "format": "date",
+              "description": "Latest allowed date: target date plus days after."
+            },
+            "scheduled_date": {
+              "type": "string",
+              "format": "date",
+              "description": "Booked date (admission date for an inpatient stay)."
+            },
+            "end_date": {
+              "type": "string",
+              "format": "date",
+              "description": "Same as scheduled date for a clinic visit or procedure; discharge date for an inpatient stay."
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "on_target",
+                "moved_within_window",
+                "no_open_day"
+              ],
+              "description": "on_target: booked on the target date. moved_within_window: booked on another open day inside the window. no_open_day: no open day exists inside the window, so the target date is kept and the coordinator must ask the sponsor."
+            }
+          }
+        }
+      },
+      "unplaced_count": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Number of visits whose status is no_open_day."
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "15612"
+  ]
+}
