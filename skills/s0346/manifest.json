@@ -1,0 +1,364 @@
+{
+  "id": "s0346",
+  "title": "Computer Network Support Specialists: Create or update technical documentation for network installations or changes",
+  "domain": "Computer and Mathematical Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0346"
+  ],
+  "scope": "Read a network change ticket with a device work log and produce a JSON documentation plan: which device pages to create, update or retire, which sections to edit, revision and review dates, and counts.",
+  "tags": [
+    "network",
+    "documentation",
+    "change management",
+    "installation"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is a network change ticket with the device work log. Work out which documentation pages must be created or updated for this installation or change, and which sections of each need editing.",
+  "facts_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "site_name",
+      "change_ref",
+      "change_date",
+      "project_type",
+      "devices"
+    ],
+    "properties": {
+      "site_name": {
+        "type": "string",
+        "description": "The site name exactly as written on the ticket, with original capitalization and no trailing punctuation (for example `Harbor Supply Co Branch 2`)."
+      },
+      "change_ref": {
+        "type": "string",
+        "description": "The change ticket reference exactly as written, including its prefix and digits (for example `CHG-20417`)."
+      },
+      "change_date": {
+        "type": "string",
+        "description": "The date the work was done, written as YYYY-MM-DD with ASCII digits (for example `2026-03-14`)."
+      },
+      "project_type": {
+        "type": "string",
+        "enum": [
+          "new_installation",
+          "change_to_existing"
+        ],
+        "description": "Whether the ticket covers a brand new installation (new_installation) or changes to an already installed network (change_to_existing).",
+        "x-cues": {
+          "new_installation": [
+            "new installation",
+            "new install"
+          ],
+          "change_to_existing": [
+            "change to existing installation",
+            "change to existing"
+          ]
+        },
+        "x-task-values": {
+          "19006": [
+            "new_installation",
+            "change_to_existing"
+          ]
+        }
+      },
+      "devices": {
+        "type": "array",
+        "minItems": 1,
+        "description": "One entry per row of the device work log, in the order the rows appear.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "hostname",
+            "device_role",
+            "ip_address",
+            "change_type",
+            "doc_page"
+          ],
+          "properties": {
+            "hostname": {
+              "type": "string",
+              "description": "The device hostname exactly as written, original capitalization, no spaces added (for example `HSC-SW-07`)."
+            },
+            "device_role": {
+              "type": "string",
+              "enum": [
+                "router",
+                "switch",
+                "firewall",
+                "access_point"
+              ],
+              "description": "The kind of device named in the role column.",
+              "x-cues": {
+                "router": [
+                  "router"
+                ],
+                "switch": [
+                  "switch"
+                ],
+                "firewall": [
+                  "firewall"
+                ],
+                "access_point": [
+                  "access point",
+                  "wireless AP"
+                ]
+              },
+              "x-task-values": {
+                "19006": [
+                  "router",
+                  "switch",
+                  "firewall",
+                  "access_point"
+                ]
+              }
+            },
+            "ip_address": {
+              "type": "string",
+              "description": "The management IPv4 address of the device exactly as written, dotted decimal, no mask or port (for example `10.20.0.17`)."
+            },
+            "change_type": {
+              "type": "string",
+              "enum": [
+                "installed",
+                "reconfigured",
+                "replaced",
+                "removed",
+                "no_change"
+              ],
+              "description": "What was done to the device in this ticket.",
+              "x-cues": {
+                "installed": [
+                  "installed",
+                  "newly racked"
+                ],
+                "reconfigured": [
+                  "reconfigured",
+                  "config change"
+                ],
+                "replaced": [
+                  "replaced",
+                  "swapped"
+                ],
+                "removed": [
+                  "removed",
+                  "decommissioned"
+                ],
+                "no_change": [
+                  "no change",
+                  "unchanged"
+                ]
+              },
+              "x-task-values": {
+                "19006": [
+                  "installed",
+                  "reconfigured",
+                  "replaced",
+                  "removed",
+                  "no_change"
+                ]
+              }
+            },
+            "doc_page": {
+              "type": "string",
+              "enum": [
+                "has_page",
+                "no_page"
+              ],
+              "description": "Whether the documentation wiki already has a page for this device.",
+              "x-cues": {
+                "has_page": [
+                  "existing page",
+                  "page on file"
+                ],
+                "no_page": [
+                  "no page",
+                  "not yet documented"
+                ]
+              },
+              "x-task-values": {
+                "19006": [
+                  "has_page",
+                  "no_page"
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "site_name": "Harbor Supply Co Branch 2",
+      "change_ref": "CHG-20417",
+      "change_date": "2026-03-14",
+      "project_type": "change_to_existing",
+      "devices": [
+        {
+          "hostname": "HSC-FW-01",
+          "device_role": "firewall",
+          "ip_address": "10.20.0.1",
+          "change_type": "replaced",
+          "doc_page": "has_page"
+        },
+        {
+          "hostname": "HSC-SW-07",
+          "device_role": "switch",
+          "ip_address": "10.20.0.17",
+          "change_type": "installed",
+          "doc_page": "no_page"
+        },
+        {
+          "hostname": "HSC-AP-03",
+          "device_role": "access_point",
+          "ip_address": "10.20.0.43",
+          "change_type": "removed",
+          "doc_page": "has_page"
+        },
+        {
+          "hostname": "HSC-RT-02",
+          "device_role": "router",
+          "ip_address": "10.20.0.2",
+          "change_type": "no_change",
+          "doc_page": "has_page"
+        }
+      ]
+    },
+    {
+      "site_name": "Quillon Clinic",
+      "change_ref": "CHG-31008",
+      "change_date": "2025-11-03",
+      "project_type": "new_installation",
+      "devices": [
+        {
+          "hostname": "qc-rtr-01",
+          "device_role": "router",
+          "ip_address": "172.16.4.1",
+          "change_type": "installed",
+          "doc_page": "no_page"
+        },
+        {
+          "hostname": "qc-sw-01",
+          "device_role": "switch",
+          "ip_address": "172.16.4.10",
+          "change_type": "reconfigured",
+          "doc_page": "no_page"
+        }
+      ]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "change_ref",
+      "site_name",
+      "document_type",
+      "revision_date",
+      "next_review_date",
+      "devices",
+      "pages_to_create",
+      "pages_to_update",
+      "diagram_update"
+    ],
+    "properties": {
+      "change_ref": {
+        "type": "string",
+        "x-from-fact": "change_ref"
+      },
+      "site_name": {
+        "type": "string",
+        "x-from-fact": "site_name"
+      },
+      "document_type": {
+        "type": "string",
+        "enum": [
+          "installation_record",
+          "change_record"
+        ]
+      },
+      "revision_date": {
+        "type": "string",
+        "format": "date"
+      },
+      "next_review_date": {
+        "type": "string",
+        "format": "date"
+      },
+      "devices": {
+        "type": "array",
+        "minItems": 1,
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "hostname",
+            "ip_address",
+            "doc_action",
+            "sections"
+          ],
+          "properties": {
+            "hostname": {
+              "type": "string",
+              "x-from-fact": "devices[].hostname"
+            },
+            "ip_address": {
+              "type": "string",
+              "x-from-fact": "devices[].ip_address"
+            },
+            "doc_action": {
+              "type": "string",
+              "enum": [
+                "create_page",
+                "update_page",
+                "mark_decommissioned",
+                "no_action"
+              ]
+            },
+            "sections": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "hardware_inventory",
+                  "ip_addressing",
+                  "vlan_assignment",
+                  "topology_diagram",
+                  "config_backup",
+                  "firewall_rules"
+                ]
+              }
+            }
+          }
+        }
+      },
+      "pages_to_create": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "pages_to_update": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "diagram_update": {
+        "type": "string",
+        "enum": [
+          "yes",
+          "no"
+        ]
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "19006"
+  ]
+}
