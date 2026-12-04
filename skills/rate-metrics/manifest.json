@@ -1,0 +1,369 @@
+{
+  "id": "rate-metrics",
+  "title": "Rate, percentage and average metrics",
+  "domain": "operations and quality",
+  "version": "0.1.0",
+  "fulfills": [
+    "rate-metrics"
+  ],
+  "scope": "Read a delivery log, order-line list, cost and inventory ledger or inspection log and compute one metric (on-time delivery rate, fill rate, inventory turns, defect percentage or average defects per lot) as a small JSON object.",
+  "tags": [
+    "rate",
+    "percentage",
+    "average",
+    "on-time delivery",
+    "fill rate",
+    "inventory turns",
+    "defect percentage"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is a delivery log or inspection log. Compute the requested rate, percentage, turns or average and show numerator, denominator and result.",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "company": {
+        "type": "string",
+        "x-from-fact": "company",
+        "description": "Company name copied from the input."
+      },
+      "metric": {
+        "type": "string",
+        "enum": [
+          "on_time_rate",
+          "fill_rate",
+          "inventory_turns",
+          "defect_percent",
+          "average_defects_per_lot"
+        ]
+      },
+      "formula": {
+        "type": "string",
+        "enum": [
+          "on-time deliveries / total deliveries x 100",
+          "units shipped / units ordered x 100",
+          "cost of goods sold / average inventory",
+          "defective units / units inspected x 100",
+          "defective units / lots inspected"
+        ]
+      },
+      "unit": {
+        "type": "string",
+        "enum": [
+          "percent",
+          "turns",
+          "defects_per_lot"
+        ]
+      },
+      "numerator": {
+        "type": "number"
+      },
+      "denominator": {
+        "type": "number"
+      },
+      "result": {
+        "type": "number"
+      }
+    },
+    "required": [
+      "company",
+      "metric",
+      "formula",
+      "unit",
+      "numerator",
+      "denominator",
+      "result"
+    ],
+    "additionalProperties": false
+  },
+  "facts_schema": {
+    "type": "object",
+    "properties": {
+      "company": {
+        "type": "string",
+        "description": "The company name exactly as printed in the report header, with any suffix such as Co or Ltd (Harbor Supply Co)."
+      },
+      "metric": {
+        "type": "string",
+        "enum": [
+          "on_time_rate",
+          "fill_rate",
+          "inventory_turns",
+          "defect_percent",
+          "average_defects_per_lot"
+        ],
+        "description": "Which metric the report asks for.",
+        "x-cues": {
+          "on_time_rate": [
+            "on-time delivery rate",
+            "delivered on time",
+            "on-time performance"
+          ],
+          "fill_rate": [
+            "fill rate",
+            "order fulfillment rate",
+            "orders fulfilled"
+          ],
+          "inventory_turns": [
+            "inventory turns",
+            "inventory turnover",
+            "stock turns"
+          ],
+          "defect_percent": [
+            "defect percentage",
+            "percent defective",
+            "defect rate"
+          ],
+          "average_defects_per_lot": [
+            "average defects per lot",
+            "mean defects per lot",
+            "average number of defects"
+          ]
+        },
+        "x-task-values": {
+          "15902": [
+            "on_time_rate",
+            "fill_rate",
+            "inventory_turns"
+          ],
+          "20303": [
+            "defect_percent",
+            "average_defects_per_lot"
+          ]
+        }
+      },
+      "deliveries": {
+        "type": "array",
+        "description": "Delivery log rows for on_time_rate; empty list for other metrics.",
+        "items": {
+          "type": "object",
+          "properties": {
+            "ref": {
+              "type": "string",
+              "description": "Purchase order or delivery number exactly as printed (PO-1001)."
+            },
+            "promised": {
+              "type": "string",
+              "description": "Promised delivery date as printed, YYYY-MM-DD."
+            },
+            "delivered": {
+              "type": "string",
+              "description": "Actual delivery date as printed, YYYY-MM-DD."
+            }
+          },
+          "required": [
+            "ref",
+            "promised",
+            "delivered"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "order_lines": {
+        "type": "array",
+        "description": "Order lines for fill_rate; empty list for other metrics.",
+        "items": {
+          "type": "object",
+          "properties": {
+            "ref": {
+              "type": "string",
+              "description": "Order line number exactly as printed (SO-220-1)."
+            },
+            "ordered": {
+              "type": "integer",
+              "description": "Units ordered on the line."
+            },
+            "shipped": {
+              "type": "integer",
+              "description": "Units shipped on the line."
+            }
+          },
+          "required": [
+            "ref",
+            "ordered",
+            "shipped"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "cogs_entries": {
+        "type": "array",
+        "description": "Cost of goods sold entries for inventory_turns; empty list for other metrics.",
+        "items": {
+          "type": "object",
+          "properties": {
+            "ref": {
+              "type": "string",
+              "description": "Period label exactly as printed (Jan)."
+            },
+            "amount": {
+              "type": "number",
+              "description": "Dollar amount without the dollar sign or commas."
+            }
+          },
+          "required": [
+            "ref",
+            "amount"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "inventory_counts": {
+        "type": "array",
+        "description": "Inventory balance readings for inventory_turns; empty list for other metrics.",
+        "items": {
+          "type": "object",
+          "properties": {
+            "ref": {
+              "type": "string",
+              "description": "Count date or label exactly as printed (Jan 31)."
+            },
+            "amount": {
+              "type": "number",
+              "description": "Inventory value in dollars without the dollar sign or commas."
+            }
+          },
+          "required": [
+            "ref",
+            "amount"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "inspections": {
+        "type": "array",
+        "description": "Inspection log rows for defect metrics; empty list for other metrics.",
+        "items": {
+          "type": "object",
+          "properties": {
+            "ref": {
+              "type": "string",
+              "description": "Lot number exactly as printed (L-17)."
+            },
+            "inspected": {
+              "type": "integer",
+              "description": "Units inspected in the lot."
+            },
+            "defective": {
+              "type": "integer",
+              "description": "Defective units found in the lot."
+            }
+          },
+          "required": [
+            "ref",
+            "inspected",
+            "defective"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": [
+      "company",
+      "metric",
+      "deliveries",
+      "order_lines",
+      "cogs_entries",
+      "inventory_counts",
+      "inspections"
+    ],
+    "additionalProperties": false
+  },
+  "facts_examples": [
+    {
+      "company": "Harbor Supply Co",
+      "metric": "on_time_rate",
+      "deliveries": [
+        {
+          "ref": "PO-1001",
+          "promised": "2026-03-02",
+          "delivered": "2026-03-02"
+        },
+        {
+          "ref": "PO-1002",
+          "promised": "2026-03-04",
+          "delivered": "2026-03-06"
+        },
+        {
+          "ref": "PO-1003",
+          "promised": "2026-03-09",
+          "delivered": "2026-03-08"
+        }
+      ],
+      "order_lines": [],
+      "cogs_entries": [],
+      "inventory_counts": [],
+      "inspections": []
+    },
+    {
+      "company": "Delta Parts Ltd",
+      "metric": "inventory_turns",
+      "deliveries": [],
+      "order_lines": [],
+      "cogs_entries": [
+        {
+          "ref": "Jan",
+          "amount": 41000
+        },
+        {
+          "ref": "Feb",
+          "amount": 38500.5
+        },
+        {
+          "ref": "Mar",
+          "amount": 45500
+        }
+      ],
+      "inventory_counts": [
+        {
+          "ref": "Jan 31",
+          "amount": 30000
+        },
+        {
+          "ref": "Feb 28",
+          "amount": 34000
+        },
+        {
+          "ref": "Mar 31",
+          "amount": 32000
+        }
+      ],
+      "inspections": []
+    },
+    {
+      "company": "Quillon Plastics",
+      "metric": "defect_percent",
+      "deliveries": [],
+      "order_lines": [],
+      "cogs_entries": [],
+      "inventory_counts": [],
+      "inspections": [
+        {
+          "ref": "L-17",
+          "inspected": 480,
+          "defective": 12
+        },
+        {
+          "ref": "L-18",
+          "inspected": 520,
+          "defective": 9
+        },
+        {
+          "ref": "L-19",
+          "inspected": 500,
+          "defective": 14
+        }
+      ]
+    }
+  ],
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "15902",
+    "20303"
+  ]
+}
