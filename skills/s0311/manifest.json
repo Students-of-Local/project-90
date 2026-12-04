@@ -1,0 +1,496 @@
+{
+  "id": "s0311",
+  "title": "Data Warehousing Specialists: Create supporting documentation (metadata, entity relationships, business process and process flow)",
+  "domain": "Computer and Mathematical Occupations",
+  "version": "0.2.0",
+  "fulfills": [
+    "s0311"
+  ],
+  "scope": "Reads a data-model excerpt (table and column listing, foreign key relationships) plus a business process step log, and returns a JSON documentation set: column metadata, entity relationship links and a process flow with ordering and lane handoffs.",
+  "tags": [
+    "metadata",
+    "data dictionary",
+    "entity relationship",
+    "process flow",
+    "data warehouse"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 2048,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is a database schema excerpt and a business process step list. Create the supporting documentation: column metadata, entity relationship links and the process flow, as JSON.",
+  "facts_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "process_name",
+      "columns",
+      "relationships",
+      "process_steps"
+    ],
+    "properties": {
+      "process_name": {
+        "type": "string",
+        "description": "The business process title exactly as written, capitalization kept, no quotes and no trailing punctuation (Harbor Supply Co Order Intake)."
+      },
+      "columns": {
+        "type": "array",
+        "minItems": 1,
+        "description": "One entry per column row of the schema excerpt, in the order the excerpt lists them.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "table_name",
+            "column_name",
+            "sql_type",
+            "key_role",
+            "nullability"
+          ],
+          "properties": {
+            "table_name": {
+              "type": "string",
+              "description": "Table name exactly as written, without schema prefix or quotes (sales_order)."
+            },
+            "column_name": {
+              "type": "string",
+              "description": "Column name exactly as written, without the table prefix, type or quotes (order_total)."
+            },
+            "sql_type": {
+              "type": "string",
+              "enum": [
+                "text",
+                "integer",
+                "decimal",
+                "date",
+                "timestamp",
+                "boolean"
+              ],
+              "x-cues": {
+                "text": [
+                  "VARCHAR",
+                  "CHAR",
+                  "TEXT"
+                ],
+                "integer": [
+                  "INT",
+                  "INTEGER",
+                  "BIGINT",
+                  "SMALLINT"
+                ],
+                "decimal": [
+                  "DECIMAL",
+                  "NUMERIC"
+                ],
+                "date": [
+                  "DATE"
+                ],
+                "timestamp": [
+                  "TIMESTAMP",
+                  "TIMESTAMPTZ"
+                ],
+                "boolean": [
+                  "BOOLEAN",
+                  "BIT"
+                ]
+              },
+              "description": "Declared data type family of the column."
+            },
+            "key_role": {
+              "type": "string",
+              "enum": [
+                "primary_key",
+                "foreign_key",
+                "plain"
+              ],
+              "x-cues": {
+                "primary_key": [
+                  "PK",
+                  "PRIMARY KEY"
+                ],
+                "foreign_key": [
+                  "FK",
+                  "FOREIGN KEY"
+                ],
+                "plain": [
+                  "no key"
+                ]
+              },
+              "description": "Whether the column is the table primary key, a foreign key, or neither."
+            },
+            "nullability": {
+              "type": "string",
+              "enum": [
+                "required",
+                "optional"
+              ],
+              "x-cues": {
+                "required": [
+                  "NOT NULL"
+                ],
+                "optional": [
+                  "nullable",
+                  "NULL allowed"
+                ]
+              },
+              "description": "Whether the column must hold a value (NOT NULL) or may be empty."
+            }
+          }
+        }
+      },
+      "relationships": {
+        "type": "array",
+        "minItems": 1,
+        "description": "One entry per foreign key relationship between two tables, in the order the excerpt lists them.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "parent_table",
+            "child_table",
+            "fk_uniqueness",
+            "fk_nullability"
+          ],
+          "properties": {
+            "parent_table": {
+              "type": "string",
+              "description": "Name of the referenced table (the table the foreign key points to), exactly as written (customer_account)."
+            },
+            "child_table": {
+              "type": "string",
+              "description": "Name of the table that holds the foreign key column, exactly as written (sales_order)."
+            },
+            "fk_uniqueness": {
+              "type": "string",
+              "enum": [
+                "unique",
+                "not_unique"
+              ],
+              "x-cues": {
+                "unique": [
+                  "UNIQUE",
+                  "one row per parent"
+                ],
+                "not_unique": [
+                  "many rows per parent"
+                ]
+              },
+              "description": "Whether the foreign key column carries a unique constraint (at most one child row per parent row)."
+            },
+            "fk_nullability": {
+              "type": "string",
+              "enum": [
+                "required",
+                "optional"
+              ],
+              "x-cues": {
+                "required": [
+                  "NOT NULL"
+                ],
+                "optional": [
+                  "nullable",
+                  "NULL allowed"
+                ]
+              },
+              "description": "Whether the foreign key column must hold a value (NOT NULL) or may be empty."
+            }
+          }
+        }
+      },
+      "process_steps": {
+        "type": "array",
+        "minItems": 2,
+        "description": "One entry per step of the business process, in the order the step log lists them (not necessarily execution order).",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "step_name",
+            "lane",
+            "sequence_no"
+          ],
+          "properties": {
+            "step_name": {
+              "type": "string",
+              "description": "Step name exactly as written, capitalization kept (Check Stock)."
+            },
+            "lane": {
+              "type": "string",
+              "description": "Team or system that performs the step, exactly as written (Warehouse Team)."
+            },
+            "sequence_no": {
+              "type": "integer",
+              "description": "Step sequence number as written (30). Distinct for every step in a case; smaller runs earlier."
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "process_name": "Harbor Supply Co Order Intake",
+      "columns": [
+        {
+          "table_name": "customer_account",
+          "column_name": "account_id",
+          "sql_type": "integer",
+          "key_role": "primary_key",
+          "nullability": "required"
+        },
+        {
+          "table_name": "customer_account",
+          "column_name": "opened_on",
+          "sql_type": "date",
+          "key_role": "plain",
+          "nullability": "optional"
+        },
+        {
+          "table_name": "sales_order",
+          "column_name": "account_id",
+          "sql_type": "integer",
+          "key_role": "foreign_key",
+          "nullability": "required"
+        },
+        {
+          "table_name": "sales_order",
+          "column_name": "order_total",
+          "sql_type": "decimal",
+          "key_role": "plain",
+          "nullability": "required"
+        },
+        {
+          "table_name": "sales_order",
+          "column_name": "is_rush",
+          "sql_type": "boolean",
+          "key_role": "plain",
+          "nullability": "optional"
+        }
+      ],
+      "relationships": [
+        {
+          "parent_table": "customer_account",
+          "child_table": "sales_order",
+          "fk_uniqueness": "not_unique",
+          "fk_nullability": "required"
+        }
+      ],
+      "process_steps": [
+        {
+          "step_name": "Pack Order",
+          "lane": "Warehouse Team",
+          "sequence_no": 30
+        },
+        {
+          "step_name": "Receive Order",
+          "lane": "Sales Desk",
+          "sequence_no": 10
+        },
+        {
+          "step_name": "Check Stock",
+          "lane": "Warehouse Team",
+          "sequence_no": 20
+        }
+      ]
+    },
+    {
+      "process_name": "Quillon Depot Returns Handling",
+      "columns": [
+        {
+          "table_name": "return_case",
+          "column_name": "case_id",
+          "sql_type": "text",
+          "key_role": "primary_key",
+          "nullability": "required"
+        },
+        {
+          "table_name": "return_case",
+          "column_name": "logged_at",
+          "sql_type": "timestamp",
+          "key_role": "plain",
+          "nullability": "required"
+        },
+        {
+          "table_name": "return_case",
+          "column_name": "units_back",
+          "sql_type": "integer",
+          "key_role": "plain",
+          "nullability": "optional"
+        },
+        {
+          "table_name": "refund_note",
+          "column_name": "case_id",
+          "sql_type": "text",
+          "key_role": "foreign_key",
+          "nullability": "optional"
+        },
+        {
+          "table_name": "refund_note",
+          "column_name": "memo",
+          "sql_type": "text",
+          "key_role": "plain",
+          "nullability": "optional"
+        }
+      ],
+      "relationships": [
+        {
+          "parent_table": "return_case",
+          "child_table": "refund_note",
+          "fk_uniqueness": "unique",
+          "fk_nullability": "optional"
+        }
+      ],
+      "process_steps": [
+        {
+          "step_name": "Log Return",
+          "lane": "Depot Desk",
+          "sequence_no": 5
+        },
+        {
+          "step_name": "Inspect Goods",
+          "lane": "Depot Desk",
+          "sequence_no": 15
+        },
+        {
+          "step_name": "Issue Refund",
+          "lane": "Finance Team",
+          "sequence_no": 25
+        },
+        {
+          "step_name": "Close Case",
+          "lane": "Finance Team",
+          "sequence_no": 35
+        }
+      ]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "process_name",
+      "metadata",
+      "relationships",
+      "process_flow"
+    ],
+    "properties": {
+      "process_name": {
+        "type": "string",
+        "x-from-fact": "process_name"
+      },
+      "metadata": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "table_name",
+            "column_name",
+            "column_class",
+            "required"
+          ],
+          "properties": {
+            "table_name": {
+              "type": "string",
+              "x-from-fact": "columns[].table_name"
+            },
+            "column_name": {
+              "type": "string",
+              "x-from-fact": "columns[].column_name"
+            },
+            "column_class": {
+              "type": "string",
+              "enum": [
+                "key",
+                "measure",
+                "time",
+                "attribute"
+              ]
+            },
+            "required": {
+              "type": "string",
+              "enum": [
+                "yes",
+                "no"
+              ]
+            }
+          }
+        }
+      },
+      "relationships": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "parent_table",
+            "child_table",
+            "cardinality",
+            "parent_participation"
+          ],
+          "properties": {
+            "parent_table": {
+              "type": "string",
+              "x-from-fact": "relationships[].parent_table"
+            },
+            "child_table": {
+              "type": "string",
+              "x-from-fact": "relationships[].child_table"
+            },
+            "cardinality": {
+              "type": "string",
+              "enum": [
+                "one_to_one",
+                "one_to_many"
+              ]
+            },
+            "parent_participation": {
+              "type": "string",
+              "enum": [
+                "mandatory",
+                "optional"
+              ]
+            }
+          }
+        }
+      },
+      "process_flow": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "step_name",
+            "flow_position",
+            "lane_change"
+          ],
+          "properties": {
+            "step_name": {
+              "type": "string",
+              "x-from-fact": "process_steps[].step_name"
+            },
+            "flow_position": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "lane_change": {
+              "type": "string",
+              "enum": [
+                "start",
+                "handoff",
+                "same_lane"
+              ]
+            }
+          }
+        }
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "16129"
+  ]
+}
