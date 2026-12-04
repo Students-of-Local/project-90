@@ -1,0 +1,235 @@
+{
+  "id": "s1152",
+  "title": "New accounts clerk: compile new-account information, enter it into computers, and file related forms",
+  "domain": "office-admin",
+  "version": "0.1.0",
+  "fulfills": [
+    "s1152"
+  ],
+  "scope": "Given a new-account intake packet (application record, customer identity fields, product selection, initial deposit, and related form references), produce a structured record of the account entry and the filing reference for the related documents.",
+  "tags": [
+    "accounts",
+    "data-entry",
+    "filing",
+    "compilation"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Compile the information for this new account, enter it into the account system, and say how the related forms should be filed.",
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "account_holder",
+      "account_type",
+      "opening_deposit_dollars",
+      "entry_status",
+      "filing_location",
+      "related_forms"
+    ],
+    "properties": {
+      "account_holder": {
+        "type": "string",
+        "x-from-fact": "holder_name"
+      },
+      "account_type": {
+        "type": "string",
+        "enum": [
+          "checking",
+          "savings",
+          "certificate",
+          "money_market"
+        ]
+      },
+      "opening_deposit_dollars": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "entry_status": {
+        "type": "string",
+        "enum": [
+          "complete",
+          "incomplete"
+        ]
+      },
+      "filing_location": {
+        "type": "string",
+        "enum": [
+          "new_accounts_drawer",
+          "hold_for_review",
+          "archive"
+        ]
+      },
+      "related_forms": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "form_name",
+            "form_number"
+          ],
+          "properties": {
+            "form_name": {
+              "type": "string",
+              "x-from-fact": "forms[].form_name"
+            },
+            "form_number": {
+              "type": "string",
+              "x-from-fact": "forms[].form_number"
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "holder_name",
+      "account_type",
+      "opening_deposit_dollars",
+      "identity_verified",
+      "signature_present",
+      "forms"
+    ],
+    "properties": {
+      "holder_name": {
+        "type": "string",
+        "description": "The account holder's full name exactly as written on the application, with capitalization kept (for example `Harbor Supply Co`)."
+      },
+      "account_type": {
+        "type": "string",
+        "enum": [
+          "checking",
+          "savings",
+          "certificate",
+          "money_market"
+        ],
+        "x-cues": {
+          "checking": [
+            "checking",
+            "chk"
+          ],
+          "savings": [
+            "savings",
+            "sav"
+          ],
+          "certificate": [
+            "certificate",
+            "cd",
+            "time deposit"
+          ],
+          "money_market": [
+            "money market",
+            "mm"
+          ]
+        }
+      },
+      "opening_deposit_dollars": {
+        "type": "integer",
+        "description": "The initial deposit in whole dollars. Remove thousands separators and keep every digit (`233,000` becomes `233000`)."
+      },
+      "identity_verified": {
+        "type": "string",
+        "enum": [
+          "yes",
+          "no"
+        ],
+        "x-cues": {
+          "yes": [
+            "id verified",
+            "identity verified",
+            "verified"
+          ],
+          "no": [
+            "id pending",
+            "not verified",
+            "unverified"
+          ]
+        }
+      },
+      "signature_present": {
+        "type": "string",
+        "enum": [
+          "yes",
+          "no"
+        ],
+        "x-cues": {
+          "yes": [
+            "signed",
+            "signature present"
+          ],
+          "no": [
+            "unsigned",
+            "no signature",
+            "signature missing"
+          ]
+        }
+      },
+      "forms": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "form_name",
+            "form_number"
+          ],
+          "properties": {
+            "form_name": {
+              "type": "string",
+              "description": "The form's name as printed, without the form number."
+            },
+            "form_number": {
+              "type": "string",
+              "description": "The form number exactly as printed, including any prefix and dash (for example `NA-204`)."
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "holder_name": "Quillon Depot Partners",
+      "account_type": "checking",
+      "opening_deposit_dollars": 2500,
+      "identity_verified": "yes",
+      "signature_present": "yes",
+      "forms": [
+        {
+          "form_name": "Signature Card",
+          "form_number": "NA-204"
+        }
+      ]
+    },
+    {
+      "holder_name": "Marrow Ridge Holdings",
+      "account_type": "certificate",
+      "opening_deposit_dollars": 233000,
+      "identity_verified": "no",
+      "signature_present": "yes",
+      "forms": [
+        {
+          "form_name": "Beneficial Owner Certification",
+          "form_number": "BO-17"
+        },
+        {
+          "form_name": "Taxpayer Certification",
+          "form_number": "W9-A"
+        }
+      ]
+    }
+  ],
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "4723"
+  ]
+}
