@@ -1,0 +1,346 @@
+{
+  "id": "s0162",
+  "title": "Customs Brokers: Request or compile necessary import documentation, such as customs invoices, certificates of origin",
+  "domain": "Business and Financial Operations Occupations",
+  "version": "0.2.0",
+  "fulfills": [
+    "s0162"
+  ],
+  "scope": "From a broker's shipment intake note with a document log, decide for each logged import document whether it is not required, already on file, to be compiled in-house, or to be requested, and from whom; output one JSON object.",
+  "tags": [
+    "customs",
+    "import",
+    "documents",
+    "commercial invoice",
+    "certificate of origin",
+    "cargo control"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1500,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is a customs broker's intake note for an import shipment with a log of the documents. For each document say whether it is not required, already on file, must be compiled from data we hold, or must be requested and from whom, and count the open items.",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "shipment_ref": {
+        "type": "string",
+        "x-from-fact": "shipment_ref"
+      },
+      "importer": {
+        "type": "string",
+        "x-from-fact": "importer"
+      },
+      "documents": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "doc_type": {
+              "type": "string",
+              "x-from-fact": "documents[].doc_type"
+            },
+            "action": {
+              "type": "string",
+              "enum": [
+                "not_required",
+                "on_file",
+                "compile",
+                "request"
+              ]
+            },
+            "request_from": {
+              "type": "string",
+              "enum": [
+                "none",
+                "seller",
+                "exporter",
+                "carrier",
+                "importer"
+              ]
+            }
+          },
+          "required": [
+            "doc_type",
+            "action",
+            "request_from"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "open_items": {
+        "type": "integer",
+        "minimum": 0
+      }
+    },
+    "required": [
+      "shipment_ref",
+      "importer",
+      "documents",
+      "open_items"
+    ],
+    "additionalProperties": false
+  },
+  "facts_schema": {
+    "type": "object",
+    "properties": {
+      "shipment_ref": {
+        "type": "string",
+        "description": "the broker's shipment or file reference exactly as written, with its prefix and dash (`SH-48213`)"
+      },
+      "importer": {
+        "type": "string",
+        "description": "the importer of record's company name exactly as written, with its capitalization and suffix (`Harbor Supply Co`)"
+      },
+      "transport_mode": {
+        "type": "string",
+        "description": "how the goods move to the destination, as stated in the shipment header",
+        "enum": [
+          "ocean",
+          "air",
+          "truck"
+        ],
+        "x-cues": {
+          "ocean": [
+            "ocean",
+            "sea freight",
+            "vessel",
+            "container ship"
+          ],
+          "air": [
+            "air freight",
+            "air cargo",
+            "by air"
+          ],
+          "truck": [
+            "truck",
+            "road freight",
+            "highway"
+          ]
+        },
+        "x-task-values": {
+          "15932": [
+            "ocean",
+            "air",
+            "truck"
+          ]
+        }
+      },
+      "claims_preference": {
+        "type": "string",
+        "description": "whether the entry claims a preferential (free trade agreement) duty rate",
+        "enum": [
+          "yes",
+          "no"
+        ],
+        "x-cues": {
+          "yes": [
+            "preferential rate claimed",
+            "FTA claim: yes",
+            "claiming preference"
+          ],
+          "no": [
+            "no preferential claim",
+            "FTA claim: no",
+            "general rate only"
+          ]
+        },
+        "x-task-values": {
+          "15932": [
+            "yes",
+            "no"
+          ]
+        }
+      },
+      "documents": {
+        "type": "array",
+        "description": "the lines of the document log, in the order they are listed",
+        "items": {
+          "type": "object",
+          "properties": {
+            "doc_type": {
+              "type": "string",
+              "description": "which document the log line names",
+              "enum": [
+                "commercial_invoice",
+                "packing_list",
+                "certificate_of_origin",
+                "bill_of_lading",
+                "air_waybill",
+                "truck_manifest",
+                "power_of_attorney",
+                "importer_security_filing"
+              ],
+              "x-cues": {
+                "commercial_invoice": [
+                  "Commercial Invoice",
+                  "customs invoice"
+                ],
+                "packing_list": [
+                  "Packing List"
+                ],
+                "certificate_of_origin": [
+                  "Certificate of Origin",
+                  "COO"
+                ],
+                "bill_of_lading": [
+                  "Bill of Lading",
+                  "B/L",
+                  "ocean bill"
+                ],
+                "air_waybill": [
+                  "Air Waybill",
+                  "AWB"
+                ],
+                "truck_manifest": [
+                  "Truck Manifest",
+                  "cargo manifest",
+                  "e-manifest"
+                ],
+                "power_of_attorney": [
+                  "Power of Attorney",
+                  "POA"
+                ],
+                "importer_security_filing": [
+                  "Importer Security Filing",
+                  "ISF"
+                ]
+              },
+              "x-task-values": {
+                "15932": [
+                  "commercial_invoice",
+                  "packing_list",
+                  "certificate_of_origin",
+                  "bill_of_lading",
+                  "air_waybill",
+                  "truck_manifest",
+                  "power_of_attorney",
+                  "importer_security_filing"
+                ]
+              }
+            },
+            "status": {
+              "type": "string",
+              "description": "state of that document in the file",
+              "enum": [
+                "received",
+                "not_received",
+                "data_only"
+              ],
+              "x-cues": {
+                "received": [
+                  "received",
+                  "on file",
+                  "in folder"
+                ],
+                "not_received": [
+                  "not received",
+                  "missing",
+                  "outstanding"
+                ],
+                "data_only": [
+                  "data only",
+                  "details only",
+                  "not yet drafted"
+                ]
+              },
+              "x-task-values": {
+                "15932": [
+                  "received",
+                  "not_received",
+                  "data_only"
+                ]
+              }
+            }
+          },
+          "required": [
+            "doc_type",
+            "status"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": [
+      "shipment_ref",
+      "importer",
+      "transport_mode",
+      "claims_preference",
+      "documents"
+    ],
+    "additionalProperties": false
+  },
+  "facts_examples": [
+    {
+      "shipment_ref": "SH-48213",
+      "importer": "Harbor Supply Co",
+      "transport_mode": "ocean",
+      "claims_preference": "yes",
+      "documents": [
+        {
+          "doc_type": "commercial_invoice",
+          "status": "received"
+        },
+        {
+          "doc_type": "packing_list",
+          "status": "not_received"
+        },
+        {
+          "doc_type": "certificate_of_origin",
+          "status": "data_only"
+        },
+        {
+          "doc_type": "bill_of_lading",
+          "status": "received"
+        },
+        {
+          "doc_type": "air_waybill",
+          "status": "not_received"
+        },
+        {
+          "doc_type": "power_of_attorney",
+          "status": "not_received"
+        },
+        {
+          "doc_type": "importer_security_filing",
+          "status": "not_received"
+        }
+      ]
+    },
+    {
+      "shipment_ref": "FILE-7740",
+      "importer": "Maple Ridge Trading Ltd",
+      "transport_mode": "truck",
+      "claims_preference": "no",
+      "documents": [
+        {
+          "doc_type": "truck_manifest",
+          "status": "data_only"
+        },
+        {
+          "doc_type": "commercial_invoice",
+          "status": "not_received"
+        },
+        {
+          "doc_type": "certificate_of_origin",
+          "status": "not_received"
+        },
+        {
+          "doc_type": "importer_security_filing",
+          "status": "received"
+        },
+        {
+          "doc_type": "power_of_attorney",
+          "status": "received"
+        }
+      ]
+    }
+  ],
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "15932"
+  ]
+}
