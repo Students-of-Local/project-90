@@ -1,0 +1,203 @@
+{
+  "id": "s0158",
+  "title": "Logistics record maintenance check (corporate policy)",
+  "domain": "business-logistics-records",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0158"
+  ],
+  "scope": "Given a logistics shipment-record packet (shipment register rows with dispatch, receipt, carrier, status and policy-deadline fields), maintain the records per corporate policy: reconcile each record's status and dates against its documents, flag records that breach the retention/completion policy, and output a structured maintenance summary.",
+  "tags": [
+    "logistics",
+    "records",
+    "compliance",
+    "reconciliation"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Maintain these logistics shipment records according to corporate policy and report the result as structured data.",
+  "facts_schema": {
+    "type": "object",
+    "required": [
+      "depot",
+      "policy_days",
+      "records"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "depot": {
+        "type": "string",
+        "description": "The depot name as written in the packet header, without any prefix (example: Quillon Depot)"
+      },
+      "policy_days": {
+        "type": "integer",
+        "description": "Number of days within which a dispatched shipment must be received under corporate policy (whole number)"
+      },
+      "records": {
+        "type": "array",
+        "description": "One entry per shipment register row, in input order",
+        "items": {
+          "type": "object",
+          "required": [
+            "shipment_id",
+            "carrier",
+            "dispatch_date",
+            "receipt_date",
+            "status",
+            "weight_kg"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "shipment_id": {
+              "type": "string",
+              "description": "The shipment identifier exactly as written (example: SH-40213)"
+            },
+            "carrier": {
+              "type": "string",
+              "description": "The carrier company name exactly as written, without punctuation changes (example: Harbor Supply Co)"
+            },
+            "dispatch_date": {
+              "type": "string",
+              "description": "Dispatch date as written, in YYYY-MM-DD form"
+            },
+            "receipt_date": {
+              "type": "string",
+              "description": "Receipt date as written, in YYYY-MM-DD form, or the word none if not yet received"
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "received",
+                "in_transit",
+                "lost"
+              ],
+              "x-cues": {
+                "received": [
+                  "received",
+                  "delivered",
+                  "signed for"
+                ],
+                "in_transit": [
+                  "in transit",
+                  "en route",
+                  "pending"
+                ],
+                "lost": [
+                  "lost",
+                  "not located",
+                  "claim filed"
+                ]
+              },
+              "description": "The status of the shipment as stated in its row"
+            },
+            "weight_kg": {
+              "type": "number",
+              "description": "Shipment weight in kilograms as written (decimal allowed)"
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "depot": "Quillon Depot",
+      "policy_days": 7,
+      "records": [
+        {
+          "shipment_id": "SH-40213",
+          "carrier": "Harbor Supply Co",
+          "dispatch_date": "2025-03-01",
+          "receipt_date": "2025-03-05",
+          "status": "received",
+          "weight_kg": 412.5
+        },
+        {
+          "shipment_id": "SH-40214",
+          "carrier": "Northline Freight",
+          "dispatch_date": "2025-03-02",
+          "receipt_date": "none",
+          "status": "in_transit",
+          "weight_kg": 96.0
+        },
+        {
+          "shipment_id": "SH-40215",
+          "carrier": "Harbor Supply Co",
+          "dispatch_date": "2025-02-10",
+          "receipt_date": "none",
+          "status": "lost",
+          "weight_kg": 1208.25
+        }
+      ]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "depot",
+      "records",
+      "breaches",
+      "total_weight_kg"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "depot": {
+        "type": "string",
+        "x-from-fact": "depot"
+      },
+      "records": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "shipment_id",
+            "status",
+            "maintenance_action"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "shipment_id": {
+              "type": "string",
+              "x-from-fact": "records[].shipment_id"
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "received",
+                "in_transit",
+                "lost"
+              ]
+            },
+            "maintenance_action": {
+              "type": "string",
+              "enum": [
+                "none",
+                "close_record",
+                "escalate_policy_breach",
+                "open_claim",
+                "follow_up_transit"
+              ]
+            }
+          }
+        }
+      },
+      "breaches": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "total_weight_kg": {
+        "type": "number",
+        "minimum": 0
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "15899"
+  ]
+}
