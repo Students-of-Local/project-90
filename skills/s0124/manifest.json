@@ -1,0 +1,230 @@
+{
+  "id": "s0124",
+  "title": "Accounting method review: is the method appropriate and statutory-compliant",
+  "domain": "Business and Financial Operations Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0124"
+  ],
+  "scope": "Given a taxpayer's accounting-records excerpt (entity type, inventory, method used, three years of gross receipts, the gross receipts limit, and whether the method changed from the prior-year return), total the receipts, test them against the limit, name the governing code section, and decide whether the accounting method is appropriate and compliant.",
+  "tags": [
+    "tax examiner",
+    "revenue agent",
+    "accounting method",
+    "IRC 446",
+    "IRC 448",
+    "IRC 471"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is an excerpt from a taxpayer's accounting records. Decide whether the accounting method used was appropriate and in compliance with the statutory provisions.",
+  "facts_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "taxpayer",
+      "entity_type",
+      "has_inventory",
+      "method_used",
+      "return_method",
+      "receipts_oldest",
+      "receipts_middle",
+      "receipts_latest",
+      "receipts_limit"
+    ],
+    "properties": {
+      "taxpayer": {
+        "type": "string",
+        "description": "The taxpayer's name exactly as written in the records, with any suffix such as Co or Inc and original capitalization (Harbor Supply Co). No labels, no punctuation added."
+      },
+      "entity_type": {
+        "type": "string",
+        "description": "Legal form of the taxpayer as stated in the records.",
+        "enum": [
+          "c_corporation",
+          "s_corporation",
+          "sole_proprietorship"
+        ],
+        "x-cues": {
+          "c_corporation": [
+            "C corporation",
+            "C corp"
+          ],
+          "s_corporation": [
+            "S corporation",
+            "S corp"
+          ],
+          "sole_proprietorship": [
+            "sole proprietorship",
+            "sole proprietor"
+          ]
+        }
+      },
+      "has_inventory": {
+        "type": "string",
+        "description": "Whether the taxpayer carries inventory held for sale.",
+        "enum": [
+          "inventory",
+          "no_inventory"
+        ],
+        "x-cues": {
+          "inventory": [
+            "carries inventory",
+            "inventory held for sale"
+          ],
+          "no_inventory": [
+            "does not carry inventory",
+            "no inventory on hand"
+          ]
+        }
+      },
+      "method_used": {
+        "type": "string",
+        "description": "The overall accounting method the taxpayer's books use.",
+        "enum": [
+          "cash",
+          "accrual",
+          "hybrid"
+        ],
+        "x-cues": {
+          "cash": [
+            "cash method",
+            "cash basis"
+          ],
+          "accrual": [
+            "accrual method",
+            "accrual basis"
+          ],
+          "hybrid": [
+            "hybrid method",
+            "hybrid basis"
+          ]
+        }
+      },
+      "return_method": {
+        "type": "string",
+        "description": "Whether the method matches the prior-year return. 'unchanged' means the same method as the prior year; 'changed' means the method was switched with no approved Form 3115 in the file.",
+        "enum": [
+          "unchanged",
+          "changed"
+        ],
+        "x-cues": {
+          "unchanged": [
+            "same method as the prior-year return"
+          ],
+          "changed": [
+            "changed without Form 3115",
+            "method changed from the prior-year return"
+          ]
+        }
+      },
+      "receipts_oldest": {
+        "type": "integer",
+        "description": "Gross receipts in whole dollars for the oldest of the three years listed, digits only (28,400,000 is 28400000). No dollar sign or commas."
+      },
+      "receipts_middle": {
+        "type": "integer",
+        "description": "Gross receipts in whole dollars for the middle of the three years listed, digits only. No dollar sign or commas."
+      },
+      "receipts_latest": {
+        "type": "integer",
+        "description": "Gross receipts in whole dollars for the latest of the three years listed, digits only. No dollar sign or commas."
+      },
+      "receipts_limit": {
+        "type": "integer",
+        "description": "The average annual gross receipts limit stated in the records for the year under exam, in whole dollars, digits only (30,000,000 is 30000000). No dollar sign or commas."
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "taxpayer": "Harbor Supply Co",
+      "entity_type": "c_corporation",
+      "has_inventory": "inventory",
+      "method_used": "cash",
+      "return_method": "unchanged",
+      "receipts_oldest": 28400000,
+      "receipts_middle": 31900000,
+      "receipts_latest": 35200000,
+      "receipts_limit": 30000000
+    },
+    {
+      "taxpayer": "Delmar Tile Works",
+      "entity_type": "sole_proprietorship",
+      "has_inventory": "inventory",
+      "method_used": "hybrid",
+      "return_method": "changed",
+      "receipts_oldest": 4100000,
+      "receipts_middle": 4350000,
+      "receipts_latest": 4900000,
+      "receipts_limit": 31000000
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "taxpayer",
+      "three_year_receipts_total",
+      "limit_test",
+      "governing_provision",
+      "method_appropriate",
+      "finding"
+    ],
+    "properties": {
+      "taxpayer": {
+        "type": "string",
+        "x-from-fact": "taxpayer",
+        "description": "Taxpayer name copied exactly."
+      },
+      "three_year_receipts_total": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Sum of the three years of gross receipts, whole dollars."
+      },
+      "limit_test": {
+        "type": "string",
+        "enum": [
+          "at_or_under_limit",
+          "over_limit"
+        ],
+        "description": "over_limit only when the three-year total is greater than 3 times the limit; equal counts as at_or_under_limit."
+      },
+      "governing_provision": {
+        "type": "string",
+        "enum": [
+          "IRC 446",
+          "IRC 448",
+          "IRC 471"
+        ],
+        "description": "IRC 448 for a C corporation over the limit; IRC 471 for any other taxpayer with inventory over the limit; otherwise IRC 446."
+      },
+      "method_appropriate": {
+        "type": "string",
+        "enum": [
+          "appropriate",
+          "not_appropriate"
+        ],
+        "description": "Whether the method used is a permitted method under the governing provision."
+      },
+      "finding": {
+        "type": "string",
+        "enum": [
+          "compliant",
+          "wrong_method",
+          "unapproved_change"
+        ],
+        "description": "wrong_method if the method is not appropriate; else unapproved_change if the method changed; else compliant."
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "5299"
+  ]
+}
