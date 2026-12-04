@@ -1,0 +1,343 @@
+{
+  "id": "s0126",
+  "title": "Financial Examiners: Review balance sheets, operating income and expense accounts, and loan documentation to confirm",
+  "domain": "Business and Financial Operations Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0126"
+  ],
+  "scope": "Given a financial examination packet (a balance sheet extract, an income and expense account listing, and loan file documentation) for one institution, confirm the reported assets and liabilities: recompute totals, test the balance identity, reconcile the loan documentation to the balance sheet, and report which items confirm and which do not.",
+  "tags": [
+    "financial examination",
+    "balance sheet",
+    "loan documentation",
+    "reconciliation"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Review this institution's balance sheet, income and expense accounts, and loan documentation, and confirm its assets and liabilities.",
+  "facts_schema": {
+    "type": "object",
+    "required": [
+      "institution",
+      "balance_sheet",
+      "loans",
+      "income_expense"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "institution": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The institution's legal name exactly as printed in the packet header, including any suffix such as Bank or Co."
+          }
+        }
+      },
+      "balance_sheet": {
+        "type": "object",
+        "required": [
+          "cash_and_due",
+          "securities",
+          "net_loans_stated",
+          "premises",
+          "other_assets",
+          "deposits",
+          "borrowings",
+          "other_liabilities",
+          "equity_stated",
+          "total_assets_stated",
+          "total_liabilities_stated"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "cash_and_due": {
+            "type": "number",
+            "description": "Cash and due from banks, in thousands of dollars as written."
+          },
+          "securities": {
+            "type": "number",
+            "description": "Investment securities carrying value, in thousands as written."
+          },
+          "net_loans_stated": {
+            "type": "number",
+            "description": "Net loans line as printed on the balance sheet, in thousands, before any reconciliation to the loan file."
+          },
+          "premises": {
+            "type": "number",
+            "description": "Premises and equipment, net, in thousands as written."
+          },
+          "other_assets": {
+            "type": "number",
+            "description": "Other assets line, in thousands as written."
+          },
+          "deposits": {
+            "type": "number",
+            "description": "Total deposits, in thousands as written."
+          },
+          "borrowings": {
+            "type": "number",
+            "description": "Borrowings and federal funds purchased, in thousands as written."
+          },
+          "other_liabilities": {
+            "type": "number",
+            "description": "Other liabilities line, in thousands as written."
+          },
+          "equity_stated": {
+            "type": "number",
+            "description": "Total stockholders' equity as printed, in thousands."
+          },
+          "total_assets_stated": {
+            "type": "number",
+            "description": "Total assets as printed on the balance sheet, in thousands."
+          },
+          "total_liabilities_stated": {
+            "type": "number",
+            "description": "Total liabilities as printed on the balance sheet, in thousands."
+          }
+        }
+      },
+      "loans": {
+        "type": "object",
+        "required": [
+          "loan_file_count",
+          "loan_file_gross_total",
+          "allowance",
+          "loan_type",
+          "documentation_status",
+          "collateral_status"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "loan_file_count": {
+            "type": "integer",
+            "description": "Number of loan file rows listed in the loan documentation register."
+          },
+          "loan_file_gross_total": {
+            "type": "number",
+            "description": "Sum of the gross principal balances as printed in the loan register total line, in thousands."
+          },
+          "allowance": {
+            "type": "number",
+            "description": "Allowance for loan and lease losses as printed, in thousands."
+          },
+          "loan_type": {
+            "type": "string",
+            "enum": [
+              "commercial",
+              "residential",
+              "consumer"
+            ],
+            "description": "Dominant loan type named in the register header.",
+            "x-cues": {
+              "commercial": [
+                "commercial",
+                "C&I"
+              ],
+              "residential": [
+                "residential",
+                "mortgage"
+              ],
+              "consumer": [
+                "consumer",
+                "auto"
+              ]
+            }
+          },
+          "documentation_status": {
+            "type": "string",
+            "enum": [
+              "complete",
+              "deficient"
+            ],
+            "description": "Documentation status recorded on the loan register for the sampled files.",
+            "x-cues": {
+              "complete": [
+                "documentation complete",
+                "fully documented"
+              ],
+              "deficient": [
+                "documentation deficient",
+                "missing items"
+              ]
+            }
+          },
+          "collateral_status": {
+            "type": "string",
+            "enum": [
+              "perfected",
+              "unperfected"
+            ],
+            "description": "Collateral perfection status recorded for the sampled files.",
+            "x-cues": {
+              "perfected": [
+                "perfected",
+                "recorded lien"
+              ],
+              "unperfected": [
+                "unperfected",
+                "lien not recorded"
+              ]
+            }
+          }
+        }
+      },
+      "income_expense": {
+        "type": "object",
+        "required": [
+          "interest_income",
+          "interest_expense",
+          "noninterest_income",
+          "noninterest_expense",
+          "net_income_stated"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "interest_income": {
+            "type": "number",
+            "description": "Total interest income line, in thousands as written."
+          },
+          "interest_expense": {
+            "type": "number",
+            "description": "Total interest expense line, in thousands as written."
+          },
+          "noninterest_income": {
+            "type": "number",
+            "description": "Total noninterest income line, in thousands as written."
+          },
+          "noninterest_expense": {
+            "type": "number",
+            "description": "Total noninterest expense line, in thousands as written."
+          },
+          "net_income_stated": {
+            "type": "number",
+            "description": "Net income line as printed, in thousands."
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "institution": {
+        "name": "Harbor Savings Bank"
+      },
+      "balance_sheet": {
+        "cash_and_due": 4120,
+        "securities": 18650,
+        "net_loans_stated": 52300,
+        "premises": 1980,
+        "other_assets": 2210,
+        "deposits": 71200,
+        "borrowings": 4500,
+        "other_liabilities": 1350,
+        "equity_stated": 3210,
+        "total_assets_stated": 79260,
+        "total_liabilities_stated": 77050
+      },
+      "loans": {
+        "loan_file_count": 4,
+        "loan_file_gross_total": 52800,
+        "allowance": 500,
+        "loan_type": "commercial",
+        "documentation_status": "deficient",
+        "collateral_status": "unperfected"
+      },
+      "income_expense": {
+        "interest_income": 3900,
+        "interest_expense": 1300,
+        "noninterest_income": 420,
+        "noninterest_expense": 2100,
+        "net_income_stated": 920
+      }
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "institution",
+      "total_assets_recomputed",
+      "total_liabilities_recomputed",
+      "balance_identity",
+      "loan_reconciliation",
+      "net_income_recomputed",
+      "findings"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "institution": {
+        "type": "string",
+        "x-from-fact": "institution.name"
+      },
+      "total_assets_recomputed": {
+        "type": "number"
+      },
+      "total_liabilities_recomputed": {
+        "type": "number"
+      },
+      "balance_identity": {
+        "type": "string",
+        "enum": [
+          "balanced",
+          "unbalanced"
+        ]
+      },
+      "loan_reconciliation": {
+        "type": "string",
+        "enum": [
+          "reconciled",
+          "difference"
+        ]
+      },
+      "net_income_recomputed": {
+        "type": "number"
+      },
+      "findings": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "item",
+            "status"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "item": {
+              "type": "string",
+              "enum": [
+                "total_assets",
+                "total_liabilities",
+                "balance_identity",
+                "loan_file_total",
+                "documentation",
+                "collateral",
+                "net_income"
+              ]
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "confirmed",
+                "not_confirmed"
+              ]
+            }
+          }
+        }
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "7320"
+  ]
+}
