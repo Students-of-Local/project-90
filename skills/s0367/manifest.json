@@ -1,0 +1,273 @@
+{
+  "id": "s0367",
+  "title": "Penetration Testers: Document penetration test findings.",
+  "domain": "Computer and Mathematical Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0367"
+  ],
+  "scope": "Given the raw working notes of a penetration test (scan output, tester notes, evidence lines, tool results), produce one structured finding record per discovered issue with the affected asset, severity, status, evidence reference, and remediation recommendation. Covers documenting findings only; does not run tests or invent evidence.",
+  "tags": [
+    "penetration testing",
+    "security findings",
+    "documentation",
+    "reporting"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1200,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here are my penetration test working notes. Document each finding as a structured record with asset, severity, status, evidence reference and remediation.",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "findings": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "finding_id": {
+              "type": "string",
+              "x-from-fact": "findings[].finding_id"
+            },
+            "title": {
+              "type": "string",
+              "x-from-fact": "findings[].title"
+            },
+            "affected_asset": {
+              "type": "string",
+              "x-from-fact": "findings[].affected_asset"
+            },
+            "severity": {
+              "type": "string",
+              "enum": [
+                "critical",
+                "high",
+                "medium",
+                "low",
+                "informational"
+              ]
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "open",
+                "exploited",
+                "mitigated",
+                "not_reproduced"
+              ]
+            },
+            "cvss_score": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 10
+            },
+            "evidence_ref": {
+              "type": "string",
+              "x-from-fact": "findings[].evidence_ref"
+            },
+            "remediation": {
+              "type": "string",
+              "enum": [
+                "patch",
+                "configuration_change",
+                "compensating_control",
+                "accept_risk"
+              ]
+            }
+          },
+          "required": [
+            "finding_id",
+            "title",
+            "affected_asset",
+            "severity",
+            "status",
+            "cvss_score",
+            "evidence_ref",
+            "remediation"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": [
+      "findings"
+    ],
+    "additionalProperties": false
+  },
+  "facts_schema": {
+    "type": "object",
+    "properties": {
+      "findings": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "finding_id": {
+              "type": "string",
+              "description": "The finding identifier exactly as it appears in the notes (e.g. `PT-014`)."
+            },
+            "title": {
+              "type": "string",
+              "description": "The short finding title exactly as written in the notes, without the leading finding id."
+            },
+            "affected_asset": {
+              "type": "string",
+              "description": "The host, URL or service name exactly as written, including any port (e.g. `intranet-03.corp.example:8443`)."
+            },
+            "severity": {
+              "type": "string",
+              "enum": [
+                "critical",
+                "high",
+                "medium",
+                "low",
+                "informational"
+              ],
+              "x-cues": {
+                "critical": [
+                  "critical",
+                  "sev-crit"
+                ],
+                "high": [
+                  "high",
+                  "sev-high"
+                ],
+                "medium": [
+                  "medium",
+                  "moderate",
+                  "sev-med"
+                ],
+                "low": [
+                  "low",
+                  "sev-low"
+                ],
+                "informational": [
+                  "informational",
+                  "info",
+                  "sev-info"
+                ]
+              }
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "open",
+                "exploited",
+                "mitigated",
+                "not_reproduced"
+              ],
+              "x-cues": {
+                "open": [
+                  "status: open",
+                  "unresolved"
+                ],
+                "exploited": [
+                  "exploited",
+                  "shell obtained",
+                  "access confirmed"
+                ],
+                "mitigated": [
+                  "mitigated",
+                  "control in place"
+                ],
+                "not_reproduced": [
+                  "not reproduced",
+                  "could not reproduce"
+                ]
+              }
+            },
+            "cvss_base": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 10,
+              "description": "The CVSS base score as written in the notes."
+            },
+            "evidence_ref": {
+              "type": "string",
+              "description": "The evidence file name or screenshot id exactly as written (e.g. `evd-0142.png`)."
+            },
+            "fix_category": {
+              "type": "string",
+              "enum": [
+                "patch",
+                "configuration_change",
+                "compensating_control",
+                "accept_risk"
+              ],
+              "x-cues": {
+                "patch": [
+                  "vendor patch",
+                  "upgrade to",
+                  "apply update"
+                ],
+                "configuration_change": [
+                  "disable",
+                  "restrict",
+                  "change setting"
+                ],
+                "compensating_control": [
+                  "waf rule",
+                  "segment",
+                  "compensating"
+                ],
+                "accept_risk": [
+                  "accept risk",
+                  "risk accepted"
+                ]
+              }
+            }
+          },
+          "required": [
+            "finding_id",
+            "title",
+            "affected_asset",
+            "severity",
+            "status",
+            "cvss_base",
+            "evidence_ref",
+            "fix_category"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": [
+      "findings"
+    ],
+    "additionalProperties": false
+  },
+  "facts_examples": [
+    {
+      "findings": [
+        {
+          "finding_id": "PT-014",
+          "title": "Default credentials on admin console",
+          "affected_asset": "mgmt-02.lab.example:9090",
+          "severity": "critical",
+          "status": "exploited",
+          "cvss_base": 9.8,
+          "evidence_ref": "evd-0142.png",
+          "fix_category": "patch"
+        },
+        {
+          "finding_id": "PT-015",
+          "title": "Verbose server banner",
+          "affected_asset": "web-01.lab.example",
+          "severity": "informational",
+          "status": "open",
+          "cvss_base": 0.0,
+          "evidence_ref": "evd-0143.txt",
+          "fix_category": "configuration_change"
+        }
+      ]
+    }
+  ],
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "21754"
+  ]
+}
