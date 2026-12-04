@@ -1,0 +1,177 @@
+{
+  "id": "s0076",
+  "title": "Prepare and submit permit applications for demolition, cleanup, remediation, or construction projects",
+  "domain": "management",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0076"
+  ],
+  "scope": "Given a brownfield project packet (site facts, scope items, fees, schedule), produce a structured permit application summary for demolition, cleanup, remediation or construction.",
+  "tags": [
+    "permits",
+    "brownfield",
+    "demolition",
+    "remediation",
+    "application"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Prepare and submit permit applications for a demolition, cleanup, remediation or construction project from the project packet.",
+  "facts_schema": {
+    "type": "object",
+    "required": [
+      "project",
+      "permit_type",
+      "fee_items",
+      "area_sqft"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "project": {
+        "type": "object",
+        "required": [
+          "site_name",
+          "applicant"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "site_name": {
+            "type": "string",
+            "description": "the site name as written, without any suffix"
+          },
+          "applicant": {
+            "type": "string",
+            "description": "the applicant company name as written"
+          }
+        }
+      },
+      "permit_type": {
+        "type": "string",
+        "enum": [
+          "demolition",
+          "cleanup",
+          "remediation",
+          "construction"
+        ],
+        "x-cues": {
+          "demolition": [
+            "demolition",
+            "demolish"
+          ],
+          "cleanup": [
+            "cleanup",
+            "clean-up"
+          ],
+          "remediation": [
+            "remediation",
+            "remediate"
+          ],
+          "construction": [
+            "construction",
+            "build"
+          ]
+        }
+      },
+      "fee_items": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "description",
+            "amount_usd"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "description": {
+              "type": "string",
+              "description": "the fee line label as written"
+            },
+            "amount_usd": {
+              "type": "number",
+              "description": "the fee amount in US dollars as a plain number"
+            }
+          }
+        }
+      },
+      "area_sqft": {
+        "type": "integer",
+        "description": "the affected area in square feet as a whole number"
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "project": {
+        "site_name": "Quillon Yard",
+        "applicant": "Harbor Supply Co"
+      },
+      "permit_type": "demolition",
+      "fee_items": [
+        {
+          "description": "Plan review",
+          "amount_usd": 450.0
+        },
+        {
+          "description": "Inspection",
+          "amount_usd": 120.0
+        }
+      ],
+      "area_sqft": 8200
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "site_name",
+      "applicant",
+      "permit_type",
+      "total_fee_usd",
+      "area_sqft",
+      "submission_status"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "site_name": {
+        "type": "string",
+        "x-from-fact": "project.site_name"
+      },
+      "applicant": {
+        "type": "string",
+        "x-from-fact": "project.applicant"
+      },
+      "permit_type": {
+        "type": "string",
+        "enum": [
+          "demolition",
+          "cleanup",
+          "remediation",
+          "construction"
+        ]
+      },
+      "total_fee_usd": {
+        "type": "number",
+        "minimum": 0
+      },
+      "area_sqft": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "submission_status": {
+        "type": "string",
+        "enum": [
+          "ready_to_submit",
+          "incomplete"
+        ]
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "15845"
+  ]
+}
