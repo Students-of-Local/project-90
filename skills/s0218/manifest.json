@@ -1,0 +1,309 @@
+{
+  "id": "s0218",
+  "title": "Project Management Specialists: Monitor project milestones and deliverables.",
+  "domain": "Business and Financial Operations Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0218"
+  ],
+  "scope": "Read a project milestone and deliverable tracker (report date, look-ahead date, one row per milestone or deliverable with due date, status, finish date and percent complete) and output a JSON status for every item, the exception counts and an overall red/amber/green flag.",
+  "tags": [
+    "project management",
+    "milestones",
+    "deliverables",
+    "status tracking"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is my project tracker with milestones and deliverables. Check each one against the report date and tell me which are on track, at risk, slipping, overdue or done, and give me an overall red, amber or green.",
+  "facts_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "project",
+      "report_date",
+      "lookahead_end",
+      "items"
+    ],
+    "properties": {
+      "project": {
+        "type": "string",
+        "description": "The project name exactly as written in the tracker title, with original capitalization and no date or label (`Harbor Supply Co Dock Scheduling`)."
+      },
+      "report_date": {
+        "type": "string",
+        "description": "The status (as-of) date of the report written as YYYY-MM-DD (`2025-03-14`), nothing else."
+      },
+      "lookahead_end": {
+        "type": "string",
+        "description": "The last date of the look-ahead window written as YYYY-MM-DD (`2025-03-28`), nothing else. It is on or after report_date."
+      },
+      "items": {
+        "type": "array",
+        "description": "Every milestone and deliverable row of the tracker, in the order the tracker lists them (at least 3 rows, mixing milestones and deliverables).",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "item_id",
+            "name",
+            "kind",
+            "due_date",
+            "state",
+            "finish_date",
+            "percent_complete"
+          ],
+          "properties": {
+            "item_id": {
+              "type": "string",
+              "description": "The row identifier exactly as written, with its letter prefix and hyphen if any (`M1`, `D-04`)."
+            },
+            "name": {
+              "type": "string",
+              "description": "The item title exactly as written (`Network design document`), without its id or type."
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "milestone",
+                "deliverable"
+              ],
+              "description": "milestone = a checkpoint or event in the schedule; deliverable = a document, product or work output handed over.",
+              "x-cues": {
+                "milestone": [
+                  "Milestone",
+                  "Gate",
+                  "Checkpoint"
+                ],
+                "deliverable": [
+                  "Deliverable",
+                  "Work product",
+                  "Document"
+                ]
+              }
+            },
+            "due_date": {
+              "type": "string",
+              "description": "The baseline due date written as YYYY-MM-DD (`2025-06-27`), nothing else."
+            },
+            "state": {
+              "type": "string",
+              "enum": [
+                "complete",
+                "open"
+              ],
+              "description": "complete = the row says the item is finished, accepted, delivered or signed off; open = anything else (not started, in progress, blocked, pending).",
+              "x-cues": {
+                "complete": [
+                  "Complete",
+                  "Completed",
+                  "Accepted",
+                  "Delivered",
+                  "Signed off"
+                ],
+                "open": [
+                  "In progress",
+                  "Not started",
+                  "Open",
+                  "Pending",
+                  "Blocked",
+                  "Underway"
+                ]
+              }
+            },
+            "finish_date": {
+              "type": "string",
+              "description": "The actual finish date if the item is complete, otherwise the forecast finish date, written as YYYY-MM-DD (`2025-07-08`), nothing else."
+            },
+            "percent_complete": {
+              "type": "number",
+              "x-percent": true,
+              "description": "Percent complete as stated, from 0 to 100 (`35%` is 35)."
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "project": "Harbor Supply Co Warehouse Migration",
+      "report_date": "2025-06-16",
+      "lookahead_end": "2025-06-30",
+      "items": [
+        {
+          "item_id": "M1",
+          "name": "Kickoff approved",
+          "kind": "milestone",
+          "due_date": "2025-04-01",
+          "state": "complete",
+          "finish_date": "2025-04-01",
+          "percent_complete": 100
+        },
+        {
+          "item_id": "M2",
+          "name": "Vendor contract signed",
+          "kind": "milestone",
+          "due_date": "2025-05-15",
+          "state": "complete",
+          "finish_date": "2025-05-22",
+          "percent_complete": 100
+        },
+        {
+          "item_id": "D1",
+          "name": "Site survey report",
+          "kind": "deliverable",
+          "due_date": "2025-06-10",
+          "state": "open",
+          "finish_date": "2025-06-18",
+          "percent_complete": 80
+        },
+        {
+          "item_id": "D2",
+          "name": "Network design document",
+          "kind": "deliverable",
+          "due_date": "2025-06-27",
+          "state": "open",
+          "finish_date": "2025-07-08",
+          "percent_complete": 40
+        },
+        {
+          "item_id": "M3",
+          "name": "Pilot go-live",
+          "kind": "milestone",
+          "due_date": "2025-06-30",
+          "state": "open",
+          "finish_date": "2025-06-30",
+          "percent_complete": 35
+        },
+        {
+          "item_id": "D3",
+          "name": "Training manual",
+          "kind": "deliverable",
+          "due_date": "2025-08-15",
+          "state": "open",
+          "finish_date": "2025-08-15",
+          "percent_complete": 10
+        }
+      ]
+    },
+    {
+      "project": "Quillon Depot Fit-Out",
+      "report_date": "2025-09-02",
+      "lookahead_end": "2025-09-16",
+      "items": [
+        {
+          "item_id": "D-01",
+          "name": "Floor plan drawings",
+          "kind": "deliverable",
+          "due_date": "2025-08-20",
+          "state": "complete",
+          "finish_date": "2025-08-19",
+          "percent_complete": 100
+        },
+        {
+          "item_id": "M-01",
+          "name": "Permit issued",
+          "kind": "milestone",
+          "due_date": "2025-09-02",
+          "state": "open",
+          "finish_date": "2025-09-02",
+          "percent_complete": 90
+        },
+        {
+          "item_id": "M-02",
+          "name": "Shelving installed",
+          "kind": "milestone",
+          "due_date": "2025-10-14",
+          "state": "open",
+          "finish_date": "2025-10-14",
+          "percent_complete": 5
+        }
+      ]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "project",
+      "items",
+      "overdue_count",
+      "slipping_count",
+      "at_risk_count",
+      "overall"
+    ],
+    "properties": {
+      "project": {
+        "type": "string",
+        "x-from-fact": "project",
+        "description": "The project name copied character for character."
+      },
+      "items": {
+        "type": "array",
+        "minItems": 1,
+        "description": "One entry per tracker row, in the tracker's order.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "status"
+          ],
+          "properties": {
+            "id": {
+              "type": "string",
+              "x-from-fact": "items[].item_id",
+              "description": "The row id copied character for character."
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "done_on_time",
+                "done_late",
+                "overdue",
+                "slipping",
+                "at_risk",
+                "on_track"
+              ],
+              "description": "done_on_time: complete and finish date on or before due date. done_late: complete and finish date after due date. overdue: open and due date before the report date. slipping: open, due date not before report date, forecast finish after due date. at_risk: open, forecast finish on or before due date, due date on or before the look-ahead end, percent complete below 50. on_track: every other open item."
+            }
+          }
+        }
+      },
+      "overdue_count": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Number of items whose status is overdue."
+      },
+      "slipping_count": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Number of items whose status is slipping."
+      },
+      "at_risk_count": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Number of items whose status is at_risk."
+      },
+      "overall": {
+        "type": "string",
+        "enum": [
+          "red",
+          "amber",
+          "green"
+        ],
+        "description": "red if overdue_count is above 0; otherwise amber if slipping_count plus at_risk_count is above 0; otherwise green. Late finished items do not count."
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "21470"
+  ]
+}
