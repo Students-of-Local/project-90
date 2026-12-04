@@ -1,0 +1,397 @@
+{
+  "id": "s0066",
+  "title": "Review fund offering documents and marketing materials for regulatory compliance",
+  "domain": "Management Occupations",
+  "version": "0.2.0",
+  "fulfills": [
+    "s0066"
+  ],
+  "scope": "Input: the text of one fund offering document (private placement memorandum, prospectus, term sheet) or one marketing piece (fact sheet, pitch deck, brochure, web or social post) split into labeled slides, sections or paragraphs. Output: one JSON compliance review that gives, for every labeled item in order, the rule area and a decision (approve, revise, remove, add_section), plus issue count, removal count and an overall release verdict.",
+  "tags": [
+    "compliance",
+    "offering documents",
+    "marketing materials",
+    "investment fund",
+    "review"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 2048,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is a draft fund fact sheet or offering memorandum split into slides or sections. Review each part for regulatory compliance and tell me what can stay, what must be revised, what must be removed, and whether the document can be released.",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "document_title": {
+        "type": "string",
+        "x-from-fact": "document_title",
+        "description": "Document title copied from the input."
+      },
+      "document_type": {
+        "type": "string",
+        "enum": [
+          "offering_document",
+          "marketing_material"
+        ],
+        "description": "Kind of document reviewed."
+      },
+      "audience": {
+        "type": "string",
+        "enum": [
+          "retail",
+          "qualified_investors"
+        ],
+        "description": "Intended audience."
+      },
+      "findings": {
+        "type": "array",
+        "description": "One finding per reviewed item, in input order.",
+        "items": {
+          "type": "object",
+          "properties": {
+            "ref": {
+              "type": "string",
+              "x-from-fact": "items[].ref",
+              "description": "Item label copied from the input."
+            },
+            "rule_area": {
+              "type": "string",
+              "enum": [
+                "performance_presentation",
+                "prohibited_claims",
+                "substantiation",
+                "testimonials",
+                "risk_disclosure",
+                "fees_disclosure",
+                "investor_eligibility",
+                "required_sections"
+              ],
+              "description": "Regulatory area the item falls under."
+            },
+            "decision": {
+              "type": "string",
+              "enum": [
+                "approve",
+                "revise",
+                "remove",
+                "add_section"
+              ],
+              "description": "Action required for the item."
+            }
+          },
+          "required": [
+            "ref",
+            "rule_area",
+            "decision"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "issue_count": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Number of findings whose decision is not approve."
+      },
+      "removal_count": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Number of findings whose decision is remove."
+      },
+      "overall": {
+        "type": "string",
+        "enum": [
+          "approve_for_release",
+          "release_after_changes",
+          "do_not_release"
+        ],
+        "description": "Release verdict for the whole document."
+      }
+    },
+    "required": [
+      "document_title",
+      "document_type",
+      "audience",
+      "findings",
+      "issue_count",
+      "removal_count",
+      "overall"
+    ],
+    "additionalProperties": false
+  },
+  "facts_schema": {
+    "type": "object",
+    "properties": {
+      "document_title": {
+        "type": "string",
+        "description": "The document title exactly as written on its cover or header line, without quotes and without the words draft or for review (for example `Harbor Growth Fund Q3 Fact Sheet`)."
+      },
+      "document_type": {
+        "type": "string",
+        "enum": [
+          "offering_document",
+          "marketing_material"
+        ],
+        "description": "offering_document for a private placement memorandum, offering memorandum, prospectus, term sheet or subscription document; marketing_material for a fact sheet, pitch deck, brochure, advertisement, email, web page or social post.",
+        "x-cues": {
+          "offering_document": [
+            "private placement memorandum",
+            "offering memorandum",
+            "prospectus",
+            "term sheet",
+            "subscription document"
+          ],
+          "marketing_material": [
+            "fact sheet",
+            "pitch deck",
+            "brochure",
+            "advertisement",
+            "web page",
+            "social media post",
+            "investor email"
+          ]
+        }
+      },
+      "audience": {
+        "type": "string",
+        "enum": [
+          "retail",
+          "qualified_investors"
+        ],
+        "description": "retail when the piece is aimed at the general public or retail investors; qualified_investors when it is limited to accredited investors, qualified purchasers or institutions.",
+        "x-cues": {
+          "retail": [
+            "general public",
+            "retail investors",
+            "individual investors"
+          ],
+          "qualified_investors": [
+            "accredited investors",
+            "qualified purchasers",
+            "institutional investors"
+          ]
+        }
+      },
+      "items": {
+        "type": "array",
+        "description": "Every labeled slide, section, paragraph or checklist row of the document, in the order it appears.",
+        "items": {
+          "type": "object",
+          "properties": {
+            "ref": {
+              "type": "string",
+              "description": "The item label exactly as written at the start of the item, without a trailing colon or dash (for example `Slide 3`, `Section 5.1 Fees`, `Checklist: Conflicts of Interest`)."
+            },
+            "feature": {
+              "type": "string",
+              "enum": [
+                "net_performance_with_periods",
+                "gross_performance_only",
+                "single_period_performance",
+                "guarantee_language",
+                "sourced_claim",
+                "unsourced_claim",
+                "hypothetical_projection",
+                "testimonial_disclosed",
+                "testimonial_undisclosed",
+                "risk_balanced",
+                "risk_downplayed",
+                "fees_complete",
+                "fees_incomplete",
+                "legend_present",
+                "legend_missing",
+                "section_present",
+                "section_absent"
+              ],
+              "description": "The single compliance-relevant feature the item shows.",
+              "x-cues": {
+                "net_performance_with_periods": [
+                  "net of fees",
+                  "after fees and expenses",
+                  "1-, 5- and 10-year returns"
+                ],
+                "gross_performance_only": [
+                  "gross of fees",
+                  "before fees and expenses",
+                  "gross returns only"
+                ],
+                "single_period_performance": [
+                  "best year only",
+                  "one-year return only",
+                  "single quarter shown"
+                ],
+                "guarantee_language": [
+                  "guaranteed",
+                  "risk-free",
+                  "cannot lose"
+                ],
+                "sourced_claim": [
+                  "Source:",
+                  "source and date cited"
+                ],
+                "unsourced_claim": [
+                  "#1",
+                  "top-ranked",
+                  "best-performing",
+                  "no source cited"
+                ],
+                "hypothetical_projection": [
+                  "hypothetical",
+                  "projected return",
+                  "back-tested"
+                ],
+                "testimonial_disclosed": [
+                  "testimonial with disclosure",
+                  "compensation and client status disclosed"
+                ],
+                "testimonial_undisclosed": [
+                  "testimonial with no disclosure",
+                  "client quote, compensation not disclosed"
+                ],
+                "risk_balanced": [
+                  "may lose money",
+                  "loss of principal",
+                  "risks include"
+                ],
+                "risk_downplayed": [
+                  "low risk",
+                  "safe",
+                  "no downside"
+                ],
+                "fees_complete": [
+                  "all fees listed",
+                  "management fee, performance fee and expenses"
+                ],
+                "fees_incomplete": [
+                  "management fee only",
+                  "performance fee not mentioned",
+                  "expenses omitted"
+                ],
+                "legend_present": [
+                  "accredited investors only",
+                  "not registered under the Securities Act",
+                  "eligibility legend shown"
+                ],
+                "legend_missing": [
+                  "no eligibility legend",
+                  "legend omitted",
+                  "no accredited investor legend"
+                ],
+                "section_present": [
+                  "section included",
+                  "present in document"
+                ],
+                "section_absent": [
+                  "section not included",
+                  "missing",
+                  "not in document"
+                ]
+              }
+            }
+          },
+          "required": [
+            "ref",
+            "feature"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": [
+      "document_title",
+      "document_type",
+      "audience",
+      "items"
+    ],
+    "additionalProperties": false
+  },
+  "facts_examples": [
+    {
+      "document_title": "Harbor Growth Fund Q3 Fact Sheet",
+      "document_type": "marketing_material",
+      "audience": "retail",
+      "items": [
+        {
+          "ref": "Slide 1",
+          "feature": "net_performance_with_periods"
+        },
+        {
+          "ref": "Slide 2",
+          "feature": "guarantee_language"
+        },
+        {
+          "ref": "Slide 3",
+          "feature": "risk_downplayed"
+        },
+        {
+          "ref": "Slide 4",
+          "feature": "unsourced_claim"
+        }
+      ]
+    },
+    {
+      "document_title": "Evergreen Credit Partners LP Confidential Private Placement Memorandum",
+      "document_type": "offering_document",
+      "audience": "qualified_investors",
+      "items": [
+        {
+          "ref": "Section 2 Fees",
+          "feature": "fees_complete"
+        },
+        {
+          "ref": "Section 5 Risk Factors",
+          "feature": "risk_downplayed"
+        },
+        {
+          "ref": "Section 6 Target Returns",
+          "feature": "hypothetical_projection"
+        },
+        {
+          "ref": "Section 9 Legends",
+          "feature": "legend_present"
+        },
+        {
+          "ref": "Checklist: Conflicts of Interest",
+          "feature": "section_absent"
+        }
+      ]
+    },
+    {
+      "document_title": "Northfield Income Fund Investor Email",
+      "document_type": "marketing_material",
+      "audience": "qualified_investors",
+      "items": [
+        {
+          "ref": "Paragraph 1",
+          "feature": "gross_performance_only"
+        },
+        {
+          "ref": "Paragraph 2",
+          "feature": "testimonial_undisclosed"
+        },
+        {
+          "ref": "Paragraph 3",
+          "feature": "sourced_claim"
+        },
+        {
+          "ref": "Paragraph 4",
+          "feature": "fees_incomplete"
+        },
+        {
+          "ref": "Paragraph 5",
+          "feature": "risk_balanced"
+        },
+        {
+          "ref": "Paragraph 6",
+          "feature": "single_period_performance"
+        }
+      ]
+    }
+  ],
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "15666"
+  ]
+}
