@@ -1,0 +1,535 @@
+{
+  "id": "s0342",
+  "title": "Install network software, including security or firewall software (install runbook)",
+  "domain": "Computer and Mathematical Occupations",
+  "version": "0.2.0",
+  "fulfills": [
+    "s0342"
+  ],
+  "scope": "Input: an install ticket plus the vendor install guide excerpt plus a host inventory export for a network, security or firewall software rollout. Output: one JSON install runbook giving the firewall rules to apply, and for each target host the installer package type, the pre-install check result and the ordered install steps.",
+  "tags": [
+    "network software",
+    "firewall",
+    "installation",
+    "runbook",
+    "security software"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1500,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is an install ticket, the vendor install guide and our host inventory for a firewall/network software rollout. Work out how to install it on each host: the installer package, whether each host passes the pre-install checks, the ordered install steps, and which firewall ports to open.",
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "software",
+      "version",
+      "firewall_rules",
+      "hosts",
+      "hosts_ready",
+      "hosts_blocked"
+    ],
+    "properties": {
+      "software": {
+        "type": "string",
+        "x-from-fact": "software_name",
+        "description": "Product name copied from the ticket."
+      },
+      "version": {
+        "type": "string",
+        "x-from-fact": "version",
+        "description": "Version number copied from the ticket."
+      },
+      "firewall_rules": {
+        "type": "array",
+        "description": "One entry per port row of the vendor guide, in input order.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "port",
+            "protocol",
+            "rule"
+          ],
+          "properties": {
+            "port": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 65535
+            },
+            "protocol": {
+              "type": "string",
+              "enum": [
+                "tcp",
+                "udp"
+              ]
+            },
+            "rule": {
+              "type": "string",
+              "enum": [
+                "allow_inbound",
+                "allow_outbound",
+                "leave_closed"
+              ]
+            }
+          }
+        }
+      },
+      "hosts": {
+        "type": "array",
+        "description": "One entry per inventory host, in input order.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "host",
+            "package_type",
+            "preflight",
+            "steps"
+          ],
+          "properties": {
+            "host": {
+              "type": "string",
+              "x-from-fact": "hosts[].hostname"
+            },
+            "package_type": {
+              "type": "string",
+              "enum": [
+                "msi",
+                "deb",
+                "rpm",
+                "pkg"
+              ]
+            },
+            "preflight": {
+              "type": "string",
+              "enum": [
+                "ready",
+                "unsupported_os",
+                "low_disk",
+                "low_ram"
+              ]
+            },
+            "steps": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "string",
+                "enum": [
+                  "export_current_rules",
+                  "verify_checksum",
+                  "remove_old_version",
+                  "run_installer",
+                  "reboot_host",
+                  "open_firewall_ports",
+                  "start_service",
+                  "verify_service",
+                  "hold_and_escalate"
+                ]
+              }
+            }
+          }
+        }
+      },
+      "hosts_ready": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "hosts_blocked": {
+        "type": "integer",
+        "minimum": 0
+      }
+    }
+  },
+  "facts_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "software_name",
+      "version",
+      "kind",
+      "min_disk_gb",
+      "min_ram_gb",
+      "reboot_policy",
+      "supported_os",
+      "ports",
+      "hosts"
+    ],
+    "properties": {
+      "software_name": {
+        "type": "string",
+        "description": "Product name exactly as written in the install ticket, without the version number (for example `Bastion Edge Firewall`)."
+      },
+      "version": {
+        "type": "string",
+        "description": "Version number being installed, digits and dots only, without a leading v (for example `4.2.1`)."
+      },
+      "kind": {
+        "type": "string",
+        "description": "Category of the software being installed. firewall = a firewall or packet-filter product; endpoint_security = antivirus, EDR or endpoint protection; vpn_client = a VPN or remote access client; monitoring_agent = a network monitoring or SNMP agent.",
+        "enum": [
+          "firewall",
+          "endpoint_security",
+          "vpn_client",
+          "monitoring_agent"
+        ],
+        "x-cues": {
+          "firewall": [
+            "firewall",
+            "packet filter",
+            "next-gen firewall"
+          ],
+          "endpoint_security": [
+            "endpoint protection",
+            "antivirus",
+            "EDR agent"
+          ],
+          "vpn_client": [
+            "VPN client",
+            "remote access client"
+          ],
+          "monitoring_agent": [
+            "monitoring agent",
+            "SNMP agent",
+            "network monitor"
+          ]
+        }
+      },
+      "min_disk_gb": {
+        "type": "number",
+        "description": "Minimum free disk space in GB required by the vendor install guide, number only."
+      },
+      "min_ram_gb": {
+        "type": "number",
+        "description": "Minimum RAM in GB required by the vendor install guide, number only."
+      },
+      "reboot_policy": {
+        "type": "string",
+        "description": "Vendor guide statement on restarts. windows_only = the guide says Windows hosts must be restarted after install; none = the guide says no restart is needed.",
+        "enum": [
+          "windows_only",
+          "none"
+        ],
+        "x-cues": {
+          "windows_only": [
+            "restart required on Windows hosts",
+            "reboot Windows hosts after install"
+          ],
+          "none": [
+            "no restart needed",
+            "no reboot required"
+          ]
+        }
+      },
+      "supported_os": {
+        "type": "array",
+        "description": "Operating systems the vendor guide lists as supported.",
+        "items": {
+          "type": "string",
+          "enum": [
+            "windows_11",
+            "windows_server_2022",
+            "ubuntu_22",
+            "rhel_9",
+            "macos_14"
+          ],
+          "x-cues": {
+            "windows_11": [
+              "Windows 11",
+              "Win 11 Pro"
+            ],
+            "windows_server_2022": [
+              "Windows Server 2022",
+              "WS2022"
+            ],
+            "ubuntu_22": [
+              "Ubuntu 22.04",
+              "Ubuntu 22.04 LTS"
+            ],
+            "rhel_9": [
+              "RHEL 9",
+              "Red Hat Enterprise Linux 9"
+            ],
+            "macos_14": [
+              "macOS 14",
+              "macOS Sonoma"
+            ]
+          }
+        }
+      },
+      "ports": {
+        "type": "array",
+        "description": "Port rows of the vendor guide's network requirements table, in the order printed.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "port",
+            "protocol",
+            "direction",
+            "necessity"
+          ],
+          "properties": {
+            "port": {
+              "type": "integer",
+              "description": "Port number, digits only."
+            },
+            "protocol": {
+              "type": "string",
+              "description": "Transport protocol of the port.",
+              "enum": [
+                "tcp",
+                "udp"
+              ],
+              "x-cues": {
+                "tcp": [
+                  "tcp",
+                  "TCP"
+                ],
+                "udp": [
+                  "udp",
+                  "UDP"
+                ]
+              }
+            },
+            "direction": {
+              "type": "string",
+              "description": "Traffic direction relative to the host.",
+              "enum": [
+                "inbound",
+                "outbound"
+              ],
+              "x-cues": {
+                "inbound": [
+                  "inbound",
+                  "incoming"
+                ],
+                "outbound": [
+                  "outbound",
+                  "egress"
+                ]
+              }
+            },
+            "necessity": {
+              "type": "string",
+              "description": "required = the guide says the port is required or mandatory; optional = the guide says optional or only for an extra feature.",
+              "enum": [
+                "required",
+                "optional"
+              ],
+              "x-cues": {
+                "required": [
+                  "required",
+                  "mandatory"
+                ],
+                "optional": [
+                  "optional",
+                  "only if feature enabled"
+                ]
+              }
+            }
+          }
+        }
+      },
+      "hosts": {
+        "type": "array",
+        "description": "Target hosts from the inventory export, in the order listed.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "hostname",
+            "os",
+            "free_disk_gb",
+            "ram_gb",
+            "installed_state"
+          ],
+          "properties": {
+            "hostname": {
+              "type": "string",
+              "description": "Host name exactly as written in the inventory, keeping its capitalization and any dashes (for example `HSC-FW-01`)."
+            },
+            "os": {
+              "type": "string",
+              "description": "Operating system of the host.",
+              "enum": [
+                "windows_11",
+                "windows_server_2022",
+                "ubuntu_22",
+                "rhel_9",
+                "macos_14"
+              ],
+              "x-cues": {
+                "windows_11": [
+                  "Windows 11",
+                  "Win 11 Pro"
+                ],
+                "windows_server_2022": [
+                  "Windows Server 2022",
+                  "WS2022"
+                ],
+                "ubuntu_22": [
+                  "Ubuntu 22.04",
+                  "Ubuntu 22.04 LTS"
+                ],
+                "rhel_9": [
+                  "RHEL 9",
+                  "Red Hat Enterprise Linux 9"
+                ],
+                "macos_14": [
+                  "macOS 14",
+                  "macOS Sonoma"
+                ]
+              }
+            },
+            "free_disk_gb": {
+              "type": "number",
+              "description": "Free disk space on the host in GB, number only."
+            },
+            "ram_gb": {
+              "type": "number",
+              "description": "Installed RAM of the host in GB, number only."
+            },
+            "installed_state": {
+              "type": "string",
+              "description": "not_installed = the product is not on the host; older_version = an earlier version of the same product is already installed and must be removed first.",
+              "enum": [
+                "not_installed",
+                "older_version"
+              ],
+              "x-cues": {
+                "not_installed": [
+                  "not installed",
+                  "none",
+                  "no agent"
+                ],
+                "older_version": [
+                  "older version present",
+                  "upgrade from",
+                  "previous release installed"
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "software_name": "Bastion Edge Firewall",
+      "version": "4.2.1",
+      "kind": "firewall",
+      "min_disk_gb": 20,
+      "min_ram_gb": 8,
+      "reboot_policy": "none",
+      "supported_os": [
+        "windows_server_2022",
+        "ubuntu_22",
+        "rhel_9"
+      ],
+      "ports": [
+        {
+          "port": 443,
+          "protocol": "tcp",
+          "direction": "inbound",
+          "necessity": "required"
+        },
+        {
+          "port": 514,
+          "protocol": "udp",
+          "direction": "inbound",
+          "necessity": "optional"
+        },
+        {
+          "port": 8883,
+          "protocol": "tcp",
+          "direction": "outbound",
+          "necessity": "required"
+        }
+      ],
+      "hosts": [
+        {
+          "hostname": "HSC-FW-01",
+          "os": "ubuntu_22",
+          "free_disk_gb": 48.5,
+          "ram_gb": 16,
+          "installed_state": "not_installed"
+        },
+        {
+          "hostname": "HSC-FW-02",
+          "os": "windows_server_2022",
+          "free_disk_gb": 15,
+          "ram_gb": 16,
+          "installed_state": "older_version"
+        },
+        {
+          "hostname": "HSC-FW-03",
+          "os": "macos_14",
+          "free_disk_gb": 100,
+          "ram_gb": 16,
+          "installed_state": "not_installed"
+        },
+        {
+          "hostname": "HSC-FW-04",
+          "os": "rhel_9",
+          "free_disk_gb": 30,
+          "ram_gb": 4,
+          "installed_state": "not_installed"
+        }
+      ]
+    },
+    {
+      "software_name": "Lanwatch Agent",
+      "version": "2.0.7",
+      "kind": "monitoring_agent",
+      "min_disk_gb": 2.5,
+      "min_ram_gb": 2,
+      "reboot_policy": "windows_only",
+      "supported_os": [
+        "windows_11",
+        "windows_server_2022",
+        "ubuntu_22",
+        "macos_14"
+      ],
+      "ports": [
+        {
+          "port": 161,
+          "protocol": "udp",
+          "direction": "inbound",
+          "necessity": "required"
+        },
+        {
+          "port": 8443,
+          "protocol": "tcp",
+          "direction": "outbound",
+          "necessity": "optional"
+        }
+      ],
+      "hosts": [
+        {
+          "hostname": "north-sw-mgmt",
+          "os": "windows_11",
+          "free_disk_gb": 2.5,
+          "ram_gb": 8,
+          "installed_state": "older_version"
+        },
+        {
+          "hostname": "North-Probe2",
+          "os": "ubuntu_22",
+          "free_disk_gb": 40,
+          "ram_gb": 2,
+          "installed_state": "not_installed"
+        }
+      ]
+    }
+  ],
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "18997"
+  ]
+}
