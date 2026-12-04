@@ -1,0 +1,185 @@
+{
+  "id": "s0167",
+  "title": "Calculate duty and tariff payments owed on shipments",
+  "domain": "business-finance-customs",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0167"
+  ],
+  "scope": "Given a shipment's commercial line items with customs value, HTS-style duty rates, and any additional tariff, compute the total duty and tariff payment owed per line and in total.",
+  "tags": [
+    "customs",
+    "duty",
+    "tariff",
+    "brokerage"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "A customs broker needs the duty and tariff owed on a shipment. Given the line items with customs value, duty rates, and any additional tariff, compute the amount owed for each line and the total.",
+  "facts_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "importer",
+      "entry_currency",
+      "lines"
+    ],
+    "properties": {
+      "importer": {
+        "type": "string",
+        "description": "the importer of record name exactly as written, including any suffix such as Co or Ltd"
+      },
+      "entry_currency": {
+        "type": "string",
+        "description": "the currency code of all values, e.g. USD",
+        "enum": [
+          "USD",
+          "EUR",
+          "GBP",
+          "CAD"
+        ],
+        "x-cues": {
+          "USD": [
+            "USD",
+            "US dollars"
+          ],
+          "EUR": [
+            "EUR",
+            "euros"
+          ],
+          "GBP": [
+            "GBP",
+            "pounds sterling"
+          ],
+          "CAD": [
+            "CAD",
+            "Canadian dollars"
+          ]
+        }
+      },
+      "lines": {
+        "type": "array",
+        "description": "one entry per commercial line item, in input order",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "item",
+            "customs_value",
+            "duty_rate",
+            "additional_tariff_rate"
+          ],
+          "properties": {
+            "item": {
+              "type": "string",
+              "description": "the product description exactly as written"
+            },
+            "customs_value": {
+              "type": "number",
+              "description": "the dutiable customs value in the entry currency, digits only with thousands separators removed"
+            },
+            "duty_rate": {
+              "type": "number",
+              "description": "the base duty rate as a percentage number, e.g. 4.5 for 4.5%",
+              "x-percent": true
+            },
+            "additional_tariff_rate": {
+              "type": "number",
+              "description": "the additional tariff rate as a percentage number, 0 if none is stated",
+              "x-percent": true
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "importer": "Harbor Supply Co",
+      "entry_currency": "USD",
+      "lines": [
+        {
+          "item": "Steel fasteners",
+          "customs_value": 12000,
+          "duty_rate": 3.5,
+          "additional_tariff_rate": 25.0
+        },
+        {
+          "item": "Cotton towels",
+          "customs_value": 4500,
+          "duty_rate": 7.0,
+          "additional_tariff_rate": 0
+        }
+      ]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "importer",
+      "currency",
+      "lines",
+      "total_duty_and_tariff"
+    ],
+    "properties": {
+      "importer": {
+        "type": "string",
+        "x-from-fact": "importer"
+      },
+      "currency": {
+        "type": "string",
+        "enum": [
+          "USD",
+          "EUR",
+          "GBP",
+          "CAD"
+        ]
+      },
+      "lines": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "item",
+            "duty_amount",
+            "additional_tariff_amount",
+            "total_amount"
+          ],
+          "properties": {
+            "item": {
+              "type": "string",
+              "x-from-fact": "lines[].item"
+            },
+            "duty_amount": {
+              "type": "number",
+              "minimum": 0
+            },
+            "additional_tariff_amount": {
+              "type": "number",
+              "minimum": 0
+            },
+            "total_amount": {
+              "type": "number",
+              "minimum": 0
+            }
+          }
+        }
+      },
+      "total_duty_and_tariff": {
+        "type": "number",
+        "minimum": 0
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "15942"
+  ]
+}
