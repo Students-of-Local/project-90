@@ -1,0 +1,191 @@
+{
+  "id": "s1147",
+  "title": "Cash checks and process credit card advances for patrons",
+  "domain": "Office and Administrative Support Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s1147"
+  ],
+  "scope": "Given a casino cage workbook excerpt (patron check requests, card advance requests, and the cage policy limits), decide each transaction's disposition and produce the cash or advance record the cage worker would post.",
+  "tags": [
+    "casino",
+    "cage",
+    "cash-check",
+    "credit-advance",
+    "patron"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "A casino cage log lists patron check cashing and credit card advance requests against cage limits. Decide each request and return the posted record as JSON.",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "patron": {
+        "type": "string",
+        "x-from-fact": "patron"
+      },
+      "transaction_type": {
+        "type": "string",
+        "enum": [
+          "check_cash",
+          "card_advance"
+        ]
+      },
+      "disposition": {
+        "type": "string",
+        "enum": [
+          "approved",
+          "declined",
+          "referred"
+        ]
+      },
+      "amount_usd": {
+        "type": "number"
+      },
+      "fee_usd": {
+        "type": "number"
+      },
+      "net_cash_usd": {
+        "type": "number"
+      },
+      "reason": {
+        "type": "string",
+        "enum": [
+          "within_limit",
+          "over_single_limit",
+          "over_daily_limit",
+          "failed_id_check",
+          "chargeback_flag"
+        ]
+      }
+    },
+    "required": [
+      "patron",
+      "transaction_type",
+      "disposition",
+      "amount_usd",
+      "fee_usd",
+      "net_cash_usd",
+      "reason"
+    ],
+    "additionalProperties": false
+  },
+  "facts_schema": {
+    "type": "object",
+    "properties": {
+      "patron": {
+        "type": "string",
+        "description": "Patron full name as written on the ledger line, without any member number suffix."
+      },
+      "transaction_type": {
+        "type": "string",
+        "enum": [
+          "check_cash",
+          "card_advance"
+        ],
+        "x-cues": {
+          "check_cash": [
+            "check cashing",
+            "cash check"
+          ],
+          "card_advance": [
+            "card advance",
+            "credit advance"
+          ]
+        }
+      },
+      "requested_usd": {
+        "type": "number",
+        "description": "Requested face amount in whole US dollars as written on the request line."
+      },
+      "fee_rate_pct": {
+        "type": "number",
+        "x-percent": true,
+        "description": "Advance fee rate written as a percent on the policy line."
+      },
+      "single_limit_usd": {
+        "type": "number",
+        "description": "Single-transaction limit from the cage policy line."
+      },
+      "daily_remaining_usd": {
+        "type": "number",
+        "description": "Remaining daily limit for this patron from the cage register line."
+      },
+      "id_verified": {
+        "type": "string",
+        "enum": [
+          "yes",
+          "no"
+        ],
+        "x-cues": {
+          "yes": [
+            "ID verified",
+            "id ok"
+          ],
+          "no": [
+            "ID not verified",
+            "no id"
+          ]
+        }
+      },
+      "chargeback_flag": {
+        "type": "string",
+        "enum": [
+          "yes",
+          "no"
+        ],
+        "x-cues": {
+          "yes": [
+            "chargeback on file",
+            "chargeback flag"
+          ],
+          "no": [
+            "no chargeback"
+          ]
+        }
+      }
+    },
+    "required": [
+      "patron",
+      "transaction_type",
+      "requested_usd",
+      "fee_rate_pct",
+      "single_limit_usd",
+      "daily_remaining_usd",
+      "id_verified",
+      "chargeback_flag"
+    ],
+    "additionalProperties": false
+  },
+  "facts_examples": [
+    {
+      "patron": "Dana Whitfield",
+      "transaction_type": "check_cash",
+      "requested_usd": 4200,
+      "fee_rate_pct": 0.0,
+      "single_limit_usd": 5000,
+      "daily_remaining_usd": 9000,
+      "id_verified": "yes",
+      "chargeback_flag": "no"
+    },
+    {
+      "patron": "Marcus Oyelaran",
+      "transaction_type": "card_advance",
+      "requested_usd": 2500,
+      "fee_rate_pct": 4.5,
+      "single_limit_usd": 3000,
+      "daily_remaining_usd": 1000,
+      "id_verified": "yes",
+      "chargeback_flag": "no"
+    }
+  ],
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "4668"
+  ]
+}
