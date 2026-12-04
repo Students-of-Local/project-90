@@ -1,0 +1,215 @@
+{
+  "id": "s1147",
+  "title": "Cash checks and process credit card advances for patrons (gambling cage)",
+  "domain": "office-admin",
+  "version": "0.1.0",
+  "fulfills": [
+    "s1147"
+  ],
+  "scope": "Given a gambling cage transaction record listing a patron check or credit card advance request, produce the cash-out record: the approved amount, the fee, the net cash paid, and the disposition, per cage rules.",
+  "tags": [
+    "cage",
+    "cash-check",
+    "credit-advance",
+    "patron",
+    "gaming"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "A patron wants to cash a check or take a credit card advance at the gambling cage. Given the transaction record, work out the approved amount, the fee, the net cash to pay out, and the disposition.",
+  "facts_schema": {
+    "type": "object",
+    "required": [
+      "patron",
+      "transaction",
+      "policy"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "patron": {
+        "type": "object",
+        "required": [
+          "name",
+          "account_status"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The patron's full name as written on the record, without honorifics (`Maren Oduya`)."
+          },
+          "account_status": {
+            "type": "string",
+            "enum": [
+              "good_standing",
+              "flagged",
+              "self_excluded"
+            ],
+            "x-cues": {
+              "good_standing": [
+                "good standing",
+                "account clear"
+              ],
+              "flagged": [
+                "flagged",
+                "under review"
+              ],
+              "self_excluded": [
+                "self-excluded",
+                "self excluded"
+              ]
+            },
+            "description": "Account standing as stated on the record."
+          }
+        }
+      },
+      "transaction": {
+        "type": "object",
+        "required": [
+          "type",
+          "requested_amount",
+          "instrument_face_value",
+          "fee_percent",
+          "max_cash_limit"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "check_cash",
+              "credit_advance"
+            ],
+            "x-cues": {
+              "check_cash": [
+                "check cashing",
+                "cash check"
+              ],
+              "credit_advance": [
+                "credit card advance",
+                "advance"
+              ]
+            },
+            "description": "Kind of transaction requested."
+          },
+          "requested_amount": {
+            "type": "number",
+            "description": "Dollar amount the patron asked for, as written."
+          },
+          "instrument_face_value": {
+            "type": "number",
+            "description": "Face value of the check or card limit available, as written."
+          },
+          "fee_percent": {
+            "type": "number",
+            "x-percent": true,
+            "description": "Cage fee rate for this transaction type, as a percent (2.5% is written 2.5)."
+          },
+          "max_cash_limit": {
+            "type": "number",
+            "description": "Maximum cash the cage may release in one transaction, as written."
+          }
+        }
+      },
+      "policy": {
+        "type": "object",
+        "required": [
+          "exception_status"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "exception_status": {
+            "type": "string",
+            "enum": [
+              "none",
+              "supervisor_override"
+            ],
+            "x-cues": {
+              "none": [
+                "no override",
+                "standard"
+              ],
+              "supervisor_override": [
+                "supervisor override",
+                "override approved"
+              ]
+            },
+            "description": "Whether a supervisor override is recorded."
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "patron": {
+        "name": "Maren Oduya",
+        "account_status": "good_standing"
+      },
+      "transaction": {
+        "type": "check_cash",
+        "requested_amount": 4000,
+        "instrument_face_value": 4000,
+        "fee_percent": 2.5,
+        "max_cash_limit": 10000
+      },
+      "policy": {
+        "exception_status": "none"
+      }
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "patron_name",
+      "transaction_type",
+      "approved_amount",
+      "fee_amount",
+      "net_cash_paid",
+      "disposition"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "patron_name": {
+        "type": "string",
+        "x-from-fact": "patron.name"
+      },
+      "transaction_type": {
+        "type": "string",
+        "enum": [
+          "check_cash",
+          "credit_advance"
+        ]
+      },
+      "approved_amount": {
+        "type": "number",
+        "minimum": 0
+      },
+      "fee_amount": {
+        "type": "number",
+        "minimum": 0
+      },
+      "net_cash_paid": {
+        "type": "number",
+        "minimum": 0
+      },
+      "disposition": {
+        "type": "string",
+        "enum": [
+          "approved",
+          "partial",
+          "declined"
+        ]
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "4668"
+  ]
+}
