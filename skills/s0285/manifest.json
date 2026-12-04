@@ -1,0 +1,299 @@
+{
+  "id": "s0285",
+  "title": "Computer Systems Engineers/Architects: Document design specifications, installation instructions, and other system-related information",
+  "domain": "Computer and Mathematical Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0285"
+  ],
+  "scope": "Input: an engineer's raw system handoff notes (a header with system name and release, then tagged entries). Output: a JSON documentation plan that files every note into the design specification, the installation instructions or the other system information document, with section, counts and any missing document.",
+  "tags": [
+    "documentation",
+    "design specification",
+    "installation instructions",
+    "system information",
+    "handoff notes"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here are my raw handoff notes for a system release. Sort every note into the design specification, the installation instructions, or the other system information document, say which section it goes in, and tell me which of the three documents would be empty.",
+  "facts_schema": {
+    "type": "object",
+    "required": [
+      "system_name",
+      "release_label",
+      "entries"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "system_name": {
+        "type": "string",
+        "description": "The system name exactly as written in the notes header, all words and capitals kept (`Harbor Supply Co Order Gateway`). No release label."
+      },
+      "release_label": {
+        "type": "string",
+        "description": "The release label exactly as written in the notes header, including the leading `v` (`v2.4.1`)."
+      },
+      "entries": {
+        "type": "array",
+        "description": "The tagged notes of the handoff log, in the order they are written. At least one entry.",
+        "items": {
+          "type": "object",
+          "required": [
+            "entry_id",
+            "subject",
+            "kind"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "entry_id": {
+              "type": "string",
+              "description": "The entry tag of the note without brackets (`E07`)."
+            },
+            "subject": {
+              "type": "string",
+              "description": "A short phrase naming what the note is about, as written in the note, lowercase, no trailing punctuation (`billing queue`)."
+            },
+            "kind": {
+              "type": "string",
+              "description": "What the note records. The note contains one of the cue phrases for its kind.",
+              "enum": [
+                "architecture_decision",
+                "interface_contract",
+                "data_model",
+                "prerequisite",
+                "install_step",
+                "configuration_step",
+                "verification_step",
+                "support_contact",
+                "capacity_limit",
+                "known_issue",
+                "recovery_info"
+              ],
+              "x-cues": {
+                "architecture_decision": [
+                  "design decision",
+                  "we decided",
+                  "chosen because"
+                ],
+                "interface_contract": [
+                  "interface contract",
+                  "API endpoint",
+                  "message format"
+                ],
+                "data_model": [
+                  "data model",
+                  "table schema",
+                  "record layout"
+                ],
+                "prerequisite": [
+                  "prerequisite",
+                  "must be present before install"
+                ],
+                "install_step": [
+                  "install step",
+                  "run the installer",
+                  "deploy the package"
+                ],
+                "configuration_step": [
+                  "configuration step",
+                  "edit the config file",
+                  "set the parameter"
+                ],
+                "verification_step": [
+                  "verification step",
+                  "smoke test",
+                  "confirm after install"
+                ],
+                "support_contact": [
+                  "support contact",
+                  "on-call owner",
+                  "escalate to"
+                ],
+                "capacity_limit": [
+                  "capacity limit",
+                  "sizing",
+                  "maximum of"
+                ],
+                "known_issue": [
+                  "known issue",
+                  "workaround"
+                ],
+                "recovery_info": [
+                  "backup",
+                  "restore procedure",
+                  "recovery"
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "system_name": "Harbor Supply Co Order Gateway",
+      "release_label": "v2.4.1",
+      "entries": [
+        {
+          "entry_id": "E01",
+          "subject": "billing queue",
+          "kind": "architecture_decision"
+        },
+        {
+          "entry_id": "E02",
+          "subject": "order intake",
+          "kind": "interface_contract"
+        },
+        {
+          "entry_id": "E03",
+          "subject": "java 17 runtime",
+          "kind": "prerequisite"
+        },
+        {
+          "entry_id": "E04",
+          "subject": "gateway package",
+          "kind": "install_step"
+        },
+        {
+          "entry_id": "E05",
+          "subject": "tls certificate path",
+          "kind": "configuration_step"
+        },
+        {
+          "entry_id": "E06",
+          "subject": "health endpoint",
+          "kind": "verification_step"
+        },
+        {
+          "entry_id": "E07",
+          "subject": "slow first login",
+          "kind": "known_issue"
+        }
+      ]
+    },
+    {
+      "system_name": "Quillon Depot Scheduler",
+      "release_label": "v1.0.3",
+      "entries": [
+        {
+          "entry_id": "A1",
+          "subject": "scheduler service",
+          "kind": "install_step"
+        },
+        {
+          "entry_id": "A2",
+          "subject": "job runner",
+          "kind": "verification_step"
+        },
+        {
+          "entry_id": "A3",
+          "subject": "night shift",
+          "kind": "support_contact"
+        },
+        {
+          "entry_id": "A4",
+          "subject": "nightly dump",
+          "kind": "recovery_info"
+        }
+      ]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "system",
+      "release",
+      "items",
+      "design_count",
+      "install_count",
+      "info_count",
+      "missing_documents"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "system": {
+        "type": "string",
+        "x-from-fact": "system_name"
+      },
+      "release": {
+        "type": "string",
+        "x-from-fact": "release_label"
+      },
+      "items": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "entry_id",
+            "document",
+            "section"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "entry_id": {
+              "type": "string",
+              "x-from-fact": "entries[].entry_id"
+            },
+            "document": {
+              "type": "string",
+              "enum": [
+                "design_specification",
+                "installation_instructions",
+                "system_information"
+              ]
+            },
+            "section": {
+              "type": "string",
+              "enum": [
+                "architecture",
+                "interfaces",
+                "data_model",
+                "before_you_begin",
+                "procedure",
+                "post_install_checks",
+                "contacts",
+                "limits",
+                "troubleshooting",
+                "operations"
+              ]
+            }
+          }
+        }
+      },
+      "design_count": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "install_count": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "info_count": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "missing_documents": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "enum": [
+            "design_specification",
+            "installation_instructions",
+            "system_information"
+          ]
+        }
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "14668"
+  ]
+}
