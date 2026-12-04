@@ -186,9 +186,10 @@ class Stopping(BaseException):
     An author stage (spec, generator, dev_eval) always gives its try back on a stop, so operator restarts
     never spend the 3-try cap or fail a family. A held-out stage (heldout, certified, pr) always keeps its
     try. At heldout the grader logs the blind attempt before the student sees a case, so a rerun of an
-    unchanged skill fails the family unless the grader had already saved a pass: pause before a stop. A stop
-    after the stage committed only leaves its push, and the next pass pushes it whatever the try count. A
-    kill runs no handler, so a killed stage keeps its try unless it had committed."""
+    unchanged skill fails the family unless the grader had already saved a pass. So the daemon never raises
+    this while a held-out stage runs (`Queue.protected`): a stop waits for that stage to finish, then the
+    closed gate ends the pass. A stop after the stage committed only leaves its push, and the next pass pushes
+    it whatever the try count. A kill runs no handler, so a killed stage keeps its try unless it had committed."""
 
 
 STOPPED_REASON = "stopped mid-stage; it runs again"
@@ -699,6 +700,8 @@ class Queue:
         self.wakes: list[datetime | None] = []
         self.not_before: dict[str, datetime] = {}  # families resting after a lost reply or a decision server outage
         self._parked_posted: tuple | None = None  # the queue state of the last queue-level parked event
+        # (stage, family id) while a held-out stage (QUEUE_STAGES) runs, else None: a stop waits for it (Stopping)
+        self.protected: tuple[str, str] | None = None
 
     @contextmanager
     def _db(self) -> Iterator[sqlite3.Connection]:
@@ -1779,7 +1782,11 @@ class Queue:
                     seeds = tuple(json.loads(row["seeds"]))
                     try:
                         if stage in QUEUE_STAGES:
-                            self._grade(family_id, seeds, worktree, stage)
+                            self.protected = (stage, family_id)
+                            try:
+                                self._grade(family_id, seeds, worktree, stage)
+                            finally:
+                                self.protected = None
                         else:
                             runner(StageContext(
                                 family_id, stage, seeds, worktree, row["lane_last_used"],
