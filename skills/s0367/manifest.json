@@ -1,0 +1,304 @@
+{
+  "id": "s0367",
+  "title": "Document penetration test findings",
+  "domain": "data-extract",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0367"
+  ],
+  "scope": "Given a penetration test engagement log (scan results, validated findings, evidence notes, and remediation status from a tester's working files), produce a structured findings record for the report: each finding's identifier, title, severity, affected asset, status, and reproduction steps summary, plus engagement-level counts.",
+  "tags": [
+    "penetration testing",
+    "findings",
+    "reporting",
+    "security"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is a penetration test engagement log. Document each finding with its severity, affected asset, status and reproduction summary, and give the totals.",
+  "facts_schema": {
+    "type": "object",
+    "required": [
+      "engagement",
+      "findings"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "engagement": {
+        "type": "object",
+        "required": [
+          "client_name",
+          "test_window_end",
+          "tester_count"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "client_name": {
+            "type": "string",
+            "description": "The client organisation name as written in the log header, exactly as given (for example `Harbor Supply Co`)."
+          },
+          "test_window_end": {
+            "type": "string",
+            "description": "The last test day in the form YYYY-MM-DD as written in the log."
+          },
+          "tester_count": {
+            "type": "integer",
+            "description": "The number of testers named on the engagement roster."
+          }
+        }
+      },
+      "findings": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "finding_id",
+            "title",
+            "severity",
+            "asset",
+            "status",
+            "cvss_score",
+            "repro_steps_count",
+            "retested"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "finding_id": {
+              "type": "string",
+              "description": "The finding identifier as issued in the log (for example `PT-0412`), exactly as written."
+            },
+            "title": {
+              "type": "string",
+              "description": "The finding title as written, exactly, without the leading identifier."
+            },
+            "severity": {
+              "type": "string",
+              "enum": [
+                "critical",
+                "high",
+                "medium",
+                "low",
+                "informational"
+              ],
+              "x-cues": {
+                "critical": [
+                  "critical",
+                  "sev 1"
+                ],
+                "high": [
+                  "high",
+                  "sev 2"
+                ],
+                "medium": [
+                  "medium",
+                  "moderate",
+                  "sev 3"
+                ],
+                "low": [
+                  "low",
+                  "sev 4"
+                ],
+                "informational": [
+                  "informational",
+                  "info",
+                  "sev 5"
+                ]
+              }
+            },
+            "asset": {
+              "type": "string",
+              "description": "The affected host or application as written in the affected-asset column, exactly (for example `ledger-api.internal`)."
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "open",
+                "remediated",
+                "accepted_risk",
+                "false_positive"
+              ],
+              "x-cues": {
+                "open": [
+                  "open",
+                  "unresolved"
+                ],
+                "remediated": [
+                  "remediated",
+                  "fixed"
+                ],
+                "accepted_risk": [
+                  "accepted risk",
+                  "risk accepted"
+                ],
+                "false_positive": [
+                  "false positive",
+                  "not reproducible"
+                ]
+              }
+            },
+            "cvss_score": {
+              "type": "number",
+              "description": "The CVSS base score as a decimal number exactly as written (for example 7.5)."
+            },
+            "repro_steps_count": {
+              "type": "integer",
+              "description": "The number of numbered reproduction steps listed under the finding."
+            },
+            "retested": {
+              "type": "string",
+              "enum": [
+                "yes",
+                "no"
+              ],
+              "x-cues": {
+                "yes": [
+                  "retested: yes",
+                  "retest passed",
+                  "retested"
+                ],
+                "no": [
+                  "retested: no",
+                  "not retested"
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "engagement": {
+        "client_name": "Harbor Supply Co",
+        "test_window_end": "2026-02-11",
+        "tester_count": 3
+      },
+      "findings": [
+        {
+          "finding_id": "PT-0412",
+          "title": "Default credentials on admin console",
+          "severity": "critical",
+          "asset": "ledger-api.internal",
+          "status": "open",
+          "cvss_score": 9.8,
+          "repro_steps_count": 4,
+          "retested": "no"
+        },
+        {
+          "finding_id": "PT-0415",
+          "title": "Verbose stack traces in error responses",
+          "severity": "low",
+          "asset": "portal.harborsupply.example",
+          "status": "remediated",
+          "cvss_score": 3.1,
+          "repro_steps_count": 2,
+          "retested": "yes"
+        }
+      ]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "client",
+      "test_window_end",
+      "tester_count",
+      "findings",
+      "open_count",
+      "critical_or_high_count"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "client": {
+        "type": "string",
+        "x-from-fact": "engagement.client_name"
+      },
+      "test_window_end": {
+        "type": "string",
+        "format": "date"
+      },
+      "tester_count": {
+        "type": "integer"
+      },
+      "findings": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "finding_id",
+            "title",
+            "severity",
+            "asset",
+            "status",
+            "cvss_score",
+            "repro_steps_count",
+            "retested"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "finding_id": {
+              "type": "string",
+              "x-from-fact": "findings[].finding_id"
+            },
+            "title": {
+              "type": "string",
+              "x-from-fact": "findings[].title"
+            },
+            "severity": {
+              "type": "string",
+              "enum": [
+                "critical",
+                "high",
+                "medium",
+                "low",
+                "informational"
+              ]
+            },
+            "asset": {
+              "type": "string",
+              "x-from-fact": "findings[].asset"
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "open",
+                "remediated",
+                "accepted_risk",
+                "false_positive"
+              ]
+            },
+            "cvss_score": {
+              "type": "number"
+            },
+            "repro_steps_count": {
+              "type": "integer"
+            },
+            "retested": {
+              "type": "string",
+              "enum": [
+                "yes",
+                "no"
+              ]
+            }
+          }
+        }
+      },
+      "open_count": {
+        "type": "integer"
+      },
+      "critical_or_high_count": {
+        "type": "integer"
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "21754"
+  ]
+}
