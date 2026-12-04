@@ -1,0 +1,287 @@
+{
+  "id": "s0124",
+  "title": "Examine accounting systems and records for method appropriateness and statutory compliance",
+  "domain": "Business and Financial Operations Occupations",
+  "version": "0.2.0",
+  "fulfills": [
+    "s0124"
+  ],
+  "scope": "Input: a revenue-agent examination workpaper (taxpayer, entity type, gross receipts schedule, statutory limit, inventory, method on return and books, method-change record). Output: one JSON object with the receipts test, the required method, whether the method used is appropriate, the first issue found and the compliance finding.",
+  "tags": [
+    "tax examiner",
+    "accounting method",
+    "compliance",
+    "revenue agent"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is an examination workpaper with a taxpayer's accounting records summary. Decide whether the accounting method used is appropriate and in compliance with the statutory provisions, and give the finding.",
+  "facts_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "taxpayer_name",
+      "entity_type",
+      "avg_gross_receipts",
+      "gross_receipts_limit",
+      "inventory",
+      "method_used",
+      "books_method",
+      "method_change"
+    ],
+    "properties": {
+      "taxpayer_name": {
+        "type": "string",
+        "description": "The taxpayer's name exactly as written in the workpaper, with any suffix such as Co, Inc or LLC and original capitalization (`Harbor Supply Co`)."
+      },
+      "entity_type": {
+        "type": "string",
+        "description": "Type of taxpayer entity examined.",
+        "enum": [
+          "c_corporation",
+          "s_corporation",
+          "partnership",
+          "sole_proprietorship",
+          "tax_shelter"
+        ],
+        "x-cues": {
+          "c_corporation": [
+            "C corporation",
+            "C corp"
+          ],
+          "s_corporation": [
+            "S corporation",
+            "S corp"
+          ],
+          "partnership": [
+            "partnership"
+          ],
+          "sole_proprietorship": [
+            "sole proprietorship",
+            "Schedule C filer"
+          ],
+          "tax_shelter": [
+            "tax shelter"
+          ]
+        },
+        "x-task-values": {
+          "5299": [
+            "c_corporation",
+            "s_corporation",
+            "partnership",
+            "sole_proprietorship",
+            "tax_shelter"
+          ]
+        }
+      },
+      "avg_gross_receipts": {
+        "type": "integer",
+        "description": "Average annual gross receipts for the three prior tax years, in whole dollars, digits only (no dollar sign, no commas)."
+      },
+      "gross_receipts_limit": {
+        "type": "integer",
+        "description": "The statutory gross receipts limit for the examined year, in whole dollars, digits only (no dollar sign, no commas)."
+      },
+      "inventory": {
+        "type": "string",
+        "description": "Whether merchandise or materials inventory is an income-producing factor for the taxpayer.",
+        "enum": [
+          "material",
+          "none"
+        ],
+        "x-cues": {
+          "material": [
+            "carries merchandise inventory",
+            "inventory is an income-producing factor"
+          ],
+          "none": [
+            "no inventory",
+            "services only, no inventory"
+          ]
+        },
+        "x-task-values": {
+          "5299": [
+            "material",
+            "none"
+          ]
+        }
+      },
+      "method_used": {
+        "type": "string",
+        "description": "Overall accounting method the taxpayer used on the return under examination.",
+        "enum": [
+          "cash",
+          "accrual",
+          "hybrid"
+        ],
+        "x-cues": {
+          "cash": [
+            "cash method",
+            "cash receipts and disbursements"
+          ],
+          "accrual": [
+            "accrual method",
+            "accrual basis"
+          ],
+          "hybrid": [
+            "hybrid method",
+            "combination method"
+          ]
+        },
+        "x-task-values": {
+          "5299": [
+            "cash",
+            "accrual",
+            "hybrid"
+          ]
+        }
+      },
+      "books_method": {
+        "type": "string",
+        "description": "Whether the method in the taxpayer's books of account is the same as the method used on the return.",
+        "enum": [
+          "same",
+          "different"
+        ],
+        "x-cues": {
+          "same": [
+            "books kept on the same method as the return",
+            "books agree with return"
+          ],
+          "different": [
+            "books kept on a different method from the return",
+            "books do not agree with return"
+          ]
+        },
+        "x-task-values": {
+          "5299": [
+            "same",
+            "different"
+          ]
+        }
+      },
+      "method_change": {
+        "type": "string",
+        "description": "Whether the method changed from the prior year and, if so, whether IRS consent was obtained.",
+        "enum": [
+          "none",
+          "approved",
+          "unapproved"
+        ],
+        "x-cues": {
+          "none": [
+            "no change in method",
+            "same method as prior year"
+          ],
+          "approved": [
+            "change filed with consent",
+            "Form 3115 consent granted"
+          ],
+          "unapproved": [
+            "change made without consent",
+            "no Form 3115 filed"
+          ]
+        },
+        "x-task-values": {
+          "5299": [
+            "none",
+            "approved",
+            "unapproved"
+          ]
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "taxpayer_name": "Harbor Supply Co",
+      "entity_type": "c_corporation",
+      "avg_gross_receipts": 42500000,
+      "gross_receipts_limit": 31000000,
+      "inventory": "material",
+      "method_used": "cash",
+      "books_method": "same",
+      "method_change": "none"
+    },
+    {
+      "taxpayer_name": "Quillon Design LLC",
+      "entity_type": "partnership",
+      "avg_gross_receipts": 1250000,
+      "gross_receipts_limit": 31000000,
+      "inventory": "none",
+      "method_used": "cash",
+      "books_method": "different",
+      "method_change": "approved"
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "taxpayer",
+      "receipts_test",
+      "required_method",
+      "method_appropriate",
+      "issue",
+      "finding"
+    ],
+    "properties": {
+      "taxpayer": {
+        "type": "string",
+        "x-from-fact": "taxpayer_name",
+        "description": "Taxpayer name copied unchanged."
+      },
+      "receipts_test": {
+        "type": "string",
+        "enum": [
+          "at_or_under_limit",
+          "over_limit"
+        ],
+        "description": "at_or_under_limit when average gross receipts are less than or equal to the limit; over_limit only when strictly greater."
+      },
+      "required_method": {
+        "type": "string",
+        "enum": [
+          "accrual_required",
+          "any_method_allowed"
+        ],
+        "description": "Method the statute requires for this taxpayer."
+      },
+      "method_appropriate": {
+        "type": "string",
+        "enum": [
+          "appropriate",
+          "not_appropriate"
+        ],
+        "description": "Whether the method used satisfies the required method."
+      },
+      "issue": {
+        "type": "string",
+        "enum": [
+          "none",
+          "method_not_permitted",
+          "unapproved_change",
+          "books_differ"
+        ],
+        "description": "First issue found in priority order."
+      },
+      "finding": {
+        "type": "string",
+        "enum": [
+          "compliant",
+          "noncompliant"
+        ],
+        "description": "compliant only when issue is none."
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "5299"
+  ]
+}
