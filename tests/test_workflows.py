@@ -51,7 +51,17 @@ class WorkflowContracts(unittest.TestCase):
     def test_ci_workflow_retries_playwright_install_without_cancelling_main_runs(self) -> None:
         text = CI.read_text(encoding="utf-8")
         self.assertEqual(top_level_section(text, "concurrency"), "", "ci.yml must not cancel in-progress CI runs")
-        verify = job_blocks(text)["verify"]
+        self.assertNotRegex(text, r"fetch-depth:.*&&\s*0\s*\|\|", "numeric 0 is falsy in GitHub Actions expressions")
+        jobs = job_blocks(text)
+        scan, verify = jobs["security-and-virus-scan"], jobs["verify"]
+        self.assertIn("fetch-depth: 0", scan)
+        self.assertIn("git diff --no-renames --name-only -z", scan)
+        self.assertIn("read -r -d ''", scan)
+        self.assertIn("^skills?/", scan)
+        self.assertIn("clamscan --recursive --infected --no-summary skills/ skill/", scan)
+        self.assertIn("fetch-depth: 0", verify)
+        self.assertIn("git diff --no-renames --name-only -z", verify)
+        self.assertIn("read -r -d ''", verify)
         self.assertIn("playwright install --with-deps chromium", verify)
         self.assertIn("for attempt in 1 2 3; do", verify)
 
