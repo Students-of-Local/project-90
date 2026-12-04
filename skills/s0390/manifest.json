@@ -1,0 +1,295 @@
+{
+  "id": "s0390",
+  "title": "Read a drawing feature table and a CMM inspection report and judge each feature",
+  "domain": "engineering",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0390"
+  ],
+  "scope": "Input: a mechanical drawing title block and feature table (nominal, tolerance, class) plus a computer-generated inspection report with measured values. Output: a JSON verdict per feature (deviation, status), counts and a disposition. Covers reading the drawing, reading the report and interpreting them together.",
+  "tags": [
+    "blueprint",
+    "technical drawing",
+    "tolerance",
+    "inspection report",
+    "mechanical engineering"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1500,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is a part drawing's title block and feature table together with the computer-generated inspection report. Read them and tell me, for every feature, whether the measured value is within the drawing tolerance, and whether the part should be accepted.",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "part_number": {
+        "type": "string",
+        "x-from-fact": "part_number",
+        "description": "Part number copied from the title block."
+      },
+      "revision": {
+        "type": "string",
+        "x-from-fact": "revision",
+        "description": "Drawing revision copied from the title block."
+      },
+      "report_no": {
+        "type": "string",
+        "x-from-fact": "report_no",
+        "description": "Inspection report number copied from the report header."
+      },
+      "units": {
+        "type": "string",
+        "enum": [
+          "mm",
+          "in"
+        ],
+        "description": "Drawing units."
+      },
+      "features": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "x-from-fact": "features[].id",
+              "description": "Feature ID copied from the drawing table."
+            },
+            "criticality": {
+              "type": "string",
+              "enum": [
+                "critical",
+                "minor"
+              ],
+              "description": "Class of the feature from the drawing table."
+            },
+            "deviation": {
+              "type": "number",
+              "description": "measured minus nominal, rounded to 4 decimals, sign kept."
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "in_tolerance",
+                "over_limit",
+                "under_limit"
+              ],
+              "description": "Position of the measured value against the limits."
+            }
+          },
+          "required": [
+            "id",
+            "criticality",
+            "deviation",
+            "status"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "out_of_tolerance_count": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Number of features whose status is not in_tolerance."
+      },
+      "critical_out_count": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Number of critical features whose status is not in_tolerance."
+      },
+      "disposition": {
+        "type": "string",
+        "enum": [
+          "accept",
+          "review",
+          "reject"
+        ],
+        "description": "reject if any critical feature is out, else review if any feature is out, else accept."
+      }
+    },
+    "required": [
+      "part_number",
+      "revision",
+      "report_no",
+      "units",
+      "features",
+      "out_of_tolerance_count",
+      "critical_out_count",
+      "disposition"
+    ],
+    "additionalProperties": false
+  },
+  "facts_schema": {
+    "type": "object",
+    "properties": {
+      "part_number": {
+        "type": "string",
+        "description": "Part number exactly as printed in the drawing title block, without any 'P/N' or 'PART NO' label (for example `BRK-4471-02`)."
+      },
+      "revision": {
+        "type": "string",
+        "description": "Drawing revision exactly as printed in the title block, without the word 'REV' (for example `C`)."
+      },
+      "report_no": {
+        "type": "string",
+        "description": "Inspection report number exactly as printed in the computer-generated report header, without a label (for example `CMM-20931`)."
+      },
+      "units": {
+        "type": "string",
+        "enum": [
+          "mm",
+          "in"
+        ],
+        "description": "Linear units stated in the drawing title block or notes.",
+        "x-cues": {
+          "mm": [
+            "mm",
+            "millimeters"
+          ],
+          "in": [
+            "INCHES",
+            "inches"
+          ]
+        },
+        "x-task-values": {
+          "1411": [
+            "mm",
+            "in"
+          ]
+        }
+      },
+      "features": {
+        "type": "array",
+        "description": "Features in the order of the drawing feature table (the inspection report may list them in a different order and with extra columns or noise rows). One to eight features.",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "description": "Feature ID or balloon number exactly as printed in the drawing table and the report (for example `D1`), no units or labels."
+            },
+            "criticality": {
+              "type": "string",
+              "enum": [
+                "critical",
+                "minor"
+              ],
+              "description": "Class column of the drawing feature table.",
+              "x-cues": {
+                "critical": [
+                  "CRITICAL"
+                ],
+                "minor": [
+                  "MINOR"
+                ]
+              },
+              "x-task-values": {
+                "1411": [
+                  "critical",
+                  "minor"
+                ]
+              }
+            },
+            "nominal": {
+              "type": "number",
+              "description": "Nominal (basic) dimension from the drawing feature table as written, without units or the diameter symbol."
+            },
+            "tol_plus": {
+              "type": "number",
+              "description": "Upper tolerance magnitude from the drawing, a non-negative number: the value after + , or the value after the plus-minus sign for a symmetric tolerance."
+            },
+            "tol_minus": {
+              "type": "number",
+              "description": "Lower tolerance magnitude from the drawing, a non-negative number: the value after - (written without the minus sign), or the value after the plus-minus sign for a symmetric tolerance."
+            },
+            "measured": {
+              "type": "number",
+              "description": "Actual measured value for this feature ID in the computer-generated inspection report, as written, without units."
+            }
+          },
+          "required": [
+            "id",
+            "criticality",
+            "nominal",
+            "tol_plus",
+            "tol_minus",
+            "measured"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": [
+      "part_number",
+      "revision",
+      "report_no",
+      "units",
+      "features"
+    ],
+    "additionalProperties": false
+  },
+  "facts_examples": [
+    {
+      "part_number": "BRK-4471-02",
+      "revision": "C",
+      "report_no": "CMM-20931",
+      "units": "mm",
+      "features": [
+        {
+          "id": "D1",
+          "criticality": "critical",
+          "nominal": 25.0,
+          "tol_plus": 0.03,
+          "tol_minus": 0.0,
+          "measured": 25.04
+        },
+        {
+          "id": "L2",
+          "criticality": "minor",
+          "nominal": 80.0,
+          "tol_plus": 0.1,
+          "tol_minus": 0.1,
+          "measured": 79.93
+        },
+        {
+          "id": "H3",
+          "criticality": "minor",
+          "nominal": 40.0,
+          "tol_plus": 0.15,
+          "tol_minus": 0.15,
+          "measured": 40.15
+        }
+      ]
+    },
+    {
+      "part_number": "SHF-209-A",
+      "revision": "F",
+      "report_no": "QR-77012",
+      "units": "in",
+      "features": [
+        {
+          "id": "P7",
+          "criticality": "minor",
+          "nominal": 1.25,
+          "tol_plus": 0.005,
+          "tol_minus": 0.002,
+          "measured": 1.2475
+        },
+        {
+          "id": "P8",
+          "criticality": "critical",
+          "nominal": 0.5,
+          "tol_plus": 0.001,
+          "tol_minus": 0.001,
+          "measured": 0.5008
+        }
+      ]
+    }
+  ],
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "1411"
+  ]
+}
