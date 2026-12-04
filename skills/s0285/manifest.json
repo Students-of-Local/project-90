@@ -1,0 +1,209 @@
+{
+  "id": "s0285",
+  "title": "Computer Systems Engineers/Architects: Document design specifications, installation instructions, and other system information",
+  "domain": "Computer and Mathematical Occupations",
+  "version": "0.2.0",
+  "fulfills": [
+    "s0285"
+  ],
+  "scope": "Turn an engineer's raw handoff notes (build log, design notes, install commands, caveats) for one system into a structured system document with three sections: design specifications, installation instructions in execution order, and other system information.",
+  "tags": [
+    "documentation",
+    "design specification",
+    "installation instructions",
+    "runbook",
+    "system architecture"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 2048,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here are my raw handoff notes for a system I built. Write them up as system documentation: the design specifications, the installation instructions in the order they must be run, and any other system information.",
+  "facts_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "system_name",
+      "entries"
+    ],
+    "properties": {
+      "system_name": {
+        "type": "string",
+        "description": "The name of the system being documented, exactly as written in the notes heading, with its original capitalization and without any 'Handoff notes' prefix (for example `Harbor Supply Co Order Portal`)."
+      },
+      "entries": {
+        "type": "array",
+        "description": "Every note line of the engineer's log, in the order they appear in the input.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "log_seq",
+            "component",
+            "kind",
+            "text"
+          ],
+          "properties": {
+            "log_seq": {
+              "type": "integer",
+              "description": "The log sequence number written on the note line (for example 3 from `log 3`); unique within the input. Lower numbers were executed or decided earlier."
+            },
+            "component": {
+              "type": "string",
+              "description": "The component, host or subsystem the note is about, exactly as written (for example `web-tier`), without punctuation separators."
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "design_specification",
+                "installation_instruction",
+                "system_information"
+              ],
+              "description": "What the note is. design_specification = a requirement, sizing, interface or design decision. installation_instruction = an action someone must perform to install or configure the system. system_information = anything else (known issue, contact, rollback hint, port list, caveat).",
+              "x-cues": {
+                "design_specification": [
+                  "Spec:",
+                  "Requirement:",
+                  "Design:"
+                ],
+                "installation_instruction": [
+                  "Install:",
+                  "Run:",
+                  "Configure:"
+                ],
+                "system_information": [
+                  "Note:",
+                  "Known issue:",
+                  "Contact:"
+                ]
+              }
+            },
+            "text": {
+              "type": "string",
+              "description": "The body of the note exactly as written, after the label (such as `Install:`) and without the log number or component, keeping original capitalization and punctuation."
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "system_name": "Harbor Supply Co Order Portal",
+      "entries": [
+        {
+          "log_seq": 3,
+          "component": "web-tier",
+          "kind": "installation_instruction",
+          "text": "apt-get install nginx=1.24 on both hosts"
+        },
+        {
+          "log_seq": 1,
+          "component": "web-tier",
+          "kind": "design_specification",
+          "text": "TLS 1.2 or higher required on all public listeners"
+        },
+        {
+          "log_seq": 2,
+          "component": "database",
+          "kind": "installation_instruction",
+          "text": "Create schema orders_db with utf8mb4"
+        },
+        {
+          "log_seq": 4,
+          "component": "database",
+          "kind": "system_information",
+          "text": "Nightly backup overlaps the 02:00 batch job"
+        }
+      ]
+    },
+    {
+      "system_name": "Quillon Depot Scanner Sync",
+      "entries": [
+        {
+          "log_seq": 7,
+          "component": "sync-agent",
+          "kind": "system_information",
+          "text": "Contact the warehouse IT desk before restarting"
+        },
+        {
+          "log_seq": 5,
+          "component": "sync-agent",
+          "kind": "design_specification",
+          "text": "Agent polls the queue every 30 seconds, max 500 messages per batch"
+        }
+      ]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "system_name",
+      "entries",
+      "spec_count",
+      "install_count",
+      "info_count"
+    ],
+    "properties": {
+      "system_name": {
+        "type": "string",
+        "x-from-fact": "system_name"
+      },
+      "entries": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "component",
+            "text",
+            "section",
+            "step"
+          ],
+          "properties": {
+            "component": {
+              "type": "string",
+              "x-from-fact": "entries[].component"
+            },
+            "text": {
+              "type": "string",
+              "x-from-fact": "entries[].text"
+            },
+            "section": {
+              "type": "string",
+              "enum": [
+                "design_specification",
+                "installation_instruction",
+                "system_information"
+              ]
+            },
+            "step": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        }
+      },
+      "spec_count": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "install_count": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "info_count": {
+        "type": "integer",
+        "minimum": 0
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "14668"
+  ]
+}
