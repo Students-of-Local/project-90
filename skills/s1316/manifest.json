@@ -1,0 +1,199 @@
+{
+  "id": "s1316",
+  "title": "Recreational Vehicle Service Technicians: List parts needed, estimate costs, and plan work procedures",
+  "domain": "Installation, Maintenance, and Repair Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s1316"
+  ],
+  "scope": "Given a repair work order with a parts list, unit prices, labor hours and a labor rate, list the parts needed, estimate the total cost, and state the ordered work steps.",
+  "tags": [
+    "parts",
+    "cost-estimate",
+    "repair",
+    "rv-service"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Read this RV repair work order. List the parts needed, estimate the total cost including labor, and give the work steps in order.",
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "job_id",
+      "parts",
+      "parts_subtotal",
+      "labor_cost",
+      "total_estimate",
+      "work_steps"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "job_id": {
+        "type": "string",
+        "x-from-fact": "job_id"
+      },
+      "parts": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "part_number",
+            "description",
+            "quantity",
+            "line_cost"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "part_number": {
+              "type": "string",
+              "x-from-fact": "parts[].part_number"
+            },
+            "description": {
+              "type": "string",
+              "x-from-fact": "parts[].description"
+            },
+            "quantity": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "line_cost": {
+              "type": "number",
+              "minimum": 0
+            }
+          }
+        }
+      },
+      "parts_subtotal": {
+        "type": "number",
+        "minimum": 0
+      },
+      "labor_cost": {
+        "type": "number",
+        "minimum": 0
+      },
+      "total_estimate": {
+        "type": "number",
+        "minimum": 0
+      },
+      "work_steps": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "enum": [
+            "Inspect",
+            "Order parts",
+            "Remove component",
+            "Replace component",
+            "Test",
+            "Reassemble",
+            "Road test",
+            "Close out"
+          ]
+        }
+      }
+    }
+  },
+  "facts_schema": {
+    "type": "object",
+    "required": [
+      "job_id",
+      "labor_hours",
+      "labor_rate",
+      "parts",
+      "work_category"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "job_id": {
+        "type": "string",
+        "description": "the work order number exactly as written (for example `WO-4417`)"
+      },
+      "labor_hours": {
+        "type": "number",
+        "description": "billed labor hours as a plain number"
+      },
+      "labor_rate": {
+        "type": "number",
+        "description": "hourly labor rate in dollars as a plain number"
+      },
+      "work_category": {
+        "type": "string",
+        "enum": [
+          "repair",
+          "replacement",
+          "inspection"
+        ],
+        "x-cues": {
+          "repair": [
+            "repair",
+            "fix"
+          ],
+          "replacement": [
+            "replace",
+            "replacement"
+          ],
+          "inspection": [
+            "inspect",
+            "inspection"
+          ]
+        }
+      },
+      "parts": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "part_number",
+            "description",
+            "quantity",
+            "unit_price"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "part_number": {
+              "type": "string",
+              "description": "the part number exactly as written"
+            },
+            "description": {
+              "type": "string",
+              "description": "the part name exactly as written"
+            },
+            "quantity": {
+              "type": "integer",
+              "description": "units ordered"
+            },
+            "unit_price": {
+              "type": "number",
+              "description": "price per unit in dollars"
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "job_id": "WO-1020",
+      "labor_hours": 2.5,
+      "labor_rate": 80,
+      "work_category": "repair",
+      "parts": [
+        {
+          "part_number": "AX-77",
+          "description": "Awning arm",
+          "quantity": 2,
+          "unit_price": 35.5
+        }
+      ]
+    }
+  ],
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "10009"
+  ]
+}
