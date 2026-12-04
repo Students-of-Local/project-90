@@ -1,0 +1,206 @@
+{
+  "id": "s0427",
+  "title": "Robotics backup of robot programs and parameters",
+  "domain": "architecture-engineering",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0427"
+  ],
+  "scope": "Given a robot controller export listing programs and parameter sets with their file names, versions and checksums, produce a backup manifest recording, for each program and parameter set, the backup file name, the source version, the byte size and whether the backup is complete.",
+  "tags": [
+    "robotics",
+    "backup",
+    "parameters",
+    "programs"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Create back-ups of robot programs or parameters from this controller export and report each backup's name, version, size and completeness.",
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "controller",
+      "backups",
+      "total_bytes",
+      "complete_count"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "controller": {
+        "type": "string",
+        "x-from-fact": "controller"
+      },
+      "backups": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "item_name",
+            "item_kind",
+            "backup_file",
+            "source_version",
+            "size_bytes",
+            "status"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "item_name": {
+              "type": "string",
+              "x-from-fact": "items[].name"
+            },
+            "item_kind": {
+              "type": "string",
+              "enum": [
+                "program",
+                "parameter_set"
+              ]
+            },
+            "backup_file": {
+              "type": "string",
+              "x-from-fact": "items[].backup_file"
+            },
+            "source_version": {
+              "type": "string",
+              "x-from-fact": "items[].version"
+            },
+            "size_bytes": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "complete",
+                "incomplete"
+              ]
+            }
+          }
+        }
+      },
+      "total_bytes": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "complete_count": {
+        "type": "integer",
+        "minimum": 0
+      }
+    }
+  },
+  "facts_schema": {
+    "type": "object",
+    "required": [
+      "controller",
+      "items"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "controller": {
+        "type": "string",
+        "description": "the controller name exactly as written, including any model suffix (e.g. `Arm-Cell 4 KX`)"
+      },
+      "items": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "name",
+            "kind",
+            "version",
+            "backup_file",
+            "size_bytes",
+            "checksum_ok"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "name": {
+              "type": "string",
+              "description": "the program or parameter set name exactly as written"
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "program",
+                "parameter_set"
+              ],
+              "x-cues": {
+                "program": [
+                  "program",
+                  "PRG"
+                ],
+                "parameter_set": [
+                  "parameter set",
+                  "param set",
+                  "PARAM"
+                ]
+              }
+            },
+            "version": {
+              "type": "string",
+              "description": "the version tag exactly as written (e.g. `v2.14`)"
+            },
+            "backup_file": {
+              "type": "string",
+              "description": "the backup file name exactly as written, including extension"
+            },
+            "size_bytes": {
+              "type": "integer",
+              "description": "the size in bytes; remove any thousands separators"
+            },
+            "checksum_ok": {
+              "type": "string",
+              "enum": [
+                "yes",
+                "no"
+              ],
+              "x-cues": {
+                "yes": [
+                  "checksum ok",
+                  "verified",
+                  "checksum matches"
+                ],
+                "no": [
+                  "checksum mismatch",
+                  "checksum failed",
+                  "corrupt"
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "controller": "Arm-Cell 4 KX",
+      "items": [
+        {
+          "name": "Weld Seam Path",
+          "kind": "program",
+          "version": "v2.14",
+          "backup_file": "weld_seam_v214.bak",
+          "size_bytes": 48213,
+          "checksum_ok": "yes"
+        },
+        {
+          "name": "Gripper Calibration",
+          "kind": "parameter_set",
+          "version": "v1.03",
+          "backup_file": "grip_cal_v103.bak",
+          "size_bytes": 2210,
+          "checksum_ok": "no"
+        }
+      ]
+    }
+  ],
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "16516"
+  ]
+}
