@@ -1,0 +1,176 @@
+{
+  "id": "s1089",
+  "title": "Verify that customer problem resolution changes were applied",
+  "domain": "Office and Administrative Support Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s1089"
+  ],
+  "scope": "Given a customer service case log with a stated problem and a list of change records, check whether the changes that were made actually resolve the problem and report the verification result.",
+  "tags": [
+    "customer-service",
+    "verification",
+    "case-review"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "case_id": {
+        "type": "string",
+        "x-from-fact": "case_id"
+      },
+      "customer_name": {
+        "type": "string",
+        "x-from-fact": "customer_name"
+      },
+      "problem_category": {
+        "type": "string",
+        "enum": [
+          "billing",
+          "delivery",
+          "product_defect",
+          "account_access",
+          "other"
+        ]
+      },
+      "change_verified": {
+        "type": "string",
+        "enum": [
+          "yes",
+          "no",
+          "partial"
+        ]
+      },
+      "changes_applied": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "changes_required": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "days_to_resolve": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "follow_up_date": {
+        "type": "string",
+        "format": "date"
+      }
+    },
+    "required": [
+      "case_id",
+      "customer_name",
+      "problem_category",
+      "change_verified",
+      "changes_applied",
+      "changes_required",
+      "days_to_resolve",
+      "follow_up_date"
+    ],
+    "additionalProperties": false
+  },
+  "facts_schema": {
+    "type": "object",
+    "properties": {
+      "case_id": {
+        "type": "string",
+        "description": "The case number exactly as written, e.g. CS-20417."
+      },
+      "customer_name": {
+        "type": "string",
+        "description": "The customer's full name exactly as written."
+      },
+      "problem_category": {
+        "type": "string",
+        "enum": [
+          "billing",
+          "delivery",
+          "product_defect",
+          "account_access",
+          "other"
+        ],
+        "x-cues": {
+          "billing": [
+            "invoice",
+            "charge",
+            "refund"
+          ],
+          "delivery": [
+            "shipment",
+            "late",
+            "tracking"
+          ],
+          "product_defect": [
+            "broken",
+            "defective",
+            "faulty"
+          ],
+          "account_access": [
+            "login",
+            "password",
+            "locked"
+          ],
+          "other": [
+            "general"
+          ]
+        }
+      },
+      "changes_required": {
+        "type": "integer",
+        "description": "The number of corrective actions the problem requires, as stated."
+      },
+      "changes_applied": {
+        "type": "integer",
+        "description": "The number of corrective actions recorded as completed."
+      },
+      "resolved_on_time_days": {
+        "type": "integer",
+        "description": "Days from case opening to resolution as stated."
+      },
+      "follow_up_offset_days": {
+        "type": "integer",
+        "description": "Days after resolution at which a follow-up check is scheduled."
+      },
+      "opened_date": {
+        "type": "string",
+        "description": "The case open date in YYYY-MM-DD form."
+      }
+    },
+    "required": [
+      "case_id",
+      "customer_name",
+      "problem_category",
+      "changes_required",
+      "changes_applied",
+      "resolved_on_time_days",
+      "follow_up_offset_days",
+      "opened_date"
+    ],
+    "additionalProperties": false
+  },
+  "facts_examples": [
+    {
+      "case_id": "CS-20417",
+      "customer_name": "Dana Reyes",
+      "problem_category": "billing",
+      "changes_required": 2,
+      "changes_applied": 2,
+      "resolved_on_time_days": 3,
+      "follow_up_offset_days": 14,
+      "opened_date": "2026-03-02"
+    }
+  ],
+  "bare_prompt": "Check whether the changes recorded in this customer case actually resolved the customer's problem, and report the result.",
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "2580"
+  ]
+}
