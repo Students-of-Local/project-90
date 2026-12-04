@@ -1,0 +1,242 @@
+{
+  "id": "s0369",
+  "title": "Information Security Engineers: Assess the quality of security controls, using performance indicators.",
+  "domain": "Computer and Mathematical Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0369"
+  ],
+  "scope": "Given a security control performance review listing each control with a counted/population indicator, a goal and an escalation threshold, compute each indicator rate, rate each control (effective, needs_improvement, ineffective), tally the ratings and give an overall quality.",
+  "tags": [
+    "security controls",
+    "performance indicators",
+    "KPI",
+    "assessment"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is our quarterly security control performance review. For each control work out its indicator rate from the counts, compare it to the goal and escalation threshold, rate the control's quality, and tell me the overall quality of the control set.",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "controls": {
+        "type": "array",
+        "description": "One entry per control row, in input order.",
+        "items": {
+          "type": "object",
+          "properties": {
+            "control_id": {
+              "type": "string",
+              "x-from-fact": "controls[].control_id",
+              "description": "Control ID copied from the input."
+            },
+            "rate_percent": {
+              "type": "number",
+              "minimum": 0,
+              "description": "counted / population x 100 rounded to 1 decimal."
+            },
+            "rating": {
+              "type": "string",
+              "enum": [
+                "effective",
+                "needs_improvement",
+                "ineffective"
+              ],
+              "description": "Rating of the control against its goal and threshold."
+            }
+          },
+          "required": [
+            "control_id",
+            "rate_percent",
+            "rating"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "effective_count": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Number of effective controls."
+      },
+      "needs_improvement_count": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Number of needs_improvement controls."
+      },
+      "ineffective_count": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Number of ineffective controls."
+      },
+      "overall_quality": {
+        "type": "string",
+        "enum": [
+          "strong",
+          "adequate",
+          "weak"
+        ],
+        "description": "weak if any ineffective; strong if all effective; otherwise adequate."
+      }
+    },
+    "required": [
+      "controls",
+      "effective_count",
+      "needs_improvement_count",
+      "ineffective_count",
+      "overall_quality"
+    ],
+    "additionalProperties": false
+  },
+  "facts_schema": {
+    "type": "object",
+    "properties": {
+      "organization": {
+        "type": "string",
+        "description": "The organization name exactly as written in the review title, without punctuation or period (`Harbor Supply Co`)."
+      },
+      "review_period": {
+        "type": "string",
+        "description": "The review period label exactly as written, such as `Q2 2025`."
+      },
+      "controls": {
+        "type": "array",
+        "description": "The control rows of the performance review, in the order listed.",
+        "minItems": 2,
+        "maxItems": 8,
+        "items": {
+          "type": "object",
+          "properties": {
+            "control_id": {
+              "type": "string",
+              "description": "The control ID exactly as written, with its dash and digits (`AC-2`), no spaces."
+            },
+            "control_name": {
+              "type": "string",
+              "description": "The control name exactly as written (`Privileged account review`), without the ID."
+            },
+            "indicator_name": {
+              "type": "string",
+              "description": "The performance indicator description exactly as written (`Accounts reviewed on time`), no numbers."
+            },
+            "direction": {
+              "type": "string",
+              "enum": [
+                "at_least",
+                "at_most"
+              ],
+              "description": "at_least when the goal is a minimum (a high rate is good); at_most when the goal is a ceiling (a low rate is good).",
+              "x-cues": {
+                "at_least": [
+                  "at least",
+                  "minimum of"
+                ],
+                "at_most": [
+                  "no more than",
+                  "at most"
+                ]
+              },
+              "x-task-values": {
+                "21766": [
+                  "at_least",
+                  "at_most"
+                ]
+              }
+            },
+            "counted": {
+              "type": "integer",
+              "description": "The numerator count of the indicator (the X in `X of Y`), digits only, no thousands separators."
+            },
+            "population": {
+              "type": "integer",
+              "description": "The denominator count of the indicator (the Y in `X of Y`), positive, digits only, no thousands separators."
+            },
+            "target_percent": {
+              "type": "number",
+              "x-percent": true,
+              "description": "The goal percent without the % sign."
+            },
+            "threshold_percent": {
+              "type": "number",
+              "x-percent": true,
+              "description": "The escalation threshold percent without the % sign; below the goal for at_least, above the goal for at_most."
+            }
+          },
+          "required": [
+            "control_id",
+            "control_name",
+            "indicator_name",
+            "direction",
+            "counted",
+            "population",
+            "target_percent",
+            "threshold_percent"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": [
+      "organization",
+      "review_period",
+      "controls"
+    ],
+    "additionalProperties": false
+  },
+  "facts_examples": [
+    {
+      "organization": "Harbor Supply Co",
+      "review_period": "Q2 2025",
+      "controls": [
+        {
+          "control_id": "AC-2",
+          "control_name": "Privileged account review",
+          "indicator_name": "Accounts reviewed on time",
+          "direction": "at_least",
+          "counted": 188,
+          "population": 200,
+          "target_percent": 95,
+          "threshold_percent": 85
+        },
+        {
+          "control_id": "VM-1",
+          "control_name": "Patch management",
+          "indicator_name": "Critical patches missed past SLA",
+          "direction": "at_most",
+          "counted": 54,
+          "population": 1200,
+          "target_percent": 3,
+          "threshold_percent": 6
+        },
+        {
+          "control_id": "LG-4",
+          "control_name": "Log collection",
+          "indicator_name": "Sources forwarding logs",
+          "direction": "at_least",
+          "counted": 1462,
+          "population": 1490,
+          "target_percent": 97,
+          "threshold_percent": 90
+        },
+        {
+          "control_id": "IR-3",
+          "control_name": "Phishing response",
+          "indicator_name": "Reports not triaged within 24h",
+          "direction": "at_most",
+          "counted": 9,
+          "population": 40,
+          "target_percent": 10,
+          "threshold_percent": 20
+        }
+      ]
+    }
+  ],
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "21766"
+  ]
+}
