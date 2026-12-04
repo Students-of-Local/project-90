@@ -1,0 +1,424 @@
+{
+  "id": "s0346",
+  "title": "Computer Network Support Specialists: Create or update technical documentation for network installations or changes",
+  "domain": "Computer and Mathematical Occupations",
+  "version": "0.2.0",
+  "fulfills": [
+    "s0346"
+  ],
+  "scope": "Input: a network change work order or install field sheet (post-work device table) plus an excerpt of the existing network documentation (revision and device table, or none). Output: one JSON as-built documentation update: document revision, create-or-update decision, sections to revise, and one device record per device (final IP, port, VLAN, entry action, changed fields, status label).",
+  "tags": [
+    "network documentation",
+    "as-built",
+    "change management",
+    "device inventory",
+    "IP plan"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 2048,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is a network install or change work order with the field sheet and the current network documentation. Update (or create) the technical documentation so it matches what was installed or changed.",
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "change_ref",
+      "document_title",
+      "project_type",
+      "doc_action",
+      "new_revision",
+      "sections_to_revise",
+      "entries"
+    ],
+    "properties": {
+      "change_ref": {
+        "type": "string",
+        "x-from-fact": "change_ref",
+        "description": "Change or work order number copied from the input."
+      },
+      "document_title": {
+        "type": "string",
+        "x-from-fact": "document_title",
+        "description": "Title of the documentation set copied from the input."
+      },
+      "project_type": {
+        "type": "string",
+        "enum": [
+          "new_installation",
+          "change_to_existing"
+        ],
+        "description": "Kind of project the work order describes."
+      },
+      "doc_action": {
+        "type": "string",
+        "enum": [
+          "create_new",
+          "update_existing"
+        ],
+        "description": "create_new when the existing revision is 0, otherwise update_existing."
+      },
+      "new_revision": {
+        "type": "integer",
+        "minimum": 1,
+        "description": "Existing revision plus 1."
+      },
+      "sections_to_revise": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "enum": [
+            "device_inventory",
+            "ip_address_plan",
+            "vlan_table",
+            "port_map"
+          ]
+        },
+        "description": "Documentation sections that must be rewritten, in canonical order."
+      },
+      "entries": {
+        "type": "array",
+        "description": "One as-built record per device, in field sheet order.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "hostname",
+            "device_type",
+            "mgmt_ip",
+            "uplink_port",
+            "vlan",
+            "entry_action",
+            "changed_fields",
+            "doc_label"
+          ],
+          "properties": {
+            "hostname": {
+              "type": "string",
+              "x-from-fact": "devices[].hostname",
+              "description": "Device hostname."
+            },
+            "device_type": {
+              "type": "string",
+              "enum": [
+                "switch",
+                "router",
+                "firewall",
+                "access_point"
+              ],
+              "description": "Device type."
+            },
+            "mgmt_ip": {
+              "type": "string",
+              "x-from-fact": "devices[].field_ip",
+              "description": "Post-work IP from the field sheet."
+            },
+            "uplink_port": {
+              "type": "string",
+              "x-from-fact": "devices[].field_port",
+              "description": "Post-work uplink port from the field sheet."
+            },
+            "vlan": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 4094,
+              "description": "Post-work VLAN ID from the field sheet."
+            },
+            "entry_action": {
+              "type": "string",
+              "enum": [
+                "add_entry",
+                "update_entry",
+                "keep_entry",
+                "retire_entry"
+              ],
+              "description": "What the documentation does with this device's row."
+            },
+            "changed_fields": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "mgmt_ip",
+                  "uplink_port",
+                  "vlan"
+                ]
+              },
+              "description": "For update_entry only: which values differ from the existing doc, in the order mgmt_ip, uplink_port, vlan. Empty otherwise."
+            },
+            "doc_label": {
+              "type": "string",
+              "enum": [
+                "as_built",
+                "planned_unverified",
+                "retired"
+              ],
+              "description": "Status label written on the entry."
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "change_ref",
+      "document_title",
+      "project_type",
+      "existing_revision",
+      "devices"
+    ],
+    "properties": {
+      "change_ref": {
+        "type": "string",
+        "description": "Change or work order number exactly as written, with its prefix (for example `CHG-20417`)."
+      },
+      "document_title": {
+        "type": "string",
+        "description": "Title of the network documentation set exactly as written, including the customer or site name (for example `Harbor Supply Co Branch 4 Network Documentation`). No revision text."
+      },
+      "project_type": {
+        "type": "string",
+        "enum": [
+          "new_installation",
+          "change_to_existing"
+        ],
+        "x-cues": {
+          "new_installation": [
+            "New installation",
+            "new site build"
+          ],
+          "change_to_existing": [
+            "Change to existing installation",
+            "modification of live network"
+          ]
+        },
+        "description": "new_installation when the work order is a new build; change_to_existing when it modifies an installation already in service."
+      },
+      "existing_revision": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Revision number of the documentation currently on file, written as a plain integer (for example `Rev 3`). 0 when no documentation exists yet (written as `Rev 0 (none on file)`)."
+      },
+      "devices": {
+        "type": "array",
+        "minItems": 2,
+        "maxItems": 7,
+        "description": "Every device on the field sheet, in field sheet order. Each also has its row in the existing documentation table, or `not listed` there.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "hostname",
+            "device_type",
+            "field_ip",
+            "field_port",
+            "field_vlan",
+            "device_status",
+            "test_result",
+            "doc_ip",
+            "doc_port",
+            "doc_vlan"
+          ],
+          "properties": {
+            "hostname": {
+              "type": "string",
+              "description": "Device hostname exactly as written, lowercase with hyphens as in the input (for example `brn4-sw01`)."
+            },
+            "device_type": {
+              "type": "string",
+              "enum": [
+                "switch",
+                "router",
+                "firewall",
+                "access_point"
+              ],
+              "x-cues": {
+                "switch": [
+                  "switch"
+                ],
+                "router": [
+                  "router"
+                ],
+                "firewall": [
+                  "firewall"
+                ],
+                "access_point": [
+                  "wireless access point",
+                  "access point"
+                ]
+              },
+              "description": "Kind of device."
+            },
+            "field_ip": {
+              "type": "string",
+              "description": "Management IPv4 address on the field sheet exactly as written, dotted decimal, no mask (for example `10.4.0.32`)."
+            },
+            "field_port": {
+              "type": "string",
+              "description": "Uplink port label on the field sheet exactly as written, with its capitalization (for example `Gi1/0/12`)."
+            },
+            "field_vlan": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 4094,
+              "description": "VLAN ID on the field sheet, plain integer without `VLAN` text."
+            },
+            "device_status": {
+              "type": "string",
+              "enum": [
+                "in_service",
+                "decommissioned"
+              ],
+              "x-cues": {
+                "in_service": [
+                  "in service",
+                  "live"
+                ],
+                "decommissioned": [
+                  "decommissioned",
+                  "removed from service"
+                ]
+              },
+              "description": "in_service when the device stays or goes live; decommissioned when it was taken out."
+            },
+            "test_result": {
+              "type": "string",
+              "enum": [
+                "pass",
+                "fail",
+                "not_tested"
+              ],
+              "x-cues": {
+                "pass": [
+                  "passed",
+                  "test pass"
+                ],
+                "fail": [
+                  "failed",
+                  "test fail"
+                ],
+                "not_tested": [
+                  "not tested",
+                  "untested"
+                ]
+              },
+              "description": "Acceptance test outcome on the field sheet."
+            },
+            "doc_ip": {
+              "type": "string",
+              "description": "IPv4 address in the existing documentation table exactly as written, or the exact text `not listed` when the device has no row there."
+            },
+            "doc_port": {
+              "type": "string",
+              "description": "Uplink port in the existing documentation table exactly as written, or the exact text `not listed` when the device has no row there."
+            },
+            "doc_vlan": {
+              "type": "string",
+              "description": "VLAN ID digits in the existing documentation table (for example `20`, no `VLAN` text), or the exact text `not listed` when the device has no row there."
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "change_ref": "CHG-20417",
+      "document_title": "Harbor Supply Co Branch 4 Network Documentation",
+      "project_type": "change_to_existing",
+      "existing_revision": 3,
+      "devices": [
+        {
+          "hostname": "brn4-sw01",
+          "device_type": "switch",
+          "field_ip": "10.4.0.11",
+          "field_port": "Gi1/0/48",
+          "field_vlan": 10,
+          "device_status": "in_service",
+          "test_result": "pass",
+          "doc_ip": "10.4.0.11",
+          "doc_port": "Gi1/0/48",
+          "doc_vlan": "10"
+        },
+        {
+          "hostname": "brn4-ap02",
+          "device_type": "access_point",
+          "field_ip": "10.4.0.32",
+          "field_port": "Gi1/0/12",
+          "field_vlan": 30,
+          "device_status": "in_service",
+          "test_result": "not_tested",
+          "doc_ip": "10.4.0.31",
+          "doc_port": "Gi1/0/12",
+          "doc_vlan": "20"
+        },
+        {
+          "hostname": "brn4-sw02",
+          "device_type": "switch",
+          "field_ip": "10.4.0.12",
+          "field_port": "Gi1/0/47",
+          "field_vlan": 10,
+          "device_status": "decommissioned",
+          "test_result": "not_tested",
+          "doc_ip": "10.4.0.12",
+          "doc_port": "Gi1/0/47",
+          "doc_vlan": "10"
+        },
+        {
+          "hostname": "brn4-fw01",
+          "device_type": "firewall",
+          "field_ip": "10.4.0.1",
+          "field_port": "Gi0/0",
+          "field_vlan": 1,
+          "device_status": "in_service",
+          "test_result": "pass",
+          "doc_ip": "not listed",
+          "doc_port": "not listed",
+          "doc_vlan": "not listed"
+        }
+      ]
+    },
+    {
+      "change_ref": "WO-77120",
+      "document_title": "Linden Clinic Network Documentation",
+      "project_type": "new_installation",
+      "existing_revision": 0,
+      "devices": [
+        {
+          "hostname": "lin-rtr01",
+          "device_type": "router",
+          "field_ip": "192.168.50.1",
+          "field_port": "Te0/0/1",
+          "field_vlan": 50,
+          "device_status": "in_service",
+          "test_result": "pass",
+          "doc_ip": "not listed",
+          "doc_port": "not listed",
+          "doc_vlan": "not listed"
+        },
+        {
+          "hostname": "lin-sw01",
+          "device_type": "switch",
+          "field_ip": "192.168.50.2",
+          "field_port": "Gi1/0/24",
+          "field_vlan": 50,
+          "device_status": "in_service",
+          "test_result": "fail",
+          "doc_ip": "not listed",
+          "doc_port": "not listed",
+          "doc_vlan": "not listed"
+        }
+      ]
+    }
+  ],
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "19006"
+  ]
+}
