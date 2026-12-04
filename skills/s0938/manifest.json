@@ -1,0 +1,318 @@
+{
+  "id": "s0938",
+  "title": "Funeral home: maintain financial records, order merchandise, prepare accounts",
+  "domain": "Personal Care and Service Occupations",
+  "version": "0.2.0",
+  "fulfills": [
+    "s0938"
+  ],
+  "scope": "Input: a funeral home packet with a family account statement (charges, payments, credits) and a merchandise inventory count sheet. Output: one JSON object with the posted ledger and running balances, account totals and status, and the merchandise reorder decisions with costs.",
+  "tags": [
+    "funeral",
+    "ledger",
+    "account statement",
+    "reorder",
+    "inventory"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 2048,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is our funeral home account statement for a family and our casket and urn stock count sheet. Post the ledger with running balances, prepare the account totals and status, and tell me what merchandise to order and what it costs.",
+  "facts_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "account_holder",
+      "entries",
+      "inventory"
+    ],
+    "properties": {
+      "account_holder": {
+        "type": "string",
+        "description": "The family or account name exactly as printed in the account statement heading, without the words 'Account Statement' or any dash (for example `Delacroix Family`)."
+      },
+      "entries": {
+        "type": "array",
+        "description": "The account statement lines in the order printed, at least one. Each is one line of the family's account in the statement. Printed subtotals or totals are not entries.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "entry_ref",
+            "entry_type",
+            "amount"
+          ],
+          "properties": {
+            "entry_ref": {
+              "type": "string",
+              "description": "The unique reference printed for the line, copied exactly with its letters, dash and digits (for example `SV-101`). No description text."
+            },
+            "entry_type": {
+              "type": "string",
+              "enum": [
+                "charge",
+                "payment",
+                "credit"
+              ],
+              "x-cues": {
+                "charge": [
+                  "charge",
+                  "billed",
+                  "cash advance"
+                ],
+                "payment": [
+                  "payment received",
+                  "paid by",
+                  "deposit received"
+                ],
+                "credit": [
+                  "credit",
+                  "discount",
+                  "write-off"
+                ]
+              },
+              "x-task-values": {
+                "3347": [
+                  "charge",
+                  "payment",
+                  "credit"
+                ]
+              },
+              "description": "charge = goods, services or cash advance items added to what the family owes. payment = money received from the family or an insurer. credit = a discount or write-off that lowers what the family owes without any money received."
+            },
+            "amount": {
+              "type": "integer",
+              "description": "The line amount in whole dollars, positive, with no dollar sign, no thousands comma and no cents (`$1,850` is 1850). The sign is never part of it, even if the statement prints it in parentheses."
+            }
+          }
+        }
+      },
+      "inventory": {
+        "type": "array",
+        "description": "The merchandise rows of the stock count sheet in the order printed, at least one.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "item_name",
+            "on_hand",
+            "reorder_point",
+            "par_level",
+            "unit_cost"
+          ],
+          "properties": {
+            "item_name": {
+              "type": "string",
+              "description": "The merchandise name exactly as printed in the item column (for example `Oak Casket Model 7`), without counts or prices."
+            },
+            "on_hand": {
+              "type": "integer",
+              "description": "Units counted in stock now (column 'On hand' or 'Count')."
+            },
+            "reorder_point": {
+              "type": "integer",
+              "description": "The stock level at or below which the item is reordered (column 'Reorder at', 'Min' or 'Reorder point')."
+            },
+            "par_level": {
+              "type": "integer",
+              "description": "The target stock level to order up to, always greater than reorder_point (column 'Stock up to', 'Par' or 'Max')."
+            },
+            "unit_cost": {
+              "type": "integer",
+              "description": "Cost of one unit from the supplier in whole dollars, no dollar sign, no thousands comma, no cents."
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "account_holder": "Delacroix Family",
+      "entries": [
+        {
+          "entry_ref": "SV-101",
+          "entry_type": "charge",
+          "amount": 2400
+        },
+        {
+          "entry_ref": "SV-102",
+          "entry_type": "charge",
+          "amount": 1850
+        },
+        {
+          "entry_ref": "CA-103",
+          "entry_type": "charge",
+          "amount": 75
+        },
+        {
+          "entry_ref": "PM-201",
+          "entry_type": "payment",
+          "amount": 1500
+        },
+        {
+          "entry_ref": "CR-301",
+          "entry_type": "credit",
+          "amount": 200
+        }
+      ],
+      "inventory": [
+        {
+          "item_name": "Oak Casket Model 7",
+          "on_hand": 1,
+          "reorder_point": 2,
+          "par_level": 5,
+          "unit_cost": 1200
+        },
+        {
+          "item_name": "Cloth-Covered Casket",
+          "on_hand": 4,
+          "reorder_point": 2,
+          "par_level": 4,
+          "unit_cost": 640
+        },
+        {
+          "item_name": "Bronze Urn",
+          "on_hand": 2,
+          "reorder_point": 2,
+          "par_level": 6,
+          "unit_cost": 95
+        }
+      ]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "account_holder",
+      "ledger",
+      "total_charges",
+      "total_payments",
+      "total_credits",
+      "balance",
+      "account_status",
+      "orders",
+      "total_order_cost"
+    ],
+    "properties": {
+      "account_holder": {
+        "type": "string",
+        "x-from-fact": "account_holder",
+        "description": "The account name copied unchanged."
+      },
+      "ledger": {
+        "type": "array",
+        "description": "One row per statement entry, in input order, with the running balance after posting it.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "entry_ref",
+            "entry_type",
+            "amount",
+            "running_balance"
+          ],
+          "properties": {
+            "entry_ref": {
+              "type": "string",
+              "x-from-fact": "entries[].entry_ref",
+              "description": "Reference copied unchanged."
+            },
+            "entry_type": {
+              "type": "string",
+              "enum": [
+                "charge",
+                "payment",
+                "credit"
+              ],
+              "description": "charge adds to the balance; payment and credit subtract."
+            },
+            "amount": {
+              "type": "integer",
+              "description": "Whole dollars, positive."
+            },
+            "running_balance": {
+              "type": "integer",
+              "description": "Balance owed after this entry; negative when the family has overpaid."
+            }
+          }
+        }
+      },
+      "total_charges": {
+        "type": "integer",
+        "description": "Sum of amounts of charge entries."
+      },
+      "total_payments": {
+        "type": "integer",
+        "description": "Sum of amounts of payment entries."
+      },
+      "total_credits": {
+        "type": "integer",
+        "description": "Sum of amounts of credit entries."
+      },
+      "balance": {
+        "type": "integer",
+        "description": "total_charges minus total_payments minus total_credits."
+      },
+      "account_status": {
+        "type": "string",
+        "enum": [
+          "paid_in_full",
+          "balance_due",
+          "overpaid"
+        ],
+        "description": "balance_due only when balance is above 0; paid_in_full only when balance is exactly 0; overpaid when balance is below 0."
+      },
+      "orders": {
+        "type": "array",
+        "description": "One row per inventory item, in input order, including items that are held.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "item_name",
+            "decision",
+            "order_qty",
+            "line_cost"
+          ],
+          "properties": {
+            "item_name": {
+              "type": "string",
+              "x-from-fact": "inventory[].item_name",
+              "description": "Item name copied unchanged."
+            },
+            "decision": {
+              "type": "string",
+              "enum": [
+                "order",
+                "hold"
+              ],
+              "description": "order when on_hand is at or below reorder_point (equal counts as order); otherwise hold."
+            },
+            "order_qty": {
+              "type": "integer",
+              "description": "par_level minus on_hand when ordering, else 0."
+            },
+            "line_cost": {
+              "type": "integer",
+              "description": "order_qty times unit_cost, 0 when held."
+            }
+          }
+        }
+      },
+      "total_order_cost": {
+        "type": "integer",
+        "description": "Sum of all line_cost values."
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "3347"
+  ]
+}
