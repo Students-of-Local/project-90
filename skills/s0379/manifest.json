@@ -1,0 +1,431 @@
+{
+  "id": "s0379",
+  "title": "Architects, Except Landscape and Naval: Prepare information regarding design, structure specifications, materials",
+  "domain": "Architecture and Engineering Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0379"
+  ],
+  "scope": "Given a project packet (design schedule, specification sheet, material and finish schedule, equipment list, vendor quotes, and cost lines), produce a structured summary of design, structure specifications, materials, color, equipment, estimated costs, and construction time for one building element.",
+  "tags": [
+    "architecture",
+    "specifications",
+    "estimating",
+    "materials",
+    "schedule"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "From this project packet, prepare the design, structure specification, materials, color, equipment, estimated cost and construction time information for the building element as a JSON object.",
+  "facts_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "element",
+      "structure",
+      "materials",
+      "color",
+      "equipment",
+      "costs",
+      "schedule"
+    ],
+    "properties": {
+      "element": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "design_status"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The building element name exactly as written in the design schedule (for example `North Atrium Canopy`), without any sheet number."
+          },
+          "design_status": {
+            "type": "string",
+            "enum": [
+              "schematic",
+              "design_development",
+              "construction_documents"
+            ],
+            "x-cues": {
+              "schematic": [
+                "schematic design",
+                "SD"
+              ],
+              "design_development": [
+                "design development",
+                "DD"
+              ],
+              "construction_documents": [
+                "construction documents",
+                "CD"
+              ]
+            },
+            "description": "Design phase of the element."
+          }
+        }
+      },
+      "structure": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "system",
+          "span_m",
+          "load_kpa"
+        ],
+        "properties": {
+          "system": {
+            "type": "string",
+            "enum": [
+              "steel_frame",
+              "cast_in_place_concrete",
+              "timber_frame",
+              "masonry_bearing"
+            ],
+            "x-cues": {
+              "steel_frame": [
+                "steel frame",
+                "structural steel"
+              ],
+              "cast_in_place_concrete": [
+                "cast-in-place",
+                "CIP concrete"
+              ],
+              "timber_frame": [
+                "timber frame",
+                "glulam"
+              ],
+              "masonry_bearing": [
+                "load-bearing masonry",
+                "masonry bearing"
+              ]
+            },
+            "description": "Structural system of the element."
+          },
+          "span_m": {
+            "type": "number",
+            "description": "Clear span in metres as stated in the specification."
+          },
+          "load_kpa": {
+            "type": "number",
+            "description": "Design live load in kilopascals as stated."
+          }
+        }
+      },
+      "materials": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "primary",
+          "finish"
+        ],
+        "properties": {
+          "primary": {
+            "type": "string",
+            "description": "Primary material name as written in the material schedule, without the supplier name."
+          },
+          "finish": {
+            "type": "string",
+            "description": "Finish code exactly as written (for example `PT-2 powder coat`)."
+          }
+        }
+      },
+      "color": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "code",
+          "name"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "Colour code exactly as written, such as `RAL 7016`."
+          },
+          "name": {
+            "type": "string",
+            "description": "Colour name as written in the finish schedule, or empty text if none is given."
+          }
+        }
+      },
+      "equipment": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "item",
+            "quantity",
+            "unit_cost"
+          ],
+          "properties": {
+            "item": {
+              "type": "string",
+              "description": "Equipment item name exactly as listed."
+            },
+            "quantity": {
+              "type": "integer",
+              "description": "Count of units as an integer."
+            },
+            "unit_cost": {
+              "type": "number",
+              "description": "Unit cost in dollars with thousands separators removed."
+            }
+          }
+        }
+      },
+      "costs": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "material_cost",
+          "labour_cost",
+          "contingency_percent"
+        ],
+        "properties": {
+          "material_cost": {
+            "type": "number",
+            "description": "Material cost in dollars from the cost lines."
+          },
+          "labour_cost": {
+            "type": "number",
+            "description": "Labour cost in dollars from the cost lines."
+          },
+          "contingency_percent": {
+            "type": "number",
+            "x-percent": true,
+            "description": "Contingency rate stated as a percent."
+          }
+        }
+      },
+      "schedule": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "start_date",
+          "duration_weeks"
+        ],
+        "properties": {
+          "start_date": {
+            "type": "string",
+            "format": "date",
+            "description": "Construction start date in YYYY-MM-DD form."
+          },
+          "duration_weeks": {
+            "type": "integer",
+            "description": "Construction duration in whole weeks."
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "element": {
+        "name": "Harbor Atrium Canopy",
+        "design_status": "design_development"
+      },
+      "structure": {
+        "system": "steel_frame",
+        "span_m": 14.5,
+        "load_kpa": 2.4
+      },
+      "materials": {
+        "primary": "S355 hot-rolled steel",
+        "finish": "PT-2 powder coat"
+      },
+      "color": {
+        "code": "RAL 7016",
+        "name": "anthracite grey"
+      },
+      "equipment": [
+        {
+          "item": "Motorised louvre actuator",
+          "quantity": 4,
+          "unit_cost": 1875
+        }
+      ],
+      "costs": {
+        "material_cost": 233000,
+        "labour_cost": 118500,
+        "contingency_percent": 7.5
+      },
+      "schedule": {
+        "start_date": "2026-05-04",
+        "duration_weeks": 11
+      }
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "element",
+      "structure",
+      "materials",
+      "color",
+      "equipment",
+      "estimated_cost",
+      "construction_time"
+    ],
+    "properties": {
+      "element": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "design_status"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "x-from-fact": "element.name"
+          },
+          "design_status": {
+            "type": "string",
+            "enum": [
+              "schematic",
+              "design_development",
+              "construction_documents"
+            ]
+          }
+        }
+      },
+      "structure": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "system",
+          "span_m",
+          "load_kpa"
+        ],
+        "properties": {
+          "system": {
+            "type": "string",
+            "enum": [
+              "steel_frame",
+              "cast_in_place_concrete",
+              "timber_frame",
+              "masonry_bearing"
+            ]
+          },
+          "span_m": {
+            "type": "number"
+          },
+          "load_kpa": {
+            "type": "number"
+          }
+        }
+      },
+      "materials": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "primary",
+          "finish"
+        ],
+        "properties": {
+          "primary": {
+            "type": "string",
+            "x-from-fact": "materials.primary"
+          },
+          "finish": {
+            "type": "string",
+            "x-from-fact": "materials.finish"
+          }
+        }
+      },
+      "color": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "code",
+          "name"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "x-from-fact": "color.code"
+          },
+          "name": {
+            "type": "string",
+            "x-from-fact": "color.name"
+          }
+        }
+      },
+      "equipment": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "item",
+            "quantity",
+            "line_total"
+          ],
+          "properties": {
+            "item": {
+              "type": "string",
+              "x-from-fact": "equipment[].item"
+            },
+            "quantity": {
+              "type": "integer"
+            },
+            "line_total": {
+              "type": "number"
+            }
+          }
+        }
+      },
+      "estimated_cost": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "total",
+          "basis"
+        ],
+        "properties": {
+          "total": {
+            "type": "number"
+          },
+          "basis": {
+            "type": "string",
+            "enum": [
+              "materials_labour_contingency",
+              "materials_labour"
+            ]
+          }
+        }
+      },
+      "construction_time": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "start_date",
+          "end_date"
+        ],
+        "properties": {
+          "start_date": {
+            "type": "string",
+            "format": "date"
+          },
+          "end_date": {
+            "type": "string",
+            "format": "date"
+          }
+        }
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "130"
+  ]
+}
