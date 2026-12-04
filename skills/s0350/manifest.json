@@ -1,0 +1,187 @@
+{
+  "id": "s0350",
+  "title": "Run monthly network reports",
+  "domain": "computer-network-reporting",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0350"
+  ],
+  "scope": "Given a monthly network-monitoring export (device uptime log, link utilization samples, incident tickets) produce the monthly network report: total uptime percentage per site, count of incidents by severity, and the peak utilization link.",
+  "tags": [
+    "network",
+    "monthly report",
+    "uptime",
+    "incidents",
+    "utilization"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "From this month's network monitoring export, run the monthly network report: uptime percent per site, incident counts by severity, and the busiest link.",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "report_month": {
+        "type": "string",
+        "format": "date"
+      },
+      "sites": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "site": {
+              "type": "string",
+              "x-from-fact": "sites[].name"
+            },
+            "uptime_percent": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "site",
+            "uptime_percent"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "incidents_by_severity": {
+        "type": "object",
+        "properties": {
+          "critical": {
+            "type": "integer"
+          },
+          "major": {
+            "type": "integer"
+          },
+          "minor": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "critical",
+          "major",
+          "minor"
+        ],
+        "additionalProperties": false
+      },
+      "peak_link": {
+        "type": "string",
+        "x-from-fact": "peak_link_name"
+      },
+      "peak_utilization_percent": {
+        "type": "number"
+      }
+    },
+    "required": [
+      "report_month",
+      "sites",
+      "incidents_by_severity",
+      "peak_link",
+      "peak_utilization_percent"
+    ],
+    "additionalProperties": false
+  },
+  "facts_schema": {
+    "type": "object",
+    "properties": {
+      "report_month": {
+        "type": "string",
+        "description": "The reporting month as YYYY-MM-01 (first day of the month)."
+      },
+      "sites": {
+        "type": "array",
+        "description": "One entry per site present in the uptime log.",
+        "items": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "description": "The site name exactly as written, without any trailing code in parentheses."
+            },
+            "uptime_percent": {
+              "type": "number",
+              "x-percent": true,
+              "description": "Uptime for the month as a percent, as stated in the log."
+            }
+          },
+          "required": [
+            "name",
+            "uptime_percent"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "incidents_by_severity": {
+        "type": "object",
+        "properties": {
+          "critical": {
+            "type": "integer",
+            "description": "Count of tickets marked Critical."
+          },
+          "major": {
+            "type": "integer",
+            "description": "Count of tickets marked Major."
+          },
+          "minor": {
+            "type": "integer",
+            "description": "Count of tickets marked Minor."
+          }
+        },
+        "required": [
+          "critical",
+          "major",
+          "minor"
+        ],
+        "additionalProperties": false
+      },
+      "peak_link_name": {
+        "type": "string",
+        "description": "The link name exactly as written in the utilization samples."
+      },
+      "peak_utilization_percent": {
+        "type": "number",
+        "x-percent": true,
+        "description": "The highest utilization sample for that link, as a percent."
+      }
+    },
+    "required": [
+      "report_month",
+      "sites",
+      "incidents_by_severity",
+      "peak_link_name",
+      "peak_utilization_percent"
+    ],
+    "additionalProperties": false
+  },
+  "facts_examples": [
+    {
+      "report_month": "2026-02-01",
+      "sites": [
+        {
+          "name": "Harbor Supply Co",
+          "uptime_percent": 99.87
+        },
+        {
+          "name": "Eastgate Depot",
+          "uptime_percent": 98.4
+        }
+      ],
+      "incidents_by_severity": {
+        "critical": 2,
+        "major": 5,
+        "minor": 11
+      },
+      "peak_link_name": "WAN-East-2",
+      "peak_utilization_percent": 91.6
+    }
+  ],
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "19012"
+  ]
+}
