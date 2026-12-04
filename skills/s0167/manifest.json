@@ -1,0 +1,211 @@
+{
+  "id": "s0167",
+  "title": "Customs Brokers: Calculate duty and tariff payments owed on shipments.",
+  "domain": "business-finance",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0167"
+  ],
+  "scope": "Given a shipment's commercial invoice line items plus a tariff schedule excerpt, compute the duty and tariff payment owed for each line and the total owed on the shipment.",
+  "tags": [
+    "customs",
+    "duty",
+    "tariff",
+    "hts",
+    "shipment"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Calculate the duty and tariff payments owed on this shipment from the invoice and tariff excerpt.",
+  "facts_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "shipment_ref",
+      "importer",
+      "currency",
+      "lines"
+    ],
+    "properties": {
+      "shipment_ref": {
+        "type": "string",
+        "description": "The shipment reference exactly as printed on the invoice header, without any label prefix (e.g. `SHP-40211`)."
+      },
+      "importer": {
+        "type": "string",
+        "description": "The importer of record name exactly as printed, without a trailing country code."
+      },
+      "currency": {
+        "type": "string",
+        "description": "The three-letter ISO currency code of the invoice (e.g. `USD`)."
+      },
+      "lines": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "line_no",
+            "description",
+            "hts_code",
+            "value",
+            "base_duty_rate",
+            "additional_tariff_rate",
+            "origin"
+          ],
+          "properties": {
+            "line_no": {
+              "type": "integer",
+              "description": "The invoice line number as an integer."
+            },
+            "description": {
+              "type": "string",
+              "description": "The goods description exactly as written on the line."
+            },
+            "hts_code": {
+              "type": "string",
+              "description": "The 10-digit HTS code with dots removed (e.g. `6109100012`)."
+            },
+            "value": {
+              "type": "number",
+              "description": "The dutiable value of the line in the invoice currency, as written, with thousands separators removed."
+            },
+            "base_duty_rate": {
+              "type": "number",
+              "x-percent": true,
+              "description": "The general (base) duty rate for the HTS code stated as a percent number (e.g. `16.5` for 16.5%)."
+            },
+            "additional_tariff_rate": {
+              "type": "number",
+              "x-percent": true,
+              "description": "The additional tariff rate applying to the origin stated as a percent number; `0` if none applies."
+            },
+            "origin": {
+              "type": "string",
+              "enum": [
+                "china",
+                "vietnam",
+                "mexico",
+                "canada",
+                "other"
+              ],
+              "x-cues": {
+                "china": [
+                  "made in china",
+                  "origin: china",
+                  "cn origin"
+                ],
+                "vietnam": [
+                  "made in vietnam",
+                  "origin: vietnam",
+                  "vn origin"
+                ],
+                "mexico": [
+                  "made in mexico",
+                  "origin: mexico",
+                  "mx origin"
+                ],
+                "canada": [
+                  "made in canada",
+                  "origin: canada",
+                  "ca origin"
+                ],
+                "other": [
+                  "origin: other",
+                  "made in other"
+                ]
+              },
+              "description": "The country-of-origin category of the line."
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "shipment_ref": "SHP-40211",
+      "importer": "Harbor Supply Co",
+      "currency": "USD",
+      "lines": [
+        {
+          "line_no": 1,
+          "description": "Cotton knit sweaters",
+          "hts_code": "6109100012",
+          "value": 12000,
+          "base_duty_rate": 16.5,
+          "additional_tariff_rate": 25.0,
+          "origin": "china"
+        },
+        {
+          "line_no": 2,
+          "description": "Steel fasteners",
+          "hts_code": "7318150000",
+          "value": 4500,
+          "base_duty_rate": 3.2,
+          "additional_tariff_rate": 0.0,
+          "origin": "vietnam"
+        }
+      ]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "shipment_ref",
+      "currency",
+      "lines",
+      "total_duty"
+    ],
+    "properties": {
+      "shipment_ref": {
+        "type": "string",
+        "x-from-fact": "shipment_ref"
+      },
+      "currency": {
+        "type": "string",
+        "x-from-fact": "currency"
+      },
+      "lines": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "line_no",
+            "base_duty",
+            "additional_duty",
+            "line_total"
+          ],
+          "properties": {
+            "line_no": {
+              "type": "integer"
+            },
+            "base_duty": {
+              "type": "number"
+            },
+            "additional_duty": {
+              "type": "number"
+            },
+            "line_total": {
+              "type": "number"
+            }
+          }
+        }
+      },
+      "total_duty": {
+        "type": "number"
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "15942"
+  ]
+}
