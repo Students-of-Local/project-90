@@ -1,0 +1,341 @@
+{
+  "id": "s0274",
+  "title": "Statisticians: Prepare data for processing by organizing information, checking for inaccuracies, and adjusting and weighting the raw data",
+  "domain": "Computer and Mathematical Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0274"
+  ],
+  "scope": "Given a raw survey data file plus its codebook (valid range, missing-data code, unit flags) and a stratum population table, flag each record (keep, duplicate, missing, out_of_range), adjust units, group kept records by stratum, and compute stratum weights and weighted totals as one JSON object.",
+  "tags": [
+    "statistics",
+    "data-cleaning",
+    "weighting",
+    "survey"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 2048,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is a raw survey data file with a codebook and a stratum population table. Clean it: flag duplicate, missing and out-of-range records, convert units, then weight the kept records by stratum and give the weighted totals.",
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "records",
+      "strata",
+      "kept_total",
+      "weighted_grand_total"
+    ],
+    "properties": {
+      "records": {
+        "type": "array",
+        "description": "One entry per raw record, in file order.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "record_id",
+            "stratum",
+            "status",
+            "adjusted_value"
+          ],
+          "properties": {
+            "record_id": {
+              "type": "string",
+              "x-from-fact": "records[].record_id",
+              "description": "Record ID copied from the file."
+            },
+            "stratum": {
+              "type": "string",
+              "x-from-fact": "records[].stratum",
+              "description": "Stratum name copied from the file."
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "keep",
+                "duplicate",
+                "missing",
+                "out_of_range"
+              ],
+              "description": "Check result."
+            },
+            "adjusted_value": {
+              "type": "integer",
+              "description": "Value in dollars after unit adjustment when status is keep, otherwise 0."
+            }
+          }
+        }
+      },
+      "strata": {
+        "type": "array",
+        "description": "One entry per row of the stratum table, in table order.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "stratum",
+            "kept_n",
+            "weight",
+            "weighted_total"
+          ],
+          "properties": {
+            "stratum": {
+              "type": "string",
+              "x-from-fact": "strata[].name",
+              "description": "Stratum name copied from the population table."
+            },
+            "kept_n": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Number of kept records in the stratum."
+            },
+            "weight": {
+              "type": "number",
+              "minimum": 0,
+              "description": "Population divided by kept_n, 2 decimals; 0 if kept_n is 0."
+            },
+            "weighted_total": {
+              "type": "integer",
+              "description": "Population x sum of kept adjusted values / kept_n, rounded half up to a whole number."
+            }
+          }
+        }
+      },
+      "kept_total": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Number of records with status keep."
+      },
+      "weighted_grand_total": {
+        "type": "integer",
+        "description": "Sum of all weighted_total values."
+      }
+    }
+  },
+  "facts_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "valid_min",
+      "valid_max",
+      "missing_code",
+      "strata",
+      "records"
+    ],
+    "properties": {
+      "valid_min": {
+        "type": "integer",
+        "description": "Codebook lowest valid value in whole dollars, digits only, no separators or currency sign."
+      },
+      "valid_max": {
+        "type": "integer",
+        "description": "Codebook highest valid value in whole dollars, digits only, no separators or currency sign."
+      },
+      "missing_code": {
+        "type": "integer",
+        "description": "Codebook value that stands for no answer (for example -9), as an integer with sign if any."
+      },
+      "strata": {
+        "type": "array",
+        "description": "Stratum population table rows, in table order.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "name",
+            "population"
+          ],
+          "properties": {
+            "name": {
+              "type": "string",
+              "description": "Stratum name exactly as written in the table, with its capitalization and any suffix (for example Harbor District)."
+            },
+            "population": {
+              "type": "integer",
+              "description": "Number of units in the stratum population, digits only, no thousands separators."
+            }
+          }
+        }
+      },
+      "records": {
+        "type": "array",
+        "description": "Raw data file rows in file order, including repeated IDs.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "record_id",
+            "stratum",
+            "raw_value",
+            "unit"
+          ],
+          "properties": {
+            "record_id": {
+              "type": "string",
+              "description": "Record ID exactly as written in the file (for example R-101), no spaces added."
+            },
+            "stratum": {
+              "type": "string",
+              "description": "Stratum name of the record exactly as written, equal to one table name (for example Harbor District)."
+            },
+            "raw_value": {
+              "type": "integer",
+              "description": "Reported value as an integer, digits only with sign if any, no separators or units."
+            },
+            "unit": {
+              "type": "string",
+              "enum": [
+                "dollars",
+                "thousands"
+              ],
+              "x-cues": {
+                "dollars": [
+                  "dollars",
+                  "whole dollars"
+                ],
+                "thousands": [
+                  "thousands",
+                  "in thousands"
+                ]
+              },
+              "x-task-values": {
+                "8957": [
+                  "dollars",
+                  "thousands"
+                ]
+              },
+              "description": "Unit flag of the record: dollars means the value is in dollars; thousands means the value is in thousands of dollars."
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "valid_min": 500,
+      "valid_max": 20000,
+      "missing_code": -9,
+      "strata": [
+        {
+          "name": "Harbor District",
+          "population": 1200
+        },
+        {
+          "name": "Upland",
+          "population": 800
+        }
+      ],
+      "records": [
+        {
+          "record_id": "R-101",
+          "stratum": "Harbor District",
+          "raw_value": 3200,
+          "unit": "dollars"
+        },
+        {
+          "record_id": "R-102",
+          "stratum": "Harbor District",
+          "raw_value": 4,
+          "unit": "thousands"
+        },
+        {
+          "record_id": "R-103",
+          "stratum": "Upland",
+          "raw_value": -9,
+          "unit": "dollars"
+        },
+        {
+          "record_id": "R-101",
+          "stratum": "Upland",
+          "raw_value": 2500,
+          "unit": "dollars"
+        },
+        {
+          "record_id": "R-104",
+          "stratum": "Upland",
+          "raw_value": 90,
+          "unit": "thousands"
+        },
+        {
+          "record_id": "R-105",
+          "stratum": "Upland",
+          "raw_value": 2800,
+          "unit": "dollars"
+        },
+        {
+          "record_id": "R-106",
+          "stratum": "Harbor District",
+          "raw_value": 300,
+          "unit": "dollars"
+        }
+      ]
+    },
+    {
+      "valid_min": 1000,
+      "valid_max": 9000,
+      "missing_code": 99999,
+      "strata": [
+        {
+          "name": "Mill Creek",
+          "population": 450
+        },
+        {
+          "name": "East Ridge",
+          "population": 310
+        },
+        {
+          "name": "Lakeside",
+          "population": 95
+        }
+      ],
+      "records": [
+        {
+          "record_id": "A7",
+          "stratum": "Mill Creek",
+          "raw_value": 2100,
+          "unit": "dollars"
+        },
+        {
+          "record_id": "A8",
+          "stratum": "Mill Creek",
+          "raw_value": 99999,
+          "unit": "dollars"
+        },
+        {
+          "record_id": "A9",
+          "stratum": "East Ridge",
+          "raw_value": 5,
+          "unit": "thousands"
+        },
+        {
+          "record_id": "B1",
+          "stratum": "East Ridge",
+          "raw_value": 7300,
+          "unit": "dollars"
+        },
+        {
+          "record_id": "B1",
+          "stratum": "East Ridge",
+          "raw_value": 7300,
+          "unit": "dollars"
+        },
+        {
+          "record_id": "B2",
+          "stratum": "Mill Creek",
+          "raw_value": 1800,
+          "unit": "dollars"
+        }
+      ]
+    }
+  ],
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "8957"
+  ]
+}
