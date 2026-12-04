@@ -1,0 +1,204 @@
+{
+  "id": "s0918",
+  "title": "Bartenders: Order or requisition liquors and supplies.",
+  "domain": "Food Preparation and Serving Related Occupations",
+  "version": "0.2.0",
+  "fulfills": [
+    "s0918"
+  ],
+  "scope": "Given a bar count sheet (on hand, on order, par level, pack size, case price, supply source) for liquors and bar supplies, decide per item whether to order from a vendor, requisition from the storeroom, skip, or flag as discontinued; give units needed, whole cases, line cost and total cost as JSON.",
+  "tags": [
+    "bartender",
+    "ordering",
+    "requisition",
+    "par level",
+    "inventory"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 2048,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is our bar count sheet with par levels, what is on hand, what is already on order, case sizes and case prices. Work out what liquor and supplies we need to order from the vendor or requisition from the storeroom, in whole cases, with the cost.",
+  "facts_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "lines"
+    ],
+    "properties": {
+      "lines": {
+        "type": "array",
+        "description": "One entry per item row of the bar count sheet, in sheet order.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "item",
+            "source",
+            "on_hand",
+            "on_order",
+            "par",
+            "pack_size",
+            "case_price"
+          ],
+          "properties": {
+            "item": {
+              "type": "string",
+              "description": "The item name exactly as written on the sheet, including its size or count if part of the name (`Harbor Gold Rum 750ml`, `Cocktail Napkins`), without quantities or prices."
+            },
+            "source": {
+              "type": "string",
+              "description": "Where the item is obtained: vendor = bought from an outside vendor or distributor; storeroom = requisitioned from the house storeroom; discontinued = no longer available, do not reorder.",
+              "enum": [
+                "vendor",
+                "storeroom",
+                "discontinued"
+              ],
+              "x-cues": {
+                "vendor": [
+                  "Vendor",
+                  "Distributor",
+                  "Supplier"
+                ],
+                "storeroom": [
+                  "Storeroom",
+                  "Requisition",
+                  "House stock"
+                ],
+                "discontinued": [
+                  "Discontinued",
+                  "No longer available",
+                  "Do not reorder"
+                ]
+              }
+            },
+            "on_hand": {
+              "type": "integer",
+              "description": "Units (bottles, packs, each) counted on the shelf and in the back bar, as a plain whole number."
+            },
+            "on_order": {
+              "type": "integer",
+              "description": "Units already ordered and not yet received (open order or incoming), as a plain whole number; 0 when none."
+            },
+            "par": {
+              "type": "integer",
+              "description": "The par level: the number of units the bar wants to have in stock, as a plain whole number."
+            },
+            "pack_size": {
+              "type": "integer",
+              "description": "Units per case (12 for `12/cs` or `case of 12`); 1 when the item is bought singly."
+            },
+            "case_price": {
+              "type": "number",
+              "description": "Price of one case in dollars as written, without the dollar sign (`132.00`)."
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "lines": [
+        {
+          "item": "Harbor Gold Rum 750ml",
+          "source": "vendor",
+          "on_hand": 4,
+          "on_order": 0,
+          "par": 14,
+          "pack_size": 6,
+          "case_price": 132.0
+        },
+        {
+          "item": "Lime Juice 1L",
+          "source": "storeroom",
+          "on_hand": 2,
+          "on_order": 3,
+          "par": 12,
+          "pack_size": 1,
+          "case_price": 4.5
+        },
+        {
+          "item": "Cocktail Napkins",
+          "source": "vendor",
+          "on_hand": 20,
+          "on_order": 0,
+          "par": 15,
+          "pack_size": 10,
+          "case_price": 18.75
+        },
+        {
+          "item": "Old Pier Gin 1L",
+          "source": "discontinued",
+          "on_hand": 1,
+          "on_order": 0,
+          "par": 6,
+          "pack_size": 12,
+          "case_price": 150.0
+        }
+      ]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "lines",
+      "total_cost"
+    ],
+    "properties": {
+      "lines": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "item",
+            "need_units",
+            "decision",
+            "cases",
+            "line_cost"
+          ],
+          "properties": {
+            "item": {
+              "type": "string",
+              "x-from-fact": "lines[].item"
+            },
+            "need_units": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "decision": {
+              "type": "string",
+              "enum": [
+                "order",
+                "requisition",
+                "no_order",
+                "discontinued"
+              ]
+            },
+            "cases": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "line_cost": {
+              "type": "number",
+              "minimum": 0
+            }
+          }
+        }
+      },
+      "total_cost": {
+        "type": "number",
+        "minimum": 0
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "2233"
+  ]
+}
