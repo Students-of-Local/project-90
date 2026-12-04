@@ -1,0 +1,241 @@
+{
+  "id": "s0071",
+  "title": "Wind farm operations cost estimate (repairs, preventive maintenance, operations)",
+  "domain": "Management Occupations",
+  "version": "0.2.0",
+  "fulfills": [
+    "s0071"
+  ],
+  "scope": "Given a wind farm work-order packet with a labor rate card and work-order lines (labor hours, parts, equipment), estimate the cost of every work order and the totals for preventive maintenance, repairs, operations and the grand total, returned as JSON.",
+  "tags": [
+    "wind energy",
+    "cost estimate",
+    "preventive maintenance",
+    "repairs",
+    "operations"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is our wind farm work-order packet and labor rate card. Estimate the cost of each work order and the totals for preventive maintenance, repairs and operations.",
+  "facts_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "site_name",
+      "rate_preventive",
+      "rate_repair",
+      "rate_operations",
+      "orders"
+    ],
+    "properties": {
+      "site_name": {
+        "type": "string",
+        "description": "The wind farm name exactly as written in the packet header, with its original capitalization and any 'Wind Farm' suffix (for example `Harbor Ridge Wind Farm`); no quotes."
+      },
+      "rate_preventive": {
+        "type": "integer",
+        "description": "Labor rate in dollars per hour for preventive maintenance work, digits only as listed on the rate card (no $ sign, no comma)."
+      },
+      "rate_repair": {
+        "type": "integer",
+        "description": "Labor rate in dollars per hour for repair work, digits only as listed on the rate card."
+      },
+      "rate_operations": {
+        "type": "integer",
+        "description": "Labor rate in dollars per hour for operations work, digits only as listed on the rate card."
+      },
+      "orders": {
+        "type": "array",
+        "description": "Work-order lines in the order they appear in the packet.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "order_id",
+            "category",
+            "labor_hours",
+            "parts_cost",
+            "equipment_cost"
+          ],
+          "properties": {
+            "order_id": {
+              "type": "string",
+              "description": "The work-order number exactly as written, with its prefix and dash (for example `WO-2101`); no spaces added."
+            },
+            "category": {
+              "type": "string",
+              "description": "Kind of work on the line: preventive = scheduled or planned servicing; repair = corrective fix of a fault or breakdown; operations = routine running work that is neither servicing nor a fix (monitoring, site operations, inspections for reporting).",
+              "enum": [
+                "preventive",
+                "repair",
+                "operations"
+              ],
+              "x-cues": {
+                "preventive": [
+                  "Preventive maintenance",
+                  "Scheduled service",
+                  "PM"
+                ],
+                "repair": [
+                  "Corrective repair",
+                  "Repair",
+                  "Breakdown fix"
+                ],
+                "operations": [
+                  "Site operations",
+                  "Operations",
+                  "Remote monitoring"
+                ]
+              },
+              "x-task-values": {
+                "15817": [
+                  "preventive",
+                  "repair",
+                  "operations"
+                ]
+              }
+            },
+            "labor_hours": {
+              "type": "number",
+              "description": "Crew labor hours for the line, as written (for example 12.5); no unit."
+            },
+            "parts_cost": {
+              "type": "number",
+              "description": "Parts and materials cost in dollars as written, without $ or thousands commas (`14,300` is 14300)."
+            },
+            "equipment_cost": {
+              "type": "number",
+              "description": "Crane, lift or vehicle rental cost in dollars as written, without $ or thousands commas; 0 when the line shows none or a dash."
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "site_name": "Harbor Ridge Wind Farm",
+      "rate_preventive": 120,
+      "rate_repair": 180,
+      "rate_operations": 90,
+      "orders": [
+        {
+          "order_id": "WO-2101",
+          "category": "preventive",
+          "labor_hours": 8,
+          "parts_cost": 1250,
+          "equipment_cost": 0
+        },
+        {
+          "order_id": "WO-2102",
+          "category": "repair",
+          "labor_hours": 12.5,
+          "parts_cost": 14300,
+          "equipment_cost": 6500
+        },
+        {
+          "order_id": "WO-2103",
+          "category": "operations",
+          "labor_hours": 6,
+          "parts_cost": 0,
+          "equipment_cost": 400
+        }
+      ]
+    },
+    {
+      "site_name": "Quillon Mesa Wind Farm",
+      "rate_preventive": 135,
+      "rate_repair": 205,
+      "rate_operations": 85,
+      "orders": [
+        {
+          "order_id": "WO-880",
+          "category": "repair",
+          "labor_hours": 30,
+          "parts_cost": 52000,
+          "equipment_cost": 18500
+        },
+        {
+          "order_id": "WO-881",
+          "category": "preventive",
+          "labor_hours": 4.5,
+          "parts_cost": 380,
+          "equipment_cost": 0
+        }
+      ]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "site_name",
+      "orders",
+      "preventive_total",
+      "repair_total",
+      "operations_total",
+      "grand_total"
+    ],
+    "properties": {
+      "site_name": {
+        "type": "string",
+        "x-from-fact": "site_name"
+      },
+      "orders": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "order_id",
+            "category",
+            "cost"
+          ],
+          "properties": {
+            "order_id": {
+              "type": "string",
+              "x-from-fact": "orders[].order_id"
+            },
+            "category": {
+              "type": "string",
+              "enum": [
+                "preventive",
+                "repair",
+                "operations"
+              ]
+            },
+            "cost": {
+              "type": "number",
+              "minimum": 0
+            }
+          }
+        }
+      },
+      "preventive_total": {
+        "type": "number",
+        "minimum": 0
+      },
+      "repair_total": {
+        "type": "number",
+        "minimum": 0
+      },
+      "operations_total": {
+        "type": "number",
+        "minimum": 0
+      },
+      "grand_total": {
+        "type": "number",
+        "minimum": 0
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "15817"
+  ]
+}
