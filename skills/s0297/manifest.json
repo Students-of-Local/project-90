@@ -1,0 +1,272 @@
+{
+  "id": "s0297",
+  "title": "Web Administrators: Inform Web site users of problems, problem resolutions, or application changes and updates.",
+  "domain": "Computer and Mathematical Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0297"
+  ],
+  "scope": "Given a web operations log of incidents, planned changes and releases for one site, decide per ticket which user notice (problem, resolution, change, update or none) is sent, by which channel and how urgently.",
+  "tags": [
+    "web administration",
+    "user notification",
+    "incident communication",
+    "change announcement"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is our web operations log. For each ticket, tell me which notice (problem alert, resolution notice, change announcement, update notice or none) should go to site users, through which channel, and how urgently.",
+  "facts_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "site_name",
+      "entries"
+    ],
+    "properties": {
+      "site_name": {
+        "type": "string",
+        "description": "The web site name exactly as written in the log header, with capitalization and any suffix such as Portal (Harbor Supply Co Portal); no punctuation around it."
+      },
+      "entries": {
+        "type": "array",
+        "description": "Every ticket line of the log, in log order.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "ticket",
+            "system",
+            "kind",
+            "audience",
+            "impact"
+          ],
+          "properties": {
+            "ticket": {
+              "type": "string",
+              "description": "The ticket id exactly as written, with its prefix and number (INC-4012); no other words."
+            },
+            "system": {
+              "type": "string",
+              "description": "The affected application or system name exactly as written (Checkout service); no ticket id, status or time."
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "incident_open",
+                "incident_resolved",
+                "planned_change",
+                "released_update"
+              ],
+              "description": "incident_open: problem still ongoing. incident_resolved: problem fixed. planned_change: maintenance or change scheduled for the future. released_update: change already deployed.",
+              "x-cues": {
+                "incident_open": [
+                  "Investigating",
+                  "open incident",
+                  "ongoing"
+                ],
+                "incident_resolved": [
+                  "Resolved",
+                  "fix confirmed"
+                ],
+                "planned_change": [
+                  "Scheduled change",
+                  "planned maintenance"
+                ],
+                "released_update": [
+                  "Deployed",
+                  "released to production"
+                ]
+              }
+            },
+            "audience": {
+              "type": "string",
+              "enum": [
+                "public",
+                "internal"
+              ],
+              "description": "public: customers see or use the system. internal: staff only.",
+              "x-cues": {
+                "public": [
+                  "customer-facing",
+                  "public site"
+                ],
+                "internal": [
+                  "internal only",
+                  "staff tools"
+                ]
+              }
+            },
+            "impact": {
+              "type": "string",
+              "enum": [
+                "outage",
+                "degraded",
+                "none"
+              ],
+              "description": "outage: users could not use the system at all. degraded: usable but slow or partly broken. none: users notice nothing.",
+              "x-cues": {
+                "outage": [
+                  "full outage",
+                  "site down"
+                ],
+                "degraded": [
+                  "degraded",
+                  "slow responses"
+                ],
+                "none": [
+                  "no user impact",
+                  "no disruption"
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "site_name": "Harbor Supply Co Portal",
+      "entries": [
+        {
+          "ticket": "INC-4012",
+          "system": "Checkout service",
+          "kind": "incident_open",
+          "audience": "public",
+          "impact": "outage"
+        },
+        {
+          "ticket": "INC-4009",
+          "system": "Order search",
+          "kind": "incident_resolved",
+          "audience": "public",
+          "impact": "degraded"
+        },
+        {
+          "ticket": "CHG-221",
+          "system": "Staff wiki",
+          "kind": "planned_change",
+          "audience": "internal",
+          "impact": "none"
+        },
+        {
+          "ticket": "REL-87",
+          "system": "Mobile app",
+          "kind": "released_update",
+          "audience": "public",
+          "impact": "none"
+        }
+      ]
+    },
+    {
+      "site_name": "Quillon Depot Store",
+      "entries": [
+        {
+          "ticket": "INC-77",
+          "system": "Image CDN",
+          "kind": "incident_open",
+          "audience": "public",
+          "impact": "none"
+        },
+        {
+          "ticket": "CHG-305",
+          "system": "Login page",
+          "kind": "planned_change",
+          "audience": "public",
+          "impact": "none"
+        },
+        {
+          "ticket": "CHG-306",
+          "system": "Payment gateway",
+          "kind": "planned_change",
+          "audience": "public",
+          "impact": "degraded"
+        }
+      ]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "site",
+      "notices"
+    ],
+    "properties": {
+      "site": {
+        "type": "string",
+        "x-from-fact": "site_name",
+        "description": "Site name copied from the log."
+      },
+      "notices": {
+        "type": "array",
+        "description": "One notice decision per log ticket, in log order.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "ticket",
+            "system",
+            "notice_type",
+            "channel",
+            "urgency"
+          ],
+          "properties": {
+            "ticket": {
+              "type": "string",
+              "x-from-fact": "entries[].ticket",
+              "description": "Ticket id copied from the log."
+            },
+            "system": {
+              "type": "string",
+              "x-from-fact": "entries[].system",
+              "description": "System name copied from the log."
+            },
+            "notice_type": {
+              "type": "string",
+              "enum": [
+                "problem_alert",
+                "resolution_notice",
+                "change_announcement",
+                "update_notice",
+                "no_notice"
+              ],
+              "description": "Kind of notice sent to users."
+            },
+            "channel": {
+              "type": "string",
+              "enum": [
+                "email_and_banner",
+                "status_banner",
+                "release_notes",
+                "none"
+              ],
+              "description": "Where the notice is published."
+            },
+            "urgency": {
+              "type": "string",
+              "enum": [
+                "immediate",
+                "same_day",
+                "advance",
+                "routine",
+                "none"
+              ],
+              "description": "How fast the notice goes out."
+            }
+          }
+        }
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "14752"
+  ]
+}
