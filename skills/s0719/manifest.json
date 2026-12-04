@@ -1,0 +1,212 @@
+{
+  "id": "s0719",
+  "title": "Audio and Video Technicians: Notify supervisors when major equipment repairs are needed.",
+  "domain": "Arts, Design, Entertainment, Sports, and Media Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0719"
+  ],
+  "scope": "Read an AV equipment fault log with a repair-policy cost limit, decide per item whether the repair is major, and say which items need a supervisor notice (urgent or routine) and which supervisor gets it.",
+  "tags": [
+    "audio-video",
+    "equipment repair",
+    "supervisor notification",
+    "fault log"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is our equipment fault log and repair policy. Tell me which pieces of equipment need major repairs so I can notify the supervisors, and who to notify for each.",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "notices": {
+        "type": "array",
+        "description": "One entry per logged equipment item, in the same order as the log.",
+        "items": {
+          "type": "object",
+          "properties": {
+            "equipment": {
+              "type": "string",
+              "x-from-fact": "items[].equipment",
+              "description": "Equipment name copied from the log."
+            },
+            "supervisor": {
+              "type": "string",
+              "x-from-fact": "items[].supervisor",
+              "description": "Name of the supervisor responsible for that item, copied from the log."
+            },
+            "decision": {
+              "type": "string",
+              "enum": [
+                "notify_urgent",
+                "notify_routine",
+                "no_notice"
+              ],
+              "description": "notify_urgent: major repair and item out of service. notify_routine: major repair and item still in service. no_notice: repair is not major."
+            }
+          },
+          "required": [
+            "equipment",
+            "supervisor",
+            "decision"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": [
+      "notices"
+    ],
+    "additionalProperties": false
+  },
+  "facts_schema": {
+    "type": "object",
+    "properties": {
+      "major_cost_limit": {
+        "type": "number",
+        "description": "The policy's dollar limit for a major repair, digits only, no currency sign or comma (1500). A repair estimate at or above it is major."
+      },
+      "items": {
+        "type": "array",
+        "description": "Every equipment item in the fault log, in log order.",
+        "items": {
+          "type": "object",
+          "properties": {
+            "equipment": {
+              "type": "string",
+              "description": "The equipment name exactly as written in the log, without asset number or location prefix (Main Stage Mixer)."
+            },
+            "supervisor": {
+              "type": "string",
+              "description": "The responsible supervisor's full name exactly as written, without title or role (Dana Ortiz)."
+            },
+            "repair_type": {
+              "type": "string",
+              "enum": [
+                "adjustment",
+                "part_swap",
+                "component_repair",
+                "replacement"
+              ],
+              "x-cues": {
+                "adjustment": [
+                  "adjustment",
+                  "re-seat and clean",
+                  "recalibrate"
+                ],
+                "part_swap": [
+                  "swap part",
+                  "replace cable",
+                  "replace fuse",
+                  "replace lamp"
+                ],
+                "component_repair": [
+                  "bench repair",
+                  "component repair",
+                  "rewind motor"
+                ],
+                "replacement": [
+                  "unit replacement",
+                  "beyond repair",
+                  "replace the whole unit"
+                ]
+              },
+              "description": "Kind of work the technician says is needed. replacement only when the whole unit must be replaced."
+            },
+            "estimated_cost": {
+              "type": "number",
+              "description": "Estimated repair cost in dollars, digits only, no currency sign or comma (4200)."
+            },
+            "service_status": {
+              "type": "string",
+              "enum": [
+                "in_service",
+                "out_of_service"
+              ],
+              "x-cues": {
+                "in_service": [
+                  "still in service",
+                  "usable"
+                ],
+                "out_of_service": [
+                  "out of service",
+                  "pulled from use"
+                ]
+              },
+              "description": "Whether the equipment can still be used today."
+            }
+          },
+          "required": [
+            "equipment",
+            "supervisor",
+            "repair_type",
+            "estimated_cost",
+            "service_status"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": [
+      "major_cost_limit",
+      "items"
+    ],
+    "additionalProperties": false
+  },
+  "facts_examples": [
+    {
+      "major_cost_limit": 1500,
+      "items": [
+        {
+          "equipment": "Main Stage Mixer",
+          "supervisor": "Dana Ortiz",
+          "repair_type": "replacement",
+          "estimated_cost": 4200,
+          "service_status": "out_of_service"
+        },
+        {
+          "equipment": "Hall B Projector",
+          "supervisor": "Lee Park",
+          "repair_type": "part_swap",
+          "estimated_cost": 180,
+          "service_status": "in_service"
+        },
+        {
+          "equipment": "Camera Rig North",
+          "supervisor": "Dana Ortiz",
+          "repair_type": "component_repair",
+          "estimated_cost": 1500,
+          "service_status": "in_service"
+        }
+      ]
+    },
+    {
+      "major_cost_limit": 2000,
+      "items": [
+        {
+          "equipment": "Rack Amp Two",
+          "supervisor": "Lee Park",
+          "repair_type": "adjustment",
+          "estimated_cost": 60,
+          "service_status": "out_of_service"
+        },
+        {
+          "equipment": "Studio C Console",
+          "supervisor": "Maria Vance",
+          "repair_type": "component_repair",
+          "estimated_cost": 2650,
+          "service_status": "out_of_service"
+        }
+      ]
+    }
+  ],
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "3980"
+  ]
+}
