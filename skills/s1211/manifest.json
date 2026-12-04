@@ -1,0 +1,113 @@
+{
+  "id": "s1211",
+  "title": "Mail Clerks: Read production orders to determine types and sizes of items for printing and mailing",
+  "domain": "office-admin",
+  "version": "0.1.0",
+  "fulfills": [
+    "s1211"
+  ],
+  "scope": "Given a production order text, extract the item type and size of each item scheduled for printing and mailing, and return them as a JSON object.",
+  "tags": [
+    "production-order",
+    "mail",
+    "print",
+    "extraction"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Read this production order and tell me the types and sizes of the items scheduled for printing and mailing.",
+  "facts_schema": {
+    "type": "object",
+    "required": [
+      "order_id",
+      "items"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "order_id": {
+        "type": "string",
+        "description": "The production order number exactly as written, including any prefix (for example `PO-20417`)."
+      },
+      "items": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "item_type",
+            "item_size"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "item_type": {
+              "type": "string",
+              "description": "The item type name exactly as written in the order (for example `Postcard`, `Trifold Brochure`)."
+            },
+            "item_size": {
+              "type": "string",
+              "description": "The item size exactly as written in the order, including units (for example `6 x 9 in`)."
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "order_id": "PO-30158",
+      "items": [
+        {
+          "item_type": "Postcard",
+          "item_size": "4 x 6 in"
+        },
+        {
+          "item_type": "Trifold Brochure",
+          "item_size": "8.5 x 11 in"
+        }
+      ]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "order_id",
+      "items"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "order_id": {
+        "type": "string",
+        "x-from-fact": "order_id"
+      },
+      "items": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "item_type",
+            "item_size"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "item_type": {
+              "type": "string",
+              "x-from-fact": "items[].item_type"
+            },
+            "item_size": {
+              "type": "string",
+              "x-from-fact": "items[].item_size"
+            }
+          }
+        }
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "13273"
+  ]
+}
