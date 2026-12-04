@@ -43,14 +43,15 @@ factory never tries one. This repo names no URL.
 - Below `P90_FACTORY_MIN_MEM_GB` (default 3) available memory, it skips the pass and retries in 60 s.
 - `systemctl --user stop p90-factory` sends SIGTERM: the daemon stops the credits post, flushes the webhook
   and exits 0.
-- A stop or restart while a stage is running abandons that stage, which is redone on the next start. At an
-  author stage (spec, generator, dev_eval) every stop gives the try back, so restarts never spend the 3-try
-  cap or fail a family. A stop during a held-out stage (heldout, certified, pr) always counts. One during
-  heldout grading, after the grader logged the blind attempt, usually fails
-  the family: the rerun of an unchanged skill is refused, unless the grader had already saved a pass,
-  which the rerun reuses. A stop or kill after a stage committed costs nothing: the next pass only
-  pushes it. Any other kill (SIGKILL, power loss) always counts. So pause first (`p90 factory pause`) and stop once no stage is
-  running, above all before a held-out stage.
+- A stop or restart while an author stage (spec, generator, dev_eval) is running abandons that stage, which is
+  redone on the next start, and gives the try back, so restarts never spend the 3-try cap or fail a family.
+- A stop that arrives once a held-out stage (heldout, certified, pr) holds the held-out lock is deferred: the
+  daemon logs `stop deferred until the <stage> stage of <family> finishes`, lets the stage run through its
+  commit, then exits without starting another. A stop while a worker only waits for that lock stops at once
+  and keeps the try (no blind attempt was logged). The unit uses `KillMode=mixed`, so SIGTERM reaches only the
+  daemon and not the grading checks, and `TimeoutStopSec=3600`, so systemd does not SIGKILL a held-out stage.
+  A stop or kill after a stage committed costs nothing: the next pass only pushes it. Any other kill
+  (SIGKILL, power loss) always counts.
 - Pause, stop and the disk floor are checked before every family and every stage, so a running stage
   finishes (or is abandoned on stop) and no new one starts.
 - A family moves through the stages claimed, spec, generator, dev_eval, heldout, certified and pr.

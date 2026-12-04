@@ -1,8 +1,10 @@
 """A stop never cuts held-out grading short: it waits for a protected stage (heldout, certified, pr) to finish."""
 from __future__ import annotations
 
+import fcntl
 import os
 import signal
+import threading
 import time
 
 from p90.factory import daemon as d
@@ -216,3 +218,61 @@ class GracefulStopCase(QueueHarness):
         self.assertNotIn("f2", {family for family, _ in self.started})
         f2 = self.queue.row("f2")
         self.assertEqual((f2["stage"], f2["status"], f2["attempts"]), ("claimed", "queued", 0))
+
+    # Review round 1: the protected window is the held-out lock through the commit
+    def test_a_stop_while_waiting_for_the_heldout_lock_stops_at_once(self) -> None:
+        self.queue.add("f1")
+        folder = self.queue.directory / "locks"
+        folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+        held = os.open(folder / "heldout.lock", os.O_RDWR | os.O_CREAT, 0o600)
+        fcntl.flock(held, fcntl.LOCK_EX)  # another worker is grading
+        released = threading.Event()
+
+        def release() -> None:
+            if not released.is_set():
+                released.set()
+                os.close(held)
+
+        self.addCleanup(release)
+        threading.Timer(5, release).start()  # a deferred stop would block here: fail, don't hang
+        real_lock = self.queue._lock
+
+        def lock(name, *, wait):
+            if name == "heldout":
+                self.assertIsNone(self.queue.protected)  # waiting is not grading
+                threading.Timer(0.2, os.kill, (os.getpid(), signal.SIGTERM)).start()
+            return real_lock(name, wait=wait)
+
+        self.queue._lock = lock
+        self.queue.grader = self.grader_signalling_at("never", [])
+        records = self.serve(self.daemon(self.runner))
+        self.assertFalse(released.is_set(), "the stop waited for the other worker's lock")
+        self.assertEqual([r.getMessage() for r in records if r.levelname == "WARNING"], [])
+        self.assertEqual(records[-1].getMessage(), "factory daemon stopped")
+        self.assertEqual(self.waits, [])  # Stopping ended serve from inside the pass
+        self.assertNotIn(("f1", "heldout"), self.ran)  # the grader never ran
+        row = self.family()
+        self.assertEqual((row["stage"], row["status"], row["attempts"], row["parked_reason"]),
+                         ("dev_eval", "queued", 1, STOPPED_REASON))
+        self.assertEqual(self.events[-1], ("f1", "heldout", "stopped", "try kept"))
+        self.assertIsNone(self.queue.protected)
+
+    def test_a_signal_after_grading_before_the_commit_is_deferred(self) -> None:
+        self.queue.add("f1")
+        box: list[d.Daemon] = []
+        self.queue.grader = self.grader_signalling_at("never", box)
+        real_commit = self.queue._commit
+
+        def commit(worktree, family_id, stage, parent):
+            if stage == "heldout":
+                self.assertEqual(self.queue.protected, ("heldout", "f1"))  # still set after the grader returned
+                self.sigterm(box[0])
+            return real_commit(worktree, family_id, stage, parent)
+
+        self.queue._commit = commit
+        box.append(self.daemon(self.runner))
+        records = self.serve(box[0])
+        self.assertIsNone(self.queue.protected)
+        self.assert_deferred(records, "heldout")
+        row = self.family()
+        self.assertEqual((row["stage"], row["status"], row["attempts"], row["parked_reason"]), ("heldout", "queued", 0, ""))
