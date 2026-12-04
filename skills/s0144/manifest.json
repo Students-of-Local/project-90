@@ -1,0 +1,300 @@
+{
+  "id": "s0144",
+  "title": "Online Merchant Transaction and Shipment Confirmation Email",
+  "domain": "business-finance",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0144"
+  ],
+  "scope": "Given a completed online order record with customer, items, payment and shipment data, produce the structured fields of the e-mail confirmation of completed transaction and shipment.",
+  "tags": [
+    "e-commerce",
+    "order-confirmation",
+    "shipment",
+    "email"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Write an e-mail confirming a completed online order and its shipment for the customer.",
+  "facts_schema": {
+    "type": "object",
+    "required": [
+      "order_number",
+      "customer_name",
+      "customer_email",
+      "order_date",
+      "payment_status",
+      "shipment",
+      "items",
+      "order_total",
+      "currency"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "order_number": {
+        "type": "string",
+        "description": "The order identifier exactly as written, including any prefix (e.g. ORD-88213)."
+      },
+      "customer_name": {
+        "type": "string",
+        "description": "The customer's full name exactly as written."
+      },
+      "customer_email": {
+        "type": "string",
+        "description": "The customer's e-mail address exactly as written."
+      },
+      "order_date": {
+        "type": "string",
+        "description": "The order date in YYYY-MM-DD form."
+      },
+      "payment_status": {
+        "type": "string",
+        "enum": [
+          "paid",
+          "partially_paid",
+          "unpaid"
+        ],
+        "x-cues": {
+          "paid": [
+            "paid in full",
+            "payment captured",
+            "payment received"
+          ],
+          "partially_paid": [
+            "partial payment",
+            "partially paid"
+          ],
+          "unpaid": [
+            "payment pending",
+            "unpaid"
+          ]
+        },
+        "description": "Payment state of the order."
+      },
+      "shipment": {
+        "type": "object",
+        "required": [
+          "carrier",
+          "tracking_number",
+          "ship_date",
+          "estimated_delivery",
+          "destination_city"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "carrier": {
+            "type": "string",
+            "description": "The carrier name exactly as written (e.g. Northwind Express)."
+          },
+          "tracking_number": {
+            "type": "string",
+            "description": "The tracking number exactly as written."
+          },
+          "ship_date": {
+            "type": "string",
+            "description": "The shipping date in YYYY-MM-DD form."
+          },
+          "estimated_delivery": {
+            "type": "string",
+            "description": "The estimated delivery date in YYYY-MM-DD form."
+          },
+          "destination_city": {
+            "type": "string",
+            "description": "The destination city exactly as written."
+          }
+        }
+      },
+      "items": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "name",
+            "quantity",
+            "unit_price"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "name": {
+              "type": "string",
+              "description": "The product name exactly as written."
+            },
+            "quantity": {
+              "type": "integer",
+              "description": "The number of units ordered."
+            },
+            "unit_price": {
+              "type": "number",
+              "description": "The price per unit in the order currency."
+            }
+          }
+        }
+      },
+      "order_total": {
+        "type": "number",
+        "description": "The total amount of the order in the order currency."
+      },
+      "currency": {
+        "type": "string",
+        "enum": [
+          "USD",
+          "EUR",
+          "GBP"
+        ],
+        "x-cues": {
+          "USD": [
+            "USD",
+            "US dollars"
+          ],
+          "EUR": [
+            "EUR",
+            "euros"
+          ],
+          "GBP": [
+            "GBP",
+            "pounds sterling"
+          ]
+        },
+        "description": "The currency code of the order."
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "order_number": "ORD-40517",
+      "customer_name": "Marisol Penhallow",
+      "customer_email": "m.penhallow@example.com",
+      "order_date": "2026-02-03",
+      "payment_status": "paid",
+      "shipment": {
+        "carrier": "Northwind Express",
+        "tracking_number": "NX7741902",
+        "ship_date": "2026-02-05",
+        "estimated_delivery": "2026-02-09",
+        "destination_city": "Dunmore"
+      },
+      "items": [
+        {
+          "name": "Trail Kettle 1L",
+          "quantity": 2,
+          "unit_price": 24.5
+        },
+        {
+          "name": "Insulated Mug",
+          "quantity": 1,
+          "unit_price": 13.0
+        }
+      ],
+      "order_total": 62.0,
+      "currency": "USD"
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "order_number",
+      "customer_email",
+      "confirmation_date",
+      "payment_status",
+      "shipment",
+      "items",
+      "order_total",
+      "currency"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "order_number": {
+        "type": "string",
+        "x-from-fact": "order_number"
+      },
+      "customer_email": {
+        "type": "string",
+        "x-from-fact": "customer_email"
+      },
+      "confirmation_date": {
+        "type": "string",
+        "format": "date"
+      },
+      "payment_status": {
+        "type": "string",
+        "enum": [
+          "paid",
+          "partially_paid",
+          "unpaid"
+        ]
+      },
+      "shipment": {
+        "type": "object",
+        "required": [
+          "carrier",
+          "tracking_number",
+          "ship_date",
+          "estimated_delivery"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "carrier": {
+            "type": "string",
+            "x-from-fact": "shipment.carrier"
+          },
+          "tracking_number": {
+            "type": "string",
+            "x-from-fact": "shipment.tracking_number"
+          },
+          "ship_date": {
+            "type": "string",
+            "format": "date"
+          },
+          "estimated_delivery": {
+            "type": "string",
+            "format": "date"
+          }
+        }
+      },
+      "items": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "name",
+            "quantity",
+            "line_total"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "name": {
+              "type": "string",
+              "x-from-fact": "items[].name"
+            },
+            "quantity": {
+              "type": "integer"
+            },
+            "line_total": {
+              "type": "number"
+            }
+          }
+        }
+      },
+      "order_total": {
+        "type": "number"
+      },
+      "currency": {
+        "type": "string",
+        "enum": [
+          "USD",
+          "EUR",
+          "GBP"
+        ]
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "15709"
+  ]
+}
