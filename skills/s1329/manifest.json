@@ -1,0 +1,259 @@
+{
+  "id": "s1329",
+  "title": "Record maintenance information, including test results, material usage, and repairs made",
+  "domain": "Installation, Maintenance, and Repair Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s1329"
+  ],
+  "scope": "Given a maintenance work-order packet (service log, parts and material usage lines, test readings, repair notes) for a control or valve unit, produce a structured maintenance record with test results, material usage totals and the repairs made.",
+  "tags": [
+    "maintenance-record",
+    "test-results",
+    "material-usage",
+    "repairs",
+    "valve",
+    "control"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Record the maintenance information for this valve service packet: the test results, the material usage, and the repairs made.",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "unit_id": {
+        "type": "string",
+        "x-from-fact": "unit_id"
+      },
+      "service_date": {
+        "type": "string",
+        "format": "date"
+      },
+      "test_results": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "test_name": {
+              "type": "string",
+              "x-from-fact": "test_results[].test_name"
+            },
+            "reading": {
+              "type": "number"
+            },
+            "result": {
+              "type": "string",
+              "enum": [
+                "pass",
+                "fail"
+              ]
+            }
+          },
+          "required": [
+            "test_name",
+            "reading",
+            "result"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "material_usage": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "material": {
+              "type": "string",
+              "x-from-fact": "material_usage[].material"
+            },
+            "quantity": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "material",
+            "quantity"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "total_material_quantity": {
+        "type": "integer"
+      },
+      "repairs_made": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "repair": {
+              "type": "string",
+              "x-from-fact": "repairs[].repair"
+            }
+          },
+          "required": [
+            "repair"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": [
+      "unit_id",
+      "service_date",
+      "test_results",
+      "material_usage",
+      "total_material_quantity",
+      "repairs_made"
+    ],
+    "additionalProperties": false
+  },
+  "facts_schema": {
+    "type": "object",
+    "properties": {
+      "unit_id": {
+        "type": "string",
+        "description": "The unit identifier exactly as written on the work order (e.g. `VLV-4471-B`)."
+      },
+      "service_date": {
+        "type": "string",
+        "description": "Service date in ISO form YYYY-MM-DD."
+      },
+      "test_results": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "test_name": {
+              "type": "string",
+              "description": "The test name exactly as written (e.g. `Seat leakage test`)."
+            },
+            "reading": {
+              "type": "number",
+              "description": "The measured reading as written."
+            },
+            "limit": {
+              "type": "number",
+              "description": "The acceptance limit as written."
+            },
+            "outcome": {
+              "type": "string",
+              "enum": [
+                "pass",
+                "fail"
+              ],
+              "x-cues": {
+                "pass": [
+                  "PASS",
+                  "within limit"
+                ],
+                "fail": [
+                  "FAIL",
+                  "exceeds limit"
+                ]
+              }
+            }
+          },
+          "required": [
+            "test_name",
+            "reading",
+            "limit",
+            "outcome"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "material_usage": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "material": {
+              "type": "string",
+              "description": "Material name exactly as written (e.g. `Teflon seat ring`)."
+            },
+            "quantity": {
+              "type": "integer",
+              "description": "Quantity used as a whole count; thousands separators are written as commas in the input."
+            }
+          },
+          "required": [
+            "material",
+            "quantity"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "repairs": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "repair": {
+              "type": "string",
+              "description": "The repair description exactly as written."
+            }
+          },
+          "required": [
+            "repair"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": [
+      "unit_id",
+      "service_date",
+      "test_results",
+      "material_usage",
+      "repairs"
+    ],
+    "additionalProperties": false
+  },
+  "facts_examples": [
+    {
+      "unit_id": "VLV-2209-K",
+      "service_date": "2026-02-11",
+      "test_results": [
+        {
+          "test_name": "Seat leakage test",
+          "reading": 4.5,
+          "limit": 5.0,
+          "outcome": "pass"
+        },
+        {
+          "test_name": "Actuator stroke test",
+          "reading": 12.0,
+          "limit": 10.0,
+          "outcome": "fail"
+        }
+      ],
+      "material_usage": [
+        {
+          "material": "Teflon seat ring",
+          "quantity": 2
+        },
+        {
+          "material": "O-ring kit",
+          "quantity": 1500
+        }
+      ],
+      "repairs": [
+        {
+          "repair": "Replaced worn seat ring"
+        },
+        {
+          "repair": "Recalibrated positioner"
+        }
+      ]
+    }
+  ],
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "11780"
+  ]
+}
