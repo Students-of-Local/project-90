@@ -1,0 +1,350 @@
+{
+  "id": "s0635",
+  "title": "Compile a reading-list bibliography of specialized materials for an outside reading assignment",
+  "domain": "Educational Instruction and Library Occupations",
+  "version": "0.2.0",
+  "fulfills": [
+    "s0635"
+  ],
+  "scope": "Given an earth, atmospheric, marine or space science assignment brief and a messy list of candidate catalog records, screen every record against the assignment topic, allowed formats, earliest year and page limit, then order the kept items into a reading list and return JSON.",
+  "tags": [
+    "bibliography",
+    "reading list",
+    "postsecondary",
+    "earth science",
+    "screening"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 2048,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is my assignment brief and a list of candidate readings from the library catalog. Compile the bibliography for the outside reading assignment: keep only suitable specialized materials and put them in reading order.",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "included_count": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Number of entries whose decision is include."
+      },
+      "entries": {
+        "type": "array",
+        "description": "One entry per candidate record, in the same order as the input.",
+        "items": {
+          "type": "object",
+          "properties": {
+            "author": {
+              "type": "string",
+              "x-from-fact": "sources[].author"
+            },
+            "title": {
+              "type": "string",
+              "x-from-fact": "sources[].title"
+            },
+            "year": {
+              "type": "integer",
+              "description": "Publication year of the record."
+            },
+            "decision": {
+              "type": "string",
+              "enum": [
+                "include",
+                "exclude_topic",
+                "exclude_format",
+                "exclude_old",
+                "exclude_length"
+              ]
+            },
+            "reading_order": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "1..n for included items (oldest year first, ties by input order); 0 for excluded items."
+            }
+          },
+          "required": [
+            "author",
+            "title",
+            "year",
+            "decision",
+            "reading_order"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": [
+      "included_count",
+      "entries"
+    ],
+    "additionalProperties": false
+  },
+  "facts_schema": {
+    "type": "object",
+    "properties": {
+      "assignment_topic": {
+        "type": "string",
+        "description": "The subject area the outside reading assignment covers.",
+        "enum": [
+          "seismology",
+          "oceanography",
+          "meteorology",
+          "glaciology",
+          "planetary_science"
+        ],
+        "x-cues": {
+          "seismology": [
+            "seismology",
+            "earthquake"
+          ],
+          "oceanography": [
+            "oceanography",
+            "ocean circulation"
+          ],
+          "meteorology": [
+            "meteorology",
+            "weather forecasting"
+          ],
+          "glaciology": [
+            "glaciology",
+            "ice sheets"
+          ],
+          "planetary_science": [
+            "planetary science",
+            "planetary geology"
+          ]
+        }
+      },
+      "earliest_year": {
+        "type": "integer",
+        "description": "Earliest acceptable publication year, as a four-digit year; a source from exactly this year is acceptable."
+      },
+      "max_pages": {
+        "type": "integer",
+        "description": "Largest acceptable page count for one reading, a plain number without the word pages; a source with exactly this many pages is acceptable."
+      },
+      "sources": {
+        "type": "array",
+        "description": "The candidate catalog records (4 to 10), in the order they appear in the input.",
+        "items": {
+          "type": "object",
+          "properties": {
+            "author": {
+              "type": "string",
+              "description": "Author or issuing body exactly as written, with initials and punctuation (for example `Okafor, N.` or `Harbor Weather Service`)."
+            },
+            "title": {
+              "type": "string",
+              "description": "Title of the work exactly as written, without surrounding quotation marks or a trailing period added by the citation style."
+            },
+            "year": {
+              "type": "integer",
+              "description": "Four-digit publication year."
+            },
+            "pages": {
+              "type": "integer",
+              "description": "Page count as a plain number, without `pp.`"
+            },
+            "topic": {
+              "type": "string",
+              "description": "Subject area the record is catalogued under.",
+              "enum": [
+                "seismology",
+                "oceanography",
+                "meteorology",
+                "glaciology",
+                "planetary_science"
+              ],
+              "x-cues": {
+                "seismology": [
+                  "seismology",
+                  "earthquake"
+                ],
+                "oceanography": [
+                  "oceanography",
+                  "ocean circulation"
+                ],
+                "meteorology": [
+                  "meteorology",
+                  "weather forecasting"
+                ],
+                "glaciology": [
+                  "glaciology",
+                  "ice sheets"
+                ],
+                "planetary_science": [
+                  "planetary science",
+                  "planetary geology"
+                ]
+              }
+            },
+            "format": {
+              "type": "string",
+              "description": "Kind of publication the record describes.",
+              "enum": [
+                "journal_article",
+                "book_chapter",
+                "textbook",
+                "agency_report",
+                "website",
+                "conference_abstract"
+              ],
+              "x-cues": {
+                "journal_article": [
+                  "journal article",
+                  "peer-reviewed paper"
+                ],
+                "book_chapter": [
+                  "book chapter",
+                  "chapter in edited volume"
+                ],
+                "textbook": [
+                  "textbook",
+                  "course text"
+                ],
+                "agency_report": [
+                  "agency report",
+                  "technical report"
+                ],
+                "website": [
+                  "website",
+                  "web page"
+                ],
+                "conference_abstract": [
+                  "conference abstract",
+                  "meeting abstract"
+                ]
+              }
+            }
+          },
+          "required": [
+            "author",
+            "title",
+            "year",
+            "pages",
+            "topic",
+            "format"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": [
+      "assignment_topic",
+      "earliest_year",
+      "max_pages",
+      "sources"
+    ],
+    "additionalProperties": false
+  },
+  "facts_examples": [
+    {
+      "assignment_topic": "glaciology",
+      "earliest_year": 2006,
+      "max_pages": 50,
+      "sources": [
+        {
+          "author": "Nilsen, K.",
+          "title": "Basal Melt Beneath Outlet Glaciers",
+          "year": 2014,
+          "pages": 22,
+          "topic": "glaciology",
+          "format": "journal_article"
+        },
+        {
+          "author": "Harbor Weather Service",
+          "title": "Coastal Wind Outlook",
+          "year": 2018,
+          "pages": 9,
+          "topic": "meteorology",
+          "format": "agency_report"
+        },
+        {
+          "author": "Berg, T.",
+          "title": "Ice Sheet Mass Balance Primer",
+          "year": 2006,
+          "pages": 48,
+          "topic": "glaciology",
+          "format": "book_chapter"
+        },
+        {
+          "author": "Quillon Polar Institute",
+          "title": "Ice Sheets Photo Gallery",
+          "year": 2020,
+          "pages": 3,
+          "topic": "glaciology",
+          "format": "website"
+        },
+        {
+          "author": "Sato, Y.",
+          "title": "Surge Cycles in Valley Glaciers",
+          "year": 1999,
+          "pages": 30,
+          "topic": "glaciology",
+          "format": "journal_article"
+        }
+      ]
+    },
+    {
+      "assignment_topic": "seismology",
+      "earliest_year": 2010,
+      "max_pages": 35,
+      "sources": [
+        {
+          "author": "Mbeki, L.",
+          "title": "Aftershock Decay in Subduction Zones",
+          "year": 2016,
+          "pages": 35,
+          "topic": "seismology",
+          "format": "journal_article"
+        },
+        {
+          "author": "Alder, P.",
+          "title": "Foundations of Earthquake Science",
+          "year": 2011,
+          "pages": 400,
+          "topic": "seismology",
+          "format": "textbook"
+        },
+        {
+          "author": "Costa, V.",
+          "title": "Rapid Slip Models",
+          "year": 2013,
+          "pages": 6,
+          "topic": "seismology",
+          "format": "conference_abstract"
+        },
+        {
+          "author": "Reyes, D.",
+          "title": "Tide Gauge Records of Basin Seiches",
+          "year": 2012,
+          "pages": 20,
+          "topic": "oceanography",
+          "format": "journal_article"
+        },
+        {
+          "author": "Fenwick Geological Survey",
+          "title": "Fault Mapping Methods",
+          "year": 2012,
+          "pages": 28,
+          "topic": "seismology",
+          "format": "agency_report"
+        },
+        {
+          "author": "Ivanova, S.",
+          "title": "Seismic Hazard in Intraplate Regions",
+          "year": 2012,
+          "pages": 31,
+          "topic": "seismology",
+          "format": "book_chapter"
+        }
+      ]
+    }
+  ],
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "5864"
+  ]
+}
