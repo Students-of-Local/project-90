@@ -1,0 +1,130 @@
+{
+  "id": "s0865",
+  "title": "Veterinary Assistants and Laboratory Animal Caretakers: Write reports, maintain research information, or perform clerical duties",
+  "domain": "Healthcare Support Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0865"
+  ],
+  "scope": "Given a lab-animal or veterinary clerical record (animal log, procedure entries, census lines), write a short structured report and clerical summary with counts and totals.",
+  "tags": [
+    "report",
+    "research-records",
+    "clerical",
+    "lab-animal"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Write a clerical report from this lab animal census record: count the animals per room and per species, and report the total.",
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "report_title",
+      "facility",
+      "total_animals",
+      "rooms"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "report_title": {
+        "type": "string",
+        "enum": [
+          "Animal Census Report"
+        ]
+      },
+      "facility": {
+        "type": "string",
+        "x-from-fact": "facility"
+      },
+      "total_animals": {
+        "type": "integer"
+      },
+      "rooms": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "room",
+            "animal_count"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "room": {
+              "type": "string",
+              "x-from-fact": "rooms[].room"
+            },
+            "animal_count": {
+              "type": "integer"
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_schema": {
+    "type": "object",
+    "required": [
+      "facility",
+      "total_animals",
+      "rooms"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "facility": {
+        "type": "string",
+        "description": "The facility name as written in the record header, without any trailing code."
+      },
+      "total_animals": {
+        "type": "integer",
+        "description": "Total number of animals listed across all rooms."
+      },
+      "rooms": {
+        "type": "array",
+        "description": "One entry per room listed in the census.",
+        "items": {
+          "type": "object",
+          "required": [
+            "room",
+            "animal_count"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "room": {
+              "type": "string",
+              "description": "The room identifier exactly as written (e.g. `Room 4B`)."
+            },
+            "animal_count": {
+              "type": "integer",
+              "description": "Number of animals recorded in that room."
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "facility": "Harbor Supply Co",
+      "total_animals": 7,
+      "rooms": [
+        {
+          "room": "Room 4B",
+          "animal_count": 3
+        },
+        {
+          "room": "Room 2A",
+          "animal_count": 4
+        }
+      ]
+    }
+  ],
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "4329"
+  ]
+}
