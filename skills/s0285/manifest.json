@@ -1,0 +1,244 @@
+{
+  "id": "s0285",
+  "title": "Computer Systems Engineers/Architects: Document design specifications, installation instructions, and other system-related information",
+  "domain": "Computer and Mathematical Occupations",
+  "version": "0.2.0",
+  "fulfills": [
+    "s0285"
+  ],
+  "scope": "Input: an engineer's working notes or handover notes for one system (header with system name and release, then one numbered line per note). Output: one JSON documentation index that files every note into design specification, installation instructions or other system information, numbers the installation steps in run order, counts each section and names the first empty section.",
+  "tags": [
+    "documentation",
+    "design specification",
+    "installation instructions",
+    "system information",
+    "classification"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here are my working notes for a system. Sort every note into design specifications, installation instructions or other system information, put the installation steps in run order, and give me the documentation index as JSON.",
+  "facts_schema": {
+    "type": "object",
+    "properties": {
+      "system_name": {
+        "type": "string",
+        "description": "The system name exactly as printed in the notes header, with original capitalization and no release label (`Harbor Billing Portal`)."
+      },
+      "release": {
+        "type": "string",
+        "description": "The release label exactly as printed after the word `release` in the header, without the word `release` and without a leading `v` unless the notes print one (`3.2.0`)."
+      },
+      "entries": {
+        "type": "array",
+        "description": "The note lines of the engineer's working notes or handover notes, in the order printed (4 to 10 lines, order of seq numbers may be shuffled). Each line is written as `seq <number> | <entry_id> | <component>: <one sentence>`, and the sentence contains exactly one cue phrase of note_kind. Lines may be messy (extra spaces, shorthand, trailing remarks) but never state two different note kinds.",
+        "items": {
+          "type": "object",
+          "properties": {
+            "entry_id": {
+              "type": "string",
+              "description": "The note identifier exactly as printed, with its prefix letter and hyphen (`N-03`). Unique within the notes."
+            },
+            "component": {
+              "type": "string",
+              "description": "The component, host or module name exactly as written on the line, original capitalization, no trailing colon (`Auth Gateway`, `db-02`)."
+            },
+            "seq": {
+              "type": "integer",
+              "description": "The sequence number printed after the word `seq` on the line (`seq 30` gives 30). It is only a number, no prefix. Distinct across lines."
+            },
+            "note_kind": {
+              "type": "string",
+              "enum": [
+                "requirement",
+                "install_action",
+                "operational_remark"
+              ],
+              "description": "What the sentence of the line is. requirement: it states what the system must or shall do or a design limit. install_action: it tells the reader to install, run an installer or script, or copy something to set the system up. operational_remark: a known issue, FYI or for-reference remark.",
+              "x-cues": {
+                "requirement": [
+                  "must",
+                  "shall",
+                  "design limit"
+                ],
+                "install_action": [
+                  "install",
+                  "run the",
+                  "copy the"
+                ],
+                "operational_remark": [
+                  "known issue",
+                  "FYI",
+                  "for reference"
+                ]
+              },
+              "x-task-values": {
+                "14668": [
+                  "requirement",
+                  "install_action",
+                  "operational_remark"
+                ]
+              }
+            }
+          },
+          "required": [
+            "entry_id",
+            "component",
+            "seq",
+            "note_kind"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": [
+      "system_name",
+      "release",
+      "entries"
+    ],
+    "additionalProperties": false
+  },
+  "facts_examples": [
+    {
+      "system_name": "Harbor Billing Portal",
+      "release": "3.2.0",
+      "entries": [
+        {
+          "entry_id": "N-03",
+          "component": "Auth Gateway",
+          "seq": 40,
+          "note_kind": "install_action"
+        },
+        {
+          "entry_id": "N-01",
+          "component": "db-02",
+          "seq": 10,
+          "note_kind": "requirement"
+        },
+        {
+          "entry_id": "N-02",
+          "component": "Auth Gateway",
+          "seq": 25,
+          "note_kind": "operational_remark"
+        },
+        {
+          "entry_id": "N-04",
+          "component": "db-02",
+          "seq": 15,
+          "note_kind": "install_action"
+        }
+      ]
+    },
+    {
+      "system_name": "Quillon Depot Tracker",
+      "release": "1.8",
+      "entries": [
+        {
+          "entry_id": "A-01",
+          "component": "Scanner Hub",
+          "seq": 5,
+          "note_kind": "requirement"
+        },
+        {
+          "entry_id": "A-02",
+          "component": "db-02",
+          "seq": 9,
+          "note_kind": "operational_remark"
+        },
+        {
+          "entry_id": "A-03",
+          "component": "Label Printer",
+          "seq": 7,
+          "note_kind": "requirement"
+        }
+      ]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "system_name": {
+        "type": "string",
+        "x-from-fact": "system_name"
+      },
+      "release": {
+        "type": "string",
+        "x-from-fact": "release"
+      },
+      "entries": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "entry_id": {
+              "type": "string",
+              "x-from-fact": "entries[].entry_id"
+            },
+            "component": {
+              "type": "string",
+              "x-from-fact": "entries[].component"
+            },
+            "section": {
+              "type": "string",
+              "enum": [
+                "design_specification",
+                "installation_instructions",
+                "system_information"
+              ]
+            },
+            "install_order": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "entry_id",
+            "component",
+            "section",
+            "install_order"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "design_specification_count": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "installation_instructions_count": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "system_information_count": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "missing_section": {
+        "type": "string",
+        "enum": [
+          "none",
+          "design_specification",
+          "installation_instructions",
+          "system_information"
+        ]
+      }
+    },
+    "required": [
+      "system_name",
+      "release",
+      "entries",
+      "design_specification_count",
+      "installation_instructions_count",
+      "system_information_count",
+      "missing_section"
+    ],
+    "additionalProperties": false
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "14668"
+  ]
+}
