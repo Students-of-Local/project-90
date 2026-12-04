@@ -1,0 +1,387 @@
+{
+  "id": "s0151",
+  "title": "Online Merchants: Calculate revenue, sales, and expenses, using financial accounting or spreadsheet software.",
+  "domain": "Business and Financial Operations Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0151"
+  ],
+  "scope": "Given an online store's order export (qty, unit price, discount, status), a payment-processor fee rate and an expense register, compute per-order line totals, gross sales, refunds, net revenue, expenses by category, total expenses and net profit as one JSON object.",
+  "tags": [
+    "ecommerce",
+    "revenue",
+    "sales",
+    "expenses",
+    "spreadsheet",
+    "bookkeeping"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1500,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is my online store's order export and expense register for the month. Calculate gross sales, refunds, net revenue, total expenses by category and net profit.",
+  "facts_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "orders",
+      "processing_fee_percent",
+      "expenses"
+    ],
+    "properties": {
+      "orders": {
+        "type": "array",
+        "minItems": 1,
+        "description": "Order lines of the store's order export, in the order they are printed.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "order_id",
+            "quantity",
+            "unit_price",
+            "discount_percent",
+            "status"
+          ],
+          "properties": {
+            "order_id": {
+              "type": "string",
+              "description": "The order number exactly as printed, with its prefix and dash (`HS-1041`), no spaces and no leading #."
+            },
+            "quantity": {
+              "type": "integer",
+              "description": "Units ordered on that line, a whole number."
+            },
+            "unit_price": {
+              "type": "number",
+              "description": "Price of ONE unit in dollars before any discount, without the $ sign or thousands separator (24.50)."
+            },
+            "discount_percent": {
+              "type": "number",
+              "x-percent": true,
+              "description": "Discount on that line as a percent of the line amount (10 for 10%); 0 when no discount."
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "shipped",
+                "refunded",
+                "cancelled"
+              ],
+              "x-cues": {
+                "shipped": [
+                  "shipped",
+                  "delivered",
+                  "fulfilled",
+                  "completed"
+                ],
+                "refunded": [
+                  "refunded",
+                  "returned",
+                  "money back"
+                ],
+                "cancelled": [
+                  "cancelled",
+                  "canceled",
+                  "voided"
+                ]
+              },
+              "x-task-values": {
+                "15735": [
+                  "shipped",
+                  "refunded",
+                  "cancelled"
+                ]
+              },
+              "description": "Order status. shipped = sale kept; refunded = sold and then paid back to the customer; cancelled = never sold."
+            }
+          }
+        }
+      },
+      "processing_fee_percent": {
+        "type": "number",
+        "x-percent": true,
+        "description": "Payment-processor fee rate charged on gross sales (3 for 3%)."
+      },
+      "expenses": {
+        "type": "array",
+        "minItems": 1,
+        "description": "Rows of the expense register, in printed order. The processor fee is not a row here.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "category",
+            "amount"
+          ],
+          "properties": {
+            "category": {
+              "type": "string",
+              "enum": [
+                "inventory",
+                "shipping",
+                "advertising",
+                "software",
+                "platform_fees",
+                "other"
+              ],
+              "x-cues": {
+                "inventory": [
+                  "wholesale stock",
+                  "inventory",
+                  "product purchase",
+                  "supplier invoice"
+                ],
+                "shipping": [
+                  "postage",
+                  "shipping labels",
+                  "courier",
+                  "packaging",
+                  "shipping"
+                ],
+                "advertising": [
+                  "ads",
+                  "advertising",
+                  "ad spend",
+                  "marketing"
+                ],
+                "software": [
+                  "software",
+                  "app subscription",
+                  "accounting tool",
+                  "plugin"
+                ],
+                "platform_fees": [
+                  "platform fee",
+                  "marketplace fee",
+                  "listing fee",
+                  "commission",
+                  "store plan"
+                ],
+                "other": [
+                  "other",
+                  "miscellaneous",
+                  "office",
+                  "bank charge"
+                ]
+              },
+              "x-task-values": {
+                "15735": [
+                  "inventory",
+                  "shipping",
+                  "advertising",
+                  "software",
+                  "platform_fees",
+                  "other"
+                ]
+              },
+              "description": "Expense category of the register row."
+            },
+            "amount": {
+              "type": "number",
+              "description": "Dollar amount of the row without $ sign or thousands separator (1250.00 for $1,250.00)."
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "orders": [
+        {
+          "order_id": "HS-1041",
+          "quantity": 2,
+          "unit_price": 24.5,
+          "discount_percent": 10,
+          "status": "shipped"
+        },
+        {
+          "order_id": "HS-1042",
+          "quantity": 1,
+          "unit_price": 80.0,
+          "discount_percent": 0,
+          "status": "refunded"
+        },
+        {
+          "order_id": "HS-1043",
+          "quantity": 3,
+          "unit_price": 12.0,
+          "discount_percent": 0,
+          "status": "cancelled"
+        },
+        {
+          "order_id": "HS-1044",
+          "quantity": 4,
+          "unit_price": 9.99,
+          "discount_percent": 5,
+          "status": "shipped"
+        }
+      ],
+      "processing_fee_percent": 3,
+      "expenses": [
+        {
+          "category": "advertising",
+          "amount": 120.0
+        },
+        {
+          "category": "shipping",
+          "amount": 64.3
+        },
+        {
+          "category": "inventory",
+          "amount": 310.0
+        },
+        {
+          "category": "platform_fees",
+          "amount": 39.0
+        }
+      ]
+    },
+    {
+      "orders": [
+        {
+          "order_id": "NW-20871",
+          "quantity": 12,
+          "unit_price": 18.75,
+          "discount_percent": 15,
+          "status": "shipped"
+        },
+        {
+          "order_id": "NW-20872",
+          "quantity": 1,
+          "unit_price": 1250.0,
+          "discount_percent": 0,
+          "status": "shipped"
+        },
+        {
+          "order_id": "NW-20873",
+          "quantity": 5,
+          "unit_price": 33.4,
+          "discount_percent": 2.5,
+          "status": "refunded"
+        }
+      ],
+      "processing_fee_percent": 2.9,
+      "expenses": [
+        {
+          "category": "software",
+          "amount": 29.99
+        },
+        {
+          "category": "other",
+          "amount": 15.5
+        },
+        {
+          "category": "inventory",
+          "amount": 1840.25
+        }
+      ]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "orders",
+      "gross_sales",
+      "refunds",
+      "net_revenue",
+      "expenses_by_category",
+      "total_expenses",
+      "net_profit"
+    ],
+    "properties": {
+      "orders": {
+        "type": "array",
+        "description": "Every order line, in input order.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "order_id",
+            "status",
+            "line_total"
+          ],
+          "properties": {
+            "order_id": {
+              "type": "string",
+              "x-from-fact": "orders[].order_id"
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "shipped",
+                "refunded",
+                "cancelled"
+              ]
+            },
+            "line_total": {
+              "type": "number",
+              "description": "quantity x unit price after discount, rounded to 2 decimals."
+            }
+          }
+        }
+      },
+      "gross_sales": {
+        "type": "number",
+        "description": "Sum of line totals of shipped and refunded orders."
+      },
+      "refunds": {
+        "type": "number",
+        "description": "Sum of line totals of refunded orders."
+      },
+      "net_revenue": {
+        "type": "number",
+        "description": "gross_sales minus refunds."
+      },
+      "expenses_by_category": {
+        "type": "array",
+        "minItems": 7,
+        "maxItems": 7,
+        "description": "Seven entries in fixed order: inventory, shipping, advertising, software, platform_fees, payment_processing, other.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "category",
+            "total"
+          ],
+          "properties": {
+            "category": {
+              "type": "string",
+              "enum": [
+                "inventory",
+                "shipping",
+                "advertising",
+                "software",
+                "platform_fees",
+                "payment_processing",
+                "other"
+              ]
+            },
+            "total": {
+              "type": "number",
+              "description": "Total expense of that category, 0 if none."
+            }
+          }
+        }
+      },
+      "total_expenses": {
+        "type": "number",
+        "description": "Sum of all seven category totals."
+      },
+      "net_profit": {
+        "type": "number",
+        "description": "net_revenue minus total_expenses (negative for a loss)."
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "15735"
+  ]
+}
