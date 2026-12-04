@@ -1,0 +1,339 @@
+{
+  "id": "s0678",
+  "title": "Family and Consumer Sciences Teachers, Postsecondary: Compile bibliographies of specialized materials for outside reading assignments",
+  "domain": "Educational Instruction and Library Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0678"
+  ],
+  "scope": "Given an instructor memo (topic, earliest year, page limit) and a catalog export of candidate sources, decide include or the exclusion reason for every source and number the included sources alphabetically by author to form the reading bibliography.",
+  "tags": [
+    "bibliography",
+    "reading list",
+    "postsecondary",
+    "family and consumer sciences"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1536,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is my memo for an outside reading assignment and a catalog export of candidate sources. Compile the bibliography of specialized materials: tell me which sources qualify and list them alphabetically by author.",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "entries": {
+        "type": "array",
+        "description": "One entry per catalog row, in input order.",
+        "items": {
+          "type": "object",
+          "properties": {
+            "title": {
+              "type": "string",
+              "x-from-fact": "items[].title",
+              "description": "Source title copied from the catalog row."
+            },
+            "decision": {
+              "type": "string",
+              "enum": [
+                "include",
+                "duplicate",
+                "wrong_topic",
+                "not_specialized",
+                "too_old",
+                "too_long"
+              ],
+              "description": "First rule that fits, in the order duplicate, wrong_topic, not_specialized, too_old, too_long, else include."
+            },
+            "position": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Alphabetical bibliography position by author for included rows, 0 otherwise."
+            }
+          },
+          "required": [
+            "title",
+            "decision",
+            "position"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "included_count": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Number of included sources."
+      }
+    },
+    "required": [
+      "entries",
+      "included_count"
+    ],
+    "additionalProperties": false
+  },
+  "facts_schema": {
+    "type": "object",
+    "properties": {
+      "assignment_topic": {
+        "type": "string",
+        "enum": [
+          "nutrition_science",
+          "textile_science",
+          "child_development",
+          "family_finance",
+          "housing_design",
+          "food_safety"
+        ],
+        "x-cues": {
+          "nutrition_science": [
+            "nutrition science",
+            "nutrition"
+          ],
+          "textile_science": [
+            "textile science",
+            "textiles"
+          ],
+          "child_development": [
+            "child development",
+            "early childhood"
+          ],
+          "family_finance": [
+            "family finance",
+            "household budgeting"
+          ],
+          "housing_design": [
+            "housing design",
+            "housing and interior design"
+          ],
+          "food_safety": [
+            "food safety",
+            "sanitation"
+          ]
+        },
+        "description": "Subject of the outside reading assignment as named in the instructor memo."
+      },
+      "earliest_year": {
+        "type": "integer",
+        "description": "Oldest allowed publication year from the memo, as a four-digit year without words (2016 for 'published 2016 or later')."
+      },
+      "max_pages": {
+        "type": "integer",
+        "description": "Longest allowed item length in pages from the memo, number only (40)."
+      },
+      "items": {
+        "type": "array",
+        "description": "Candidate sources in catalog order.",
+        "items": {
+          "type": "object",
+          "properties": {
+            "title": {
+              "type": "string",
+              "description": "Title exactly as in the catalog row, with its capitalization and punctuation, without row number or surrounding quotes."
+            },
+            "author": {
+              "type": "string",
+              "description": "Author or issuing body exactly as in the catalog row, for example 'Okafor, N.' or 'Harbor Textile Council'."
+            },
+            "year": {
+              "type": "integer",
+              "description": "Publication year as a four-digit number."
+            },
+            "source_type": {
+              "type": "string",
+              "enum": [
+                "journal_article",
+                "monograph",
+                "government_report",
+                "magazine",
+                "website"
+              ],
+              "x-cues": {
+                "journal_article": [
+                  "journal article",
+                  "peer-reviewed journal"
+                ],
+                "monograph": [
+                  "monograph",
+                  "scholarly book"
+                ],
+                "government_report": [
+                  "government report",
+                  "agency report"
+                ],
+                "magazine": [
+                  "magazine",
+                  "trade magazine"
+                ],
+                "website": [
+                  "website",
+                  "web page"
+                ]
+              },
+              "description": "Kind of material the catalog row lists."
+            },
+            "topic": {
+              "type": "string",
+              "enum": [
+                "nutrition_science",
+                "textile_science",
+                "child_development",
+                "family_finance",
+                "housing_design",
+                "food_safety"
+              ],
+              "x-cues": {
+                "nutrition_science": [
+                  "nutrition science",
+                  "nutrition"
+                ],
+                "textile_science": [
+                  "textile science",
+                  "textiles"
+                ],
+                "child_development": [
+                  "child development",
+                  "early childhood"
+                ],
+                "family_finance": [
+                  "family finance",
+                  "household budgeting"
+                ],
+                "housing_design": [
+                  "housing design",
+                  "housing and interior design"
+                ],
+                "food_safety": [
+                  "food safety",
+                  "sanitation"
+                ]
+              },
+              "description": "Subject heading the catalog row lists."
+            },
+            "pages": {
+              "type": "integer",
+              "description": "Length of the item in pages, number only."
+            }
+          },
+          "required": [
+            "title",
+            "author",
+            "year",
+            "source_type",
+            "topic",
+            "pages"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": [
+      "assignment_topic",
+      "earliest_year",
+      "max_pages",
+      "items"
+    ],
+    "additionalProperties": false
+  },
+  "facts_examples": [
+    {
+      "assignment_topic": "textile_science",
+      "earliest_year": 2016,
+      "max_pages": 40,
+      "items": [
+        {
+          "title": "Fiber Finishing and Wrinkle Resistance",
+          "author": "Okafor, N.",
+          "year": 2019,
+          "source_type": "journal_article",
+          "topic": "textile_science",
+          "pages": 22
+        },
+        {
+          "title": "Fashion Fabrics Now",
+          "author": "Lindqvist, P.",
+          "year": 2021,
+          "source_type": "magazine",
+          "topic": "textile_science",
+          "pages": 8
+        },
+        {
+          "title": "Dye Uptake in Blended Fibers",
+          "author": "Abara, T.",
+          "year": 2012,
+          "source_type": "monograph",
+          "topic": "textile_science",
+          "pages": 30
+        },
+        {
+          "title": "Fiber Finishing and Wrinkle Resistance",
+          "author": "Okafor, N.",
+          "year": 2019,
+          "source_type": "journal_article",
+          "topic": "textile_science",
+          "pages": 22
+        },
+        {
+          "title": "Child Sleep Habits",
+          "author": "Moreno, R.",
+          "year": 2020,
+          "source_type": "journal_article",
+          "topic": "child_development",
+          "pages": 15
+        },
+        {
+          "title": "Textile Recycling Standards",
+          "author": "Harbor Textile Council",
+          "year": 2018,
+          "source_type": "government_report",
+          "topic": "textile_science",
+          "pages": 64
+        },
+        {
+          "title": "Seam Strength Testing",
+          "author": "Brandt, K.",
+          "year": 2017,
+          "source_type": "monograph",
+          "topic": "textile_science",
+          "pages": 38
+        }
+      ]
+    },
+    {
+      "assignment_topic": "food_safety",
+      "earliest_year": 2015,
+      "max_pages": 30,
+      "items": [
+        {
+          "title": "Kitchen Sanitation Audit Results",
+          "author": "Sato, Y.",
+          "year": 2022,
+          "source_type": "government_report",
+          "topic": "food_safety",
+          "pages": 12
+        },
+        {
+          "title": "Cold Chain Handling in Home Kitchens",
+          "author": "Delgado, M.",
+          "year": 2015,
+          "source_type": "monograph",
+          "topic": "food_safety",
+          "pages": 30
+        },
+        {
+          "title": "Quick Dinner Hacks",
+          "author": "Pruitt, L.",
+          "year": 2023,
+          "source_type": "website",
+          "topic": "food_safety",
+          "pages": 3
+        }
+      ]
+    }
+  ],
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "6418"
+  ]
+}
