@@ -1,0 +1,227 @@
+{
+  "id": "s0927",
+  "title": "Janitors and Cleaners: Requisition supplies or equipment needed for cleaning",
+  "domain": "Building and Grounds Cleaning and Maintenance Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0927"
+  ],
+  "scope": "From a custodial closet stock count sheet plus vendor case prices, decide which supply and equipment items to reorder, how many cases, the cost per line, which lines need manager sign-off, and the order total.",
+  "tags": [
+    "requisition",
+    "janitorial",
+    "supplies",
+    "equipment",
+    "reorder"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 2048,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is our custodial closet stock count and the vendor price list. Work out what cleaning supplies and equipment we need to requisition, how many cases of each, what each line costs, and the total.",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "building": {
+        "type": "string",
+        "x-from-fact": "building",
+        "description": "Building or site name copied from the input."
+      },
+      "lines": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "item": {
+              "type": "string",
+              "x-from-fact": "items[].name",
+              "description": "Item name copied from the input."
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "supply",
+                "equipment"
+              ],
+              "description": "supply for consumables, equipment for durable items."
+            },
+            "action": {
+              "type": "string",
+              "enum": [
+                "order",
+                "skip"
+              ],
+              "description": "order when on hand is at or below the reorder point."
+            },
+            "cases": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Cases or packs to order, rounded up."
+            },
+            "line_cost": {
+              "type": "number",
+              "minimum": 0,
+              "description": "cases times case price."
+            },
+            "approval": {
+              "type": "string",
+              "enum": [
+                "manager",
+                "none"
+              ],
+              "description": "manager when line_cost is at or above the approval limit."
+            }
+          },
+          "required": [
+            "item",
+            "kind",
+            "action",
+            "cases",
+            "line_cost",
+            "approval"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "order_lines": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Number of lines whose action is order."
+      },
+      "total_cost": {
+        "type": "number",
+        "minimum": 0,
+        "description": "Sum of all line_cost values."
+      }
+    },
+    "required": [
+      "building",
+      "lines",
+      "order_lines",
+      "total_cost"
+    ],
+    "additionalProperties": false
+  },
+  "facts_schema": {
+    "type": "object",
+    "properties": {
+      "building": {
+        "type": "string",
+        "description": "The building or site name exactly as written in the document heading, with no date or floor text (`Larkfield Public Library`)."
+      },
+      "approval_limit": {
+        "type": "number",
+        "description": "Dollar amount at or above which a requisition line needs manager sign-off, without the $ sign or thousands commas (`80.00` is 80)."
+      },
+      "items": {
+        "type": "array",
+        "description": "One entry per stocked item, in the order the items first appear in the document.",
+        "items": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "description": "The item name exactly as written in the item or description column, with its size text if part of the name, without any item number, SKU or pack text (`Glass cleaner, 1 gal`)."
+            },
+            "category": {
+              "type": "string",
+              "enum": [
+                "supply",
+                "equipment"
+              ],
+              "x-cues": {
+                "supply": [
+                  "consumable",
+                  "supplies"
+                ],
+                "equipment": [
+                  "equipment",
+                  "durable"
+                ]
+              },
+              "description": "Whether the item is a consumable supply or durable equipment."
+            },
+            "on_hand": {
+              "type": "integer",
+              "description": "Units currently in stock, from the count column."
+            },
+            "reorder_point": {
+              "type": "integer",
+              "description": "Stock level at or below which the item is reordered, in units."
+            },
+            "par_level": {
+              "type": "integer",
+              "description": "Target stock level in units to restock up to; larger than the reorder point."
+            },
+            "pack_size": {
+              "type": "integer",
+              "description": "Units in one case or pack; 1 when the item is sold each."
+            },
+            "case_price": {
+              "type": "number",
+              "description": "Price in dollars of one full case or pack, without the $ sign or thousands commas."
+            }
+          },
+          "required": [
+            "name",
+            "category",
+            "on_hand",
+            "reorder_point",
+            "par_level",
+            "pack_size",
+            "case_price"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": [
+      "building",
+      "approval_limit",
+      "items"
+    ],
+    "additionalProperties": false
+  },
+  "facts_examples": [
+    {
+      "building": "Westbrook Community Center",
+      "approval_limit": 150,
+      "items": [
+        {
+          "name": "Disinfectant wipes, 75 ct",
+          "category": "supply",
+          "on_hand": 6,
+          "reorder_point": 8,
+          "par_level": 30,
+          "pack_size": 6,
+          "case_price": 28.4
+        },
+        {
+          "name": "Wet/dry vacuum",
+          "category": "equipment",
+          "on_hand": 0,
+          "reorder_point": 1,
+          "par_level": 2,
+          "pack_size": 1,
+          "case_price": 1249
+        },
+        {
+          "name": "Paper towel rolls",
+          "category": "supply",
+          "on_hand": 90,
+          "reorder_point": 40,
+          "par_level": 120,
+          "pack_size": 30,
+          "case_price": 41.25
+        }
+      ]
+    }
+  ],
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "9545"
+  ]
+}
