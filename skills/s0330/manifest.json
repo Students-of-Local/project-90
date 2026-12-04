@@ -1,0 +1,676 @@
+{
+  "id": "s0330",
+  "title": "Bioinformatics Technicians: write database query scripts from a schema and request ticket",
+  "domain": "Computer and Mathematical Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0330"
+  ],
+  "scope": "Given a lab database schema excerpt (CREATE TABLE statements) and a data request ticket, produce the closed-vocabulary specification of the query script to write: driver, parameter style, limit style, select list with aggregates and grouping, joins, and filters with literal handling.",
+  "tags": [
+    "sql",
+    "database",
+    "query",
+    "bioinformatics",
+    "script"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 2048,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is our genomics database schema and a request ticket. Write the script that queries the database for what the ticket asks.",
+  "facts_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "dialect",
+      "deliverable",
+      "main_table",
+      "row_limit",
+      "joins",
+      "select_items",
+      "filters"
+    ],
+    "properties": {
+      "dialect": {
+        "type": "string",
+        "enum": [
+          "sqlite",
+          "postgresql",
+          "mysql",
+          "oracle",
+          "sqlserver"
+        ],
+        "description": "The database engine the ticket says the query runs on.",
+        "x-cues": {
+          "sqlite": [
+            "SQLite",
+            "sqlite3 file"
+          ],
+          "postgresql": [
+            "PostgreSQL",
+            "Postgres"
+          ],
+          "mysql": [
+            "MySQL",
+            "MariaDB"
+          ],
+          "oracle": [
+            "Oracle",
+            "Oracle 19c"
+          ],
+          "sqlserver": [
+            "SQL Server",
+            "T-SQL"
+          ]
+        }
+      },
+      "deliverable": {
+        "type": "string",
+        "enum": [
+          "sql_file",
+          "python_script",
+          "r_script",
+          "shell_script"
+        ],
+        "description": "The kind of file the ticket asks the technician to deliver.",
+        "x-cues": {
+          "sql_file": [
+            ".sql file",
+            "plain SQL script"
+          ],
+          "python_script": [
+            "Python script",
+            ".py"
+          ],
+          "r_script": [
+            "R script",
+            ".R file"
+          ],
+          "shell_script": [
+            "shell script",
+            "bash script"
+          ]
+        }
+      },
+      "main_table": {
+        "type": "string",
+        "description": "The base table of the query (the table the ticket names as the base, or the table whose rows are listed or counted), copied exactly as written in its CREATE TABLE statement, with no schema prefix and no quotes (`variant_calls`)."
+      },
+      "row_limit": {
+        "type": "integer",
+        "description": "The row cap written on the ticket form as a whole number (`Max rows (0 = unlimited)`); 0 means no cap."
+      },
+      "joins": {
+        "type": "array",
+        "description": "Other tables that must be joined to the main table, in the order the ticket needs them; empty when only the main table is used.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "table",
+            "main_column",
+            "other_column",
+            "join_rule"
+          ],
+          "properties": {
+            "table": {
+              "type": "string",
+              "description": "The joined table name exactly as written in its CREATE TABLE statement (`samples`)."
+            },
+            "main_column": {
+              "type": "string",
+              "description": "The key column on the main table used for the join, exactly as written in the schema (`sample_id`)."
+            },
+            "other_column": {
+              "type": "string",
+              "description": "The key column on the joined table used for the join, exactly as written in the schema (`sample_id`)."
+            },
+            "join_rule": {
+              "type": "string",
+              "enum": [
+                "matching_only",
+                "keep_all_main_rows"
+              ],
+              "description": "Whether main-table rows without a partner in the joined table are dropped or kept.",
+              "x-cues": {
+                "matching_only": [
+                  "only rows that have a match",
+                  "matching rows only",
+                  "inner join"
+                ],
+                "keep_all_main_rows": [
+                  "keep every row even without a match",
+                  "include rows with no match",
+                  "left join"
+                ]
+              }
+            }
+          }
+        }
+      },
+      "select_items": {
+        "type": "array",
+        "description": "The output columns the ticket wants, in the order the ticket lists them.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "table",
+            "column",
+            "aggregate",
+            "sort_direction"
+          ],
+          "properties": {
+            "table": {
+              "type": "string",
+              "description": "The table that holds this column, exactly as written in the schema (`samples`)."
+            },
+            "column": {
+              "type": "string",
+              "description": "The column name exactly as written in the schema, not the everyday phrase from the ticket (`gene_symbol`)."
+            },
+            "aggregate": {
+              "type": "string",
+              "enum": [
+                "none",
+                "count",
+                "count_distinct",
+                "average",
+                "minimum",
+                "maximum",
+                "sum"
+              ],
+              "description": "The aggregate applied to the column; none means the raw value is listed.",
+              "x-cues": {
+                "none": [
+                  "list the",
+                  "show the"
+                ],
+                "count": [
+                  "how many",
+                  "count of",
+                  "number of calls"
+                ],
+                "count_distinct": [
+                  "number of distinct",
+                  "how many different",
+                  "unique count"
+                ],
+                "average": [
+                  "average",
+                  "mean"
+                ],
+                "minimum": [
+                  "lowest",
+                  "minimum",
+                  "smallest value"
+                ],
+                "maximum": [
+                  "highest",
+                  "maximum",
+                  "largest value"
+                ],
+                "sum": [
+                  "total",
+                  "sum of"
+                ]
+              }
+            },
+            "sort_direction": {
+              "type": "string",
+              "enum": [
+                "none",
+                "ascending",
+                "descending"
+              ],
+              "description": "How the result is ordered by this column; none means this column is not used for ordering.",
+              "x-cues": {
+                "none": [
+                  "not sorted"
+                ],
+                "ascending": [
+                  "lowest first",
+                  "A to Z",
+                  "ascending"
+                ],
+                "descending": [
+                  "highest first",
+                  "biggest first",
+                  "descending",
+                  "Z to A"
+                ]
+              }
+            }
+          }
+        }
+      },
+      "filters": {
+        "type": "array",
+        "description": "The conditions rows must meet, in the order the ticket lists them; empty when the ticket asks for every row.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "table",
+            "column",
+            "operator",
+            "column_type",
+            "value"
+          ],
+          "properties": {
+            "table": {
+              "type": "string",
+              "description": "The table that holds the filtered column, exactly as written in the schema (`samples`)."
+            },
+            "column": {
+              "type": "string",
+              "description": "The filtered column name exactly as written in the schema (`cohort_name`)."
+            },
+            "operator": {
+              "type": "string",
+              "enum": [
+                "equals",
+                "not_equals",
+                "greater_than",
+                "at_least",
+                "less_than",
+                "at_most",
+                "starts_with",
+                "contains"
+              ],
+              "description": "The comparison the ticket asks for. at_least means greater than or equal; at_most means less than or equal.",
+              "x-cues": {
+                "equals": [
+                  "is exactly",
+                  "equal to",
+                  "only the"
+                ],
+                "not_equals": [
+                  "other than",
+                  "is not",
+                  "excluding"
+                ],
+                "greater_than": [
+                  "more than",
+                  "greater than",
+                  "above"
+                ],
+                "at_least": [
+                  "at least",
+                  "or more",
+                  "minimum of"
+                ],
+                "less_than": [
+                  "less than",
+                  "below",
+                  "under"
+                ],
+                "at_most": [
+                  "at most",
+                  "no more than",
+                  "or less"
+                ],
+                "starts_with": [
+                  "starts with",
+                  "begins with"
+                ],
+                "contains": [
+                  "contains",
+                  "includes the text"
+                ]
+              }
+            },
+            "column_type": {
+              "type": "string",
+              "enum": [
+                "text",
+                "integer",
+                "real",
+                "date"
+              ],
+              "description": "The declared type of the filtered column in the CREATE TABLE statement.",
+              "x-cues": {
+                "text": [
+                  "VARCHAR",
+                  "TEXT",
+                  "CHAR"
+                ],
+                "integer": [
+                  "INTEGER",
+                  "BIGINT",
+                  "INT"
+                ],
+                "real": [
+                  "REAL",
+                  "FLOAT",
+                  "DOUBLE",
+                  "NUMERIC"
+                ],
+                "date": [
+                  "DATE"
+                ]
+              }
+            },
+            "value": {
+              "type": "string",
+              "description": "The comparison value exactly as the ticket writes it: no quotes, no units, no thousands separators added or removed, original capitalization (`Lung Atlas Pilot`, `30`)."
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "dialect": "postgresql",
+      "deliverable": "python_script",
+      "main_table": "variant_calls",
+      "row_limit": 25,
+      "joins": [
+        {
+          "table": "samples",
+          "main_column": "sample_id",
+          "other_column": "sample_id",
+          "join_rule": "matching_only"
+        }
+      ],
+      "select_items": [
+        {
+          "table": "variant_calls",
+          "column": "gene_symbol",
+          "aggregate": "none",
+          "sort_direction": "none"
+        },
+        {
+          "table": "variant_calls",
+          "column": "call_id",
+          "aggregate": "count",
+          "sort_direction": "descending"
+        }
+      ],
+      "filters": [
+        {
+          "table": "samples",
+          "column": "cohort_name",
+          "operator": "equals",
+          "column_type": "text",
+          "value": "Lung Atlas Pilot"
+        },
+        {
+          "table": "variant_calls",
+          "column": "read_depth",
+          "operator": "at_least",
+          "column_type": "integer",
+          "value": "30"
+        }
+      ]
+    },
+    {
+      "dialect": "sqlserver",
+      "deliverable": "sql_file",
+      "main_table": "expression_levels",
+      "row_limit": 10,
+      "joins": [],
+      "select_items": [
+        {
+          "table": "expression_levels",
+          "column": "gene_symbol",
+          "aggregate": "none",
+          "sort_direction": "none"
+        },
+        {
+          "table": "expression_levels",
+          "column": "tpm",
+          "aggregate": "maximum",
+          "sort_direction": "descending"
+        }
+      ],
+      "filters": [
+        {
+          "table": "expression_levels",
+          "column": "tissue",
+          "operator": "equals",
+          "column_type": "text",
+          "value": "Liver Left Lobe"
+        }
+      ]
+    },
+    {
+      "dialect": "oracle",
+      "deliverable": "r_script",
+      "main_table": "assay_runs",
+      "row_limit": 0,
+      "joins": [
+        {
+          "table": "instruments",
+          "main_column": "instrument_id",
+          "other_column": "id",
+          "join_rule": "keep_all_main_rows"
+        }
+      ],
+      "select_items": [
+        {
+          "table": "assay_runs",
+          "column": "run_date",
+          "aggregate": "none",
+          "sort_direction": "ascending"
+        },
+        {
+          "table": "instruments",
+          "column": "model_name",
+          "aggregate": "none",
+          "sort_direction": "none"
+        }
+      ],
+      "filters": [
+        {
+          "table": "assay_runs",
+          "column": "run_date",
+          "operator": "at_least",
+          "column_type": "date",
+          "value": "2024-01-01"
+        }
+      ]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "driver",
+      "bind_style",
+      "limit_style",
+      "row_limit",
+      "has_group_by",
+      "select",
+      "joins",
+      "filters"
+    ],
+    "properties": {
+      "driver": {
+        "type": "string",
+        "enum": [
+          "none",
+          "sqlite3",
+          "psql",
+          "mysql",
+          "sqlplus",
+          "sqlcmd",
+          "psycopg2",
+          "mysql-connector-python",
+          "oracledb",
+          "pyodbc",
+          "DBI"
+        ],
+        "description": "Client program or library the script uses to reach the database."
+      },
+      "bind_style": {
+        "type": "string",
+        "enum": [
+          "none",
+          "qmark",
+          "percent_s",
+          "colon_numbered"
+        ],
+        "description": "Placeholder style for bound parameters."
+      },
+      "limit_style": {
+        "type": "string",
+        "enum": [
+          "none",
+          "limit",
+          "fetch_first",
+          "top"
+        ],
+        "description": "Row cap syntax of the dialect."
+      },
+      "row_limit": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Row cap; 0 means none."
+      },
+      "has_group_by": {
+        "type": "boolean",
+        "description": "True when the query needs a GROUP BY clause."
+      },
+      "select": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "table",
+            "column",
+            "aggregate",
+            "in_group_by",
+            "sort_direction"
+          ],
+          "properties": {
+            "table": {
+              "type": "string",
+              "x-from-fact": "select_items[].table"
+            },
+            "column": {
+              "type": "string",
+              "x-from-fact": "select_items[].column"
+            },
+            "aggregate": {
+              "type": "string",
+              "enum": [
+                "none",
+                "count",
+                "count_distinct",
+                "average",
+                "minimum",
+                "maximum",
+                "sum"
+              ]
+            },
+            "in_group_by": {
+              "type": "boolean"
+            },
+            "sort_direction": {
+              "type": "string",
+              "enum": [
+                "none",
+                "ascending",
+                "descending"
+              ]
+            }
+          }
+        }
+      },
+      "joins": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "table",
+            "main_column",
+            "other_column",
+            "join_type"
+          ],
+          "properties": {
+            "table": {
+              "type": "string",
+              "x-from-fact": "joins[].table"
+            },
+            "main_column": {
+              "type": "string",
+              "x-from-fact": "joins[].main_column"
+            },
+            "other_column": {
+              "type": "string",
+              "x-from-fact": "joins[].other_column"
+            },
+            "join_type": {
+              "type": "string",
+              "enum": [
+                "inner",
+                "left"
+              ]
+            }
+          }
+        }
+      },
+      "filters": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "table",
+            "column",
+            "operator",
+            "value",
+            "value_handling"
+          ],
+          "properties": {
+            "table": {
+              "type": "string",
+              "x-from-fact": "filters[].table"
+            },
+            "column": {
+              "type": "string",
+              "x-from-fact": "filters[].column"
+            },
+            "operator": {
+              "type": "string",
+              "enum": [
+                "equals",
+                "not_equals",
+                "greater_than",
+                "at_least",
+                "less_than",
+                "at_most",
+                "starts_with",
+                "contains"
+              ]
+            },
+            "value": {
+              "type": "string",
+              "x-from-fact": "filters[].value"
+            },
+            "value_handling": {
+              "type": "string",
+              "enum": [
+                "bind_parameter",
+                "quoted_literal",
+                "bare_literal"
+              ]
+            }
+          }
+        }
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "17720"
+  ]
+}
