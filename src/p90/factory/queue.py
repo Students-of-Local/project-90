@@ -186,9 +186,10 @@ class Stopping(BaseException):
     An author stage (spec, generator, dev_eval) always gives its try back on a stop, so operator restarts
     never spend the 3-try cap or fail a family. A held-out stage (heldout, certified, pr) always keeps its
     try. At heldout the grader logs the blind attempt before the student sees a case, so a rerun of an
-    unchanged skill fails the family unless the grader had already saved a pass: pause before a stop. A stop
-    after the stage committed only leaves its push, and the next pass pushes it whatever the try count. A
-    kill runs no handler, so a killed stage keeps its try unless it had committed."""
+    unchanged skill fails the family unless the grader had already saved a pass. So the daemon never raises
+    this while a held-out stage runs (`Queue.protected`): a stop waits for that stage to finish, then the
+    closed gate ends the pass. A stop after the stage committed only leaves its push, and the next pass pushes
+    it whatever the try count. A kill runs no handler, so a killed stage keeps its try unless it had committed."""
 
 
 STOPPED_REASON = "stopped mid-stage; it runs again"
@@ -699,6 +700,9 @@ class Queue:
         self.wakes: list[datetime | None] = []
         self.not_before: dict[str, datetime] = {}  # families resting after a lost reply or a decision server outage
         self._parked_posted: tuple | None = None  # the queue state of the last queue-level parked event
+        # (stage, family id) from the held-out lock until a held-out stage (QUEUE_STAGES) commits, else None: a stop
+        # waits for it (Stopping)
+        self.protected: tuple[str, str] | None = None
 
     @contextmanager
     def _db(self) -> Iterator[sqlite3.Connection]:
@@ -1207,6 +1211,8 @@ class Queue:
             # the list may have changed while this waited
             if stage == HELDOUT_STAGE and (hold := self._heldout_hold(family_id, self.row(family_id)["last_commit"])):
                 raise HeldoutHold(hold, counted=True)
+            # From here a blind attempt may be logged: a stop waits until the stage commits (cleared in the stage loop)
+            self.protected = (stage, family_id)
             self.grader(GradeContext(family_id, seeds, worktree, path, stage))
 
     def add(self, family_id: str, *, seeds: tuple[int, ...] = DEFAULT_SEEDS, base: str = "origin/main") -> None:
@@ -1802,6 +1808,8 @@ class Queue:
                     )
                     self._emit(family_id, stage, "stopped", "try given back" if give_back else "try kept")
                     raise
+                finally:  # set by _grade once it holds the held-out lock; kept through the guard and the commit
+                    self.protected = None
             try:
                 self._git("push", "-q", "origin", row["branch"], cwd=worktree)
             except Stopping:  # the stage is committed: the next pass only pushes, whatever the try count
