@@ -1,0 +1,192 @@
+{
+  "id": "s1345",
+  "title": "Complete project status and progress reports using computer software",
+  "domain": "Installation, Maintenance, and Repair Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s1345"
+  ],
+  "scope": "Given a project work-details source (work order log, status register or progress table) for a radio, cellular or tower equipment project, produce a structured project status report giving project identifier, site, reporting date, percent complete, counts of completed and open work items, status category and next milestone date.",
+  "tags": [
+    "project status",
+    "progress report",
+    "tower",
+    "telecom",
+    "reporting"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Complete a project status and progress report for this radio/cellular tower installation work log, using computer software, and return the status fields.",
+  "facts_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "project",
+      "site",
+      "report_date",
+      "work_items",
+      "status",
+      "next_milestone"
+    ],
+    "properties": {
+      "project": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "identifier",
+          "site_name"
+        ],
+        "properties": {
+          "identifier": {
+            "type": "string",
+            "description": "the project code exactly as written, e.g. PRJ-4471"
+          },
+          "site_name": {
+            "type": "string",
+            "description": "the tower site name exactly as written, without any trailing 'Site' suffix unless it is part of the name"
+          }
+        }
+      },
+      "site": {
+        "type": "string",
+        "description": "the site location label exactly as written"
+      },
+      "report_date": {
+        "type": "string",
+        "description": "the status date as written in the source, ISO form YYYY-MM-DD"
+      },
+      "work_items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "total",
+          "completed",
+          "open"
+        ],
+        "properties": {
+          "total": {
+            "type": "integer",
+            "description": "total count of work items listed"
+          },
+          "completed": {
+            "type": "integer",
+            "description": "count of items marked complete"
+          },
+          "open": {
+            "type": "integer",
+            "description": "count of items still open"
+          }
+        }
+      },
+      "status": {
+        "type": "string",
+        "enum": [
+          "on_track",
+          "at_risk",
+          "delayed"
+        ],
+        "x-cues": {
+          "on_track": [
+            "on track",
+            "on schedule",
+            "green"
+          ],
+          "at_risk": [
+            "at risk",
+            "amber",
+            "watch"
+          ],
+          "delayed": [
+            "delayed",
+            "behind",
+            "red",
+            "overdue"
+          ]
+        }
+      },
+      "next_milestone": {
+        "type": "string",
+        "description": "the next milestone date as written, ISO form YYYY-MM-DD"
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "project": {
+        "identifier": "PRJ-1032",
+        "site_name": "Cedar Ridge"
+      },
+      "site": "Ridgeline County Sector 4",
+      "report_date": "2026-02-10",
+      "work_items": {
+        "total": 14,
+        "completed": 9,
+        "open": 5
+      },
+      "status": "at_risk",
+      "next_milestone": "2026-03-02"
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "project_id",
+      "site",
+      "report_date",
+      "percent_complete",
+      "completed_items",
+      "open_items",
+      "status",
+      "next_milestone"
+    ],
+    "properties": {
+      "project_id": {
+        "type": "string",
+        "x-from-fact": "project.identifier"
+      },
+      "site": {
+        "type": "string",
+        "x-from-fact": "site"
+      },
+      "report_date": {
+        "type": "string",
+        "format": "date"
+      },
+      "percent_complete": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 100
+      },
+      "completed_items": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "open_items": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "status": {
+        "type": "string",
+        "enum": [
+          "on_track",
+          "at_risk",
+          "delayed"
+        ]
+      },
+      "next_milestone": {
+        "type": "string",
+        "format": "date"
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "19412"
+  ]
+}
