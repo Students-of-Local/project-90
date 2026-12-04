@@ -1,0 +1,413 @@
+{
+  "id": "s0383",
+  "title": "Electrical engineering study data compilation and report",
+  "domain": "Architecture and Engineering Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0383"
+  ],
+  "scope": "Takes an electrical engineering study data sheet (load, voltage drop, short-circuit or harmonic study of an existing installation or a proposed project, with measured values, limits and a cost estimate) and compiles it into a structured study report: header, per-item utilization and status, ranking, summary counts, total cost and a recommendation.",
+  "tags": [
+    "electrical engineering",
+    "study report",
+    "data compilation",
+    "load study",
+    "short-circuit",
+    "voltage drop"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 2048,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is the data sheet for an electrical engineering study. Compile the data and write the study report: header, per-item results against limits, summary and recommendation.",
+  "facts_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "description": "Facts read from an electrical engineering study packet: a field data sheet, nameplate or relay/breaker schedule, measurement log, or design calculation table with a project header and a corrective or project cost estimate. The document is a realistic working artifact (header block, table of equipment rows with limits and measured values, notes, estimate lines), never a list of labeled answers.",
+    "required": [
+      "project_title",
+      "site",
+      "prepared_by",
+      "study_date",
+      "study_type",
+      "scope",
+      "items",
+      "cost_items"
+    ],
+    "properties": {
+      "project_title": {
+        "type": "string",
+        "description": "The project or study title exactly as written on the Project line of the header (for example `Warehouse Feeder Load Study`), without the site, date or scope wording."
+      },
+      "site": {
+        "type": "string",
+        "description": "The site or facility name exactly as written on the Site line (for example `Harbor Supply Co Distribution Center`), no trailing punctuation."
+      },
+      "prepared_by": {
+        "type": "string",
+        "description": "The engineer's name exactly as written after Prepared by / Engineer, including any credential suffix such as `, PE` (for example `Dana Whitlock, PE`), with no job title."
+      },
+      "study_date": {
+        "type": "string",
+        "description": "The study date written in ISO form YYYY-MM-DD (for example `2025-03-14`), a real calendar date."
+      },
+      "study_type": {
+        "type": "string",
+        "enum": [
+          "load_study",
+          "voltage_drop_study",
+          "short_circuit_study",
+          "harmonic_study"
+        ],
+        "description": "Kind of study. In every kind the measured value must stay at or below the limit column: load study (peak demand vs rated capacity), voltage drop study (measured drop vs allowed drop), short-circuit study (calculated fault current vs interrupting rating), harmonic study (measured THD vs limit).",
+        "x-cues": {
+          "load_study": [
+            "load study",
+            "peak demand"
+          ],
+          "voltage_drop_study": [
+            "voltage drop study",
+            "voltage drop"
+          ],
+          "short_circuit_study": [
+            "short-circuit study",
+            "fault current"
+          ],
+          "harmonic_study": [
+            "harmonic study",
+            "THD"
+          ]
+        }
+      },
+      "scope": {
+        "type": "string",
+        "enum": [
+          "existing_installation",
+          "proposed_project"
+        ],
+        "description": "Whether the study covers equipment already in service or a design not yet built.",
+        "x-cues": {
+          "existing_installation": [
+            "existing installation",
+            "in service",
+            "as-built"
+          ],
+          "proposed_project": [
+            "proposed project",
+            "not yet built",
+            "planned design"
+          ]
+        }
+      },
+      "items": {
+        "type": "array",
+        "description": "One entry per equipment row of the data table, in the order the rows appear (at least one).",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "name",
+            "limit",
+            "measured"
+          ],
+          "properties": {
+            "name": {
+              "type": "string",
+              "description": "The row designation exactly as written in the first column (for example `F-2 Cold Storage`), without units."
+            },
+            "limit": {
+              "type": "number",
+              "description": "The row's limit (rated kVA, allowed drop, interrupting rating kA, or THD limit) as a plain number, no unit and no thousands separator."
+            },
+            "measured": {
+              "type": "number",
+              "description": "The row's measured or calculated value in the same unit as the limit, as a plain number, no unit and no thousands separator."
+            }
+          }
+        }
+      },
+      "cost_items": {
+        "type": "array",
+        "description": "Lines of the corrective-work or project cost estimate, in document order (at least one).",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "description",
+            "amount"
+          ],
+          "properties": {
+            "description": {
+              "type": "string",
+              "description": "The estimate line wording exactly as written, without the amount."
+            },
+            "amount": {
+              "type": "number",
+              "description": "The line amount in dollars as a plain number (a printed 2,450.00 is 2450.00)."
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "project_title": "Warehouse Feeder Load Study",
+      "site": "Harbor Supply Co Distribution Center",
+      "prepared_by": "Dana Whitlock, PE",
+      "study_date": "2025-03-14",
+      "study_type": "load_study",
+      "scope": "existing_installation",
+      "items": [
+        {
+          "name": "F-1 Dock Lighting",
+          "limit": 150,
+          "measured": 96
+        },
+        {
+          "name": "F-2 Cold Storage",
+          "limit": 500,
+          "measured": 487
+        },
+        {
+          "name": "F-3 Conveyor MCC",
+          "limit": 400,
+          "measured": 428
+        }
+      ],
+      "cost_items": [
+        {
+          "description": "Replace F-3 breaker",
+          "amount": 2450.0
+        },
+        {
+          "description": "Add monitoring meter",
+          "amount": 1180.5
+        }
+      ]
+    },
+    {
+      "project_title": "Eastgate Solar Tie-In Short-Circuit Study",
+      "site": "Eastgate Substation Yard 4",
+      "prepared_by": "Priya Nandakumar",
+      "study_date": "2025-06-02",
+      "study_type": "short_circuit_study",
+      "scope": "proposed_project",
+      "items": [
+        {
+          "name": "Bus A breaker",
+          "limit": 25,
+          "measured": 18.5
+        },
+        {
+          "name": "Bus B breaker",
+          "limit": 25,
+          "measured": 21
+        },
+        {
+          "name": "Recloser R7",
+          "limit": 12,
+          "measured": 9.6
+        }
+      ],
+      "cost_items": [
+        {
+          "description": "Protection relay study",
+          "amount": 4200
+        },
+        {
+          "description": "Breaker upgrade allowance",
+          "amount": 12750
+        }
+      ]
+    },
+    {
+      "project_title": "Lab Wing Branch Circuit Voltage Drop Study",
+      "site": "Northfield Research Annex",
+      "prepared_by": "Tomas Reyes, PE",
+      "study_date": "2024-11-20",
+      "study_type": "voltage_drop_study",
+      "scope": "proposed_project",
+      "items": [
+        {
+          "name": "Panel LP-3 Circuit 4",
+          "limit": 3,
+          "measured": 3.4
+        },
+        {
+          "name": "Panel LP-3 Circuit 9",
+          "limit": 3,
+          "measured": 1.7
+        },
+        {
+          "name": "Feeder to LP-3",
+          "limit": 2,
+          "measured": 1.2
+        },
+        {
+          "name": "Panel LP-5 Circuit 2",
+          "limit": 3,
+          "measured": 2.9
+        }
+      ],
+      "cost_items": [
+        {
+          "description": "Upsize LP-3 conductors",
+          "amount": 1860.25
+        },
+        {
+          "description": "Engineering review",
+          "amount": 950
+        }
+      ]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "project_title",
+      "site",
+      "prepared_by",
+      "study_date",
+      "study_type",
+      "scope",
+      "report_type",
+      "items",
+      "summary"
+    ],
+    "properties": {
+      "project_title": {
+        "type": "string",
+        "x-from-fact": "project_title"
+      },
+      "site": {
+        "type": "string",
+        "x-from-fact": "site"
+      },
+      "prepared_by": {
+        "type": "string",
+        "x-from-fact": "prepared_by"
+      },
+      "study_date": {
+        "type": "string",
+        "format": "date"
+      },
+      "study_type": {
+        "type": "string",
+        "enum": [
+          "load_study",
+          "voltage_drop_study",
+          "short_circuit_study",
+          "harmonic_study"
+        ]
+      },
+      "scope": {
+        "type": "string",
+        "enum": [
+          "existing_installation",
+          "proposed_project"
+        ]
+      },
+      "report_type": {
+        "type": "string",
+        "enum": [
+          "condition_report",
+          "feasibility_report"
+        ]
+      },
+      "items": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "name",
+            "utilization_pct",
+            "status",
+            "rank"
+          ],
+          "properties": {
+            "name": {
+              "type": "string",
+              "x-from-fact": "items[].name"
+            },
+            "utilization_pct": {
+              "type": "number",
+              "minimum": 0
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "within_limit",
+                "near_limit",
+                "exceeds_limit"
+              ]
+            },
+            "rank": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        }
+      },
+      "summary": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "item_count",
+          "within_count",
+          "near_count",
+          "exceed_count",
+          "highest_utilization_pct",
+          "total_cost",
+          "recommendation"
+        ],
+        "properties": {
+          "item_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "within_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "near_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "exceed_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "highest_utilization_pct": {
+            "type": "number",
+            "minimum": 0
+          },
+          "total_cost": {
+            "type": "number",
+            "minimum": 0
+          },
+          "recommendation": {
+            "type": "string",
+            "enum": [
+              "corrective_action_required",
+              "monitor_and_plan_upgrade",
+              "no_action_needed",
+              "revise_design_before_approval",
+              "approve_with_design_margin_review",
+              "proceed_as_designed"
+            ]
+          }
+        }
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "1363"
+  ]
+}
