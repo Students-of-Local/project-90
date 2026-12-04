@@ -8,6 +8,7 @@ import json
 import os
 import shutil
 from pathlib import Path
+from unittest import mock
 
 from p90.factory.author import DEV_COVERAGE_ENV, Author
 from p90.factory.grade import COVERAGE_MAX_TOKENS, COVERAGE_RESPONSE_SCHEMA
@@ -88,17 +89,34 @@ class OneTask(DevCoverage):
         self.assertEqual(str(caught.exception), "dev coverage: different: Another task.")
         self.assertEqual((self.evaluations, len(self.router.calls)), (0, 1))
 
-    def test_case_5_an_unparseable_reply_is_a_counted_try(self) -> None:
-        with self.assertRaisesRegex(QueueError, "^coverage reply not parseable$") as caught:
+    def test_case_5_an_unparseable_reply_skips_the_check_and_drops_the_stored_reply(self) -> None:
+        with mock.patch("p90.factory.author.record_outcome") as recorded, self.assertLogs("p90.factory", "WARNING") as logs:
             self.run_dev(("not json at all", CHECKER))
-        self.assertNotIsInstance(caught.exception, DeterministicGate)
-        self.assertEqual(self.evaluations, 0)
+        self.assertEqual(self.evaluations, 2)  # dev_eval went on: no gate, no counted try
+        recorded.assert_any_call(mock.ANY, FAMILY_ID, "dev_coverage", CHECKER, False)
+        self.assertTrue(any("dev coverage skipped: coverage reply not parseable" in line for line in logs.output))
 
-    def test_case_6_a_reply_from_another_model_is_refused(self) -> None:
-        with self.assertRaisesRegex(QueueError, f"^coverage checker must be {CHECKER}$") as caught:
+    def test_case_6_a_reply_from_another_model_skips_the_check(self) -> None:
+        with mock.patch("p90.factory.author.record_outcome") as recorded, self.assertLogs("p90.factory", "WARNING") as logs:
             self.run_dev(verdict(self.tasks()[0], "narrower", model="claude-sonnet-5-5"))
-        self.assertNotIsInstance(caught.exception, DeterministicGate)
-        self.assertEqual(self.evaluations, 0)
+        self.assertEqual(self.evaluations, 2)  # a narrower verdict from the wrong model gates nothing
+        recorded.assert_any_call(mock.ANY, FAMILY_ID, "dev_coverage", "claude-sonnet-5-5", False)
+        self.assertTrue(any(f"coverage checker must be {CHECKER}" in line for line in logs.output))
+
+    def test_a_failed_outcome_makes_the_router_ask_again(self) -> None:
+        """Rule: the stored reply is dropped, so a second try is not served the same bad reply."""
+        from p90.factory.outcomes import record_outcome
+        calls = []
+        self.state_ledger = getattr(self.author(), "ledger")
+        real = type(self.state_ledger).forget_replies
+
+        def forget(ledger, family_id, stage, model):
+            calls.append((stage, model))
+            return real(ledger, family_id, stage, model)
+
+        with mock.patch.object(type(self.state_ledger), "forget_replies", forget):
+            record_outcome(self.state_ledger, FAMILY_ID, "dev_coverage", CHECKER, False)
+        self.assertEqual(calls, [("dev_coverage", CHECKER)])
 
     def test_case_7_the_switch_turns_it_off(self) -> None:
         os.environ[DEV_COVERAGE_ENV] = "0"

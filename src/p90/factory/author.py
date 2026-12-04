@@ -995,8 +995,10 @@ class Author:
         the certified stage still runs the binding check on the held-out cases.
 
         Per task in family-file order, one checker call over the dev then validation lines with its sample_no. A
-        "narrower" or "different" verdict raises DeterministicGate, so the queue rewinds the family with the reason;
-        a reply from another model or one that does not parse is a plain QueueError, a counted try."""
+        "narrower" or "different" verdict raises DeterministicGate, so the queue rewinds the family with the reason.
+        A reply from another model or one that does not parse skips the check (the binding check still runs after
+        held-out) and records a failed dev_coverage outcome, which drops the router's stored reply, so the next
+        dev_eval try asks the checker again instead of reusing it. A checker fault never spends a writer rewind."""
         if os.environ.get(DEV_COVERAGE_ENV) == "0":
             return
         from p90.factory.grade import (  # grade imports this module
@@ -1024,9 +1026,14 @@ class Author:
                                         cases)
             result = self.router.route(kind, prompt, COVERAGE_MAX_TOKENS, family_id=ctx.family_id,
                                        stage="dev_coverage", response_schema=COVERAGE_RESPONSE_SCHEMA)
-            if result.model != checker:
-                raise QueueError(f"coverage checker must be {checker}")
-            verdict = parse_verdict(result.text, tid)
+            try:
+                if result.model != checker:
+                    raise QueueError(f"coverage checker must be {checker}")
+                verdict = parse_verdict(result.text, tid)
+            except QueueError as error:  # the checker's fault, not the writer's: drop its stored reply, go on
+                record_outcome(self.ledger, ctx.family_id, "dev_coverage", result.model, False)
+                LOG.warning("family %s: dev coverage skipped: %s", ctx.family_id, error)
+                return
             LOG.info("family %s: dev coverage %s: %s", ctx.family_id, tid, verdict["verdict"])
             if verdict["verdict"] != "represents":
                 reason = verdict["reason"].replace("\r", " ").replace("\n", " ")[:DEV_COVERAGE_REASON]
