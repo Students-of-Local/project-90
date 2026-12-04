@@ -1,0 +1,301 @@
+{
+  "id": "s0140",
+  "title": "Buyers and Purchasing Agents, Farm Products: Review orders to determine product types and quantities required to meet demand",
+  "domain": "Business and Financial Operations Occupations",
+  "version": "0.2.0",
+  "fulfills": [
+    "s0140"
+  ],
+  "scope": "Given a farm-products stock sheet and a list of customer orders, review each order (count only confirmed ones), total the demand per product type, and state the quantity still to buy after on-hand stock. Output is one JSON object.",
+  "tags": [
+    "purchasing",
+    "farm products",
+    "orders",
+    "demand",
+    "buying"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 2048,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is our stock sheet and this week's customer orders. Review the orders and tell me which products we need and how much of each we must buy to meet demand.",
+  "facts_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "products",
+      "orders"
+    ],
+    "properties": {
+      "products": {
+        "type": "array",
+        "description": "Stock sheet rows, one per product type, in the order they appear in the stock sheet.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "name",
+            "unit",
+            "on_hand"
+          ],
+          "properties": {
+            "name": {
+              "type": "string",
+              "description": "Product name exactly as written in the stock sheet, without the unit and without punctuation (`Hard Red Wheat`)."
+            },
+            "unit": {
+              "type": "string",
+              "description": "Unit of measure word for this product as written (`bushels`, `tons`, `bales`); not part of the name."
+            },
+            "on_hand": {
+              "type": "integer",
+              "description": "Quantity currently in stock, in the product's unit, as a whole number (0 when nothing is in stock)."
+            }
+          }
+        }
+      },
+      "orders": {
+        "type": "array",
+        "description": "Customer order lines in the order they appear in the order list.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "order_no",
+            "customer",
+            "product",
+            "quantity",
+            "status"
+          ],
+          "properties": {
+            "order_no": {
+              "type": "string",
+              "description": "Order number exactly as written, with its prefix (`PO-2101`)."
+            },
+            "customer": {
+              "type": "string",
+              "description": "Customer name as written (`Delta Feed Mill`); it is not copied to the answer."
+            },
+            "product": {
+              "type": "string",
+              "description": "Product name ordered, written exactly like one stock sheet product name (`Yellow Corn`), no unit."
+            },
+            "quantity": {
+              "type": "integer",
+              "description": "Quantity ordered in the product's unit, as a whole number with no thousands separator."
+            },
+            "status": {
+              "type": "string",
+              "description": "Status of the order line. Only `confirmed` lines count toward demand; `cancelled` and `on_hold` lines do not.",
+              "enum": [
+                "confirmed",
+                "cancelled",
+                "on_hold"
+              ],
+              "x-cues": {
+                "confirmed": [
+                  "confirmed",
+                  "firm",
+                  "booked"
+                ],
+                "cancelled": [
+                  "cancelled",
+                  "canceled",
+                  "void"
+                ],
+                "on_hold": [
+                  "on hold",
+                  "hold",
+                  "held"
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "products": [
+        {
+          "name": "Yellow Corn",
+          "unit": "bushels",
+          "on_hand": 12000
+        },
+        {
+          "name": "Hard Red Wheat",
+          "unit": "bushels",
+          "on_hand": 6000
+        },
+        {
+          "name": "Soybeans",
+          "unit": "bushels",
+          "on_hand": 0
+        }
+      ],
+      "orders": [
+        {
+          "order_no": "PO-2101",
+          "customer": "Delta Feed Mill",
+          "product": "Yellow Corn",
+          "quantity": 8000,
+          "status": "confirmed"
+        },
+        {
+          "order_no": "PO-2102",
+          "customer": "Ridge Dairy",
+          "product": "Yellow Corn",
+          "quantity": 6500,
+          "status": "cancelled"
+        },
+        {
+          "order_no": "PO-2103",
+          "customer": "Delta Feed Mill",
+          "product": "Hard Red Wheat",
+          "quantity": 5000,
+          "status": "confirmed"
+        },
+        {
+          "order_no": "PO-2104",
+          "customer": "Lakeview Bakery",
+          "product": "Hard Red Wheat",
+          "quantity": 1500,
+          "status": "on_hold"
+        },
+        {
+          "order_no": "PO-2105",
+          "customer": "Ridge Dairy",
+          "product": "Yellow Corn",
+          "quantity": 9000,
+          "status": "confirmed"
+        }
+      ]
+    },
+    {
+      "products": [
+        {
+          "name": "Navel Oranges",
+          "unit": "cartons",
+          "on_hand": 340
+        },
+        {
+          "name": "Russet Potatoes",
+          "unit": "sacks",
+          "on_hand": 1200
+        }
+      ],
+      "orders": [
+        {
+          "order_no": "N-77",
+          "customer": "Sunrise Grocers",
+          "product": "Navel Oranges",
+          "quantity": 500,
+          "status": "confirmed"
+        },
+        {
+          "order_no": "N-78",
+          "customer": "Corner Market",
+          "product": "Navel Oranges",
+          "quantity": 120,
+          "status": "confirmed"
+        }
+      ]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "orders",
+      "products"
+    ],
+    "properties": {
+      "orders": {
+        "type": "array",
+        "description": "Every order line in input order with the review decision.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "order_no",
+            "product",
+            "quantity",
+            "decision"
+          ],
+          "properties": {
+            "order_no": {
+              "type": "string",
+              "x-from-fact": "orders[].order_no"
+            },
+            "product": {
+              "type": "string",
+              "x-from-fact": "orders[].product"
+            },
+            "quantity": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "decision": {
+              "type": "string",
+              "description": "count when the order is confirmed; skip when cancelled or on hold.",
+              "enum": [
+                "count",
+                "skip"
+              ]
+            }
+          }
+        }
+      },
+      "products": {
+        "type": "array",
+        "description": "Every stock sheet product in stock sheet order with demand and quantity to buy.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "product",
+            "on_hand",
+            "demand",
+            "to_buy",
+            "action"
+          ],
+          "properties": {
+            "product": {
+              "type": "string",
+              "x-from-fact": "products[].name"
+            },
+            "on_hand": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "demand": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "to_buy": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "action": {
+              "type": "string",
+              "description": "buy when demand is greater than on_hand; covered when demand is at least 1 and not greater than on_hand; no_demand when demand is 0.",
+              "enum": [
+                "buy",
+                "covered",
+                "no_demand"
+              ]
+            }
+          }
+        }
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "12882"
+  ]
+}
