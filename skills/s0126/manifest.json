@@ -1,0 +1,145 @@
+{
+  "id": "s0126",
+  "title": "Financial Examiners: Review balance sheets, operating income and expense accounts, and loan documentation to confirm",
+  "domain": "Business and Financial Operations Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0126"
+  ],
+  "scope": "Given a financial examination packet (a balance sheet extract, an income and expense schedule, and a loan documentation register) for a financial institution, confirm assets and liabilities and report whether the balance sheet totals reconcile with the loan documentation.",
+  "tags": [
+    "financial-examination",
+    "balance-sheet",
+    "loan-documentation",
+    "reconciliation"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Review this institution's balance sheet, income and expense accounts, and loan documentation, and confirm its assets and liabilities.",
+  "facts_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "institution",
+      "total_assets",
+      "total_liabilities",
+      "total_equity",
+      "net_operating_income",
+      "loan_count",
+      "loans_documented",
+      "loans_missing_documentation",
+      "documentation_status"
+    ],
+    "properties": {
+      "institution": {
+        "type": "string",
+        "description": "The institution name exactly as written in the packet header, without the trailing 'Bank' or 'Trust' suffix removed."
+      },
+      "total_assets": {
+        "type": "number",
+        "description": "Total assets in dollars as stated on the balance sheet."
+      },
+      "total_liabilities": {
+        "type": "number",
+        "description": "Total liabilities in dollars as stated on the balance sheet."
+      },
+      "total_equity": {
+        "type": "number",
+        "description": "Total equity in dollars as stated on the balance sheet."
+      },
+      "net_operating_income": {
+        "type": "number",
+        "description": "Net operating income in dollars: operating income minus operating expenses from the income and expense schedule."
+      },
+      "loan_count": {
+        "type": "integer",
+        "description": "Number of loan files listed in the loan documentation register."
+      },
+      "loans_documented": {
+        "type": "integer",
+        "description": "Number of listed loan files marked complete in the register."
+      },
+      "loans_missing_documentation": {
+        "type": "integer",
+        "description": "Number of listed loan files marked incomplete or missing in the register."
+      },
+      "documentation_status": {
+        "type": "string",
+        "enum": [
+          "complete",
+          "incomplete"
+        ],
+        "x-cues": {
+          "complete": [
+            "all files complete",
+            "complete"
+          ],
+          "incomplete": [
+            "files outstanding",
+            "incomplete"
+          ]
+        },
+        "description": "Overall documentation status stated in the register footer."
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "institution": "Harbor Supply Co",
+      "total_assets": 1250000,
+      "total_liabilities": 1000000,
+      "total_equity": 250000,
+      "net_operating_income": 40000,
+      "loan_count": 12,
+      "loans_documented": 12,
+      "loans_missing_documentation": 0,
+      "documentation_status": "complete"
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "institution",
+      "assets_equal_liabilities_plus_equity",
+      "net_operating_income",
+      "loans_documented",
+      "loans_missing_documentation",
+      "documentation_status"
+    ],
+    "properties": {
+      "institution": {
+        "type": "string",
+        "x-from-fact": "institution"
+      },
+      "assets_equal_liabilities_plus_equity": {
+        "type": "boolean"
+      },
+      "net_operating_income": {
+        "type": "number"
+      },
+      "loans_documented": {
+        "type": "integer"
+      },
+      "loans_missing_documentation": {
+        "type": "integer"
+      },
+      "documentation_status": {
+        "type": "string",
+        "enum": [
+          "complete",
+          "incomplete"
+        ]
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "7320"
+  ]
+}
