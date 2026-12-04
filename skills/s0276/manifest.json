@@ -1,0 +1,277 @@
+{
+  "id": "s0276",
+  "title": "Software QA: test a system modification against its change requirement and decide release readiness",
+  "domain": "Computer and Mathematical Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0276"
+  ],
+  "scope": "Input: a change-request test sheet for a pricing-rule modification (old rule, new rule, flat fee) plus a staging test log of order subtotals and observed totals. Output: JSON with the expected result for every test, pass/fail, defect cause, counts and a release decision (approve, hold, needs_more_tests).",
+  "tags": [
+    "software testing",
+    "QA",
+    "change request",
+    "release readiness",
+    "regression"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1500,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is a change request for a modified pricing rule and the test log from the staging build. Work out what each test should have returned under the modified rule, say which tests pass or fail and why, and decide whether the modification is ready for implementation.",
+  "facts_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "change_id",
+      "system_name",
+      "adjustment_kind",
+      "old_percent",
+      "new_percent",
+      "old_threshold",
+      "new_threshold",
+      "shipping_fee",
+      "tests"
+    ],
+    "properties": {
+      "change_id": {
+        "type": "string",
+        "description": "The change request number exactly as written, including its prefix and dash (CR-4471). No other words."
+      },
+      "system_name": {
+        "type": "string",
+        "description": "The name of the system under change exactly as written, with original capitalization (Harbor Supply Co Order Portal). No quotes."
+      },
+      "adjustment_kind": {
+        "type": "string",
+        "description": "Whether the modified rule lowers the order total (discount) or raises it (surcharge, such as a handling fee) for orders at or above the threshold.",
+        "enum": [
+          "discount",
+          "surcharge"
+        ],
+        "x-cues": {
+          "discount": [
+            "discount",
+            "% off",
+            "percent off"
+          ],
+          "surcharge": [
+            "surcharge",
+            "handling fee",
+            "added fee"
+          ]
+        },
+        "x-task-values": {
+          "14639": [
+            "discount",
+            "surcharge"
+          ]
+        }
+      },
+      "old_percent": {
+        "type": "number",
+        "x-percent": true,
+        "description": "The adjustment percent of the OLD (current production) rule, a whole number, without the percent sign (5 for 5%)."
+      },
+      "new_percent": {
+        "type": "number",
+        "x-percent": true,
+        "description": "The adjustment percent of the NEW (modified) rule, a whole number, without the percent sign (10 for 10%)."
+      },
+      "old_threshold": {
+        "type": "number",
+        "description": "Minimum order subtotal in whole dollars at which the OLD rule applies, no currency symbol or thousands separator (500)."
+      },
+      "new_threshold": {
+        "type": "number",
+        "description": "Minimum order subtotal in whole dollars at which the NEW rule applies, no currency symbol or thousands separator (400). A subtotal equal to it qualifies."
+      },
+      "shipping_fee": {
+        "type": "number",
+        "description": "The flat shipping fee added to every order in dollars, no currency symbol (8 or 7.95). Unchanged by the modification."
+      },
+      "tests": {
+        "type": "array",
+        "description": "The executed test cases from the staging test log, in the order of the log.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "test_id",
+            "subtotal",
+            "observed_total"
+          ],
+          "properties": {
+            "test_id": {
+              "type": "string",
+              "description": "The test case ID exactly as written in the log (TC-01). No other words."
+            },
+            "subtotal": {
+              "type": "number",
+              "description": "The order subtotal entered for the test, in whole dollars, no currency symbol or thousands separator (1250)."
+            },
+            "observed_total": {
+              "type": "number",
+              "description": "The order total the staging build actually returned, in dollars, no currency symbol or thousands separator (1158 or 413.5)."
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "change_id": "CR-4471",
+      "system_name": "Harbor Supply Co Order Portal",
+      "adjustment_kind": "discount",
+      "old_percent": 5,
+      "new_percent": 10,
+      "old_threshold": 500,
+      "new_threshold": 400,
+      "shipping_fee": 8,
+      "tests": [
+        {
+          "test_id": "TC-01",
+          "subtotal": 450,
+          "observed_total": 413
+        },
+        {
+          "test_id": "TC-02",
+          "subtotal": 600,
+          "observed_total": 578
+        },
+        {
+          "test_id": "TC-03",
+          "subtotal": 300,
+          "observed_total": 308
+        },
+        {
+          "test_id": "TC-04",
+          "subtotal": 500,
+          "observed_total": 508
+        }
+      ]
+    },
+    {
+      "change_id": "CR-2290",
+      "system_name": "Linden Parts Depot Reorder Portal",
+      "adjustment_kind": "surcharge",
+      "old_percent": 3,
+      "new_percent": 4,
+      "old_threshold": 1000,
+      "new_threshold": 800,
+      "shipping_fee": 12.5,
+      "tests": [
+        {
+          "test_id": "PT-1",
+          "subtotal": 800,
+          "observed_total": 844.5
+        },
+        {
+          "test_id": "PT-2",
+          "subtotal": 700,
+          "observed_total": 712.5
+        },
+        {
+          "test_id": "PT-3",
+          "subtotal": 900,
+          "observed_total": 948.5
+        }
+      ]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "change_id",
+      "system_name",
+      "results",
+      "tests_run",
+      "tests_failed",
+      "tests_at_or_above_threshold",
+      "tests_below_threshold",
+      "decision"
+    ],
+    "properties": {
+      "change_id": {
+        "type": "string",
+        "x-from-fact": "change_id"
+      },
+      "system_name": {
+        "type": "string",
+        "x-from-fact": "system_name"
+      },
+      "results": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "test_id",
+            "expected_total",
+            "result",
+            "cause"
+          ],
+          "properties": {
+            "test_id": {
+              "type": "string",
+              "x-from-fact": "tests[].test_id"
+            },
+            "expected_total": {
+              "type": "number"
+            },
+            "result": {
+              "type": "string",
+              "enum": [
+                "pass",
+                "fail"
+              ]
+            },
+            "cause": {
+              "type": "string",
+              "enum": [
+                "none",
+                "old_rule_applied",
+                "adjustment_missing",
+                "adjustment_wrongly_applied",
+                "other_mismatch"
+              ]
+            }
+          }
+        }
+      },
+      "tests_run": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "tests_failed": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "tests_at_or_above_threshold": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "tests_below_threshold": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "decision": {
+        "type": "string",
+        "enum": [
+          "approve",
+          "hold",
+          "needs_more_tests"
+        ]
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "14639"
+  ]
+}
