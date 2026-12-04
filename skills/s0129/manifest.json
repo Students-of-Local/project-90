@@ -1,0 +1,445 @@
+{
+  "id": "s0129",
+  "title": "Tax Preparers: Review financial records, such as income statements and documentation of expenditures to determine forms needed to prepare tax returns",
+  "domain": "Business and Financial Operations Occupations",
+  "version": "0.2.0",
+  "fulfills": [
+    "s0129"
+  ],
+  "scope": "Given a taxpayer's packet of income statements, information returns and expense documents (each with a payer name, a document type and a dollar amount) plus the standard deduction, classify every record, total the figures that decide the schedules, and say which tax forms and schedules the return needs.",
+  "tags": [
+    "tax",
+    "forms",
+    "classification",
+    "1040",
+    "schedules"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1500,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is a client's packet of tax documents (W-2s, 1099s, mortgage and tuition statements, receipts, business expenses). Review the records and tell me which forms and schedules are needed to prepare the return, and where each record gets reported.",
+  "output_schema": {
+    "type": "object",
+    "description": "Totals, one yes/no flag per form or schedule, and one reporting decision per record.",
+    "properties": {
+      "interest_total": {
+        "type": "number",
+        "description": "Sum of all interest income records."
+      },
+      "dividend_total": {
+        "type": "number",
+        "description": "Sum of all dividend income records."
+      },
+      "itemized_total": {
+        "type": "number",
+        "description": "Sum of mortgage interest, property tax and charitable contribution records."
+      },
+      "net_self_employment_profit": {
+        "type": "number",
+        "description": "Self-employment income records minus business expense records; may be negative."
+      },
+      "schedule_1": {
+        "type": "string",
+        "enum": [
+          "yes",
+          "no"
+        ],
+        "description": "Schedule 1 needed."
+      },
+      "schedule_a": {
+        "type": "string",
+        "enum": [
+          "yes",
+          "no"
+        ],
+        "description": "Schedule A needed."
+      },
+      "schedule_b": {
+        "type": "string",
+        "enum": [
+          "yes",
+          "no"
+        ],
+        "description": "Schedule B needed."
+      },
+      "schedule_c": {
+        "type": "string",
+        "enum": [
+          "yes",
+          "no"
+        ],
+        "description": "Schedule C needed."
+      },
+      "schedule_d_8949": {
+        "type": "string",
+        "enum": [
+          "yes",
+          "no"
+        ],
+        "description": "Schedule D with Form 8949 needed."
+      },
+      "schedule_e": {
+        "type": "string",
+        "enum": [
+          "yes",
+          "no"
+        ],
+        "description": "Schedule E needed."
+      },
+      "schedule_se": {
+        "type": "string",
+        "enum": [
+          "yes",
+          "no"
+        ],
+        "description": "Schedule SE needed."
+      },
+      "form_8863": {
+        "type": "string",
+        "enum": [
+          "yes",
+          "no"
+        ],
+        "description": "Form 8863 needed."
+      },
+      "records": {
+        "type": "array",
+        "description": "Every input record, in input order.",
+        "items": {
+          "type": "object",
+          "properties": {
+            "payer": {
+              "type": "string",
+              "x-from-fact": "records[].payer",
+              "description": "Payer name copied exactly."
+            },
+            "reports_on": {
+              "type": "string",
+              "enum": [
+                "form_1040",
+                "schedule_1",
+                "schedule_a",
+                "schedule_b",
+                "schedule_c",
+                "schedule_d_8949",
+                "schedule_e",
+                "form_8863",
+                "none"
+              ],
+              "description": "Form where this record is actually reported."
+            }
+          },
+          "required": [
+            "payer",
+            "reports_on"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": [
+      "interest_total",
+      "dividend_total",
+      "itemized_total",
+      "net_self_employment_profit",
+      "schedule_1",
+      "schedule_a",
+      "schedule_b",
+      "schedule_c",
+      "schedule_d_8949",
+      "schedule_e",
+      "schedule_se",
+      "form_8863",
+      "records"
+    ],
+    "additionalProperties": false
+  },
+  "facts_schema": {
+    "type": "object",
+    "description": "One taxpayer packet: the standard deduction and the list of records, in the order they appear.",
+    "properties": {
+      "standard_deduction": {
+        "type": "number",
+        "description": "Standard deduction in dollars stated for the taxpayer's filing status, without the $ sign or thousands separators in the value (14600)."
+      },
+      "records": {
+        "type": "array",
+        "description": "Each document or line item in the packet, in input order (typically 5 to 12 records).",
+        "items": {
+          "type": "object",
+          "properties": {
+            "payer": {
+              "type": "string",
+              "description": "Payer, employer, lender, bank, vendor or property name exactly as printed on the record, keeping suffixes such as Inc, Co or LLC and leaving out account numbers and dollar amounts (Harbor Supply Co)."
+            },
+            "record_type": {
+              "type": "string",
+              "description": "What kind of document or line item the record is.",
+              "enum": [
+                "w2_wages",
+                "self_employment_income",
+                "business_expense",
+                "interest_income",
+                "dividend_income",
+                "stock_sale",
+                "rental_income",
+                "retirement_distribution",
+                "social_security",
+                "unemployment",
+                "mortgage_interest",
+                "property_tax",
+                "charitable_gift",
+                "tuition",
+                "student_loan_interest",
+                "ira_contribution",
+                "estimated_tax_payment",
+                "personal_expense"
+              ],
+              "x-cues": {
+                "w2_wages": [
+                  "Form W-2",
+                  "W-2 wages"
+                ],
+                "self_employment_income": [
+                  "1099-NEC",
+                  "nonemployee compensation",
+                  "self-employed gross receipts"
+                ],
+                "business_expense": [
+                  "business expense",
+                  "Schedule C expense"
+                ],
+                "interest_income": [
+                  "1099-INT",
+                  "interest income"
+                ],
+                "dividend_income": [
+                  "1099-DIV",
+                  "ordinary dividends"
+                ],
+                "stock_sale": [
+                  "1099-B",
+                  "stock sale proceeds"
+                ],
+                "rental_income": [
+                  "rental income",
+                  "rent received"
+                ],
+                "retirement_distribution": [
+                  "1099-R",
+                  "pension distribution"
+                ],
+                "social_security": [
+                  "SSA-1099",
+                  "Social Security benefits"
+                ],
+                "unemployment": [
+                  "1099-G",
+                  "unemployment compensation"
+                ],
+                "mortgage_interest": [
+                  "Form 1098",
+                  "mortgage interest"
+                ],
+                "property_tax": [
+                  "property tax",
+                  "real estate tax"
+                ],
+                "charitable_gift": [
+                  "charitable contribution",
+                  "donation receipt"
+                ],
+                "tuition": [
+                  "1098-T",
+                  "tuition statement"
+                ],
+                "student_loan_interest": [
+                  "1098-E",
+                  "student loan interest"
+                ],
+                "ira_contribution": [
+                  "IRA contribution",
+                  "traditional IRA deposit"
+                ],
+                "estimated_tax_payment": [
+                  "estimated tax payment",
+                  "Form 1040-ES"
+                ],
+                "personal_expense": [
+                  "personal expense",
+                  "grocery receipt",
+                  "utility bill"
+                ]
+              }
+            },
+            "amount": {
+              "type": "number",
+              "description": "Dollar amount on the record (wages, interest, proceeds, rent, tuition, cost, gift), without the $ sign and thousands separators in the value (52300)."
+            }
+          },
+          "required": [
+            "payer",
+            "record_type",
+            "amount"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": [
+      "standard_deduction",
+      "records"
+    ],
+    "additionalProperties": false
+  },
+  "facts_examples": [
+    {
+      "standard_deduction": 14600,
+      "records": [
+        {
+          "payer": "Brightwater Foods Inc",
+          "record_type": "w2_wages",
+          "amount": 52300
+        },
+        {
+          "payer": "Lakeview Credit Union",
+          "record_type": "interest_income",
+          "amount": 1620
+        },
+        {
+          "payer": "Summit Index Funds",
+          "record_type": "dividend_income",
+          "amount": 300
+        },
+        {
+          "payer": "Harbor County Treasurer",
+          "record_type": "property_tax",
+          "amount": 4100
+        },
+        {
+          "payer": "Cedar Ridge Bank",
+          "record_type": "mortgage_interest",
+          "amount": 6200
+        },
+        {
+          "payer": "Riverside Food Pantry",
+          "record_type": "charitable_gift",
+          "amount": 900
+        },
+        {
+          "payer": "Harbor Supply Co",
+          "record_type": "self_employment_income",
+          "amount": 3000
+        },
+        {
+          "payer": "Paper Trail Office Supply",
+          "record_type": "business_expense",
+          "amount": 850
+        },
+        {
+          "payer": "Fresh Market",
+          "record_type": "personal_expense",
+          "amount": 212
+        }
+      ]
+    },
+    {
+      "standard_deduction": 14600,
+      "records": [
+        {
+          "payer": "Northgate Dental Group",
+          "record_type": "w2_wages",
+          "amount": 61000
+        },
+        {
+          "payer": "Pinecrest Brokerage",
+          "record_type": "stock_sale",
+          "amount": 8400
+        },
+        {
+          "payer": "Elm Street Unit 2",
+          "record_type": "rental_income",
+          "amount": 9600
+        },
+        {
+          "payer": "Cedar Ridge Bank",
+          "record_type": "mortgage_interest",
+          "amount": 10900
+        },
+        {
+          "payer": "Harbor County Treasurer",
+          "record_type": "property_tax",
+          "amount": 3200
+        },
+        {
+          "payer": "Riverside Food Pantry",
+          "record_type": "charitable_gift",
+          "amount": 1100
+        },
+        {
+          "payer": "Westfield State College",
+          "record_type": "tuition",
+          "amount": 4000
+        },
+        {
+          "payer": "Lakeview Credit Union",
+          "record_type": "interest_income",
+          "amount": 1500
+        },
+        {
+          "payer": "Paper Trail Office Supply",
+          "record_type": "business_expense",
+          "amount": 200
+        }
+      ]
+    },
+    {
+      "standard_deduction": 29200,
+      "records": [
+        {
+          "payer": "Oakline Retirement Plan",
+          "record_type": "retirement_distribution",
+          "amount": 18400.5
+        },
+        {
+          "payer": "Social Security Administration",
+          "record_type": "social_security",
+          "amount": 21600
+        },
+        {
+          "payer": "State Labor Department",
+          "record_type": "unemployment",
+          "amount": 2400
+        },
+        {
+          "payer": "Granite Federal Loans",
+          "record_type": "student_loan_interest",
+          "amount": 640
+        },
+        {
+          "payer": "Maple Advisors",
+          "record_type": "ira_contribution",
+          "amount": 3000
+        },
+        {
+          "payer": "Internal Revenue Service",
+          "record_type": "estimated_tax_payment",
+          "amount": 1200
+        },
+        {
+          "payer": "Stonebridge Design LLC",
+          "record_type": "self_employment_income",
+          "amount": 350
+        }
+      ]
+    }
+  ],
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "7362"
+  ]
+}
