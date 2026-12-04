@@ -1,0 +1,246 @@
+{
+  "id": "s0719",
+  "title": "Audio and Video Technicians: Notify supervisors when major equipment repairs are needed.",
+  "domain": "Arts, Design, Entertainment, Sports, and Media Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0719"
+  ],
+  "scope": "Read an AV equipment fault or repair log with a major-repair policy line and a supervisor name, decide per item whether the repair is major (estimate at or over the threshold, or manufacturer/vendor service required), and output the supervisor to notify, the per-item notice decision, reason and priority.",
+  "tags": [
+    "audio-video",
+    "equipment repair",
+    "escalation",
+    "supervisor notification"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1500,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is our equipment fault log and repair policy. Tell me which items are major repairs that I must report to my supervisor, and who to notify.",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "supervisor": {
+        "type": "string",
+        "x-from-fact": "supervisor",
+        "description": "Name of the supervisor to notify, copied from the input."
+      },
+      "overall": {
+        "type": "string",
+        "enum": [
+          "notify_supervisor",
+          "no_notice_needed"
+        ],
+        "description": "notify_supervisor if at least one item is a major repair, else no_notice_needed."
+      },
+      "notify_count": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Number of items whose decision is notify_supervisor."
+      },
+      "items": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "equipment": {
+              "type": "string",
+              "x-from-fact": "items[].equipment",
+              "description": "Equipment label copied from the log."
+            },
+            "decision": {
+              "type": "string",
+              "enum": [
+                "notify_supervisor",
+                "no_notice"
+              ],
+              "description": "notify_supervisor when the repair is major."
+            },
+            "reason": {
+              "type": "string",
+              "enum": [
+                "cost_at_or_over_threshold",
+                "vendor_service_required",
+                "cost_and_vendor",
+                "not_major"
+              ],
+              "description": "Why the repair is or is not major."
+            },
+            "priority": {
+              "type": "string",
+              "enum": [
+                "urgent",
+                "routine",
+                "none"
+              ],
+              "description": "urgent if major and the unit is down; routine if major and not down; none if not major."
+            }
+          },
+          "required": [
+            "equipment",
+            "decision",
+            "reason",
+            "priority"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": [
+      "supervisor",
+      "overall",
+      "notify_count",
+      "items"
+    ],
+    "additionalProperties": false
+  },
+  "facts_schema": {
+    "type": "object",
+    "properties": {
+      "site": {
+        "type": "string",
+        "description": "The site, venue or facility name exactly as written in the log heading, no punctuation added (`Eastgate Broadcast Center`)."
+      },
+      "supervisor": {
+        "type": "string",
+        "description": "The full name of the supervisor to notify, as written, without a job title (`Dana Whitlock`)."
+      },
+      "major_threshold": {
+        "type": "number",
+        "description": "The policy repair-cost threshold in dollars, as a plain number without the dollar sign or thousands commas. An estimate equal to it is major."
+      },
+      "items": {
+        "type": "array",
+        "description": "One entry per log line, in log order.",
+        "items": {
+          "type": "object",
+          "properties": {
+            "equipment": {
+              "type": "string",
+              "description": "The equipment label as written in the log line, including any room or model text (`Studio B Mixing Console`)."
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "working",
+                "degraded",
+                "down"
+              ],
+              "description": "Current condition of the unit.",
+              "x-cues": {
+                "working": [
+                  "still working",
+                  "operational",
+                  "in service"
+                ],
+                "degraded": [
+                  "degraded",
+                  "intermittent",
+                  "limited use"
+                ],
+                "down": [
+                  "down",
+                  "out of service",
+                  "dead"
+                ]
+              }
+            },
+            "service": {
+              "type": "string",
+              "enum": [
+                "in_house",
+                "vendor_required"
+              ],
+              "description": "Who must do the repair.",
+              "x-cues": {
+                "in_house": [
+                  "in-house",
+                  "bench repair",
+                  "reseat",
+                  "cable swap"
+                ],
+                "vendor_required": [
+                  "factory depot",
+                  "manufacturer service",
+                  "send to vendor"
+                ]
+              }
+            },
+            "repair_cost": {
+              "type": "number",
+              "description": "The repair estimate in dollars as a plain number, no dollar sign or thousands commas."
+            }
+          },
+          "required": [
+            "equipment",
+            "status",
+            "service",
+            "repair_cost"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": [
+      "site",
+      "supervisor",
+      "major_threshold",
+      "items"
+    ],
+    "additionalProperties": false
+  },
+  "facts_examples": [
+    {
+      "site": "Eastgate Broadcast Center",
+      "supervisor": "Dana Whitlock",
+      "major_threshold": 5000,
+      "items": [
+        {
+          "equipment": "Studio B Mixing Console",
+          "status": "working",
+          "service": "in_house",
+          "repair_cost": 350
+        },
+        {
+          "equipment": "Camera 3 Sensor Block",
+          "status": "down",
+          "service": "vendor_required",
+          "repair_cost": 2800
+        },
+        {
+          "equipment": "Lobby Display Wall",
+          "status": "degraded",
+          "service": "in_house",
+          "repair_cost": 5000
+        }
+      ]
+    },
+    {
+      "site": "Harbor Arena",
+      "supervisor": "Luis Okafor",
+      "major_threshold": 12000,
+      "items": [
+        {
+          "equipment": "Rack 2 Audio Router",
+          "status": "working",
+          "service": "in_house",
+          "repair_cost": 900.5
+        },
+        {
+          "equipment": "Scoreboard Video Processor",
+          "status": "down",
+          "service": "in_house",
+          "repair_cost": 14250
+        }
+      ]
+    }
+  ],
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "3980"
+  ]
+}
