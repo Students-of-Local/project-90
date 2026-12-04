@@ -1,0 +1,136 @@
+{
+  "id": "s0052",
+  "title": "Clinical Research Coordinators: Participate in preparation and management of research budgets and monetary disbursements",
+  "domain": "management",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0052"
+  ],
+  "scope": "Given a clinical study budget appropriation together with payroll, purchasing and disbursement registers, reconcile planned versus actual spend per budget line and report the status and remaining balance for each line.",
+  "tags": [
+    "budget",
+    "disbursement",
+    "clinical-research",
+    "reconciliation"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is a study budget and the spend registers for it. Reconcile planned against actual disbursements for each budget line and tell me the status and remaining balance of each line.",
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "study",
+      "lines"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "study": {
+        "type": "string",
+        "x-from-fact": "study_name"
+      },
+      "lines": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "line",
+            "planned",
+            "disbursed",
+            "remaining",
+            "status"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "line": {
+              "type": "string",
+              "x-from-fact": "budget_lines[].line"
+            },
+            "planned": {
+              "type": "integer"
+            },
+            "disbursed": {
+              "type": "integer"
+            },
+            "remaining": {
+              "type": "integer"
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "under",
+                "on_plan",
+                "over"
+              ]
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_schema": {
+    "type": "object",
+    "required": [
+      "study_name",
+      "budget_lines"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "study_name": {
+        "type": "string",
+        "description": "The study name exactly as written in the appropriation header, without the trailing protocol number."
+      },
+      "budget_lines": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "line",
+            "planned",
+            "disbursed"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "line": {
+              "type": "string",
+              "description": "The budget line label exactly as written in the appropriation, such as `Site Staff Salaries`."
+            },
+            "planned": {
+              "type": "integer",
+              "description": "Planned amount in whole dollars from the appropriation line."
+            },
+            "disbursed": {
+              "type": "integer",
+              "description": "Total actually disbursed against that line in whole dollars, summed from the register rows."
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "study_name": "Harbor Cardiac Trial",
+      "budget_lines": [
+        {
+          "line": "Site Staff Salaries",
+          "planned": 120000,
+          "disbursed": 118500
+        },
+        {
+          "line": "Patient Travel",
+          "planned": 9000,
+          "disbursed": 9800
+        }
+      ]
+    }
+  ],
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "15586"
+  ]
+}
