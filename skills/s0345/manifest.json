@@ -1,0 +1,116 @@
+{
+  "id": "s0345",
+  "title": "Back up network data",
+  "domain": "data-extract",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0345"
+  ],
+  "scope": "Given a backup job log or schedule for a network data set, report the backup status, the source, the destination, and the timing of the most recent backup.",
+  "tags": [
+    "backup",
+    "network",
+    "log"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "From this network backup log, tell me the source, destination, status and time of the last backup.",
+  "facts_schema": {
+    "type": "object",
+    "required": [
+      "source",
+      "destination",
+      "status",
+      "last_run"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "source": {
+        "type": "string",
+        "description": "The network share or device name being backed up, exactly as written in the log (e.g. `FS-NORTH-01`)."
+      },
+      "destination": {
+        "type": "string",
+        "description": "The backup target name exactly as written (e.g. `VAULT-B2`)."
+      },
+      "status": {
+        "type": "string",
+        "enum": [
+          "success",
+          "partial",
+          "failed"
+        ],
+        "description": "Backup result.",
+        "x-cues": {
+          "success": [
+            "completed",
+            "success",
+            "ok"
+          ],
+          "partial": [
+            "partial",
+            "warnings"
+          ],
+          "failed": [
+            "failed",
+            "error",
+            "aborted"
+          ]
+        }
+      },
+      "last_run": {
+        "type": "string",
+        "description": "Timestamp of the most recent run as written, date and time only."
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "source": "FS-NORTH-01",
+      "destination": "VAULT-B2",
+      "status": "success",
+      "last_run": "2026-03-14 02:10"
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "source",
+      "destination",
+      "status",
+      "last_run"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "source": {
+        "type": "string",
+        "x-from-fact": "source"
+      },
+      "destination": {
+        "type": "string",
+        "x-from-fact": "destination"
+      },
+      "status": {
+        "type": "string",
+        "enum": [
+          "success",
+          "partial",
+          "failed"
+        ]
+      },
+      "last_run": {
+        "type": "string",
+        "format": "date-time"
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "19004"
+  ]
+}
