@@ -1,0 +1,168 @@
+{
+  "id": "s0170",
+  "title": "Business Continuity Planners: Prepare reports summarizing operational results, financial performance, or accomplishments",
+  "domain": "business-reporting",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0170"
+  ],
+  "scope": "Given a work packet of operational and financial records for a set of objectives, produce a structured summary report of results against each objective: achieved or missed, the measured value, the target, and the variance.",
+  "tags": [
+    "report",
+    "summary",
+    "objectives",
+    "variance",
+    "operations"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Summarize the operational and financial results against each objective in this packet: for each objective give the target, the actual value, whether it was achieved, and the variance.",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "report_period": {
+        "type": "string",
+        "x-from-fact": "period"
+      },
+      "objectives": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "objective": {
+              "type": "string",
+              "x-from-fact": "objectives[].name"
+            },
+            "target": {
+              "type": "number"
+            },
+            "actual": {
+              "type": "number"
+            },
+            "variance": {
+              "type": "number"
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "achieved",
+                "missed"
+              ]
+            }
+          },
+          "required": [
+            "objective",
+            "target",
+            "actual",
+            "variance",
+            "status"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "overall_status": {
+        "type": "string",
+        "enum": [
+          "all_achieved",
+          "partially_achieved",
+          "none_achieved"
+        ]
+      }
+    },
+    "required": [
+      "report_period",
+      "objectives",
+      "overall_status"
+    ],
+    "additionalProperties": false
+  },
+  "facts_schema": {
+    "type": "object",
+    "properties": {
+      "period": {
+        "type": "string",
+        "description": "The reporting period label exactly as written in the packet header (e.g. `FY2025 Q3`)."
+      },
+      "objectives": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "description": "The objective name exactly as written in the packet, original capitalization, without any trailing code."
+            },
+            "target": {
+              "type": "number",
+              "description": "The target value for the objective as a plain number, thousands separators removed."
+            },
+            "actual": {
+              "type": "number",
+              "description": "The measured actual value as a plain number, thousands separators removed."
+            },
+            "direction": {
+              "type": "string",
+              "enum": [
+                "at_least",
+                "at_most"
+              ],
+              "description": "at_least when higher is better; at_most when lower is better.",
+              "x-cues": {
+                "at_least": [
+                  "minimum",
+                  "at least",
+                  "target floor"
+                ],
+                "at_most": [
+                  "maximum",
+                  "at most",
+                  "not to exceed"
+                ]
+              }
+            }
+          },
+          "required": [
+            "name",
+            "target",
+            "actual",
+            "direction"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": [
+      "period",
+      "objectives"
+    ],
+    "additionalProperties": false
+  },
+  "facts_examples": [
+    {
+      "period": "FY2025 Q3",
+      "objectives": [
+        {
+          "name": "Recovery Drill Completion",
+          "target": 12,
+          "actual": 10,
+          "direction": "at_least"
+        },
+        {
+          "name": "Backup Failure Rate",
+          "target": 2,
+          "actual": 1,
+          "direction": "at_most"
+        }
+      ]
+    }
+  ],
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "15959"
+  ]
+}
