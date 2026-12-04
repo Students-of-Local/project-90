@@ -227,6 +227,26 @@ class AutoCorrectCase(QueueHarness):
                 "Write this build so that does not happen again."
         self.assertEqual([(ctx.stage, ctx.feedback) for ctx in seen[:2]], [("spec", block), ("generator", block)])
 
+    def test_dev_coverage_case_10_a_coverage_gate_rewinds_with_its_reason_and_hint(self) -> None:
+        reason = "dev coverage: narrower: The cases only total one invoice; the task reconciles ledgers."
+        seen: list = []
+        self.resume(failing("dev_eval", DeterministicGate(reason), seen))
+        self.assertEqual([ctx.stage for ctx in seen], ["spec", "generator", "dev_eval"])  # no second try
+        self.assertEqual(self.where(), ("claimed", "queued", 0))
+        [line] = self.lines("rewinds.jsonl")
+        self.assertEqual((line["cause"], line["failure_class"], line["failed_stage"]), ("auto", "writer", "dev_eval"))
+        self.assertIn("rewound automatically (1 of 2)", self.family()["parked_reason"])
+        seen = []
+        self.resume(failing("dev_eval", QueueError("other"), seen))
+        hint = ("A coverage checker from another model family read each task statement with the dev and validation "
+                "cases and judged them narrower. Write the facts schema, the facts examples and the generators so the "
+                "cases do every action the statement names, on realistic and varied work documents a worker in that "
+                "occupation gets, not a narrower or easier part of it.")
+        block = f"An earlier build of this family failed: {reason}.\n{hint}\nWrite this build so that does not happen again."
+        self.assertEqual(feedback_block(reason), block)
+        self.assertEqual([(ctx.stage, ctx.feedback) for ctx in seen[:2]], [("spec", block), ("generator", block)])
+        self.assertIn("judged them different.", feedback_block("dev coverage: different: Another task."))
+
     def test_case_4_the_generator_gets_the_dev_miss_hint(self) -> None:
         self.resume(failing("dev_eval", QueueError(MISS)), 3)
         seen: list = []

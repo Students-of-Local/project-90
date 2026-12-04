@@ -76,6 +76,16 @@ def coverage_checker(authors: Iterable[str]) -> tuple[str, str]:
     return by_family["google"] if "anthropic" in families else by_family["anthropic"]
 
 
+def coverage_user_text(system: str, task_id: str, title: str, onet_soc: str, statement: str,
+                       cases: Iterable[str]) -> str:
+    """The coverage checker's prompt for one task: the binding check (held-out cases) and dev_eval's early check (dev
+    and validation cases) both build it here, so the two cannot drift. `cases` are the committed JSONL lines."""
+    return "\n".join([
+        system, "", "---", "", f"Task ID: {task_id}", f"Occupation: {title} (O*NET-SOC {onet_soc})",
+        f"Task statement: {statement}", "", "Held-out cases:", *cases,
+    ])
+
+
 def student_eval(skill_id: str, mode: str, root: Path, model: str, sandbox=None) -> dict:
     from p90.runner import evaluate_skill
 
@@ -368,11 +378,8 @@ class Grader:
             if tid in bound:
                 continue
             cases = [line for line in lines if line.strip() and json.loads(line).get("sample_no") == task["sample_no"]]
-            prompt = "\n".join([
-                system, "", "---", "", f"Task ID: {tid}",
-                f"Occupation: {titles.get(tid, 'unknown')} (O*NET-SOC {task['onet_soc']})",
-                f"Task statement: {task['statement']}", "", "Held-out cases:", *cases,
-            ])
+            prompt = coverage_user_text(system, tid, titles.get(tid, "unknown"), task["onet_soc"], task["statement"],
+                                        cases)
             result = self.router.route(
                 kind, prompt, COVERAGE_MAX_TOKENS, family_id=sid, stage="coverage",
                 response_schema=COVERAGE_RESPONSE_SCHEMA,
