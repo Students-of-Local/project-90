@@ -1,0 +1,164 @@
+{
+  "id": "s0839",
+  "title": "Medical Dosimetrists: Plan the use of beam modifying devices, such as compensators, shields, and wedge filters",
+  "domain": "Healthcare Practitioners and Technical Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0839"
+  ],
+  "scope": "Given a radiation treatment prescription and beam/anatomy parameters, select and specify beam modifying devices (compensator, shield, wedge filter) to deliver the dose safely and effectively; output the device plan.",
+  "tags": [
+    "dosimetry",
+    "radiation-therapy",
+    "beam-modifiers",
+    "wedge",
+    "compensator",
+    "shielding"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Plan the use of beam modifying devices (compensators, shields, wedge filters) for this radiation treatment and state the device plan.",
+  "facts_schema": {
+    "type": "object",
+    "required": [
+      "treatment_site",
+      "prescribed_dose_cgy",
+      "fractions",
+      "beam_energy_mv",
+      "field_width_cm",
+      "sensitive_organ",
+      "organ_dose_limit_cgy",
+      "surface_contour_irregular",
+      "wedge_angle_deg"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "treatment_site": {
+        "type": "string",
+        "description": "the anatomical site name as written in the plan (e.g. `Left Breast`)"
+      },
+      "prescribed_dose_cgy": {
+        "type": "number",
+        "description": "total prescribed dose in cGy"
+      },
+      "fractions": {
+        "type": "integer",
+        "description": "number of fractions"
+      },
+      "beam_energy_mv": {
+        "type": "number",
+        "description": "photon beam energy in MV"
+      },
+      "field_width_cm": {
+        "type": "number",
+        "description": "field width in cm"
+      },
+      "sensitive_organ": {
+        "type": "string",
+        "description": "name of the nearby organ at risk as written (e.g. `Left Lung`)"
+      },
+      "organ_dose_limit_cgy": {
+        "type": "number",
+        "description": "maximum allowed dose to the organ at risk in cGy"
+      },
+      "surface_contour_irregular": {
+        "type": "string",
+        "enum": [
+          "yes",
+          "no"
+        ],
+        "x-cues": {
+          "yes": [
+            "irregular surface",
+            "contour irregular",
+            "uneven surface"
+          ],
+          "no": [
+            "flat surface",
+            "regular surface",
+            "contour regular"
+          ]
+        },
+        "description": "whether the entrance surface is irregular"
+      },
+      "wedge_angle_deg": {
+        "type": "number",
+        "description": "requested wedge angle in degrees, 0 if none requested"
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "treatment_site": "Left Breast",
+      "prescribed_dose_cgy": 5000,
+      "fractions": 25,
+      "beam_energy_mv": 6,
+      "field_width_cm": 14,
+      "sensitive_organ": "Left Lung",
+      "organ_dose_limit_cgy": 2000,
+      "surface_contour_irregular": "no",
+      "wedge_angle_deg": 30
+    },
+    {
+      "treatment_site": "Nasal Cavity",
+      "prescribed_dose_cgy": 6000,
+      "fractions": 30,
+      "beam_energy_mv": 10,
+      "field_width_cm": 8,
+      "sensitive_organ": "Left Eye",
+      "organ_dose_limit_cgy": 1000,
+      "surface_contour_irregular": "yes",
+      "wedge_angle_deg": 0
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "treatment_site",
+      "devices",
+      "shielding_required",
+      "organ_at_risk"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "treatment_site": {
+        "type": "string",
+        "x-from-fact": "treatment_site"
+      },
+      "devices": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "enum": [
+            "compensator",
+            "shield",
+            "wedge_filter",
+            "none"
+          ]
+        },
+        "minItems": 1,
+        "maxItems": 3
+      },
+      "shielding_required": {
+        "type": "string",
+        "enum": [
+          "yes",
+          "no"
+        ]
+      },
+      "organ_at_risk": {
+        "type": "string",
+        "x-from-fact": "sensitive_organ"
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "22848"
+  ]
+}
