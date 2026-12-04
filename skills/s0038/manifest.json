@@ -1,0 +1,390 @@
+{
+  "id": "s0038",
+  "title": "Treasurers and Controllers: Compute, withhold, and account for all payroll deductions.",
+  "domain": "Management Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0038"
+  ],
+  "scope": "Input is a payroll register for one pay period (company, tax rates, wage base, federal withholding table, and 2-4 employees with gross pay, 401k percent, health premium, year-to-date Social Security wages, garnishment). Output is one JSON object with each employee's computed and withheld deductions, net pay, and the payroll totals to account for (liabilities, employer match, federal deposit).",
+  "tags": [
+    "payroll",
+    "withholding",
+    "deductions",
+    "net pay",
+    "FICA",
+    "controller"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 2048,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is our payroll register for this pay period with the tax rates and withholding table. Work out every payroll deduction for each employee, the net pay, and the totals we must account for (federal deposit, state tax, retirement, garnishments, health premiums).",
+  "facts_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "company",
+      "ss_rate_percent",
+      "ss_wage_base",
+      "medicare_rate_percent",
+      "state_rate_percent",
+      "withholding_table",
+      "employees"
+    ],
+    "properties": {
+      "company": {
+        "type": "string",
+        "description": "the employer name exactly as written in the register header, e.g. `Harbor Supply Co`, with no trailing punctuation"
+      },
+      "ss_rate_percent": {
+        "type": "number",
+        "x-percent": true,
+        "description": "Social Security rate in percent, same for employee and employer, e.g. 6.2 for 6.2%"
+      },
+      "ss_wage_base": {
+        "type": "number",
+        "description": "annual Social Security wage base in dollars, digits only, e.g. 168600"
+      },
+      "medicare_rate_percent": {
+        "type": "number",
+        "x-percent": true,
+        "description": "Medicare rate in percent, same for employee and employer, e.g. 1.45 for 1.45%"
+      },
+      "state_rate_percent": {
+        "type": "number",
+        "x-percent": true,
+        "description": "flat state income tax rate in percent, applied to federal taxable wages"
+      },
+      "withholding_table": {
+        "type": "array",
+        "description": "per-pay-period federal withholding table rows, several rows for each filing status",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "filing_status",
+            "over",
+            "base_tax",
+            "rate_percent"
+          ],
+          "properties": {
+            "filing_status": {
+              "type": "string",
+              "enum": [
+                "single",
+                "married"
+              ],
+              "x-cues": {
+                "single": [
+                  "Single",
+                  "single"
+                ],
+                "married": [
+                  "Married",
+                  "married"
+                ]
+              },
+              "description": "which table the row belongs to: single or married"
+            },
+            "over": {
+              "type": "number",
+              "description": "the row applies to taxable wages over this dollar amount"
+            },
+            "base_tax": {
+              "type": "number",
+              "description": "dollar tax at the start of the row"
+            },
+            "rate_percent": {
+              "type": "number",
+              "x-percent": true,
+              "description": "percent of the wages above the over amount"
+            }
+          }
+        }
+      },
+      "employees": {
+        "type": "array",
+        "description": "employees in register order",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "name",
+            "filing_status",
+            "gross_pay",
+            "retirement_percent",
+            "health_premium",
+            "ytd_ss_wages",
+            "garnishment"
+          ],
+          "properties": {
+            "name": {
+              "type": "string",
+              "description": "employee full name exactly as written in the register, e.g. `Dana Ortiz`"
+            },
+            "filing_status": {
+              "type": "string",
+              "enum": [
+                "single",
+                "married"
+              ],
+              "x-cues": {
+                "single": [
+                  "Single",
+                  "single"
+                ],
+                "married": [
+                  "Married",
+                  "married"
+                ]
+              },
+              "description": "the employee's filing status: single or married"
+            },
+            "gross_pay": {
+              "type": "number",
+              "description": "gross pay for this period in dollars"
+            },
+            "retirement_percent": {
+              "type": "number",
+              "x-percent": true,
+              "description": "401k deferral percent of gross pay (pre-tax for income tax, not for FICA)"
+            },
+            "health_premium": {
+              "type": "number",
+              "description": "pre-tax health premium withheld this period in dollars (exempt from income tax and FICA)"
+            },
+            "ytd_ss_wages": {
+              "type": "number",
+              "description": "Social Security wages already paid this year before this pay period, in dollars"
+            },
+            "garnishment": {
+              "type": "number",
+              "description": "post-tax court-ordered garnishment withheld this period in dollars, 0 if none"
+            }
+          }
+        }
+      }
+    }
+  },
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "company",
+      "employees",
+      "totals"
+    ],
+    "properties": {
+      "company": {
+        "type": "string",
+        "x-from-fact": "company",
+        "description": "company name copied from the register"
+      },
+      "employees": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "name",
+            "gross_pay",
+            "retirement",
+            "health_premium",
+            "fit_wages",
+            "ss_wages",
+            "federal_tax",
+            "social_security",
+            "medicare",
+            "state_tax",
+            "garnishment",
+            "total_deductions",
+            "net_pay",
+            "ss_limit"
+          ],
+          "properties": {
+            "name": {
+              "type": "string",
+              "x-from-fact": "employees[].name",
+              "description": "employee name copied from the register"
+            },
+            "gross_pay": {
+              "type": "number"
+            },
+            "retirement": {
+              "type": "number"
+            },
+            "health_premium": {
+              "type": "number"
+            },
+            "fit_wages": {
+              "type": "number"
+            },
+            "ss_wages": {
+              "type": "number"
+            },
+            "federal_tax": {
+              "type": "number"
+            },
+            "social_security": {
+              "type": "number"
+            },
+            "medicare": {
+              "type": "number"
+            },
+            "state_tax": {
+              "type": "number"
+            },
+            "garnishment": {
+              "type": "number"
+            },
+            "total_deductions": {
+              "type": "number"
+            },
+            "net_pay": {
+              "type": "number"
+            },
+            "ss_limit": {
+              "type": "string",
+              "enum": [
+                "capped",
+                "not_capped"
+              ],
+              "description": "capped only when the wage base cut Social Security wages below FICA wages"
+            }
+          }
+        }
+      },
+      "totals": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "total_gross",
+          "total_deductions",
+          "total_net_pay",
+          "employer_fica",
+          "federal_deposit",
+          "state_tax_payable",
+          "retirement_payable",
+          "garnishments_payable",
+          "health_premiums_payable"
+        ],
+        "properties": {
+          "total_gross": {
+            "type": "number"
+          },
+          "total_deductions": {
+            "type": "number"
+          },
+          "total_net_pay": {
+            "type": "number"
+          },
+          "employer_fica": {
+            "type": "number"
+          },
+          "federal_deposit": {
+            "type": "number"
+          },
+          "state_tax_payable": {
+            "type": "number"
+          },
+          "retirement_payable": {
+            "type": "number"
+          },
+          "garnishments_payable": {
+            "type": "number"
+          },
+          "health_premiums_payable": {
+            "type": "number"
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "company": "Harbor Supply Co",
+      "ss_rate_percent": 6.2,
+      "ss_wage_base": 168600,
+      "medicare_rate_percent": 1.45,
+      "state_rate_percent": 4,
+      "withholding_table": [
+        {
+          "filing_status": "single",
+          "over": 0,
+          "base_tax": 0,
+          "rate_percent": 0
+        },
+        {
+          "filing_status": "single",
+          "over": 500,
+          "base_tax": 0,
+          "rate_percent": 10
+        },
+        {
+          "filing_status": "single",
+          "over": 1500,
+          "base_tax": 100,
+          "rate_percent": 12
+        },
+        {
+          "filing_status": "single",
+          "over": 3500,
+          "base_tax": 340,
+          "rate_percent": 22
+        },
+        {
+          "filing_status": "married",
+          "over": 0,
+          "base_tax": 0,
+          "rate_percent": 0
+        },
+        {
+          "filing_status": "married",
+          "over": 1000,
+          "base_tax": 0,
+          "rate_percent": 10
+        },
+        {
+          "filing_status": "married",
+          "over": 3000,
+          "base_tax": 200,
+          "rate_percent": 12
+        },
+        {
+          "filing_status": "married",
+          "over": 7000,
+          "base_tax": 680,
+          "rate_percent": 22
+        }
+      ],
+      "employees": [
+        {
+          "name": "Dana Ortiz",
+          "filing_status": "single",
+          "gross_pay": 2000,
+          "retirement_percent": 5,
+          "health_premium": 100,
+          "ytd_ss_wages": 10000,
+          "garnishment": 0
+        },
+        {
+          "name": "Priya Nair",
+          "filing_status": "married",
+          "gross_pay": 6000,
+          "retirement_percent": 10,
+          "health_premium": 200,
+          "ytd_ss_wages": 166000,
+          "garnishment": 150
+        }
+      ]
+    }
+  ],
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "8873"
+  ]
+}
