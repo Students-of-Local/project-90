@@ -31,6 +31,8 @@ def _iter_test_ids(suite: unittest.TestSuite) -> Iterable[str]:
         if isinstance(item, unittest.TestSuite):
             yield from _iter_test_ids(item)
         else:
+            if item.id().startswith("unittest.loader._FailedTest."):
+                raise RuntimeError(f"Failed to import test module: {item.id()}")
             yield item.id()
 
 
@@ -86,7 +88,7 @@ def _run_worker(start_dir: str, top_level_dir: str) -> int:
         "elapsed": round(elapsed, 3),
         "output": buf.getvalue() if not res.wasSuccessful() else "",
     }
-    print(f"{RESULT_PREFIX}{json.dumps(payload)}", flush=True)
+    print(f"\n{RESULT_PREFIX}{json.dumps(payload)}", flush=True)
     return 0 if payload["ok"] else 1
 
 

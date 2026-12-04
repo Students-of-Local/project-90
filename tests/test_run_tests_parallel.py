@@ -34,9 +34,11 @@ class ParallelTestRunnerTests(unittest.TestCase):
             tdir.mkdir()
             (tdir / "__init__.py").write_text("", encoding="utf-8")
             (tdir / "test_ok.py").write_text(
-                "import unittest\n"
+                "import sys, unittest\n"
                 "class Ok(unittest.TestCase):\n"
-                "    def test_a(self): self.assertEqual(1 + 1, 2)\n"
+                "    def test_a(self):\n"
+                "        sys.stdout.write('no-newline')\n"
+                "        self.assertEqual(1 + 1, 2)\n"
                 "    def test_b(self): self.assertTrue(True)\n",
                 encoding="utf-8",
             )
