@@ -1,0 +1,341 @@
+{
+  "id": "s0274",
+  "title": "Statisticians: prepare survey data by organizing, checking for inaccuracies, adjusting and weighting",
+  "domain": "Computer and Mathematical Occupations",
+  "version": "0.2.0",
+  "fulfills": [
+    "s0274"
+  ],
+  "scope": "Given a raw survey data file plus a codebook (valid range, missing code, replacement value, regional population totals), output one record per raw row with sort position, validity status, adjusted value and post-stratification weight.",
+  "tags": [
+    "statistics",
+    "data cleaning",
+    "weighting",
+    "survey"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 3000,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is a raw survey data file and its codebook. Organize the records, check them for inaccuracies (duplicates, missing codes, out-of-range values), adjust the bad values as the codebook says, and compute a weight for each record.",
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "records"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "records": {
+        "type": "array",
+        "description": "One entry per raw data row, in the same order as the input rows.",
+        "items": {
+          "type": "object",
+          "required": [
+            "record_id",
+            "sort_position",
+            "status",
+            "adjusted_value",
+            "weight"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "record_id": {
+              "type": "string",
+              "x-from-fact": "records[].record_id",
+              "description": "Record ID copied exactly from the raw file."
+            },
+            "sort_position": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Position 1..n when records are ordered by region (east, north, south, west) then by input order."
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "ok",
+                "duplicate",
+                "missing",
+                "out_of_range"
+              ],
+              "description": "Inaccuracy check result."
+            },
+            "adjusted_value": {
+              "type": "integer",
+              "description": "Value after codebook adjustment."
+            },
+            "weight": {
+              "type": "number",
+              "minimum": 0,
+              "description": "Region population divided by kept records in the region, 2 decimals; 0 for duplicates."
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_schema": {
+    "type": "object",
+    "required": [
+      "valid_min",
+      "valid_max",
+      "missing_code",
+      "fill_value",
+      "populations",
+      "records"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "valid_min": {
+        "type": "integer",
+        "description": "Lowest valid value of the measured variable per the codebook, digits only (no units)."
+      },
+      "valid_max": {
+        "type": "integer",
+        "description": "Highest valid value of the measured variable per the codebook, digits only (no units)."
+      },
+      "missing_code": {
+        "type": "integer",
+        "description": "The codebook's numeric code meaning no answer (for example -9 or 999). It lies outside or inside the valid range and is checked first."
+      },
+      "fill_value": {
+        "type": "integer",
+        "description": "The value the codebook says to substitute for a missing-code entry when adjusting."
+      },
+      "populations": {
+        "type": "array",
+        "description": "Codebook population total for each region that appears in the records.",
+        "items": {
+          "type": "object",
+          "required": [
+            "region",
+            "population"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "region": {
+              "type": "string",
+              "enum": [
+                "east",
+                "north",
+                "south",
+                "west"
+              ],
+              "x-cues": {
+                "east": [
+                  "East",
+                  "east",
+                  "EAST"
+                ],
+                "north": [
+                  "North",
+                  "north",
+                  "NORTH"
+                ],
+                "south": [
+                  "South",
+                  "south",
+                  "SOUTH"
+                ],
+                "west": [
+                  "West",
+                  "west",
+                  "WEST"
+                ]
+              },
+              "x-task-values": {
+                "8957": [
+                  "east",
+                  "north",
+                  "south",
+                  "west"
+                ]
+              },
+              "description": "Region the population total belongs to."
+            },
+            "population": {
+              "type": "integer",
+              "description": "Population total of the region, digits only (thousands separators removed)."
+            }
+          }
+        }
+      },
+      "records": {
+        "type": "array",
+        "description": "Raw data rows in file order. The same record ID may appear on more than one row (a duplicate entry).",
+        "items": {
+          "type": "object",
+          "required": [
+            "record_id",
+            "region",
+            "value"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "record_id": {
+              "type": "string",
+              "description": "Record ID exactly as written in the ID column, with its prefix and hyphen, for example HS-04 (no extra spaces)."
+            },
+            "region": {
+              "type": "string",
+              "enum": [
+                "east",
+                "north",
+                "south",
+                "west"
+              ],
+              "x-cues": {
+                "east": [
+                  "East",
+                  "east",
+                  "EAST"
+                ],
+                "north": [
+                  "North",
+                  "north",
+                  "NORTH"
+                ],
+                "south": [
+                  "South",
+                  "south",
+                  "SOUTH"
+                ],
+                "west": [
+                  "West",
+                  "west",
+                  "WEST"
+                ]
+              },
+              "x-task-values": {
+                "8957": [
+                  "east",
+                  "north",
+                  "south",
+                  "west"
+                ]
+              },
+              "description": "Region the record belongs to."
+            },
+            "value": {
+              "type": "integer",
+              "description": "The raw value in the measurement column as written (may be the missing code or out of range), thousands separators removed, minus sign kept."
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "valid_min": 0,
+      "valid_max": 60,
+      "missing_code": -9,
+      "fill_value": 40,
+      "populations": [
+        {
+          "region": "east",
+          "population": 1200
+        },
+        {
+          "region": "north",
+          "population": 900
+        }
+      ],
+      "records": [
+        {
+          "record_id": "HS-01",
+          "region": "north",
+          "value": 38
+        },
+        {
+          "record_id": "HS-02",
+          "region": "east",
+          "value": -9
+        },
+        {
+          "record_id": "HS-03",
+          "region": "north",
+          "value": 72
+        },
+        {
+          "record_id": "HS-04",
+          "region": "east",
+          "value": 45
+        },
+        {
+          "record_id": "HS-02",
+          "region": "east",
+          "value": 41
+        },
+        {
+          "record_id": "HS-05",
+          "region": "north",
+          "value": 30
+        }
+      ]
+    },
+    {
+      "valid_min": 1,
+      "valid_max": 12,
+      "missing_code": 99,
+      "fill_value": 6,
+      "populations": [
+        {
+          "region": "south",
+          "population": 48200
+        },
+        {
+          "region": "west",
+          "population": 15750
+        },
+        {
+          "region": "east",
+          "population": 20100
+        }
+      ],
+      "records": [
+        {
+          "record_id": "Q7-310",
+          "region": "west",
+          "value": 5
+        },
+        {
+          "record_id": "Q7-311",
+          "region": "south",
+          "value": 99
+        },
+        {
+          "record_id": "Q7-312",
+          "region": "south",
+          "value": 0
+        },
+        {
+          "record_id": "Q7-313",
+          "region": "east",
+          "value": 14
+        },
+        {
+          "record_id": "Q7-314",
+          "region": "south",
+          "value": 9
+        },
+        {
+          "record_id": "Q7-310",
+          "region": "west",
+          "value": 5
+        },
+        {
+          "record_id": "Q7-315",
+          "region": "east",
+          "value": 7
+        }
+      ]
+    }
+  ],
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "8957"
+  ]
+}
