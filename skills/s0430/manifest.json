@@ -1,0 +1,196 @@
+{
+  "id": "s0430",
+  "title": "Solar Energy Systems Engineers: Perform computer simulation of solar photovoltaic (PV) generation system performance",
+  "domain": "Architecture and Engineering Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0430"
+  ],
+  "scope": "Given a PV array and site specification with irradiance and loss data, compute annual AC energy production, performance ratio, and specific yield for a simulated PV generation system.",
+  "tags": [
+    "solar",
+    "photovoltaic",
+    "simulation",
+    "energy-production",
+    "performance-ratio"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Simulate the performance of this solar PV system from its site, array, irradiance and loss data and report the annual energy production, performance ratio and specific yield.",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "system_name": {
+        "type": "string",
+        "x-from-fact": "system.name"
+      },
+      "annual_ac_energy_kwh": {
+        "type": "number"
+      },
+      "performance_ratio": {
+        "type": "number"
+      },
+      "specific_yield_kwh_per_kwp": {
+        "type": "number"
+      },
+      "optimization_note": {
+        "type": "string",
+        "enum": [
+          "loss-dominant-soiling",
+          "loss-dominant-temperature",
+          "loss-dominant-wiring",
+          "no-dominant-loss"
+        ]
+      }
+    },
+    "required": [
+      "system_name",
+      "annual_ac_energy_kwh",
+      "performance_ratio",
+      "specific_yield_kwh_per_kwp",
+      "optimization_note"
+    ],
+    "additionalProperties": false
+  },
+  "facts_schema": {
+    "type": "object",
+    "properties": {
+      "system": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "the system name exactly as written, including any suffix such as Array or Plant"
+          },
+          "dc_kwp": {
+            "type": "number",
+            "description": "installed DC capacity in kWp"
+          },
+          "inverter_ac_kw": {
+            "type": "number",
+            "description": "inverter AC rating in kW"
+          }
+        },
+        "required": [
+          "name",
+          "dc_kwp",
+          "inverter_ac_kw"
+        ],
+        "additionalProperties": false
+      },
+      "irradiance": {
+        "type": "object",
+        "properties": {
+          "annual_gti_kwh_per_m2": {
+            "type": "number",
+            "description": "annual plane-of-array irradiation in kWh per square metre"
+          }
+        },
+        "required": [
+          "annual_gti_kwh_per_m2"
+        ],
+        "additionalProperties": false
+      },
+      "losses": {
+        "type": "object",
+        "properties": {
+          "soiling_pct": {
+            "type": "number",
+            "x-percent": true
+          },
+          "temperature_pct": {
+            "type": "number",
+            "x-percent": true
+          },
+          "wiring_pct": {
+            "type": "number",
+            "x-percent": true
+          },
+          "mismatch_pct": {
+            "type": "number",
+            "x-percent": true
+          }
+        },
+        "required": [
+          "soiling_pct",
+          "temperature_pct",
+          "wiring_pct",
+          "mismatch_pct"
+        ],
+        "additionalProperties": false
+      },
+      "inverter_efficiency_pct": {
+        "type": "number",
+        "x-percent": true
+      },
+      "dominant_loss": {
+        "type": "string",
+        "enum": [
+          "soiling",
+          "temperature",
+          "wiring",
+          "mismatch",
+          "none"
+        ],
+        "x-cues": {
+          "soiling": [
+            "soiling loss",
+            "soiling"
+          ],
+          "temperature": [
+            "temperature loss",
+            "thermal loss"
+          ],
+          "wiring": [
+            "wiring loss",
+            "DC wiring"
+          ],
+          "mismatch": [
+            "module mismatch",
+            "mismatch loss"
+          ],
+          "none": [
+            "no dominant loss"
+          ]
+        }
+      }
+    },
+    "required": [
+      "system",
+      "irradiance",
+      "losses",
+      "inverter_efficiency_pct",
+      "dominant_loss"
+    ],
+    "additionalProperties": false
+  },
+  "facts_examples": [
+    {
+      "system": {
+        "name": "Cedar Ridge Array",
+        "dc_kwp": 480.0,
+        "inverter_ac_kw": 400.0
+      },
+      "irradiance": {
+        "annual_gti_kwh_per_m2": 1650.0
+      },
+      "losses": {
+        "soiling_pct": 2.5,
+        "temperature_pct": 6.0,
+        "wiring_pct": 1.5,
+        "mismatch_pct": 1.0
+      },
+      "inverter_efficiency_pct": 97.0,
+      "dominant_loss": "temperature"
+    }
+  ],
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "16569"
+  ]
+}
