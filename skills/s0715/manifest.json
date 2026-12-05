@@ -1,0 +1,325 @@
+{
+  "id": "s0715",
+  "title": "Compile a game score sheet: points per play, team totals, fouls and winner",
+  "domain": "Arts, Design, Entertainment, Sports, and Media Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0715"
+  ],
+  "scope": "Read an official's game score sheet (basketball or football play-by-play lines with team side, player and play type) and compile points per play, team point totals, team foul counts and the winner as one JSON object.",
+  "tags": [
+    "sports officials",
+    "scorekeeping",
+    "athletic records",
+    "score sheet"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 3000,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is the score sheet from a game I officiated. Compile the points for each play, the final score for each team, the fouls for each team and who won.",
+  "facts_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "home_team",
+      "away_team",
+      "plays"
+    ],
+    "properties": {
+      "home_team": {
+        "type": "string",
+        "description": "The home team name exactly as printed in the score sheet heading, without the word Home and without punctuation around it (for example Harbor City Hawks)."
+      },
+      "away_team": {
+        "type": "string",
+        "description": "The visiting team name exactly as printed in the score sheet heading, without the word Away or Visitor and without punctuation around it (for example Quillon Falls Otters)."
+      },
+      "plays": {
+        "type": "array",
+        "minItems": 6,
+        "maxItems": 20,
+        "description": "The play lines of the score sheet in the order the sheet lists them. Each line is one scoring play or one foul.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "player",
+            "side",
+            "play"
+          ],
+          "properties": {
+            "player": {
+              "type": "string",
+              "description": "The player's name exactly as written on the line, without jersey number, position or punctuation (for example Dana Ortiz)."
+            },
+            "side": {
+              "type": "string",
+              "description": "Which team the player belongs to (for a foul, the team of the player who committed it). home means the home team; away means the visiting team.",
+              "enum": [
+                "home",
+                "away"
+              ],
+              "x-cues": {
+                "home": [
+                  "Home",
+                  "HOME"
+                ],
+                "away": [
+                  "Away",
+                  "AWAY",
+                  "Visitor"
+                ]
+              }
+            },
+            "play": {
+              "type": "string",
+              "description": "The kind of play on the line. Basketball: two_point_basket, three_point_basket, free_throw. Football: touchdown, field_goal, extra_point, two_point_conversion, safety. Any sport: foul (no points).",
+              "enum": [
+                "two_point_basket",
+                "three_point_basket",
+                "free_throw",
+                "touchdown",
+                "field_goal",
+                "extra_point",
+                "two_point_conversion",
+                "safety",
+                "foul"
+              ],
+              "x-cues": {
+                "two_point_basket": [
+                  "2-pt basket",
+                  "two-point basket"
+                ],
+                "three_point_basket": [
+                  "3-pt basket",
+                  "three-point basket",
+                  "three-pointer"
+                ],
+                "free_throw": [
+                  "free throw"
+                ],
+                "touchdown": [
+                  "touchdown",
+                  "TD"
+                ],
+                "field_goal": [
+                  "field goal",
+                  "FG kick"
+                ],
+                "extra_point": [
+                  "extra point",
+                  "PAT kick"
+                ],
+                "two_point_conversion": [
+                  "2-pt conversion",
+                  "two-point conversion"
+                ],
+                "safety": [
+                  "safety"
+                ],
+                "foul": [
+                  "foul",
+                  "personal foul",
+                  "technical foul"
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "home_team": "Harbor City Hawks",
+      "away_team": "Quillon Falls Otters",
+      "plays": [
+        {
+          "player": "Dana Ortiz",
+          "side": "home",
+          "play": "three_point_basket"
+        },
+        {
+          "player": "Lee Park",
+          "side": "away",
+          "play": "free_throw"
+        },
+        {
+          "player": "Sam Reyes",
+          "side": "home",
+          "play": "foul"
+        },
+        {
+          "player": "Lee Park",
+          "side": "away",
+          "play": "two_point_basket"
+        },
+        {
+          "player": "Dana Ortiz",
+          "side": "home",
+          "play": "two_point_basket"
+        },
+        {
+          "player": "Kim Lowe",
+          "side": "away",
+          "play": "foul"
+        }
+      ]
+    },
+    {
+      "home_team": "Ridge Valley Wolves",
+      "away_team": "Oak Point Bears",
+      "plays": [
+        {
+          "player": "Tess Moran",
+          "side": "away",
+          "play": "touchdown"
+        },
+        {
+          "player": "Ben Ito",
+          "side": "away",
+          "play": "extra_point"
+        },
+        {
+          "player": "Cal Ruiz",
+          "side": "home",
+          "play": "field_goal"
+        },
+        {
+          "player": "Jo Vega",
+          "side": "home",
+          "play": "foul"
+        },
+        {
+          "player": "Cal Ruiz",
+          "side": "home",
+          "play": "safety"
+        },
+        {
+          "player": "Max Dole",
+          "side": "home",
+          "play": "touchdown"
+        },
+        {
+          "player": "Ana Bell",
+          "side": "away",
+          "play": "two_point_conversion"
+        }
+      ]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "home_team",
+      "away_team",
+      "events",
+      "home_points",
+      "away_points",
+      "home_fouls",
+      "away_fouls",
+      "winner"
+    ],
+    "properties": {
+      "home_team": {
+        "type": "string",
+        "x-from-fact": "home_team",
+        "description": "Home team name copied from the sheet."
+      },
+      "away_team": {
+        "type": "string",
+        "x-from-fact": "away_team",
+        "description": "Visiting team name copied from the sheet."
+      },
+      "events": {
+        "type": "array",
+        "minItems": 1,
+        "description": "One object per play line, in sheet order.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "player",
+            "side",
+            "play",
+            "points"
+          ],
+          "properties": {
+            "player": {
+              "type": "string",
+              "x-from-fact": "plays[].player",
+              "description": "Player name copied from the line."
+            },
+            "side": {
+              "type": "string",
+              "enum": [
+                "home",
+                "away"
+              ],
+              "description": "Team side of the player."
+            },
+            "play": {
+              "type": "string",
+              "enum": [
+                "two_point_basket",
+                "three_point_basket",
+                "free_throw",
+                "touchdown",
+                "field_goal",
+                "extra_point",
+                "two_point_conversion",
+                "safety",
+                "foul"
+              ],
+              "description": "Kind of play."
+            },
+            "points": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 6,
+              "description": "Points the play is worth (0 for a foul)."
+            }
+          }
+        }
+      },
+      "home_points": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Sum of points of home events."
+      },
+      "away_points": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Sum of points of away events."
+      },
+      "home_fouls": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Number of home foul events."
+      },
+      "away_fouls": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Number of away foul events."
+      },
+      "winner": {
+        "type": "string",
+        "enum": [
+          "home",
+          "away",
+          "tie"
+        ],
+        "description": "home if home_points is larger, away if away_points is larger, tie if equal."
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "3923"
+  ]
+}
