@@ -4,10 +4,10 @@
 
 ## Progress Toward the 90%
 
-- **Status:** P90 Certified: 9 tasks (8 skills) · 10,968 awaiting tests
-- **Cataloged repetitive tasks:** 10,977 across 59 domains ([`registry/tasks.json`](../registry/tasks.json) + [`registry/domains/`](../registry/domains))
-- **Verified 0-failure skills (held-out):** 8
-- **Total blind distilled trials run:** 276 (0 failures)
+- **Status:** P90 Certified: 18 tasks (17 skills) · 10,968 awaiting tests
+- **Cataloged repetitive tasks:** 10,986 across 66 domains ([`registry/tasks.json`](../registry/tasks.json) + [`registry/domains/`](../registry/domains))
+- **Verified 0-failure skills (held-out):** 17
+- **Total blind distilled trials run:** 546 (0 failures)
 - **Promotion bar:** `<= 3B` parameters, blind `heldout.jsonl`, **0 failures** across all seeds.
 
 ## Held-Out A/B Results (Bare vs. Distilled)
@@ -19,6 +19,15 @@
 | `conventional-commit` | `dev-git` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/30 (0.0%) | 30/30 (100.0%) | +100.0 pp | 0 | 1.07 | 93.1 tok/s | **P90 CERTIFIED (0 failures)** |
 | `crm-lead-qualify` | `business-ops` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 0/36 (0.0%) | 36/36 (100.0%) | +100.0 pp | 0 | 1.00 | 225.4 tok/s | **P90 CERTIFIED (0 failures)** |
 | `invoice-extract` | `data-extract` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 12/30 (40.0%) | 30/30 (100.0%) | +60.0 pp | 0 | 1.20 | 85.0 tok/s | **P90 CERTIFIED (0 failures)** |
+| `s0116` | `Business and Financial Operations Occupations` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 0/30 (0.0%) | 30/30 (100.0%) | +100.0 pp | 0 | 1.00 | 223.3 tok/s | **P90 CERTIFIED (0 failures)** |
+| `s0432` | `Architecture and Engineering Occupations` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 0/30 (0.0%) | 30/30 (100.0%) | +100.0 pp | 0 | 1.00 | 225.4 tok/s | **P90 CERTIFIED (0 failures)** |
+| `s0853` | `healthcare-data-entry` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 0/30 (0.0%) | 30/30 (100.0%) | +100.0 pp | 0 | 1.00 | 215.3 tok/s | **P90 CERTIFIED (0 failures)** |
+| `s0981` | `sales-compliance` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 0/30 (0.0%) | 30/30 (100.0%) | +100.0 pp | 0 | 1.00 | 228.1 tok/s | **P90 CERTIFIED (0 failures)** |
+| `s1065` | `office-admin` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 0/30 (0.0%) | 30/30 (100.0%) | +100.0 pp | 0 | 1.00 | 229.5 tok/s | **P90 CERTIFIED (0 failures)** |
+| `s1261` | `Office and Administrative Support Occupations` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 0/30 (0.0%) | 30/30 (100.0%) | +100.0 pp | 0 | 1.00 | 224.7 tok/s | **P90 CERTIFIED (0 failures)** |
+| `s1363` | `Production Occupations` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 0/30 (0.0%) | 30/30 (100.0%) | +100.0 pp | 0 | 1.00 | 217.6 tok/s | **P90 CERTIFIED (0 failures)** |
+| `s1436` | `Production Occupations` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 0/30 (0.0%) | 30/30 (100.0%) | +100.0 pp | 0 | 1.00 | 126.5 tok/s | **P90 CERTIFIED (0 failures)** |
+| `s1498` | `transportation-inspection` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 0/30 (0.0%) | 30/30 (100.0%) | +100.0 pp | 0 | 1.00 | 80.2 tok/s | **P90 CERTIFIED (0 failures)** |
 | `shipping-tracking-extract` | `data-extract` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 0/36 (0.0%) | 36/36 (100.0%) | +100.0 pp | 0 | 1.00 | 225.2 tok/s | **P90 CERTIFIED (0 failures)** |
 | `ssh-config-entry` | `devops-sysadmin` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 0/36 (0.0%) | 36/36 (100.0%) | +100.0 pp | 0 | 1.00 | 224.9 tok/s | **P90 CERTIFIED (0 failures)** |
 | `tax-1099-extract` | `personal-finance` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 0/36 (0.0%) | 36/36 (100.0%) | +100.0 pp | 0 | 1.00 | 210.8 tok/s | **P90 CERTIFIED (0 failures)** |

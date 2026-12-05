@@ -273,15 +273,24 @@ class Ledger:
         """Charge, at the worst case, every call hold whose process has died.
 
         Such a call may have been billed before the kill, so its hold is never just dropped.
-        A batch hold is left alone: the next route for that request collects it.
+        A batch hold is left alone: the next route for that request collects it. Daemons that start
+        together see the same orphans; one that finds a hold already settled by another skips it.
         """
         orphans = [
             hold_id for hold_id, hold in self.state()["holds"].items()
             if isinstance(hold.get("pid"), int) and not hold.get("request_key") and not _alive(hold["pid"])
         ]
+        charged = []
         for hold_id in orphans:
-            self.reconcile(hold_id, "the process holding it ended before the call settled")
-        return orphans
+            try:
+                wrote = self.reconcile(hold_id, "the process holding it ended before the call settled")
+            except LedgerError:
+                if hold_id in self.state()["holds"]:
+                    raise
+                continue  # another daemon settled it between our read and this call
+            if wrote:  # False: another daemon wrote its row first and settle only dropped the hold
+                charged.append(hold_id)
+        return charged
 
     def _reply_path(self, key: str) -> Path:
         if not re.fullmatch(r"[0-9a-f]{64}", key):

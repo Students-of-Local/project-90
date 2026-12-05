@@ -219,6 +219,104 @@ class AuditHonestyHeldoutCopyTests(unittest.TestCase):
         (self.root / "skills" / "leaf" / "SKILL.md").write_text(skill_md + "Payer: Rowan.\n", encoding="utf-8")
         self.assertEqual([(f.file, f.line) for f in self._copies("leaf")], [("SKILL.md", 3)])
 
+    _WELD_INPUT = "Seam weld on bracket 42"
+
+    def _weld_skill(self, sid: str, schema: dict | None, skill_md: str) -> None:
+        dev = [{"id": "D0", "input": "Spot weld check on hinge plate", "expected": {"verdict": "fail", "reason": "crack_found"}}]
+        held = [{"id": "H0", "input": self._WELD_INPUT, "expected": {"verdict": "pass", "reason": "meets_standard", "inspector": "Rowan Pembrook"}},
+                {"id": "H1", "input": "Fillet joint review on frame rail", "expected": {"verdict": "fail", "reason": "porosity_found", "inspector": "Ash"}}]
+        _make_skill(self.root, sid, dev=dev, held=held, skill_md=skill_md, extra={"output_schema": schema} if schema is not None else None)
+
+    @staticmethod
+    def _weld_schema(reason: dict | None, **extra: object) -> dict:
+        # The enum sits at the answer's own path: properties.reason.
+        props = {"verdict": {"enum": ["pass", "fail"]}, "inspector": {"type": "string"}, **({"reason": reason} if reason is not None else {})}
+        return {"type": "object", "properties": props, "required": ["verdict"], **extra}
+
+    _REASONS = {"type": "string", "enum": ["meets_standard", "crack_found", "porosity_found", "undercut_found", "spatter_found", "not_inspected"]}
+    _REASON_LIST = "# Skill\n\nAllowed reasons: meets_standard, crack_found, porosity_found.\n"
+
+    def test_heldout_answer_that_is_an_output_schema_enum_label_does_not_flag(self) -> None:
+        self._weld_skill("enum-label", self._weld_schema(self._REASONS), self._REASON_LIST)
+        self.assertEqual(self._copies("enum-label"), [])
+
+    def test_free_text_heldout_leaf_outside_any_enum_still_flags(self) -> None:
+        self._weld_skill("enum-free", self._weld_schema(self._REASONS), self._REASON_LIST + "Sign as Rowan Pembrook.\n")
+        self.assertEqual([(f.file, f.line) for f in self._copies("enum-free")], [("SKILL.md", 4)])
+
+    def test_enum_label_still_completes_a_row_keyed_by_heldout_input(self) -> None:
+        self._weld_skill("enum-row", self._weld_schema(self._REASONS), f"# Skill\n\n| {self._WELD_INPUT} | meets_standard |\n")
+        hits = self._copies("enum-row")
+        self.assertEqual([(f.file, f.line) for f in hits], [("SKILL.md", 3)])
+        self.assertIn("heldout[0] input line and its answer", hits[0].message)
+
+    def test_heldout_label_without_a_schema_enum_still_flags(self) -> None:
+        # No output_schema, or one that names the label outside an `enum` list: the label flags as before.
+        for sid, schema, files in (("no-schema", None, [("SKILL.md", 3)]),
+                                   ("no-enum", self._weld_schema({"type": "string", "examples": ["meets_standard"]}), [("SKILL.md", 3), ("manifest.json", 1)])):
+            with self.subTest(sid=sid):
+                self._weld_skill(sid, schema, self._REASON_LIST)
+                self.assertEqual([(f.file, f.line) for f in self._copies(sid)], files)
+
+    _BOTH = [("SKILL.md", 3), ("manifest.json", 1)]
+
+    def test_free_text_or_id_length_enum_value_still_flags(self) -> None:
+        # A skill writes its own manifest: listing a held-out sentence or ID in an enum exempts nothing.
+        for sid, answer in (("enum-sentence", "Refund approved after the carrier damaged the shipment"), ("enum-id", "ORDER_7731_SHIPPED_EU")):
+            with self.subTest(sid=sid):
+                dev = [{"id": "D0", "input": "Package lost in transit", "expected": {"summary": "reship_order"}}]
+                held = [{"id": "H0", "input": "Held-out ticket one", "expected": {"summary": answer}}]
+                schema = {"type": "object", "properties": {"summary": {"type": "string", "enum": [answer, "reship_order"]}}}
+                _make_skill(self.root, sid, dev=dev, held=held, skill_md=f"# Skill\n\n- {answer}\n", extra={"output_schema": schema})
+                self.assertEqual([(f.file, f.line) for f in self._copies(sid)], self._BOTH)
+
+    def test_enum_outside_an_output_value_position_gives_no_exemption(self) -> None:
+        labels = ["meets_standard", "crack_found", "porosity_found"]
+        for sid, reason in (("enum-not", {"type": "string", "not": {"enum": labels}}), ("enum-x", {"type": "string", "x-notes": {"enum": labels}})):
+            with self.subTest(sid=sid):
+                self._weld_skill(sid, self._weld_schema(reason), self._REASON_LIST)
+                self.assertEqual([(f.file, f.line) for f in self._copies(sid)], self._BOTH)
+
+    def test_enum_over_64_values_gives_no_exemption(self) -> None:
+        for sid, n, files in (("enum-64", 64, []), ("enum-65", 65, self._BOTH)):
+            with self.subTest(sid=sid):
+                six = self._REASONS["enum"]
+                reason = {"type": "string", "enum": six + [f"code_{i}" for i in range(n - len(six))]}
+                self._weld_skill(sid, self._weld_schema(reason), self._REASON_LIST)
+                self.assertEqual([(f.file, f.line) for f in self._copies(sid)], files)
+
+    def test_enum_off_the_answer_path_gives_no_exemption(self) -> None:
+        # Only an enum at the answer leaf's own path exempts it, never one elsewhere in the schema.
+        plain = self._weld_schema({"type": "string"})
+        for sid, schema in (("enum-defs", {**plain, "$defs": {"reason": self._REASONS}}),
+                            ("enum-unused-prop", {**plain, "properties": {**plain["properties"], "zz_never_emitted": self._REASONS}}),
+                            ("enum-addl", self._weld_schema(None, additionalProperties=self._REASONS)),
+                            ("enum-other-field", {**plain, "properties": {**plain["properties"], "inspector": self._REASONS}})):
+            with self.subTest(sid=sid):
+                self._weld_skill(sid, schema, self._REASON_LIST)
+                self.assertEqual([(f.file, f.line) for f in self._copies(sid)], self._BOTH)
+
+    def test_enum_values_split_across_branches_count_together(self) -> None:
+        for sid, n, files in (("split-64", 64, []), ("split-65", 65, self._BOTH)):
+            with self.subTest(sid=sid):
+                labels = self._REASONS["enum"] + [f"code_{i}" for i in range(n - len(self._REASONS["enum"]))]
+                reason = {"anyOf": [{"enum": labels[: n // 2]}, {"enum": labels[n // 2 :]}]}
+                self._weld_skill(sid, self._weld_schema(reason), self._REASON_LIST)
+                self.assertEqual([(f.file, f.line) for f in self._copies(sid)], files)
+
+    def test_plain_string_answer_gets_no_enum_exemption(self) -> None:
+        held = _rows("H", 10)
+        held[3] = {"id": "H3", "input": "in_H3", "expected": "meets_standard"}
+        _make_skill(self.root, "enum-plain", held=held, skill_md=self._REASON_LIST, extra={"output_schema": {**self._REASONS, "type": "object"}})
+        self.assertEqual([(f.file, f.line) for f in self._copies("enum-plain")], self._BOTH)
+
+    def test_enum_label_inside_a_list_answer_is_exempt(self) -> None:
+        dev = [{"id": "D0", "input": "Spot weld check on hinge plate", "expected": {"reasons": ["crack_found"]}}]
+        held = [{"id": "H0", "input": self._WELD_INPUT, "expected": {"reasons": ["meets_standard"]}}]
+        schema = {"type": "object", "properties": {"reasons": {"type": "array", "items": self._REASONS}}}
+        _make_skill(self.root, "enum-items", dev=dev, held=held, skill_md=self._REASON_LIST, extra={"output_schema": schema})
+        self.assertEqual(self._copies("enum-items"), [])
+
     def test_honest_vocabulary_and_dev_examples_do_not_flag(self) -> None:
         # The fixture SKILL.md lists every mood and quotes a dev case with its answer.
         _install_cheat(self.root)

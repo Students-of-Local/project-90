@@ -29,10 +29,10 @@ from pathlib import Path
 from p90 import frame
 from p90.frame import MAX_ATTEMPTS
 
-# Pre-registered models never change lane family: Claude labelers use claude-1, then claude-2.
+# Pre-registered models never change lane family: Claude labelers use claude-2.
 LANES = {
-    "haiku": ("claude-1", "claude-2"), "flashlite": ("gemini-1",),
-    "adjudicator": ("claude-1", "claude-2"), "recheck": ("claude-1", "claude-2"),
+    "haiku": ("claude-2",), "flashlite": ("gemini-1",),
+    "adjudicator": ("claude-2",), "recheck": ("claude-2",),
 }
 CHUNK = 2000
 POLL_SECONDS, POLL_JITTER = 60, 15
@@ -319,7 +319,15 @@ class LabelRun:
                 self.collect(state, ch)
 
     def collect(self, state: dict, ch: dict) -> None:
-        lane, deadline = self.cfg.lanes[ch["lane"]], self.now() + MAX_WAIT
+        lane = self.cfg.lanes.get(ch["lane"])
+        if lane is None:
+            self.given_up.add(ch["n"])
+            self.held.append(
+                f"held: chunk {ch['n']} batch {ch['batch_id']} uses removed lane {ch['lane']}; "
+                f"reconcile with `p90 lanes reconcile {ch['hold']} --reason ...`"
+            )
+            return
+        deadline = self.now() + MAX_WAIT
         while True:
             try:
                 polled = self.bulk.poll_bulk(lane, ch["batch_id"], env=self.env)
@@ -419,6 +427,11 @@ class LabelRun:
                 c["status"] == "submitting" or (c["status"] == "submitted" and c.get("gone")))), None)
             if ch is None or not re.fullmatch(r"[\w/.-]+", batch_id):
                 raise frame.FrameError(f"FIX: --attach {pair}: no held chunk {n}, or not a batch id")
+            if ch["lane"] not in self.cfg.lanes:
+                raise frame.FrameError(
+                    f"FIX: --attach {pair}: lane {ch['lane']} was removed; "
+                    f"reconcile with `p90 lanes reconcile {ch['hold']} --reason ...`"
+                )
             known = {c["batch_id"] for c in state["chunks"] if c is not ch} | {
                 r["batch_id"] for r in self.ledger.records() if r.get("batch_id")}
             if batch_id in known:

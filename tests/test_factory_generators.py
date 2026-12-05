@@ -14,6 +14,7 @@ from p90.factory.outcomes import outcomes, record_outcome
 from p90.factory.queue import QueueError
 from p90.factory.router import load_cascade, model_family
 from tests.factory_family_fixtures import (
+    spec_commit,
     CHECK_PY, FAMILY_ID, GEN_DEV, GEN_HELDOUT, GEN_VALIDATION, MANIFEST, SKILL_MD, FakeRouter, context, family, generator,
     make_worktree, reply, skill_files, test_sandbox,
 )
@@ -35,15 +36,17 @@ class ModelFamily(unittest.TestCase):
             "claude-haiku-5-5": "anthropic", "haiku": "anthropic", "claude-sonnet-5-5": "anthropic",
             "gemini-3.1-flash-lite": "google", "google/gemma-4-26b-a4b-it:free": "google",
             "gpt-oss-120b": "openai", "@cf/openai/gpt-oss-20b": "openai", "meta-llama/Llama-3.2-3B-Instruct": "meta",
-            "hf:zai-org/GLM-4.7-Flash": "zai", "auto": "unknown",
+            "hf:zai-org/GLM-4.7-Flash": "zai", "nvidia/nemotron-3-ultra-550b-a55b:free": "nvidia", "grok-4.7-medium": "xai",
+            "baidu/ernie-5.5-flash-preview:free": "baidu",
+            "auto": "unknown",
         }
         self.assertEqual({model: model_family(model) for model in table}, table)
 
-    def test_heldout_kinds_are_draft_minus_one_family_and_cursor(self) -> None:
+    def test_heldout_kinds_are_draft_minus_one_family(self) -> None:
         cascade = load_cascade(CFG)
         for kind, banned in (("heldout_gen_not_anthropic", "anthropic"), ("heldout_gen_not_google", "google")):
             expected = [
-                [c for c in tier if model_family(c.model) != banned and c.lane != "cursor-cli"] for tier in cascade["draft"]
+                [c for c in tier if model_family(c.model) != banned] for tier in cascade["draft"]
             ]
             self.assertEqual([list(tier) for tier in cascade[kind]], [tier for tier in expected if tier], kind)
 
@@ -85,9 +88,7 @@ class GeneratorStage(unittest.TestCase):
         self.root = Path(tmp.name)
         self.worktree = make_worktree(self.root)
         self.state = self.root / "state"
-        for name, content in skill_files().items():
-            (self.worktree / name).parent.mkdir(parents=True, exist_ok=True)
-            (self.worktree / name).write_text(content)
+        spec_commit(self.worktree)
         self.stored, self.argv = [], []
 
     def run_gen(self, gen_a: str = "", gen_b: str = "", *, spec_model="claude-haiku-5-5", b_model="gemini-3.1-flash-lite",
@@ -129,9 +130,9 @@ class GeneratorStage(unittest.TestCase):
         message = self.failing("gate coverage failed: sample_no 11", "generator", "claude-haiku-5-5", gen_a=generator(samples=(10,)))
         self.assertNotIn("item", message)
 
-    def test_case_11_an_expected_the_checker_rejects(self) -> None:
+    def test_case_11_facts_off_the_facts_schema(self) -> None:
         bad = generator().replace('"count": k}', '"count": str(k) if (sample, k) == (11, 2) else k}')
-        self.failing(r"^gate expected passes check failed: row 8$", "generator", "claude-haiku-5-5", gen_a=bad)
+        self.failing(r"^gate row format failed: row 8$", "generator", "claude-haiku-5-5", gen_a=bad)
 
     def test_case_13_held_out_writer_avoids_the_spec_authors_family(self) -> None:
         self.failing("spec author's model family", "heldout_gen", "claude-sonnet-5-5", b_model="claude-sonnet-5-5")
@@ -149,13 +150,13 @@ class GeneratorStage(unittest.TestCase):
         self.run_gen(spec_model="gemini-3.1-flash-lite", b_model="claude-haiku-5-5")
         self.assertEqual([c["kind"] for c in self.router.calls[1:]], ["validation_gen", "heldout_gen_not_google"])
 
-    def test_case_14_generator_b_sees_schema_and_checker_only(self) -> None:
+    def test_case_14_generator_b_sees_the_facts_schema_only(self) -> None:
         (self.worktree / SKILL / "scripts" / "render.py").write_text("# RENDER_MARKER\n")
         self.run_gen()
         prompt = self.router.calls[2]["prompt"]
-        self.assertIn(json.dumps(MANIFEST["output_schema"], indent=2), prompt)
-        self.assertIn(CHECK_PY.strip(), prompt)
-        for marker in ("# Demo", SKILL_MD.splitlines()[-1], "GEN_DEV_MARKER", "RENDER_MARKER", "item0x10x0", "bare_prompt"):
+        self.assertIn(json.dumps(MANIFEST["facts_schema"], indent=2), prompt)
+        markers = ("# Demo", SKILL_MD.splitlines()[-1], "GEN_DEV_MARKER", "RENDER_MARKER", "item0x10x0", "bare_prompt")
+        for marker in (*markers, "def check_grade", "answer key.\"\"\""):
             self.assertNotIn(marker, prompt)
         self.assertIn("GEN_DEV_MARKER", self.router.calls[0]["prompt"] + GEN_DEV)
 

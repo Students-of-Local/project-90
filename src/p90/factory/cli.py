@@ -94,17 +94,25 @@ def _cmd_reconcile(args: argparse.Namespace) -> int:
     return 0
 
 
-def _queue_command(args: argparse.Namespace, action, *, grader=None, credits: bool = False) -> int:
-    from p90.factory.credits import CreditsEmitter
+def _queue_command(args: argparse.Namespace, action, *, grader=None, credits: bool = False, land: bool = False) -> int:
+    from p90.factory.credits import CreditsEmitter, stop_all
+    from p90.factory.land import PrLander
     from p90.factory.lanes import ConfigError
     from p90.factory.ledger import LedgerError
     from p90.factory.queue import WEBHOOK_DEADLINE_SECONDS, Queue, QueueError
+    from p90.factory.sample import SampleEmitter
 
     queue = Queue(grader=grader)
     emitter = CreditsEmitter(queue) if credits else None  # the board's credits, while the work runs
+    dial = SampleEmitter(queue) if credits else None  # the sample dial and the stage strip, likewise
+    lander = PrLander(queue) if land else None  # auto-syncs and merges green certified family PRs
     try:
         if emitter:
             emitter.start()
+        if dial:
+            dial.start()
+        if lander:
+            lander.start()
         action(queue)
     except ConfigError as error:
         print(f"factory {args.factory_cmd}: {error}", file=sys.stderr)
@@ -113,21 +121,30 @@ def _queue_command(args: argparse.Namespace, action, *, grader=None, credits: bo
         print(f"factory {args.factory_cmd}: {error}", file=sys.stderr)
         return 1
     finally:
-        if emitter:
-            emitter.stop()
+        stop_all(*(poster for poster in (emitter, dial, lander) if poster))  # all signalled, then one shared deadline
         flush = getattr(queue.progress, "flush", None)
         if flush:
             flush(WEBHOOK_DEADLINE_SECONDS)  # a silent hub delays the exit by at most this
     return 0
 
 
-def _print_families(rows: list[dict]) -> None:
-    print(f"{'FAMILY':28s} {'STAGE':10s} {'LANE':11s} {'TRIES':>5s} PARKED")
+def _print_families(queue, rows: list[dict]) -> None:
+    """One line per family; FACTORY is the short P90-Factory commit of its latest stage commit."""
+    from p90.factory.queue import short_factory
+
+    rows = _with_factory(queue, rows)
+    print(f"{'FAMILY':28s} {'STAGE':10s} {'LANE':11s} {'TRIES':>5s} {'FACTORY':12s} PARKED")
     for row in rows:
         print(
             f"{row['id']:28s} {row['stage']:10s} {row['lane_last_used'] or '-':11s} "
-            f"{row['attempts']:5d} {row['parked_reason']}".rstrip()
+            f"{row['attempts']:5d} {short_factory(row['factory_commit']):12s} {row['parked_reason']}".rstrip()
         )
+
+
+def _with_factory(queue, rows: list[dict]) -> list[dict]:
+    """The rows, each with `factory_commit`: the full P90-Factory value, "" when its commit has none."""
+    factories = queue.factory_commits(rows)
+    return [{**row, "factory_commit": factories[row["id"]]} for row in rows]
 
 
 def _seeds(value: str) -> tuple[int, ...]:
@@ -137,7 +154,7 @@ def _seeds(value: str) -> tuple[int, ...]:
 def _cmd_add(args: argparse.Namespace) -> int:
     def add(queue) -> None:
         queue.add(args.family, seeds=args.seeds, base=args.base)
-        _print_families(queue.rows())
+        _print_families(queue, queue.rows())
 
     return _queue_command(args, add)
 
@@ -152,7 +169,7 @@ def _cmd_queue_status(args: argparse.Namespace) -> int:
             if line:  # stderr under --json, so stdout stays JSON
                 print(line, file=sys.stderr if args.json else sys.stdout)
         rows = queue.rows()
-        print(json.dumps(rows, indent=2)) if args.json else _print_families(rows)
+        print(json.dumps(_with_factory(queue, rows), indent=2)) if args.json else _print_families(queue, rows)
 
     return _queue_command(args, show)
 
@@ -165,6 +182,22 @@ def _cmd_retry(args: argparse.Namespace) -> int:
         print(f"retried {args.family} at {stage} (retry {number} of {MAX_RETRIES})")
 
     return _queue_command(args, retry)
+
+
+def _cmd_rewind(args: argparse.Namespace) -> int:
+    def rewind(queue) -> None:
+        commit = queue.rewind(args.family, args.reason)
+        print(f"rewound {args.family} to claimed at {commit[:12]}")
+
+    return _queue_command(args, rewind)
+
+
+def _cmd_prune(args: argparse.Namespace) -> int:
+    def prune(queue) -> None:
+        for family_id, result in queue.prune_all(dry_run=args.dry_run):
+            print(f"{family_id}: {result}")
+
+    return _queue_command(args, prune)
 
 
 def _load(kind: str, spec: str):
@@ -198,9 +231,9 @@ def _cmd_resume(args: argparse.Namespace) -> int:
         if args.family:
             print("factory resume: --loop works on every family; drop --family", file=sys.stderr)
             return 2
-        return _queue_command(args, lambda queue: _print_families(queue.run(runner)), grader=grader, credits=True)
+        return _queue_command(args, lambda queue: _print_families(queue, queue.run(runner)), grader=grader, credits=True)
     return _queue_command(
-        args, lambda queue: _print_families(queue.resume(runner, args.family)), grader=grader, credits=True,
+        args, lambda queue: _print_families(queue, queue.resume(runner, args.family)), grader=grader, credits=True,
     )
 
 
@@ -224,7 +257,25 @@ def _cmd_daemon(args: argparse.Namespace) -> int:
             start_paused(queue.directory, queue.ledger.redact)
         Daemon(queue, loaded[0]).serve()
 
-    return _queue_command(args, serve, grader=loaded[1], credits=True)
+    return _queue_command(args, serve, grader=loaded[1], credits=True, land=True)
+
+
+def _cmd_land(args: argparse.Namespace) -> int:
+    import logging
+
+    from p90.factory.land import land_once
+
+    logging.basicConfig(level=logging.INFO, stream=sys.stderr, format="%(levelname)s %(name)s: %(message)s")
+    try:
+        results = land_once(max_steps=args.max_steps)
+    except RuntimeError as error:
+        print(f"factory land: {error}", file=sys.stderr)
+        return 1
+    for res in results:
+        label = f"PR #{res.pr} ({res.family_id})" if res.pr is not None else "queue"
+        suffix = f": {res.detail}" if res.detail else ""
+        print(f"{res.action} {label}{suffix}")
+    return 0
 
 
 def _cmd_pause(args: argparse.Namespace) -> int:
@@ -298,23 +349,43 @@ def _register_factory(sub: argparse._SubParsersAction) -> None:
     daemon.add_argument("--start-paused", action="store_true", help="pause the first boot with reason 'installed'")
     daemon.set_defaults(func=_cmd_daemon)
     retry = commands.add_parser(
-        "retry", help="Requeue a family that failed before held-out grading, with a logged reason (at most 2)",
+        "retry", help="Requeue a family that failed before held-out grading or at the certified stage, with a logged reason (at most 2)",
     )
     retry.add_argument("family")
     retry.add_argument("--reason", required=True, help="one printable line, 1 to 200 characters, kept in retries.jsonl; run under pass-cli run so it is checked "
                        "for credential values")
     retry.set_defaults(func=_cmd_retry)
+    rewind = commands.add_parser(
+        "rewind", help="Send a family before held-out grading back to claimed, so spec, generator and dev_eval run "
+                       "again, with a logged reason",
+    )
+    rewind.add_argument("family")
+    rewind.add_argument("--reason", required=True, help="one printable line, 1 to 200 characters, kept in rewinds.jsonl; "
+                        "run under pass-cli run so it is checked for credential values")
+    rewind.set_defaults(func=_cmd_rewind)
+    prune = commands.add_parser(
+        "prune", help="Remove the worktrees of done, failed and held families (branches stay; a rerun rebuilds them)",
+    )
+    prune.add_argument("--dry-run", action="store_true", help="list what would be pruned and delete nothing")
+    prune.set_defaults(func=_cmd_prune)
     pause = commands.add_parser("pause", help="Stop the daemon starting new stages")
-    pause.add_argument("--reason")
+    pause.add_argument("--reason", help="posted to the public live feed (first 120 characters): no case text")
     pause.set_defaults(func=_cmd_pause)
     commands.add_parser("unpause", help="Let the daemon start stages again").set_defaults(func=_cmd_unpause)
     only = commands.add_parser(
         "heldout-only", help="Show or set the families that may start held-out grading (no flag: show the list)",
     )
     choice = only.add_mutually_exclusive_group()
-    choice.add_argument("--set", metavar="IDS", help="comma-separated family ids; every other family waits at dev_eval (sampled ids are refused)")
-    choice.add_argument("--clear", action="store_true", help="remove the list: no family is held but sampled ones (sNNNN)")
+    choice.add_argument("--set", metavar="IDS", help="comma-separated family ids; every other family waits at dev_eval, "
+                        "and a listed one must also be built on the factory floor")
+    choice.add_argument("--clear", action="store_true",
+                        help="remove the list: every family built on the factory floor or later may start held-out")
     only.set_defaults(func=_cmd_heldout_only)
+    land = commands.add_parser(
+        "land", help="Refresh or merge the oldest certified factory/family-* PR (FIFO, under host lock)",
+    )
+    land.add_argument("--max-steps", type=int, default=5, help="maximum merges/refreshes per invocation")
+    land.set_defaults(func=_cmd_land)
 
 
 def register(sub: argparse._SubParsersAction) -> None:
