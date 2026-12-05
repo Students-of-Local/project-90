@@ -1,0 +1,592 @@
+{
+  "id": "s0467",
+  "title": "Electrical and Electronics Drafters: Review completed construction drawings and cost estimates for accuracy",
+  "domain": "Architecture and Engineering Occupations",
+  "version": "0.2.0",
+  "fulfills": [
+    "s0467"
+  ],
+  "scope": "Review a drawing-and-estimate review packet: a panel schedule from a completed electrical sheet, a cost estimate with takeoff and price-book columns, and the project spec limits. Check each circuit against code-style rules and each estimate line, subtotal and total for arithmetic and conformity, then return per-item findings, a corrected total and an approve or return disposition as JSON.",
+  "tags": [
+    "drafting",
+    "drawing review",
+    "cost estimate",
+    "electrical",
+    "code conformity"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 2048,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is a completed electrical sheet panel schedule, the cost estimate built from it, and the project spec limits. Review the drawing and the estimate for accuracy and conformity to standards, and tell me which circuits and estimate lines are wrong and whether to approve it.",
+  "facts_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "project",
+      "sheet",
+      "panel",
+      "revision",
+      "vd_limit_percent",
+      "markup_percent",
+      "panel_total_va_stated",
+      "circuits",
+      "estimate_lines",
+      "subtotal_stated",
+      "total_stated"
+    ],
+    "properties": {
+      "project": {
+        "type": "string",
+        "description": "Project name exactly as in the title block, capitalization kept, no sheet number (for example `Harbor Supply Co Warehouse Fit-Out`)."
+      },
+      "sheet": {
+        "type": "string",
+        "description": "Drawing sheet number only, without the word Sheet or the revision (for example `E-201`)."
+      },
+      "panel": {
+        "type": "string",
+        "description": "Panel name as written on the schedule header (for example `Panel LP-2`)."
+      },
+      "revision": {
+        "type": "string",
+        "description": "Revision label from the title block (for example `Rev C`)."
+      },
+      "vd_limit_percent": {
+        "type": "number",
+        "x-percent": true,
+        "description": "Maximum allowed branch-circuit voltage drop from the project spec, written as N%."
+      },
+      "markup_percent": {
+        "type": "number",
+        "x-percent": true,
+        "description": "Overhead and profit markup percent on the estimate subtotal, written as N%."
+      },
+      "panel_total_va_stated": {
+        "type": "integer",
+        "description": "Total connected VA printed at the bottom of the panel schedule, digits only, no commas or unit."
+      },
+      "circuits": {
+        "type": "array",
+        "minItems": 3,
+        "maxItems": 14,
+        "description": "Panel schedule rows in drawing order.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "circuit_id",
+            "load",
+            "load_va",
+            "volts",
+            "duty",
+            "breaker_amps",
+            "wire",
+            "run_ft"
+          ],
+          "properties": {
+            "circuit_id": {
+              "type": "string",
+              "description": "Circuit number or tag exactly as written in the Ckt column (for example `7` or `3A`)."
+            },
+            "load": {
+              "type": "string",
+              "description": "Load description text exactly as written (for example `Dock door opener`)."
+            },
+            "load_va": {
+              "type": "integer",
+              "description": "Connected load in VA, digits only, no commas."
+            },
+            "volts": {
+              "type": "number",
+              "description": "Circuit voltage in volts, number only (for example 120, 208, 240, 277)."
+            },
+            "duty": {
+              "type": "string",
+              "enum": [
+                "continuous",
+                "intermittent"
+              ],
+              "x-cues": {
+                "continuous": [
+                  "CONT",
+                  "continuous (3 hr+)"
+                ],
+                "intermittent": [
+                  "INT",
+                  "intermittent"
+                ]
+              },
+              "description": "continuous = load runs 3 hours or more, so the breaker needs 125 percent of load amps. intermittent = anything else, needs 100 percent."
+            },
+            "breaker_amps": {
+              "type": "integer",
+              "description": "Breaker rating in amps, number only (the `A` suffix left out)."
+            },
+            "wire": {
+              "type": "string",
+              "enum": [
+                "14 AWG",
+                "12 AWG",
+                "10 AWG",
+                "8 AWG",
+                "6 AWG",
+                "4 AWG",
+                "3 AWG",
+                "2 AWG"
+              ],
+              "x-cues": {
+                "14 AWG": [
+                  "14 AWG"
+                ],
+                "12 AWG": [
+                  "12 AWG"
+                ],
+                "10 AWG": [
+                  "10 AWG"
+                ],
+                "8 AWG": [
+                  "8 AWG"
+                ],
+                "6 AWG": [
+                  "6 AWG"
+                ],
+                "4 AWG": [
+                  "4 AWG"
+                ],
+                "3 AWG": [
+                  "3 AWG"
+                ],
+                "2 AWG": [
+                  "2 AWG"
+                ]
+              },
+              "description": "Copper conductor size as called out on the schedule."
+            },
+            "run_ft": {
+              "type": "number",
+              "description": "One-way run length in feet, number only."
+            }
+          }
+        }
+      },
+      "estimate_lines": {
+        "type": "array",
+        "minItems": 3,
+        "maxItems": 14,
+        "description": "Cost estimate line items in estimate order.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "item",
+            "unit",
+            "qty",
+            "dwg_qty",
+            "unit_price",
+            "book_price",
+            "ext_stated"
+          ],
+          "properties": {
+            "item": {
+              "type": "string",
+              "description": "Item description exactly as written in the estimate (for example `20A 1P breaker`)."
+            },
+            "unit": {
+              "type": "string",
+              "description": "Unit of measure as written (for example `EA` or `LF`)."
+            },
+            "qty": {
+              "type": "number",
+              "description": "Quantity priced in the estimate, number only, no commas."
+            },
+            "dwg_qty": {
+              "type": "number",
+              "description": "Quantity counted from the drawing takeoff column, number only, no commas."
+            },
+            "unit_price": {
+              "type": "number",
+              "description": "Unit price used in the estimate in dollars, no $ sign or commas."
+            },
+            "book_price": {
+              "type": "number",
+              "description": "Company price book unit price in dollars, no $ sign or commas."
+            },
+            "ext_stated": {
+              "type": "number",
+              "description": "Extended amount printed on the estimate line in dollars, no $ sign or commas."
+            }
+          }
+        }
+      },
+      "subtotal_stated": {
+        "type": "number",
+        "description": "Subtotal printed on the estimate in dollars, no $ sign or commas."
+      },
+      "total_stated": {
+        "type": "number",
+        "description": "Grand total printed on the estimate in dollars, no $ sign or commas."
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "project": "Northgate Cold Storage Annex",
+      "sheet": "E-304",
+      "panel": "Panel CP-1",
+      "revision": "Rev B",
+      "vd_limit_percent": 3,
+      "markup_percent": 12.5,
+      "panel_total_va_stated": 19410,
+      "circuits": [
+        {
+          "circuit_id": "1",
+          "load": "Evaporator fan A",
+          "load_va": 2400,
+          "volts": 208,
+          "duty": "continuous",
+          "breaker_amps": 20,
+          "wire": "12 AWG",
+          "run_ft": 85
+        },
+        {
+          "circuit_id": "2",
+          "load": "Evaporator fan B",
+          "load_va": 2400,
+          "volts": 208,
+          "duty": "continuous",
+          "breaker_amps": 15,
+          "wire": "14 AWG",
+          "run_ft": 60
+        },
+        {
+          "circuit_id": "3",
+          "load": "Dock door opener",
+          "load_va": 1440,
+          "volts": 120,
+          "duty": "intermittent",
+          "breaker_amps": 20,
+          "wire": "12 AWG",
+          "run_ft": 140
+        },
+        {
+          "circuit_id": "4",
+          "load": "Office receptacles",
+          "load_va": 1800,
+          "volts": 120,
+          "duty": "intermittent",
+          "breaker_amps": 20,
+          "wire": "10 AWG",
+          "run_ft": 75
+        },
+        {
+          "circuit_id": "5",
+          "load": "Compressor feed",
+          "load_va": 5200,
+          "volts": 240,
+          "duty": "continuous",
+          "breaker_amps": 30,
+          "wire": "10 AWG",
+          "run_ft": 50
+        },
+        {
+          "circuit_id": "6",
+          "load": "Walk-in heaters",
+          "load_va": 4800,
+          "volts": 240,
+          "duty": "continuous",
+          "breaker_amps": 20,
+          "wire": "10 AWG",
+          "run_ft": 30
+        },
+        {
+          "circuit_id": "7",
+          "load": "Exterior lighting",
+          "load_va": 1100,
+          "volts": 277,
+          "duty": "continuous",
+          "breaker_amps": 20,
+          "wire": "12 AWG",
+          "run_ft": 200
+        }
+      ],
+      "estimate_lines": [
+        {
+          "item": "3/4 in EMT conduit",
+          "unit": "LF",
+          "qty": 1200,
+          "dwg_qty": 1250,
+          "unit_price": 2.85,
+          "book_price": 2.85,
+          "ext_stated": 3420.0
+        },
+        {
+          "item": "12 AWG THHN copper wire",
+          "unit": "LF",
+          "qty": 4800,
+          "dwg_qty": 4800,
+          "unit_price": 0.48,
+          "book_price": 0.48,
+          "ext_stated": 2304.0
+        },
+        {
+          "item": "20A 1P breaker",
+          "unit": "EA",
+          "qty": 14,
+          "dwg_qty": 14,
+          "unit_price": 22.4,
+          "book_price": 22.4,
+          "ext_stated": 313.6
+        },
+        {
+          "item": "Junction box 4 in square",
+          "unit": "EA",
+          "qty": 36,
+          "dwg_qty": 36,
+          "unit_price": 4.75,
+          "book_price": 4.75,
+          "ext_stated": 177.0
+        },
+        {
+          "item": "LED high-bay fixture",
+          "unit": "EA",
+          "qty": 18,
+          "dwg_qty": 18,
+          "unit_price": 138.0,
+          "book_price": 128.5,
+          "ext_stated": 2484.0
+        },
+        {
+          "item": "Panelboard 42 circuit",
+          "unit": "EA",
+          "qty": 1,
+          "dwg_qty": 1,
+          "unit_price": 1850.0,
+          "book_price": 1850.0,
+          "ext_stated": 1850.0
+        },
+        {
+          "item": "Receptacle duplex 20A",
+          "unit": "EA",
+          "qty": 40,
+          "dwg_qty": 40,
+          "unit_price": 3.6,
+          "book_price": 3.6,
+          "ext_stated": 144.0
+        }
+      ],
+      "subtotal_stated": 10692.6,
+      "total_stated": 12092.18
+    },
+    {
+      "project": "Harbor Supply Co Warehouse Fit-Out",
+      "sheet": "E-201",
+      "panel": "Panel LP-2",
+      "revision": "Rev C",
+      "vd_limit_percent": 5,
+      "markup_percent": 8,
+      "panel_total_va_stated": 5160,
+      "circuits": [
+        {
+          "circuit_id": "1",
+          "load": "Corridor lighting",
+          "load_va": 960,
+          "volts": 120,
+          "duty": "continuous",
+          "breaker_amps": 15,
+          "wire": "14 AWG",
+          "run_ft": 70
+        },
+        {
+          "circuit_id": "3A",
+          "load": "Receptacles room 12",
+          "load_va": 1200,
+          "volts": 120,
+          "duty": "intermittent",
+          "breaker_amps": 20,
+          "wire": "12 AWG",
+          "run_ft": 55
+        },
+        {
+          "circuit_id": "5",
+          "load": "Unit heater",
+          "load_va": 3000,
+          "volts": 240,
+          "duty": "continuous",
+          "breaker_amps": 20,
+          "wire": "10 AWG",
+          "run_ft": 45
+        }
+      ],
+      "estimate_lines": [
+        {
+          "item": "Troffer light fixture",
+          "unit": "EA",
+          "qty": 10,
+          "dwg_qty": 10,
+          "unit_price": 85.0,
+          "book_price": 85.0,
+          "ext_stated": 850.0
+        },
+        {
+          "item": "14 AWG THHN wire",
+          "unit": "LF",
+          "qty": 1500,
+          "dwg_qty": 1500,
+          "unit_price": 0.31,
+          "book_price": 0.31,
+          "ext_stated": 465.0
+        },
+        {
+          "item": "20A GFCI receptacle",
+          "unit": "EA",
+          "qty": 6,
+          "dwg_qty": 6,
+          "unit_price": 19.75,
+          "book_price": 19.75,
+          "ext_stated": 118.5
+        }
+      ],
+      "subtotal_stated": 1433.5,
+      "total_stated": 1548.18
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "project",
+      "sheet",
+      "circuit_reviews",
+      "panel_total_finding",
+      "estimate_reviews",
+      "subtotal_finding",
+      "total_finding",
+      "corrected_total",
+      "failed_circuits",
+      "failed_lines",
+      "disposition"
+    ],
+    "properties": {
+      "project": {
+        "type": "string",
+        "x-from-fact": "project",
+        "description": "Project name copied from the title block."
+      },
+      "sheet": {
+        "type": "string",
+        "x-from-fact": "sheet",
+        "description": "Sheet number copied from the title block."
+      },
+      "circuit_reviews": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "circuit_id",
+            "finding"
+          ],
+          "properties": {
+            "circuit_id": {
+              "type": "string",
+              "x-from-fact": "circuits[].circuit_id",
+              "description": "Circuit number copied from the schedule."
+            },
+            "finding": {
+              "type": "string",
+              "enum": [
+                "ok",
+                "wire_too_small_for_breaker",
+                "breaker_too_small_for_load",
+                "voltage_drop_too_high"
+              ],
+              "description": "First failing check in the order wire, breaker, voltage drop; ok if none fails."
+            }
+          }
+        }
+      },
+      "panel_total_finding": {
+        "type": "string",
+        "enum": [
+          "panel_total_correct",
+          "panel_total_wrong"
+        ],
+        "description": "Stated panel VA total versus the sum of the circuit VA values."
+      },
+      "estimate_reviews": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "item",
+            "finding"
+          ],
+          "properties": {
+            "item": {
+              "type": "string",
+              "x-from-fact": "estimate_lines[].item",
+              "description": "Estimate item copied from the estimate."
+            },
+            "finding": {
+              "type": "string",
+              "enum": [
+                "ok",
+                "extension_wrong",
+                "quantity_differs_from_drawing",
+                "price_differs_from_book"
+              ],
+              "description": "First failing check in the order extension, quantity, price; ok if none fails."
+            }
+          }
+        }
+      },
+      "subtotal_finding": {
+        "type": "string",
+        "enum": [
+          "subtotal_correct",
+          "subtotal_wrong"
+        ],
+        "description": "Stated subtotal versus the sum of the stated extensions."
+      },
+      "total_finding": {
+        "type": "string",
+        "enum": [
+          "total_correct",
+          "total_wrong"
+        ],
+        "description": "Stated total versus stated subtotal times one plus markup."
+      },
+      "corrected_total": {
+        "type": "number",
+        "description": "Sum of drawing quantity times book price over all lines, times one plus markup percent over 100, rounded to cents."
+      },
+      "failed_circuits": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Number of circuits whose finding is not ok."
+      },
+      "failed_lines": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Number of estimate lines whose finding is not ok."
+      },
+      "disposition": {
+        "type": "string",
+        "enum": [
+          "approve",
+          "return_for_correction"
+        ],
+        "description": "approve only when nothing failed and all three totals are correct."
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "21948"
+  ]
+}
