@@ -1,0 +1,306 @@
+{
+  "id": "s0881",
+  "title": "Security guard shift log to structured daily activity and incident report",
+  "domain": "Protective Service Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0881"
+  ],
+  "scope": "Input: a messy security officer shift log (site, date, officer, timed entries with location, event wording and police contact). Output: one JSON report that lists every entry in order as daily activity or irregularity (equipment or property damage, theft, unauthorized person, unusual occurrence), with follow-up and an irregularity count.",
+  "tags": [
+    "security",
+    "incident report",
+    "shift log",
+    "daily activity report"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 2048,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is my shift log from tonight. Write up the report of daily activities and irregularities such as damage, theft, unauthorized persons or unusual occurrences.",
+  "facts_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "site",
+      "officer",
+      "shift_date",
+      "entries"
+    ],
+    "properties": {
+      "site": {
+        "type": "string",
+        "description": "Name of the guarded site exactly as written in the log header, with original capitalization (for example `Harbor Supply Co`). No label such as `Site:`."
+      },
+      "officer": {
+        "type": "string",
+        "description": "Full name of the reporting officer as written in the log header (for example `Dana Whitfield`). No rank, no label."
+      },
+      "shift_date": {
+        "type": "string",
+        "description": "Shift date written in the header as YYYY-MM-DD with ASCII digits (for example `2026-03-14`). No time of day."
+      },
+      "entries": {
+        "type": "array",
+        "minItems": 1,
+        "maxItems": 12,
+        "description": "Log lines of the shift in the order they are written. Every line is one entry.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "time",
+            "location",
+            "event",
+            "police_notified"
+          ],
+          "properties": {
+            "time": {
+              "type": "string",
+              "description": "Time of the entry in 24-hour HH:MM exactly as written at the start of the line (for example `09:15`). No date, no am/pm."
+            },
+            "location": {
+              "type": "string",
+              "description": "Place on site where the entry happened, exactly as written with original capitalization (for example `Loading Dock B`). No dash or punctuation around it."
+            },
+            "event": {
+              "type": "string",
+              "description": "What the entry reports. The first four values are routine daily activity; the last five are irregularities.",
+              "enum": [
+                "patrol_completed",
+                "visitor_logged",
+                "delivery_received",
+                "gate_check",
+                "equipment_damage",
+                "property_damage",
+                "theft",
+                "unauthorized_person",
+                "unusual_occurrence"
+              ],
+              "x-cues": {
+                "patrol_completed": [
+                  "patrol completed",
+                  "rounds done",
+                  "walked the perimeter"
+                ],
+                "visitor_logged": [
+                  "visitor signed in",
+                  "visitor badge issued"
+                ],
+                "delivery_received": [
+                  "delivery received",
+                  "truck checked in"
+                ],
+                "gate_check": [
+                  "gate locked",
+                  "door secured",
+                  "lock check done"
+                ],
+                "equipment_damage": [
+                  "equipment damaged",
+                  "camera broken",
+                  "forklift damaged"
+                ],
+                "property_damage": [
+                  "window broken",
+                  "fence damaged",
+                  "graffiti found"
+                ],
+                "theft": [
+                  "theft",
+                  "stolen",
+                  "items missing"
+                ],
+                "unauthorized_person": [
+                  "unauthorized person",
+                  "trespasser",
+                  "no badge, not on list"
+                ],
+                "unusual_occurrence": [
+                  "unusual",
+                  "alarm triggered, no cause found",
+                  "strange noise reported"
+                ]
+              }
+            },
+            "police_notified": {
+              "type": "string",
+              "description": "Whether the line says police were contacted.",
+              "enum": [
+                "yes",
+                "no"
+              ],
+              "x-cues": {
+                "yes": [
+                  "police called",
+                  "police notified"
+                ],
+                "no": [
+                  "police not called",
+                  "no police contact"
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "site": "Harbor Supply Co",
+      "officer": "Dana Whitfield",
+      "shift_date": "2026-03-14",
+      "entries": [
+        {
+          "time": "06:05",
+          "location": "Main Gate",
+          "event": "gate_check",
+          "police_notified": "no"
+        },
+        {
+          "time": "09:15",
+          "location": "Warehouse 2",
+          "event": "equipment_damage",
+          "police_notified": "no"
+        },
+        {
+          "time": "11:30",
+          "location": "Parking Lot C",
+          "event": "unauthorized_person",
+          "police_notified": "yes"
+        },
+        {
+          "time": "13:50",
+          "location": "Office Annex",
+          "event": "property_damage",
+          "police_notified": "yes"
+        }
+      ]
+    },
+    {
+      "site": "Quillon Depot",
+      "officer": "Marcus Ode",
+      "shift_date": "2026-07-02",
+      "entries": [
+        {
+          "time": "22:00",
+          "location": "Perimeter Fence",
+          "event": "patrol_completed",
+          "police_notified": "no"
+        },
+        {
+          "time": "23:10",
+          "location": "Reception",
+          "event": "visitor_logged",
+          "police_notified": "no"
+        }
+      ]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "site",
+      "officer",
+      "shift_date",
+      "entries",
+      "irregularity_count",
+      "report_type"
+    ],
+    "properties": {
+      "site": {
+        "type": "string",
+        "x-from-fact": "site",
+        "description": "Site name copied from the log header."
+      },
+      "officer": {
+        "type": "string",
+        "x-from-fact": "officer",
+        "description": "Officer name copied from the log header."
+      },
+      "shift_date": {
+        "type": "string",
+        "format": "date",
+        "description": "Shift date YYYY-MM-DD."
+      },
+      "entries": {
+        "type": "array",
+        "description": "One item per log line, same order as the log.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "time",
+            "location",
+            "section",
+            "incident_type",
+            "follow_up"
+          ],
+          "properties": {
+            "time": {
+              "type": "string",
+              "x-from-fact": "entries[].time",
+              "description": "Entry time copied from the log."
+            },
+            "location": {
+              "type": "string",
+              "x-from-fact": "entries[].location",
+              "description": "Entry location copied from the log."
+            },
+            "section": {
+              "type": "string",
+              "enum": [
+                "daily_activity",
+                "irregularity"
+              ],
+              "description": "irregularity for damage, theft, unauthorized person, unusual occurrence; otherwise daily_activity."
+            },
+            "incident_type": {
+              "type": "string",
+              "enum": [
+                "none",
+                "equipment_damage",
+                "property_damage",
+                "theft",
+                "unauthorized_person",
+                "unusual_occurrence"
+              ],
+              "description": "none for routine activity."
+            },
+            "follow_up": {
+              "type": "string",
+              "enum": [
+                "none",
+                "supervisor_report",
+                "supervisor_and_police_report"
+              ],
+              "description": "Who must receive a written report."
+            }
+          }
+        }
+      },
+      "irregularity_count": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Number of entries whose section is irregularity."
+      },
+      "report_type": {
+        "type": "string",
+        "enum": [
+          "daily_log_only",
+          "incident_report"
+        ],
+        "description": "incident_report when irregularity_count is 1 or more, else daily_log_only."
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "2134"
+  ]
+}
