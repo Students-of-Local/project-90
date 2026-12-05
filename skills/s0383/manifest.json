@@ -1,0 +1,227 @@
+{
+  "id": "s0383",
+  "title": "Electrical Engineers: compile study data and write a load study report",
+  "domain": "Architecture and Engineering Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0383"
+  ],
+  "scope": "Input: an electrical study data packet (project name, study type, load growth percent, circuit ratings and phase current readings). Output: one JSON report with per-circuit projected load, utilization, status, totals and an overall recommendation.",
+  "tags": [
+    "electrical",
+    "load study",
+    "report",
+    "feeder"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is the data packet for an electrical engineering study. Compile the readings and write the study report: projected load and utilization for each circuit, totals, and a recommendation.",
+  "facts_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "project_name",
+      "study_type",
+      "growth_percent",
+      "circuits"
+    ],
+    "properties": {
+      "project_name": {
+        "type": "string",
+        "description": "Project or site name exactly as written in the packet header, no quotes and no word 'Study' added (for example Northgate Pumping Station)."
+      },
+      "study_type": {
+        "type": "string",
+        "enum": [
+          "existing",
+          "potential"
+        ],
+        "x-cues": {
+          "existing": [
+            "existing installation",
+            "in service",
+            "as-built"
+          ],
+          "potential": [
+            "proposed installation",
+            "planned",
+            "potential project"
+          ]
+        },
+        "description": "Whether the study covers an existing installation or a potential (proposed) project."
+      },
+      "growth_percent": {
+        "type": "number",
+        "x-percent": true,
+        "description": "Projected load growth in percent, number only, no percent sign."
+      },
+      "circuits": {
+        "type": "array",
+        "description": "Circuits in the order listed in the packet.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "circuit_id",
+            "rated_amps",
+            "readings_amps"
+          ],
+          "properties": {
+            "circuit_id": {
+              "type": "string",
+              "description": "Circuit label exactly as written, for example F-12, no extra words."
+            },
+            "rated_amps": {
+              "type": "integer",
+              "description": "Circuit rating in amps, whole number, no unit, no thousands comma."
+            },
+            "readings_amps": {
+              "type": "array",
+              "items": {
+                "type": "integer"
+              },
+              "description": "All logged current readings for this circuit in amps (for example phase A, B, C), in listed order, whole numbers."
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "project_name": "Northgate Pumping Station",
+      "study_type": "existing",
+      "growth_percent": 10,
+      "circuits": [
+        {
+          "circuit_id": "F-1",
+          "rated_amps": 200,
+          "readings_amps": [
+            150,
+            162,
+            158
+          ]
+        },
+        {
+          "circuit_id": "F-2",
+          "rated_amps": 400,
+          "readings_amps": [
+            210,
+            205,
+            190
+          ]
+        },
+        {
+          "circuit_id": "F-3",
+          "rated_amps": 100,
+          "readings_amps": [
+            96,
+            91,
+            99
+          ]
+        }
+      ]
+    },
+    {
+      "project_name": "Quillon Mill Feeder Addition",
+      "study_type": "potential",
+      "growth_percent": 5,
+      "circuits": [
+        {
+          "circuit_id": "B-7",
+          "rated_amps": 600,
+          "readings_amps": [
+            310,
+            295,
+            300
+          ]
+        }
+      ]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "project_name",
+      "study_type",
+      "circuits",
+      "total_rated_amps",
+      "total_projected_amps",
+      "overloaded_count",
+      "recommendation"
+    ],
+    "properties": {
+      "project_name": {
+        "type": "string",
+        "x-from-fact": "project_name"
+      },
+      "study_type": {
+        "type": "string",
+        "enum": [
+          "existing",
+          "potential"
+        ]
+      },
+      "circuits": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "circuit_id",
+            "projected_amps",
+            "utilization_percent",
+            "status"
+          ],
+          "properties": {
+            "circuit_id": {
+              "type": "string",
+              "x-from-fact": "circuits[].circuit_id"
+            },
+            "projected_amps": {
+              "type": "number"
+            },
+            "utilization_percent": {
+              "type": "number"
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "ok",
+                "watch",
+                "overloaded"
+              ]
+            }
+          }
+        }
+      },
+      "total_rated_amps": {
+        "type": "integer"
+      },
+      "total_projected_amps": {
+        "type": "number"
+      },
+      "overloaded_count": {
+        "type": "integer"
+      },
+      "recommendation": {
+        "type": "string",
+        "enum": [
+          "no_action",
+          "monitor",
+          "upgrade"
+        ]
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "1363"
+  ]
+}
