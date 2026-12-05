@@ -1,0 +1,265 @@
+{
+  "id": "s0432",
+  "title": "Solar installation closeout review/inspection checklist",
+  "domain": "Architecture and Engineering Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0432"
+  ],
+  "scope": "Read a completed solar PV project closeout record (site, size, mount type, inverter type, battery, interconnection, requested review type) and output the ordered inspection/review checklist of item codes that apply.",
+  "tags": [
+    "solar",
+    "checklist",
+    "inspection",
+    "closeout",
+    "commissioning"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is the closeout record for a finished solar installation. Create the checklist for the review or inspection of this project.",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "project_id": {
+        "type": "string",
+        "x-from-fact": "project_id",
+        "description": "Project number copied from the input"
+      },
+      "site_name": {
+        "type": "string",
+        "x-from-fact": "site_name",
+        "description": "Site name copied from the input"
+      },
+      "purpose": {
+        "type": "string",
+        "enum": [
+          "document_review",
+          "field_inspection",
+          "combined"
+        ],
+        "description": "Which kind of checklist was requested"
+      },
+      "checklist": {
+        "type": "array",
+        "description": "Applicable checklist item codes in catalog order",
+        "items": {
+          "type": "string",
+          "enum": [
+            "PERMIT_FINAL_SIGNOFF",
+            "AS_BUILT_DRAWINGS",
+            "EQUIPMENT_DATASHEET_MATCH",
+            "UTILITY_PTO_LETTER",
+            "STRUCTURAL_ENGINEER_LETTER",
+            "ARC_FLASH_STUDY_REVIEW",
+            "BATTERY_PERMIT_AND_SPEC_REVIEW",
+            "WARRANTY_AND_MANUAL_PACKET",
+            "MODULE_RACKING_TORQUE",
+            "ROOF_FLASHING_SEALANT",
+            "FIRE_SETBACK_PATHWAYS",
+            "GROUND_FOUNDATION_FENCING",
+            "CARPORT_FOOTING_CLEARANCE",
+            "GROUNDING_BONDING_CONTINUITY",
+            "STRING_VOC_IV_TEST",
+            "MICROINVERTER_COMM_CHECK",
+            "RAPID_SHUTDOWN_TEST",
+            "INVERTER_COMMISSIONING",
+            "BATTERY_INSTALL_VENTING",
+            "LABELS_AND_SIGNAGE",
+            "PRODUCTION_METER_CHECK",
+            "OFFGRID_AUTONOMY_TEST"
+          ]
+        }
+      }
+    },
+    "required": [
+      "project_id",
+      "site_name",
+      "purpose",
+      "checklist"
+    ],
+    "additionalProperties": false
+  },
+  "facts_schema": {
+    "type": "object",
+    "properties": {
+      "project_id": {
+        "type": "string",
+        "description": "The project number exactly as printed after the label Project No. or Project #, without the label (`SP-2291`). Not the permit number or utility application number."
+      },
+      "site_name": {
+        "type": "string",
+        "description": "The site or customer name exactly as printed, with original capitalization, without street address or city (`Willow Creek Elementary School`)."
+      },
+      "system_kw": {
+        "type": "number",
+        "description": "The DC nameplate system size in kW as written, number only, no unit (`38.4`). Not the AC rating."
+      },
+      "mount_type": {
+        "type": "string",
+        "enum": [
+          "rooftop",
+          "ground",
+          "carport"
+        ],
+        "description": "How the array is mounted: rooftop = on a building roof; ground = ground-mounted; carport = parking canopy structure.",
+        "x-cues": {
+          "rooftop": [
+            "roof-mounted",
+            "rooftop array",
+            "roof mount"
+          ],
+          "ground": [
+            "ground-mounted",
+            "ground mount",
+            "fixed-tilt on grade"
+          ],
+          "carport": [
+            "solar carport",
+            "carport canopy",
+            "parking canopy"
+          ]
+        }
+      },
+      "inverter_type": {
+        "type": "string",
+        "enum": [
+          "string",
+          "micro",
+          "central"
+        ],
+        "description": "Inverter architecture: string = string inverters; micro = module-level microinverters; central = a central inverter.",
+        "x-cues": {
+          "string": [
+            "string inverter",
+            "string inverters"
+          ],
+          "micro": [
+            "microinverters",
+            "module-level microinverter"
+          ],
+          "central": [
+            "central inverter",
+            "skid-mounted central inverter"
+          ]
+        }
+      },
+      "battery": {
+        "type": "string",
+        "enum": [
+          "with_battery",
+          "no_battery"
+        ],
+        "description": "with_battery = a battery energy storage system was installed; no_battery = PV only, no storage.",
+        "x-cues": {
+          "with_battery": [
+            "battery storage installed",
+            "energy storage system (ESS) installed",
+            "battery bank"
+          ],
+          "no_battery": [
+            "no battery storage",
+            "PV only",
+            "no ESS"
+          ]
+        }
+      },
+      "interconnection": {
+        "type": "string",
+        "enum": [
+          "grid_tied",
+          "off_grid"
+        ],
+        "description": "grid_tied = connected to the utility; off_grid = stand-alone with no utility connection.",
+        "x-cues": {
+          "grid_tied": [
+            "grid-tied",
+            "utility interconnection",
+            "net metering"
+          ],
+          "off_grid": [
+            "off-grid",
+            "stand-alone system",
+            "no utility connection"
+          ]
+        }
+      },
+      "purpose": {
+        "type": "string",
+        "enum": [
+          "document_review",
+          "field_inspection",
+          "combined"
+        ],
+        "description": "What the checklist is for: document_review = paperwork review only; field_inspection = on-site inspection only; combined = both the paperwork review and the on-site inspection are requested.",
+        "x-cues": {
+          "document_review": [
+            "document review",
+            "closeout paperwork review",
+            "desk review"
+          ],
+          "field_inspection": [
+            "field inspection",
+            "on-site inspection",
+            "site walk"
+          ],
+          "combined": [
+            "full closeout review and site inspection",
+            "document review and field inspection"
+          ]
+        }
+      }
+    },
+    "required": [
+      "project_id",
+      "site_name",
+      "system_kw",
+      "mount_type",
+      "inverter_type",
+      "battery",
+      "interconnection",
+      "purpose"
+    ],
+    "additionalProperties": false
+  },
+  "facts_examples": [
+    {
+      "project_id": "SP-2291",
+      "site_name": "Willow Creek Elementary School",
+      "system_kw": 38.4,
+      "mount_type": "rooftop",
+      "inverter_type": "string",
+      "battery": "no_battery",
+      "interconnection": "grid_tied",
+      "purpose": "combined"
+    },
+    {
+      "project_id": "SP-3107",
+      "site_name": "Pine Ridge Cabin Co-op",
+      "system_kw": 12,
+      "mount_type": "ground",
+      "inverter_type": "central",
+      "battery": "with_battery",
+      "interconnection": "off_grid",
+      "purpose": "field_inspection"
+    },
+    {
+      "project_id": "SP-4410",
+      "site_name": "Harbor Supply Co",
+      "system_kw": 25,
+      "mount_type": "carport",
+      "inverter_type": "micro",
+      "battery": "with_battery",
+      "interconnection": "grid_tied",
+      "purpose": "document_review"
+    }
+  ],
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "16573"
+  ]
+}
