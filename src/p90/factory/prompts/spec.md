@@ -43,7 +43,10 @@ $family_json
    Small-model robustness checklist for SKILL.md:
    - Copy string facts character for character with their original capitalization, even when one starts the
      input or a sentence. Examples keep the original case, and at least one example uses a capitalized
-     multi-word name (such as `Harbor Supply Co`).
+     multi-word name (invent a fresh fictional name for the skill rather than reusing a prompt example).
+   - Clearly label every worked example as `EXAMPLE ONLY (do not copy any name, ID, or number from this example
+     into your answer)` and instruct the student to take every value strictly from the current input (or emit
+     `0` / an empty list when the input has none).
    - When removing thousands separators, keep every digit: `233,000` becomes `233000`. Count the digit
      groups: each comma stands for three more digits.
    - Define each enum value by its exact rule, and say explicitly when that rule differs from the label's
