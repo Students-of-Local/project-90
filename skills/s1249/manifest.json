@@ -1,0 +1,214 @@
+{
+  "id": "s1249",
+  "title": "Court, Municipal, and License Clerks: Evaluate information on applications to verify completeness and accuracy",
+  "domain": "office-admin",
+  "version": "0.1.0",
+  "fulfills": [
+    "s1249"
+  ],
+  "scope": "Given an application record for a license, check each required field for completeness and accuracy and decide whether the applicant meets the stated qualification rules; output the verification result as JSON.",
+  "tags": [
+    "license",
+    "application",
+    "verification",
+    "eligibility"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Evaluate this license application for completeness and accuracy and decide whether the applicant is qualified.",
+  "facts_schema": {
+    "type": "object",
+    "required": [
+      "applicant_name",
+      "license_type",
+      "required_fields_total",
+      "required_fields_complete",
+      "age",
+      "minimum_age",
+      "residency_status",
+      "residency_required",
+      "fee_paid",
+      "fee_required",
+      "background_check"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "applicant_name": {
+        "type": "string",
+        "description": "The applicant's full name as written on the application, without titles."
+      },
+      "license_type": {
+        "type": "string",
+        "description": "The license being applied for, as named on the form (e.g. Marriage License)."
+      },
+      "required_fields_total": {
+        "type": "integer",
+        "description": "Number of required form fields on the application."
+      },
+      "required_fields_complete": {
+        "type": "integer",
+        "description": "Number of required form fields that have a value entered."
+      },
+      "age": {
+        "type": "integer",
+        "description": "Applicant's age in whole years as stated on the application."
+      },
+      "minimum_age": {
+        "type": "integer",
+        "description": "Minimum age required for this license type, in whole years."
+      },
+      "residency_status": {
+        "type": "string",
+        "enum": [
+          "resident",
+          "non_resident"
+        ],
+        "x-cues": {
+          "resident": [
+            "resident",
+            "domiciled"
+          ],
+          "non_resident": [
+            "non-resident",
+            "nonresident",
+            "out of state"
+          ]
+        },
+        "description": "Whether the applicant is a resident of the issuing jurisdiction."
+      },
+      "residency_required": {
+        "type": "string",
+        "enum": [
+          "yes",
+          "no"
+        ],
+        "x-cues": {
+          "yes": [
+            "residency required",
+            "must be a resident"
+          ],
+          "no": [
+            "no residency requirement"
+          ]
+        },
+        "description": "Whether this license type requires residency."
+      },
+      "fee_paid": {
+        "type": "integer",
+        "description": "Dollar amount paid, as a whole number, with currency symbols and commas removed."
+      },
+      "fee_required": {
+        "type": "integer",
+        "description": "Dollar amount of the required fee, as a whole number, with currency symbols and commas removed."
+      },
+      "background_check": {
+        "type": "string",
+        "enum": [
+          "cleared",
+          "not_cleared",
+          "pending"
+        ],
+        "x-cues": {
+          "cleared": [
+            "cleared",
+            "passed"
+          ],
+          "not_cleared": [
+            "failed",
+            "not cleared"
+          ],
+          "pending": [
+            "pending",
+            "in progress"
+          ]
+        },
+        "description": "Status of the background check."
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "applicant_name": "Maren Tollis",
+      "license_type": "Marriage License",
+      "required_fields_total": 12,
+      "required_fields_complete": 11,
+      "age": 27,
+      "minimum_age": 18,
+      "residency_status": "resident",
+      "residency_required": "no",
+      "fee_paid": 75,
+      "fee_required": 75,
+      "background_check": "cleared"
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "applicant_name",
+      "license_type",
+      "complete",
+      "accurate",
+      "qualified",
+      "missing_fields",
+      "issues"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "applicant_name": {
+        "type": "string",
+        "x-from-fact": "applicant_name"
+      },
+      "license_type": {
+        "type": "string",
+        "x-from-fact": "license_type"
+      },
+      "complete": {
+        "type": "string",
+        "enum": [
+          "yes",
+          "no"
+        ]
+      },
+      "accurate": {
+        "type": "string",
+        "enum": [
+          "yes",
+          "no"
+        ]
+      },
+      "qualified": {
+        "type": "string",
+        "enum": [
+          "yes",
+          "no"
+        ]
+      },
+      "missing_fields": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "issues": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "enum": [
+            "incomplete_fields",
+            "underage",
+            "residency_not_met",
+            "fee_short",
+            "background_not_cleared"
+          ]
+        }
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "23267"
+  ]
+}
