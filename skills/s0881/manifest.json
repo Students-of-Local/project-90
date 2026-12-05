@@ -1,0 +1,273 @@
+{
+  "id": "s0881",
+  "title": "Security Guards: Write reports of daily activities and irregularities (damage, theft, unauthorized persons, unusual occurrences)",
+  "domain": "Protective Service Occupations",
+  "version": "0.2.0",
+  "fulfills": [
+    "s0881"
+  ],
+  "scope": "Input is a security officer's raw shift log (header with site, date, officer, then timed notes). Output is one JSON shift report: every log entry sorted into daily activity or irregularity with its category, plus counts and whether an incident report is required.",
+  "tags": [
+    "security",
+    "shift log",
+    "incident report",
+    "classification"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1500,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here are my raw notes from tonight's security shift. Write the shift report: sort each entry into routine daily activity or an irregularity (equipment or property damage, theft, unauthorized person, unusual occurrence).",
+  "facts_schema": {
+    "type": "object",
+    "required": [
+      "officer",
+      "site",
+      "shift_date",
+      "entries"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "officer": {
+        "type": "string",
+        "description": "The reporting officer's full name exactly as written in the log header, without any label or rank prefix (Dana Whitfield)."
+      },
+      "site": {
+        "type": "string",
+        "description": "The site or client name exactly as written in the log header, with no label (Harbor Supply Co)."
+      },
+      "shift_date": {
+        "type": "string",
+        "description": "The shift date exactly as written in the log header, in whatever style the log uses (2025-03-14 or 14 Mar 2025), with no label."
+      },
+      "entries": {
+        "type": "array",
+        "description": "The timed notes of the shift log in the order written, between 3 and 10 entries.",
+        "items": {
+          "type": "object",
+          "required": [
+            "time",
+            "location",
+            "event_type"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "time": {
+              "type": "string",
+              "description": "The time stamp of the entry exactly as written (21:05 or 2105), with no date and no label."
+            },
+            "location": {
+              "type": "string",
+              "description": "The place named in the entry exactly as written, with capitalization kept (Loading Dock 4), without the time and without the note text."
+            },
+            "event_type": {
+              "type": "string",
+              "description": "What the note records. The log wording signals one category; the note never names the category itself.",
+              "enum": [
+                "patrol",
+                "visitor_sign_in",
+                "equipment_check",
+                "equipment_damage",
+                "property_damage",
+                "theft",
+                "unauthorized_person",
+                "unusual_occurrence"
+              ],
+              "x-cues": {
+                "patrol": [
+                  "rounds completed",
+                  "perimeter walk",
+                  "patrol completed, all quiet"
+                ],
+                "visitor_sign_in": [
+                  "visitor signed in",
+                  "contractor badge issued",
+                  "delivery logged"
+                ],
+                "equipment_check": [
+                  "cameras checked, working",
+                  "radio tested",
+                  "alarm panel tested, normal"
+                ],
+                "equipment_damage": [
+                  "gate arm snapped",
+                  "camera lens smashed",
+                  "light fixture broken",
+                  "alarm panel damaged"
+                ],
+                "property_damage": [
+                  "window broken",
+                  "fence cut",
+                  "graffiti on wall",
+                  "door frame damaged"
+                ],
+                "theft": [
+                  "stolen",
+                  "theft reported",
+                  "went missing",
+                  "taken without permission"
+                ],
+                "unauthorized_person": [
+                  "trespasser",
+                  "unauthorized person",
+                  "found inside after hours",
+                  "no badge"
+                ],
+                "unusual_occurrence": [
+                  "suspicious vehicle",
+                  "unexplained noise",
+                  "unusual odor",
+                  "water leak",
+                  "alarm with no cause found"
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "officer": "Dana Whitfield",
+      "site": "Harbor Supply Co",
+      "shift_date": "2025-03-14",
+      "entries": [
+        {
+          "time": "21:05",
+          "location": "North Lot",
+          "event_type": "patrol"
+        },
+        {
+          "time": "21:40",
+          "location": "Loading Dock 4",
+          "event_type": "visitor_sign_in"
+        },
+        {
+          "time": "22:15",
+          "location": "Gate B",
+          "event_type": "equipment_damage"
+        },
+        {
+          "time": "23:30",
+          "location": "Warehouse 2",
+          "event_type": "unauthorized_person"
+        }
+      ]
+    },
+    {
+      "officer": "Marcus Odell",
+      "site": "Pinecrest Medical Plaza",
+      "shift_date": "14 Mar 2025",
+      "entries": [
+        {
+          "time": "2200",
+          "location": "Lobby",
+          "event_type": "equipment_check"
+        },
+        {
+          "time": "2245",
+          "location": "Parking Deck level 2",
+          "event_type": "theft"
+        },
+        {
+          "time": "0010",
+          "location": "Pharmacy corridor",
+          "event_type": "unusual_occurrence"
+        }
+      ]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "officer",
+      "site",
+      "shift_date",
+      "entries",
+      "activity_count",
+      "irregularity_count",
+      "incident_report_required"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "officer": {
+        "type": "string",
+        "x-from-fact": "officer"
+      },
+      "site": {
+        "type": "string",
+        "x-from-fact": "site"
+      },
+      "shift_date": {
+        "type": "string",
+        "x-from-fact": "shift_date"
+      },
+      "entries": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "time",
+            "location",
+            "event_type",
+            "section"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "time": {
+              "type": "string",
+              "x-from-fact": "entries[].time"
+            },
+            "location": {
+              "type": "string",
+              "x-from-fact": "entries[].location"
+            },
+            "event_type": {
+              "type": "string",
+              "enum": [
+                "patrol",
+                "visitor_sign_in",
+                "equipment_check",
+                "equipment_damage",
+                "property_damage",
+                "theft",
+                "unauthorized_person",
+                "unusual_occurrence"
+              ]
+            },
+            "section": {
+              "type": "string",
+              "enum": [
+                "daily_activity",
+                "irregularity"
+              ]
+            }
+          }
+        }
+      },
+      "activity_count": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "irregularity_count": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "incident_report_required": {
+        "type": "string",
+        "enum": [
+          "yes",
+          "no"
+        ]
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "2134"
+  ]
+}
