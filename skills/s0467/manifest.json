@@ -1,0 +1,354 @@
+{
+  "id": "s0467",
+  "title": "Electrical and Electronics Drafters: Review completed construction drawings and cost estimates for accuracy",
+  "domain": "Architecture and Engineering Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0467"
+  ],
+  "scope": "Given a drawing review packet (electrical circuit schedule plus a cost estimate table with drawing counts and a stated total), check each circuit against wire ampacity and the 80 percent load rule, check each estimate line against the drawing count and its own arithmetic, check the stated total, and return a JSON review.",
+  "tags": [
+    "drafting",
+    "review",
+    "electrical",
+    "cost estimate",
+    "code conformity"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1500,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is a completed electrical drawing sheet with its circuit schedule and the cost estimate for it. Review them for accuracy and conformity to code and tell me which circuits and estimate lines are wrong.",
+  "facts_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "project_name",
+      "drawing_number",
+      "circuits",
+      "estimate_lines",
+      "stated_total"
+    ],
+    "properties": {
+      "project_name": {
+        "type": "string",
+        "description": "Project name from the title block exactly as written, e.g. `Larkfield Annex`. No sheet number."
+      },
+      "drawing_number": {
+        "type": "string",
+        "description": "Sheet number from the title block exactly as written, e.g. `E-114`. No prefix such as `Sheet`."
+      },
+      "circuits": {
+        "type": "array",
+        "description": "Rows of the circuit schedule on the drawing, in the order shown.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "circuit_id",
+            "breaker_amps",
+            "wire_awg",
+            "load_amps"
+          ],
+          "properties": {
+            "circuit_id": {
+              "type": "string",
+              "description": "Circuit label exactly as written, e.g. `C-1` or `P1-3`. No spaces added."
+            },
+            "breaker_amps": {
+              "type": "integer",
+              "description": "Breaker rating in amperes as a whole number, no `A` unit."
+            },
+            "wire_awg": {
+              "type": "string",
+              "enum": [
+                "14",
+                "12",
+                "10",
+                "8",
+                "6"
+              ],
+              "x-cues": {
+                "14": [
+                  "14 AWG",
+                  "#14"
+                ],
+                "12": [
+                  "12 AWG",
+                  "#12"
+                ],
+                "10": [
+                  "10 AWG",
+                  "#10"
+                ],
+                "8": [
+                  "8 AWG",
+                  "#8"
+                ],
+                "6": [
+                  "6 AWG",
+                  "#6"
+                ]
+              },
+              "x-task-values": {
+                "21948": [
+                  "14",
+                  "12",
+                  "10",
+                  "8",
+                  "6"
+                ]
+              },
+              "description": "Copper conductor size in AWG; the value is only the gauge number, without `AWG` or `#`."
+            },
+            "load_amps": {
+              "type": "number",
+              "description": "Connected continuous load on the circuit in amperes, as written, no `A` unit."
+            }
+          }
+        }
+      },
+      "estimate_lines": {
+        "type": "array",
+        "description": "Rows of the cost estimate table, in the order shown.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "item",
+            "drawing_count",
+            "estimate_qty",
+            "unit_cost",
+            "stated_amount"
+          ],
+          "properties": {
+            "item": {
+              "type": "string",
+              "description": "Item description exactly as written in the estimate, e.g. `LED Troffer 2x4`. No quantity or price."
+            },
+            "drawing_count": {
+              "type": "integer",
+              "description": "Quantity counted on the drawing (takeoff count or symbol count) as a whole number, no unit."
+            },
+            "estimate_qty": {
+              "type": "integer",
+              "description": "Quantity used in the estimate row as a whole number, no unit."
+            },
+            "unit_cost": {
+              "type": "number",
+              "description": "Cost per unit in dollars with no `$` sign and no thousands separator."
+            },
+            "stated_amount": {
+              "type": "number",
+              "description": "Extended amount for the row as printed in the estimate, in dollars, no `$` sign and no thousands separator."
+            }
+          }
+        }
+      },
+      "stated_total": {
+        "type": "number",
+        "description": "Grand total printed at the bottom of the estimate, in dollars, no `$` sign and no thousands separator."
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "project_name": "Larkfield Annex",
+      "drawing_number": "E-114",
+      "circuits": [
+        {
+          "circuit_id": "C-1",
+          "breaker_amps": 20,
+          "wire_awg": "12",
+          "load_amps": 14.0
+        },
+        {
+          "circuit_id": "C-2",
+          "breaker_amps": 30,
+          "wire_awg": "12",
+          "load_amps": 22.0
+        },
+        {
+          "circuit_id": "C-3",
+          "breaker_amps": 20,
+          "wire_awg": "12",
+          "load_amps": 17.5
+        }
+      ],
+      "estimate_lines": [
+        {
+          "item": "Duplex Receptacle 20A",
+          "drawing_count": 12,
+          "estimate_qty": 12,
+          "unit_cost": 18.5,
+          "stated_amount": 222.0
+        },
+        {
+          "item": "LED Troffer 2x4",
+          "drawing_count": 8,
+          "estimate_qty": 6,
+          "unit_cost": 86.25,
+          "stated_amount": 517.5
+        },
+        {
+          "item": "Conduit EMT 3/4 in",
+          "drawing_count": 40,
+          "estimate_qty": 40,
+          "unit_cost": 2.1,
+          "stated_amount": 94.0
+        }
+      ],
+      "stated_total": 833.5
+    },
+    {
+      "project_name": "Harbor Supply Co Warehouse",
+      "drawing_number": "E-302",
+      "circuits": [
+        {
+          "circuit_id": "P1-3",
+          "breaker_amps": 15,
+          "wire_awg": "14",
+          "load_amps": 12.0
+        },
+        {
+          "circuit_id": "P1-5",
+          "breaker_amps": 40,
+          "wire_awg": "8",
+          "load_amps": 32.0
+        }
+      ],
+      "estimate_lines": [
+        {
+          "item": "Wall Switch Single Pole",
+          "drawing_count": 10,
+          "estimate_qty": 10,
+          "unit_cost": 9.75,
+          "stated_amount": 97.5
+        },
+        {
+          "item": "Junction Box 4 in",
+          "drawing_count": 25,
+          "estimate_qty": 25,
+          "unit_cost": 4.2,
+          "stated_amount": 105.0
+        }
+      ],
+      "stated_total": 202.5
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "drawing_number",
+      "circuit_reviews",
+      "estimate_reviews",
+      "stated_total_check",
+      "corrected_total",
+      "overall"
+    ],
+    "properties": {
+      "drawing_number": {
+        "type": "string",
+        "x-from-fact": "drawing_number",
+        "description": "Sheet number copied unchanged."
+      },
+      "circuit_reviews": {
+        "type": "array",
+        "description": "One entry per circuit, same order as the schedule.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "circuit_id",
+            "finding"
+          ],
+          "properties": {
+            "circuit_id": {
+              "type": "string",
+              "x-from-fact": "circuits[].circuit_id",
+              "description": "Circuit label copied unchanged."
+            },
+            "finding": {
+              "type": "string",
+              "enum": [
+                "conforms",
+                "wire_too_small_for_breaker",
+                "load_over_80_percent"
+              ],
+              "description": "Code finding for the circuit."
+            }
+          }
+        }
+      },
+      "estimate_reviews": {
+        "type": "array",
+        "description": "One entry per estimate row, same order as the estimate.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "item",
+            "quantity_check",
+            "amount_check",
+            "corrected_amount"
+          ],
+          "properties": {
+            "item": {
+              "type": "string",
+              "x-from-fact": "estimate_lines[].item",
+              "description": "Item description copied unchanged."
+            },
+            "quantity_check": {
+              "type": "string",
+              "enum": [
+                "matches_drawing",
+                "differs_from_drawing"
+              ],
+              "description": "Whether the estimate quantity equals the drawing count."
+            },
+            "amount_check": {
+              "type": "string",
+              "enum": [
+                "amount_correct",
+                "amount_wrong"
+              ],
+              "description": "Whether the stated amount equals estimate quantity times unit cost."
+            },
+            "corrected_amount": {
+              "type": "number",
+              "description": "Drawing count times unit cost, rounded to 2 decimals."
+            }
+          }
+        }
+      },
+      "stated_total_check": {
+        "type": "string",
+        "enum": [
+          "total_foots",
+          "total_does_not_foot"
+        ],
+        "description": "Whether the stated total equals the sum of the stated amounts."
+      },
+      "corrected_total": {
+        "type": "number",
+        "description": "Sum of all corrected amounts, 2 decimals."
+      },
+      "overall": {
+        "type": "string",
+        "enum": [
+          "approve",
+          "return_for_correction"
+        ],
+        "description": "approve only when nothing is flagged."
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "21948"
+  ]
+}
