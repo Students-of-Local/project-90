@@ -1,0 +1,346 @@
+{
+  "id": "s1458",
+  "title": "Maintain records, such as vehicle logs, records of cargo, or billing statements, in accordance with regulations",
+  "domain": "Transportation and Material Moving Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s1458"
+  ],
+  "scope": "Audit and maintain driver vehicle logs, cargo manifests, and freight billing records in accordance with motor carrier safety and commercial transport regulations.",
+  "tags": [
+    "transportation",
+    "logistics",
+    "light truck driver",
+    "vehicle logs",
+    "cargo records",
+    "billing statements",
+    "compliance"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Review the provided light truck driver shift documentation, including vehicle log readings, cargo manifests, and billing statement line items. Compute total mileage, hours of service, cargo weight, and billing charges. Evaluate regulatory compliance against Hours of Service (HOS) limits, Gross Vehicle Weight Rating (GVWR), hazardous material transport rules, and billing accuracy, returning the complete compliance audit record.",
+  "facts_schema": {
+    "type": "object",
+    "required": [
+      "log_id",
+      "driver_name",
+      "vehicle_id",
+      "log_date",
+      "start_odometer_miles",
+      "end_odometer_miles",
+      "driving_hours",
+      "on_duty_not_driving_hours",
+      "max_allowed_driving_hours",
+      "max_allowed_duty_hours",
+      "vehicle_empty_weight_lbs",
+      "gross_vehicle_weight_rating_lbs",
+      "hazmat_placard_displayed",
+      "shipping_papers_attached",
+      "statement_billed_total",
+      "cargo_items"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "log_id": {
+        "type": "string",
+        "description": "the record identifier with prefix (`LOG-2026-9041`)"
+      },
+      "driver_name": {
+        "type": "string",
+        "description": "the driver full name exactly as stated"
+      },
+      "vehicle_id": {
+        "type": "string",
+        "description": "the fleet vehicle or truck identifier (`VAN-884`)"
+      },
+      "log_date": {
+        "type": "string",
+        "description": "the date of the log record in YYYY-MM-DD format"
+      },
+      "start_odometer_miles": {
+        "type": "number",
+        "description": "starting odometer reading in miles"
+      },
+      "end_odometer_miles": {
+        "type": "number",
+        "description": "ending odometer reading in miles"
+      },
+      "driving_hours": {
+        "type": "number",
+        "description": "number of hours spent driving during the shift"
+      },
+      "on_duty_not_driving_hours": {
+        "type": "number",
+        "description": "number of hours on duty not driving"
+      },
+      "max_allowed_driving_hours": {
+        "type": "number",
+        "description": "statutory maximum driving hours permitted per shift"
+      },
+      "max_allowed_duty_hours": {
+        "type": "number",
+        "description": "statutory maximum total on-duty hours permitted per shift"
+      },
+      "vehicle_empty_weight_lbs": {
+        "type": "integer",
+        "description": "tare or unladen weight of the vehicle in pounds"
+      },
+      "gross_vehicle_weight_rating_lbs": {
+        "type": "integer",
+        "description": "maximum licensed gross vehicle weight rating in pounds"
+      },
+      "hazmat_placard_displayed": {
+        "type": "string",
+        "enum": [
+          "yes",
+          "no"
+        ],
+        "x-cues": {
+          "yes": [
+            "placard displayed",
+            "placards affixed",
+            "yes"
+          ],
+          "no": [
+            "no placard",
+            "placard missing",
+            "no"
+          ]
+        },
+        "description": "whether hazardous materials placard is displayed"
+      },
+      "shipping_papers_attached": {
+        "type": "string",
+        "enum": [
+          "yes",
+          "no"
+        ],
+        "x-cues": {
+          "yes": [
+            "shipping papers present",
+            "manifest attached",
+            "yes"
+          ],
+          "no": [
+            "papers absent",
+            "manifest missing",
+            "no"
+          ]
+        },
+        "description": "whether hazardous material cargo documentation is attached"
+      },
+      "statement_billed_total": {
+        "type": "number",
+        "description": "total dollar amount on billing statement invoice"
+      },
+      "cargo_items": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "item_description",
+            "weight_lbs",
+            "is_hazardous",
+            "freight_charge",
+            "fuel_surcharge",
+            "handling_fee"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "item_description": {
+              "type": "string",
+              "description": "cargo description line item"
+            },
+            "weight_lbs": {
+              "type": "integer",
+              "description": "weight of the item in pounds"
+            },
+            "is_hazardous": {
+              "type": "string",
+              "enum": [
+                "yes",
+                "no"
+              ],
+              "x-cues": {
+                "yes": [
+                  "hazardous",
+                  "hazmat",
+                  "class 3",
+                  "class 8",
+                  "yes"
+                ],
+                "no": [
+                  "non-hazardous",
+                  "standard",
+                  "general freight",
+                  "no"
+                ]
+              },
+              "description": "whether item is classified as hazardous cargo"
+            },
+            "freight_charge": {
+              "type": "number",
+              "description": "base freight charge in dollars"
+            },
+            "fuel_surcharge": {
+              "type": "number",
+              "description": "fuel surcharge in dollars"
+            },
+            "handling_fee": {
+              "type": "number",
+              "description": "accessorial or handling fee in dollars"
+            }
+          }
+        }
+      }
+    }
+  },
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "log_id",
+      "driver_name",
+      "vehicle_id",
+      "log_date",
+      "total_miles_driven",
+      "total_on_duty_hours",
+      "total_driving_hours",
+      "hours_of_service_status",
+      "total_cargo_weight_lbs",
+      "vehicle_weight_status",
+      "hazardous_materials_status",
+      "total_billed_amount",
+      "billing_accuracy_status",
+      "overall_compliance"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "log_id": {
+        "type": "string",
+        "x-from-fact": "log_id",
+        "description": "the record identifier"
+      },
+      "driver_name": {
+        "type": "string",
+        "x-from-fact": "driver_name",
+        "description": "the driver full name"
+      },
+      "vehicle_id": {
+        "type": "string",
+        "x-from-fact": "vehicle_id",
+        "description": "the vehicle identifier"
+      },
+      "log_date": {
+        "type": "string",
+        "format": "date",
+        "description": "the date of the log entry"
+      },
+      "total_miles_driven": {
+        "type": "number",
+        "description": "total trip mileage"
+      },
+      "total_on_duty_hours": {
+        "type": "number",
+        "description": "total driving plus on-duty non-driving hours"
+      },
+      "total_driving_hours": {
+        "type": "number",
+        "description": "total driving hours recorded"
+      },
+      "hours_of_service_status": {
+        "type": "string",
+        "enum": [
+          "compliant",
+          "violation"
+        ],
+        "description": "Hours of Service compliance determination"
+      },
+      "total_cargo_weight_lbs": {
+        "type": "integer",
+        "description": "sum of cargo item weights"
+      },
+      "vehicle_weight_status": {
+        "type": "string",
+        "enum": [
+          "within_limit",
+          "overweight"
+        ],
+        "description": "gross weight compliance against rating"
+      },
+      "hazardous_materials_status": {
+        "type": "string",
+        "enum": [
+          "compliant",
+          "violation"
+        ],
+        "description": "hazmat documentation and placarding status"
+      },
+      "total_billed_amount": {
+        "type": "number",
+        "description": "sum of freight charges, fuel surcharges, and handling fees"
+      },
+      "billing_accuracy_status": {
+        "type": "string",
+        "enum": [
+          "correct",
+          "discrepancy"
+        ],
+        "description": "reconciliation against invoice billing total"
+      },
+      "overall_compliance": {
+        "type": "string",
+        "enum": [
+          "approved",
+          "flagged"
+        ],
+        "description": "overall record compliance determination"
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "log_id": "LOG-2026-9041",
+      "driver_name": "Marcus Vance Sterling",
+      "vehicle_id": "VAN-884",
+      "log_date": "2026-04-12",
+      "start_odometer_miles": 42100.0,
+      "end_odometer_miles": 42350.5,
+      "driving_hours": 7.5,
+      "on_duty_not_driving_hours": 2.5,
+      "max_allowed_driving_hours": 11.0,
+      "max_allowed_duty_hours": 14.0,
+      "vehicle_empty_weight_lbs": 8500,
+      "gross_vehicle_weight_rating_lbs": 12000,
+      "hazmat_placard_displayed": "yes",
+      "shipping_papers_attached": "yes",
+      "statement_billed_total": 330.0,
+      "cargo_items": [
+        {
+          "item_description": "Palletized Industrial Electronics",
+          "weight_lbs": 1200,
+          "is_hazardous": "no",
+          "freight_charge": 150.0,
+          "fuel_surcharge": 25.0,
+          "handling_fee": 10.0
+        },
+        {
+          "item_description": "Lithium Storage Cells Class 9",
+          "weight_lbs": 800,
+          "is_hazardous": "yes",
+          "freight_charge": 110.0,
+          "fuel_surcharge": 15.0,
+          "handling_fee": 20.0
+        }
+      ]
+    }
+  ],
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "8622"
+  ]
+}
