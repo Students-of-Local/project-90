@@ -1,0 +1,504 @@
+{
+  "id": "s0685",
+  "title": "Elementary School Teachers: maintain accurate and complete student records as required",
+  "domain": "Educational Instruction and Library Occupations",
+  "version": "0.2.0",
+  "fulfills": [
+    "s0685"
+  ],
+  "scope": "Given one student's records packet (cumulative-file entries, documents received, district response window, and records-release requests), decide for each entry whether to add, update, correct, complete, verify or leave it, decide each release request under law and policy, and report the follow-up deadline and file status as JSON.",
+  "tags": [
+    "student records",
+    "FERPA",
+    "cumulative file",
+    "elementary school",
+    "records compliance"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1500,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is a student records packet with file entries, documents received and release requests. Tell me which entries to add, update, correct or verify, how to answer each records request, and when families must respond.",
+  "facts_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "student_id",
+      "review_date",
+      "follow_up_days",
+      "items",
+      "requests"
+    ],
+    "properties": {
+      "student_id": {
+        "type": "string",
+        "description": "the student ID exactly as printed in the packet header, with any dash or letter suffix (`20417-B`)"
+      },
+      "review_date": {
+        "type": "string",
+        "description": "the date of the records review written as YYYY-MM-DD (`2025-10-06`), no time"
+      },
+      "follow_up_days": {
+        "type": "integer",
+        "description": "number of calendar days the district policy gives families to return missing or disputed items, as a whole number without the word days"
+      },
+      "items": {
+        "type": "array",
+        "minItems": 1,
+        "description": "the record items of the cumulative file, in packet order",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "field",
+            "requirement",
+            "file_entry",
+            "file_entry_date",
+            "source_type",
+            "source_value",
+            "source_date"
+          ],
+          "properties": {
+            "field": {
+              "type": "string",
+              "description": "name of the record item exactly as the packet labels it, without the requirement note in parentheses (`Home address`)"
+            },
+            "requirement": {
+              "type": "string",
+              "enum": [
+                "law",
+                "district_policy",
+                "regulation",
+                "optional"
+              ],
+              "x-cues": {
+                "law": [
+                  "required by state law",
+                  "state law requires"
+                ],
+                "district_policy": [
+                  "district policy",
+                  "required by district policy"
+                ],
+                "regulation": [
+                  "administrative regulation",
+                  "required by regulation"
+                ],
+                "optional": [
+                  "optional",
+                  "not required"
+                ]
+              },
+              "x-task-values": {
+                "6547": [
+                  "law",
+                  "district_policy",
+                  "regulation",
+                  "optional"
+                ]
+              },
+              "description": "what makes the item required: law, district_policy or regulation all mean required; optional means no rule requires it"
+            },
+            "file_entry": {
+              "type": "string",
+              "description": "the value now in the student's file exactly as written (`412 Larkspur Lane`), or the literal `[blank]` when nothing is on file"
+            },
+            "file_entry_date": {
+              "type": "string",
+              "description": "date the file entry was made, YYYY-MM-DD, or the literal `[blank]` when the file entry is blank"
+            },
+            "source_type": {
+              "type": "string",
+              "enum": [
+                "official_document",
+                "family_form",
+                "informal_note",
+                "none"
+              ],
+              "x-cues": {
+                "official_document": [
+                  "birth certificate",
+                  "court order",
+                  "transfer records",
+                  "official document"
+                ],
+                "family_form": [
+                  "parent form",
+                  "guardian form",
+                  "form signed by parent",
+                  "family update form"
+                ],
+                "informal_note": [
+                  "informal note",
+                  "student said",
+                  "verbal report",
+                  "unsigned sticky note"
+                ],
+                "none": [
+                  "no document received",
+                  "none received"
+                ]
+              },
+              "x-task-values": {
+                "6547": [
+                  "official_document",
+                  "family_form",
+                  "informal_note",
+                  "none"
+                ]
+              },
+              "description": "kind of document received for this item: official_document is a birth certificate, court order, transfer records or official state or district record; family_form is a form signed or sent by the parent or guardian; informal_note is a verbal or unsigned report; none means nothing received"
+            },
+            "source_value": {
+              "type": "string",
+              "description": "the value the received document or note gives, exactly as written (`88 Harbor Street Apt 4`), or the literal `[none]` when nothing was received"
+            },
+            "source_date": {
+              "type": "string",
+              "description": "date on the received document or note, YYYY-MM-DD, or the literal `[none]` when nothing was received"
+            }
+          }
+        }
+      },
+      "requests": {
+        "type": "array",
+        "minItems": 1,
+        "description": "records-release requests in packet order",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "request_label",
+            "requester",
+            "consent"
+          ],
+          "properties": {
+            "request_label": {
+              "type": "string",
+              "description": "the request number and description exactly as the packet writes it, without the requester or consent notes (`R-1 Transcript copy for Pinecrest Academy`)"
+            },
+            "requester": {
+              "type": "string",
+              "enum": [
+                "parent_or_guardian",
+                "school_official",
+                "new_school",
+                "court_order",
+                "outside_party"
+              ],
+              "x-cues": {
+                "parent_or_guardian": [
+                  "parent",
+                  "legal guardian"
+                ],
+                "school_official": [
+                  "principal",
+                  "school counselor",
+                  "district staff with educational interest"
+                ],
+                "new_school": [
+                  "transferring to",
+                  "enrolling school",
+                  "receiving school"
+                ],
+                "court_order": [
+                  "subpoena",
+                  "court order"
+                ],
+                "outside_party": [
+                  "tutoring center",
+                  "relative, not a guardian",
+                  "community agency",
+                  "outside organization"
+                ]
+              },
+              "x-task-values": {
+                "6547": [
+                  "parent_or_guardian",
+                  "school_official",
+                  "new_school",
+                  "court_order",
+                  "outside_party"
+                ]
+              },
+              "description": "who is asking for the records"
+            },
+            "consent": {
+              "type": "string",
+              "enum": [
+                "consent_on_file",
+                "no_consent"
+              ],
+              "x-cues": {
+                "consent_on_file": [
+                  "signed consent on file",
+                  "consent form received"
+                ],
+                "no_consent": [
+                  "no consent form",
+                  "no consent"
+                ]
+              },
+              "x-task-values": {
+                "6547": [
+                  "consent_on_file",
+                  "no_consent"
+                ]
+              },
+              "description": "whether the family's signed consent to release is on file"
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "student_id": "20417-B",
+      "review_date": "2025-10-06",
+      "follow_up_days": 30,
+      "items": [
+        {
+          "field": "Home address",
+          "requirement": "law",
+          "file_entry": "412 Larkspur Lane",
+          "file_entry_date": "2025-08-20",
+          "source_type": "family_form",
+          "source_value": "88 Harbor Street Apt 4",
+          "source_date": "2025-09-30"
+        },
+        {
+          "field": "Immunization record",
+          "requirement": "law",
+          "file_entry": "[blank]",
+          "file_entry_date": "[blank]",
+          "source_type": "official_document",
+          "source_value": "Up to date",
+          "source_date": "2025-09-15"
+        },
+        {
+          "field": "Birth date",
+          "requirement": "district_policy",
+          "file_entry": "2015-03-12",
+          "file_entry_date": "2025-08-20",
+          "source_type": "official_document",
+          "source_value": "2015-03-21",
+          "source_date": "2025-08-01"
+        },
+        {
+          "field": "Emergency contact phone",
+          "requirement": "regulation",
+          "file_entry": "[blank]",
+          "file_entry_date": "[blank]",
+          "source_type": "none",
+          "source_value": "[none]",
+          "source_date": "[none]"
+        },
+        {
+          "field": "Allergy note",
+          "requirement": "district_policy",
+          "file_entry": "Peanuts",
+          "file_entry_date": "2025-08-20",
+          "source_type": "informal_note",
+          "source_value": "also shellfish",
+          "source_date": "2025-09-22"
+        },
+        {
+          "field": "Bus number",
+          "requirement": "optional",
+          "file_entry": "[blank]",
+          "file_entry_date": "[blank]",
+          "source_type": "none",
+          "source_value": "[none]",
+          "source_date": "[none]"
+        },
+        {
+          "field": "Guardian name",
+          "requirement": "district_policy",
+          "file_entry": "Priya Nair",
+          "file_entry_date": "2025-08-20",
+          "source_type": "family_form",
+          "source_value": "priya nair",
+          "source_date": "2025-09-10"
+        }
+      ],
+      "requests": [
+        {
+          "request_label": "R-1 Transcript copy for Pinecrest Academy",
+          "requester": "new_school",
+          "consent": "no_consent"
+        },
+        {
+          "request_label": "R-2 Progress report for Dana's aunt",
+          "requester": "outside_party",
+          "consent": "no_consent"
+        }
+      ]
+    },
+    {
+      "student_id": "31-0958",
+      "review_date": "2026-02-20",
+      "follow_up_days": 15,
+      "items": [
+        {
+          "field": "Parent phone",
+          "requirement": "regulation",
+          "file_entry": "555-0142",
+          "file_entry_date": "2025-09-02",
+          "source_type": "family_form",
+          "source_value": "555-0177",
+          "source_date": "2026-01-12"
+        },
+        {
+          "field": "Legal name",
+          "requirement": "law",
+          "file_entry": "Liam Okafor-Reyes",
+          "file_entry_date": "2025-09-02",
+          "source_type": "official_document",
+          "source_value": "Liam Okafor-Reyes",
+          "source_date": "2025-08-25"
+        },
+        {
+          "field": "Previous school",
+          "requirement": "district_policy",
+          "file_entry": "[blank]",
+          "file_entry_date": "[blank]",
+          "source_type": "informal_note",
+          "source_value": "Cedar Glen School",
+          "source_date": "2026-02-03"
+        },
+        {
+          "field": "Library card number",
+          "requirement": "optional",
+          "file_entry": "[blank]",
+          "file_entry_date": "[blank]",
+          "source_type": "none",
+          "source_value": "[none]",
+          "source_date": "[none]"
+        }
+      ],
+      "requests": [
+        {
+          "request_label": "R-7 Attendance summary for Mr. Duval, principal",
+          "requester": "school_official",
+          "consent": "no_consent"
+        },
+        {
+          "request_label": "R-8 Records subpoena from county family court",
+          "requester": "court_order",
+          "consent": "no_consent"
+        },
+        {
+          "request_label": "R-9 Reading scores for Brightpath Tutoring",
+          "requester": "outside_party",
+          "consent": "consent_on_file"
+        }
+      ]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "student_id",
+      "items",
+      "requests",
+      "follow_up_due",
+      "open_follow_ups",
+      "file_status"
+    ],
+    "properties": {
+      "student_id": {
+        "type": "string",
+        "x-from-fact": "student_id",
+        "description": "student ID copied from the packet"
+      },
+      "items": {
+        "type": "array",
+        "minItems": 1,
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "field",
+            "action"
+          ],
+          "properties": {
+            "field": {
+              "type": "string",
+              "x-from-fact": "items[].field",
+              "description": "record item name copied from the packet"
+            },
+            "action": {
+              "type": "string",
+              "enum": [
+                "no_change",
+                "add_entry",
+                "update_entry",
+                "correct_error",
+                "request_missing",
+                "leave_blank",
+                "verify_before_change"
+              ],
+              "description": "what to do with the file entry"
+            }
+          }
+        }
+      },
+      "requests": {
+        "type": "array",
+        "minItems": 1,
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "request_label",
+            "decision"
+          ],
+          "properties": {
+            "request_label": {
+              "type": "string",
+              "x-from-fact": "requests[].request_label",
+              "description": "request label copied from the packet"
+            },
+            "decision": {
+              "type": "string",
+              "enum": [
+                "release",
+                "release_and_log",
+                "notify_parent_then_release",
+                "deny"
+              ],
+              "description": "how to answer the records request"
+            }
+          }
+        }
+      },
+      "follow_up_due": {
+        "type": "string",
+        "format": "date",
+        "description": "review date plus the follow-up days"
+      },
+      "open_follow_ups": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "number of items with action request_missing or verify_before_change"
+      },
+      "file_status": {
+        "type": "string",
+        "enum": [
+          "no_action_needed",
+          "action_needed"
+        ],
+        "description": "no_action_needed only when every item is no_change or leave_blank"
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "6547"
+  ]
+}
