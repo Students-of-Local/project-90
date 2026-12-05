@@ -1,0 +1,250 @@
+{
+  "id": "s0599",
+  "title": "Title Examiners, Abstractors, and Searchers: Summarize pertinent legal or insurance details, or sections of statutes",
+  "domain": "legal-summarize",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0599"
+  ],
+  "scope": "Given a reference-book excerpt containing statute sections or case-law or insurance-policy passages, produce a structured summary of the pertinent legal or insurance details for examination, proof, or ready reference.",
+  "tags": [
+    "legal",
+    "summary",
+    "statute",
+    "insurance",
+    "abstract"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Summarize the pertinent legal or insurance details, or the relevant sections of statutes or case law, from this reference excerpt for use as a ready reference.",
+  "facts_schema": {
+    "type": "object",
+    "required": [
+      "reference",
+      "provisions"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "reference": {
+        "type": "object",
+        "required": [
+          "source_title",
+          "edition_year"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "source_title": {
+            "type": "string",
+            "description": "The title of the reference book or code, without quotation marks (e.g. `Harlow Code Annotated`)."
+          },
+          "edition_year": {
+            "type": "integer",
+            "description": "The four-digit edition year printed on the reference."
+          }
+        }
+      },
+      "provisions": {
+        "type": "array",
+        "description": "One entry per statute section, case holding, or policy clause in the excerpt.",
+        "items": {
+          "type": "object",
+          "required": [
+            "citation",
+            "kind",
+            "jurisdiction",
+            "effective_year",
+            "penalty_amount",
+            "notice_days",
+            "applies"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "citation": {
+              "type": "string",
+              "description": "The section or case citation exactly as printed (e.g. `Sec. 4.12`)."
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "statute",
+                "case_law",
+                "policy_clause"
+              ],
+              "x-cues": {
+                "statute": [
+                  "section",
+                  "sec.",
+                  "code",
+                  "statute"
+                ],
+                "case_law": [
+                  "holding",
+                  "court held",
+                  "v.",
+                  "case"
+                ],
+                "policy_clause": [
+                  "policy",
+                  "clause",
+                  "coverage",
+                  "insured"
+                ]
+              },
+              "description": "The kind of provision."
+            },
+            "jurisdiction": {
+              "type": "string",
+              "description": "The jurisdiction name exactly as printed (e.g. `State of Varen`)."
+            },
+            "effective_year": {
+              "type": "integer",
+              "description": "The year the provision took effect, as a four-digit number."
+            },
+            "penalty_amount": {
+              "type": "number",
+              "description": "A monetary penalty or limit stated in the provision, in dollars, with thousands separators removed."
+            },
+            "notice_days": {
+              "type": "integer",
+              "description": "The number of days of notice the provision requires."
+            },
+            "applies": {
+              "type": "string",
+              "enum": [
+                "yes",
+                "no"
+              ],
+              "x-cues": {
+                "yes": [
+                  "applies",
+                  "governs",
+                  "covers"
+                ],
+                "no": [
+                  "does not apply",
+                  "excluded",
+                  "inapplicable"
+                ]
+              },
+              "description": "Whether the provision applies to the stated matter."
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "reference": {
+        "source_title": "Harlow Code Annotated",
+        "edition_year": 2019
+      },
+      "provisions": [
+        {
+          "citation": "Sec. 4.12",
+          "kind": "statute",
+          "jurisdiction": "State of Varen",
+          "effective_year": 2008,
+          "penalty_amount": 25000,
+          "notice_days": 30,
+          "applies": "yes"
+        },
+        {
+          "citation": "Dunmore v. Ostrava Mutual",
+          "kind": "case_law",
+          "jurisdiction": "Province of Ketta",
+          "effective_year": 2015,
+          "penalty_amount": 0,
+          "notice_days": 14,
+          "applies": "no"
+        }
+      ]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "source",
+      "summaries"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "source": {
+        "type": "object",
+        "required": [
+          "source_title",
+          "edition_year"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "source_title": {
+            "type": "string",
+            "x-from-fact": "reference.source_title"
+          },
+          "edition_year": {
+            "type": "integer"
+          }
+        }
+      },
+      "summaries": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "citation",
+            "kind",
+            "jurisdiction",
+            "effective_year",
+            "penalty_amount",
+            "notice_days",
+            "applies"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "citation": {
+              "type": "string",
+              "x-from-fact": "provisions[].citation"
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "statute",
+                "case_law",
+                "policy_clause"
+              ]
+            },
+            "jurisdiction": {
+              "type": "string",
+              "x-from-fact": "provisions[].jurisdiction"
+            },
+            "effective_year": {
+              "type": "integer"
+            },
+            "penalty_amount": {
+              "type": "number"
+            },
+            "notice_days": {
+              "type": "integer"
+            },
+            "applies": {
+              "type": "string",
+              "enum": [
+                "yes",
+                "no"
+              ]
+            }
+          }
+        }
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "9242"
+  ]
+}
