@@ -1,0 +1,395 @@
+{
+  "id": "s0699",
+  "title": "Maintain accurate and complete student records as required by laws, district policies, or administrative regulations",
+  "domain": "Educational Instruction and Library Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0699"
+  ],
+  "scope": "Given a preschool special education student-record packet (enrollment entry, IEP/service log lines, attendance, consent and notice dates, and record-status notes), produce a structured record-maintenance result: which required record elements are present or missing, which entries are inconsistent or out of date, the corrected record fields to enter, and the required follow-up actions, without inventing values absent from the packet.",
+  "tags": [
+    "records",
+    "compliance",
+    "special-education",
+    "preschool",
+    "audit",
+    "maintenance"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is a preschool special education student record packet. Maintain the student records: report which required record elements are present or missing, flag inconsistent or outdated entries, give the corrected fields to enter, and list the required follow-up actions. Do not invent any values that are not in the packet.",
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "student_id",
+      "record_status",
+      "element_checks",
+      "entry_corrections",
+      "follow_up_actions"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "student_id": {
+        "type": "string",
+        "x-from-fact": "student.student_id"
+      },
+      "record_status": {
+        "type": "string",
+        "enum": [
+          "complete",
+          "incomplete",
+          "inconsistent"
+        ]
+      },
+      "element_checks": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "element",
+            "status"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "element": {
+              "type": "string",
+              "enum": [
+                "enrollment_date",
+                "consent_date",
+                "iep_date",
+                "service_minutes",
+                "attendance_days",
+                "guardian_notice_date"
+              ]
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "present",
+                "missing",
+                "inconsistent"
+              ]
+            }
+          }
+        }
+      },
+      "entry_corrections": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "entry",
+            "correct_value"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "entry": {
+              "type": "string",
+              "x-from-fact": "corrections[].entry"
+            },
+            "correct_value": {
+              "type": "string",
+              "x-from-fact": "corrections[].correct_value"
+            }
+          }
+        }
+      },
+      "follow_up_actions": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "action"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "action": {
+              "type": "string",
+              "enum": [
+                "obtain_consent",
+                "send_guardian_notice",
+                "complete_iep_review",
+                "correct_entry",
+                "record_service_minutes",
+                "none"
+              ]
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_schema": {
+    "type": "object",
+    "required": [
+      "student",
+      "enrollment",
+      "consent",
+      "iep",
+      "services",
+      "attendance",
+      "notice",
+      "corrections"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "student": {
+        "type": "object",
+        "required": [
+          "student_id",
+          "student_name"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "student_id": {
+            "type": "string",
+            "description": "the student identifier exactly as written, such as `PS-4471`"
+          },
+          "student_name": {
+            "type": "string",
+            "description": "the student's full name exactly as written, without titles"
+          }
+        }
+      },
+      "enrollment": {
+        "type": "object",
+        "required": [
+          "enrollment_date",
+          "enrollment_present"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "enrollment_date": {
+            "type": "string",
+            "description": "enrollment date as written in ISO form YYYY-MM-DD, or empty when the packet has none"
+          },
+          "enrollment_present": {
+            "type": "string",
+            "enum": [
+              "yes",
+              "no"
+            ],
+            "x-cues": {
+              "yes": [
+                "enrolled on",
+                "enrollment date"
+              ],
+              "no": [
+                "enrollment blank",
+                "no enrollment"
+              ]
+            }
+          }
+        }
+      },
+      "consent": {
+        "type": "object",
+        "required": [
+          "consent_date",
+          "consent_status"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "consent_date": {
+            "type": "string",
+            "description": "parental consent date as written in ISO form, or empty when absent"
+          },
+          "consent_status": {
+            "type": "string",
+            "enum": [
+              "signed",
+              "missing",
+              "expired"
+            ],
+            "x-cues": {
+              "signed": [
+                "consent signed",
+                "consent on file"
+              ],
+              "missing": [
+                "consent not on file",
+                "no consent"
+              ],
+              "expired": [
+                "consent lapsed",
+                "consent expired"
+              ]
+            }
+          }
+        }
+      },
+      "iep": {
+        "type": "object",
+        "required": [
+          "iep_date",
+          "iep_status"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "iep_date": {
+            "type": "string",
+            "description": "date of the most recent IEP meeting in ISO form, or empty when none"
+          },
+          "iep_status": {
+            "type": "string",
+            "enum": [
+              "current",
+              "overdue",
+              "absent"
+            ],
+            "x-cues": {
+              "current": [
+                "IEP current",
+                "IEP in effect"
+              ],
+              "overdue": [
+                "IEP overdue",
+                "review past due"
+              ],
+              "absent": [
+                "no IEP",
+                "IEP not on file"
+              ]
+            }
+          }
+        }
+      },
+      "services": {
+        "type": "object",
+        "required": [
+          "logged_minutes",
+          "required_minutes"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "logged_minutes": {
+            "type": "integer",
+            "description": "total service minutes logged in the service log, digits only"
+          },
+          "required_minutes": {
+            "type": "integer",
+            "description": "service minutes the IEP requires, digits only"
+          }
+        }
+      },
+      "attendance": {
+        "type": "object",
+        "required": [
+          "days_recorded",
+          "days_in_session"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "days_recorded": {
+            "type": "integer",
+            "description": "number of attendance days recorded for the student"
+          },
+          "days_in_session": {
+            "type": "integer",
+            "description": "number of instructional days in the session"
+          }
+        }
+      },
+      "notice": {
+        "type": "object",
+        "required": [
+          "notice_date",
+          "notice_sent"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "notice_date": {
+            "type": "string",
+            "description": "guardian notice date in ISO form, or empty when none"
+          },
+          "notice_sent": {
+            "type": "string",
+            "enum": [
+              "yes",
+              "no"
+            ],
+            "x-cues": {
+              "yes": [
+                "notice sent",
+                "notice mailed"
+              ],
+              "no": [
+                "notice not sent",
+                "no notice"
+              ]
+            }
+          }
+        }
+      },
+      "corrections": {
+        "type": "array",
+        "description": "one item per record entry the packet marks wrong, giving the entry name and the value the packet says is correct",
+        "items": {
+          "type": "object",
+          "required": [
+            "entry",
+            "correct_value"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "entry": {
+              "type": "string",
+              "description": "the record entry name exactly as written in the packet, such as `Enrollment date`"
+            },
+            "correct_value": {
+              "type": "string",
+              "description": "the corrected value exactly as the packet states it"
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "student": {
+        "student_id": "PS-4471",
+        "student_name": "Maren Osolo"
+      },
+      "enrollment": {
+        "enrollment_date": "2025-09-02",
+        "enrollment_present": "yes"
+      },
+      "consent": {
+        "consent_date": "",
+        "consent_status": "missing"
+      },
+      "iep": {
+        "iep_date": "2025-08-14",
+        "iep_status": "current"
+      },
+      "services": {
+        "logged_minutes": 540,
+        "required_minutes": 600
+      },
+      "attendance": {
+        "days_recorded": 38,
+        "days_in_session": 40
+      },
+      "notice": {
+        "notice_date": "",
+        "notice_sent": "no"
+      },
+      "corrections": [
+        {
+          "entry": "Attendance days",
+          "correct_value": "38"
+        }
+      ]
+    }
+  ],
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "19093"
+  ]
+}
