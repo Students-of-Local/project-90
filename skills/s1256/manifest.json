@@ -1,0 +1,217 @@
+{
+  "id": "s1256",
+  "title": "Court, Municipal, and License Clerks: Coordinate or maintain office tracking systems for correspondence or follow-up",
+  "domain": "Office and Administrative Support Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s1256"
+  ],
+  "scope": "Given a correspondence or follow-up log (incoming letters, requests, notices with dates, owners and status), compute, for each tracked item, its follow-up due date, its days outstanding relative to a stated as-of date, its status category, and whether it is overdue; output a tracking summary.",
+  "tags": [
+    "tracking",
+    "correspondence",
+    "follow-up",
+    "office",
+    "clerk"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is a correspondence log for our clerk's office. For each item, work out the follow-up due date, how many days it has been outstanding as of the stated date, its status, and whether it is overdue. Give a tracking summary.",
+  "facts_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "office",
+      "as_of_date",
+      "follow_up_window_days",
+      "items"
+    ],
+    "properties": {
+      "office": {
+        "type": "string",
+        "description": "The office name exactly as written in the log header, without any trailing punctuation (e.g. `Riverside Municipal Clerk`)."
+      },
+      "as_of_date": {
+        "type": "string",
+        "description": "The as-of date stated in the log, as YYYY-MM-DD."
+      },
+      "follow_up_window_days": {
+        "type": "integer",
+        "description": "The number of calendar days allowed between receipt and the required follow-up, as stated in the log policy line."
+      },
+      "items": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "ref",
+            "received_date",
+            "owner",
+            "status",
+            "closed"
+          ],
+          "properties": {
+            "ref": {
+              "type": "string",
+              "description": "The item reference number exactly as written, including its prefix (e.g. `CR-0412`)."
+            },
+            "received_date": {
+              "type": "string",
+              "description": "The date the correspondence was received, as YYYY-MM-DD."
+            },
+            "owner": {
+              "type": "string",
+              "description": "The clerk or unit responsible, exactly as written, without surrounding punctuation (e.g. `Ortega Records Unit`)."
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "awaiting_reply",
+                "reply_sent",
+                "escalated"
+              ],
+              "x-cues": {
+                "awaiting_reply": [
+                  "awaiting reply",
+                  "pending response",
+                  "open"
+                ],
+                "reply_sent": [
+                  "reply sent",
+                  "responded",
+                  "answered"
+                ],
+                "escalated": [
+                  "escalated",
+                  "referred to supervisor"
+                ]
+              }
+            },
+            "closed": {
+              "type": "string",
+              "enum": [
+                "yes",
+                "no"
+              ],
+              "x-cues": {
+                "yes": [
+                  "closed: yes",
+                  "closed"
+                ],
+                "no": [
+                  "closed: no",
+                  "still open"
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "office": "Riverside Municipal Clerk",
+      "as_of_date": "2026-03-20",
+      "follow_up_window_days": 14,
+      "items": [
+        {
+          "ref": "CR-0412",
+          "received_date": "2026-03-01",
+          "owner": "Ortega Records Unit",
+          "status": "awaiting_reply",
+          "closed": "no"
+        },
+        {
+          "ref": "CR-0415",
+          "received_date": "2026-03-10",
+          "owner": "Halvorsen Licensing",
+          "status": "reply_sent",
+          "closed": "yes"
+        }
+      ]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "office",
+      "as_of_date",
+      "items",
+      "overdue_count"
+    ],
+    "properties": {
+      "office": {
+        "type": "string",
+        "x-from-fact": "office"
+      },
+      "as_of_date": {
+        "type": "string",
+        "format": "date"
+      },
+      "overdue_count": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "items": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "ref",
+            "owner",
+            "follow_up_due",
+            "days_outstanding",
+            "status",
+            "overdue"
+          ],
+          "properties": {
+            "ref": {
+              "type": "string",
+              "x-from-fact": "items[].ref"
+            },
+            "owner": {
+              "type": "string",
+              "x-from-fact": "items[].owner"
+            },
+            "follow_up_due": {
+              "type": "string",
+              "format": "date"
+            },
+            "days_outstanding": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "awaiting_reply",
+                "reply_sent",
+                "escalated"
+              ]
+            },
+            "overdue": {
+              "type": "string",
+              "enum": [
+                "yes",
+                "no"
+              ]
+            }
+          }
+        }
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "23287"
+  ]
+}
