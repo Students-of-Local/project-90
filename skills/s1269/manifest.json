@@ -1,0 +1,165 @@
+{
+  "id": "s1269",
+  "title": "Insurance policy change review: decide if changes are needed and state their effects",
+  "domain": "Office and Administrative Support Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s1269"
+  ],
+  "scope": "Given a policyholder or agent letter plus the original application and company document excerpts, decide whether a policy change is needed and state the effect of that change on premium and coverage.",
+  "tags": [
+    "insurance",
+    "policy",
+    "endorsement",
+    "premium",
+    "change-review"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Read this policyholder letter and the original application. Decide whether the policy needs a change and what effect that change has on premium and coverage.",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "change_needed": {
+        "type": "string",
+        "enum": [
+          "yes",
+          "no"
+        ]
+      },
+      "change_type": {
+        "type": "string",
+        "enum": [
+          "coverage_increase",
+          "coverage_decrease",
+          "driver_or_insured_update",
+          "address_or_contact_update",
+          "vehicle_or_property_update",
+          "none"
+        ]
+      },
+      "premium_effect": {
+        "type": "string",
+        "enum": [
+          "increase",
+          "decrease",
+          "no_change",
+          "undetermined"
+        ]
+      },
+      "premium_change_amount": {
+        "type": "number"
+      },
+      "coverage_effect": {
+        "type": "string",
+        "enum": [
+          "broader",
+          "narrower",
+          "unchanged"
+        ]
+      },
+      "effective_date": {
+        "type": "string",
+        "format": "date"
+      }
+    },
+    "required": [
+      "change_needed",
+      "change_type",
+      "premium_effect",
+      "premium_change_amount",
+      "coverage_effect",
+      "effective_date"
+    ],
+    "additionalProperties": false
+  },
+  "facts_schema": {
+    "type": "object",
+    "properties": {
+      "policy_number": {
+        "type": "string",
+        "description": "The policy number exactly as written in the letter, including any prefix."
+      },
+      "requested_change": {
+        "type": "string",
+        "enum": [
+          "coverage_increase",
+          "coverage_decrease",
+          "driver_or_insured_update",
+          "address_or_contact_update",
+          "vehicle_or_property_update",
+          "none"
+        ],
+        "x-cues": {
+          "coverage_increase": [
+            "raise the limit",
+            "increase coverage",
+            "add coverage"
+          ],
+          "coverage_decrease": [
+            "lower the limit",
+            "reduce coverage",
+            "remove coverage"
+          ],
+          "driver_or_insured_update": [
+            "add driver",
+            "remove driver",
+            "new named insured"
+          ],
+          "address_or_contact_update": [
+            "new address",
+            "moved to",
+            "new phone"
+          ],
+          "vehicle_or_property_update": [
+            "sold the vehicle",
+            "new vehicle",
+            "renovated"
+          ],
+          "none": [
+            "no change",
+            "just confirming"
+          ]
+        }
+      },
+      "current_premium": {
+        "type": "number",
+        "description": "The current annual premium in dollars as stated in the document."
+      },
+      "quoted_premium": {
+        "type": "number",
+        "description": "The revised annual premium in dollars if the change is applied, as stated in the document."
+      },
+      "effective_date": {
+        "type": "string",
+        "description": "The date the requested change takes effect, written as YYYY-MM-DD."
+      }
+    },
+    "required": [
+      "policy_number",
+      "requested_change",
+      "current_premium",
+      "quoted_premium",
+      "effective_date"
+    ],
+    "additionalProperties": false
+  },
+  "facts_examples": [
+    {
+      "policy_number": "POL-204417",
+      "requested_change": "coverage_increase",
+      "current_premium": 1180.0,
+      "quoted_premium": 1392.4,
+      "effective_date": "2026-04-01"
+    }
+  ],
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "23325"
+  ]
+}
