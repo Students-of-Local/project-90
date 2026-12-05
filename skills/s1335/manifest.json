@@ -1,0 +1,288 @@
+{
+  "id": "s1335",
+  "title": "Keep records of work orders and test and maintenance reports (Audiovisual Equipment Installers and Repairers)",
+  "domain": "Installation, Maintenance, and Repair Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s1335"
+  ],
+  "scope": "Given a set of audiovisual equipment work orders and test/maintenance log entries, produce a structured record of each work order and each test or maintenance report, with its identifiers, dates, equipment, technician, test results and status.",
+  "tags": [
+    "recordkeeping",
+    "work-orders",
+    "maintenance-reports",
+    "audiovisual"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Keep records of the work orders and the test and maintenance reports from these audiovisual equipment service notes.",
+  "facts_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "work_orders"
+    ],
+    "properties": {
+      "work_orders": {
+        "type": "array",
+        "description": "Every work order listed in the input, in input order.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "order_number",
+            "site",
+            "equipment",
+            "opened_on",
+            "status",
+            "status_cues",
+            "technician",
+            "reports"
+          ],
+          "properties": {
+            "order_number": {
+              "type": "string",
+              "description": "The work order number exactly as written, including any prefix (e.g. `WO-40217`)."
+            },
+            "site": {
+              "type": "string",
+              "description": "The site or room name exactly as written, without the trailing `Site` label (e.g. `Harbor Hall A`)."
+            },
+            "equipment": {
+              "type": "string",
+              "description": "The equipment item name exactly as written (e.g. `Projector PX-220`)."
+            },
+            "opened_on": {
+              "type": "string",
+              "description": "The date the order was opened, written YYYY-MM-DD."
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "open",
+                "in_progress",
+                "closed"
+              ],
+              "x-cues": {
+                "open": [
+                  "status: open",
+                  "open order"
+                ],
+                "in_progress": [
+                  "status: in progress",
+                  "in progress"
+                ],
+                "closed": [
+                  "status: closed",
+                  "closed",
+                  "completed"
+                ]
+              }
+            },
+            "status_cues": {
+              "type": "string",
+              "description": "The status phrase exactly as written in the input."
+            },
+            "technician": {
+              "type": "string",
+              "description": "The assigned technician's full name exactly as written."
+            },
+            "reports": {
+              "type": "array",
+              "description": "Every test or maintenance report attached to this work order, in input order.",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "report_type",
+                  "report_date",
+                  "result",
+                  "result_cues",
+                  "reading"
+                ],
+                "properties": {
+                  "report_type": {
+                    "type": "string",
+                    "enum": [
+                      "test",
+                      "maintenance"
+                    ],
+                    "x-cues": {
+                      "test": [
+                        "test report",
+                        "TEST"
+                      ],
+                      "maintenance": [
+                        "maintenance report",
+                        "MAINT"
+                      ]
+                    }
+                  },
+                  "report_date": {
+                    "type": "string",
+                    "description": "The report date written YYYY-MM-DD."
+                  },
+                  "result": {
+                    "type": "string",
+                    "enum": [
+                      "pass",
+                      "fail",
+                      "not_applicable"
+                    ],
+                    "x-cues": {
+                      "pass": [
+                        "result: pass",
+                        "passed"
+                      ],
+                      "fail": [
+                        "result: fail",
+                        "failed"
+                      ],
+                      "not_applicable": [
+                        "result: n/a",
+                        "not applicable"
+                      ]
+                    }
+                  },
+                  "result_cues": {
+                    "type": "string",
+                    "description": "The result phrase exactly as written."
+                  },
+                  "reading": {
+                    "type": "number",
+                    "description": "The measured reading as a plain number (for example a level in dB or a resistance in ohms); use 0 only if the input states 0."
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "work_orders": [
+        {
+          "order_number": "WO-40217",
+          "site": "Harbor Hall A",
+          "equipment": "Projector PX-220",
+          "opened_on": "2026-02-03",
+          "status": "closed",
+          "status_cues": "status: closed",
+          "technician": "Dana Okafor",
+          "reports": [
+            {
+              "report_type": "test",
+              "report_date": "2026-02-04",
+              "result": "pass",
+              "result_cues": "result: pass",
+              "reading": 48.5
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "records"
+    ],
+    "properties": {
+      "records": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "order_number",
+            "site",
+            "equipment",
+            "opened_on",
+            "status",
+            "technician",
+            "reports"
+          ],
+          "properties": {
+            "order_number": {
+              "type": "string",
+              "x-from-fact": "work_orders[].order_number"
+            },
+            "site": {
+              "type": "string",
+              "x-from-fact": "work_orders[].site"
+            },
+            "equipment": {
+              "type": "string",
+              "x-from-fact": "work_orders[].equipment"
+            },
+            "opened_on": {
+              "type": "string",
+              "format": "date"
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "open",
+                "in_progress",
+                "closed"
+              ]
+            },
+            "technician": {
+              "type": "string",
+              "x-from-fact": "work_orders[].technician"
+            },
+            "reports": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "report_type",
+                  "report_date",
+                  "result",
+                  "reading"
+                ],
+                "properties": {
+                  "report_type": {
+                    "type": "string",
+                    "enum": [
+                      "test",
+                      "maintenance"
+                    ]
+                  },
+                  "report_date": {
+                    "type": "string",
+                    "format": "date"
+                  },
+                  "result": {
+                    "type": "string",
+                    "enum": [
+                      "pass",
+                      "fail",
+                      "not_applicable"
+                    ]
+                  },
+                  "reading": {
+                    "type": "number"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "13745"
+  ]
+}
