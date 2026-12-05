@@ -1,0 +1,276 @@
+{
+  "id": "s0794",
+  "title": "Radiologists: Document the performance, interpretation, or outcomes of all procedures performed.",
+  "domain": "Healthcare Practitioners and Technical Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0794"
+  ],
+  "scope": "Read an interventional radiology procedure log and return a JSON record documenting, for every procedure, its performance status, interpretation, dose flag, outcome and follow-up, plus totals.",
+  "tags": [
+    "radiology",
+    "procedure documentation",
+    "json"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is a radiology procedure log. Document the performance, interpretation and outcome of every procedure as JSON.",
+  "facts_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "report_id",
+      "dose_alert_mgy",
+      "procedures"
+    ],
+    "properties": {
+      "report_id": {
+        "type": "string",
+        "description": "The accession number exactly as printed, e.g. ACC-20417, no other words."
+      },
+      "dose_alert_mgy": {
+        "type": "integer",
+        "description": "The dose alert level in mGy, digits only, no unit."
+      },
+      "procedures": {
+        "type": "array",
+        "description": "Every procedure line of the log, in log order.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "procedure_name",
+            "status",
+            "finding",
+            "complication",
+            "contrast_ml",
+            "dose_mgy"
+          ],
+          "properties": {
+            "procedure_name": {
+              "type": "string",
+              "description": "The procedure name exactly as printed, with its capitalization, no numbering and no status words (CT-Guided Lung Biopsy)."
+            },
+            "status": {
+              "type": "string",
+              "description": "How the procedure went: finished, stopped part way, or never done.",
+              "enum": [
+                "completed",
+                "aborted",
+                "cancelled"
+              ],
+              "x-cues": {
+                "completed": [
+                  "technically successful",
+                  "completed"
+                ],
+                "aborted": [
+                  "stopped early",
+                  "aborted"
+                ],
+                "cancelled": [
+                  "not performed",
+                  "cancelled"
+                ]
+              }
+            },
+            "finding": {
+              "type": "string",
+              "description": "The radiologist impression category.",
+              "enum": [
+                "normal",
+                "benign",
+                "suspicious",
+                "indeterminate",
+                "not_assessed"
+              ],
+              "x-cues": {
+                "normal": [
+                  "no abnormality",
+                  "normal study"
+                ],
+                "benign": [
+                  "benign appearing",
+                  "benign"
+                ],
+                "suspicious": [
+                  "highly suspicious for malignancy",
+                  "suspicious"
+                ],
+                "indeterminate": [
+                  "indeterminate",
+                  "cannot exclude"
+                ],
+                "not_assessed": [
+                  "no images obtained",
+                  "not assessed"
+                ]
+              }
+            },
+            "complication": {
+              "type": "string",
+              "description": "The worst complication recorded.",
+              "enum": [
+                "none",
+                "minor",
+                "major"
+              ],
+              "x-cues": {
+                "none": [
+                  "no complication",
+                  "none"
+                ],
+                "minor": [
+                  "small hematoma",
+                  "minor"
+                ],
+                "major": [
+                  "pneumothorax requiring chest tube",
+                  "major"
+                ]
+              }
+            },
+            "contrast_ml": {
+              "type": "integer",
+              "description": "Contrast volume in mL, digits only, 0 if none."
+            },
+            "dose_mgy": {
+              "type": "number",
+              "description": "Air kerma dose in mGy as written, no unit."
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "report_id": "ACC-20417",
+      "dose_alert_mgy": 500,
+      "procedures": [
+        {
+          "procedure_name": "CT-Guided Lung Biopsy",
+          "status": "completed",
+          "finding": "suspicious",
+          "complication": "none",
+          "contrast_ml": 0,
+          "dose_mgy": 120.5
+        },
+        {
+          "procedure_name": "Renal Artery Angiogram",
+          "status": "aborted",
+          "finding": "indeterminate",
+          "complication": "minor",
+          "contrast_ml": 80,
+          "dose_mgy": 560.0
+        },
+        {
+          "procedure_name": "Liver Biopsy",
+          "status": "cancelled",
+          "finding": "not_assessed",
+          "complication": "none",
+          "contrast_ml": 0,
+          "dose_mgy": 0
+        }
+      ]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "report_id",
+      "procedures",
+      "performed_count",
+      "contrast_total_ml"
+    ],
+    "properties": {
+      "report_id": {
+        "type": "string",
+        "x-from-fact": "report_id"
+      },
+      "procedures": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "procedure",
+            "status",
+            "interpretation",
+            "dose_flag",
+            "outcome",
+            "follow_up"
+          ],
+          "properties": {
+            "procedure": {
+              "type": "string",
+              "x-from-fact": "procedures[].procedure_name"
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "completed",
+                "aborted",
+                "cancelled"
+              ]
+            },
+            "interpretation": {
+              "type": "string",
+              "enum": [
+                "normal",
+                "benign",
+                "suspicious",
+                "indeterminate",
+                "not_applicable"
+              ]
+            },
+            "dose_flag": {
+              "type": "string",
+              "enum": [
+                "above_alert",
+                "at_or_below_alert"
+              ]
+            },
+            "outcome": {
+              "type": "string",
+              "enum": [
+                "no_complication",
+                "minor_complication",
+                "major_complication"
+              ]
+            },
+            "follow_up": {
+              "type": "string",
+              "enum": [
+                "reschedule",
+                "urgent_review",
+                "tumor_board",
+                "repeat_imaging",
+                "observation",
+                "routine"
+              ]
+            }
+          }
+        }
+      },
+      "performed_count": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "contrast_total_ml": {
+        "type": "integer",
+        "minimum": 0
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "17248"
+  ]
+}
