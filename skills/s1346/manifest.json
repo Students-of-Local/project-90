@@ -1,0 +1,310 @@
+{
+  "id": "s1346",
+  "title": "Locate tower sites for work orders using a mapping-software site export",
+  "domain": "Installation, Maintenance, and Repair Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s1346"
+  ],
+  "scope": "Input: a queue of tower work orders plus the tower-site layer exported from mapping software (site ID, name, latitude, longitude, record state, road access). Output: one JSON result per work order with the located site coordinates, record state and road access, or not_in_map when the site ID is missing from the map.",
+  "tags": [
+    "tower",
+    "site lookup",
+    "mapping software",
+    "coordinates",
+    "work order"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1500,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is a list of tower work orders and the site export from our mapping software. Find each work order's tower site on the map and give me its coordinates, whether the record is active, and how the crew reaches it.",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "results": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "work_order_no": {
+              "type": "string",
+              "x-from-fact": "work_orders[].work_order_no",
+              "description": "Work order number copied from the work order."
+            },
+            "match": {
+              "type": "string",
+              "enum": [
+                "found",
+                "not_in_map"
+              ],
+              "description": "found when the work order's site ID is in the map export, else not_in_map."
+            },
+            "latitude": {
+              "type": "number",
+              "description": "Latitude of the located site in decimal degrees, 0 when not_in_map."
+            },
+            "longitude": {
+              "type": "number",
+              "description": "Longitude of the located site in decimal degrees, 0 when not_in_map."
+            },
+            "record_state": {
+              "type": "string",
+              "enum": [
+                "active",
+                "decommissioned",
+                "pending",
+                "not_found"
+              ],
+              "description": "Record state of the located site; not_found when not_in_map."
+            },
+            "access": {
+              "type": "string",
+              "enum": [
+                "paved",
+                "gravel",
+                "trail_4wd",
+                "not_found"
+              ],
+              "description": "Road access of the located site; not_found when not_in_map."
+            }
+          },
+          "required": [
+            "work_order_no",
+            "match",
+            "latitude",
+            "longitude",
+            "record_state",
+            "access"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": [
+      "results"
+    ],
+    "additionalProperties": false
+  },
+  "facts_schema": {
+    "type": "object",
+    "properties": {
+      "work_orders": {
+        "type": "array",
+        "description": "Work orders in the dispatch queue, in the order they are listed.",
+        "items": {
+          "type": "object",
+          "properties": {
+            "work_order_no": {
+              "type": "string",
+              "description": "Work order number exactly as printed, with its prefix (for example `WO-24-0187`)."
+            },
+            "site_id": {
+              "type": "string",
+              "description": "Tower site ID exactly as written on the work order, with prefix and leading zeros (for example `TWR-0412`). It may be missing from the map export."
+            },
+            "site_name": {
+              "type": "string",
+              "description": "Informal site name as the ticket writer typed it (for example `Pine Ridge`); it may differ from the map name and is not used for matching."
+            },
+            "job_note": {
+              "type": "string",
+              "description": "Short description of the work to be done at the tower, as written, no work order number."
+            }
+          },
+          "required": [
+            "work_order_no",
+            "site_id",
+            "site_name",
+            "job_note"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "sites": {
+        "type": "array",
+        "description": "Rows of the tower-site layer exported from the mapping software, in export order. Site IDs are unique within the export.",
+        "items": {
+          "type": "object",
+          "properties": {
+            "site_id": {
+              "type": "string",
+              "description": "Site ID as in the export, with prefix and leading zeros (for example `TWR-0412`)."
+            },
+            "site_name": {
+              "type": "string",
+              "description": "Site name as in the export (for example `Pine Ridge North`)."
+            },
+            "latitude": {
+              "type": "number",
+              "description": "Latitude in signed decimal degrees as written in the export, no degree sign (north positive)."
+            },
+            "longitude": {
+              "type": "number",
+              "description": "Longitude in signed decimal degrees as written in the export, no degree sign (west negative)."
+            },
+            "record_state": {
+              "type": "string",
+              "enum": [
+                "active",
+                "decommissioned",
+                "pending"
+              ],
+              "x-cues": {
+                "active": [
+                  "ACTIVE",
+                  "in service"
+                ],
+                "decommissioned": [
+                  "DECOMMISSIONED",
+                  "removed from service"
+                ],
+                "pending": [
+                  "PENDING",
+                  "under construction"
+                ]
+              },
+              "x-task-values": {
+                "19413": [
+                  "active",
+                  "decommissioned",
+                  "pending"
+                ]
+              },
+              "description": "Lifecycle state of the site record in the map layer."
+            },
+            "access": {
+              "type": "string",
+              "enum": [
+                "paved",
+                "gravel",
+                "trail_4wd"
+              ],
+              "x-cues": {
+                "paved": [
+                  "paved road",
+                  "asphalt"
+                ],
+                "gravel": [
+                  "gravel road",
+                  "graded gravel"
+                ],
+                "trail_4wd": [
+                  "4WD trail",
+                  "four-wheel-drive trail"
+                ]
+              },
+              "x-task-values": {
+                "19413": [
+                  "paved",
+                  "gravel",
+                  "trail_4wd"
+                ]
+              },
+              "description": "Road access type recorded for the site in the map layer."
+            }
+          },
+          "required": [
+            "site_id",
+            "site_name",
+            "latitude",
+            "longitude",
+            "record_state",
+            "access"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": [
+      "work_orders",
+      "sites"
+    ],
+    "additionalProperties": false
+  },
+  "facts_examples": [
+    {
+      "work_orders": [
+        {
+          "work_order_no": "WO-24-0187",
+          "site_id": "TWR-0412",
+          "site_name": "Pine Ridge",
+          "job_note": "Replace sector antenna on face B"
+        },
+        {
+          "work_order_no": "WO-24-0188",
+          "site_id": "TWR-0999",
+          "site_name": "Cold Creek",
+          "job_note": "Line sweep and tower light check"
+        },
+        {
+          "work_order_no": "WO-24-0190",
+          "site_id": "TWR-0077",
+          "site_name": "Old Mill",
+          "job_note": "Remove leftover cabling"
+        }
+      ],
+      "sites": [
+        {
+          "site_id": "TWR-0033",
+          "site_name": "Harbor Point",
+          "latitude": 41.20871,
+          "longitude": -73.51234,
+          "record_state": "active",
+          "access": "paved"
+        },
+        {
+          "site_id": "TWR-0412",
+          "site_name": "Pine Ridge North",
+          "latitude": 41.35502,
+          "longitude": -73.80417,
+          "record_state": "active",
+          "access": "gravel"
+        },
+        {
+          "site_id": "TWR-0077",
+          "site_name": "Old Mill Road",
+          "latitude": 41.11936,
+          "longitude": -73.66008,
+          "record_state": "decommissioned",
+          "access": "trail_4wd"
+        }
+      ]
+    },
+    {
+      "work_orders": [
+        {
+          "work_order_no": "WO-25-0021",
+          "site_id": "TWR-1204",
+          "site_name": "Quillon Hill",
+          "job_note": "Climb inspection, guy wire tension"
+        }
+      ],
+      "sites": [
+        {
+          "site_id": "TWR-1204",
+          "site_name": "Quillon Hill",
+          "latitude": 44.9021,
+          "longitude": -92.4416,
+          "record_state": "pending",
+          "access": "paved"
+        },
+        {
+          "site_id": "TWR-1205",
+          "site_name": "Quillon Hill East",
+          "latitude": 44.9187,
+          "longitude": -92.3975,
+          "record_state": "active",
+          "access": "gravel"
+        }
+      ]
+    }
+  ],
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "19413"
+  ]
+}
