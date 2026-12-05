@@ -1,0 +1,202 @@
+{
+  "id": "s0596",
+  "title": "Title Evidence Requirements from Search Requests",
+  "domain": "legal-extract",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0596"
+  ],
+  "scope": "Read a title search request and output the title evidence types required plus the property descriptions and names of involved parties.",
+  "tags": [
+    "title",
+    "search-request",
+    "legal",
+    "extraction"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Read this title search request and tell me what title evidence is required, plus the property descriptions and names of the parties involved.",
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "evidence_types",
+      "properties",
+      "parties"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "evidence_types": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "enum": [
+            "abstract_of_title",
+            "title_insurance_commitment",
+            "chain_of_title_report",
+            "tax_search",
+            "judgment_lien_search",
+            "bankruptcy_search",
+            "survey",
+            "none_required"
+          ]
+        }
+      },
+      "properties": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "description"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "description": {
+              "type": "string",
+              "x-from-fact": "properties[].description"
+            }
+          }
+        }
+      },
+      "parties": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "name"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "name": {
+              "type": "string",
+              "x-from-fact": "parties[].name"
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_schema": {
+    "type": "object",
+    "required": [
+      "evidence_types",
+      "properties",
+      "parties"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "evidence_types": {
+        "type": "array",
+        "description": "Each title evidence type the request explicitly orders, one enum value per item, in request order.",
+        "items": {
+          "type": "string",
+          "enum": [
+            "abstract_of_title",
+            "title_insurance_commitment",
+            "chain_of_title_report",
+            "tax_search",
+            "judgment_lien_search",
+            "bankruptcy_search",
+            "survey",
+            "none_required"
+          ],
+          "x-cues": {
+            "abstract_of_title": [
+              "abstract of title",
+              "abstract"
+            ],
+            "title_insurance_commitment": [
+              "title insurance commitment",
+              "commitment for title"
+            ],
+            "chain_of_title_report": [
+              "chain of title"
+            ],
+            "tax_search": [
+              "tax search",
+              "tax certificate"
+            ],
+            "judgment_lien_search": [
+              "judgment",
+              "lien search"
+            ],
+            "bankruptcy_search": [
+              "bankruptcy search",
+              "bankruptcy"
+            ],
+            "survey": [
+              "survey"
+            ],
+            "none_required": [
+              "no evidence required",
+              "none required"
+            ]
+          }
+        }
+      },
+      "properties": {
+        "type": "array",
+        "description": "Each property the request describes, in order of appearance.",
+        "items": {
+          "type": "object",
+          "required": [
+            "description"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "description": {
+              "type": "string",
+              "description": "The property description exactly as the request states it (legal description or street address with its unit or lot), without the leading label such as 'Property:'."
+            }
+          }
+        }
+      },
+      "parties": {
+        "type": "array",
+        "description": "Each involved party named in the request, in order of appearance.",
+        "items": {
+          "type": "object",
+          "required": [
+            "name"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "name": {
+              "type": "string",
+              "description": "The party's name exactly as written, with its original capitalization, including any entity suffix such as LLC or Inc."
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "evidence_types": [
+        "abstract_of_title",
+        "tax_search"
+      ],
+      "properties": [
+        {
+          "description": "Lot 14, Block 3, Alder Ridge Subdivision"
+        }
+      ],
+      "parties": [
+        {
+          "name": "Harbor Supply Co"
+        },
+        {
+          "name": "Marisol Ved"
+        }
+      ]
+    }
+  ],
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "9232"
+  ]
+}
