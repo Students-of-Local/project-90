@@ -1,0 +1,271 @@
+{
+  "id": "s1370",
+  "title": "Compute and record machine settings for new welding, soldering, and brazing work",
+  "domain": "Production Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s1370"
+  ],
+  "scope": "Given a new work order (material, process, thickness, joint and shop data), compute the machine settings (amperage, voltage, wire feed or travel speed, gas flow) and record them as a structured settings sheet.",
+  "tags": [
+    "welding",
+    "soldering",
+    "brazing",
+    "settings",
+    "shop-math"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Work out the welding machine settings for this new job and record them.",
+  "facts_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "job",
+      "material",
+      "process",
+      "settings_basis"
+    ],
+    "properties": {
+      "job": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "work_order",
+          "part_name"
+        ],
+        "properties": {
+          "work_order": {
+            "type": "string",
+            "description": "The work order number exactly as written (e.g. `WO-40817`)."
+          },
+          "part_name": {
+            "type": "string",
+            "description": "The part name exactly as written, including any suffix such as `Bracket` or `Plate`."
+          }
+        }
+      },
+      "material": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "base_metal",
+          "thickness_mm"
+        ],
+        "properties": {
+          "base_metal": {
+            "type": "string",
+            "enum": [
+              "mild_steel",
+              "stainless_steel",
+              "aluminum",
+              "copper"
+            ],
+            "x-cues": {
+              "mild_steel": [
+                "mild steel",
+                "carbon steel"
+              ],
+              "stainless_steel": [
+                "stainless",
+                "304 stainless",
+                "316 stainless"
+              ],
+              "aluminum": [
+                "aluminum",
+                "aluminium"
+              ],
+              "copper": [
+                "copper"
+              ]
+            }
+          },
+          "thickness_mm": {
+            "type": "number",
+            "description": "Plate thickness in millimetres as stated."
+          }
+        }
+      },
+      "process": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "method",
+          "wire_diameter_mm",
+          "gas_mix"
+        ],
+        "properties": {
+          "method": {
+            "type": "string",
+            "enum": [
+              "mig",
+              "tig",
+              "stick",
+              "brazing",
+              "soldering"
+            ],
+            "x-cues": {
+              "mig": [
+                "MIG",
+                "GMAW"
+              ],
+              "tig": [
+                "TIG",
+                "GTAW"
+              ],
+              "stick": [
+                "stick",
+                "SMAW"
+              ],
+              "brazing": [
+                "brazing"
+              ],
+              "soldering": [
+                "soldering"
+              ]
+            }
+          },
+          "wire_diameter_mm": {
+            "type": "number",
+            "description": "Electrode or filler wire diameter in millimetres; 0 when no wire is used."
+          },
+          "gas_mix": {
+            "type": "string",
+            "enum": [
+              "argon",
+              "argon_co2",
+              "none"
+            ],
+            "x-cues": {
+              "argon": [
+                "100% argon",
+                "pure argon",
+                "argon"
+              ],
+              "argon_co2": [
+                "argon/CO2",
+                "75/25",
+                "argon CO2 mix"
+              ],
+              "none": [
+                "no gas",
+                "gasless"
+              ]
+            }
+          }
+        }
+      },
+      "settings_basis": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "amps_per_mm",
+          "volts_base",
+          "volts_per_mm",
+          "gas_flow_lpm_per_mm",
+          "travel_mm_per_min_base",
+          "travel_loss_per_mm_pct"
+        ],
+        "properties": {
+          "amps_per_mm": {
+            "type": "number",
+            "description": "Amperes per millimetre of thickness from the shop guide."
+          },
+          "volts_base": {
+            "type": "number",
+            "description": "Voltage at zero thickness from the shop guide."
+          },
+          "volts_per_mm": {
+            "type": "number",
+            "description": "Voltage increase per millimetre of thickness."
+          },
+          "gas_flow_lpm_per_mm": {
+            "type": "number",
+            "description": "Shielding gas flow in litres per minute per millimetre."
+          },
+          "travel_mm_per_min_base": {
+            "type": "number",
+            "description": "Travel speed in mm per minute for the reference thickness of 1 mm."
+          },
+          "travel_loss_per_mm_pct": {
+            "type": "number",
+            "x-percent": true,
+            "description": "Percent travel-speed loss per millimetre above 1 mm, as stated (e.g. `4%`)."
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "job": {
+        "work_order": "WO-40817",
+        "part_name": "Harbor Lift Bracket"
+      },
+      "material": {
+        "base_metal": "mild_steel",
+        "thickness_mm": 6
+      },
+      "process": {
+        "method": "mig",
+        "wire_diameter_mm": 0.9,
+        "gas_mix": "argon_co2"
+      },
+      "settings_basis": {
+        "amps_per_mm": 22,
+        "volts_base": 16,
+        "volts_per_mm": 0.5,
+        "gas_flow_lpm_per_mm": 1.5,
+        "travel_mm_per_min_base": 300,
+        "travel_loss_per_mm_pct": 4
+      }
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "work_order",
+      "part_name",
+      "amperage_a",
+      "voltage_v",
+      "travel_mm_per_min",
+      "gas_flow_lpm"
+    ],
+    "properties": {
+      "work_order": {
+        "type": "string",
+        "x-from-fact": "job.work_order"
+      },
+      "part_name": {
+        "type": "string",
+        "x-from-fact": "job.part_name"
+      },
+      "amperage_a": {
+        "type": "number",
+        "minimum": 0
+      },
+      "voltage_v": {
+        "type": "number",
+        "minimum": 0
+      },
+      "travel_mm_per_min": {
+        "type": "number",
+        "minimum": 0
+      },
+      "gas_flow_lpm": {
+        "type": "number",
+        "minimum": 0
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "10283"
+  ]
+}
