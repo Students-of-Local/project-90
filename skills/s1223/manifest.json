@@ -1,0 +1,363 @@
+{
+  "id": "s1223",
+  "title": "Payroll and Timekeeping Clerks: Process paperwork for new employees and enter employee information into the payroll",
+  "domain": "office-admin",
+  "version": "0.1.0",
+  "fulfills": [
+    "s1223"
+  ],
+  "scope": "Given an onboarding packet for one new employee, produce the normalized employee record and payroll entry fields that would be keyed into the payroll system.",
+  "tags": [
+    "payroll",
+    "onboarding",
+    "data-entry",
+    "hr"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is a new hire's onboarding paperwork. Extract the employee information and payroll entry fields needed to enter them into the payroll system.",
+  "facts_schema": {
+    "type": "object",
+    "required": [
+      "employee",
+      "employment",
+      "pay",
+      "tax_setup",
+      "bank"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "employee": {
+        "type": "object",
+        "required": [
+          "full_name",
+          "ssn_last4",
+          "date_of_birth",
+          "address_line",
+          "city",
+          "state",
+          "postal_code"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "full_name": {
+            "type": "string",
+            "description": "The employee's full legal name as written on the form, first and last only, original capitalization."
+          },
+          "ssn_last4": {
+            "type": "string",
+            "description": "The last four digits of the social security number, digits only."
+          },
+          "date_of_birth": {
+            "type": "string",
+            "description": "Date of birth in the form written on the packet, e.g. 1988-04-12."
+          },
+          "address_line": {
+            "type": "string",
+            "description": "Street address line only, no city or state."
+          },
+          "city": {
+            "type": "string",
+            "description": "City name only."
+          },
+          "state": {
+            "type": "string",
+            "description": "Two-letter state code."
+          },
+          "postal_code": {
+            "type": "string",
+            "description": "Postal code digits as written, five digits."
+          }
+        }
+      },
+      "employment": {
+        "type": "object",
+        "required": [
+          "start_date",
+          "department",
+          "job_title",
+          "employment_type"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "start_date": {
+            "type": "string",
+            "description": "Start date as written on the packet, e.g. 2026-03-14."
+          },
+          "department": {
+            "type": "string",
+            "description": "Department name exactly as written, original capitalization."
+          },
+          "job_title": {
+            "type": "string",
+            "description": "Job title exactly as written."
+          },
+          "employment_type": {
+            "type": "string",
+            "enum": [
+              "full-time",
+              "part-time",
+              "temporary"
+            ],
+            "x-cues": {
+              "full-time": [
+                "full-time",
+                "full time",
+                "FT"
+              ],
+              "part-time": [
+                "part-time",
+                "part time",
+                "PT"
+              ],
+              "temporary": [
+                "temporary",
+                "temp",
+                "seasonal"
+              ]
+            }
+          }
+        }
+      },
+      "pay": {
+        "type": "object",
+        "required": [
+          "pay_method",
+          "pay_rate",
+          "pay_frequency",
+          "standard_hours"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "pay_method": {
+            "type": "string",
+            "enum": [
+              "hourly",
+              "salary"
+            ],
+            "x-cues": {
+              "hourly": [
+                "hourly",
+                "per hour",
+                "$/hr"
+              ],
+              "salary": [
+                "salary",
+                "annual",
+                "per year"
+              ]
+            }
+          },
+          "pay_rate": {
+            "type": "number",
+            "description": "Hourly rate or annual salary as a plain number, dollars, digits only, commas removed."
+          },
+          "pay_frequency": {
+            "type": "string",
+            "enum": [
+              "weekly",
+              "biweekly",
+              "semimonthly",
+              "monthly"
+            ],
+            "x-cues": {
+              "weekly": [
+                "weekly"
+              ],
+              "biweekly": [
+                "biweekly",
+                "every two weeks"
+              ],
+              "semimonthly": [
+                "semimonthly",
+                "twice a month"
+              ],
+              "monthly": [
+                "monthly"
+              ]
+            }
+          },
+          "standard_hours": {
+            "type": "number",
+            "description": "Standard hours per pay period as a plain number."
+          }
+        }
+      },
+      "tax_setup": {
+        "type": "object",
+        "required": [
+          "federal_filing_status",
+          "federal_allowances"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "federal_filing_status": {
+            "type": "string",
+            "enum": [
+              "single",
+              "married",
+              "head_of_household"
+            ],
+            "x-cues": {
+              "single": [
+                "single"
+              ],
+              "married": [
+                "married"
+              ],
+              "head_of_household": [
+                "head of household",
+                "HOH"
+              ]
+            }
+          },
+          "federal_allowances": {
+            "type": "integer",
+            "description": "Number of allowances or dependents claimed, whole number."
+          }
+        }
+      },
+      "bank": {
+        "type": "object",
+        "required": [
+          "bank_name",
+          "account_last4",
+          "direct_deposit"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "bank_name": {
+            "type": "string",
+            "description": "Bank name exactly as written."
+          },
+          "account_last4": {
+            "type": "string",
+            "description": "Last four digits of the account number."
+          },
+          "direct_deposit": {
+            "type": "string",
+            "enum": [
+              "yes",
+              "no"
+            ],
+            "x-cues": {
+              "yes": [
+                "direct deposit: yes",
+                "enrolled"
+              ],
+              "no": [
+                "direct deposit: no",
+                "paper check"
+              ]
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "employee": {
+        "full_name": "Maren Holloway",
+        "ssn_last4": "4471",
+        "date_of_birth": "1988-04-12",
+        "address_line": "218 Alder Street",
+        "city": "Brookfield",
+        "state": "OH",
+        "postal_code": "44102"
+      },
+      "employment": {
+        "start_date": "2026-03-14",
+        "department": "Fulfillment Operations",
+        "job_title": "Inventory Clerk",
+        "employment_type": "full-time"
+      },
+      "pay": {
+        "pay_method": "hourly",
+        "pay_rate": 21.5,
+        "pay_frequency": "biweekly",
+        "standard_hours": 80
+      },
+      "tax_setup": {
+        "federal_filing_status": "single",
+        "federal_allowances": 1
+      },
+      "bank": {
+        "bank_name": "Harbor Savings Bank",
+        "account_last4": "0926",
+        "direct_deposit": "yes"
+      }
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "employee_name",
+      "start_date",
+      "department",
+      "pay_method",
+      "pay_rate",
+      "pay_frequency",
+      "filing_status",
+      "direct_deposit"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "employee_name": {
+        "type": "string",
+        "x-from-fact": "employee.full_name"
+      },
+      "start_date": {
+        "type": "string",
+        "format": "date"
+      },
+      "department": {
+        "type": "string",
+        "x-from-fact": "employment.department"
+      },
+      "pay_method": {
+        "type": "string",
+        "enum": [
+          "hourly",
+          "salary"
+        ]
+      },
+      "pay_rate": {
+        "type": "number"
+      },
+      "pay_frequency": {
+        "type": "string",
+        "enum": [
+          "weekly",
+          "biweekly",
+          "semimonthly",
+          "monthly"
+        ]
+      },
+      "filing_status": {
+        "type": "string",
+        "enum": [
+          "single",
+          "married",
+          "head_of_household"
+        ]
+      },
+      "direct_deposit": {
+        "type": "string",
+        "enum": [
+          "yes",
+          "no"
+        ]
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "18562"
+  ]
+}
