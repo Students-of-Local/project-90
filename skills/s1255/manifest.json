@@ -1,0 +1,440 @@
+{
+  "id": "s1255",
+  "title": "Court, Municipal, and License Clerks: Perform general office duties",
+  "domain": "Office and Administrative Support Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s1255"
+  ],
+  "scope": "Process daily administrative clerk task logs covering dictation, correspondence, form filing/distribution, and appointment scheduling.",
+  "tags": [
+    "court clerk",
+    "municipal clerk",
+    "office duties",
+    "transcription",
+    "proofreading",
+    "scheduling",
+    "records"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 2048,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Process the court clerk daily task log and return the structured action summary JSON.",
+  "facts_schema": {
+    "type": "object",
+    "required": [
+      "batch_id",
+      "clerk_name",
+      "log_date",
+      "entries"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "batch_id": {
+        "type": "string",
+        "description": "The identifier of the log batch including prefix, e.g. BATCH-2026-041"
+      },
+      "clerk_name": {
+        "type": "string",
+        "description": "Full name of the clerk logging the tasks, e.g. Elena Rostova"
+      },
+      "log_date": {
+        "type": "string",
+        "format": "date",
+        "description": "Date of the log entry in YYYY-MM-DD format"
+      },
+      "entries": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "item_id",
+            "task_category",
+            "audio_quality",
+            "duration_minutes",
+            "session_remaining_minutes",
+            "is_certified",
+            "typo_count",
+            "address_verified",
+            "signature_present",
+            "target_department",
+            "appointment_time_iso",
+            "calendar_conflict"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "item_id": {
+              "type": "string",
+              "description": "The item code including prefix, e.g. DTY-101"
+            },
+            "task_category": {
+              "type": "string",
+              "enum": [
+                "take_dictation",
+                "transcribe_dictation",
+                "type_correspondence",
+                "proofread_correspondence",
+                "distribute_forms",
+                "file_forms",
+                "schedule_appointment"
+              ],
+              "x-cues": {
+                "take_dictation": [
+                  "taking dictation",
+                  "in-person stenography",
+                  "live dictation"
+                ],
+                "transcribe_dictation": [
+                  "transcribing audio recording",
+                  "transcribing dictation tape",
+                  "dictation transcription"
+                ],
+                "type_correspondence": [
+                  "typing formal letter",
+                  "typing draft notice",
+                  "typing correspondence"
+                ],
+                "proofread_correspondence": [
+                  "proofreading legal correspondence",
+                  "reviewing draft letter for errors",
+                  "proofreading notice"
+                ],
+                "distribute_forms": [
+                  "distributing official summons",
+                  "dispatching license forms",
+                  "mailing official forms"
+                ],
+                "file_forms": [
+                  "filing docket forms",
+                  "archiving case files",
+                  "filing official application"
+                ],
+                "schedule_appointment": [
+                  "scheduling hearing appointment",
+                  "scheduling license interview",
+                  "calendar appointment"
+                ]
+              }
+            },
+            "audio_quality": {
+              "type": "string",
+              "enum": [
+                "clear",
+                "degraded",
+                "unintelligible",
+                "not_applicable"
+              ],
+              "x-cues": {
+                "clear": [
+                  "clear audio",
+                  "high fidelity"
+                ],
+                "degraded": [
+                  "minor background noise",
+                  "degraded audio"
+                ],
+                "unintelligible": [
+                  "inaudible",
+                  "unintelligible audio",
+                  "garbled"
+                ],
+                "not_applicable": [
+                  "n/a",
+                  "no audio record",
+                  "not applicable"
+                ]
+              }
+            },
+            "duration_minutes": {
+              "type": "integer",
+              "description": "Recorded or scheduled duration in minutes"
+            },
+            "session_remaining_minutes": {
+              "type": "integer",
+              "description": "Available clerk shift time remaining in minutes"
+            },
+            "is_certified": {
+              "type": "string",
+              "enum": [
+                "yes",
+                "no",
+                "not_applicable"
+              ],
+              "x-cues": {
+                "yes": [
+                  "certified court reporter",
+                  "certified clerk: yes"
+                ],
+                "no": [
+                  "uncertified",
+                  "certified clerk: no"
+                ],
+                "not_applicable": [
+                  "n/a",
+                  "not required"
+                ]
+              }
+            },
+            "typo_count": {
+              "type": "integer",
+              "description": "Count of grammatical or spelling errors identified"
+            },
+            "address_verified": {
+              "type": "string",
+              "enum": [
+                "yes",
+                "no",
+                "not_applicable"
+              ],
+              "x-cues": {
+                "yes": [
+                  "recipient address confirmed",
+                  "address verified: yes"
+                ],
+                "no": [
+                  "unverified mailing address",
+                  "address verified: no"
+                ],
+                "not_applicable": [
+                  "n/a",
+                  "no mailing required"
+                ]
+              }
+            },
+            "signature_present": {
+              "type": "string",
+              "enum": [
+                "yes",
+                "no",
+                "not_applicable"
+              ],
+              "x-cues": {
+                "yes": [
+                  "duly signed by applicant",
+                  "signature present: yes"
+                ],
+                "no": [
+                  "missing required signature",
+                  "signature present: no"
+                ],
+                "not_applicable": [
+                  "n/a",
+                  "no signature requirement"
+                ]
+              }
+            },
+            "target_department": {
+              "type": "string",
+              "enum": [
+                "judge_chambers",
+                "records_archive",
+                "service_recipient",
+                "public_counter",
+                "none"
+              ],
+              "x-cues": {
+                "judge_chambers": [
+                  "Judge Chambers",
+                  "bench delivery"
+                ],
+                "records_archive": [
+                  "Central Archives",
+                  "records vault",
+                  "docket archive"
+                ],
+                "service_recipient": [
+                  "external recipient",
+                  "service by mail",
+                  "license applicant"
+                ],
+                "public_counter": [
+                  "public service desk",
+                  "intake counter"
+                ],
+                "none": [
+                  "internal file",
+                  "no dispatch",
+                  "desk retention"
+                ]
+              }
+            },
+            "appointment_time_iso": {
+              "type": "string",
+              "format": "date-time",
+              "description": "Scheduled start time in ISO format or 1970-01-01T00:00:00Z if not an appointment"
+            },
+            "calendar_conflict": {
+              "type": "string",
+              "enum": [
+                "yes",
+                "no"
+              ],
+              "x-cues": {
+                "yes": [
+                  "scheduling conflict flagged",
+                  "room double-booked",
+                  "conflict: yes"
+                ],
+                "no": [
+                  "slot open",
+                  "no conflict",
+                  "conflict: no"
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "batch_id",
+      "total_items_processed",
+      "items",
+      "schedule_conflict_detected",
+      "total_proofreading_errors"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "batch_id": {
+        "type": "string",
+        "x-from-fact": "batch_id"
+      },
+      "total_items_processed": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "items": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "item_id",
+            "duty_type",
+            "action_status",
+            "detected_error_count",
+            "routing_destination",
+            "scheduled_slot_iso"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "item_id": {
+              "type": "string",
+              "x-from-fact": "entries[].item_id"
+            },
+            "duty_type": {
+              "type": "string",
+              "x-from-fact": "entries[].task_category"
+            },
+            "action_status": {
+              "type": "string",
+              "enum": [
+                "completed",
+                "flagged_for_review",
+                "deferred"
+              ]
+            },
+            "detected_error_count": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "routing_destination": {
+              "type": "string",
+              "x-from-fact": "entries[].target_department"
+            },
+            "scheduled_slot_iso": {
+              "type": "string",
+              "x-from-fact": "entries[].appointment_time_iso"
+            }
+          }
+        }
+      },
+      "schedule_conflict_detected": {
+        "type": "string",
+        "enum": [
+          "yes",
+          "no"
+        ]
+      },
+      "total_proofreading_errors": {
+        "type": "integer",
+        "minimum": 0
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "batch_id": "BATCH-2026-081",
+      "clerk_name": "Marcus Vance",
+      "log_date": "2026-04-12",
+      "entries": [
+        {
+          "item_id": "DTY-001",
+          "task_category": "transcribe_dictation",
+          "audio_quality": "clear",
+          "duration_minutes": 25,
+          "session_remaining_minutes": 60,
+          "is_certified": "not_applicable",
+          "typo_count": 0,
+          "address_verified": "not_applicable",
+          "signature_present": "not_applicable",
+          "target_department": "judge_chambers",
+          "appointment_time_iso": "1970-01-01T00:00:00Z",
+          "calendar_conflict": "no"
+        },
+        {
+          "item_id": "DTY-002",
+          "task_category": "proofread_correspondence",
+          "audio_quality": "not_applicable",
+          "duration_minutes": 15,
+          "session_remaining_minutes": 35,
+          "is_certified": "not_applicable",
+          "typo_count": 3,
+          "address_verified": "not_applicable",
+          "signature_present": "not_applicable",
+          "target_department": "judge_chambers",
+          "appointment_time_iso": "1970-01-01T00:00:00Z",
+          "calendar_conflict": "no"
+        },
+        {
+          "item_id": "DTY-003",
+          "task_category": "file_forms",
+          "audio_quality": "not_applicable",
+          "duration_minutes": 10,
+          "session_remaining_minutes": 20,
+          "is_certified": "not_applicable",
+          "typo_count": 0,
+          "address_verified": "not_applicable",
+          "signature_present": "yes",
+          "target_department": "records_archive",
+          "appointment_time_iso": "1970-01-01T00:00:00Z",
+          "calendar_conflict": "no"
+        },
+        {
+          "item_id": "DTY-004",
+          "task_category": "schedule_appointment",
+          "audio_quality": "not_applicable",
+          "duration_minutes": 15,
+          "session_remaining_minutes": 10,
+          "is_certified": "not_applicable",
+          "typo_count": 0,
+          "address_verified": "not_applicable",
+          "signature_present": "not_applicable",
+          "target_department": "public_counter",
+          "appointment_time_iso": "2026-04-15T14:30:00Z",
+          "calendar_conflict": "no"
+        }
+      ]
+    }
+  ],
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "23283"
+  ]
+}
