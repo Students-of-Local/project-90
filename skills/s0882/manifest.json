@@ -1,0 +1,259 @@
+{
+  "id": "s0882",
+  "title": "Fish and Game Wardens: Issue licenses, permits, or other documentation.",
+  "domain": "Protective Service Occupations",
+  "version": "0.2.0",
+  "fulfills": [
+    "s0882"
+  ],
+  "scope": "Read one counter application packet for a fishing license, small game license or deer permit, apply the eligibility rules and fee schedule, and return a JSON issuing record (decision, document type, fee, change, expiration date).",
+  "tags": [
+    "license",
+    "permit",
+    "game warden",
+    "fees",
+    "eligibility"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "A customer at the counter wants a fishing license, hunting license or deer permit. Using the application packet, decide whether the license can be issued, work out the fee and the change, and give the expiration date.",
+  "facts_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "applicant_name",
+      "form_serial",
+      "application_date",
+      "age_years",
+      "residence_months",
+      "license_kind",
+      "term",
+      "hunter_ed_card",
+      "revocation_status",
+      "amount_tendered"
+    ],
+    "properties": {
+      "applicant_name": {
+        "type": "string",
+        "description": "Applicant full name exactly as written on the application, with original capitalization and no title (`Dana Whitfield`)."
+      },
+      "form_serial": {
+        "type": "string",
+        "description": "Serial number printed on the next blank license form in the book, with its letter prefix and dash (`WL-004821`)."
+      },
+      "application_date": {
+        "type": "string",
+        "description": "Date the application was taken, written as YYYY-MM-DD (`2025-07-14`)."
+      },
+      "age_years": {
+        "type": "integer",
+        "description": "Applicant age in whole years on the application date, as written in the packet."
+      },
+      "residence_months": {
+        "type": "integer",
+        "description": "Whole months the applicant has lived in the state, as written in the packet."
+      },
+      "license_kind": {
+        "type": "string",
+        "enum": [
+          "fishing",
+          "small_game",
+          "deer_permit"
+        ],
+        "description": "Which document the applicant is asking for.",
+        "x-cues": {
+          "fishing": [
+            "fishing license",
+            "angling license",
+            "freshwater fishing"
+          ],
+          "small_game": [
+            "small game license",
+            "small-game hunting license",
+            "small game hunting"
+          ],
+          "deer_permit": [
+            "deer permit",
+            "deer hunting permit",
+            "antlered deer permit"
+          ]
+        }
+      },
+      "term": {
+        "type": "string",
+        "enum": [
+          "annual",
+          "three_day"
+        ],
+        "description": "How long a document is requested for.",
+        "x-cues": {
+          "annual": [
+            "annual",
+            "full year",
+            "calendar year"
+          ],
+          "three_day": [
+            "3-day",
+            "three-day",
+            "short-term 3 day"
+          ]
+        }
+      },
+      "hunter_ed_card": {
+        "type": "string",
+        "enum": [
+          "yes",
+          "no"
+        ],
+        "description": "Whether the applicant showed a hunter education card.",
+        "x-cues": {
+          "yes": [
+            "hunter education card shown",
+            "hunter ed card presented",
+            "hunter ed: yes"
+          ],
+          "no": [
+            "no hunter education card",
+            "hunter ed card not shown",
+            "hunter ed: none"
+          ]
+        }
+      },
+      "revocation_status": {
+        "type": "string",
+        "enum": [
+          "clear",
+          "revoked"
+        ],
+        "description": "Whether the licensing database shows an active revocation.",
+        "x-cues": {
+          "clear": [
+            "no revocation on file",
+            "privileges clear",
+            "no active revocation"
+          ],
+          "revoked": [
+            "revocation active",
+            "privileges revoked",
+            "active revocation on file"
+          ]
+        }
+      },
+      "amount_tendered": {
+        "type": "number",
+        "description": "Dollars the applicant handed over at the counter, as written, without the dollar sign (`30.00`)."
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "applicant_name": "Dana Whitfield",
+      "form_serial": "WL-004821",
+      "application_date": "2025-07-14",
+      "age_years": 34,
+      "residence_months": 48,
+      "license_kind": "fishing",
+      "term": "annual",
+      "hunter_ed_card": "no",
+      "revocation_status": "clear",
+      "amount_tendered": 30.0
+    },
+    {
+      "applicant_name": "Priya Nandakumar",
+      "form_serial": "WL-004822",
+      "application_date": "2026-02-27",
+      "age_years": 71,
+      "residence_months": 240,
+      "license_kind": "small_game",
+      "term": "three_day",
+      "hunter_ed_card": "no",
+      "revocation_status": "clear",
+      "amount_tendered": 5.0
+    },
+    {
+      "applicant_name": "Cole Merriweather",
+      "form_serial": "WL-004823",
+      "application_date": "2025-10-03",
+      "age_years": 27,
+      "residence_months": 2,
+      "license_kind": "deer_permit",
+      "term": "annual",
+      "hunter_ed_card": "no",
+      "revocation_status": "clear",
+      "amount_tendered": 225.0
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "holder_name",
+      "document_number",
+      "document_type",
+      "decision",
+      "fee_due",
+      "change_due",
+      "expiration_date"
+    ],
+    "properties": {
+      "holder_name": {
+        "type": "string",
+        "x-from-fact": "applicant_name",
+        "description": "Applicant name copied exactly."
+      },
+      "document_number": {
+        "type": "string",
+        "x-from-fact": "form_serial",
+        "description": "Form serial copied exactly."
+      },
+      "document_type": {
+        "type": "string",
+        "enum": [
+          "resident_fishing",
+          "nonresident_fishing",
+          "resident_small_game",
+          "nonresident_small_game",
+          "resident_deer_permit",
+          "nonresident_deer_permit"
+        ],
+        "description": "Residency plus requested document."
+      },
+      "decision": {
+        "type": "string",
+        "enum": [
+          "issue",
+          "deny_revoked",
+          "deny_age",
+          "deny_hunter_ed",
+          "hold_short_payment",
+          "not_required"
+        ],
+        "description": "First rule that applies."
+      },
+      "fee_due": {
+        "type": "number",
+        "minimum": 0,
+        "description": "Total fee in dollars, 0 when decision is not issue or hold_short_payment."
+      },
+      "change_due": {
+        "type": "number",
+        "minimum": 0,
+        "description": "Dollars handed back to the applicant."
+      },
+      "expiration_date": {
+        "type": "string",
+        "format": "date",
+        "description": "Expiration date the document would carry."
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "7932"
+  ]
+}
