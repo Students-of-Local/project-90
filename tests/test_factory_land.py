@@ -82,13 +82,14 @@ class PureHelpersTest(unittest.TestCase):
         pr, sid = pick_oldest_family_pr(prs)
         self.assertEqual((pr["number"], sid), (238, "s1436"))
 
-    def test_cert_ok_rejects_boolean_failures(self) -> None:
+    def test_cert_ok_rejects_boolean_and_non_dict_json(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
             p = root / "results" / "s0116" / "p90-cert.json"
             p.parent.mkdir(parents=True)
-            p.write_text(json.dumps(_cert("s0116", failures=False)), encoding="utf-8")
-            self.assertFalse(cert_ok(root, "s0116"))
+            for payload in (json.dumps(_cert("s0116", failures=False)), "[]", "null", '"ok"', "0"):
+                p.write_text(payload, encoding="utf-8")
+                self.assertFalse(cert_ok(root, "s0116"), payload)
 
     def test_scan_gate_includes_finding_code(self) -> None:
         with tempfile.TemporaryDirectory() as td:
@@ -227,6 +228,62 @@ class LandRepoTest(unittest.TestCase):
         self.assertEqual([r.action for r in res[:3]], ["out_of_scope", "out_of_scope", "merged"])
         self.assertEqual(external.read_text(encoding="utf-8"), "keep-me\n")
         self.assertEqual(merged, [["gh", "pr", "merge", "243", "--merge", "--match-head-commit", sha_good]])
+
+    def test_refuses_rename_from_out_of_scope_and_isolates_per_pr_errors_and_quarantines(self) -> None:
+        # Add an out-of-scope file on main, then git mv it into results/s0701/ (security-blast-F3).
+        _git(self.repo, "checkout", "-q", "-B", "main", "origin/main")
+        (self.repo / "CODEOWNERS").write_text("* @owners\n", encoding="utf-8")
+        _git(self.repo, "add", "CODEOWNERS")
+        _git(self.repo, "commit", "-q", "-m", "add codeowners")
+        _git(self.repo, "push", "-q", "origin", "main")
+        _git(self.repo, "checkout", "-q", "-b", "factory/family-s0701", "origin/main")
+        (self.repo / "results" / "s0701").mkdir(parents=True, exist_ok=True)
+        (self.repo / "results" / "s0701" / "p90-cert.json").write_text(json.dumps(_cert("s0701")), encoding="utf-8")
+        _git(self.repo, "mv", "CODEOWNERS", "results/s0701/moved")
+        _git(self.repo, "add", "-A")
+        _git(self.repo, "commit", "-q", "-m", "rename attack")
+        sha_mv = _git(self.repo, "rev-parse", "HEAD")
+        _git(self.repo, "push", "-q", "origin", "factory/family-s0701")
+        _git(self.repo, "checkout", "-q", "--detach", "origin/main")
+
+        # PR whose merge fails operationally must not starve newer PR (security-blast-F4).
+        sha_err = self._branch("s0702", _cert("s0702"))
+        # PR that enters needs_attention stays quarantined even after origin/main advances (architect-F3).
+        sha_q = self._branch("s0703", _cert("s0703"))
+        sha_ok = self._branch("s0704", _cert("s0704"))
+
+        merged: list[list[str]] = []
+        prs = [
+            _pr(250, "s0701", sha_mv, OK_ROLLUP),
+            _pr(251, "s0702", sha_err, OK_ROLLUP),
+            _pr(252, "s0703", sha_q, FAIL_ROLLUP),
+            _pr(253, "s0704", sha_ok, OK_ROLLUP),
+        ]
+
+        def flaky_runner(argv, **kw):
+            if argv[0] == "gh" and argv[1:4] == ["pr", "merge", "251"]:
+                return subprocess.CompletedProcess(argv, 1, b"", b"branch protection rejected")
+            return self._runner(prs, merged)(argv, **kw)
+
+        res = land_once(self.repo, self.state, max_steps=1, run=flaky_runner, regenerate=lambda _: None, validate=lambda _: [])
+        self.assertEqual([r.action for r in res], ["out_of_scope", "needs_attention", "needs_attention", "merged"])
+        self.assertEqual(merged, [["gh", "pr", "merge", "253", "--merge", "--match-head-commit", sha_ok]])
+
+        # Advance main; next tick must still quarantine PR #252 (same head_sha) without pushing, and merge PR #254.
+        _git(self.repo, "checkout", "-q", "-B", "main", "origin/main")
+        (self.repo / "docs" / "SCOREBOARD.md").write_text("advanced\n", encoding="utf-8")
+        _git(self.repo, "commit", "-qam", "advance main")
+        _git(self.repo, "push", "-q", "origin", "main")
+        _git(self.repo, "checkout", "-q", "--detach", "origin/main")
+        sha_next = self._branch("s0705", _cert("s0705"))
+        prs2 = [_pr(252, "s0703", sha_q, FAIL_ROLLUP), _pr(254, "s0705", sha_next, OK_ROLLUP)]
+        merged2: list[list[str]] = []
+        res2 = land_once(self.repo, self.state, max_steps=1, run=self._runner(prs2, merged2),
+                         regenerate=lambda wt: (wt / "docs" / "SCOREBOARD.md").write_text("regen\n", encoding="utf-8"),
+                         validate=lambda _: [])
+        self.assertEqual([r.action for r in res2], ["needs_attention", "merged"])
+        self.assertEqual(_git(self.origin, "rev-parse", "refs/heads/factory/family-s0703"), sha_q)
+        self.assertEqual(merged2, [["gh", "pr", "merge", "254", "--merge", "--match-head-commit", sha_next]])
 
     def test_refuses_uncertified_and_respects_lock(self) -> None:
         sha = self._branch("s9999", _cert("s9999", certified=False, failures=1))

@@ -83,9 +83,11 @@ def cert_ok(root: Path, family_id: str) -> bool:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return False
+    if not isinstance(data, dict):
+        return False
     failures, total = data.get("distilled_failures"), data.get("distilled_total")
     return (
-        isinstance(data, dict) and data.get("skill_id") == family_id and data.get("certified") is True
+        data.get("skill_id") == family_id and data.get("certified") is True
         and data.get("security_passed") is True
         and type(failures) is int and failures == 0
         and type(total) is int and total >= 30
@@ -203,8 +205,8 @@ def _process_pr(
             return LandResult("waiting", number, family_id, "head moved during fetch")
 
         changed = [
-            line.strip() for line in _sh(run, ["git", "diff", "--name-only", "origin/main...HEAD"], worktree)
-            .stdout.decode("utf-8", "replace").splitlines() if line.strip()
+            item for item in _sh(run, ["git", "diff", "--name-only", "--no-renames", "-z", "origin/main...HEAD"], worktree)
+            .stdout.decode("utf-8", "replace").split("\0") if item
         ]
         bad = [p for p in changed if not _allowed_family_path(p, family_id)]
         if bad or f"results/{family_id}/p90-cert.json" not in changed:
@@ -261,6 +263,21 @@ def _process_pr(
         _reset_worktree(run, repo, worktree, None)
 
 
+def _load_quarantine(path: Path) -> dict[str, str]:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return {str(k): str(v) for k, v in data.items() if isinstance(k, str) and isinstance(v, str)} if isinstance(data, dict) else {}
+
+
+def _save_quarantine(path: Path, data: Mapping[str, str]) -> None:
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(dict(sorted(data.items())), indent=2) + "\n", encoding="utf-8")
+    tmp.replace(path)
+
+
 def land_once(
     repo: Path | None = None, state: Path | None = None, *, max_steps: int = 5,
     run: Callable = subprocess.run, regenerate: Callable[[Path], None] = _regenerate,
@@ -271,26 +288,47 @@ def land_once(
     with _try_lock(state_path / "locks" / "land.lock") as locked:
         if not locked:
             return [LandResult("busy")]
+        qpath = state_path / "factory" / "land-quarantine.json"
+        quarantine = _load_quarantine(qpath)
         results: list[LandResult] = []
         skipped: set[int] = set()
-        for _ in range(max(1, max_steps)):
+        actions_taken = 0
+        budget = max(1, max_steps)
+        while actions_taken < budget:
             listed = _sh(run, ["gh", "pr", "list", "--base", "main", "--state", "open", "--limit", "50",
                                "--json", PR_FIELDS], repo_path)
-            eligible = [
-                (pr, fid) for pr, fid in list_family_prs(json.loads(listed.stdout.decode("utf-8", "replace") or "[]"))
-                if int(pr["number"]) not in skipped
-            ]
+            all_prs = list_family_prs(json.loads(listed.stdout.decode("utf-8", "replace") or "[]"))
+            open_keys = {str(int(pr["number"])) for pr, _ in all_prs}
+            quarantine = {k: v for k, v in quarantine.items() if k in open_keys}
+            eligible = [(pr, fid) for pr, fid in all_prs if int(pr["number"]) not in skipped]
             if not eligible:
                 if not results:
                     results.append(LandResult("idle"))
                 break
             pr, family_id = eligible[0]
-            result = _process_pr(pr, family_id, repo_path, state_path, run=run, regenerate=regenerate, validate=validate)
+            number, head_sha = int(pr["number"]), str(pr["headRefOid"])
+            key = str(number)
+            if quarantine.get(key) == head_sha:
+                result = LandResult("needs_attention", number, family_id, "quarantined")
+            else:
+                quarantine.pop(key, None)
+                try:
+                    result = _process_pr(pr, family_id, repo_path, state_path, run=run, regenerate=regenerate, validate=validate)
+                except Exception as exc:
+                    LOG.warning("family %s: PR #%d landing error: %s", family_id, number, type(exc).__name__)
+                    result = LandResult("needs_attention", number, family_id, type(exc).__name__)
+                if result.action == "needs_attention":
+                    quarantine[key] = head_sha
             results.append(result)
-            if result.action in SKIP_ACTIONS or result.action == "merged":
-                skipped.add(int(pr["number"]))
+            if result.action in SKIP_ACTIONS:
+                skipped.add(number)
+                continue
+            actions_taken += 1
+            if result.action == "merged":
+                skipped.add(number)
                 continue
             break
+        _save_quarantine(qpath, quarantine)
         return results
 
 
