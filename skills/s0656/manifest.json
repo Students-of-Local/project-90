@@ -1,0 +1,475 @@
+{
+  "id": "s0656",
+  "title": "Compile a unit bibliography of specialized outside-reading materials from a library export",
+  "domain": "Educational Instruction and Library Occupations",
+  "version": "0.2.0",
+  "fulfills": [
+    "s0656"
+  ],
+  "scope": "Given an instructor's reading-assignment brief (unit keywords by week, minimum year, page budget, format rule) and a messy library-search export of candidate records, screen every record, drop duplicates and unsuitable items, fit the page budget, assign each kept item to a week, and return the ordered bibliography as JSON.",
+  "tags": [
+    "bibliography",
+    "reading list",
+    "postsecondary",
+    "course materials",
+    "library export"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 4096,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is my brief for an outside reading assignment and a library search export with candidate sources. Compile the bibliography: drop duplicates, off-topic, too-old, unavailable and non-scholarly items, stay within the page budget, assign each kept source to a week and order the list.",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "unit_title": {
+        "type": "string",
+        "x-from-fact": "unit_title",
+        "description": "Unit title copied from the brief."
+      },
+      "entries": {
+        "type": "array",
+        "description": "One entry per candidate record, in the same order as the export.",
+        "items": {
+          "type": "object",
+          "properties": {
+            "author": {
+              "type": "string",
+              "x-from-fact": "records[].author"
+            },
+            "title": {
+              "type": "string",
+              "x-from-fact": "records[].title"
+            },
+            "venue": {
+              "type": "string",
+              "x-from-fact": "records[].venue"
+            },
+            "year": {
+              "type": "integer"
+            },
+            "pages": {
+              "type": "integer"
+            },
+            "decision": {
+              "type": "string",
+              "enum": [
+                "core",
+                "supplementary",
+                "exclude_duplicate",
+                "exclude_not_scholarly",
+                "exclude_too_old",
+                "exclude_unavailable",
+                "exclude_off_topic",
+                "exclude_over_budget"
+              ]
+            },
+            "week": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "rank": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "author",
+            "title",
+            "venue",
+            "year",
+            "pages",
+            "decision",
+            "week",
+            "rank"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "included_count": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "core_count": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "total_pages": {
+        "type": "integer",
+        "minimum": 0
+      }
+    },
+    "required": [
+      "unit_title",
+      "entries",
+      "included_count",
+      "core_count",
+      "total_pages"
+    ],
+    "additionalProperties": false
+  },
+  "facts_schema": {
+    "type": "object",
+    "description": "Values read from an instructor's reading-assignment brief (email or memo) and a library catalog/database search export of candidate records.",
+    "properties": {
+      "unit_title": {
+        "type": "string",
+        "description": "Title of the course unit the reading is for, exactly as written in the brief, without quotation marks."
+      },
+      "min_year": {
+        "type": "integer",
+        "description": "Earliest acceptable publication year stated in the brief (e.g. 2010 from 'published 2010 or later')."
+      },
+      "page_budget": {
+        "type": "integer",
+        "description": "Maximum total pages of outside reading for the unit, as a plain number without the word pages."
+      },
+      "online_only": {
+        "type": "string",
+        "enum": [
+          "yes",
+          "no"
+        ],
+        "x-cues": {
+          "yes": [
+            "online only",
+            "digital copies only",
+            "must be available online"
+          ],
+          "no": [
+            "print or online",
+            "any format is fine",
+            "print copies are fine"
+          ]
+        },
+        "description": "Whether the brief requires that readings be accessible online (yes) or accepts print copies too (no)."
+      },
+      "unit_keywords": {
+        "type": "array",
+        "description": "Rows of the brief's week-by-keyword table; a week may have several keywords.",
+        "items": {
+          "type": "object",
+          "properties": {
+            "week": {
+              "type": "integer",
+              "description": "Week number of the unit the keyword belongs to."
+            },
+            "keyword": {
+              "type": "string",
+              "description": "Subject keyword exactly as written in the brief table, without quotation marks or trailing punctuation."
+            }
+          },
+          "required": [
+            "week",
+            "keyword"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "records": {
+        "type": "array",
+        "description": "Candidate records of the search export, in the order the export lists them.",
+        "items": {
+          "type": "object",
+          "properties": {
+            "author": {
+              "type": "string",
+              "description": "First author as printed in the record, surname first with initials and punctuation (e.g. Brandt, K.); no et al."
+            },
+            "title": {
+              "type": "string",
+              "description": "Title of the article, chapter or book exactly as printed, including any subtitle, without surrounding quotation marks."
+            },
+            "venue": {
+              "type": "string",
+              "description": "Journal, book, publisher or site name exactly as printed in the record, without volume or issue numbers."
+            },
+            "year": {
+              "type": "integer",
+              "description": "Four-digit publication year of the record."
+            },
+            "pages": {
+              "type": "integer",
+              "description": "Number of pages the student would read for this item (page count printed in the record), as a plain number."
+            },
+            "source_type": {
+              "type": "string",
+              "enum": [
+                "journal_article",
+                "book_chapter",
+                "monograph",
+                "report",
+                "web_page"
+              ],
+              "x-cues": {
+                "journal_article": [
+                  "journal article",
+                  "peer-reviewed article"
+                ],
+                "book_chapter": [
+                  "book chapter",
+                  "chapter in edited volume"
+                ],
+                "monograph": [
+                  "monograph",
+                  "authored book"
+                ],
+                "report": [
+                  "technical report",
+                  "working paper"
+                ],
+                "web_page": [
+                  "web page",
+                  "blog post",
+                  "website"
+                ]
+              },
+              "description": "Kind of source the record says it is."
+            },
+            "access": {
+              "type": "string",
+              "enum": [
+                "online_full_text",
+                "library_print",
+                "not_held"
+              ],
+              "x-cues": {
+                "online_full_text": [
+                  "full text online",
+                  "online access"
+                ],
+                "library_print": [
+                  "print only",
+                  "print copy in stacks"
+                ],
+                "not_held": [
+                  "not held",
+                  "no local copy"
+                ]
+              },
+              "description": "How the library can supply the item."
+            },
+            "subject_headings": {
+              "type": "array",
+              "description": "The record's subject headings, each exactly as printed in the record.",
+              "items": {
+                "type": "string",
+                "description": "One subject heading, exactly as printed, without separators such as semicolons."
+              }
+            }
+          },
+          "required": [
+            "author",
+            "title",
+            "venue",
+            "year",
+            "pages",
+            "source_type",
+            "access",
+            "subject_headings"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": [
+      "unit_title",
+      "min_year",
+      "page_budget",
+      "online_only",
+      "unit_keywords",
+      "records"
+    ],
+    "additionalProperties": false
+  },
+  "facts_examples": [
+    {
+      "unit_title": "Urban Heat and Public Health",
+      "min_year": 2010,
+      "page_budget": 60,
+      "online_only": "no",
+      "unit_keywords": [
+        {
+          "week": 1,
+          "keyword": "heat island"
+        },
+        {
+          "week": 2,
+          "keyword": "mortality"
+        },
+        {
+          "week": 2,
+          "keyword": "cooling policy"
+        }
+      ],
+      "records": [
+        {
+          "author": "Alvarez, M. T.",
+          "title": "Mapping Heat Islands in Mid-Size Cities",
+          "venue": "Journal of Urban Climate",
+          "year": 2018,
+          "pages": 22,
+          "source_type": "journal_article",
+          "access": "online_full_text",
+          "subject_headings": [
+            "Heat island",
+            "Remote sensing"
+          ]
+        },
+        {
+          "author": "Brandt, K.",
+          "title": "Heat Waves and Mortality: A Review",
+          "venue": "Harbor Press",
+          "year": 2015,
+          "pages": 30,
+          "source_type": "book_chapter",
+          "access": "library_print",
+          "subject_headings": [
+            "Mortality",
+            "Heat island",
+            "Elderly"
+          ]
+        },
+        {
+          "author": "Cheng, L.",
+          "title": "Cooling Policy Playbook",
+          "venue": "Metro Blog",
+          "year": 2021,
+          "pages": 8,
+          "source_type": "web_page",
+          "access": "online_full_text",
+          "subject_headings": [
+            "Cooling policy"
+          ]
+        },
+        {
+          "author": "Alvarez, M. T.",
+          "title": "Mapping Heat Islands in Mid-Size Cities",
+          "venue": "Journal of Urban Climate",
+          "year": 2016,
+          "pages": 20,
+          "source_type": "journal_article",
+          "access": "online_full_text",
+          "subject_headings": [
+            "Heat island"
+          ]
+        },
+        {
+          "author": "Dube, S.",
+          "title": "Municipal Cooling Policy Outcomes",
+          "venue": "Civic Studies Quarterly",
+          "year": 2020,
+          "pages": 15,
+          "source_type": "journal_article",
+          "access": "online_full_text",
+          "subject_headings": [
+            "Cooling policy"
+          ]
+        },
+        {
+          "author": "Evans, R.",
+          "title": "Tree Canopy Economics",
+          "venue": "Forestry Letters",
+          "year": 2019,
+          "pages": 12,
+          "source_type": "journal_article",
+          "access": "online_full_text",
+          "subject_headings": [
+            "Urban forestry"
+          ]
+        }
+      ]
+    },
+    {
+      "unit_title": "Contract Law Remedies",
+      "min_year": 2005,
+      "page_budget": 80,
+      "online_only": "yes",
+      "unit_keywords": [
+        {
+          "week": 1,
+          "keyword": "damages"
+        },
+        {
+          "week": 2,
+          "keyword": "specific performance"
+        },
+        {
+          "week": 3,
+          "keyword": "restitution"
+        }
+      ],
+      "records": [
+        {
+          "author": "Hollis, P.",
+          "title": "Expectation Damages Reconsidered",
+          "venue": "Law Review Annual",
+          "year": 2012,
+          "pages": 35,
+          "source_type": "journal_article",
+          "access": "online_full_text",
+          "subject_headings": [
+            "Damages",
+            "Contract theory"
+          ]
+        },
+        {
+          "author": "Imani, D. K.",
+          "title": "Equity's Reach",
+          "venue": "Meridian University Press",
+          "year": 2009,
+          "pages": 40,
+          "source_type": "monograph",
+          "access": "library_print",
+          "subject_headings": [
+            "Specific performance"
+          ]
+        },
+        {
+          "author": "Jorgensen, A.",
+          "title": "Restitution and Unjust Enrichment",
+          "venue": "Oakline Press",
+          "year": 2003,
+          "pages": 28,
+          "source_type": "book_chapter",
+          "access": "online_full_text",
+          "subject_headings": [
+            "Restitution"
+          ]
+        },
+        {
+          "author": "Kwon, S.",
+          "title": "Specific Performance in Practice",
+          "venue": "Journal of Remedies",
+          "year": 2016,
+          "pages": 30,
+          "source_type": "journal_article",
+          "access": "online_full_text",
+          "subject_headings": [
+            "Specific performance",
+            "Damages"
+          ]
+        },
+        {
+          "author": "Lindqvist, E.",
+          "title": "Restitution Claims Today",
+          "venue": "Remedies Quarterly",
+          "year": 2020,
+          "pages": 25,
+          "source_type": "journal_article",
+          "access": "online_full_text",
+          "subject_headings": [
+            "Restitution"
+          ]
+        }
+      ]
+    }
+  ],
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "6165"
+  ]
+}
