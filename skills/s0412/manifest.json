@@ -1,0 +1,163 @@
+{
+  "id": "s0412",
+  "title": "Electronics Engineers, Except Computer: Prepare, review, or maintain maintenance schedules, design documentation, or operational reports or charts",
+  "domain": "Architecture and Engineering Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0412"
+  ],
+  "scope": "Given a maintenance-scheduling or equipment-documentation artifact (a maintenance log, PM schedule extract, or equipment register with interval and last-service data), determine the next maintenance date and status for each unit and emit a structured operational report entry.",
+  "tags": [
+    "maintenance",
+    "schedule",
+    "documentation",
+    "report",
+    "electronics"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Read this equipment maintenance log and produce the maintenance schedule report: for each unit give its next due date and status.",
+  "facts_schema": {
+    "type": "object",
+    "required": [
+      "site",
+      "units"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "site": {
+        "type": "string",
+        "description": "The site name exactly as written, including any `Site` suffix (`Ferrin Site`)"
+      },
+      "units": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "unit_id",
+            "interval_days",
+            "last_service",
+            "today",
+            "priority"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "unit_id": {
+              "type": "string",
+              "description": "The equipment identifier exactly as written (`PSU-0417`), without surrounding text"
+            },
+            "interval_days": {
+              "type": "integer",
+              "description": "Service interval in days as a whole number"
+            },
+            "last_service": {
+              "type": "string",
+              "description": "Last service date as written in the log, `YYYY-MM-DD`"
+            },
+            "today": {
+              "type": "string",
+              "description": "The reporting date as written, `YYYY-MM-DD`"
+            },
+            "priority": {
+              "type": "string",
+              "enum": [
+                "routine",
+                "critical"
+              ],
+              "x-cues": {
+                "routine": [
+                  "routine",
+                  "standard"
+                ],
+                "critical": [
+                  "critical",
+                  "safety-relevant"
+                ]
+              },
+              "description": "Priority class of the unit"
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "site": "Ferrin Site",
+      "units": [
+        {
+          "unit_id": "PSU-0417",
+          "interval_days": 90,
+          "last_service": "2026-01-10",
+          "today": "2026-03-01",
+          "priority": "critical"
+        },
+        {
+          "unit_id": "CHG-0023",
+          "interval_days": 180,
+          "last_service": "2025-12-02",
+          "today": "2026-03-01",
+          "priority": "routine"
+        }
+      ]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "site",
+      "report_date",
+      "entries"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "site": {
+        "type": "string",
+        "x-from-fact": "site"
+      },
+      "report_date": {
+        "type": "string",
+        "format": "date"
+      },
+      "entries": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "unit_id",
+            "next_due",
+            "status"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "unit_id": {
+              "type": "string",
+              "x-from-fact": "units[].unit_id"
+            },
+            "next_due": {
+              "type": "string",
+              "format": "date"
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "due",
+                "overdue",
+                "scheduled"
+              ]
+            }
+          }
+        }
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "5354"
+  ]
+}
