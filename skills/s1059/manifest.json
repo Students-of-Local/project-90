@@ -1,0 +1,172 @@
+{
+  "id": "s1059",
+  "title": "Calculate and prepare checks for utilities, taxes, and other payments",
+  "domain": "Office and Administrative Support Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s1059"
+  ],
+  "scope": "Given a payment batch packet (utility bills, tax notices, vendor invoices with rates, discounts, late fees and a remittance register), compute the amount due for one payment and emit a check record.",
+  "tags": [
+    "accounts payable",
+    "check preparation",
+    "utilities",
+    "taxes",
+    "payments"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Calculate the amount due for this utility or tax payment and prepare the check record.",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "payee": {
+        "type": "string",
+        "x-from-fact": "payee"
+      },
+      "payment_category": {
+        "type": "string",
+        "enum": [
+          "utility",
+          "tax",
+          "vendor"
+        ]
+      },
+      "invoice_number": {
+        "type": "string",
+        "x-from-fact": "invoice_number"
+      },
+      "base_amount": {
+        "type": "number"
+      },
+      "discount_amount": {
+        "type": "number"
+      },
+      "late_fee": {
+        "type": "number"
+      },
+      "amount_due": {
+        "type": "number"
+      },
+      "check_date": {
+        "type": "string",
+        "format": "date"
+      }
+    },
+    "required": [
+      "payee",
+      "payment_category",
+      "invoice_number",
+      "base_amount",
+      "discount_amount",
+      "late_fee",
+      "amount_due",
+      "check_date"
+    ],
+    "additionalProperties": false
+  },
+  "facts_schema": {
+    "type": "object",
+    "properties": {
+      "payee": {
+        "type": "string",
+        "description": "The payee name as written in the register, without any trailing punctuation."
+      },
+      "payment_category": {
+        "type": "string",
+        "enum": [
+          "utility",
+          "tax",
+          "vendor"
+        ],
+        "x-cues": {
+          "utility": [
+            "utility",
+            "electric",
+            "water",
+            "gas"
+          ],
+          "tax": [
+            "tax",
+            "assessment",
+            "levy"
+          ],
+          "vendor": [
+            "invoice",
+            "vendor",
+            "supplier"
+          ]
+        }
+      },
+      "invoice_number": {
+        "type": "string",
+        "description": "The invoice or bill number exactly as printed."
+      },
+      "base_amount": {
+        "type": "number",
+        "description": "The gross billed amount in dollars, before discount or late fee."
+      },
+      "discount_rate_percent": {
+        "type": "number",
+        "x-percent": true,
+        "description": "Early-payment discount rate as a percent (0 if none)."
+      },
+      "late_fee_percent": {
+        "type": "number",
+        "x-percent": true,
+        "description": "Late fee rate as a percent of the base amount (0 if none)."
+      },
+      "days_late": {
+        "type": "integer",
+        "description": "Number of days past the due date (0 if paid on time)."
+      },
+      "check_date": {
+        "type": "string",
+        "format": "date",
+        "description": "The date the check is prepared, ISO format."
+      }
+    },
+    "required": [
+      "payee",
+      "payment_category",
+      "invoice_number",
+      "base_amount",
+      "discount_rate_percent",
+      "late_fee_percent",
+      "days_late",
+      "check_date"
+    ],
+    "additionalProperties": false
+  },
+  "facts_examples": [
+    {
+      "payee": "Harbor Supply Co",
+      "payment_category": "vendor",
+      "invoice_number": "INV-44102",
+      "base_amount": 1250.0,
+      "discount_rate_percent": 2.0,
+      "late_fee_percent": 1.5,
+      "days_late": 0,
+      "check_date": "2026-03-10"
+    },
+    {
+      "payee": "Quillon Water Authority",
+      "payment_category": "utility",
+      "invoice_number": "WA-7731",
+      "base_amount": 88.4,
+      "discount_rate_percent": 0.0,
+      "late_fee_percent": 5.0,
+      "days_late": 12,
+      "check_date": "2026-02-03"
+    }
+  ],
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "2501"
+  ]
+}
