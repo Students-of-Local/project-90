@@ -1,0 +1,457 @@
+{
+  "id": "s1202",
+  "title": "Document quantity, quality, type, weight, test result and value data for shipping, receiving and production records",
+  "domain": "Office and Administrative Support Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s1202"
+  ],
+  "scope": "Input: one receiving report, shipping manifest or production log with several material or product lines (item code, description, type, counted and rejected quantity, unit weight, unit value, quality grade, lab or test reading with spec limits). Output: one JSON record entry per line documenting quantity, quality, type, weight, test result and value, plus document totals for the shipping, receiving or production file.",
+  "tags": [
+    "recordkeeping",
+    "receiving",
+    "shipping",
+    "production",
+    "weight",
+    "test results",
+    "quality"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 3072,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is a receiving report / shipping manifest / production log. Write the record entry for each line (quantity, quality, type, weight, test result, value) and the document totals as JSON so it can be filed.",
+  "facts_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "record_type",
+      "document_number",
+      "party",
+      "weight_unit",
+      "lines"
+    ],
+    "properties": {
+      "record_type": {
+        "type": "string",
+        "description": "Which record file the document belongs to: a receiving report (goods received at the dock), a shipping manifest (goods shipped out) or a production log (goods made on a line).",
+        "enum": [
+          "receiving",
+          "shipping",
+          "production"
+        ],
+        "x-cues": {
+          "receiving": [
+            "Receiving Report",
+            "received at dock"
+          ],
+          "shipping": [
+            "Shipping Manifest",
+            "shipped to"
+          ],
+          "production": [
+            "Production Log",
+            "produced on line"
+          ]
+        },
+        "x-task-values": {
+          "11380": [
+            "receiving",
+            "shipping",
+            "production"
+          ]
+        }
+      },
+      "document_number": {
+        "type": "string",
+        "description": "The document number exactly as printed, with its prefix and hyphen (`RR-48213`); no label such as `No.`."
+      },
+      "party": {
+        "type": "string",
+        "description": "The vendor, customer or production line name exactly as printed with original capitalization (`Harbor Supply Co`); no label such as `Vendor:`."
+      },
+      "weight_unit": {
+        "type": "string",
+        "description": "The unit in which unit weights on the document are stated.",
+        "enum": [
+          "kg",
+          "lb"
+        ],
+        "x-cues": {
+          "kg": [
+            "kg",
+            "kilograms"
+          ],
+          "lb": [
+            "lb",
+            "pounds"
+          ]
+        },
+        "x-task-values": {
+          "11380": [
+            "kg",
+            "lb"
+          ]
+        }
+      },
+      "lines": {
+        "type": "array",
+        "minItems": 2,
+        "maxItems": 8,
+        "description": "The material or product lines of the document, in the order printed.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "item_code",
+            "description",
+            "material_type",
+            "quantity_counted",
+            "quantity_rejected",
+            "unit_weight",
+            "unit_value",
+            "quality_grade",
+            "test_reading",
+            "spec_min",
+            "spec_max"
+          ],
+          "properties": {
+            "item_code": {
+              "type": "string",
+              "description": "The item or part code exactly as printed (`FS-2210`); no description."
+            },
+            "description": {
+              "type": "string",
+              "description": "The item description exactly as printed (`Hex bolt M10 x 40`); no item code, units or quantities."
+            },
+            "material_type": {
+              "type": "string",
+              "description": "The type of material or product of the line.",
+              "enum": [
+                "raw_material",
+                "component",
+                "finished_goods",
+                "packaging"
+              ],
+              "x-cues": {
+                "raw_material": [
+                  "raw material"
+                ],
+                "component": [
+                  "component"
+                ],
+                "finished_goods": [
+                  "finished goods"
+                ],
+                "packaging": [
+                  "packaging"
+                ]
+              },
+              "x-task-values": {
+                "11380": [
+                  "raw_material",
+                  "component",
+                  "finished_goods",
+                  "packaging"
+                ]
+              }
+            },
+            "quantity_counted": {
+              "type": "integer",
+              "description": "Units counted on the line (received, shipped or produced), at least 1, as written without thousands commas."
+            },
+            "quantity_rejected": {
+              "type": "integer",
+              "description": "Units of the line marked rejected, damaged or scrapped; 0 when none; never more than the counted quantity."
+            },
+            "unit_weight": {
+              "type": "number",
+              "description": "Weight of one unit in the document's weight unit, as written (up to 2 decimals)."
+            },
+            "unit_value": {
+              "type": "number",
+              "description": "Price or value of one unit in dollars as written, without the dollar sign (up to 2 decimals)."
+            },
+            "quality_grade": {
+              "type": "string",
+              "description": "The quality grade assigned to the line by inspection.",
+              "enum": [
+                "grade_a",
+                "grade_b",
+                "grade_c"
+              ],
+              "x-cues": {
+                "grade_a": [
+                  "Grade A"
+                ],
+                "grade_b": [
+                  "Grade B"
+                ],
+                "grade_c": [
+                  "Grade C"
+                ]
+              },
+              "x-task-values": {
+                "11380": [
+                  "grade_a",
+                  "grade_b",
+                  "grade_c"
+                ]
+              }
+            },
+            "test_reading": {
+              "type": "number",
+              "description": "The lab or test reading recorded for the line, as written."
+            },
+            "spec_min": {
+              "type": "number",
+              "description": "Lowest allowed test reading in the spec for the line, as written."
+            },
+            "spec_max": {
+              "type": "number",
+              "description": "Highest allowed test reading in the spec for the line, as written."
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "record_type": "receiving",
+      "document_number": "RR-48213",
+      "party": "Harbor Supply Co",
+      "weight_unit": "kg",
+      "lines": [
+        {
+          "item_code": "FS-2210",
+          "description": "Hex bolt M10 x 40",
+          "material_type": "component",
+          "quantity_counted": 1200,
+          "quantity_rejected": 0,
+          "unit_weight": 0.02,
+          "unit_value": 0.15,
+          "quality_grade": "grade_a",
+          "test_reading": 8.8,
+          "spec_min": 8.0,
+          "spec_max": 9.5
+        },
+        {
+          "item_code": "RM-0417",
+          "description": "Steel coil 2mm",
+          "material_type": "raw_material",
+          "quantity_counted": 40,
+          "quantity_rejected": 5,
+          "unit_weight": 25.5,
+          "unit_value": 31.25,
+          "quality_grade": "grade_b",
+          "test_reading": 410,
+          "spec_min": 420,
+          "spec_max": 520
+        },
+        {
+          "item_code": "PK-0093",
+          "description": "Carton 12x12",
+          "material_type": "packaging",
+          "quantity_counted": 300,
+          "quantity_rejected": 300,
+          "unit_weight": 0.35,
+          "unit_value": 0.8,
+          "quality_grade": "grade_c",
+          "test_reading": 3.1,
+          "spec_min": 3.0,
+          "spec_max": 3.1
+        }
+      ]
+    },
+    {
+      "record_type": "production",
+      "document_number": "PR-7731",
+      "party": "Line 3 Extrusion",
+      "weight_unit": "lb",
+      "lines": [
+        {
+          "item_code": "AL-6063",
+          "description": "Aluminum extrusion 40mm",
+          "material_type": "finished_goods",
+          "quantity_counted": 850,
+          "quantity_rejected": 34,
+          "unit_weight": 3.2,
+          "unit_value": 12.4,
+          "quality_grade": "grade_b",
+          "test_reading": 212.5,
+          "spec_min": 205,
+          "spec_max": 212.5
+        },
+        {
+          "item_code": "PK-0210",
+          "description": "Shrink wrap roll",
+          "material_type": "packaging",
+          "quantity_counted": 24,
+          "quantity_rejected": 2,
+          "unit_weight": 6.75,
+          "unit_value": 18,
+          "quality_grade": "grade_a",
+          "test_reading": 0.8,
+          "spec_min": 0.5,
+          "spec_max": 1.2
+        }
+      ]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "record_type",
+      "document_number",
+      "party",
+      "weight_unit",
+      "lines",
+      "total_counted",
+      "total_accepted",
+      "total_weight",
+      "total_value",
+      "lines_out_of_limits"
+    ],
+    "properties": {
+      "record_type": {
+        "type": "string",
+        "enum": [
+          "receiving",
+          "shipping",
+          "production"
+        ]
+      },
+      "document_number": {
+        "type": "string",
+        "x-from-fact": "document_number"
+      },
+      "party": {
+        "type": "string",
+        "x-from-fact": "party"
+      },
+      "weight_unit": {
+        "type": "string",
+        "enum": [
+          "kg",
+          "lb"
+        ]
+      },
+      "lines": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "item_code",
+            "description",
+            "material_type",
+            "quantity_counted",
+            "quantity_rejected",
+            "quantity_accepted",
+            "quality_grade",
+            "test_reading",
+            "test_status",
+            "line_weight",
+            "line_value",
+            "disposition"
+          ],
+          "properties": {
+            "item_code": {
+              "type": "string",
+              "x-from-fact": "lines[].item_code"
+            },
+            "description": {
+              "type": "string",
+              "x-from-fact": "lines[].description"
+            },
+            "material_type": {
+              "type": "string",
+              "enum": [
+                "raw_material",
+                "component",
+                "finished_goods",
+                "packaging"
+              ]
+            },
+            "quantity_counted": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "quantity_rejected": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "quantity_accepted": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "quality_grade": {
+              "type": "string",
+              "enum": [
+                "grade_a",
+                "grade_b",
+                "grade_c"
+              ]
+            },
+            "test_reading": {
+              "type": "number"
+            },
+            "test_status": {
+              "type": "string",
+              "enum": [
+                "within_limits",
+                "below_min",
+                "above_max"
+              ]
+            },
+            "line_weight": {
+              "type": "number",
+              "minimum": 0
+            },
+            "line_value": {
+              "type": "number",
+              "minimum": 0
+            },
+            "disposition": {
+              "type": "string",
+              "enum": [
+                "accept_all",
+                "partial_accept",
+                "reject_all"
+              ]
+            }
+          }
+        }
+      },
+      "total_counted": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "total_accepted": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "total_weight": {
+        "type": "number",
+        "minimum": 0
+      },
+      "total_value": {
+        "type": "number",
+        "minimum": 0
+      },
+      "lines_out_of_limits": {
+        "type": "integer",
+        "minimum": 0
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "11380"
+  ]
+}
