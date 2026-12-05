@@ -1,0 +1,346 @@
+{
+  "id": "s1472",
+  "title": "Railroad Conductors and Yardmasters: Document and prepare reports of accidents, unscheduled stops, or delays.",
+  "domain": "Transportation and Material Moving Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s1472"
+  ],
+  "scope": "Document and prepare structured incident and delay reports for railroad operations including accidents, unscheduled stops, and delays.",
+  "tags": [
+    "railroad",
+    "conductor",
+    "yardmaster",
+    "incident-report",
+    "delay-tracking"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Document and prepare an incident and delay report from the following railroad conductor/yardmaster operational logs.",
+  "facts_schema": {
+    "type": "object",
+    "required": [
+      "report_id",
+      "reporting_role",
+      "train_id",
+      "subdivision",
+      "events_logged"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "report_id": {
+        "type": "string",
+        "description": "The identifier of the railroad incident report, e.g. 'RPT-1092'"
+      },
+      "reporting_role": {
+        "type": "string",
+        "description": "Role filing the report",
+        "enum": [
+          "conductor",
+          "yardmaster"
+        ],
+        "x-cues": {
+          "conductor": [
+            "conductor",
+            "train conductor",
+            "road conductor"
+          ],
+          "yardmaster": [
+            "yardmaster",
+            "yard master",
+            "terminal yardmaster"
+          ]
+        }
+      },
+      "train_id": {
+        "type": "string",
+        "description": "The train identification symbol or engine ID, e.g. 'M-301-22'"
+      },
+      "subdivision": {
+        "type": "string",
+        "description": "Railroad territory division or subdivision name, e.g. 'Blue Ridge Subdivision'"
+      },
+      "events_logged": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "log_id",
+            "event_category",
+            "location_mp",
+            "start_time",
+            "end_time",
+            "cause"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "log_id": {
+              "type": "string",
+              "description": "Unique entry log ID, e.g. 'LOG-01'"
+            },
+            "event_category": {
+              "type": "string",
+              "description": "Type of railroad operational event",
+              "enum": [
+                "accident",
+                "unscheduled_stop",
+                "delay"
+              ],
+              "x-cues": {
+                "accident": [
+                  "accident",
+                  "derailment",
+                  "collision",
+                  "equipment impact"
+                ],
+                "unscheduled_stop": [
+                  "unscheduled stop",
+                  "unplanned stop",
+                  "emergency stop",
+                  "emergency brake stop"
+                ],
+                "delay": [
+                  "delay",
+                  "speed restriction",
+                  "slow order",
+                  "holding delay"
+                ]
+              }
+            },
+            "location_mp": {
+              "type": "string",
+              "description": "Location milepost designation including prefix, e.g. 'MP 84.5'"
+            },
+            "start_time": {
+              "type": "string",
+              "description": "UTC ISO timestamp when the delay/stop began, e.g. '2026-06-01T14:00:00Z'"
+            },
+            "end_time": {
+              "type": "string",
+              "description": "UTC ISO timestamp when the delay/stop concluded, e.g. '2026-06-01T15:15:00Z'"
+            },
+            "cause": {
+              "type": "string",
+              "description": "Primary operational cause of the incident",
+              "enum": [
+                "equipment_failure",
+                "track_obstruction",
+                "signal_failure",
+                "medical_emergency",
+                "dispatcher_hold"
+              ],
+              "x-cues": {
+                "equipment_failure": [
+                  "equipment failure",
+                  "mechanical breakdown",
+                  "broken knuckle",
+                  "locomotive malfunction",
+                  "hot box"
+                ],
+                "track_obstruction": [
+                  "track obstruction",
+                  "debris on track",
+                  "tree on tracks",
+                  "boulder",
+                  "crossing blockage"
+                ],
+                "signal_failure": [
+                  "signal failure",
+                  "dark signal",
+                  "signal malfunction",
+                  "stop signal failure"
+                ],
+                "medical_emergency": [
+                  "medical emergency",
+                  "crew medical issue",
+                  "passenger injury",
+                  "ill passenger"
+                ],
+                "dispatcher_hold": [
+                  "dispatcher hold",
+                  "dispatch meet order",
+                  "traffic congestion hold",
+                  "held for traffic"
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "report_id",
+      "reporting_role",
+      "train_id",
+      "subdivision",
+      "events",
+      "total_delay_minutes",
+      "incident_summary"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "report_id": {
+        "type": "string",
+        "x-from-fact": "report_id"
+      },
+      "reporting_role": {
+        "type": "string",
+        "enum": [
+          "conductor",
+          "yardmaster"
+        ]
+      },
+      "train_id": {
+        "type": "string",
+        "x-from-fact": "train_id"
+      },
+      "subdivision": {
+        "type": "string",
+        "x-from-fact": "subdivision"
+      },
+      "events": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "log_id",
+            "event_type",
+            "location_mp",
+            "start_time",
+            "end_time",
+            "delay_minutes",
+            "primary_cause",
+            "fra_reportable"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "log_id": {
+              "type": "string",
+              "x-from-fact": "events_logged[].log_id"
+            },
+            "event_type": {
+              "type": "string",
+              "enum": [
+                "accident",
+                "unscheduled_stop",
+                "delay"
+              ]
+            },
+            "location_mp": {
+              "type": "string",
+              "x-from-fact": "events_logged[].location_mp"
+            },
+            "start_time": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "end_time": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "delay_minutes": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "primary_cause": {
+              "type": "string",
+              "enum": [
+                "equipment_failure",
+                "track_obstruction",
+                "signal_failure",
+                "medical_emergency",
+                "dispatcher_hold"
+              ]
+            },
+            "fra_reportable": {
+              "type": "string",
+              "enum": [
+                "yes",
+                "no"
+              ]
+            }
+          }
+        }
+      },
+      "total_delay_minutes": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "incident_summary": {
+        "type": "object",
+        "required": [
+          "has_accident",
+          "has_unscheduled_stop",
+          "has_delay",
+          "total_fra_reportable_events"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "has_accident": {
+            "type": "string",
+            "enum": [
+              "yes",
+              "no"
+            ]
+          },
+          "has_unscheduled_stop": {
+            "type": "string",
+            "enum": [
+              "yes",
+              "no"
+            ]
+          },
+          "has_delay": {
+            "type": "string",
+            "enum": [
+              "yes",
+              "no"
+            ]
+          },
+          "total_fra_reportable_events": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "report_id": "RPT-7701",
+      "reporting_role": "conductor",
+      "train_id": "FRT-882",
+      "subdivision": "Cascade Pass Subdivision",
+      "events_logged": [
+        {
+          "log_id": "EVT-01",
+          "event_category": "unscheduled_stop",
+          "location_mp": "MP 44.1",
+          "start_time": "2026-07-10T12:00:00Z",
+          "end_time": "2026-07-10T12:45:00Z",
+          "cause": "track_obstruction"
+        },
+        {
+          "log_id": "EVT-02",
+          "event_category": "delay",
+          "location_mp": "MP 60.8",
+          "start_time": "2026-07-10T14:15:00Z",
+          "end_time": "2026-07-10T15:30:00Z",
+          "cause": "signal_failure"
+        }
+      ]
+    }
+  ],
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "10703"
+  ]
+}
