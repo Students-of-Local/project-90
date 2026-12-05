@@ -1,0 +1,156 @@
+{
+  "id": "s1256",
+  "title": "Court, Municipal, and License Clerks: Coordinate or maintain office tracking systems for correspondence or follow-up",
+  "domain": "Office and Administrative Support Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s1256"
+  ],
+  "scope": "Given a correspondence log describing items sent or received with dates, responsible staff and follow-up status, produce the tracking-system coordination summary: count of open follow-ups, overdue follow-ups, and the next action date for each item.",
+  "tags": [
+    "tracking",
+    "correspondence",
+    "follow-up",
+    "clerk"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Coordinate or maintain an office tracking system for correspondence and follow-up actions from this log and report open, overdue and next-action items.",
+  "facts_schema": {
+    "type": "object",
+    "required": [
+      "as_of",
+      "items"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "as_of": {
+        "type": "string",
+        "description": "The reporting date as YYYY-MM-DD."
+      },
+      "items": {
+        "type": "array",
+        "description": "Correspondence items in log order.",
+        "items": {
+          "type": "object",
+          "required": [
+            "ref",
+            "status",
+            "due_date",
+            "next_action_date"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "ref": {
+              "type": "string",
+              "description": "The correspondence reference code exactly as written (e.g. `CL-2041`)."
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "open",
+                "closed"
+              ],
+              "x-cues": {
+                "open": [
+                  "open",
+                  "pending",
+                  "awaiting reply"
+                ],
+                "closed": [
+                  "closed",
+                  "resolved",
+                  "done"
+                ]
+              }
+            },
+            "due_date": {
+              "type": "string",
+              "description": "The follow-up due date as YYYY-MM-DD."
+            },
+            "next_action_date": {
+              "type": "string",
+              "description": "The scheduled next action date as YYYY-MM-DD."
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "as_of": "2026-03-10",
+      "items": [
+        {
+          "ref": "CL-2041",
+          "status": "open",
+          "due_date": "2026-03-05",
+          "next_action_date": "2026-03-12"
+        },
+        {
+          "ref": "CL-2042",
+          "status": "closed",
+          "due_date": "2026-02-20",
+          "next_action_date": "2026-02-20"
+        }
+      ]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "open_count",
+      "overdue_count",
+      "items"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "open_count": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "overdue_count": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "items": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "ref",
+            "overdue",
+            "next_action_date"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "ref": {
+              "type": "string",
+              "x-from-fact": "items[].ref"
+            },
+            "overdue": {
+              "type": "string",
+              "enum": [
+                "yes",
+                "no"
+              ]
+            },
+            "next_action_date": {
+              "type": "string",
+              "format": "date"
+            }
+          }
+        }
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "23287"
+  ]
+}
