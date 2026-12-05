@@ -1,0 +1,186 @@
+{
+  "id": "s1426",
+  "title": "Manage parts and supply inventories for biomass plants",
+  "domain": "Production Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s1426"
+  ],
+  "scope": "Given a biomass plant parts-and-supply records packet (stock ledger, reorder thresholds, open purchase orders, and a receiving log), reconcile on-hand stock against thresholds and open orders and report the reorder decisions, reorder quantities, and inventory valuation for each part.",
+  "tags": [
+    "inventory",
+    "parts",
+    "supply",
+    "biomass",
+    "reorder"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is a biomass plant parts and supply records packet. For each part, reconcile stock on hand against the reorder threshold and open purchase orders, decide whether to reorder, give the reorder quantity, and value the inventory on hand.",
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "plant",
+      "as_of",
+      "parts"
+    ],
+    "properties": {
+      "plant": {
+        "type": "string",
+        "x-from-fact": "plant"
+      },
+      "as_of": {
+        "type": "string",
+        "format": "date"
+      },
+      "parts": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "part_number",
+            "description",
+            "effective_on_hand",
+            "reorder_decision",
+            "reorder_quantity",
+            "inventory_value"
+          ],
+          "properties": {
+            "part_number": {
+              "type": "string",
+              "x-from-fact": "parts[].part_number"
+            },
+            "description": {
+              "type": "string",
+              "x-from-fact": "parts[].description"
+            },
+            "effective_on_hand": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "reorder_decision": {
+              "type": "string",
+              "enum": [
+                "reorder",
+                "no_reorder",
+                "reorder_covered_by_open_po"
+              ]
+            },
+            "reorder_quantity": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "inventory_value": {
+              "type": "number",
+              "minimum": 0
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "plant",
+      "as_of",
+      "parts"
+    ],
+    "properties": {
+      "plant": {
+        "type": "string",
+        "description": "The plant name as written in the records header, including the word Plant (e.g. `Ridgeway Biomass Plant`)."
+      },
+      "as_of": {
+        "type": "string",
+        "format": "date",
+        "description": "The as-of date of the stock count, as YYYY-MM-DD."
+      },
+      "parts": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "part_number",
+            "description",
+            "stock_on_hand",
+            "reorder_threshold",
+            "open_po_quantity",
+            "unit_cost",
+            "received_since_count"
+          ],
+          "properties": {
+            "part_number": {
+              "type": "string",
+              "description": "The part number exactly as written, including any dashes (e.g. `BMP-0417-A`)."
+            },
+            "description": {
+              "type": "string",
+              "description": "The part description exactly as written, without the part number (e.g. `Hydraulic Feed Auger Bearing`)."
+            },
+            "stock_on_hand": {
+              "type": "integer",
+              "description": "The counted on-hand quantity in units, as an integer."
+            },
+            "reorder_threshold": {
+              "type": "integer",
+              "description": "The reorder point in units, as an integer."
+            },
+            "open_po_quantity": {
+              "type": "integer",
+              "description": "Units on open purchase orders not yet received, as an integer; 0 if none."
+            },
+            "unit_cost": {
+              "type": "number",
+              "description": "Cost per unit in dollars, as a decimal number."
+            },
+            "received_since_count": {
+              "type": "integer",
+              "description": "Units received after the count date and before reconciliation, as an integer; 0 if none."
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "plant": "Ridgeway Biomass Plant",
+      "as_of": "2026-03-14",
+      "parts": [
+        {
+          "part_number": "BMP-0417-A",
+          "description": "Hydraulic Feed Auger Bearing",
+          "stock_on_hand": 3,
+          "reorder_threshold": 5,
+          "open_po_quantity": 0,
+          "unit_cost": 84.5,
+          "received_since_count": 0
+        },
+        {
+          "part_number": "BMP-0922-C",
+          "description": "Boiler Grate Pin Set",
+          "stock_on_hand": 12,
+          "reorder_threshold": 10,
+          "open_po_quantity": 4,
+          "unit_cost": 6.25,
+          "received_since_count": 2
+        }
+      ]
+    }
+  ],
+  "generator_notes": "Inputs are a stock ledger extract and an open PO list for the plant, with mixed date formats and some counts received after the as-of date.",
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "17868"
+  ]
+}
