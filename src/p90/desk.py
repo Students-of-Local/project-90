@@ -30,6 +30,7 @@ SAMPLE_PATH = Path("research/frame/sample.jsonl")
 TIMEOUT_S = 15.0
 UNIT_ID_RE = re.compile(r"^[A-Za-z0-9._:@-]{1,64}$")
 LEASE_ID_RE = re.compile(r"^[A-Za-z0-9-]{1,64}$")
+ENV_VAR_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,63}$")
 PUBLISH_BATCH = 500
 
 
@@ -251,17 +252,28 @@ def release_lease(
     return body
 
 
-def scaffold_unit(unit: dict[str, Any], root: Path | None = None) -> Path:
+def _require_scaffold_root(root: Path | None = None) -> Path:
     try:
         base = root or repo_root()
     except FileNotFoundError:
         raise DeskError("not inside a Project 90 checkout; clone the repo before using --scaffold") from None
+    template = base / "skills" / "_template"
+    if not template.is_dir():
+        raise DeskError(f"missing scaffold template directory: {template}")
+    return base
+
+
+def scaffold_unit(unit: dict[str, Any], root: Path | None = None) -> Path:
+    base = _require_scaffold_root(root)
     uid = str(unit.get("id") or "")
-    if not UNIT_ID_RE.fullmatch(uid) or "/" in uid or ".." in uid:
+    if not UNIT_ID_RE.fullmatch(uid) or uid in {".", "..", "_template"} or "/" in uid or ".." in uid:
         raise DeskError("unsafe unit id for scaffold")
     dest = base / "skills" / uid
     if not dest.exists():
-        shutil.copytree(base / "skills" / "_template", dest)
+        try:
+            shutil.copytree(base / "skills" / "_template", dest)
+        except OSError as exc:
+            raise DeskError(f"failed to scaffold unit directory: {exc}") from None
     return dest
 
 
@@ -365,9 +377,13 @@ def build_prompt(client: str = "generic", *, unit_id: str | None = None, api_bas
 
 
 def _token_from_env(env_name: str) -> str:
+    if not ENV_VAR_RE.fullmatch(env_name):
+        raise DeskError("invalid token environment variable name (pass the env var name, not a secret)")
     tok = (os.environ.get(env_name) or "").strip()
     if not tok:
-        raise DeskError(f"environment variable {env_name} is not set")
+        if env_name in {DEFAULT_TOKEN_ENV, DEFAULT_ADMIN_ENV}:
+            raise DeskError(f"environment variable {env_name} is not set")
+        raise DeskError("configured token environment variable is not set")
     return tok
 
 
@@ -386,6 +402,7 @@ def _cmd_desk_list(args: argparse.Namespace) -> int:
 
 
 def _cmd_desk_claim(args: argparse.Namespace) -> int:
+    scaffold_root = _require_scaffold_root() if args.scaffold else None
     res = claim_unit(
         _token_from_env(args.token_env),
         api_base=args.api_base,
@@ -394,7 +411,10 @@ def _cmd_desk_claim(args: argparse.Namespace) -> int:
         auth_type=args.auth_type or "",
     )
     if args.scaffold and isinstance(res.get("unit"), dict):
-        res["scaffold_dir"] = str(scaffold_unit(res["unit"]))
+        try:
+            res["scaffold_dir"] = str(scaffold_unit(res["unit"], root=scaffold_root))
+        except DeskError as exc:
+            raise DeskError(f"leased {res['unit_id']} (Lease: {res['lease_id']}), but scaffold failed: {exc}") from None
     if args.json:
         print(json.dumps(res, indent=2, ensure_ascii=False))
         return 0
@@ -410,9 +430,13 @@ def _cmd_desk_claim(args: argparse.Namespace) -> int:
 
 
 def _cmd_desk_lease(args: argparse.Namespace) -> int:
+    scaffold_root = _require_scaffold_root() if args.scaffold else None
     res = lease_unit(args.unit_id, _token_from_env(args.token_env), api_base=args.api_base, auth_type=args.auth_type or "")
     if args.scaffold and isinstance(res.get("unit"), dict):
-        res["scaffold_dir"] = str(scaffold_unit(res["unit"]))
+        try:
+            res["scaffold_dir"] = str(scaffold_unit(res["unit"], root=scaffold_root))
+        except DeskError as exc:
+            raise DeskError(f"leased {res['unit_id']} (Lease: {res['lease_id']}), but scaffold failed: {exc}") from None
     print(json.dumps(res, indent=2, ensure_ascii=False) if args.json else f"Lease: {res['lease_id']} ({res['unit_id']}, expires {res['expires_utc']})")
     return 0
 

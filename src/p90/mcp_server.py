@@ -16,6 +16,7 @@ from p90.catalog import build_catalog, fetch_remote_catalog, search_catalog
 from p90.desk import (
     DEFAULT_DESK_API,
     DEFAULT_TOKEN_ENV,
+    ENV_VAR_RE,
     DeskError,
     claim_unit,
     lease_unit,
@@ -103,6 +104,12 @@ def _tool_result(data: Any, *, is_error: bool = False, secrets: tuple[str | None
     return {"content": [{"type": "text", "text": text}], "isError": is_error}
 
 
+def _missing_token_msg(token_env: str) -> str:
+    if token_env == DEFAULT_TOKEN_ENV:
+        return f"Missing ${DEFAULT_TOKEN_ENV} in MCP server environment."
+    return "Missing configured token environment variable in MCP server environment."
+
+
 def call_tool(
     name: str,
     arguments: dict[str, Any] | None,
@@ -111,11 +118,14 @@ def call_tool(
     token_env: str = DEFAULT_TOKEN_ENV,
 ) -> dict[str, Any]:
     args = arguments if isinstance(arguments, dict) else {}
-    active_token = (os.environ.get(token_env) or "").strip() or None
-    secrets = (active_token,)
+    valid_env = bool(ENV_VAR_RE.fullmatch(token_env))
+    active_token = (os.environ.get(token_env) or "").strip() if valid_env else ""
+    active_token_or_none = active_token or None
+    secrets = (active_token_or_none,)
     try:
         if name == "p90_desk_list":
-            limit = max(1, min(100, int(args.get("limit", 20))))
+            raw_limit = args.get("limit")
+            limit = max(1, min(100, int(20 if raw_limit is None else raw_limit)))
             units = list_units(
                 api_base,
                 group=str(args.get("group") or ""),
@@ -124,10 +134,10 @@ def call_tool(
             )[:limit]
             return _tool_result({"ok": True, "open_shown": len(units), "units": units}, secrets=secrets)
         if name == "p90_desk_claim":
-            if not active_token:
-                return _tool_result(f"Missing ${token_env} in MCP server environment.", is_error=True)
+            if not active_token_or_none:
+                return _tool_result(_missing_token_msg(token_env), is_error=True)
             res = claim_unit(
-                active_token,
+                active_token_or_none,
                 api_base=api_base,
                 group=str(args.get("group") or ""),
                 level=str(args.get("level") or ""),
@@ -135,28 +145,29 @@ def call_tool(
             )
             return _tool_result(res, secrets=secrets)
         if name == "p90_desk_lease":
-            if not active_token:
-                return _tool_result(f"Missing ${token_env} in MCP server environment.", is_error=True)
+            if not active_token_or_none:
+                return _tool_result(_missing_token_msg(token_env), is_error=True)
             res = lease_unit(
                 str(args.get("unit_id") or ""),
-                active_token,
+                active_token_or_none,
                 api_base=api_base,
                 auth_type=str(args.get("auth_type") or ""),
             )
             return _tool_result(res, secrets=secrets)
         if name == "p90_desk_release":
-            if not active_token:
-                return _tool_result(f"Missing ${token_env} in MCP server environment.", is_error=True)
+            if not active_token_or_none:
+                return _tool_result(_missing_token_msg(token_env), is_error=True)
             res = release_lease(
                 str(args.get("lease_id") or ""),
-                active_token,
+                active_token_or_none,
                 api_base=api_base,
                 auth_type=str(args.get("auth_type") or ""),
             )
             return _tool_result(res, secrets=secrets)
         if name == "p90_search":
             query = str(args.get("query") or "").strip()
-            limit = max(1, min(25, int(args.get("limit", 8))))
+            raw_limit = args.get("limit")
+            limit = max(1, min(25, int(8 if raw_limit is None else raw_limit)))
             try:
                 catalog = build_catalog(repo_root())
             except FileNotFoundError:

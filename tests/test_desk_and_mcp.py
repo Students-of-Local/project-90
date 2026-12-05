@@ -262,6 +262,51 @@ class McpServerTest(unittest.TestCase):
                 claimed = claim_unit("pat-405", api_base=hub.url)
                 self.assertEqual(claimed["unit_id"], "s0001")
 
+    def test_scaffold_precheck_and_token_env_redaction(self) -> None:
+        from p90 import cli
+        from p90.mcp_server import call_tool
+
+        raw_jwt = "eyJhbGciOiJSUzI1NiJ9.eyJpc3MiOiIxMjM0NSJ9.SECRET_SIG_DO_NOT_ECHO"
+        # --scaffold outside a checkout must fail before acquiring any lease on the hub.
+        with (
+            FakeDeskHub(support_claim=True) as hub,
+            mock.patch.dict(os.environ, {"P90_LEASE_TOKEN": "tok-ok"}),
+            mock.patch("p90.desk.repo_root", side_effect=FileNotFoundError("no repo")),
+        ):
+            for argv in (
+                ["desk", "--api-base", hub.url, "claim", "--scaffold"],
+                ["desk", "--api-base", hub.url, "lease", "s0001", "--scaffold"],
+            ):
+                err = io.StringIO()
+                with mock.patch("sys.stderr", err):
+                    rc = cli.main(argv)
+                self.assertEqual(rc, 1)
+                self.assertEqual(hub.leases, {})
+
+        # Passing a raw secret to --token-env or --admin-env must never echo it on CLI stderr or MCP output.
+        for argv in (
+            ["desk", "claim", "--token-env", raw_jwt],
+            ["desk", "publish", "--admin-env", "my-raw-admin-secret-value"],
+        ):
+            err = io.StringIO()
+            with mock.patch("sys.stderr", err):
+                rc = cli.main(argv)
+            self.assertEqual(rc, 1)
+            self.assertNotIn(raw_jwt, err.getvalue())
+            self.assertNotIn("my-raw-admin-secret-value", err.getvalue())
+
+        mcp_res = call_tool("p90_desk_claim", {}, token_env=raw_jwt)
+        self.assertTrue(mcp_res["isError"])
+        self.assertNotIn(raw_jwt, mcp_res["content"][0]["text"])
+
+        # Unsafe reserved scaffold ids are rejected.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "skills" / "_template").mkdir(parents=True)
+            for bad_id in (".", "..", "_template"):
+                with self.assertRaises(DeskError):
+                    scaffold_unit({"id": bad_id}, root=root)
+
 
 if __name__ == "__main__":
     unittest.main()
