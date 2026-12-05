@@ -1,0 +1,208 @@
+{
+  "id": "s1312",
+  "title": "Keep records of maintenance, repair, and required updates of medical equipment",
+  "domain": "Installation, Maintenance, and Repair Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s1312"
+  ],
+  "scope": "Given a maintenance log for one medical device (entries of service events, repairs, and required firmware/safety updates), produce a structured record summary: device identifier, counts of each event type, total repair cost, the latest service date, and the list of required updates still open.",
+  "tags": [
+    "maintenance",
+    "repair",
+    "records",
+    "medical-equipment"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "From this medical equipment service log, summarize the device record: device ID, counts of maintenance, repair and update entries, total repair cost, latest service date, and open required updates.",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "device_id": {
+        "type": "string",
+        "x-from-fact": "device.id"
+      },
+      "maintenance_count": {
+        "type": "integer"
+      },
+      "repair_count": {
+        "type": "integer"
+      },
+      "update_count": {
+        "type": "integer"
+      },
+      "total_repair_cost": {
+        "type": "number"
+      },
+      "latest_service_date": {
+        "type": "string",
+        "format": "date"
+      },
+      "open_updates": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "x-from-fact": "open_updates[]"
+        }
+      }
+    },
+    "required": [
+      "device_id",
+      "maintenance_count",
+      "repair_count",
+      "update_count",
+      "total_repair_cost",
+      "latest_service_date",
+      "open_updates"
+    ],
+    "additionalProperties": false
+  },
+  "facts_schema": {
+    "type": "object",
+    "properties": {
+      "device": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "the device asset tag exactly as written (e.g. `MED-0042`)"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
+      },
+      "events": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "date": {
+              "type": "string",
+              "description": "service date as written, YYYY-MM-DD"
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "maintenance",
+                "repair",
+                "update"
+              ],
+              "x-cues": {
+                "maintenance": [
+                  "PM",
+                  "preventive",
+                  "calibration",
+                  "inspection"
+                ],
+                "repair": [
+                  "repair",
+                  "replaced",
+                  "fixed"
+                ],
+                "update": [
+                  "firmware",
+                  "software update",
+                  "safety recall",
+                  "required update"
+                ]
+              }
+            },
+            "cost": {
+              "type": "number",
+              "description": "cost in dollars as a plain number; 0 when no cost is stated"
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "done",
+                "open"
+              ],
+              "x-cues": {
+                "done": [
+                  "completed",
+                  "done",
+                  "closed"
+                ],
+                "open": [
+                  "pending",
+                  "open",
+                  "not yet"
+                ]
+              }
+            },
+            "description": {
+              "type": "string",
+              "description": "short event description copied exactly"
+            }
+          },
+          "required": [
+            "date",
+            "kind",
+            "cost",
+            "status",
+            "description"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "open_updates": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "description": "description of each update event whose status is open, copied exactly"
+        }
+      }
+    },
+    "required": [
+      "device",
+      "events",
+      "open_updates"
+    ],
+    "additionalProperties": false
+  },
+  "facts_examples": [
+    {
+      "device": {
+        "id": "MED-0817"
+      },
+      "events": [
+        {
+          "date": "2025-01-10",
+          "kind": "maintenance",
+          "cost": 0,
+          "status": "done",
+          "description": "Quarterly PM and calibration check"
+        },
+        {
+          "date": "2025-03-02",
+          "kind": "repair",
+          "cost": 412.5,
+          "status": "done",
+          "description": "Replaced infusion pump motor"
+        },
+        {
+          "date": "2025-04-18",
+          "kind": "update",
+          "cost": 0,
+          "status": "open",
+          "description": "Firmware 4.2 safety recall"
+        }
+      ],
+      "open_updates": [
+        "Firmware 4.2 safety recall"
+      ]
+    }
+  ],
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "3064"
+  ]
+}
