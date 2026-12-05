@@ -1,0 +1,313 @@
+{
+  "id": "s0943",
+  "title": "Amusement and Recreation Attendants: Schedule the use of recreation facilities (golf courses, tennis courts, bowling alleys, softball diamonds)",
+  "domain": "Personal Care and Service Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0943"
+  ],
+  "scope": "Given a one-day booking sheet for one recreation facility (hours, max booking length, existing bookings, and a list of new requests in order received), decide for each request whether it is scheduled or rejected and report the end hour and the free hours left.",
+  "tags": [
+    "scheduling",
+    "recreation",
+    "booking",
+    "facility"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is today's booking sheet for one of our recreation facilities with the opening hours, the booking limit, the bookings already on the books and a list of new requests. Tell me which requests can be scheduled and which must be turned down, and why.",
+  "facts_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "schedule_date",
+      "facility_name",
+      "facility_type",
+      "open_hour",
+      "close_hour",
+      "max_hours",
+      "existing_bookings",
+      "requests"
+    ],
+    "properties": {
+      "schedule_date": {
+        "type": "string",
+        "description": "The booking date as an ISO date YYYY-MM-DD exactly as written on the sheet (2026-07-18)."
+      },
+      "facility_name": {
+        "type": "string",
+        "description": "The full facility name exactly as written, with its type words and no date or hours (Harbor Lanes Bowling Alley)."
+      },
+      "facility_type": {
+        "type": "string",
+        "enum": [
+          "golf_course",
+          "tennis_court",
+          "bowling_alley",
+          "softball_diamond"
+        ],
+        "description": "Kind of facility the sheet is for.",
+        "x-cues": {
+          "golf_course": [
+            "golf course",
+            "golf"
+          ],
+          "tennis_court": [
+            "tennis court",
+            "tennis"
+          ],
+          "bowling_alley": [
+            "bowling alley",
+            "bowling"
+          ],
+          "softball_diamond": [
+            "softball diamond",
+            "softball"
+          ]
+        }
+      },
+      "open_hour": {
+        "type": "integer",
+        "description": "Hour of day (0-23, 24-hour clock) at which the facility opens. 08:00 is 8."
+      },
+      "close_hour": {
+        "type": "integer",
+        "description": "Hour of day (1-24, 24-hour clock) at which the facility closes. 22:00 is 22. Greater than open_hour."
+      },
+      "max_hours": {
+        "type": "integer",
+        "description": "Longest single booking allowed, in whole hours."
+      },
+      "existing_bookings": {
+        "type": "array",
+        "description": "Bookings already on the books for the day, in the order listed on the sheet. They do not overlap each other and lie inside opening hours.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "holder",
+            "start_hour",
+            "end_hour"
+          ],
+          "properties": {
+            "holder": {
+              "type": "string",
+              "description": "Name of the league, group or person holding the booking, exactly as written, no times."
+            },
+            "start_hour": {
+              "type": "integer",
+              "description": "Start hour, 24-hour clock (10:00 is 10)."
+            },
+            "end_hour": {
+              "type": "integer",
+              "description": "End hour, 24-hour clock (13:00 is 13). Greater than start_hour."
+            }
+          }
+        }
+      },
+      "requests": {
+        "type": "array",
+        "description": "New booking requests in the order received.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "request_id",
+            "group_name",
+            "start_hour",
+            "hours"
+          ],
+          "properties": {
+            "request_id": {
+              "type": "string",
+              "description": "Request number exactly as written, with prefix and dash (R-101)."
+            },
+            "group_name": {
+              "type": "string",
+              "description": "Name of the requesting group or person exactly as written (Maple Street Church)."
+            },
+            "start_hour": {
+              "type": "integer",
+              "description": "Requested start hour, 24-hour clock (12:00 is 12)."
+            },
+            "hours": {
+              "type": "integer",
+              "description": "Requested length in whole hours, at least 1."
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "schedule_date": "2026-07-18",
+      "facility_name": "Harbor Lanes Bowling Alley",
+      "facility_type": "bowling_alley",
+      "open_hour": 10,
+      "close_hour": 22,
+      "max_hours": 3,
+      "existing_bookings": [
+        {
+          "holder": "Senior League",
+          "start_hour": 10,
+          "end_hour": 13
+        },
+        {
+          "holder": "Youth Night",
+          "start_hour": 18,
+          "end_hour": 20
+        }
+      ],
+      "requests": [
+        {
+          "request_id": "R-101",
+          "group_name": "Maple Street Church",
+          "start_hour": 12,
+          "hours": 2
+        },
+        {
+          "request_id": "R-102",
+          "group_name": "Dunn Family",
+          "start_hour": 13,
+          "hours": 2
+        },
+        {
+          "request_id": "R-103",
+          "group_name": "Oak Co Staff",
+          "start_hour": 14,
+          "hours": 3
+        },
+        {
+          "request_id": "R-104",
+          "group_name": "Lee Scouts",
+          "start_hour": 20,
+          "hours": 3
+        },
+        {
+          "request_id": "R-105",
+          "group_name": "Ridge Club",
+          "start_hour": 15,
+          "hours": 4
+        },
+        {
+          "request_id": "R-106",
+          "group_name": "Pat Team",
+          "start_hour": 15,
+          "hours": 3
+        }
+      ]
+    },
+    {
+      "schedule_date": "2026-05-02",
+      "facility_name": "Cedar Hollow Softball Diamond",
+      "facility_type": "softball_diamond",
+      "open_hour": 8,
+      "close_hour": 20,
+      "max_hours": 2,
+      "existing_bookings": [
+        {
+          "holder": "Rec League Game",
+          "start_hour": 9,
+          "end_hour": 11
+        }
+      ],
+      "requests": [
+        {
+          "request_id": "SB-7",
+          "group_name": "Fire Dept Team",
+          "start_hour": 7,
+          "hours": 2
+        },
+        {
+          "request_id": "SB-8",
+          "group_name": "Mills Family",
+          "start_hour": 11,
+          "hours": 2
+        }
+      ]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "schedule_date",
+      "facility_name",
+      "facility_type",
+      "decisions",
+      "free_hours_left"
+    ],
+    "properties": {
+      "schedule_date": {
+        "type": "string",
+        "format": "date",
+        "description": "The booking date, YYYY-MM-DD."
+      },
+      "facility_name": {
+        "type": "string",
+        "x-from-fact": "facility_name",
+        "description": "Facility name copied exactly."
+      },
+      "facility_type": {
+        "type": "string",
+        "enum": [
+          "golf_course",
+          "tennis_court",
+          "bowling_alley",
+          "softball_diamond"
+        ],
+        "description": "Kind of facility."
+      },
+      "decisions": {
+        "type": "array",
+        "description": "One entry per request, in the order the requests are listed.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "request_id",
+            "decision",
+            "end_hour"
+          ],
+          "properties": {
+            "request_id": {
+              "type": "string",
+              "x-from-fact": "requests[].request_id",
+              "description": "Request number copied exactly."
+            },
+            "decision": {
+              "type": "string",
+              "enum": [
+                "confirmed",
+                "rejected_outside_hours",
+                "rejected_over_limit",
+                "rejected_conflict"
+              ],
+              "description": "confirmed = placed on the schedule; the other three are rejections with the reason."
+            },
+            "end_hour": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Requested start hour plus requested hours, always computed, even for rejections."
+            }
+          }
+        }
+      },
+      "free_hours_left": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Open hours minus hours of existing bookings minus hours of confirmed requests (never below 0)."
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "5133"
+  ]
+}
