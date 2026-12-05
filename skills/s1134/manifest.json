@@ -1,0 +1,328 @@
+{
+  "id": "s1134",
+  "title": "Desktop Publishers: review the proof monitor against instructions and feedback, decide modifications",
+  "domain": "Office and Administrative Support Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s1134"
+  ],
+  "scope": "Input: a desktop-publishing monitor review log for a job in progress. Each line gives the page, element, job stage, the property checked, the value the proof monitor shows, the value the job instructions require, and the reviewer feedback. Output: JSON giving, for every line in order, whether to keep it or modify it (and what to change), plus the modification count and the job status.",
+  "tags": [
+    "desktop publishing",
+    "proofing",
+    "preflight",
+    "feedback",
+    "modifications"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is the monitor review log for a publication layout in progress, with what the screen shows, what the job instructions require, and the reviewer feedback. For each line decide whether the layout must be modified, and say what to change.",
+  "facts_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "job_title",
+      "items"
+    ],
+    "properties": {
+      "job_title": {
+        "type": "string",
+        "description": "The job or publication title from the log header, exactly as written, with no label prefix (`Harbor Supply Co Spring Catalog`)."
+      },
+      "items": {
+        "type": "array",
+        "description": "The review-log lines, in the order they appear.",
+        "minItems": 1,
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "item_id",
+            "page",
+            "element",
+            "stage",
+            "property",
+            "shown_value",
+            "required_value",
+            "feedback"
+          ],
+          "properties": {
+            "item_id": {
+              "type": "string",
+              "description": "The line code exactly as written, capitals and hyphen kept (`P3-02`)."
+            },
+            "page": {
+              "type": "integer",
+              "description": "The page number the element sits on."
+            },
+            "element": {
+              "type": "string",
+              "description": "The layout element named on the line, as written (`Hero photo`, `Body text`)."
+            },
+            "stage": {
+              "type": "string",
+              "description": "The job stage when the monitor was viewed.",
+              "enum": [
+                "draft",
+                "first_proof",
+                "final_proof"
+              ],
+              "x-cues": {
+                "draft": [
+                  "draft",
+                  "FPO",
+                  "rough layout"
+                ],
+                "first_proof": [
+                  "first proof",
+                  "proof 1"
+                ],
+                "final_proof": [
+                  "final proof",
+                  "final"
+                ]
+              },
+              "x-task-values": {
+                "2817": [
+                  "draft",
+                  "first_proof",
+                  "final_proof"
+                ]
+              }
+            },
+            "property": {
+              "type": "string",
+              "description": "The property being checked on the monitor.",
+              "enum": [
+                "image_ppi",
+                "margin_mm",
+                "font_size_pt",
+                "bleed_mm"
+              ],
+              "x-cues": {
+                "image_ppi": [
+                  "image resolution (ppi)",
+                  "effective ppi"
+                ],
+                "margin_mm": [
+                  "inside margin (mm)",
+                  "margin"
+                ],
+                "font_size_pt": [
+                  "body type size (pt)",
+                  "font size"
+                ],
+                "bleed_mm": [
+                  "bleed (mm)",
+                  "bleed"
+                ]
+              },
+              "x-task-values": {
+                "2817": [
+                  "image_ppi",
+                  "margin_mm",
+                  "font_size_pt",
+                  "bleed_mm"
+                ]
+              }
+            },
+            "shown_value": {
+              "type": "number",
+              "description": "The value the proof monitor shows for the property, as written, without its unit."
+            },
+            "required_value": {
+              "type": "number",
+              "description": "The value the job instructions require for the property, as written, without its unit."
+            },
+            "feedback": {
+              "type": "string",
+              "description": "The reviewer or client feedback on that line.",
+              "enum": [
+                "approved",
+                "change_requested",
+                "no_comment"
+              ],
+              "x-cues": {
+                "approved": [
+                  "approved",
+                  "signed off",
+                  "OK as is"
+                ],
+                "change_requested": [
+                  "change requested",
+                  "please revise",
+                  "revise"
+                ],
+                "no_comment": [
+                  "no comment",
+                  "no feedback"
+                ]
+              },
+              "x-task-values": {
+                "2817": [
+                  "approved",
+                  "change_requested",
+                  "no_comment"
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "job_title": "Harbor Supply Co Spring Catalog",
+      "items": [
+        {
+          "item_id": "P2-01",
+          "page": 2,
+          "element": "Hero photo",
+          "stage": "first_proof",
+          "property": "image_ppi",
+          "shown_value": 240,
+          "required_value": 300,
+          "feedback": "approved"
+        },
+        {
+          "item_id": "P2-02",
+          "page": 2,
+          "element": "Body text",
+          "stage": "first_proof",
+          "property": "font_size_pt",
+          "shown_value": 10,
+          "required_value": 10,
+          "feedback": "change_requested"
+        },
+        {
+          "item_id": "P3-01",
+          "page": 3,
+          "element": "Banner",
+          "stage": "draft",
+          "property": "image_ppi",
+          "shown_value": 72,
+          "required_value": 300,
+          "feedback": "no_comment"
+        },
+        {
+          "item_id": "P3-02",
+          "page": 3,
+          "element": "Cover edge",
+          "stage": "final_proof",
+          "property": "bleed_mm",
+          "shown_value": 5,
+          "required_value": 3,
+          "feedback": "approved"
+        },
+        {
+          "item_id": "P4-01",
+          "page": 4,
+          "element": "Text block",
+          "stage": "final_proof",
+          "property": "margin_mm",
+          "shown_value": 12.5,
+          "required_value": 12,
+          "feedback": "approved"
+        }
+      ]
+    },
+    {
+      "job_title": "Quillon Depot Newsletter",
+      "items": [
+        {
+          "item_id": "N1-01",
+          "page": 1,
+          "element": "Masthead",
+          "stage": "final_proof",
+          "property": "font_size_pt",
+          "shown_value": 24,
+          "required_value": 24,
+          "feedback": "approved"
+        },
+        {
+          "item_id": "N1-02",
+          "page": 1,
+          "element": "Lead photo",
+          "stage": "final_proof",
+          "property": "image_ppi",
+          "shown_value": 350,
+          "required_value": 300,
+          "feedback": "no_comment"
+        }
+      ]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "job_title",
+      "items",
+      "modification_count",
+      "job_status"
+    ],
+    "properties": {
+      "job_title": {
+        "type": "string",
+        "x-from-fact": "job_title"
+      },
+      "items": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "item_id",
+            "action",
+            "change"
+          ],
+          "properties": {
+            "item_id": {
+              "type": "string",
+              "x-from-fact": "items[].item_id"
+            },
+            "action": {
+              "type": "string",
+              "enum": [
+                "keep",
+                "modify_to_spec",
+                "modify_per_feedback"
+              ]
+            },
+            "change": {
+              "type": "string",
+              "enum": [
+                "none",
+                "replace_image",
+                "adjust_margin",
+                "change_font_size",
+                "extend_bleed"
+              ]
+            }
+          }
+        }
+      },
+      "modification_count": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "job_status": {
+        "type": "string",
+        "enum": [
+          "ready_for_output",
+          "needs_revision"
+        ]
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "2817"
+  ]
+}
