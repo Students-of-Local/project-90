@@ -1,0 +1,211 @@
+{
+  "id": "s1184",
+  "title": "Correspondence Clerks: Prepare documents and correspondence, such as damage claims, credit and billing inquiries",
+  "domain": "Office and Administrative Support Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s1184"
+  ],
+  "scope": "Given a packet of raw customer account notes, invoices and service records, produce the structured correspondence record (damage claim, credit inquiry, billing inquiry, invoice summary, or service complaint) with computed amounts and due dates.",
+  "tags": [
+    "correspondence",
+    "billing",
+    "claims",
+    "invoices",
+    "complaints"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Prepare the correspondence record for this account packet: a damage claim, credit or billing inquiry, invoice, or service complaint, with the amounts and dates worked out.",
+  "facts_schema": {
+    "type": "object",
+    "required": [
+      "customer",
+      "document",
+      "amounts",
+      "dates"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "customer": {
+        "type": "object",
+        "required": [
+          "name",
+          "account"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The customer's company name exactly as printed, without any trailing punctuation (e.g. `Harbor Supply Co`)."
+          },
+          "account": {
+            "type": "string",
+            "description": "The customer account code exactly as printed (e.g. `AC-20417`)."
+          }
+        }
+      },
+      "document": {
+        "type": "object",
+        "required": [
+          "kind",
+          "reference"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "damage_claim",
+              "credit_inquiry",
+              "billing_inquiry",
+              "invoice",
+              "service_complaint"
+            ],
+            "x-cues": {
+              "damage_claim": [
+                "damage claim",
+                "damaged in transit"
+              ],
+              "credit_inquiry": [
+                "credit inquiry",
+                "credit request"
+              ],
+              "billing_inquiry": [
+                "billing inquiry",
+                "billing question"
+              ],
+              "invoice": [
+                "invoice"
+              ],
+              "service_complaint": [
+                "service complaint",
+                "complaint about service"
+              ]
+            }
+          },
+          "reference": {
+            "type": "string",
+            "description": "The document reference number exactly as printed (e.g. `DC-77120`)."
+          }
+        }
+      },
+      "amounts": {
+        "type": "object",
+        "required": [
+          "billed_total",
+          "disputed_amount",
+          "tax_rate"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "billed_total": {
+            "type": "number",
+            "description": "The total billed amount in dollars, with thousands separators removed."
+          },
+          "disputed_amount": {
+            "type": "number",
+            "description": "The disputed portion in dollars, with thousands separators removed."
+          },
+          "tax_rate": {
+            "type": "number",
+            "x-percent": true,
+            "description": "The sales tax rate as a percent number (e.g. 8.25)."
+          }
+        }
+      },
+      "dates": {
+        "type": "object",
+        "required": [
+          "issue_date",
+          "terms_days"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "issue_date": {
+            "type": "string",
+            "description": "The document issue date exactly as printed in YYYY-MM-DD form."
+          },
+          "terms_days": {
+            "type": "integer",
+            "description": "The payment terms in days (e.g. 30)."
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "customer": {
+        "name": "Harbor Supply Co",
+        "account": "AC-20417"
+      },
+      "document": {
+        "kind": "damage_claim",
+        "reference": "DC-77120"
+      },
+      "amounts": {
+        "billed_total": 1240.5,
+        "disputed_amount": 310.25,
+        "tax_rate": 8.25
+      },
+      "dates": {
+        "issue_date": "2026-03-02",
+        "terms_days": 30
+      }
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "customer_name",
+      "account",
+      "document_kind",
+      "reference",
+      "disputed_with_tax",
+      "due_date"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "customer_name": {
+        "type": "string",
+        "x-from-fact": "customer.name"
+      },
+      "account": {
+        "type": "string",
+        "x-from-fact": "customer.account"
+      },
+      "document_kind": {
+        "type": "string",
+        "enum": [
+          "damage_claim",
+          "credit_inquiry",
+          "billing_inquiry",
+          "invoice",
+          "service_complaint"
+        ]
+      },
+      "reference": {
+        "type": "string",
+        "x-from-fact": "document.reference"
+      },
+      "disputed_with_tax": {
+        "type": "number",
+        "minimum": 0
+      },
+      "due_date": {
+        "type": "string",
+        "format": "date"
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "11270"
+  ]
+}
