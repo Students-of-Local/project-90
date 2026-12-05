@@ -75,7 +75,7 @@ $family_json
    numbers, names and categories a reader takes from the input). Give each property a `"description"`. Each
    string fact's description says exactly what the value includes and leaves out (suffixes, prefixes, units,
    punctuation), as in "the depot name with its `Depot` suffix (`Quillon Depot`)". Every
-   leaf fact is a string, a number or an integer; objects and arrays may group them, and every object sets
+   leaf fact is a string, a number or an integer (never `"type": "boolean"`; model booleans as a string `enum` with `"x-cues"`, e.g. `["yes", "no"]`); objects and arrays may group them, and every object sets
    `"additionalProperties": false` and lists all of its properties in `"required"`. Mark a number the input states as a percent with `"x-percent": true`.
    Make every category an `enum` of strings with `"x-cues"`: an object that maps each value to the phrases
    that signal it in an input, for example `{"on_time": ["on or before", "on time"], "fulfillment":
