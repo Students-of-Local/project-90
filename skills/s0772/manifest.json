@@ -1,0 +1,240 @@
+{
+  "id": "s0772",
+  "title": "Pharmacy Technicians: Establish or maintain patient profiles, including lists of medications taken by individual patients",
+  "domain": "Healthcare Practitioners and Technical Occupations",
+  "version": "0.2.0",
+  "fulfills": [
+    "s0772"
+  ],
+  "scope": "Read a pharmacy profile worksheet (patient header plus one row per drug with profile status and today's activity) and return the profile action (create or update), one add/keep/remove/skip decision per drug in input order, and the count of drugs on the updated medication list.",
+  "tags": [
+    "pharmacy",
+    "patient profile",
+    "medication list",
+    "reconciliation"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is a pharmacy profile worksheet for one patient. Create or update the patient profile: say whether to create or update it, decide for each drug whether to add, keep, remove or skip it on the medication list, and count the drugs on the updated list.",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "patient_name": {
+        "type": "string",
+        "x-from-fact": "patient_name",
+        "description": "Patient name copied exactly."
+      },
+      "date_of_birth": {
+        "type": "string",
+        "x-from-fact": "date_of_birth",
+        "description": "Date of birth copied exactly as written (YYYY-MM-DD)."
+      },
+      "profile_action": {
+        "type": "string",
+        "enum": [
+          "create",
+          "update"
+        ],
+        "description": "create for a new patient, update for an existing patient."
+      },
+      "medications": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "x-from-fact": "medications[].name",
+              "description": "Drug name with strength and form copied exactly."
+            },
+            "decision": {
+              "type": "string",
+              "enum": [
+                "add",
+                "keep",
+                "remove",
+                "skip"
+              ],
+              "description": "What to do with this drug on the medication list."
+            }
+          },
+          "required": [
+            "name",
+            "decision"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "active_count": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Number of drugs with decision add or keep."
+      }
+    },
+    "required": [
+      "patient_name",
+      "date_of_birth",
+      "profile_action",
+      "medications",
+      "active_count"
+    ],
+    "additionalProperties": false
+  },
+  "facts_schema": {
+    "type": "object",
+    "properties": {
+      "patient_name": {
+        "type": "string",
+        "description": "The patient's full name exactly as written in the worksheet header, with no title, no DOB and no ID (Maria Santos)."
+      },
+      "date_of_birth": {
+        "type": "string",
+        "description": "The patient's date of birth exactly as written in the worksheet, in YYYY-MM-DD form, with no label (1958-03-14)."
+      },
+      "profile_status": {
+        "type": "string",
+        "enum": [
+          "new_patient",
+          "existing_patient"
+        ],
+        "x-cues": {
+          "new_patient": [
+            "new patient",
+            "first visit",
+            "create new profile"
+          ],
+          "existing_patient": [
+            "existing patient",
+            "established patient",
+            "update profile"
+          ]
+        },
+        "description": "Whether the patient already has a profile at this pharmacy (existing_patient) or is being registered for the first time (new_patient)."
+      },
+      "medications": {
+        "type": "array",
+        "description": "One row per drug in the worksheet, in the order the worksheet lists them (2 to 8 rows).",
+        "items": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "description": "The drug name with its strength and dosage form exactly as written, with no Rx number, quantity, directions or prescriber (Lisinopril 10 mg tablet)."
+            },
+            "on_profile": {
+              "type": "string",
+              "enum": [
+                "yes",
+                "no"
+              ],
+              "x-cues": {
+                "yes": [
+                  "on current profile",
+                  "already listed"
+                ],
+                "no": [
+                  "missing from profile",
+                  "not yet listed"
+                ]
+              },
+              "description": "yes when the drug is already on the patient's current medication list, no when it is not."
+            },
+            "activity": {
+              "type": "string",
+              "enum": [
+                "new_rx",
+                "stop",
+                "no_change"
+              ],
+              "x-cues": {
+                "new_rx": [
+                  "new Rx",
+                  "new prescription",
+                  "refill filled"
+                ],
+                "stop": [
+                  "discontinued",
+                  "D/C",
+                  "stopped by prescriber"
+                ],
+                "no_change": [
+                  "no change",
+                  "no activity"
+                ]
+              },
+              "description": "Today's activity for the drug: a prescription was received or filled (new_rx), the prescriber discontinued it (stop), or nothing happened (no_change)."
+            }
+          },
+          "required": [
+            "name",
+            "on_profile",
+            "activity"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": [
+      "patient_name",
+      "date_of_birth",
+      "profile_status",
+      "medications"
+    ],
+    "additionalProperties": false
+  },
+  "facts_examples": [
+    {
+      "patient_name": "Maria Santos",
+      "date_of_birth": "1958-03-14",
+      "profile_status": "existing_patient",
+      "medications": [
+        {
+          "name": "Lisinopril 10 mg tablet",
+          "on_profile": "yes",
+          "activity": "new_rx"
+        },
+        {
+          "name": "Metformin 500 mg tablet",
+          "on_profile": "yes",
+          "activity": "stop"
+        },
+        {
+          "name": "Atorvastatin 20 mg tablet",
+          "on_profile": "no",
+          "activity": "new_rx"
+        },
+        {
+          "name": "Amoxicillin 500 mg capsule",
+          "on_profile": "no",
+          "activity": "stop"
+        }
+      ]
+    },
+    {
+      "patient_name": "Tomas Reyes",
+      "date_of_birth": "1971-11-02",
+      "profile_status": "new_patient",
+      "medications": [
+        {
+          "name": "Albuterol 90 mcg inhaler",
+          "on_profile": "no",
+          "activity": "new_rx"
+        },
+        {
+          "name": "Omeprazole 20 mg capsule",
+          "on_profile": "no",
+          "activity": "new_rx"
+        }
+      ]
+    }
+  ],
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "1946"
+  ]
+}
