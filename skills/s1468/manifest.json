@@ -1,0 +1,220 @@
+{
+  "id": "s1468",
+  "title": "Maintain logs of working hours or of vehicle service or repair status",
+  "domain": "Transportation and Material Moving Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s1468"
+  ],
+  "scope": "Given a driver's duty-status or vehicle service/repair source records, produce a structured log of working hours or of vehicle service/repair status with totals, status and compliance flags.",
+  "tags": [
+    "logs",
+    "working hours",
+    "vehicle maintenance",
+    "compliance"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Maintain a log of a truck driver's working hours or of a vehicle's service or repair status from the records given, following state and federal rules.",
+  "facts_schema": {
+    "type": "object",
+    "required": [
+      "driver",
+      "vehicle",
+      "log_kind",
+      "entries"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "driver": {
+        "type": "string",
+        "description": "The driver's full name exactly as written, no titles."
+      },
+      "vehicle": {
+        "type": "string",
+        "description": "The vehicle unit label exactly as written (e.g. `Unit TR-4471`)."
+      },
+      "log_kind": {
+        "type": "string",
+        "enum": [
+          "hours",
+          "service"
+        ],
+        "x-cues": {
+          "hours": [
+            "duty status",
+            "hours of service",
+            "on-duty",
+            "driving time"
+          ],
+          "service": [
+            "service ticket",
+            "repair order",
+            "maintenance",
+            "out of service"
+          ]
+        },
+        "description": "Which kind of log is being kept."
+      },
+      "entries": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "date",
+            "label",
+            "hours",
+            "status"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "date": {
+              "type": "string",
+              "description": "The entry date as YYYY-MM-DD."
+            },
+            "label": {
+              "type": "string",
+              "description": "The activity or work item label exactly as written."
+            },
+            "hours": {
+              "type": "number",
+              "description": "Hours recorded for the entry, as written."
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "driving",
+                "on_duty",
+                "off_duty",
+                "completed",
+                "pending"
+              ],
+              "x-cues": {
+                "driving": [
+                  "driving"
+                ],
+                "on_duty": [
+                  "on-duty",
+                  "on duty"
+                ],
+                "off_duty": [
+                  "off-duty",
+                  "off duty",
+                  "rest"
+                ],
+                "completed": [
+                  "completed",
+                  "done",
+                  "closed"
+                ],
+                "pending": [
+                  "pending",
+                  "open",
+                  "awaiting"
+                ]
+              },
+              "description": "Status of the entry."
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "driver": "Ilse Varga",
+      "vehicle": "Unit TR-2201",
+      "log_kind": "hours",
+      "entries": [
+        {
+          "date": "2026-03-02",
+          "label": "Morning run",
+          "hours": 4.5,
+          "status": "driving"
+        },
+        {
+          "date": "2026-03-02",
+          "label": "Loading",
+          "hours": 1.0,
+          "status": "on_duty"
+        }
+      ]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "driver",
+      "vehicle",
+      "log_kind",
+      "entries",
+      "total_hours"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "driver": {
+        "type": "string",
+        "x-from-fact": "driver"
+      },
+      "vehicle": {
+        "type": "string",
+        "x-from-fact": "vehicle"
+      },
+      "log_kind": {
+        "type": "string",
+        "enum": [
+          "hours",
+          "service"
+        ]
+      },
+      "entries": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "date",
+            "label",
+            "hours",
+            "status"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "date": {
+              "type": "string",
+              "format": "date"
+            },
+            "label": {
+              "type": "string",
+              "x-from-fact": "entries[].label"
+            },
+            "hours": {
+              "type": "number"
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "driving",
+                "on_duty",
+                "off_duty",
+                "completed",
+                "pending"
+              ]
+            }
+          }
+        }
+      },
+      "total_hours": {
+        "type": "number"
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "10637"
+  ]
+}
