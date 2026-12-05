@@ -1,0 +1,198 @@
+{
+  "id": "s1316",
+  "title": "Recreational Vehicle Service Technicians: List parts needed, estimate costs, and plan work procedures",
+  "domain": "Installation, Maintenance, and Repair Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s1316"
+  ],
+  "scope": "Given a recreational vehicle service work order with a parts list, price sheet and procedure notes, list the parts needed, estimate the total parts cost with tax, and list the work steps in order.",
+  "tags": [
+    "rv",
+    "service",
+    "parts",
+    "cost-estimate",
+    "work-plan"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "From this RV service work order, list the parts needed, estimate the parts cost including tax, and give the order of work steps.",
+  "facts_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "vehicle",
+      "parts",
+      "tax_rate_percent",
+      "steps"
+    ],
+    "properties": {
+      "vehicle": {
+        "type": "string",
+        "description": "The vehicle model name exactly as written on the work order, without the unit number (for example `Harbor Vista 27F`)."
+      },
+      "tax_rate_percent": {
+        "type": "number",
+        "x-percent": true,
+        "description": "The sales tax rate stated on the work order, as a percent number (7.5 for 7.5%)."
+      },
+      "parts": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "part_name",
+            "part_number",
+            "unit_price",
+            "quantity",
+            "status"
+          ],
+          "properties": {
+            "part_name": {
+              "type": "string",
+              "description": "The part name exactly as listed, without the part number."
+            },
+            "part_number": {
+              "type": "string",
+              "description": "The catalog number exactly as written, including dashes (`RV-4471-B`)."
+            },
+            "unit_price": {
+              "type": "number",
+              "description": "The unit price in dollars as written, without a currency sign."
+            },
+            "quantity": {
+              "type": "integer",
+              "description": "The number of units required."
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "in_stock",
+                "order_required"
+              ],
+              "x-cues": {
+                "in_stock": [
+                  "in stock",
+                  "on hand"
+                ],
+                "order_required": [
+                  "special order",
+                  "backordered",
+                  "not stocked"
+                ]
+              },
+              "description": "`in_stock` when the line says in stock or on hand; `order_required` for special order, backordered or not stocked lines."
+            }
+          }
+        }
+      },
+      "steps": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "description": "One procedure step copied exactly from the work order procedure notes."
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "vehicle": "Harbor Vista 27F",
+      "tax_rate_percent": 7.5,
+      "parts": [
+        {
+          "part_name": "Water pump assembly",
+          "part_number": "WP-220-C",
+          "unit_price": 84.5,
+          "quantity": 1,
+          "status": "in_stock"
+        },
+        {
+          "part_name": "Gasket kit",
+          "part_number": "GK-17",
+          "unit_price": 12.25,
+          "quantity": 2,
+          "status": "order_required"
+        }
+      ],
+      "steps": [
+        "Drain coolant",
+        "Replace water pump",
+        "Refill and bleed system"
+      ]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "vehicle",
+      "parts_needed",
+      "parts_total",
+      "work_steps"
+    ],
+    "properties": {
+      "vehicle": {
+        "type": "string",
+        "x-from-fact": "vehicle"
+      },
+      "parts_needed": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "part_number",
+            "part_name",
+            "quantity",
+            "line_total",
+            "status"
+          ],
+          "properties": {
+            "part_number": {
+              "type": "string",
+              "x-from-fact": "parts[].part_number"
+            },
+            "part_name": {
+              "type": "string",
+              "x-from-fact": "parts[].part_name"
+            },
+            "quantity": {
+              "type": "integer"
+            },
+            "line_total": {
+              "type": "number"
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "in_stock",
+                "order_required"
+              ]
+            }
+          }
+        }
+      },
+      "parts_total": {
+        "type": "number"
+      },
+      "work_steps": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "x-from-fact": "steps[]"
+        }
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "10009"
+  ]
+}
