@@ -1,0 +1,130 @@
+{
+  "id": "s1080",
+  "title": "Tellers: Process and maintain records of customer loans.",
+  "domain": "Office and Administrative Support Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s1080"
+  ],
+  "scope": "Given a loan record extract for one customer loan (principal, rate, term, payments, status), produce the maintained loan record fields: outstanding balance, next due date, and status category.",
+  "tags": [
+    "loans",
+    "records",
+    "teller",
+    "banking"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Process and maintain the record of a customer loan from the loan extract: compute the outstanding balance, the next due date, and the loan status.",
+  "facts_schema": {
+    "type": "object",
+    "required": [
+      "customer",
+      "loan"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "customer": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Full customer name exactly as written, with original capitalization (e.g. `Harbor Supply Co`)."
+          }
+        }
+      },
+      "loan": {
+        "type": "object",
+        "required": [
+          "principal",
+          "annual_rate_percent",
+          "term_months",
+          "payments_made",
+          "status_text"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "principal": {
+            "type": "number",
+            "description": "Original loan principal in dollars as a plain number."
+          },
+          "annual_rate_percent": {
+            "type": "number",
+            "x-percent": true,
+            "description": "Annual interest rate as a percent (e.g. 6 for 6%)."
+          },
+          "term_months": {
+            "type": "integer",
+            "description": "Total number of scheduled monthly payments."
+          },
+          "payments_made": {
+            "type": "integer",
+            "description": "Number of scheduled payments already made."
+          },
+          "status_text": {
+            "type": "string",
+            "description": "Status label as written in the record, e.g. `current`, `late`, `paid off`."
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "customer": {
+        "name": "Harbor Supply Co"
+      },
+      "loan": {
+        "principal": 12000,
+        "annual_rate_percent": 6,
+        "term_months": 24,
+        "payments_made": 6,
+        "status_text": "current"
+      }
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "customer_name",
+      "outstanding_balance",
+      "payments_remaining",
+      "status"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "customer_name": {
+        "type": "string",
+        "x-from-fact": "customer.name"
+      },
+      "outstanding_balance": {
+        "type": "number",
+        "description": "Remaining principal after the payments made, rounded to 2 decimals."
+      },
+      "payments_remaining": {
+        "type": "integer"
+      },
+      "status": {
+        "type": "string",
+        "enum": [
+          "current",
+          "late",
+          "paid_off"
+        ]
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "2567"
+  ]
+}
