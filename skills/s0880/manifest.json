@@ -1,0 +1,282 @@
+{
+  "id": "s0880",
+  "title": "Correctional Officers and Jailers: Maintain records of prisoners' identification and charges",
+  "domain": "Protective Service Occupations",
+  "version": "0.2.0",
+  "fulfills": [
+    "s0880"
+  ],
+  "scope": "Read one booking sheet with court notes for one inmate and produce a JSON inmate record: identification (name, booking number, birth date, booking date) plus every charge with its level and current court status, the count of active charges and the most serious active level.",
+  "tags": [
+    "corrections",
+    "booking",
+    "inmate record",
+    "charges",
+    "identification"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is a booking sheet and the court notes for one inmate. Write up the inmate's record: identification details and every charge with its level and current status.",
+  "facts_schema": {
+    "type": "object",
+    "required": [
+      "inmate_name",
+      "inmate_id",
+      "birth_date",
+      "booking_date",
+      "charges"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "inmate_name": {
+        "type": "string",
+        "description": "The inmate's full name exactly as printed in the Name field of the booking sheet, same order and capitalization (`Okafor, Dennis Ray`). No title, no booking number."
+      },
+      "inmate_id": {
+        "type": "string",
+        "description": "The booking / inmate number exactly as printed with its prefix and dash (`BK-204518`). No label text."
+      },
+      "birth_date": {
+        "type": "string",
+        "description": "The date of birth written as MM/DD/YYYY with slashes (`04/07/1990`). Month first, then day, then year."
+      },
+      "booking_date": {
+        "type": "string",
+        "description": "The date the inmate was booked in, written as MM/DD/YYYY with slashes (`03/14/2025`). Month first, then day, then year."
+      },
+      "charges": {
+        "type": "array",
+        "description": "Every charge on the booking sheet, in the order the sheet lists them. At least one charge.",
+        "minItems": 1,
+        "items": {
+          "type": "object",
+          "required": [
+            "statute",
+            "description",
+            "level",
+            "status"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "statute": {
+              "type": "string",
+              "description": "The statute or code citation exactly as printed, with its letters, spaces and digits (`PC 459.2`, `VC 21453`). Does not include the charge title."
+            },
+            "description": {
+              "type": "string",
+              "description": "The charge title exactly as printed, same capitalization (`Burglary in the Second Degree`). Does not include the statute, the level word or the status word."
+            },
+            "level": {
+              "type": "string",
+              "description": "Seriousness class of the charge as the sheet states it.",
+              "enum": [
+                "felony",
+                "misdemeanor",
+                "infraction"
+              ],
+              "x-cues": {
+                "felony": [
+                  "felony",
+                  "FEL"
+                ],
+                "misdemeanor": [
+                  "misdemeanor",
+                  "MISD"
+                ],
+                "infraction": [
+                  "infraction",
+                  "INF"
+                ]
+              },
+              "x-task-values": {
+                "2117": [
+                  "felony",
+                  "misdemeanor",
+                  "infraction"
+                ]
+              }
+            },
+            "status": {
+              "type": "string",
+              "description": "Current court status of this charge as the court notes state it.",
+              "enum": [
+                "pending",
+                "convicted",
+                "dismissed"
+              ],
+              "x-cues": {
+                "pending": [
+                  "pending",
+                  "hearing set",
+                  "awaiting trial"
+                ],
+                "convicted": [
+                  "convicted",
+                  "pleaded guilty",
+                  "found guilty"
+                ],
+                "dismissed": [
+                  "dismissed",
+                  "dropped",
+                  "nolle prosequi"
+                ]
+              },
+              "x-task-values": {
+                "2117": [
+                  "pending",
+                  "convicted",
+                  "dismissed"
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "inmate_name": "Okafor, Dennis Ray",
+      "inmate_id": "BK-204518",
+      "birth_date": "04/07/1990",
+      "booking_date": "03/14/2025",
+      "charges": [
+        {
+          "statute": "PC 459.2",
+          "description": "Burglary in the Second Degree",
+          "level": "felony",
+          "status": "convicted"
+        },
+        {
+          "statute": "PC 647(f)",
+          "description": "Public Intoxication",
+          "level": "misdemeanor",
+          "status": "dismissed"
+        },
+        {
+          "statute": "VC 21453",
+          "description": "Failure to Stop at Red Signal",
+          "level": "infraction",
+          "status": "pending"
+        }
+      ]
+    },
+    {
+      "inmate_name": "Lindqvist, Marta",
+      "inmate_id": "JL-77310",
+      "birth_date": "11/23/1984",
+      "booking_date": "01/05/2026",
+      "charges": [
+        {
+          "statute": "HS 11350",
+          "description": "Possession of a Controlled Substance",
+          "level": "felony",
+          "status": "dismissed"
+        }
+      ]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "inmate_name",
+      "inmate_id",
+      "birth_date",
+      "booking_date",
+      "charges",
+      "active_charge_count",
+      "most_serious_active_level"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "inmate_name": {
+        "type": "string",
+        "x-from-fact": "inmate_name",
+        "description": "Name copied unchanged."
+      },
+      "inmate_id": {
+        "type": "string",
+        "x-from-fact": "inmate_id",
+        "description": "Booking number copied unchanged."
+      },
+      "birth_date": {
+        "type": "string",
+        "format": "date",
+        "description": "Birth date as YYYY-MM-DD."
+      },
+      "booking_date": {
+        "type": "string",
+        "format": "date",
+        "description": "Booking date as YYYY-MM-DD."
+      },
+      "charges": {
+        "type": "array",
+        "description": "One entry per charge, in sheet order.",
+        "items": {
+          "type": "object",
+          "required": [
+            "statute",
+            "description",
+            "level",
+            "status"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "statute": {
+              "type": "string",
+              "x-from-fact": "charges[].statute",
+              "description": "Statute copied unchanged."
+            },
+            "description": {
+              "type": "string",
+              "x-from-fact": "charges[].description",
+              "description": "Charge title copied unchanged."
+            },
+            "level": {
+              "type": "string",
+              "enum": [
+                "felony",
+                "misdemeanor",
+                "infraction"
+              ],
+              "description": "Charge level."
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "pending",
+                "convicted",
+                "dismissed"
+              ],
+              "description": "Current court status."
+            }
+          }
+        }
+      },
+      "active_charge_count": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Number of charges whose status is pending or convicted."
+      },
+      "most_serious_active_level": {
+        "type": "string",
+        "enum": [
+          "felony",
+          "misdemeanor",
+          "infraction",
+          "none"
+        ],
+        "description": "Most serious level among active charges; none if no charge is active."
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "2117"
+  ]
+}
