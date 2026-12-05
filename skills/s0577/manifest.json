@@ -1,0 +1,402 @@
+{
+  "id": "s0577",
+  "title": "Locate and deliver hydrologic information or data for customers",
+  "domain": "Life, Physical, and Social Science Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0577"
+  ],
+  "scope": "Fulfills customer data requests by searching hydrologic monitoring stations by basin and parameter codes, calculating deliverable records, and formatting delivery responses.",
+  "tags": [
+    "hydrology",
+    "data fulfillment",
+    "customer service",
+    "monitoring stations"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 2048,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Process the customer hydrologic data request by checking station inventory and calculating available deliverable data records.",
+  "facts_schema": {
+    "type": "object",
+    "properties": {
+      "request_id": {
+        "type": "string",
+        "description": "the unique hydrologic data request identifier"
+      },
+      "customer_name": {
+        "type": "string",
+        "description": "the requesting organization or individual name"
+      },
+      "customer_type": {
+        "type": "string",
+        "description": "the classification of the customer requesting data",
+        "enum": [
+          "contractor",
+          "government_entity",
+          "public_member"
+        ],
+        "x-cues": {
+          "contractor": [
+            "contractor",
+            "engineering contractor",
+            "construction firm"
+          ],
+          "government_entity": [
+            "government entity",
+            "agency",
+            "municipal water district"
+          ],
+          "public_member": [
+            "member of the public",
+            "citizen",
+            "homeowner"
+          ]
+        },
+        "x-task-values": {
+          "22301": [
+            "contractor",
+            "government_entity",
+            "public_member"
+          ]
+        }
+      },
+      "delivery_method": {
+        "type": "string",
+        "description": "the transmission method specified for the delivered data package",
+        "enum": [
+          "email_attachment",
+          "secure_portal",
+          "ftp_push",
+          "hardcopy_mail"
+        ],
+        "x-cues": {
+          "email_attachment": [
+            "email attachment",
+            "email"
+          ],
+          "secure_portal": [
+            "secure portal",
+            "web portal download"
+          ],
+          "ftp_push": [
+            "FTP push",
+            "sFTP transfer"
+          ],
+          "hardcopy_mail": [
+            "postal mail",
+            "printed hardcopy report"
+          ]
+        },
+        "x-task-values": {
+          "22301": [
+            "email_attachment",
+            "secure_portal",
+            "ftp_push",
+            "hardcopy_mail"
+          ]
+        }
+      },
+      "requested_basin": {
+        "type": "string",
+        "description": "the target river basin or watershed name requested"
+      },
+      "requested_parameter_codes": {
+        "type": "array",
+        "description": "the hydrologic parameter codes requested by the customer",
+        "items": {
+          "type": "string",
+          "description": "the USGS or standard parameter code"
+        }
+      },
+      "stations": {
+        "type": "array",
+        "description": "candidate stations in the regional inventory examined by the technician",
+        "items": {
+          "type": "object",
+          "properties": {
+            "station_id": {
+              "type": "string",
+              "description": "the hydrologic monitoring station identifier code"
+            },
+            "station_name": {
+              "type": "string",
+              "description": "the full station name and location"
+            },
+            "basin_name": {
+              "type": "string",
+              "description": "the river basin where the station resides"
+            },
+            "station_status": {
+              "type": "string",
+              "description": "operational status of the station",
+              "enum": [
+                "active",
+                "inactive"
+              ],
+              "x-cues": {
+                "active": [
+                  "active",
+                  "in service",
+                  "currently operating"
+                ],
+                "inactive": [
+                  "inactive",
+                  "decommissioned",
+                  "out of service"
+                ]
+              },
+              "x-task-values": {
+                "22301": [
+                  "active",
+                  "inactive"
+                ]
+              }
+            },
+            "parameters": {
+              "type": "array",
+              "description": "list of hydrologic parameters logged at this station",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "parameter_code": {
+                    "type": "string",
+                    "description": "parameter identifier code"
+                  },
+                  "parameter_name": {
+                    "type": "string",
+                    "description": "descriptive name of parameter"
+                  },
+                  "record_count": {
+                    "type": "integer",
+                    "description": "number of verified data records available in catalog"
+                  }
+                },
+                "required": [
+                  "parameter_code",
+                  "parameter_name",
+                  "record_count"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": [
+            "station_id",
+            "station_name",
+            "basin_name",
+            "station_status",
+            "parameters"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": [
+      "request_id",
+      "customer_name",
+      "customer_type",
+      "delivery_method",
+      "requested_basin",
+      "requested_parameter_codes",
+      "stations"
+    ],
+    "additionalProperties": false
+  },
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "request_id": {
+        "type": "string",
+        "x-from-fact": "request_id",
+        "description": "Request identifier copied from facts"
+      },
+      "customer_name": {
+        "type": "string",
+        "x-from-fact": "customer_name",
+        "description": "Customer name copied from facts"
+      },
+      "customer_type": {
+        "type": "string",
+        "enum": [
+          "contractor",
+          "government_entity",
+          "public_member"
+        ],
+        "description": "Customer category classification"
+      },
+      "delivery_method": {
+        "type": "string",
+        "enum": [
+          "email_attachment",
+          "secure_portal",
+          "ftp_push",
+          "hardcopy_mail"
+        ],
+        "description": "Delivery transmission method"
+      },
+      "matching_stations_count": {
+        "type": "integer",
+        "description": "Count of stations matching requested basin and containing at least one requested parameter"
+      },
+      "deliverable_status": {
+        "type": "string",
+        "enum": [
+          "fulfilled",
+          "no_matching_data"
+        ],
+        "description": "Overall outcome of the search and delivery"
+      },
+      "station_results": {
+        "type": "array",
+        "description": "List of examined stations in order",
+        "items": {
+          "type": "object",
+          "properties": {
+            "station_id": {
+              "type": "string",
+              "x-from-fact": "stations[].station_id",
+              "description": "Station ID copied from facts"
+            },
+            "station_name": {
+              "type": "string",
+              "x-from-fact": "stations[].station_name",
+              "description": "Station name copied from facts"
+            },
+            "matches_basin": {
+              "type": "string",
+              "enum": [
+                "yes",
+                "no"
+              ],
+              "description": "Whether station matches requested basin"
+            },
+            "available_parameters": {
+              "type": "array",
+              "description": "Parameters logged at station in order",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "parameter_code": {
+                    "type": "string",
+                    "x-from-fact": "stations[].parameters[].parameter_code",
+                    "description": "Parameter code copied from facts"
+                  },
+                  "parameter_name": {
+                    "type": "string",
+                    "x-from-fact": "stations[].parameters[].parameter_name",
+                    "description": "Parameter name copied from facts"
+                  },
+                  "is_requested": {
+                    "type": "string",
+                    "enum": [
+                      "yes",
+                      "no"
+                    ],
+                    "description": "Whether this parameter was requested"
+                  },
+                  "record_count": {
+                    "type": "integer",
+                    "description": "Count of available deliverable records for this parameter"
+                  }
+                },
+                "required": [
+                  "parameter_code",
+                  "parameter_name",
+                  "is_requested",
+                  "record_count"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "station_status": {
+              "type": "string",
+              "enum": [
+                "active",
+                "inactive"
+              ],
+              "description": "Operational status of station"
+            }
+          },
+          "required": [
+            "station_id",
+            "station_name",
+            "matches_basin",
+            "available_parameters",
+            "station_status"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "total_records_delivered": {
+        "type": "integer",
+        "description": "Total sum of records delivered across all matching parameters"
+      }
+    },
+    "required": [
+      "request_id",
+      "customer_name",
+      "customer_type",
+      "delivery_method",
+      "matching_stations_count",
+      "deliverable_status",
+      "station_results",
+      "total_records_delivered"
+    ],
+    "additionalProperties": false
+  },
+  "facts_examples": [
+    {
+      "request_id": "REQ-2026-1001",
+      "customer_name": "Cascade Civil Constructors",
+      "customer_type": "contractor",
+      "delivery_method": "ftp_push",
+      "requested_basin": "Willamette River Basin",
+      "requested_parameter_codes": [
+        "00060",
+        "00065"
+      ],
+      "stations": [
+        {
+          "station_id": "OR-WLM-01",
+          "station_name": "Willamette River at Portland",
+          "basin_name": "Willamette River Basin",
+          "station_status": "active",
+          "parameters": [
+            {
+              "parameter_code": "00060",
+              "parameter_name": "Discharge (cfs)",
+              "record_count": 730
+            },
+            {
+              "parameter_code": "00010",
+              "parameter_name": "Water Temperature (C)",
+              "record_count": 365
+            }
+          ]
+        },
+        {
+          "station_id": "OR-CLW-02",
+          "station_name": "Clackamas River near Oregon City",
+          "basin_name": "Clackamas River Basin",
+          "station_status": "active",
+          "parameters": [
+            {
+              "parameter_code": "00060",
+              "parameter_name": "Discharge (cfs)",
+              "record_count": 365
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "22301"
+  ]
+}
