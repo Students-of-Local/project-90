@@ -1,0 +1,246 @@
+{
+  "id": "s1037",
+  "title": "Word Processors and Typists: sort, compile, retrieve, update and merge record lists",
+  "domain": "Office and Administrative Support Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s1037"
+  ],
+  "scope": "Given a records-office work request with a master list and an update batch of document records (ID, name, group, amount), retrieve the lines of one target group, merge the updates into the master lines by ID, sort the merged list and compile the count and total amount as one JSON object.",
+  "tags": [
+    "merge",
+    "sort",
+    "compile",
+    "records",
+    "word-processing"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 2048,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is a master list of records and an update batch. Keep only the requested group, apply the updates by ID, sort the result and tell me the record count and the total amount.",
+  "facts_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "target_group",
+      "sort_by",
+      "records"
+    ],
+    "properties": {
+      "target_group": {
+        "type": "string",
+        "description": "The group the request asks for, exactly as written in the request, without quotes or punctuation (`Billing`)."
+      },
+      "sort_by": {
+        "type": "string",
+        "enum": [
+          "name",
+          "amount_high_to_low"
+        ],
+        "x-cues": {
+          "name": [
+            "alphabetical by name",
+            "sort by name A to Z"
+          ],
+          "amount_high_to_low": [
+            "largest amount first",
+            "sort by amount, highest first"
+          ]
+        },
+        "description": "How the merged list must be ordered. `name` means alphabetical by name ignoring capital letters; `amount_high_to_low` means the largest amount first."
+      },
+      "records": {
+        "type": "array",
+        "description": "Every record line of the document in the order written: all MASTER LIST lines first, then all UPDATE BATCH lines. Record IDs are unique within the master list and unique within the update batch.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "source",
+            "record_id",
+            "name",
+            "group",
+            "amount"
+          ],
+          "properties": {
+            "source": {
+              "type": "string",
+              "enum": [
+                "master",
+                "update"
+              ],
+              "x-cues": {
+                "master": [
+                  "MASTER LIST",
+                  "on file"
+                ],
+                "update": [
+                  "UPDATE BATCH",
+                  "incoming change"
+                ]
+              },
+              "description": "Which section the line sits in: `master` for the master list, `update` for the update batch."
+            },
+            "record_id": {
+              "type": "string",
+              "description": "The record ID exactly as written, with its prefix and hyphen (`D-101`)."
+            },
+            "name": {
+              "type": "string",
+              "description": "The record name exactly as written, with original capitalization (`Harbor Supply Co`)."
+            },
+            "group": {
+              "type": "string",
+              "description": "The group name on that line exactly as written (`Billing`)."
+            },
+            "amount": {
+              "type": "number",
+              "minimum": 0,
+              "description": "The line amount as a plain number with at most two decimals, without currency symbol or thousands separators (written `1,250.50` means 1250.5)."
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "target_group": "Billing",
+      "sort_by": "name",
+      "records": [
+        {
+          "source": "master",
+          "record_id": "D-101",
+          "name": "Harbor Supply Co",
+          "group": "Billing",
+          "amount": 1250.5
+        },
+        {
+          "source": "master",
+          "record_id": "D-102",
+          "name": "Amber Print Shop",
+          "group": "Billing",
+          "amount": 300
+        },
+        {
+          "source": "master",
+          "record_id": "D-103",
+          "name": "Cobalt Freight",
+          "group": "Payroll",
+          "amount": 980
+        },
+        {
+          "source": "update",
+          "record_id": "D-102",
+          "name": "Amber Print Shop",
+          "group": "Billing",
+          "amount": 410
+        },
+        {
+          "source": "update",
+          "record_id": "D-105",
+          "name": "Birch Hollow Ltd",
+          "group": "Billing",
+          "amount": 99.99
+        }
+      ]
+    },
+    {
+      "target_group": "Payroll",
+      "sort_by": "amount_high_to_low",
+      "records": [
+        {
+          "source": "master",
+          "record_id": "P-7",
+          "name": "Linden Office Park",
+          "group": "Payroll",
+          "amount": 233000
+        },
+        {
+          "source": "master",
+          "record_id": "P-8",
+          "name": "Maple Court",
+          "group": "Payroll",
+          "amount": 18000.25
+        },
+        {
+          "source": "update",
+          "record_id": "P-9",
+          "name": "Quarry Lane Depot",
+          "group": "Payroll",
+          "amount": 51000
+        }
+      ]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "rows",
+      "record_count",
+      "total_amount"
+    ],
+    "properties": {
+      "rows": {
+        "type": "array",
+        "description": "One entry per source record line, in the order the lines are written.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "record_id",
+            "status",
+            "position",
+            "final_amount"
+          ],
+          "properties": {
+            "record_id": {
+              "type": "string",
+              "x-from-fact": "records[].record_id"
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "kept",
+                "replaced",
+                "updated",
+                "added",
+                "skipped"
+              ],
+              "description": "kept = master line with no update; replaced = master line overridden by an update line (dropped); updated = update line that overrides a master line (wins); added = update line with a new ID; skipped = line outside the target group."
+            },
+            "position": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "1-based place in the sorted final list for kept, updated and added lines; 0 for replaced and skipped lines."
+            },
+            "final_amount": {
+              "type": "number",
+              "minimum": 0,
+              "description": "The line amount for kept, updated and added lines; 0 for replaced and skipped lines."
+            }
+          }
+        }
+      },
+      "record_count": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Number of lines in the final list (kept, updated and added)."
+      },
+      "total_amount": {
+        "type": "number",
+        "minimum": 0,
+        "description": "Sum of final_amount over the final list."
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "799"
+  ]
+}
