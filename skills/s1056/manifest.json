@@ -1,0 +1,386 @@
+{
+  "id": "s1056",
+  "title": "Code bookkeeping documents (invoices, credit memos, expense reports) by company procedure",
+  "domain": "Office and Administrative Support Occupations",
+  "version": "0.2.0",
+  "fulfills": [
+    "s1056"
+  ],
+  "scope": "Input is a packet of 1-3 vendor invoices, credit memos or expense reports with item lines. Output is one JSON object giving, per document, the journal code, cost center and, per item line, the GL account, debit/credit side, amount and review flag, following a fixed coding procedure.",
+  "tags": [
+    "bookkeeping",
+    "coding",
+    "general ledger",
+    "accounts payable",
+    "chart of accounts"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1500,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here are some vendor invoices, credit memos and expense reports. Code each document according to our company coding procedure: journal, cost center, and a general ledger account for every item line.",
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "documents"
+    ],
+    "properties": {
+      "documents": {
+        "type": "array",
+        "minItems": 1,
+        "maxItems": 3,
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "doc_number",
+            "vendor",
+            "journal",
+            "cost_center",
+            "lines"
+          ],
+          "properties": {
+            "doc_number": {
+              "type": "string",
+              "x-from-fact": "documents[].doc_number",
+              "description": "Document number copied from the input."
+            },
+            "vendor": {
+              "type": "string",
+              "x-from-fact": "documents[].vendor",
+              "description": "Vendor (or employee) name copied from the input."
+            },
+            "journal": {
+              "type": "string",
+              "enum": [
+                "PJ",
+                "CM",
+                "EX"
+              ],
+              "description": "PJ for invoice, CM for credit memo, EX for expense report."
+            },
+            "cost_center": {
+              "type": "string",
+              "enum": [
+                "200",
+                "300",
+                "400",
+                "500"
+              ],
+              "description": "200 Sales, 300 Operations, 400 Administration, 500 Warehouse."
+            },
+            "lines": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 5,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "line_no",
+                  "account",
+                  "side",
+                  "amount",
+                  "review"
+                ],
+                "properties": {
+                  "line_no": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "Position of the item line in the document, starting at 1."
+                  },
+                  "account": {
+                    "type": "string",
+                    "enum": [
+                      "6100",
+                      "6200",
+                      "6300",
+                      "6400",
+                      "6500",
+                      "6600",
+                      "6700",
+                      "6800",
+                      "6900",
+                      "1500"
+                    ],
+                    "description": "GL account code from the keyword table."
+                  },
+                  "side": {
+                    "type": "string",
+                    "enum": [
+                      "DR",
+                      "CR"
+                    ],
+                    "description": "CR on a credit memo, DR otherwise."
+                  },
+                  "amount": {
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "description": "Line total as a positive number without separators."
+                  },
+                  "review": {
+                    "type": "string",
+                    "enum": [
+                      "yes",
+                      "no"
+                    ],
+                    "description": "yes when amount is 1000 or more or account is 1500."
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "documents"
+    ],
+    "properties": {
+      "documents": {
+        "type": "array",
+        "minItems": 1,
+        "maxItems": 3,
+        "description": "The documents of the packet in the order they appear.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "doc_number",
+            "vendor",
+            "doc_type",
+            "department",
+            "lines"
+          ],
+          "properties": {
+            "doc_number": {
+              "type": "string",
+              "description": "The document's own number exactly as printed after its No. label, with any prefix and without the label (`INV-20418`). Not a referenced original invoice number."
+            },
+            "vendor": {
+              "type": "string",
+              "description": "The vendor name (or employee name on an expense report) exactly as printed, without labels such as `Vendor:` (`Harbor Supply Co`)."
+            },
+            "doc_type": {
+              "type": "string",
+              "enum": [
+                "invoice",
+                "credit_memo",
+                "expense_report"
+              ],
+              "x-cues": {
+                "invoice": [
+                  "VENDOR INVOICE",
+                  "TAX INVOICE"
+                ],
+                "credit_memo": [
+                  "CREDIT MEMO",
+                  "CREDIT NOTE"
+                ],
+                "expense_report": [
+                  "EXPENSE REPORT",
+                  "EXPENSE CLAIM"
+                ]
+              },
+              "description": "Kind of document, taken from its title line."
+            },
+            "department": {
+              "type": "string",
+              "enum": [
+                "sales",
+                "operations",
+                "administration",
+                "warehouse"
+              ],
+              "x-cues": {
+                "sales": [
+                  "Sales"
+                ],
+                "operations": [
+                  "Operations",
+                  "Ops"
+                ],
+                "administration": [
+                  "Administration",
+                  "Admin"
+                ],
+                "warehouse": [
+                  "Warehouse",
+                  "Whse"
+                ]
+              },
+              "description": "Department the document is charged to."
+            },
+            "lines": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 5,
+              "description": "Item lines in printed order, excluding subtotal, tax and total lines.",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "category",
+                  "amount"
+                ],
+                "properties": {
+                  "category": {
+                    "type": "string",
+                    "enum": [
+                      "office_supplies",
+                      "postage_shipping",
+                      "utilities",
+                      "rent",
+                      "repairs",
+                      "travel_meals",
+                      "software",
+                      "professional_fees",
+                      "equipment",
+                      "other"
+                    ],
+                    "x-cues": {
+                      "office_supplies": [
+                        "toner",
+                        "copy paper",
+                        "pens",
+                        "file folders",
+                        "staples"
+                      ],
+                      "postage_shipping": [
+                        "postage",
+                        "courier",
+                        "freight",
+                        "parcel"
+                      ],
+                      "utilities": [
+                        "electricity",
+                        "water and sewer",
+                        "internet service",
+                        "natural gas"
+                      ],
+                      "rent": [
+                        "rent",
+                        "rental",
+                        "lease"
+                      ],
+                      "repairs": [
+                        "repair",
+                        "maintenance",
+                        "servicing"
+                      ],
+                      "travel_meals": [
+                        "airfare",
+                        "hotel",
+                        "taxi",
+                        "meals",
+                        "mileage"
+                      ],
+                      "software": [
+                        "software",
+                        "subscription"
+                      ],
+                      "professional_fees": [
+                        "legal",
+                        "audit",
+                        "consulting"
+                      ],
+                      "equipment": [
+                        "laptop",
+                        "desktop computer",
+                        "monitor",
+                        "desk"
+                      ],
+                      "other": [
+                        "miscellaneous",
+                        "sundry"
+                      ]
+                    },
+                    "description": "Cost category of the item line, signalled by a keyword in its description."
+                  },
+                  "amount": {
+                    "type": "number",
+                    "description": "The line total (right-most amount on the item line) as a positive number, no currency sign or thousands separators."
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "documents": [
+        {
+          "doc_number": "INV-20418",
+          "vendor": "Harbor Supply Co",
+          "doc_type": "invoice",
+          "department": "administration",
+          "lines": [
+            {
+              "category": "office_supplies",
+              "amount": 212.4
+            },
+            {
+              "category": "postage_shipping",
+              "amount": 38.0
+            }
+          ]
+        },
+        {
+          "doc_number": "CM-7731",
+          "vendor": "Northgate Office Furniture",
+          "doc_type": "credit_memo",
+          "department": "warehouse",
+          "lines": [
+            {
+              "category": "equipment",
+              "amount": 1250.0
+            },
+            {
+              "category": "repairs",
+              "amount": 75.5
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "documents": [
+        {
+          "doc_number": "EXP-0093",
+          "vendor": "Dana Whitfield",
+          "doc_type": "expense_report",
+          "department": "sales",
+          "lines": [
+            {
+              "category": "travel_meals",
+              "amount": 486.2
+            },
+            {
+              "category": "travel_meals",
+              "amount": 64.75
+            },
+            {
+              "category": "software",
+              "amount": 1999.0
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "2493"
+  ]
+}
