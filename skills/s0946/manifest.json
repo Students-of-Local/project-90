@@ -1,0 +1,322 @@
+{
+  "id": "s0946",
+  "title": "Animal Trainers: Keep records documenting animal health, diet, or behavior",
+  "domain": "Personal Care and Service Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0946"
+  ],
+  "scope": "Turn one daily animal care log (identity, two weights, meal rows, dated care notes) into one structured record: weight change and status, feed intake percent and status, each note filed as a health, diet or behavior record with a flag, and a next step.",
+  "tags": [
+    "animal care",
+    "records",
+    "health",
+    "diet",
+    "behavior",
+    "log"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is today's care log for one animal I train. Write the record of its health, diet and behavior as JSON.",
+  "facts_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "animal_name",
+      "species",
+      "record_date",
+      "previous_weight_kg",
+      "current_weight_kg",
+      "meals",
+      "notes"
+    ],
+    "properties": {
+      "animal_name": {
+        "type": "string",
+        "description": "The animal's name exactly as written in the log, with original capitalization and no extra words (Juno)."
+      },
+      "species": {
+        "type": "string",
+        "description": "The species or breed exactly as written in the log, original capitalization, no parentheses (Labrador Retriever)."
+      },
+      "record_date": {
+        "type": "string",
+        "description": "The log date written exactly in the input as YYYY-MM-DD (2026-03-14)."
+      },
+      "previous_weight_kg": {
+        "type": "number",
+        "description": "The earlier weight in kilograms as written, digits and decimal point only, no unit."
+      },
+      "current_weight_kg": {
+        "type": "number",
+        "description": "Today's weight in kilograms as written, digits and decimal point only, no unit."
+      },
+      "meals": {
+        "type": "array",
+        "minItems": 1,
+        "description": "One item per meal row in the log, in log order.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "offered_g",
+            "eaten_g"
+          ],
+          "properties": {
+            "offered_g": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Grams of feed offered at the meal, digits only, thousands separator removed (1,200 g is 1200)."
+            },
+            "eaten_g": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Grams of feed eaten at the meal, digits only, thousands separator removed."
+            }
+          }
+        }
+      },
+      "notes": {
+        "type": "array",
+        "minItems": 1,
+        "description": "One item per care note line in the log, in log order.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "observation"
+          ],
+          "properties": {
+            "observation": {
+              "type": "string",
+              "description": "What the note reports, chosen by the cue phrase the note contains.",
+              "enum": [
+                "lameness",
+                "vomiting",
+                "wound_check",
+                "vaccine_given",
+                "appetite_loss",
+                "diet_change",
+                "supplement_added",
+                "aggression",
+                "fear_response",
+                "pacing",
+                "cue_response"
+              ],
+              "x-cues": {
+                "lameness": [
+                  "limping",
+                  "favoring a leg",
+                  "uneven gait"
+                ],
+                "vomiting": [
+                  "vomited",
+                  "vomiting",
+                  "threw up"
+                ],
+                "wound_check": [
+                  "wound check",
+                  "bandage changed",
+                  "scratch cleaned"
+                ],
+                "vaccine_given": [
+                  "vaccine given",
+                  "booster given",
+                  "dewormer given"
+                ],
+                "appetite_loss": [
+                  "refused food",
+                  "left the bowl untouched",
+                  "not interested in feed"
+                ],
+                "diet_change": [
+                  "diet changed",
+                  "new feed started",
+                  "switched feed"
+                ],
+                "supplement_added": [
+                  "supplement added",
+                  "started joint supplement",
+                  "vitamin added"
+                ],
+                "aggression": [
+                  "lunged at",
+                  "growled at handler",
+                  "snapped at"
+                ],
+                "fear_response": [
+                  "flinched",
+                  "backed away",
+                  "cowered"
+                ],
+                "pacing": [
+                  "pacing along the fence",
+                  "repetitive circling",
+                  "weaving at the door"
+                ],
+                "cue_response": [
+                  "sat on cue",
+                  "came on recall",
+                  "target touch correct"
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "animal_name": "Juno",
+      "species": "Labrador Retriever",
+      "record_date": "2026-03-14",
+      "previous_weight_kg": 28.0,
+      "current_weight_kg": 26.4,
+      "meals": [
+        {
+          "offered_g": 400,
+          "eaten_g": 400
+        },
+        {
+          "offered_g": 400,
+          "eaten_g": 150
+        }
+      ],
+      "notes": [
+        {
+          "observation": "lameness"
+        },
+        {
+          "observation": "cue_response"
+        }
+      ]
+    },
+    {
+      "animal_name": "Copper",
+      "species": "Quarter Horse",
+      "record_date": "2026-04-02",
+      "previous_weight_kg": 512.0,
+      "current_weight_kg": 515.5,
+      "meals": [
+        {
+          "offered_g": 2500,
+          "eaten_g": 2500
+        },
+        {
+          "offered_g": 2500,
+          "eaten_g": 2400
+        }
+      ],
+      "notes": [
+        {
+          "observation": "supplement_added"
+        },
+        {
+          "observation": "fear_response"
+        },
+        {
+          "observation": "wound_check"
+        }
+      ]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "animal_name",
+      "species",
+      "record_date",
+      "weight_change_kg",
+      "weight_status",
+      "intake_percent",
+      "intake_status",
+      "observations",
+      "next_step"
+    ],
+    "properties": {
+      "animal_name": {
+        "type": "string",
+        "x-from-fact": "animal_name"
+      },
+      "species": {
+        "type": "string",
+        "x-from-fact": "species"
+      },
+      "record_date": {
+        "type": "string",
+        "format": "date"
+      },
+      "weight_change_kg": {
+        "type": "number",
+        "description": "current weight minus previous weight, rounded to 2 decimals"
+      },
+      "weight_status": {
+        "type": "string",
+        "enum": [
+          "gain",
+          "loss",
+          "stable"
+        ]
+      },
+      "intake_percent": {
+        "type": "integer",
+        "description": "total eaten / total offered * 100, rounded half up to a whole number"
+      },
+      "intake_status": {
+        "type": "string",
+        "enum": [
+          "full",
+          "reduced",
+          "poor"
+        ]
+      },
+      "observations": {
+        "type": "array",
+        "minItems": 1,
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "record_type",
+            "flag"
+          ],
+          "properties": {
+            "record_type": {
+              "type": "string",
+              "enum": [
+                "health",
+                "diet",
+                "behavior"
+              ]
+            },
+            "flag": {
+              "type": "string",
+              "enum": [
+                "routine",
+                "follow_up"
+              ]
+            }
+          }
+        }
+      },
+      "next_step": {
+        "type": "string",
+        "enum": [
+          "escalate",
+          "routine"
+        ]
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "7995"
+  ]
+}
