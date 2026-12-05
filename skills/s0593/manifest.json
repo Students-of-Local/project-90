@@ -1,0 +1,266 @@
+{
+  "id": "s0593",
+  "title": "Recommend acceptance or rejection of a claim or compromise settlement",
+  "domain": "legal",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0593"
+  ],
+  "scope": "Read one claim file or compromise-settlement file (filing dates, coverage review, documentation status, amounts, precedent award range) and output a JSON recommendation to accept or reject with the controlling basis and the recommended amount.",
+  "tags": [
+    "adjudication",
+    "claims",
+    "compromise settlement",
+    "recommendation",
+    "hearing officer"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is a claim file (or a compromise settlement file) with the filing deadline, coverage review, documentation status, amounts and precedent awards. Tell me whether to recommend accepting or rejecting it and why.",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "claim_number": {
+        "type": "string",
+        "x-from-fact": "claim_number",
+        "description": "Claim or case number copied exactly from the file."
+      },
+      "item_type": {
+        "type": "string",
+        "enum": [
+          "claim",
+          "compromise_settlement"
+        ],
+        "description": "What is being reviewed."
+      },
+      "filed_on_time": {
+        "type": "string",
+        "enum": [
+          "yes",
+          "no"
+        ],
+        "description": "yes when date filed is on or before the filing deadline."
+      },
+      "coverage": {
+        "type": "string",
+        "enum": [
+          "covered",
+          "excluded"
+        ],
+        "description": "Coverage review result."
+      },
+      "documentation": {
+        "type": "string",
+        "enum": [
+          "complete",
+          "incomplete"
+        ],
+        "description": "Documentation status."
+      },
+      "settlement_in_precedent_range": {
+        "type": "string",
+        "enum": [
+          "yes",
+          "no",
+          "not_applicable"
+        ],
+        "description": "For compromise settlements: yes when the settlement amount is between the precedent low and high inclusive; not_applicable for claims."
+      },
+      "recommendation": {
+        "type": "string",
+        "enum": [
+          "accept",
+          "reject"
+        ],
+        "description": "Final recommendation."
+      },
+      "basis": {
+        "type": "string",
+        "enum": [
+          "untimely",
+          "not_covered",
+          "unsupported",
+          "outside_precedent_range",
+          "meets_requirements"
+        ],
+        "description": "First failing test in order, or meets_requirements."
+      },
+      "recommended_amount": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Whole dollars recommended; 0 when rejecting."
+      }
+    },
+    "required": [
+      "claim_number",
+      "item_type",
+      "filed_on_time",
+      "coverage",
+      "documentation",
+      "settlement_in_precedent_range",
+      "recommendation",
+      "basis",
+      "recommended_amount"
+    ],
+    "additionalProperties": false
+  },
+  "facts_schema": {
+    "type": "object",
+    "properties": {
+      "claim_number": {
+        "type": "string",
+        "description": "The claim or case number exactly as printed in the file, with its prefix and dashes (`HV-2031-00872`). No label, no spaces added."
+      },
+      "item_type": {
+        "type": "string",
+        "enum": [
+          "claim",
+          "compromise_settlement"
+        ],
+        "x-cues": {
+          "claim": [
+            "Request type: Claim",
+            "benefit claim",
+            "initial claim"
+          ],
+          "compromise_settlement": [
+            "Request type: Compromise settlement",
+            "compromise settlement",
+            "offer in compromise"
+          ]
+        },
+        "description": "Whether the file asks for a decision on a claim or on a proposed compromise settlement."
+      },
+      "date_filed": {
+        "type": "string",
+        "description": "The date the agency received or filed the claim, written exactly as YYYY-MM-DD (`2031-05-09`). Date only, no label."
+      },
+      "filing_deadline": {
+        "type": "string",
+        "description": "The last day allowed to file under the governing statute or regulation, written exactly as YYYY-MM-DD (`2031-06-30`). Date only, no label."
+      },
+      "coverage": {
+        "type": "string",
+        "enum": [
+          "covered",
+          "excluded"
+        ],
+        "x-cues": {
+          "covered": [
+            "covered benefit",
+            "within the covered schedule",
+            "coverage: covered"
+          ],
+          "excluded": [
+            "excluded",
+            "not within the covered schedule",
+            "coverage: excluded"
+          ]
+        },
+        "description": "Result of the eligibility or coverage review of the claimed loss against the regulation schedule."
+      },
+      "documentation": {
+        "type": "string",
+        "enum": [
+          "complete",
+          "incomplete"
+        ],
+        "x-cues": {
+          "complete": [
+            "all required documents received",
+            "documentation complete"
+          ],
+          "incomplete": [
+            "required documents missing",
+            "documentation incomplete"
+          ]
+        },
+        "description": "Whether the required supporting documents are all on file."
+      },
+      "amount_claimed": {
+        "type": "integer",
+        "description": "Dollar amount demanded by the claimant, whole dollars, no currency symbol or commas."
+      },
+      "benefit_cap": {
+        "type": "integer",
+        "description": "Maximum dollar amount payable under the regulation for this claim, whole dollars, no currency symbol or commas."
+      },
+      "settlement_amount": {
+        "type": "integer",
+        "description": "Dollar amount of the proposed compromise settlement, whole dollars; 0 when the file is a claim and no settlement is proposed (the file then says none, $0)."
+      },
+      "precedent_low": {
+        "type": "integer",
+        "description": "Lowest dollar award in the precedent decisions listed for this kind of claim, whole dollars."
+      },
+      "precedent_high": {
+        "type": "integer",
+        "description": "Highest dollar award in the precedent decisions listed for this kind of claim, whole dollars."
+      }
+    },
+    "required": [
+      "claim_number",
+      "item_type",
+      "date_filed",
+      "filing_deadline",
+      "coverage",
+      "documentation",
+      "amount_claimed",
+      "benefit_cap",
+      "settlement_amount",
+      "precedent_low",
+      "precedent_high"
+    ],
+    "additionalProperties": false
+  },
+  "facts_examples": [
+    {
+      "claim_number": "HV-2031-00872",
+      "item_type": "claim",
+      "date_filed": "2031-05-09",
+      "filing_deadline": "2031-06-30",
+      "coverage": "covered",
+      "documentation": "complete",
+      "amount_claimed": 18400,
+      "benefit_cap": 15000,
+      "settlement_amount": 0,
+      "precedent_low": 6000,
+      "precedent_high": 14000
+    },
+    {
+      "claim_number": "RC-77-3150",
+      "item_type": "compromise_settlement",
+      "date_filed": "2030-11-02",
+      "filing_deadline": "2030-11-30",
+      "coverage": "covered",
+      "documentation": "complete",
+      "amount_claimed": 22000,
+      "benefit_cap": 20000,
+      "settlement_amount": 4200,
+      "precedent_low": 6000,
+      "precedent_high": 14000
+    },
+    {
+      "claim_number": "WB-2029-1204",
+      "item_type": "claim",
+      "date_filed": "2029-09-15",
+      "filing_deadline": "2029-08-31",
+      "coverage": "excluded",
+      "documentation": "incomplete",
+      "amount_claimed": 9800,
+      "benefit_cap": 12000,
+      "settlement_amount": 0,
+      "precedent_low": 3000,
+      "precedent_high": 9000
+    }
+  ],
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "7621"
+  ]
+}
