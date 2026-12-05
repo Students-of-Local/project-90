@@ -1,0 +1,237 @@
+{
+  "id": "s0958",
+  "title": "Keep records of purchases, sales, and requisitions (retail supervisor daily log)",
+  "domain": "Sales and Related Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0958"
+  ],
+  "scope": "Read a retail store's daily stock log (vendor deliveries, register sales, internal stock requisitions) and write one JSON record: each document filed under purchase, sale or requisition with its dollar amount, the three ledger totals, and the net unit change.",
+  "tags": [
+    "retail",
+    "records",
+    "purchases",
+    "sales",
+    "requisitions",
+    "ledger"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1536,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is today's stock and sales log for our store. Record each purchase, sale and requisition with its dollar amount, and give me the total for each kind and the net change in units.",
+  "facts_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "store",
+      "entries"
+    ],
+    "properties": {
+      "store": {
+        "type": "string",
+        "description": "The store name exactly as written in the log header, without the word Store or a colon (Maple Court Outfitters)."
+      },
+      "entries": {
+        "type": "array",
+        "description": "Every document line of the log, in the order the log lists them.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "doc_no",
+            "kind",
+            "party",
+            "item",
+            "quantity",
+            "unit_price"
+          ],
+          "properties": {
+            "doc_no": {
+              "type": "string",
+              "description": "The document number exactly as written, with its prefix and dash (PO-2210). The prefix does not decide the kind."
+            },
+            "kind": {
+              "type": "string",
+              "description": "Which record the document belongs to, decided by the wording on the line.",
+              "enum": [
+                "purchase",
+                "sale",
+                "requisition"
+              ],
+              "x-cues": {
+                "purchase": [
+                  "purchase received from",
+                  "vendor delivery from"
+                ],
+                "sale": [
+                  "sale at register to",
+                  "sold to"
+                ],
+                "requisition": [
+                  "requisition issued to",
+                  "stock requisition for"
+                ]
+              }
+            },
+            "party": {
+              "type": "string",
+              "description": "The vendor, customer or requesting department named on the line, exactly as written, without the cue words before it (Harbor Supply Co)."
+            },
+            "item": {
+              "type": "string",
+              "description": "The item description exactly as written (Canvas tote)."
+            },
+            "quantity": {
+              "type": "integer",
+              "description": "Units on the line as a whole number, thousands separators removed (1,200 is 1200)."
+            },
+            "unit_price": {
+              "type": "number",
+              "description": "Price per unit in dollars as written, without the dollar sign, thousands separators removed."
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "store": "Maple Court Outfitters",
+      "entries": [
+        {
+          "doc_no": "PO-2210",
+          "kind": "purchase",
+          "party": "Harbor Supply Co",
+          "item": "Canvas tote",
+          "quantity": 24,
+          "unit_price": 12.5
+        },
+        {
+          "doc_no": "S-8841",
+          "kind": "sale",
+          "party": "Walk-in customer",
+          "item": "Canvas tote",
+          "quantity": 2,
+          "unit_price": 29.99
+        },
+        {
+          "doc_no": "RQ-0317",
+          "kind": "requisition",
+          "party": "Window Display",
+          "item": "Canvas tote",
+          "quantity": 3,
+          "unit_price": 12.5
+        },
+        {
+          "doc_no": "PO-2211",
+          "kind": "purchase",
+          "party": "Delta Textile Ltd",
+          "item": "Wool scarf",
+          "quantity": 1200,
+          "unit_price": 4.75
+        }
+      ]
+    },
+    {
+      "store": "Birch Lane Home Goods",
+      "entries": [
+        {
+          "doc_no": "S-0042",
+          "kind": "sale",
+          "party": "Walk-in customer",
+          "item": "Ceramic lamp",
+          "quantity": 1,
+          "unit_price": 1249.99
+        },
+        {
+          "doc_no": "REQ-77",
+          "kind": "requisition",
+          "party": "Seasonal Aisle",
+          "item": "String lights",
+          "quantity": 12,
+          "unit_price": 3.2
+        }
+      ]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "store",
+      "entries",
+      "purchases_total",
+      "sales_total",
+      "requisitions_total",
+      "net_units"
+    ],
+    "properties": {
+      "store": {
+        "type": "string",
+        "x-from-fact": "store",
+        "description": "Store name copied from the log header."
+      },
+      "entries": {
+        "type": "array",
+        "description": "One record per document line, in log order.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "doc_no",
+            "kind",
+            "amount"
+          ],
+          "properties": {
+            "doc_no": {
+              "type": "string",
+              "x-from-fact": "entries[].doc_no",
+              "description": "Document number copied exactly."
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "purchase",
+                "sale",
+                "requisition"
+              ],
+              "description": "Ledger the document is filed in."
+            },
+            "amount": {
+              "type": "number",
+              "minimum": 0,
+              "description": "Quantity times unit price, 2 decimals."
+            }
+          }
+        }
+      },
+      "purchases_total": {
+        "type": "number",
+        "minimum": 0,
+        "description": "Sum of purchase amounts."
+      },
+      "sales_total": {
+        "type": "number",
+        "minimum": 0,
+        "description": "Sum of sale amounts."
+      },
+      "requisitions_total": {
+        "type": "number",
+        "minimum": 0,
+        "description": "Sum of requisition amounts."
+      },
+      "net_units": {
+        "type": "integer",
+        "description": "Purchase units minus sale units minus requisition units."
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "662"
+  ]
+}
