@@ -1,0 +1,219 @@
+{
+  "id": "s1325",
+  "title": "Verify equipment database records against a field scan",
+  "domain": "Installation, Maintenance, and Repair Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s1325"
+  ],
+  "scope": "Given a telecom equipment database export and a field scan or audit log for one site, compare each database record to what was found in the field and output one verification decision per record plus counts, as JSON.",
+  "tags": [
+    "database",
+    "verification",
+    "telecom",
+    "inventory",
+    "audit"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is our equipment database export and the field scan log for one site. Verify each database record against the field scan and tell me which records match and which have problems.",
+  "facts_schema": {
+    "type": "object",
+    "required": [
+      "site_name",
+      "records"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "site_name": {
+        "type": "string",
+        "description": "The site name exactly as written in the document header, for example Marlow Junction Exchange. No prefix such as Site:."
+      },
+      "records": {
+        "type": "array",
+        "minItems": 1,
+        "description": "One entry per database record, in the order the database export lists them.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "asset_tag",
+            "db_model",
+            "db_serial",
+            "db_rack",
+            "field_status",
+            "field_model",
+            "field_serial",
+            "field_rack"
+          ],
+          "properties": {
+            "asset_tag": {
+              "type": "string",
+              "description": "Asset tag of the record exactly as written, for example A-4410. No spaces added."
+            },
+            "db_model": {
+              "type": "string",
+              "description": "Model text in the database export, exactly as written."
+            },
+            "db_serial": {
+              "type": "string",
+              "description": "Serial number in the database export, exactly as written, without the label SN."
+            },
+            "db_rack": {
+              "type": "string",
+              "description": "Rack or location text in the database export, exactly as written, for example Rack 12."
+            },
+            "field_status": {
+              "type": "string",
+              "enum": [
+                "found",
+                "not_found"
+              ],
+              "description": "Whether the field scan located the unit.",
+              "x-cues": {
+                "found": [
+                  "found",
+                  "scanned",
+                  "present",
+                  "located"
+                ],
+                "not_found": [
+                  "not found",
+                  "no response",
+                  "not located",
+                  "missing"
+                ]
+              },
+              "x-task-values": {
+                "11677": [
+                  "found",
+                  "not_found"
+                ]
+              }
+            },
+            "field_model": {
+              "type": "string",
+              "description": "Model text read in the field scan exactly as written; a single dash - when the unit was not found."
+            },
+            "field_serial": {
+              "type": "string",
+              "description": "Serial number read in the field scan exactly as written, without the label SN; a single dash - when not found."
+            },
+            "field_rack": {
+              "type": "string",
+              "description": "Rack or location text read in the field scan exactly as written; a single dash - when not found."
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "site_name": "Tarn Hollow Exchange",
+      "records": [
+        {
+          "asset_tag": "B-2001",
+          "db_model": "Veltra R5",
+          "db_serial": "VR5-10442",
+          "db_rack": "Rack 03",
+          "field_status": "found",
+          "field_model": "Veltra R5",
+          "field_serial": "vr5-10442",
+          "field_rack": "Rack 03"
+        },
+        {
+          "asset_tag": "B-2002",
+          "db_model": "Okrin M2",
+          "db_serial": "OM2-5521",
+          "db_rack": "Rack 04",
+          "field_status": "found",
+          "field_model": "Okrin M2",
+          "field_serial": "OM2-5512",
+          "field_rack": "Rack 04"
+        },
+        {
+          "asset_tag": "B-2003",
+          "db_model": "Pellor X1",
+          "db_serial": "PX1-0077",
+          "db_rack": "Rack 09",
+          "field_status": "not_found",
+          "field_model": "-",
+          "field_serial": "-",
+          "field_rack": "-"
+        },
+        {
+          "asset_tag": "B-2004",
+          "db_model": "Dunmar T7",
+          "db_serial": "DT7-3310",
+          "db_rack": "Rack 11",
+          "field_status": "found",
+          "field_model": "Dunmar T9",
+          "field_serial": "DT7-3310",
+          "field_rack": "Rack 14"
+        }
+      ]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "site",
+      "results",
+      "verified_count",
+      "exception_count"
+    ],
+    "properties": {
+      "site": {
+        "type": "string",
+        "x-from-fact": "site_name"
+      },
+      "results": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "asset_tag",
+            "decision"
+          ],
+          "properties": {
+            "asset_tag": {
+              "type": "string",
+              "x-from-fact": "records[].asset_tag"
+            },
+            "decision": {
+              "type": "string",
+              "enum": [
+                "verified",
+                "serial_mismatch",
+                "model_mismatch",
+                "location_mismatch",
+                "multiple_mismatch",
+                "not_found_in_field"
+              ]
+            }
+          }
+        }
+      },
+      "verified_count": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "exception_count": {
+        "type": "integer",
+        "minimum": 0
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "11677"
+  ]
+}
