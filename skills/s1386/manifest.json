@@ -1,0 +1,164 @@
+{
+  "id": "s1386",
+  "title": "Compare CNC program listing against part specification and blueprint",
+  "domain": "production",
+  "version": "0.1.0",
+  "fulfills": [
+    "s1386"
+  ],
+  "scope": "Given a part specification sheet (nominal dimensions, tolerances, feature list) and a CNC program printout (coordinate moves with feature labels), report for each specified feature whether the program's commanded value matches the spec within tolerance, and list any spec feature missing from the program.",
+  "tags": [
+    "cnc",
+    "verification",
+    "blueprint",
+    "tolerance"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Compare this CNC program printout against the part spec and tell me which features match tolerance and which are missing.",
+  "facts_schema": {
+    "type": "object",
+    "required": [
+      "part_no",
+      "features"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "part_no": {
+        "type": "string",
+        "description": "the part number exactly as on the spec sheet, without the Rev suffix"
+      },
+      "features": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "name",
+            "nominal",
+            "tol",
+            "programmed",
+            "status"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "name": {
+              "type": "string",
+              "description": "feature label as written on the spec sheet"
+            },
+            "nominal": {
+              "type": "number",
+              "description": "nominal dimension in mm from the spec sheet"
+            },
+            "tol": {
+              "type": "number",
+              "description": "symmetric tolerance in mm (plus or minus)"
+            },
+            "programmed": {
+              "type": "number",
+              "description": "commanded value in mm from the program listing, or 0 if absent"
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "within",
+                "out",
+                "missing"
+              ],
+              "x-cues": {
+                "within": [
+                  "within",
+                  "in tolerance"
+                ],
+                "out": [
+                  "out",
+                  "exceeds"
+                ],
+                "missing": [
+                  "absent",
+                  "not programmed"
+                ]
+              },
+              "description": "within if the program value is inside nominal plus or minus tol, out if programmed but outside, missing if the feature has no program move"
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "part_no": "BRK-4471",
+      "features": [
+        {
+          "name": "Bore A",
+          "nominal": 25.0,
+          "tol": 0.05,
+          "programmed": 25.03,
+          "status": "within"
+        },
+        {
+          "name": "Slot width",
+          "nominal": 8.0,
+          "tol": 0.02,
+          "programmed": 8.07,
+          "status": "out"
+        },
+        {
+          "name": "Chamfer",
+          "nominal": 1.0,
+          "tol": 0.1,
+          "programmed": 0,
+          "status": "missing"
+        }
+      ]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "part_no",
+      "results"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "part_no": {
+        "type": "string",
+        "x-from-fact": "part_no"
+      },
+      "results": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "name",
+            "status"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "name": {
+              "type": "string",
+              "x-from-fact": "features[].name"
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "within",
+                "out",
+                "missing"
+              ]
+            }
+          }
+        }
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "11964"
+  ]
+}
