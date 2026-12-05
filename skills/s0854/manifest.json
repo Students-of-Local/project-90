@@ -1,0 +1,423 @@
+{
+  "id": "s0854",
+  "title": "MRI order review: confirm the prescribed exam",
+  "domain": "Healthcare Practitioners and Technical Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0854"
+  ],
+  "scope": "Given one MRI order requisition packet (order, lab line, RIS schedule entry), review the physician's order for completeness, currency, contrast safety and match to the scheduled exam, then output a JSON decision on whether the prescribed exam is confirmed.",
+  "tags": [
+    "mri",
+    "physician-order",
+    "radiology",
+    "order-review"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is an MRI order requisition with the patient's lab line and the scheduled exam. Review the physician's order and tell me whether the prescribed exam can be confirmed, and if not, why not.",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "order_number": {
+        "type": "string",
+        "x-from-fact": "order_number",
+        "description": "Order number copied from the requisition."
+      },
+      "prescribed_region": {
+        "type": "string",
+        "enum": [
+          "brain",
+          "cervical_spine",
+          "lumbar_spine",
+          "knee",
+          "shoulder",
+          "abdomen"
+        ],
+        "description": "Body region the physician ordered."
+      },
+      "prescribed_contrast": {
+        "type": "string",
+        "enum": [
+          "no_contrast",
+          "with_contrast",
+          "both"
+        ],
+        "description": "Contrast the physician ordered."
+      },
+      "signature_check": {
+        "type": "string",
+        "enum": [
+          "pass",
+          "fail"
+        ],
+        "description": "pass if the order is signed."
+      },
+      "indication_check": {
+        "type": "string",
+        "enum": [
+          "pass",
+          "fail"
+        ],
+        "description": "pass if a clinical indication is given."
+      },
+      "laterality_check": {
+        "type": "string",
+        "enum": [
+          "pass",
+          "fail",
+          "not_needed"
+        ],
+        "description": "Side check for knee or shoulder only."
+      },
+      "order_date_check": {
+        "type": "string",
+        "enum": [
+          "pass",
+          "fail"
+        ],
+        "description": "pass if the exam date is 0 to 90 days after the order date."
+      },
+      "contrast_safety_check": {
+        "type": "string",
+        "enum": [
+          "pass",
+          "fail",
+          "not_needed"
+        ],
+        "description": "eGFR check when contrast is ordered."
+      },
+      "schedule_check": {
+        "type": "string",
+        "enum": [
+          "pass",
+          "fail"
+        ],
+        "description": "pass if the scheduled exam matches the order."
+      },
+      "decision": {
+        "type": "string",
+        "enum": [
+          "confirm_exam",
+          "return_to_physician",
+          "hold_contrast_safety",
+          "correct_schedule"
+        ],
+        "description": "Final review outcome."
+      }
+    },
+    "required": [
+      "order_number",
+      "prescribed_region",
+      "prescribed_contrast",
+      "signature_check",
+      "indication_check",
+      "laterality_check",
+      "order_date_check",
+      "contrast_safety_check",
+      "schedule_check",
+      "decision"
+    ],
+    "additionalProperties": false
+  },
+  "facts_schema": {
+    "type": "object",
+    "properties": {
+      "order_number": {
+        "type": "string",
+        "description": "The order number exactly as printed on the requisition, with its prefix (`ORD-70412`)."
+      },
+      "order_date": {
+        "type": "string",
+        "description": "The date the physician wrote the order, written YYYY-MM-DD (`2025-02-10`)."
+      },
+      "exam_date": {
+        "type": "string",
+        "description": "The scheduled exam date from the RIS schedule entry, written YYYY-MM-DD (`2025-03-04`)."
+      },
+      "signature": {
+        "type": "string",
+        "enum": [
+          "yes",
+          "no"
+        ],
+        "x-cues": {
+          "yes": [
+            "Electronically signed by",
+            "e-signed"
+          ],
+          "no": [
+            "NOT SIGNED",
+            "signature missing",
+            "unsigned"
+          ]
+        },
+        "description": "Whether the order carries the physician's signature."
+      },
+      "indication": {
+        "type": "string",
+        "enum": [
+          "yes",
+          "no"
+        ],
+        "x-cues": {
+          "yes": [
+            "Clinical indication: given",
+            "reason for exam stated"
+          ],
+          "no": [
+            "Clinical indication: not provided",
+            "reason for exam left blank"
+          ]
+        },
+        "description": "Whether a clinical indication / reason for exam is written on the order."
+      },
+      "ordered_region": {
+        "type": "string",
+        "enum": [
+          "brain",
+          "cervical_spine",
+          "lumbar_spine",
+          "knee",
+          "shoulder",
+          "abdomen"
+        ],
+        "x-cues": {
+          "brain": [
+            "MRI brain",
+            "MRI head"
+          ],
+          "cervical_spine": [
+            "cervical spine",
+            "C-spine"
+          ],
+          "lumbar_spine": [
+            "lumbar spine",
+            "L-spine"
+          ],
+          "knee": [
+            "knee"
+          ],
+          "shoulder": [
+            "shoulder"
+          ],
+          "abdomen": [
+            "abdomen"
+          ]
+        },
+        "description": "Body region in the exam the physician ordered."
+      },
+      "ordered_contrast": {
+        "type": "string",
+        "enum": [
+          "no_contrast",
+          "with_contrast",
+          "both"
+        ],
+        "x-cues": {
+          "no_contrast": [
+            "without contrast",
+            "w/o contrast",
+            "non-contrast"
+          ],
+          "with_contrast": [
+            "with contrast",
+            "with IV contrast",
+            "w/ contrast"
+          ],
+          "both": [
+            "without and with contrast",
+            "w/o and w/ contrast",
+            "pre and post contrast"
+          ]
+        },
+        "description": "Contrast in the ordered exam."
+      },
+      "ordered_laterality": {
+        "type": "string",
+        "enum": [
+          "left",
+          "right",
+          "bilateral",
+          "not_stated",
+          "not_applicable"
+        ],
+        "x-cues": {
+          "left": [
+            "left",
+            "LT"
+          ],
+          "right": [
+            "right",
+            "RT"
+          ],
+          "bilateral": [
+            "bilateral",
+            "both sides"
+          ],
+          "not_stated": [
+            "side not stated",
+            "laterality blank"
+          ],
+          "not_applicable": [
+            "N/A",
+            "midline"
+          ]
+        },
+        "description": "Side written on the order."
+      },
+      "scheduled_region": {
+        "type": "string",
+        "enum": [
+          "brain",
+          "cervical_spine",
+          "lumbar_spine",
+          "knee",
+          "shoulder",
+          "abdomen"
+        ],
+        "x-cues": {
+          "brain": [
+            "MRI brain",
+            "MRI head"
+          ],
+          "cervical_spine": [
+            "cervical spine",
+            "C-spine"
+          ],
+          "lumbar_spine": [
+            "lumbar spine",
+            "L-spine"
+          ],
+          "knee": [
+            "knee"
+          ],
+          "shoulder": [
+            "shoulder"
+          ],
+          "abdomen": [
+            "abdomen"
+          ]
+        },
+        "description": "Body region of the exam booked in the RIS schedule entry."
+      },
+      "scheduled_contrast": {
+        "type": "string",
+        "enum": [
+          "no_contrast",
+          "with_contrast",
+          "both"
+        ],
+        "x-cues": {
+          "no_contrast": [
+            "without contrast",
+            "w/o contrast",
+            "non-contrast"
+          ],
+          "with_contrast": [
+            "with contrast",
+            "with IV contrast",
+            "w/ contrast"
+          ],
+          "both": [
+            "without and with contrast",
+            "w/o and w/ contrast",
+            "pre and post contrast"
+          ]
+        },
+        "description": "Contrast of the booked exam in the RIS schedule entry."
+      },
+      "scheduled_laterality": {
+        "type": "string",
+        "enum": [
+          "left",
+          "right",
+          "bilateral",
+          "not_stated",
+          "not_applicable"
+        ],
+        "x-cues": {
+          "left": [
+            "left",
+            "LT"
+          ],
+          "right": [
+            "right",
+            "RT"
+          ],
+          "bilateral": [
+            "bilateral",
+            "both sides"
+          ],
+          "not_stated": [
+            "side not stated",
+            "laterality blank"
+          ],
+          "not_applicable": [
+            "N/A",
+            "midline"
+          ]
+        },
+        "description": "Side of the booked exam in the RIS schedule entry."
+      },
+      "egfr": {
+        "type": "integer",
+        "description": "The patient's eGFR in mL/min/1.73m2 from the lab line, digits only, no unit (`74`)."
+      }
+    },
+    "required": [
+      "order_number",
+      "order_date",
+      "exam_date",
+      "signature",
+      "indication",
+      "ordered_region",
+      "ordered_contrast",
+      "ordered_laterality",
+      "scheduled_region",
+      "scheduled_contrast",
+      "scheduled_laterality",
+      "egfr"
+    ],
+    "additionalProperties": false
+  },
+  "facts_examples": [
+    {
+      "order_number": "ORD-70412",
+      "order_date": "2025-02-10",
+      "exam_date": "2025-03-04",
+      "signature": "yes",
+      "indication": "yes",
+      "ordered_region": "knee",
+      "ordered_contrast": "no_contrast",
+      "ordered_laterality": "right",
+      "scheduled_region": "knee",
+      "scheduled_contrast": "no_contrast",
+      "scheduled_laterality": "right",
+      "egfr": 74
+    },
+    {
+      "order_number": "ORD-55198",
+      "order_date": "2025-05-02",
+      "exam_date": "2025-05-20",
+      "signature": "no",
+      "indication": "yes",
+      "ordered_region": "abdomen",
+      "ordered_contrast": "both",
+      "ordered_laterality": "not_applicable",
+      "scheduled_region": "abdomen",
+      "scheduled_contrast": "with_contrast",
+      "scheduled_laterality": "not_applicable",
+      "egfr": 24
+    }
+  ],
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "23974"
+  ]
+}
