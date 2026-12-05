@@ -1,0 +1,171 @@
+{
+  "id": "s0894",
+  "title": "Validate known intelligence with data from other sources",
+  "domain": "Protective Service Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0894"
+  ],
+  "scope": "Given a known intelligence report and a set of corroborating source records from other sources, decide whether each claim in the report is validated, contradicted, or unconfirmed, and report the matching source and the count of corroborating sources.",
+  "tags": [
+    "intelligence",
+    "validation",
+    "corroboration",
+    "analysis"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Validate a known intelligence report against data from other sources. For each claim, say whether other sources confirm, contradict, or do not address it, and list the supporting sources.",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "report_id": {
+        "type": "string",
+        "x-from-fact": "report_id"
+      },
+      "overall_status": {
+        "type": "string",
+        "enum": [
+          "validated",
+          "contradicted",
+          "unconfirmed",
+          "mixed"
+        ]
+      },
+      "corroborating_sources": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "claims": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "claim_id": {
+              "type": "string",
+              "x-from-fact": "claims[].claim_id"
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "validated",
+                "contradicted",
+                "unconfirmed"
+              ]
+            },
+            "source_id": {
+              "type": "string",
+              "x-from-fact": "claims[].source_id"
+            }
+          },
+          "required": [
+            "claim_id",
+            "status",
+            "source_id"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": [
+      "report_id",
+      "overall_status",
+      "corroborating_sources",
+      "claims"
+    ],
+    "additionalProperties": false
+  },
+  "facts_schema": {
+    "type": "object",
+    "properties": {
+      "report_id": {
+        "type": "string",
+        "description": "The identifier of the known intelligence report exactly as written (e.g. `IR-2041`)."
+      },
+      "claims": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "claim_id": {
+              "type": "string",
+              "description": "The claim label exactly as written (e.g. `C1`)."
+            },
+            "source_id": {
+              "type": "string",
+              "description": "The identifier of the source that the claim is checked against, exactly as written."
+            },
+            "verdict": {
+              "type": "string",
+              "enum": [
+                "validated",
+                "contradicted",
+                "unconfirmed"
+              ],
+              "x-cues": {
+                "validated": [
+                  "confirmed by",
+                  "corroborated by",
+                  "matches"
+                ],
+                "contradicted": [
+                  "contradicted by",
+                  "refuted by",
+                  "conflicts with"
+                ],
+                "unconfirmed": [
+                  "no mention",
+                  "not addressed",
+                  "unconfirmed"
+                ]
+              }
+            }
+          },
+          "required": [
+            "claim_id",
+            "source_id",
+            "verdict"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "corroborating_sources": {
+        "type": "integer",
+        "description": "The number of distinct other sources that were consulted, as stated."
+      }
+    },
+    "required": [
+      "report_id",
+      "claims",
+      "corroborating_sources"
+    ],
+    "additionalProperties": false
+  },
+  "facts_examples": [
+    {
+      "report_id": "IR-7731",
+      "claims": [
+        {
+          "claim_id": "C1",
+          "source_id": "S-204",
+          "verdict": "validated"
+        },
+        {
+          "claim_id": "C2",
+          "source_id": "S-118",
+          "verdict": "contradicted"
+        }
+      ],
+      "corroborating_sources": 3
+    }
+  ],
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "17555"
+  ]
+}
