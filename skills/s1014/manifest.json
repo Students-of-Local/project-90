@@ -1,0 +1,153 @@
+{
+  "id": "s1014",
+  "title": "Report all positions or trading results",
+  "domain": "Sales and Related Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s1014"
+  ],
+  "scope": "Given a trading desk blotter or position statement, report every open position and the trading result (realized and unrealized P&L) for each line.",
+  "tags": [
+    "positions",
+    "trading results",
+    "pnl",
+    "securities"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is a trading blotter. Report all open positions and the trading result for each.",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "positions": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "instrument": {
+              "type": "string",
+              "x-from-fact": "positions[].instrument"
+            },
+            "side": {
+              "type": "string",
+              "enum": [
+                "long",
+                "short"
+              ]
+            },
+            "quantity": {
+              "type": "integer"
+            },
+            "realized_pnl": {
+              "type": "number"
+            },
+            "unrealized_pnl": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "instrument",
+            "side",
+            "quantity",
+            "realized_pnl",
+            "unrealized_pnl"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": [
+      "positions"
+    ],
+    "additionalProperties": false
+  },
+  "facts_schema": {
+    "type": "object",
+    "properties": {
+      "positions": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "instrument": {
+              "type": "string",
+              "description": "the instrument name or ticker exactly as written"
+            },
+            "side": {
+              "type": "string",
+              "enum": [
+                "long",
+                "short"
+              ],
+              "x-cues": {
+                "long": [
+                  "long",
+                  "bought",
+                  "buy"
+                ],
+                "short": [
+                  "short",
+                  "sold",
+                  "sell"
+                ]
+              }
+            },
+            "quantity": {
+              "type": "integer",
+              "description": "open units held, positive integer"
+            },
+            "realized_pnl": {
+              "type": "number",
+              "description": "realized profit or loss in currency units"
+            },
+            "unrealized_pnl": {
+              "type": "number",
+              "description": "unrealized profit or loss in currency units"
+            }
+          },
+          "required": [
+            "instrument",
+            "side",
+            "quantity",
+            "realized_pnl",
+            "unrealized_pnl"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": [
+      "positions"
+    ],
+    "additionalProperties": false
+  },
+  "facts_examples": [
+    {
+      "positions": [
+        {
+          "instrument": "Harbor Supply Co",
+          "side": "long",
+          "quantity": 300,
+          "realized_pnl": 1250.5,
+          "unrealized_pnl": -320.0
+        },
+        {
+          "instrument": "QTX Index Fund",
+          "side": "short",
+          "quantity": 45,
+          "realized_pnl": 0.0,
+          "unrealized_pnl": 87.25
+        }
+      ]
+    }
+  ],
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "23198"
+  ]
+}
