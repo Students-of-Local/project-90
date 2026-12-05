@@ -1,0 +1,233 @@
+{
+  "id": "s0533",
+  "title": "Bioinformatics: call differential expression in a raw molecular dataset table",
+  "domain": "Life, Physical, and Social Science Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0533"
+  ],
+  "scope": "Read a raw molecular dataset export (microarray probe intensities, proteomics abundances or sequencing counts for control and treated groups, with p-values and analysis cutoffs) and output a per-feature call (upregulated, downregulated, not_significant, low_signal) plus summary counts and a dataset verdict as one JSON object.",
+  "tags": [
+    "bioinformatics",
+    "microarray",
+    "proteomics",
+    "genomics",
+    "differential-expression"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is a raw expression table from a microarray or proteomics run with control and treated values, p-values and the analysis cutoffs. Analyze it: call each gene or protein upregulated, downregulated, not significant or low signal, and count each call.",
+  "facts_schema": {
+    "type": "object",
+    "properties": {
+      "dataset_id": {
+        "type": "string",
+        "description": "The dataset or run name exactly as written in the export header, with its capitalization and punctuation (for example `Harbor Lung Pilot`). No labels such as `Dataset:`."
+      },
+      "genes": {
+        "type": "array",
+        "description": "One entry per feature row (gene, probe or protein) of the data table, in the order the rows appear. The export may be a microarray intensity table, a proteomics abundance table or a sequencing count table.",
+        "items": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "description": "The feature identifier exactly as written in the row (for example `TP53` or `Olfr12`), with no surrounding spaces or quotes."
+            },
+            "control": {
+              "type": "number",
+              "description": "Mean control-group signal (intensity, abundance or normalized count) as written, no units. Not negative."
+            },
+            "treated": {
+              "type": "number",
+              "description": "Mean treated-group signal as written, no units. Not negative."
+            },
+            "p_value": {
+              "type": "number",
+              "description": "The raw test p-value for the row as written (a decimal between 0 and 1, not a percent)."
+            }
+          },
+          "required": [
+            "name",
+            "control",
+            "treated",
+            "p_value"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "fold_cutoff": {
+        "type": "number",
+        "description": "The fold-change cutoff from the analysis plan as a plain ratio (for example 2 or 1.5), at least 1. Not a log value."
+      },
+      "p_cutoff": {
+        "type": "number",
+        "description": "The significance cutoff for the p-value as a decimal (for example 0.05)."
+      },
+      "background": {
+        "type": "number",
+        "description": "The background (noise floor) signal level from the analysis plan, same scale as the control and treated columns."
+      }
+    },
+    "required": [
+      "dataset_id",
+      "genes",
+      "fold_cutoff",
+      "p_cutoff",
+      "background"
+    ],
+    "additionalProperties": false
+  },
+  "facts_examples": [
+    {
+      "dataset_id": "Harbor Lung Pilot",
+      "genes": [
+        {
+          "name": "TP53",
+          "control": 200,
+          "treated": 640,
+          "p_value": 0.001
+        },
+        {
+          "name": "MYC",
+          "control": 500,
+          "treated": 180,
+          "p_value": 0.01
+        },
+        {
+          "name": "GAPDH",
+          "control": 900,
+          "treated": 950,
+          "p_value": 0.4
+        },
+        {
+          "name": "Olfr12",
+          "control": 40,
+          "treated": 60,
+          "p_value": 0.02
+        },
+        {
+          "name": "IL6",
+          "control": 300,
+          "treated": 500,
+          "p_value": 0.03
+        }
+      ],
+      "fold_cutoff": 2,
+      "p_cutoff": 0.05,
+      "background": 100
+    },
+    {
+      "dataset_id": "Mesa Serum Proteome Run 4",
+      "genes": [
+        {
+          "name": "ALB",
+          "control": 1200.5,
+          "treated": 1190.2,
+          "p_value": 0.62
+        },
+        {
+          "name": "CRP",
+          "control": 85.4,
+          "treated": 410.8,
+          "p_value": 0.0003
+        },
+        {
+          "name": "APOA1",
+          "control": 760,
+          "treated": 505,
+          "p_value": 0.049
+        }
+      ],
+      "fold_cutoff": 1.5,
+      "p_cutoff": 0.05,
+      "background": 50
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "dataset_id": {
+        "type": "string",
+        "x-from-fact": "dataset_id",
+        "description": "The dataset name copied exactly."
+      },
+      "calls": {
+        "type": "array",
+        "description": "One entry per table row, in input order.",
+        "items": {
+          "type": "object",
+          "properties": {
+            "gene": {
+              "type": "string",
+              "x-from-fact": "genes[].name",
+              "description": "Feature name copied exactly."
+            },
+            "call": {
+              "type": "string",
+              "enum": [
+                "upregulated",
+                "downregulated",
+                "not_significant",
+                "low_signal"
+              ],
+              "description": "The call for this row."
+            }
+          },
+          "required": [
+            "gene",
+            "call"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "up_count": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Number of upregulated rows."
+      },
+      "down_count": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Number of downregulated rows."
+      },
+      "not_significant_count": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Number of not_significant rows."
+      },
+      "low_signal_count": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Number of low_signal rows."
+      },
+      "verdict": {
+        "type": "string",
+        "enum": [
+          "differential_expression_found",
+          "no_differential_expression"
+        ],
+        "description": "differential_expression_found when up_count plus down_count is at least 1, otherwise no_differential_expression."
+      }
+    },
+    "required": [
+      "dataset_id",
+      "calls",
+      "up_count",
+      "down_count",
+      "not_significant_count",
+      "low_signal_count",
+      "verdict"
+    ],
+    "additionalProperties": false
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "16795"
+  ]
+}
