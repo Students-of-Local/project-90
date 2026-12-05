@@ -1,0 +1,314 @@
+{
+  "id": "s1374",
+  "title": "Prepress page make-up: enter, size and position text blocks across pages",
+  "domain": "Production Occupations",
+  "version": "0.2.0",
+  "fulfills": [
+    "s1374"
+  ],
+  "scope": "Given a prepress job ticket and copy-fit sheet (page size, margins, type metrics, text blocks with requested sizes), enter each text block, alter its point size to fit the column, position it on a page, and arrange the blocks across pages. Output is one JSON layout object.",
+  "tags": [
+    "prepress",
+    "page layout",
+    "copyfitting",
+    "typesetting",
+    "point size"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1800,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is a job ticket and copy-fit sheet for a printed piece. Enter each text block, shrink the type where it does not fit the line width, position every block on the page and start new pages where needed. Give me the final layout.",
+  "facts_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "job_name",
+      "page_width_pt",
+      "page_height_pt",
+      "margin_top_pt",
+      "margin_bottom_pt",
+      "margin_left_pt",
+      "margin_right_pt",
+      "char_width_pct",
+      "leading_add_pt",
+      "gap_pt",
+      "min_size_pt",
+      "blocks"
+    ],
+    "properties": {
+      "job_name": {
+        "type": "string",
+        "description": "Job title exactly as printed in the job ticket header, with original capitalization and no quotes (for example `Harbor Supply Co Spring Flyer`)."
+      },
+      "page_width_pt": {
+        "type": "integer",
+        "description": "Trim page width in points, digits only (612)."
+      },
+      "page_height_pt": {
+        "type": "integer",
+        "description": "Trim page height in points, digits only (792)."
+      },
+      "margin_top_pt": {
+        "type": "integer",
+        "description": "Top margin in points, digits only."
+      },
+      "margin_bottom_pt": {
+        "type": "integer",
+        "description": "Bottom margin in points, digits only."
+      },
+      "margin_left_pt": {
+        "type": "integer",
+        "description": "Left margin in points, digits only."
+      },
+      "margin_right_pt": {
+        "type": "integer",
+        "description": "Right margin in points, digits only."
+      },
+      "char_width_pct": {
+        "type": "integer",
+        "x-percent": true,
+        "description": "Average character width as a percent of the point size, stated as N% (50% means a 20 pt line has 10 pt wide characters)."
+      },
+      "leading_add_pt": {
+        "type": "integer",
+        "description": "Points added to the type size to get one line height (leading = size + this value)."
+      },
+      "gap_pt": {
+        "type": "integer",
+        "description": "Vertical space in points left between one block and the next."
+      },
+      "min_size_pt": {
+        "type": "integer",
+        "description": "Smallest point size the job allows for any block."
+      },
+      "blocks": {
+        "type": "array",
+        "description": "The copy-fit sheet rows, 3 to 9 text blocks, in sheet order.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "text",
+            "chars",
+            "requested_size_pt",
+            "indent_pt",
+            "start"
+          ],
+          "properties": {
+            "text": {
+              "type": "string",
+              "description": "The copy line exactly as typed in the Text column, original capitalization and punctuation, without surrounding quotes."
+            },
+            "chars": {
+              "type": "integer",
+              "description": "Character count from the Chars column (spaces included) for this text."
+            },
+            "requested_size_pt": {
+              "type": "integer",
+              "description": "Point size requested by the designer for this block, digits only."
+            },
+            "indent_pt": {
+              "type": "integer",
+              "description": "Indent from the left margin in points, 0 when flush with the margin."
+            },
+            "start": {
+              "type": "string",
+              "enum": [
+                "new_page",
+                "flow"
+              ],
+              "x-cues": {
+                "new_page": [
+                  "NEW PAGE",
+                  "starts a new page",
+                  "page break before"
+                ],
+                "flow": [
+                  "FLOW",
+                  "follows previous",
+                  "same page if it fits"
+                ]
+              },
+              "description": "new_page: the sheet says this block must begin a new page. flow: the block follows the previous block and only moves to a new page if it does not fit."
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "job_name": "Harbor Supply Co Spring Flyer",
+      "page_width_pt": 612,
+      "page_height_pt": 792,
+      "margin_top_pt": 54,
+      "margin_bottom_pt": 54,
+      "margin_left_pt": 54,
+      "margin_right_pt": 54,
+      "char_width_pct": 50,
+      "leading_add_pt": 4,
+      "gap_pt": 10,
+      "min_size_pt": 16,
+      "blocks": [
+        {
+          "text": "Spring Clearance Sale",
+          "chars": 21,
+          "requested_size_pt": 48,
+          "indent_pt": 0,
+          "start": "flow"
+        },
+        {
+          "text": "Dock lines, cleats and bumpers",
+          "chars": 30,
+          "requested_size_pt": 24,
+          "indent_pt": 0,
+          "start": "flow"
+        },
+        {
+          "text": "Sale ends Sunday at all Harbor Supply Co stores",
+          "chars": 47,
+          "requested_size_pt": 36,
+          "indent_pt": 18,
+          "start": "flow"
+        },
+        {
+          "text": "Free delivery on orders over 200 dollars within the harbor district",
+          "chars": 67,
+          "requested_size_pt": 18,
+          "indent_pt": 0,
+          "start": "flow"
+        },
+        {
+          "text": "Open daily 8 to 6",
+          "chars": 17,
+          "requested_size_pt": 30,
+          "indent_pt": 0,
+          "start": "new_page"
+        }
+      ]
+    },
+    {
+      "job_name": "Quillon Garden Club Newsletter",
+      "page_width_pt": 595,
+      "page_height_pt": 842,
+      "margin_top_pt": 40,
+      "margin_bottom_pt": 50,
+      "margin_left_pt": 36,
+      "margin_right_pt": 36,
+      "char_width_pct": 55,
+      "leading_add_pt": 3,
+      "gap_pt": 8,
+      "min_size_pt": 9,
+      "blocks": [
+        {
+          "text": "Autumn Bulb Swap",
+          "chars": 16,
+          "requested_size_pt": 60,
+          "indent_pt": 0,
+          "start": "flow"
+        },
+        {
+          "text": "Saturday 14 October at the Quillon Depot hall",
+          "chars": 45,
+          "requested_size_pt": 30,
+          "indent_pt": 0,
+          "start": "flow"
+        },
+        {
+          "text": "Bring labeled bulbs in paper bags",
+          "chars": 33,
+          "requested_size_pt": 20,
+          "indent_pt": 12,
+          "start": "flow"
+        },
+        {
+          "text": "Volunteers needed for the seed table and the tea stand all afternoon",
+          "chars": 68,
+          "requested_size_pt": 14,
+          "indent_pt": 0,
+          "start": "flow"
+        }
+      ]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "job_name",
+      "page_count",
+      "text_width_pt",
+      "blocks"
+    ],
+    "properties": {
+      "job_name": {
+        "type": "string",
+        "x-from-fact": "job_name"
+      },
+      "page_count": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "text_width_pt": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "blocks": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "text",
+            "size_pt",
+            "lines",
+            "page",
+            "x_pt",
+            "y_pt",
+            "fit"
+          ],
+          "properties": {
+            "text": {
+              "type": "string",
+              "x-from-fact": "blocks[].text"
+            },
+            "size_pt": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "lines": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "page": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "x_pt": {
+              "type": "integer"
+            },
+            "y_pt": {
+              "type": "integer"
+            },
+            "fit": {
+              "type": "string",
+              "enum": [
+                "as_requested",
+                "reduced",
+                "set_to_minimum"
+              ]
+            }
+          }
+        }
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "10403"
+  ]
+}
