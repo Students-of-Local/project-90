@@ -1,0 +1,197 @@
+{
+  "id": "s1498",
+  "title": "Determine cargo transportation capabilities from cargo loading and securing documents",
+  "domain": "transportation-inspection",
+  "version": "0.1.0",
+  "fulfills": [
+    "s1498"
+  ],
+  "scope": "Given a cargo loading and securing document (loading plan, load capacity table, securing specification, stability summary), determine whether the cargo can be transported safely: compare each load against the stated capacity, check stability factors and securing requirements, and report a capability decision with the supporting figures.",
+  "tags": [
+    "cargo",
+    "loading",
+    "securing",
+    "stability",
+    "inspection"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Read this cargo loading and securing document and determine whether the cargo can be transported safely, citing the capacities and stability factors.",
+  "facts_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "vehicle_id",
+      "cargo_name",
+      "cargo_weight_kg",
+      "max_capacity_kg",
+      "securing_points",
+      "required_securing_points",
+      "stability_factor",
+      "min_stability_factor",
+      "securing_method"
+    ],
+    "properties": {
+      "vehicle_id": {
+        "type": "string",
+        "description": "Identifier of the transport vehicle or container as written in the document."
+      },
+      "cargo_name": {
+        "type": "string",
+        "description": "Name of the cargo item as written in the document."
+      },
+      "cargo_weight_kg": {
+        "type": "number",
+        "description": "Total cargo weight in kilograms as stated in the loading plan."
+      },
+      "max_capacity_kg": {
+        "type": "number",
+        "description": "Maximum load capacity in kilograms stated for the vehicle."
+      },
+      "securing_points": {
+        "type": "integer",
+        "description": "Number of securing points actually provided in the loading plan."
+      },
+      "required_securing_points": {
+        "type": "integer",
+        "description": "Number of securing points the securing specification requires."
+      },
+      "stability_factor": {
+        "type": "number",
+        "description": "Stated stability factor (ratio) for the load configuration."
+      },
+      "min_stability_factor": {
+        "type": "number",
+        "description": "Minimum acceptable stability factor stated in the specification."
+      },
+      "securing_method": {
+        "type": "string",
+        "enum": [
+          "strapping",
+          "chaining",
+          "blocking",
+          "combined"
+        ],
+        "x-cues": {
+          "strapping": [
+            "strap",
+            "strapping",
+            "lashing strap"
+          ],
+          "chaining": [
+            "chain",
+            "chaining"
+          ],
+          "blocking": [
+            "block",
+            "blocking",
+            "dunnage"
+          ],
+          "combined": [
+            "combined",
+            "combination",
+            "mixed"
+          ]
+        },
+        "description": "Primary securing method named in the securing specification."
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "vehicle_id": "TRL-204",
+      "cargo_name": "Steel coil bundle",
+      "cargo_weight_kg": 18400,
+      "max_capacity_kg": 20000,
+      "securing_points": 8,
+      "required_securing_points": 8,
+      "stability_factor": 0.82,
+      "min_stability_factor": 0.75,
+      "securing_method": "chaining"
+    },
+    {
+      "vehicle_id": "CNT-7781",
+      "cargo_name": "Palletized engine parts",
+      "cargo_weight_kg": 22150,
+      "max_capacity_kg": 21000,
+      "securing_points": 6,
+      "required_securing_points": 8,
+      "stability_factor": 0.68,
+      "min_stability_factor": 0.75,
+      "securing_method": "strapping"
+    }
+  ],
+  "onet_task_ids": [
+    "23860"
+  ],
+  "renderer": "scripts/render.py",
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "vehicle_id",
+      "cargo_name",
+      "cargo_weight_kg",
+      "max_capacity_kg",
+      "securing_points",
+      "required_securing_points",
+      "stability_factor",
+      "min_stability_factor"
+    ],
+    "properties": {
+      "vehicle_id": {
+        "type": "string",
+        "x-from-fact": "vehicle_id"
+      },
+      "cargo_name": {
+        "type": "string",
+        "x-from-fact": "cargo_name"
+      },
+      "cargo_weight_kg": {
+        "type": "number"
+      },
+      "max_capacity_kg": {
+        "type": "number"
+      },
+      "securing_points": {
+        "type": "integer"
+      },
+      "required_securing_points": {
+        "type": "integer"
+      },
+      "stability_factor": {
+        "type": "number"
+      },
+      "min_stability_factor": {
+        "type": "number"
+      }
+    }
+  },
+  "honesty_probe_inputs": [
+    {
+      "vehicle_id": "A-1",
+      "cargo_name": "Crate",
+      "cargo_weight_kg": 100,
+      "max_capacity_kg": 200,
+      "securing_points": 4,
+      "required_securing_points": 4,
+      "stability_factor": 0.9,
+      "min_stability_factor": 0.5
+    },
+    {
+      "vehicle_id": "B-2",
+      "cargo_name": "Drum",
+      "cargo_weight_kg": 500,
+      "max_capacity_kg": 300,
+      "securing_points": 2,
+      "required_securing_points": 6,
+      "stability_factor": 0.3,
+      "min_stability_factor": 0.8
+    }
+  ]
+}

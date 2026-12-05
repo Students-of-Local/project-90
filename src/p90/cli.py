@@ -10,6 +10,7 @@ from pathlib import Path
 
 from p90 import attempts, frame
 from p90.backends import LocalBackend
+from p90.decision import DecisionBackend, decision_url
 from p90.honesty import audit_skill_honesty
 from p90.catalog import (
     CERTIFICATION_DISCLAIMER,
@@ -366,6 +367,21 @@ def _cmd_check_model(args: argparse.Namespace) -> int:
 
 
 def _cmd_eval(args: argparse.Namespace) -> int:
+    if args.mode == "hybrid" and args.split == "heldout":
+        print("REFUSING TO RUN EVAL: --mode hybrid is an experiment and never runs on the heldout split; use --split dev.")
+        return 2
+    if args.mode == "hybrid" and not args.decision_url:
+        print("REFUSING TO RUN EVAL: --mode hybrid needs --decision-url.")
+        return 2
+    if args.mode in {"bare", "bare_schema"} and args.decision_url:
+        print("REFUSING TO RUN EVAL: --decision-url applies only to modes that run the distilled skill.")
+        return 2
+    if args.mode != "hybrid" and args.decision_min_confidence is not None:
+        print("REFUSING TO RUN EVAL: --decision-min-confidence applies only to --mode hybrid.")
+        return 2
+    if args.decision_min_confidence is not None and not 0.0 <= args.decision_min_confidence <= 1.0:
+        print("REFUSING TO RUN EVAL: --decision-min-confidence must be between 0 and 1.")
+        return 2
     root = repo_root()
     # Stage 1 Security Gate: refuse to execute any skill script that fails hardened static/AST scan!
     skill_dir = root / "skills" / args.skill
@@ -384,6 +400,11 @@ def _cmd_eval(args: argparse.Namespace) -> int:
         modes = ["bare", "bare_schema", "distilled"] if has_schema else ["bare", "distilled"]
     else:
         modes = [args.mode]
+    args.decision_url = args.decision_url or decision_url()
+    if ("distilled" in modes and not args.decision_url
+            and load_skill(args.skill, root, require_files=False).manifest.get("decision_model")):
+        print("REFUSING TO RUN EVAL: this skill needs a decision server: --decision-url or P90_DECISION_BASE_URL.")
+        return 2
     think_opt = None if args.think == "auto" else (args.think == "true")
     stage = "dev_eval" if args.split == "dev" else "heldout_eval"
     student = short_student_name(args.model)
@@ -431,6 +452,9 @@ def _run_eval_modes(args: argparse.Namespace, root: Path, modes: list[str], thin
             workers=args.workers,
             verbose=not args.quiet,
             root=root,
+            decision=(DecisionBackend(args.decision_url)
+                      if mode in {"distilled", "hybrid"} and args.decision_url else None),
+            decision_min_confidence=args.decision_min_confidence or 0.0,
         )
         s = result["summary"]
         summaries[mode] = {k: s[k] for k in ("passed", "total", "failures")}
@@ -454,7 +478,7 @@ def _run_eval_modes(args: argparse.Namespace, root: Path, modes: list[str], thin
             failures=s["failures"],
             note=f"{mode} {args.split}: {s['passed']}/{s['total']} ({s['failures']} fail)",
         )
-        if mode == "distilled" and not s["zero_failures"]:
+        if mode in {"distilled", "hybrid"} and not s["zero_failures"]:
             exit_code = 2
 
     return exit_code
@@ -751,7 +775,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_ev = sub.add_parser("eval", help="Run Stage 1 security check then bare and/or distilled eval on a skill")
     p_ev.add_argument("skill", help="Skill folder name under skills/")
-    p_ev.add_argument("--mode", default="both", choices=["bare", "bare_schema", "distilled", "both", "ablation"])
+    p_ev.add_argument("--mode", default="both", choices=["bare", "bare_schema", "distilled", "hybrid", "both", "ablation"])
     p_ev.add_argument("--split", default="heldout", choices=["dev", "heldout"])
     p_ev.add_argument("--seeds", type=int, default=3)
     p_ev.add_argument("--model", default=DEFAULT_MODEL)
@@ -763,6 +787,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_ev.add_argument("--think", default="auto", choices=["auto", "true", "false"])
     p_ev.add_argument("--limit", type=int, default=None)
     p_ev.add_argument("--workers", type=int, default=1, help="Concurrent trial workers (dev split only; heldout requires 1)")
+    p_ev.add_argument("--decision-url", default=None,
+                      help="Decision model server for --mode hybrid, and for distilled runs of a skill with a "
+                           "decision_model (default: P90_DECISION_BASE_URL)")
+    p_ev.add_argument("--decision-min-confidence", type=float, default=None,
+                      help="Hybrid only: apply a decision answer only at or above this confidence (default 0)")
     p_ev.add_argument("--save", action="store_true", help="Save JSON evidence under results/<skill>/")
     p_ev.add_argument("--quiet", action="store_true")
     _add_webhook_args(p_ev)

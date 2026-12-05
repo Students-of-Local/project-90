@@ -102,7 +102,8 @@ class StageAllowlist(QueueHarness):
         self.queue.add("ok")
         self.queue.resume(self.runner_writing("dev_eval", "runs/{id}/dev_distilled.json", "{}"), "ok")
         self.assertEqual(self.queue.row("ok")["stage"], "pr")
-        self.assertEqual((self.state / "worktrees" / "ok" / "runs" / "ok" / "dev_distilled.json").read_text(), "{}")
+        self.assertFalse((self.state / "worktrees" / "ok").exists())  # pruned once done; its runs/ files are kept
+        self.assertEqual((self.state / "factory" / "kept-runs" / "ok" / "dev_distilled.json").read_text(), "{}")
 
     def test_dev_eval_may_change_only_the_manifest_fix_keys(self) -> None:
         """A dev fix that wires render.py changes the manifest; the queue itself refuses any other key."""
@@ -132,11 +133,47 @@ class StageAllowlist(QueueHarness):
                 self.queue.resume(runner, family_id)
                 row = self.queue.row(family_id)
                 manifest = self.state / "worktrees" / family_id / "skills" / family_id / "manifest.json"
-                if reason is None:
-                    self.assertEqual((row["stage"], json.loads(manifest.read_text())), ("pr", written))
+                if reason is None:  # done, so its worktree is pruned: read the branch
+                    shown = self.git(self.repo, "show", f"{row['branch']}:skills/{family_id}/manifest.json")
+                    self.assertEqual((row["stage"], json.loads(shown)), ("pr", written))
                 else:
                     self.assertEqual((row["stage"], row["parked_reason"]), ("generator", reason))
                     self.assertEqual(json.loads(manifest.read_text()), spec)  # put back as the spec stage left it
+
+    def test_dev_eval_may_turn_runtime_reads_input_on_and_nothing_more(self) -> None:
+        """A spec from before the factory set runtime_reads_input gets it in dev_eval; only missing or false to true."""
+        spec = {"id": "x", "checker": "scripts/check.py", "max_attempts": 3, "think": False,
+                "output_schema": {"type": "object"}}
+        refused = "dev_eval stage changed a manifest key it may not"
+        cases = {  # family: (manifest the spec stage writes, manifest dev_eval writes, parked reason or None)
+            "missing-on": (spec, {**spec, "runtime_reads_input": True}, None),
+            "false-on": ({**spec, "runtime_reads_input": False}, {**spec, "runtime_reads_input": True}, None),
+            "true-off": ({**spec, "runtime_reads_input": True}, {**spec, "runtime_reads_input": False}, refused),
+            "on-and-more": (spec, {**spec, "runtime_reads_input": True, "max_attempts": 4}, refused),
+            "to-yes": (spec, {**spec, "runtime_reads_input": "yes"}, refused),
+            "yes-on": ({**spec, "runtime_reads_input": "yes"}, {**spec, "runtime_reads_input": True}, refused),
+        }
+        for family_id, (first, written, reason) in cases.items():
+            with self.subTest(family_id):
+                def runner(ctx, first=first, written=written) -> None:
+                    write_cases(ctx)
+                    stage_file(ctx, ctx.stage)
+                    manifest = ctx.worktree / "skills" / ctx.family_id / "manifest.json"
+                    if ctx.stage == "spec":
+                        manifest.write_text(json.dumps(first))
+                    elif ctx.stage == "dev_eval":
+                        manifest.write_text(json.dumps(written))
+
+                self.queue.add(family_id)
+                self.queue.resume(runner, family_id)
+                row = self.queue.row(family_id)
+                manifest = self.state / "worktrees" / family_id / "skills" / family_id / "manifest.json"
+                if reason is None:
+                    shown = self.git(self.repo, "show", f"{row['branch']}:skills/{family_id}/manifest.json")
+                    self.assertEqual((row["stage"], json.loads(shown)), ("pr", written))
+                else:
+                    self.assertEqual((row["stage"], row["parked_reason"]), ("generator", reason))
+                    self.assertEqual(json.loads(manifest.read_text()), first)
 
     def test_a_commit_of_a_path_outside_the_stage_is_refused(self) -> None:
         self.queue.add("f1")

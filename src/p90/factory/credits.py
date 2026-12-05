@@ -8,6 +8,7 @@ from __future__ import annotations
 import logging
 import os
 import threading
+import time
 from collections.abc import Mapping
 from datetime import datetime, timezone
 
@@ -80,9 +81,7 @@ class CreditsEmitter:
         return True
 
     def stop(self) -> None:
-        self._stop.set()
-        if self._thread:
-            self._thread.join(DEADLINE_SECONDS)
+        stop_all(self)
 
     def _work(self, url: str, bearer: str) -> None:
         while True:
@@ -98,3 +97,13 @@ class CreditsEmitter:
             LOG.warning("credits not posted: %s", _format_http_error(exc))
         except Exception as exc:  # the poster never stops the work, and its message may carry a value
             LOG.warning("credits not posted: %s", type(exc).__name__)
+
+
+def stop_all(*posters) -> None:
+    """Signals every poster first, then joins them all against one shared deadline."""
+    for poster in posters:
+        poster._stop.set()
+    end = time.monotonic() + DEADLINE_SECONDS
+    for poster in posters:
+        if poster._thread:
+            poster._thread.join(max(0.0, end - time.monotonic()))
