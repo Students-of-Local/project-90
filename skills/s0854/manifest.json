@@ -1,0 +1,494 @@
+{
+  "id": "s0854",
+  "title": "Magnetic Resonance Imaging Technologists: Review physicians' orders to confirm prescribed exams.",
+  "domain": "Healthcare Practitioners and Technical Occupations",
+  "version": "0.2.0",
+  "fulfills": [
+    "s0854"
+  ],
+  "scope": "Given an MRI worklist of physician orders (exam text, CPT code, signature, patient ID match, implant screening, eGFR), build a per-order JSON worksheet that looks up the correct exam code and confirms the order or holds it for one stated reason.",
+  "tags": [
+    "mri",
+    "radiology",
+    "order review",
+    "cpt",
+    "screening"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1500,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is today's MRI worklist with the physicians' orders. Review each order and tell me which prescribed exams can be confirmed and which must be held, and why.",
+  "facts_schema": {
+    "type": "object",
+    "required": [
+      "orders"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "orders": {
+        "type": "array",
+        "minItems": 3,
+        "maxItems": 5,
+        "description": "The physician orders on the MRI worklist, in the order they are printed. Each one appears in the worklist as a requisition row or block with its exam text, CPT code, signature status, patient ID check, implant screening and lab eGFR.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "order_no",
+            "region",
+            "contrast",
+            "laterality",
+            "code_written",
+            "signed",
+            "patient_match",
+            "implant",
+            "egfr"
+          ],
+          "properties": {
+            "order_no": {
+              "type": "string",
+              "description": "The order number exactly as printed, with its prefix and digits and nothing else (`ORD-48213`)."
+            },
+            "region": {
+              "type": "string",
+              "enum": [
+                "brain",
+                "cervical_spine",
+                "lumbar_spine",
+                "shoulder",
+                "knee",
+                "abdomen"
+              ],
+              "x-cues": {
+                "brain": [
+                  "brain",
+                  "head"
+                ],
+                "cervical_spine": [
+                  "cervical spine",
+                  "C-spine",
+                  "neck"
+                ],
+                "lumbar_spine": [
+                  "lumbar spine",
+                  "L-spine",
+                  "low back"
+                ],
+                "shoulder": [
+                  "shoulder"
+                ],
+                "knee": [
+                  "knee"
+                ],
+                "abdomen": [
+                  "abdomen",
+                  "abd"
+                ]
+              },
+              "x-task-values": {
+                "23974": [
+                  "brain",
+                  "cervical_spine",
+                  "lumbar_spine",
+                  "shoulder",
+                  "knee",
+                  "abdomen"
+                ]
+              },
+              "description": "Body region named in the exam text of the order."
+            },
+            "contrast": {
+              "type": "string",
+              "enum": [
+                "without",
+                "with",
+                "with_and_without"
+              ],
+              "x-cues": {
+                "without": [
+                  "without contrast",
+                  "w/o contrast",
+                  "non-contrast"
+                ],
+                "with": [
+                  "with contrast",
+                  "w/ contrast",
+                  "post-contrast only"
+                ],
+                "with_and_without": [
+                  "with and without contrast",
+                  "w/ and w/o contrast",
+                  "pre and post contrast"
+                ]
+              },
+              "x-task-values": {
+                "23974": [
+                  "without",
+                  "with",
+                  "with_and_without"
+                ]
+              },
+              "description": "Contrast wording in the exam text of the order."
+            },
+            "laterality": {
+              "type": "string",
+              "enum": [
+                "left",
+                "right",
+                "bilateral",
+                "not_stated"
+              ],
+              "x-cues": {
+                "left": [
+                  "left",
+                  "Lt"
+                ],
+                "right": [
+                  "right",
+                  "Rt"
+                ],
+                "bilateral": [
+                  "bilateral",
+                  "bilat"
+                ],
+                "not_stated": [
+                  "side not specified",
+                  "laterality not stated",
+                  "n/a"
+                ]
+              },
+              "x-task-values": {
+                "23974": [
+                  "left",
+                  "right",
+                  "bilateral",
+                  "not_stated"
+                ]
+              },
+              "description": "Side of the body written on the order. Spine, brain and abdomen orders usually show n/a (not_stated)."
+            },
+            "code_written": {
+              "type": "string",
+              "description": "The 5-digit CPT code written on the order by the ordering office, digits only, no `CPT` prefix (`72148`)."
+            },
+            "signed": {
+              "type": "string",
+              "enum": [
+                "yes",
+                "no"
+              ],
+              "x-cues": {
+                "yes": [
+                  "e-signed",
+                  "signed by"
+                ],
+                "no": [
+                  "unsigned",
+                  "signature missing"
+                ]
+              },
+              "x-task-values": {
+                "23974": [
+                  "yes",
+                  "no"
+                ]
+              },
+              "description": "Whether the ordering physician signed the order."
+            },
+            "patient_match": {
+              "type": "string",
+              "enum": [
+                "yes",
+                "no"
+              ],
+              "x-cues": {
+                "yes": [
+                  "name and DOB match"
+                ],
+                "no": [
+                  "DOB mismatch",
+                  "name does not match"
+                ]
+              },
+              "x-task-values": {
+                "23974": [
+                  "yes",
+                  "no"
+                ]
+              },
+              "description": "Whether the patient name and date of birth on the order match the schedule."
+            },
+            "implant": {
+              "type": "string",
+              "enum": [
+                "none",
+                "mr_conditional",
+                "mr_unsafe"
+              ],
+              "x-cues": {
+                "none": [
+                  "no implants"
+                ],
+                "mr_conditional": [
+                  "MR conditional"
+                ],
+                "mr_unsafe": [
+                  "MR unsafe",
+                  "not MR safe"
+                ]
+              },
+              "x-task-values": {
+                "23974": [
+                  "none",
+                  "mr_conditional",
+                  "mr_unsafe"
+                ]
+              },
+              "description": "Implant or device result of the MRI safety screening for this patient."
+            },
+            "egfr": {
+              "type": "integer",
+              "description": "The most recent eGFR lab value in mL/min/1.73 m2 as a whole number, without units (`88`)."
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "orders": [
+        {
+          "order_no": "ORD-30511",
+          "region": "brain",
+          "contrast": "with",
+          "laterality": "not_stated",
+          "code_written": "70552",
+          "signed": "yes",
+          "patient_match": "yes",
+          "implant": "none",
+          "egfr": 92
+        },
+        {
+          "order_no": "ORD-30512",
+          "region": "knee",
+          "contrast": "without",
+          "laterality": "not_stated",
+          "code_written": "73721",
+          "signed": "yes",
+          "patient_match": "yes",
+          "implant": "mr_conditional",
+          "egfr": 41
+        },
+        {
+          "order_no": "ORD-30513",
+          "region": "abdomen",
+          "contrast": "with_and_without",
+          "laterality": "not_stated",
+          "code_written": "74182",
+          "signed": "yes",
+          "patient_match": "yes",
+          "implant": "none",
+          "egfr": 55
+        }
+      ]
+    },
+    {
+      "orders": [
+        {
+          "order_no": "MR-7782",
+          "region": "lumbar_spine",
+          "contrast": "with",
+          "laterality": "not_stated",
+          "code_written": "72149",
+          "signed": "yes",
+          "patient_match": "yes",
+          "implant": "none",
+          "egfr": 30
+        },
+        {
+          "order_no": "MR-7783",
+          "region": "shoulder",
+          "contrast": "without",
+          "laterality": "left",
+          "code_written": "73221",
+          "signed": "no",
+          "patient_match": "yes",
+          "implant": "none",
+          "egfr": 80
+        },
+        {
+          "order_no": "MR-7784",
+          "region": "cervical_spine",
+          "contrast": "without",
+          "laterality": "not_stated",
+          "code_written": "72148",
+          "signed": "yes",
+          "patient_match": "yes",
+          "implant": "mr_unsafe",
+          "egfr": 77
+        },
+        {
+          "order_no": "MR-7785",
+          "region": "knee",
+          "contrast": "with",
+          "laterality": "right",
+          "code_written": "73722",
+          "signed": "yes",
+          "patient_match": "no",
+          "implant": "none",
+          "egfr": 19
+        }
+      ]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "orders"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "orders": {
+        "type": "array",
+        "minItems": 1,
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "order_no",
+            "region",
+            "contrast",
+            "correct_code",
+            "code_written",
+            "laterality",
+            "signed",
+            "patient_match",
+            "implant",
+            "egfr_check",
+            "decision",
+            "reason"
+          ],
+          "properties": {
+            "order_no": {
+              "type": "string",
+              "x-from-fact": "orders[].order_no"
+            },
+            "region": {
+              "type": "string",
+              "enum": [
+                "brain",
+                "cervical_spine",
+                "lumbar_spine",
+                "shoulder",
+                "knee",
+                "abdomen"
+              ]
+            },
+            "contrast": {
+              "type": "string",
+              "enum": [
+                "without",
+                "with",
+                "with_and_without"
+              ]
+            },
+            "correct_code": {
+              "type": "string",
+              "enum": [
+                "70551",
+                "70552",
+                "70553",
+                "72141",
+                "72142",
+                "72156",
+                "72148",
+                "72149",
+                "72158",
+                "73221",
+                "73222",
+                "73223",
+                "73721",
+                "73722",
+                "73723",
+                "74181",
+                "74182",
+                "74183"
+              ]
+            },
+            "code_written": {
+              "type": "string",
+              "x-from-fact": "orders[].code_written"
+            },
+            "laterality": {
+              "type": "string",
+              "enum": [
+                "left",
+                "right",
+                "bilateral",
+                "not_stated"
+              ]
+            },
+            "signed": {
+              "type": "string",
+              "enum": [
+                "yes",
+                "no"
+              ]
+            },
+            "patient_match": {
+              "type": "string",
+              "enum": [
+                "yes",
+                "no"
+              ]
+            },
+            "implant": {
+              "type": "string",
+              "enum": [
+                "none",
+                "mr_conditional",
+                "mr_unsafe"
+              ]
+            },
+            "egfr_check": {
+              "type": "string",
+              "enum": [
+                "not_needed",
+                "ok",
+                "low"
+              ]
+            },
+            "decision": {
+              "type": "string",
+              "enum": [
+                "confirm",
+                "hold"
+              ]
+            },
+            "reason": {
+              "type": "string",
+              "enum": [
+                "none",
+                "unsigned_order",
+                "patient_mismatch",
+                "code_mismatch",
+                "laterality_missing",
+                "implant_unsafe",
+                "egfr_low"
+              ]
+            }
+          }
+        }
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "23974"
+  ]
+}
