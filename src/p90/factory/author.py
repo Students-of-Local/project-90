@@ -48,6 +48,7 @@ GEN_TIMEOUT = 300
 FIX_ROUNDS = 5
 FIX_ROWS = 10  # failing dev rows shown per fix prompt
 FIX_CLIP = 1500  # characters kept of each shown field
+ANSWER_CLIP = 12_000  # characters kept of read-only reference scripts/answer.py in dev_fix.md
 DEV_WORKERS = 4
 STUDENT_URL = "http://127.0.0.1:8090"  # the server root: LocalBackend adds /v1/chat/completions itself
 REGISTRY_CHECKER = "python-check-py-fix-diagnostics"
@@ -907,8 +908,17 @@ class Author:
         self.dev_coverage(ctx)
         pinned = graded_files(ctx.worktree, ctx.family_id)  # as the generator commit has them: the queue checked it out
         dev_cases = {str(row["id"]): row for row in parse_rows((ctx.worktree / paths["dev"]).read_bytes())}
+        answer_path = ctx.worktree / paths["answer"]
+        answer_py = (
+            answer_path.read_text(encoding="utf-8").strip()[:ANSWER_CLIP]
+            if answer_path.is_file() and not answer_path.is_symlink()
+            else "(none)"
+        )
         fixer, fixer_miss_recorded = "", False
         best: tuple[int, list[dict], dict[str, bytes | None]] | None = None  # (round, failing, fix files)
+        history: list[str] = []
+        last_edited: list[str] = []
+        last_discarded: str | None = None
         for round_no in range(FIX_ROUNDS + 1):
             audit = self.checker_audit(ctx.worktree, ctx.family_id)  # SKILL.md and output_schema change in a fix
             if audit:
@@ -925,6 +935,20 @@ class Author:
                 return
             if fixer and not fixer_miss_recorded:
                 record_outcome(self.ledger, ctx.family_id, "dev_eval", fixer, False)
+            raw_val = sum(str(t["case_id"]).startswith("v-") for t in failing)
+            raw_dev = len(failing) - raw_val
+            top_dev_err = _top_dev_error(failing, dev_cases)
+            if round_no == 0:
+                status_tag = "baseline"
+            elif best is None or len(failing) < len(best[1]):
+                status_tag = "kept, new best"
+            elif len(failing) > len(best[1]):
+                status_tag = f"reverted to round {best[0]}"
+            else:
+                status_tag = f"tied, kept round {best[0]}"
+            history.append(_round_history_line(
+                round_no, status_tag, raw_dev, raw_val, last_edited, last_discarded, top_dev_err,
+            ))
             if best is None or len(failing) < len(best[1]):  # fewest failures; a tie keeps the earlier round
                 best = (round_no, failing, fix_files(ctx.worktree, ctx.family_id))
             if best[0] != round_no and (round_no == FIX_ROUNDS or len(failing) > len(best[1])):
@@ -946,6 +970,8 @@ class Author:
             prompt = fill(
                 "dev_fix.md", family_id=ctx.family_id, round=str(round_no + 1),
                 failing=str(len({str(t["case_id"]) for t in failing})), rows=fix_rows(failing, dev_cases),
+                round_history="\n".join(history),
+                answer_py=answer_py,
                 skill_md=(ctx.worktree / paths["skill"]).read_text(encoding="utf-8").strip(),
                 render_py=render.read_text(encoding="utf-8").strip() if render.is_file() else "(none)",
                 manifest_json=before_text.strip(),
@@ -961,7 +987,7 @@ class Author:
             manifest_changed = (
                 manifest.is_symlink() or not manifest.is_file() or manifest.read_text(encoding="utf-8") != before_text
             )
-            manifest_discarded, manifest_wrote_candidate, reverted_reason = False, False, None
+            manifest_discarded, manifest_wrote_candidate, reverted_reason, discard_detail = False, False, None, None
             if manifest_changed and paths["manifest"] not in files:
                 LOG.warning(
                     "family %s dev_eval round %d (%s): manifest changed outside fixer reply",
@@ -986,6 +1012,8 @@ class Author:
                         if _canonical_json(repaired) == _canonical_json(before):
                             _restore_manifest(manifest, before_text, before_existed)
                             manifest_discarded = bool(dropped_keys)
+                            if manifest_discarded:
+                                discard_detail = f"grading keys unchanged ({', '.join(dropped_keys)})"
                         else:
                             manifest.write_text(
                                 json.dumps(repaired, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
@@ -997,7 +1025,7 @@ class Author:
                             ctx.family_id, round_no + 1, result.model, problem,
                         )
                         _restore_manifest(manifest, before_text, before_existed)
-                        manifest_discarded, reverted_reason = True, "manifest keys"
+                        manifest_discarded, reverted_reason, discard_detail = True, "manifest keys", problem
                 else:
                     problem = fix_manifest_problem(before, after) or "manifest is not a JSON object"
                     LOG.warning(
@@ -1005,7 +1033,7 @@ class Author:
                         ctx.family_id, round_no + 1, result.model, problem,
                     )
                     _restore_manifest(manifest, before_text, before_existed)
-                    manifest_discarded, reverted_reason = True, "manifest keys"
+                    manifest_discarded, reverted_reason, discard_detail = True, "manifest keys", problem
             gate = self.skill_gate(ctx.worktree, ctx.family_id) or closed_text_problem(read_manifest(manifest))
             if gate and manifest_wrote_candidate and _is_manifest_gate(gate):
                 LOG.warning(
@@ -1013,7 +1041,7 @@ class Author:
                     ctx.family_id, round_no + 1, result.model, gate,
                 )
                 _restore_manifest(manifest, before_text, before_existed)
-                manifest_discarded, reverted_reason = True, gate
+                manifest_discarded, reverted_reason, discard_detail = True, gate, gate
                 gate = self.skill_gate(ctx.worktree, ctx.family_id) or closed_text_problem(read_manifest(manifest))
             if gate:
                 fail_gate = reverted_reason if (reverted_reason is not None and gate == "renderer") else gate
@@ -1021,6 +1049,8 @@ class Author:
             if manifest_discarded:
                 record_outcome(self.ledger, ctx.family_id, "dev_eval", result.model, False)
                 fixer_miss_recorded = True
+            last_edited = sorted(files)
+            last_discarded = discard_detail if manifest_discarded else None
 
     def dev_coverage(self, ctx: StageContext) -> None:
         """RUBRIC.md item 9b's coverage check, run early on the committed dev and validation cases so a spec that
@@ -1732,30 +1762,96 @@ def fix_lines(trial: dict) -> list[str]:
     ]
 
 
+def runtime_lines(trial: dict) -> list[str]:
+    """Diagnostic lines from `runtime_log` when runtime/renderer rejected the student output."""
+    if trial.get("runtime_passed") is not False:
+        return []
+    raw = [line.strip() for line in str(trial.get("runtime_log", "")).splitlines() if line.strip()]
+    tagged = [line for line in raw if "FIX" in line or line.startswith("FAIL:")]
+    if tagged:
+        return tagged
+    return [line for line in raw if line != "PASS"]
+
+
 def mask_fix(line: str) -> str:
     """A FIX line with each quoted span made '"..."' and each run of digits made '0': the shape two cases share when
     one checker rule fails on both, with neither case's values."""
     return DIGITS.sub("0", QUOTED.sub('"..."', line.strip()))
 
 
+def _is_dev_trial(trial: dict, dev_cases: dict[str, dict]) -> bool:
+    case_id = str(trial["case_id"])
+    return case_id in dev_cases and not case_id.startswith("v-")
+
+
+def _dev_trial_primary_line(trial: dict) -> str:
+    rt = runtime_lines(trial)
+    if rt:
+        return rt[0]
+    fl = fix_lines(trial)
+    return fl[0] if fl else ""
+
+
+def _top_dev_error(failing: list[dict], dev_cases: dict[str, dict]) -> str:
+    """Most common masked error line across failing dev trials only (never reads validation trials)."""
+    counts = Counter(
+        mask_fix(line)
+        for trial in failing
+        if _is_dev_trial(trial, dev_cases)
+        and (line := _dev_trial_primary_line(trial))
+    )
+    if not counts:
+        return ""
+    return counts.most_common(1)[0][0][:120]
+
+
+def _round_history_line(
+    round_no: int,
+    status_tag: str,
+    dev_fails: int,
+    val_fails: int,
+    edited: list[str],
+    discarded: str | None,
+    top_dev_err: str,
+) -> str:
+    base = f"- Round {round_no} ({status_tag}): {dev_fails} dev, {val_fails} validation failures"
+    if round_no == 0:
+        return f"{base}; top dev error: {top_dev_err}" if top_dev_err else base
+    names = ", ".join(PurePosixPath(p).name for p in edited) or "none"
+    bits = [f"edited {names}"]
+    if discarded:
+        bits.append(f"manifest edit discarded: {discarded[:120]}")
+    if top_dev_err:
+        bits.append(f"top dev error: {top_dev_err}")
+    return f"{base} ({'; '.join(bits)})"
+
+
 def fix_rows(failing: list[dict], dev_cases: dict[str, dict]) -> str:
     """The failing rows the fixer may see (rule 5 of research/PILOT-DIAGNOSIS.md "Factory change").
 
-    A failing trial whose case is a dev row is shown as before: input, expected, the student's output and the
-    checker's FIX lines, at most FIX_ROWS of them. Every other failing trial is a validation case, counted once per
-    case however many of its seeds failed, and none of its input, expected, output or FIX text is shown. A validation
-    case is matched when every one of its masked FIX lines (mask_fix) equals the masked form of a FIX line shown
-    above; it adds 1 to the count on each shown dev line with that form. Every other validation case, including one
-    with no FIX line, goes only into the bare count "validation: N other failures".
+    A failing trial whose case is a dev row is shown as before: input, expected, the student's output, any distinct
+    runtime/renderer rejection line when runtime failed, and the checker's FIX/FAIL lines, deduplicated to at most
+    FIX_ROWS distinct dev cases. Every other failing trial is a validation case, counted once per case however many
+    of its seeds failed, and none of its input, expected, output or FIX text is shown. A validation case is matched
+    when every one of its masked FIX lines (mask_fix) equals the masked form of a FIX line shown above; it adds 1 to
+    the count on each shown dev line with that form. Every other validation case, including one with no FIX line,
+    goes only into the bare count "validation: N other failures".
     """
-    def is_dev(trial: dict) -> bool:
+    dev_failing = [t for t in failing if _is_dev_trial(t, dev_cases)]
+    shown: list[dict] = []
+    seen_cases: set[str] = set()
+    for trial in dev_failing:
         case_id = str(trial["case_id"])
-        return case_id in dev_cases and not case_id.startswith("v-")
+        if case_id in seen_cases:
+            continue
+        seen_cases.add(case_id)
+        shown.append(trial)
+        if len(shown) == FIX_ROWS:
+            break
 
-    shown = [t for t in failing if is_dev(t)][:FIX_ROWS]
     validation: dict[str, set[str]] = {}
     for trial in failing:
-        if not is_dev(trial):
+        if not _is_dev_trial(trial, dev_cases):
             validation.setdefault(str(trial["case_id"]), set()).update(mask_fix(line) for line in fix_lines(trial))
     on_dev = {mask_fix(line) for trial in shown for line in fix_lines(trial)}
     matched = Counter(form for forms in validation.values() if forms and forms <= on_dev for form in forms)
@@ -1766,15 +1862,38 @@ def fix_rows(failing: list[dict], dev_cases: dict[str, dict]) -> str:
         return line[:FIX_CLIP] + (f" (validation cases failing on this line: {count})" if count else "")
 
     blocks = []
+    if len(dev_failing) > 1:
+        pattern_trials: Counter[str] = Counter()
+        pattern_cases: dict[str, set[str]] = {}
+        for trial in dev_failing:
+            line = _dev_trial_primary_line(trial)
+            if not line:
+                continue
+            pat = mask_fix(line)[:160]
+            pattern_trials[pat] += 1
+            pattern_cases.setdefault(pat, set()).add(str(trial["case_id"]))
+        if pattern_trials:
+            n_cases = len({str(t["case_id"]) for t in dev_failing})
+            summary_lines = [f"Dev failure summary ({len(dev_failing)} failing trials across {n_cases} dev cases):"]
+            for pat, count in pattern_trials.most_common(6):
+                summary_lines.append(f"- {count} trials ({len(pattern_cases[pat])} cases): {pat}")
+            blocks.append("\n".join(summary_lines))
+
     for trial in shown:
         case = dev_cases[str(trial["case_id"])]
-        blocks.append("\n".join([
+        grade_lines = fix_lines(trial)
+        grade_set = {line.strip() for line in grade_lines}
+        rt_lines = [line for line in runtime_lines(trial) if line.strip() not in grade_set]
+        entry = [
             f"### {trial['case_id']} (seed {trial['seed']})",
             "input: " + json.dumps(case.get("input"), ensure_ascii=False)[:FIX_CLIP],
             "expected: " + json.dumps(case.get("expected"), ensure_ascii=False)[:FIX_CLIP],
             "student output: " + str(trial.get("final_output", ""))[:FIX_CLIP],
-            "checker: " + (" | ".join(checker_line(line) for line in fix_lines(trial)) or "(no FIX line)"),
-        ]))
+        ]
+        if rt_lines:
+            entry.append("runtime/renderer: " + " | ".join(line[:FIX_CLIP] for line in rt_lines))
+        entry.append("checker: " + (" | ".join(checker_line(line) for line in grade_lines) or "(no FIX line)"))
+        blocks.append("\n".join(entry))
     if other:
         blocks.append(f"validation: {other} other failures")
     return "\n\n".join(blocks)
