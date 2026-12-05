@@ -1,0 +1,262 @@
+{
+  "id": "s0813",
+  "title": "Orthoptists: Interpret clinical or diagnostic test results",
+  "domain": "Healthcare Practitioners and Technical Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0813"
+  ],
+  "scope": "Read an orthoptic exam note (visual acuity both eyes, cover test deviation at distance and near, near point of convergence, stereoacuity, onset) and classify each result and the overall plan as a fixed-key JSON object.",
+  "tags": [
+    "orthoptics",
+    "strabismus",
+    "clinical test interpretation"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is an orthoptic exam note. Interpret the test results: acuity, alignment, deviation pattern, convergence, stereopsis and the plan.",
+  "facts_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "patient_ref",
+      "age_years",
+      "onset",
+      "va_right_logmar",
+      "va_left_logmar",
+      "distance_pd",
+      "distance_direction",
+      "near_pd",
+      "near_direction",
+      "control",
+      "npc_cm",
+      "stereo_arcsec"
+    ],
+    "properties": {
+      "patient_ref": {
+        "type": "string",
+        "description": "The chart reference exactly as written, with prefix and digits (`Chart OR-20417`)."
+      },
+      "age_years": {
+        "type": "integer",
+        "description": "Patient age in whole years, no unit."
+      },
+      "onset": {
+        "type": "string",
+        "enum": [
+          "long_standing",
+          "recent"
+        ],
+        "x-cues": {
+          "long_standing": [
+            "long-standing",
+            "present since childhood"
+          ],
+          "recent": [
+            "recent onset",
+            "noticed within the last weeks"
+          ]
+        },
+        "description": "When the eye turn or symptoms began."
+      },
+      "va_right_logmar": {
+        "type": "number",
+        "description": "Right eye best corrected acuity in logMAR, two decimals as written (0.10), no unit."
+      },
+      "va_left_logmar": {
+        "type": "number",
+        "description": "Left eye best corrected acuity in logMAR, two decimals as written (0.30), no unit."
+      },
+      "distance_pd": {
+        "type": "integer",
+        "description": "Cover test deviation size at 6 m in prism dioptres, number only; 0 when no deviation."
+      },
+      "distance_direction": {
+        "type": "string",
+        "enum": [
+          "eso",
+          "exo",
+          "none"
+        ],
+        "x-cues": {
+          "eso": [
+            "eso at distance",
+            "convergent at 6 m"
+          ],
+          "exo": [
+            "exo at distance",
+            "divergent at 6 m"
+          ],
+          "none": [
+            "no deviation at distance",
+            "straight at 6 m"
+          ]
+        },
+        "description": "Direction of the distance deviation."
+      },
+      "near_pd": {
+        "type": "integer",
+        "description": "Cover test deviation size at 33 cm in prism dioptres, number only; 0 when no deviation."
+      },
+      "near_direction": {
+        "type": "string",
+        "enum": [
+          "eso",
+          "exo",
+          "none"
+        ],
+        "x-cues": {
+          "eso": [
+            "eso at near",
+            "convergent at 33 cm"
+          ],
+          "exo": [
+            "exo at near",
+            "divergent at 33 cm"
+          ],
+          "none": [
+            "no deviation at near",
+            "straight at 33 cm"
+          ]
+        },
+        "description": "Direction of the near deviation."
+      },
+      "control": {
+        "type": "string",
+        "enum": [
+          "manifest",
+          "latent"
+        ],
+        "x-cues": {
+          "manifest": [
+            "manifest deviation",
+            "tropia on cover test"
+          ],
+          "latent": [
+            "latent deviation",
+            "phoria on cover test"
+          ]
+        },
+        "description": "Whether the deviation shows with both eyes open (manifest) or only on dissociation (latent)."
+      },
+      "npc_cm": {
+        "type": "integer",
+        "description": "Near point of convergence break in centimetres, number only."
+      },
+      "stereo_arcsec": {
+        "type": "integer",
+        "description": "Best stereoacuity in seconds of arc, number only."
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "patient_ref": "Chart OR-20417",
+      "age_years": 6,
+      "onset": "long_standing",
+      "va_right_logmar": 0.0,
+      "va_left_logmar": 0.3,
+      "distance_pd": 6,
+      "distance_direction": "exo",
+      "near_pd": 18,
+      "near_direction": "exo",
+      "control": "latent",
+      "npc_cm": 12,
+      "stereo_arcsec": 100
+    },
+    {
+      "patient_ref": "Chart OR-55102",
+      "age_years": 34,
+      "onset": "recent",
+      "va_right_logmar": 0.1,
+      "va_left_logmar": 0.1,
+      "distance_pd": 14,
+      "distance_direction": "eso",
+      "near_pd": 8,
+      "near_direction": "eso",
+      "control": "manifest",
+      "npc_cm": 6,
+      "stereo_arcsec": 40
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "patient_ref",
+      "acuity",
+      "alignment",
+      "pattern",
+      "npc",
+      "stereo",
+      "plan"
+    ],
+    "properties": {
+      "patient_ref": {
+        "type": "string",
+        "x-from-fact": "patient_ref"
+      },
+      "acuity": {
+        "type": "string",
+        "enum": [
+          "normal",
+          "interocular_difference",
+          "reduced_both"
+        ]
+      },
+      "alignment": {
+        "type": "string",
+        "enum": [
+          "aligned",
+          "esotropia",
+          "exotropia",
+          "esophoria",
+          "exophoria"
+        ]
+      },
+      "pattern": {
+        "type": "string",
+        "enum": [
+          "none",
+          "convergence_insufficiency_type",
+          "divergence_excess_type",
+          "convergence_excess_type",
+          "divergence_insufficiency_type"
+        ]
+      },
+      "npc": {
+        "type": "string",
+        "enum": [
+          "normal",
+          "borderline",
+          "remote"
+        ]
+      },
+      "stereo": {
+        "type": "string",
+        "enum": [
+          "normal",
+          "reduced",
+          "poor"
+        ]
+      },
+      "plan": {
+        "type": "string",
+        "enum": [
+          "routine_recall",
+          "treatment_review",
+          "urgent_referral"
+        ]
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "18431"
+  ]
+}
