@@ -1,0 +1,205 @@
+{
+  "id": "s0723",
+  "title": "Broadcast Technicians: Regulate the fidelity, brightness, and contrast of video transmissions, using video console control panels",
+  "domain": "Arts, Design, Entertainment, Sports, and Media Occupations",
+  "version": "0.2.0",
+  "fulfills": [
+    "s0723"
+  ],
+  "scope": "From a master-control QC log (spec sheet, waveform/vectorscope readout, console panel positions) decide for chroma fidelity, black-level brightness and peak-white contrast whether to raise, lower or hold each console control, and give the new control setting.",
+  "tags": [
+    "broadcast",
+    "video console",
+    "brightness",
+    "contrast",
+    "fidelity",
+    "waveform"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is a master control QC log with the spec sheet, the waveform and vectorscope readings and the video console panel settings. Tell me which of fidelity, brightness and contrast controls to raise, lower or hold, and the new setting for each.",
+  "facts_schema": {
+    "type": "object",
+    "properties": {
+      "channel": {
+        "type": "string",
+        "description": "The feed or channel name exactly as written on the log, with its capitalization and digits, no label before it (for example `Studio B Feed 2`)."
+      },
+      "fidelity_reading": {
+        "type": "number",
+        "description": "Measured chroma level (color burst amplitude, the fidelity reading) in IRE, number only, no unit, at most one decimal."
+      },
+      "fidelity_target": {
+        "type": "number",
+        "description": "Spec-sheet target for the chroma level in IRE, number only, no unit."
+      },
+      "fidelity_tolerance": {
+        "type": "number",
+        "description": "Allowed plus/minus tolerance for the chroma level in IRE, written without the plus-minus sign, zero or more."
+      },
+      "fidelity_setting": {
+        "type": "number",
+        "description": "Current console panel position of the chroma (chroma gain) control in steps, number only."
+      },
+      "brightness_reading": {
+        "type": "number",
+        "description": "Measured black level (pedestal, setup) in IRE, number only, no unit, at most one decimal."
+      },
+      "brightness_target": {
+        "type": "number",
+        "description": "Spec-sheet target for the black level in IRE, number only, no unit."
+      },
+      "brightness_tolerance": {
+        "type": "number",
+        "description": "Allowed plus/minus tolerance for the black level in IRE, written without the plus-minus sign, zero or more."
+      },
+      "brightness_setting": {
+        "type": "number",
+        "description": "Current console panel position of the black level (pedestal) control in steps, number only."
+      },
+      "contrast_reading": {
+        "type": "number",
+        "description": "Measured peak white level (video gain) in IRE, number only, no unit, at most one decimal."
+      },
+      "contrast_target": {
+        "type": "number",
+        "description": "Spec-sheet target for the peak white level in IRE, number only, no unit."
+      },
+      "contrast_tolerance": {
+        "type": "number",
+        "description": "Allowed plus/minus tolerance for the peak white level in IRE, written without the plus-minus sign, zero or more."
+      },
+      "contrast_setting": {
+        "type": "number",
+        "description": "Current console panel position of the video gain (contrast) control in steps, number only."
+      }
+    },
+    "required": [
+      "channel",
+      "fidelity_reading",
+      "fidelity_target",
+      "fidelity_tolerance",
+      "fidelity_setting",
+      "brightness_reading",
+      "brightness_target",
+      "brightness_tolerance",
+      "brightness_setting",
+      "contrast_reading",
+      "contrast_target",
+      "contrast_tolerance",
+      "contrast_setting"
+    ],
+    "additionalProperties": false
+  },
+  "facts_examples": [
+    {
+      "channel": "Studio B Feed 2",
+      "fidelity_reading": 34,
+      "fidelity_target": 40,
+      "fidelity_tolerance": 3,
+      "fidelity_setting": 52,
+      "brightness_reading": 7.5,
+      "brightness_target": 7.5,
+      "brightness_tolerance": 1,
+      "brightness_setting": 18,
+      "contrast_reading": 104,
+      "contrast_target": 100,
+      "contrast_tolerance": 2,
+      "contrast_setting": 61
+    },
+    {
+      "channel": "Remote Truck 4",
+      "fidelity_reading": 41.5,
+      "fidelity_target": 40,
+      "fidelity_tolerance": 1.5,
+      "fidelity_setting": 48,
+      "brightness_reading": 5,
+      "brightness_target": 7.5,
+      "brightness_tolerance": 1,
+      "brightness_setting": 20.5,
+      "contrast_reading": 98,
+      "contrast_target": 100,
+      "contrast_tolerance": 2,
+      "contrast_setting": 70
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "channel": {
+        "type": "string",
+        "x-from-fact": "channel",
+        "description": "Feed name copied from the log."
+      },
+      "controls": {
+        "type": "array",
+        "minItems": 3,
+        "maxItems": 3,
+        "items": {
+          "type": "object",
+          "properties": {
+            "parameter": {
+              "type": "string",
+              "enum": [
+                "fidelity",
+                "brightness",
+                "contrast"
+              ]
+            },
+            "error": {
+              "type": "number",
+              "description": "reading minus target"
+            },
+            "action": {
+              "type": "string",
+              "enum": [
+                "raise",
+                "lower",
+                "hold"
+              ]
+            },
+            "new_setting": {
+              "type": "number",
+              "description": "console control setting after the adjustment"
+            }
+          },
+          "required": [
+            "parameter",
+            "error",
+            "action",
+            "new_setting"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "adjustments_needed": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 3
+      },
+      "status": {
+        "type": "string",
+        "enum": [
+          "ready",
+          "adjust"
+        ]
+      }
+    },
+    "required": [
+      "channel",
+      "controls",
+      "adjustments_needed",
+      "status"
+    ],
+    "additionalProperties": false
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "4010"
+  ]
+}
