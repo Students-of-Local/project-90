@@ -266,7 +266,11 @@ def _cmd_land(args: argparse.Namespace) -> int:
     from p90.factory.land import land_once
 
     logging.basicConfig(level=logging.INFO, stream=sys.stderr, format="%(levelname)s %(name)s: %(message)s")
-    results = land_once(max_steps=args.max_steps)
+    try:
+        results = land_once(max_steps=args.max_steps)
+    except RuntimeError as error:
+        print(f"factory land: {error}", file=sys.stderr)
+        return 1
     for res in results:
         label = f"PR #{res.pr} ({res.family_id})" if res.pr is not None else "queue"
         suffix = f": {res.detail}" if res.detail else ""

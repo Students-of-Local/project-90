@@ -11,7 +11,7 @@ from pathlib import Path
 
 from p90.factory.author import _scan_gate
 from p90.factory.generate import GateFailed
-from p90.factory.land import LandResult, classify_checks, land_once, pick_oldest_family_pr
+from p90.factory.land import LandResult, cert_ok, classify_checks, land_once, list_family_prs, pick_oldest_family_pr
 from tests.test_factory_queue import GIT_ENV
 
 
@@ -21,28 +21,56 @@ def _git(cwd: Path, *args: str) -> str:
     ).stdout.strip()
 
 
-def _cert(sid: str, *, certified: bool = True, failures: int = 0) -> dict:
+def _cert(sid: str, *, certified: bool = True, failures: object = 0) -> dict:
     return {"skill_id": sid, "certified": certified, "security_passed": True,
             "distilled_failures": failures, "distilled_total": 30}
 
 
-def _pr(number: int, sid: str, sha: str, conclusion: str, mergeable: str = "MERGEABLE") -> dict:
+def _pr(number: int, sid: str, sha: str, rollup: list[dict], mergeable: str = "MERGEABLE") -> dict:
     return {
         "number": number, "headRefName": f"factory/family-{sid}", "headRefOid": sha,
-        "isDraft": False, "isCrossRepository": False, "mergeable": mergeable,
-        "statusCheckRollup": [{"name": "check", "status": "COMPLETED", "conclusion": conclusion}],
+        "isDraft": False, "isCrossRepository": False, "mergeable": mergeable, "statusCheckRollup": rollup,
     }
 
 
+OK_ROLLUP = [{"name": "check", "status": "COMPLETED", "conclusion": "SUCCESS"}]
+FAIL_ROLLUP = [{"name": "check", "status": "COMPLETED", "conclusion": "FAILURE"}]
+
+
 class PureHelpersTest(unittest.TestCase):
-    def test_classify_checks(self) -> None:
+    def test_classify_checks_handles_check_runs_and_status_contexts(self) -> None:
         self.assertEqual(classify_checks([]), "pending")
         self.assertEqual(classify_checks([{"name": "Stage 1", "status": "COMPLETED", "conclusion": "SUCCESS"}]), "pending")
         self.assertEqual(classify_checks([{"name": "Stage 2", "status": "IN_PROGRESS", "conclusion": ""}]), "pending")
-        self.assertEqual(classify_checks([{"name": "check", "status": "COMPLETED", "conclusion": "SUCCESS"}]), "passed")
-        self.assertEqual(classify_checks([{"name": "check", "status": "COMPLETED", "conclusion": "FAILURE"}]), "failed")
+        self.assertEqual(classify_checks(OK_ROLLUP), "passed")
+        self.assertEqual(classify_checks(FAIL_ROLLUP), "failed")
+        # Sibling CheckRun failure fails closed even if `check` passed (security-blast-F1).
+        self.assertEqual(
+            classify_checks([
+                {"name": "Stage 2", "status": "COMPLETED", "conclusion": "FAILURE"},
+                {"name": "check", "status": "COMPLETED", "conclusion": "SUCCESS"},
+            ]),
+            "failed",
+        )
+        # Completed StatusContext SUCCESS alongside `check` passes (spec-standards-F2 / security-blast-F2).
+        self.assertEqual(
+            classify_checks([
+                {"context": "pages", "state": "SUCCESS"},
+                {"name": "check", "status": "COMPLETED", "conclusion": "SUCCESS"},
+            ]),
+            "passed",
+        )
+        # Failing StatusContext fails closed; pending StatusContext waits.
+        self.assertEqual(
+            classify_checks([{"context": "pages", "state": "FAILURE"}, *OK_ROLLUP]),
+            "failed",
+        )
+        self.assertEqual(
+            classify_checks([{"context": "pages", "state": "PENDING"}, *OK_ROLLUP]),
+            "pending",
+        )
 
-    def test_pick_oldest_family_pr(self) -> None:
+    def test_list_and_pick_family_prs(self) -> None:
         prs = [
             {"number": 200, "headRefName": "factory/family-s0001", "isDraft": True, "isCrossRepository": False},
             {"number": 201, "headRefName": "factory/family-s0002", "isDraft": False, "isCrossRepository": True},
@@ -50,8 +78,17 @@ class PureHelpersTest(unittest.TestCase):
             {"number": 239, "headRefName": "factory/family-s0432", "isDraft": False, "isCrossRepository": False},
             {"number": 238, "headRefName": "factory/family-s1436", "isDraft": False, "isCrossRepository": False},
         ]
+        self.assertEqual([n["number"] for n, _ in list_family_prs(prs)], [238, 239])
         pr, sid = pick_oldest_family_pr(prs)
         self.assertEqual((pr["number"], sid), (238, "s1436"))
+
+    def test_cert_ok_rejects_boolean_failures(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            p = root / "results" / "s0116" / "p90-cert.json"
+            p.parent.mkdir(parents=True)
+            p.write_text(json.dumps(_cert("s0116", failures=False)), encoding="utf-8")
+            self.assertFalse(cert_ok(root, "s0116"))
 
     def test_scan_gate_includes_finding_code(self) -> None:
         with tempfile.TemporaryDirectory() as td:
@@ -75,17 +112,17 @@ class LandRepoTest(unittest.TestCase):
         (self.repo / "site").mkdir()
         (self.repo / "docs" / "SCOREBOARD.md").write_text("old\n", encoding="utf-8")
         (self.repo / "site" / "status.json").write_text('{"build_id":"old"}\n', encoding="utf-8")
-        (self.repo / "src.txt").write_text("base\n", encoding="utf-8")
         _git(self.repo, "add", "-A")
         _git(self.repo, "commit", "-q", "-m", "initial")
         _git(self.repo, "push", "-q", "-u", "origin", "main")
 
-    def _branch(self, sid: str, cert: dict, extra: tuple[str, str] | None = None) -> str:
+    def _branch(self, sid: str, cert: dict | None, extra: tuple[str, str] | None = None) -> str:
         branch = f"factory/family-{sid}"
         _git(self.repo, "checkout", "-q", "-b", branch, "origin/main")
-        p = self.repo / "results" / sid / "p90-cert.json"
-        p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(json.dumps(cert), encoding="utf-8")
+        if cert is not None:
+            p = self.repo / "results" / sid / "p90-cert.json"
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text(json.dumps(cert), encoding="utf-8")
         if extra:
             fp = self.repo / extra[0]
             fp.parent.mkdir(parents=True, exist_ok=True)
@@ -108,49 +145,92 @@ class LandRepoTest(unittest.TestCase):
             return subprocess.run(argv, **{**kw, "env": {**(kw.get("env") or {}), **GIT_ENV}})
         return run
 
-    def test_refreshes_once_then_stops_and_merges_when_green(self) -> None:
+    def test_refreshes_once_waits_on_unknown_mergeable_then_merges(self) -> None:
         sha = self._branch("s1436", _cert("s1436"))
-        prs, merged = [_pr(238, "s1436", sha, "FAILURE")], []
+        prs, merged = [_pr(238, "s1436", sha, FAIL_ROLLUP)], []
         regen = lambda wt: (wt / "docs" / "SCOREBOARD.md").write_text("with-s1436\n", encoding="utf-8")
         self.assertEqual(land_once(self.repo, self.state, run=self._runner(prs, merged), regenerate=regen, validate=lambda _: []),
                          [LandResult("refreshed", 238, "s1436")])
         new_sha = _git(self.origin, "rev-parse", "refs/heads/factory/family-s1436")
         self.assertNotEqual(new_sha, sha)
 
+        # Already synced + failing CI stops without pushing again.
         prs[0]["headRefOid"] = new_sha
         self.assertEqual(land_once(self.repo, self.state, run=self._runner(prs, merged), regenerate=regen, validate=lambda _: [])[0].action,
                          "needs_attention")
 
-        prs[0]["statusCheckRollup"] = [{"name": "check", "status": "COMPLETED", "conclusion": "SUCCESS"}]
+        # Green CI + mergeable=UNKNOWN waits instead of falling through to needs_attention (spec-standards-F1).
+        prs[0] = _pr(238, "s1436", new_sha, OK_ROLLUP, mergeable="UNKNOWN")
+        self.assertEqual(land_once(self.repo, self.state, run=self._runner(prs, merged), regenerate=regen, validate=lambda _: [])[0].action,
+                         "waiting")
+
+        # Green CI + MERGEABLE merges with --match-head-commit.
+        prs[0]["mergeable"] = "MERGEABLE"
         self.assertEqual(land_once(self.repo, self.state, max_steps=1, run=self._runner(prs, merged), regenerate=regen, validate=lambda _: []),
                          [LandResult("merged", 238, "s1436")])
         self.assertEqual(merged, [["gh", "pr", "merge", "238", "--merge", "--match-head-commit", new_sha]])
 
-    def test_generated_conflict_resolves_but_source_conflict_aborts(self) -> None:
+    def test_conflicting_with_empty_rollup_refreshes_and_source_conflict_aborts(self) -> None:
         sha = self._branch("s0432", _cert("s0432"), ("docs/SCOREBOARD.md", "branch\n"))
         _git(self.repo, "checkout", "-q", "-B", "main", "origin/main")
         (self.repo / "docs" / "SCOREBOARD.md").write_text("main\n", encoding="utf-8")
         _git(self.repo, "commit", "-qam", "main scoreboard")
         _git(self.repo, "push", "-q", "origin", "main")
         _git(self.repo, "checkout", "-q", "--detach", "origin/main")
-        prs = [_pr(239, "s0432", sha, "FAILURE", "CONFLICTING")]
-        res = land_once(self.repo, self.state, run=self._runner(prs, []),
+        # Real GitHub behavior: CONFLICTING PR has empty statusCheckRollup (architect-F2).
+        res = land_once(self.repo, self.state, run=self._runner([_pr(239, "s0432", sha, [], "CONFLICTING")], []),
                         regenerate=lambda wt: (wt / "docs" / "SCOREBOARD.md").write_text("merged\n", encoding="utf-8"), validate=lambda _: [])
         self.assertEqual(res, [LandResult("refreshed", 239, "s0432")])
 
-        sha2 = self._branch("s0500", _cert("s0500"), ("src.txt", "branch\n"))
+        # Conflict inside family's own skill file aborts cleanly.
+        sha2 = self._branch("s0500", _cert("s0500"), ("skills/s0500/SKILL.md", "branch\n"))
         _git(self.repo, "checkout", "-q", "-B", "main", "origin/main")
-        (self.repo / "src.txt").write_text("main\n", encoding="utf-8")
-        _git(self.repo, "commit", "-qam", "main src")
+        (self.repo / "skills" / "s0500").mkdir(parents=True, exist_ok=True)
+        (self.repo / "skills" / "s0500" / "SKILL.md").write_text("main\n", encoding="utf-8")
+        _git(self.repo, "add", "-A")
+        _git(self.repo, "commit", "-qm", "main skill")
         _git(self.repo, "push", "-q", "origin", "main")
         _git(self.repo, "checkout", "-q", "--detach", "origin/main")
-        res2 = land_once(self.repo, self.state, run=self._runner([_pr(240, "s0500", sha2, "FAILURE", "CONFLICTING")], []),
+        res2 = land_once(self.repo, self.state, run=self._runner([_pr(240, "s0500", sha2, [], "CONFLICTING")], []),
                          regenerate=lambda _: None, validate=lambda _: [])
         self.assertEqual(res2[0].action, "conflict")
 
+    def test_refuses_out_of_scope_and_symlinks_and_skips_broken_head_of_line(self) -> None:
+        # Out-of-scope file modification refused (security-blast-F3).
+        sha_bad = self._branch("s0601", _cert("s0601"), ("src/p90/evil.py", "x = 1\n"))
+        # Symlink at docs/SCOREBOARD.md pointing outside worktree refused without touching external target (architect-F1).
+        external = self.root / "outside.txt"
+        external.write_text("keep-me\n", encoding="utf-8")
+        _git(self.repo, "checkout", "-q", "-b", "factory/family-s0602", "origin/main")
+        p = self.repo / "results" / "s0602" / "p90-cert.json"
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(json.dumps(_cert("s0602")), encoding="utf-8")
+        (self.repo / "docs" / "SCOREBOARD.md").unlink()
+        os.symlink(str(external), self.repo / "docs" / "SCOREBOARD.md")
+        _git(self.repo, "add", "-A")
+        _git(self.repo, "commit", "-qm", "symlink attack")
+        sha_sym = _git(self.repo, "rev-parse", "HEAD")
+        _git(self.repo, "push", "-q", "origin", "factory/family-s0602")
+        _git(self.repo, "checkout", "-q", "--detach", "origin/main")
+
+        # Healthy newer PR behind broken ones still merges (security-blast-F4).
+        sha_good = self._branch("s0603", _cert("s0603"))
+        prs = [
+            _pr(241, "s0601", sha_bad, OK_ROLLUP),
+            _pr(242, "s0602", sha_sym, FAIL_ROLLUP),
+            _pr(243, "s0603", sha_good, OK_ROLLUP),
+        ]
+        merged: list[list[str]] = []
+        res = land_once(self.repo, self.state, max_steps=5, run=self._runner(prs, merged),
+                        regenerate=lambda wt: (wt / "docs" / "SCOREBOARD.md").write_text("pwned\n", encoding="utf-8"),
+                        validate=lambda _: [])
+        self.assertEqual([r.action for r in res[:3]], ["out_of_scope", "out_of_scope", "merged"])
+        self.assertEqual(external.read_text(encoding="utf-8"), "keep-me\n")
+        self.assertEqual(merged, [["gh", "pr", "merge", "243", "--merge", "--match-head-commit", sha_good]])
+
     def test_refuses_uncertified_and_respects_lock(self) -> None:
         sha = self._branch("s9999", _cert("s9999", certified=False, failures=1))
-        res = land_once(self.repo, self.state, run=self._runner([_pr(241, "s9999", sha, "SUCCESS")], []),
+        res = land_once(self.repo, self.state, run=self._runner([_pr(244, "s9999", sha, OK_ROLLUP)], []),
                         regenerate=lambda _: None, validate=lambda _: [])
         self.assertEqual(res[0].action, "uncertified")
         lock = self.state / "locks" / "land.lock"
