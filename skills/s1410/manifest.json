@@ -1,0 +1,249 @@
+{
+  "id": "s1410",
+  "title": "Semiconductor work order and processing chart: operation sequence, run time and temperature limits",
+  "domain": "Production Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s1410"
+  ],
+  "scope": "Read a work order header plus a processing chart (rows in any order, each naming the operation it runs after, its time, per-wafer or per-lot basis, temperature setpoint and tolerance) and output JSON giving each operation's run order, total minutes and temperature limits, plus total process minutes.",
+  "tags": [
+    "semiconductor",
+    "work order",
+    "processing chart",
+    "sequence of operations",
+    "specifications"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is a work order and its processing chart. Work out the sequence of operations and the specifications (total time and temperature limits) for each operation.",
+  "facts_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "work_order_no",
+      "lot_id",
+      "wafer_count",
+      "operations"
+    ],
+    "properties": {
+      "work_order_no": {
+        "type": "string",
+        "description": "The work order number exactly as printed on the work order header, with its prefix and capitalization (WO-48213). No label words such as 'Work Order'."
+      },
+      "lot_id": {
+        "type": "string",
+        "description": "The lot identifier exactly as printed in the header (LT-7731-B). No label words such as 'Lot'."
+      },
+      "wafer_count": {
+        "type": "integer",
+        "description": "Number of wafers in the lot, a whole number written in the work order header (Qty, wafers, lot size). No unit word."
+      },
+      "operations": {
+        "type": "array",
+        "description": "3 to 6 operations of the processing chart, in the order the chart or instructions LIST them (top to bottom), which is usually NOT the run order.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "name",
+            "after",
+            "mode",
+            "minutes",
+            "setpoint_c",
+            "tolerance_c"
+          ],
+          "properties": {
+            "name": {
+              "type": "string",
+              "description": "Operation name exactly as written in the chart, original capitalization, no step number or line number (Oxide Etch, Hot Plate Bake)."
+            },
+            "after": {
+              "type": "string",
+              "description": "The name of the operation that must finish immediately before this one, exactly as that operation is named in the chart, or the word START (capitals) when this is the first operation of the lot."
+            },
+            "mode": {
+              "type": "string",
+              "enum": [
+                "per_wafer",
+                "batch"
+              ],
+              "x-cues": {
+                "per_wafer": [
+                  "per wafer",
+                  "each wafer",
+                  "min/wafer"
+                ],
+                "batch": [
+                  "per lot",
+                  "per batch",
+                  "whole lot",
+                  "batch time"
+                ]
+              },
+              "x-task-values": {
+                "12577": [
+                  "per_wafer",
+                  "batch"
+                ]
+              },
+              "description": "per_wafer: the listed time is for ONE wafer, so total time is time x wafer count. batch: the listed time already covers the whole lot, so total time is the listed time."
+            },
+            "minutes": {
+              "type": "integer",
+              "description": "Listed run time in whole minutes as written in the chart, no unit and no thousands separator."
+            },
+            "setpoint_c": {
+              "type": "number",
+              "description": "Temperature setpoint in degrees Celsius, at most one decimal place, no unit."
+            },
+            "tolerance_c": {
+              "type": "number",
+              "description": "Allowed temperature deviation (plus or minus) in degrees Celsius, at most one decimal place, no sign and no unit."
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "work_order_no": "WO-48213",
+      "lot_id": "LT-7731-B",
+      "wafer_count": 25,
+      "operations": [
+        {
+          "name": "Oxide Etch",
+          "after": "Photoresist Coat",
+          "mode": "per_wafer",
+          "minutes": 4,
+          "setpoint_c": 22,
+          "tolerance_c": 3
+        },
+        {
+          "name": "Resist Strip",
+          "after": "Oxide Etch",
+          "mode": "batch",
+          "minutes": 30,
+          "setpoint_c": 120,
+          "tolerance_c": 5
+        },
+        {
+          "name": "Photoresist Coat",
+          "after": "START",
+          "mode": "per_wafer",
+          "minutes": 2,
+          "setpoint_c": 90,
+          "tolerance_c": 2
+        }
+      ]
+    },
+    {
+      "work_order_no": "WO-90417",
+      "lot_id": "LT-2208",
+      "wafer_count": 12,
+      "operations": [
+        {
+          "name": "Furnace Anneal",
+          "after": "START",
+          "mode": "batch",
+          "minutes": 45,
+          "setpoint_c": 900,
+          "tolerance_c": 10
+        },
+        {
+          "name": "Final Rinse",
+          "after": "Nitride Deposition",
+          "mode": "batch",
+          "minutes": 10,
+          "setpoint_c": 25,
+          "tolerance_c": 3
+        },
+        {
+          "name": "Nitride Deposition",
+          "after": "Furnace Anneal",
+          "mode": "per_wafer",
+          "minutes": 6,
+          "setpoint_c": 780.5,
+          "tolerance_c": 2.5
+        }
+      ]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "work_order_no",
+      "lot_id",
+      "operations",
+      "total_process_minutes"
+    ],
+    "properties": {
+      "work_order_no": {
+        "type": "string",
+        "x-from-fact": "work_order_no",
+        "description": "Work order number copied exactly."
+      },
+      "lot_id": {
+        "type": "string",
+        "x-from-fact": "lot_id",
+        "description": "Lot id copied exactly."
+      },
+      "operations": {
+        "type": "array",
+        "description": "Every operation, in the order the chart lists them.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "name",
+            "run_order",
+            "total_minutes",
+            "temp_low_c",
+            "temp_high_c"
+          ],
+          "properties": {
+            "name": {
+              "type": "string",
+              "x-from-fact": "operations[].name",
+              "description": "Operation name copied exactly."
+            },
+            "run_order": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Position in the run sequence, 1 = first."
+            },
+            "total_minutes": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Total minutes for the lot: minutes x wafer count if per_wafer, else minutes."
+            },
+            "temp_low_c": {
+              "type": "number",
+              "description": "Setpoint minus tolerance."
+            },
+            "temp_high_c": {
+              "type": "number",
+              "description": "Setpoint plus tolerance."
+            }
+          }
+        }
+      },
+      "total_process_minutes": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Sum of total_minutes of all operations."
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "12577"
+  ]
+}
