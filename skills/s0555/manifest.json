@@ -1,0 +1,172 @@
+{
+  "id": "s0555",
+  "title": "Precision Agriculture Technicians: Identify spatial coordinates using remote sensing and GPS",
+  "domain": "Life, Physical, and Social Science Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0555"
+  ],
+  "scope": "Given a field-survey packet (GPS fix log and remote-sensing scene metadata), identify the spatial coordinates of a named survey point or zone and report them with datum, units and source.",
+  "tags": [
+    "gps",
+    "remote-sensing",
+    "coordinates",
+    "precision-agriculture"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "From this field survey packet, identify the spatial coordinates of the requested point and report latitude, longitude, datum and source.",
+  "facts_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "site_name",
+      "target_point",
+      "datum",
+      "fix_latitude",
+      "fix_longitude",
+      "fix_quality",
+      "satellites_used",
+      "scene_id",
+      "scene_source"
+    ],
+    "properties": {
+      "site_name": {
+        "type": "string",
+        "description": "the field or site name exactly as written, without any trailing 'Field' suffix change (example: Harbor Ridge Field)"
+      },
+      "target_point": {
+        "type": "string",
+        "description": "the identifier of the surveyed point, such as P-07, exactly as written"
+      },
+      "datum": {
+        "type": "string",
+        "description": "the geodetic datum name as written (example: WGS84)"
+      },
+      "fix_latitude": {
+        "type": "number",
+        "description": "decimal-degree latitude of the GPS fix as written"
+      },
+      "fix_longitude": {
+        "type": "number",
+        "description": "decimal-degree longitude of the GPS fix as written"
+      },
+      "fix_quality": {
+        "type": "string",
+        "enum": [
+          "rtk_fixed",
+          "dgps",
+          "autonomous"
+        ],
+        "x-cues": {
+          "rtk_fixed": [
+            "RTK fixed",
+            "fixed solution"
+          ],
+          "dgps": [
+            "DGPS",
+            "differential"
+          ],
+          "autonomous": [
+            "autonomous",
+            "standalone"
+          ]
+        },
+        "description": "fix type named in the log"
+      },
+      "satellites_used": {
+        "type": "integer",
+        "description": "number of satellites used in the fix"
+      },
+      "scene_id": {
+        "type": "string",
+        "description": "remote-sensing scene identifier exactly as written (example: SCN-4471)"
+      },
+      "scene_source": {
+        "type": "string",
+        "enum": [
+          "satellite",
+          "drone",
+          "aerial"
+        ],
+        "x-cues": {
+          "satellite": [
+            "satellite scene"
+          ],
+          "drone": [
+            "UAS",
+            "drone"
+          ],
+          "aerial": [
+            "aerial flight"
+          ]
+        },
+        "description": "platform type of the scene"
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "site_name": "Harbor Ridge Field",
+      "target_point": "P-07",
+      "datum": "WGS84",
+      "fix_latitude": 41.52837,
+      "fix_longitude": -93.61204,
+      "fix_quality": "rtk_fixed",
+      "satellites_used": 14,
+      "scene_id": "SCN-4471",
+      "scene_source": "drone"
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "point",
+      "latitude",
+      "longitude",
+      "datum",
+      "fix_quality",
+      "scene_id"
+    ],
+    "properties": {
+      "point": {
+        "type": "string",
+        "x-from-fact": "target_point"
+      },
+      "latitude": {
+        "type": "number",
+        "description": "decimal degrees, 5 decimal places"
+      },
+      "longitude": {
+        "type": "number",
+        "description": "decimal degrees, 5 decimal places"
+      },
+      "datum": {
+        "type": "string",
+        "x-from-fact": "datum"
+      },
+      "fix_quality": {
+        "type": "string",
+        "enum": [
+          "rtk_fixed",
+          "dgps",
+          "autonomous"
+        ]
+      },
+      "scene_id": {
+        "type": "string",
+        "x-from-fact": "scene_id"
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "18282"
+  ]
+}
