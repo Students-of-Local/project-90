@@ -1,0 +1,365 @@
+{
+  "id": "s0794",
+  "title": "Radiologists: Document the performance, interpretation, or outcomes of all procedures performed.",
+  "domain": "Healthcare Practitioners and Technical Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0794"
+  ],
+  "scope": "Read one radiology procedure log or dictation packet (header, contrast and fluoroscopy entries, specimen list, lesion measurement, impression, outcome lines) and return one JSON procedure documentation record covering performance, interpretation and outcome.",
+  "tags": [
+    "radiology",
+    "procedure documentation",
+    "interventional",
+    "structured record"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is the procedure log and dictation for an image-guided procedure. Document how it was performed, how it was interpreted and what the outcome was, as a structured JSON record.",
+  "facts_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "accession",
+      "procedure",
+      "operator",
+      "guidance",
+      "contrast_injections_ml",
+      "fluoro_run_seconds",
+      "specimen_labels",
+      "lesion_size_mm",
+      "impression",
+      "technical_result",
+      "complication",
+      "disposition"
+    ],
+    "properties": {
+      "accession": {
+        "type": "string",
+        "description": "The accession number exactly as written, with its prefix and digits (`ACC-204417`). No label such as `Accession:`."
+      },
+      "procedure": {
+        "type": "string",
+        "description": "The procedure name exactly as written in the log header, with original capitalization and hyphens (`CT-guided right lower lobe biopsy`). No date and no label."
+      },
+      "operator": {
+        "type": "string",
+        "description": "The performing radiologist's name with its title as written (`Dr. Elena Voss`). No credentials line and no label."
+      },
+      "guidance": {
+        "type": "string",
+        "enum": [
+          "ultrasound",
+          "ct",
+          "fluoroscopy",
+          "mri"
+        ],
+        "description": "The imaging modality used to guide the procedure, named on the guidance line.",
+        "x-cues": {
+          "ultrasound": [
+            "ultrasound guidance",
+            "US-guided"
+          ],
+          "ct": [
+            "CT guidance",
+            "CT-guided"
+          ],
+          "fluoroscopy": [
+            "fluoroscopic guidance",
+            "fluoroscopy-guided"
+          ],
+          "mri": [
+            "MRI guidance",
+            "MR-guided"
+          ]
+        }
+      },
+      "contrast_injections_ml": {
+        "type": "array",
+        "description": "One whole number per contrast agent injection line, in mL as written (cc counts as mL). Saline, anesthetic and sedation volumes are not included. A line stating no contrast is 0. Empty list if no contrast line exists.",
+        "items": {
+          "type": "integer",
+          "description": "Volume of one contrast injection in mL."
+        }
+      },
+      "fluoro_run_seconds": {
+        "type": "array",
+        "description": "One whole number per fluoroscopy run or exposure entry, in seconds as written. Empty list if no fluoroscopy entry exists.",
+        "items": {
+          "type": "integer",
+          "description": "Fluoroscopy time of one run in seconds."
+        }
+      },
+      "specimen_labels": {
+        "type": "array",
+        "description": "One string per specimen container or labelled specimen line, as written (`A - core 1`). Empty list if no specimen was sent.",
+        "items": {
+          "type": "string",
+          "description": "One specimen label exactly as written."
+        }
+      },
+      "lesion_size_mm": {
+        "type": "integer",
+        "description": "The largest dimension of the target lesion in millimetres as a whole number, without the unit (`14`)."
+      },
+      "impression": {
+        "type": "string",
+        "enum": [
+          "benign",
+          "indeterminate",
+          "suspicious",
+          "malignant",
+          "nondiagnostic"
+        ],
+        "description": "The radiologist's final impression category from the Impression line.",
+        "x-cues": {
+          "benign": [
+            "benign"
+          ],
+          "indeterminate": [
+            "indeterminate"
+          ],
+          "suspicious": [
+            "suspicious for malignancy"
+          ],
+          "malignant": [
+            "positive for malignancy"
+          ],
+          "nondiagnostic": [
+            "nondiagnostic"
+          ]
+        }
+      },
+      "technical_result": {
+        "type": "string",
+        "enum": [
+          "successful",
+          "limited",
+          "unsuccessful"
+        ],
+        "description": "How the procedure itself went technically, from the outcome line.",
+        "x-cues": {
+          "successful": [
+            "technically successful"
+          ],
+          "limited": [
+            "technically limited"
+          ],
+          "unsuccessful": [
+            "technically unsuccessful"
+          ]
+        }
+      },
+      "complication": {
+        "type": "string",
+        "enum": [
+          "none",
+          "minor",
+          "major"
+        ],
+        "description": "The worst complication recorded.",
+        "x-cues": {
+          "none": [
+            "no immediate complications"
+          ],
+          "minor": [
+            "minor complication"
+          ],
+          "major": [
+            "major complication"
+          ]
+        }
+      },
+      "disposition": {
+        "type": "string",
+        "enum": [
+          "discharged_home",
+          "observation",
+          "admitted"
+        ],
+        "description": "Where the patient went after the procedure.",
+        "x-cues": {
+          "discharged_home": [
+            "discharged home"
+          ],
+          "observation": [
+            "held for observation"
+          ],
+          "admitted": [
+            "admitted to inpatient"
+          ]
+        }
+      }
+    }
+  },
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "accession",
+      "procedure",
+      "operator",
+      "guidance",
+      "contrast_total_ml",
+      "fluoro_total_seconds",
+      "specimens_collected",
+      "lesion_size_category",
+      "interpretation",
+      "technical_result",
+      "complication",
+      "disposition",
+      "notify_referrer"
+    ],
+    "properties": {
+      "accession": {
+        "type": "string",
+        "x-from-fact": "accession",
+        "description": "Accession number copied unchanged."
+      },
+      "procedure": {
+        "type": "string",
+        "x-from-fact": "procedure",
+        "description": "Procedure name copied unchanged."
+      },
+      "operator": {
+        "type": "string",
+        "x-from-fact": "operator",
+        "description": "Performing radiologist copied unchanged."
+      },
+      "guidance": {
+        "type": "string",
+        "enum": [
+          "ultrasound",
+          "ct",
+          "fluoroscopy",
+          "mri"
+        ],
+        "description": "Guidance modality."
+      },
+      "contrast_total_ml": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Sum of all contrast injections in mL."
+      },
+      "fluoro_total_seconds": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Sum of all fluoroscopy runs in seconds."
+      },
+      "specimens_collected": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Number of specimen labels."
+      },
+      "lesion_size_category": {
+        "type": "string",
+        "enum": [
+          "under_10mm",
+          "10_to_30mm",
+          "over_30mm"
+        ],
+        "description": "under_10mm if size < 10; 10_to_30mm if 10 to 30 inclusive; over_30mm if > 30."
+      },
+      "interpretation": {
+        "type": "string",
+        "enum": [
+          "benign",
+          "indeterminate",
+          "suspicious",
+          "malignant",
+          "nondiagnostic"
+        ],
+        "description": "Final impression category."
+      },
+      "technical_result": {
+        "type": "string",
+        "enum": [
+          "successful",
+          "limited",
+          "unsuccessful"
+        ],
+        "description": "Technical outcome."
+      },
+      "complication": {
+        "type": "string",
+        "enum": [
+          "none",
+          "minor",
+          "major"
+        ],
+        "description": "Worst complication."
+      },
+      "disposition": {
+        "type": "string",
+        "enum": [
+          "discharged_home",
+          "observation",
+          "admitted"
+        ],
+        "description": "Patient disposition."
+      },
+      "notify_referrer": {
+        "type": "string",
+        "enum": [
+          "yes",
+          "no"
+        ],
+        "description": "yes if interpretation is suspicious or malignant, or complication is major; otherwise no."
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "accession": "ACC-204417",
+      "procedure": "CT-guided right lower lobe biopsy",
+      "operator": "Dr. Elena Voss",
+      "guidance": "ct",
+      "contrast_injections_ml": [
+        40,
+        25
+      ],
+      "fluoro_run_seconds": [
+        12,
+        9
+      ],
+      "specimen_labels": [
+        "A - core 1",
+        "B - core 2",
+        "C - core 3"
+      ],
+      "lesion_size_mm": 14,
+      "impression": "suspicious",
+      "technical_result": "successful",
+      "complication": "minor",
+      "disposition": "observation"
+    },
+    {
+      "accession": "ACC-310882",
+      "procedure": "Ultrasound-guided thyroid fine-needle aspiration",
+      "operator": "Dr. TomasReyes",
+      "guidance": "ultrasound",
+      "contrast_injections_ml": [
+        0
+      ],
+      "fluoro_run_seconds": [],
+      "specimen_labels": [
+        "Slide set 1",
+        "Slide set 2"
+      ],
+      "lesion_size_mm": 8,
+      "impression": "benign",
+      "technical_result": "successful",
+      "complication": "none",
+      "disposition": "discharged_home"
+    }
+  ],
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "17248"
+  ]
+}
