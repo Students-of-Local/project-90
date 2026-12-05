@@ -1,0 +1,337 @@
+{
+  "id": "s0644",
+  "title": "Geography Teachers, Postsecondary: Maintain student attendance records, grades, and other required records.",
+  "domain": "Educational Instruction and Library Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0644"
+  ],
+  "scope": "Turn one course-section gradebook export (attendance marks, scores, enrollment status, grading policy) into a JSON class record with per-student absences, attendance percent, weighted score, letter grade and the required record form, plus section counts.",
+  "tags": [
+    "gradebook",
+    "attendance",
+    "grades",
+    "records",
+    "postsecondary"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 2048,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is my geography course gradebook export with attendance marks, exam and lab scores, enrollment status and the grading policy. Update the class record: count absences, attendance percent, weighted grade, letter grade and which required record form each student needs.",
+  "facts_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "course_code",
+      "midterm_weight",
+      "final_weight",
+      "lab_weight",
+      "a_cut",
+      "b_cut",
+      "c_cut",
+      "d_cut",
+      "max_absences",
+      "students"
+    ],
+    "properties": {
+      "course_code": {
+        "type": "string",
+        "description": "Course code and number exactly as printed in the export header, with the space and no section or title (`GEOG 210`)."
+      },
+      "midterm_weight": {
+        "type": "number",
+        "x-percent": true,
+        "description": "Percent of the course grade that the midterm counts for, number only without the percent sign (`30`)."
+      },
+      "final_weight": {
+        "type": "number",
+        "x-percent": true,
+        "description": "Percent of the course grade that the final exam counts for, number only without the percent sign (`40`)."
+      },
+      "lab_weight": {
+        "type": "number",
+        "x-percent": true,
+        "description": "Percent of the course grade that the lab average counts for, number only without the percent sign (`30`)."
+      },
+      "a_cut": {
+        "type": "integer",
+        "description": "Lowest weighted score that earns an A (`90`)."
+      },
+      "b_cut": {
+        "type": "integer",
+        "description": "Lowest weighted score that earns a B (`80`)."
+      },
+      "c_cut": {
+        "type": "integer",
+        "description": "Lowest weighted score that earns a C (`70`)."
+      },
+      "d_cut": {
+        "type": "integer",
+        "description": "Lowest weighted score that earns a D; anything lower is an F (`60`)."
+      },
+      "max_absences": {
+        "type": "integer",
+        "description": "Absence limit from the syllabus policy; a student with MORE absences than this needs an absence report (`3`)."
+      },
+      "students": {
+        "type": "array",
+        "description": "One entry per roster row, in roster order.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "student_id",
+            "name",
+            "attendance_marks",
+            "midterm",
+            "final_exam",
+            "lab_average",
+            "status"
+          ],
+          "properties": {
+            "student_id": {
+              "type": "string",
+              "description": "Student ID exactly as printed, with its leading letter (`S10482`)."
+            },
+            "name": {
+              "type": "string",
+              "description": "Student name exactly as printed in the roster, including the comma and capitalization (`Okafor, Dana`)."
+            },
+            "attendance_marks": {
+              "type": "string",
+              "description": "The attendance marks for the whole term as one run of capital letters with no spaces, one letter per class session: P present, L late, E excused, A absent (`PPAPLPPAPP`)."
+            },
+            "midterm": {
+              "type": "number",
+              "description": "Midterm exam score out of 100, as written (`84`)."
+            },
+            "final_exam": {
+              "type": "number",
+              "description": "Final exam score out of 100, as written (`91`)."
+            },
+            "lab_average": {
+              "type": "number",
+              "description": "Lab average out of 100, as written (`88.5`)."
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "enrolled",
+                "withdrawn",
+                "incomplete"
+              ],
+              "x-cues": {
+                "enrolled": [
+                  "Enrolled",
+                  "ENR"
+                ],
+                "withdrawn": [
+                  "Withdrawn",
+                  "WD"
+                ],
+                "incomplete": [
+                  "Incomplete",
+                  "INC"
+                ]
+              },
+              "x-task-values": {
+                "6010": [
+                  "enrolled",
+                  "withdrawn",
+                  "incomplete"
+                ]
+              },
+              "description": "Enrollment status column of the roster row."
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "course_code": "GEOG 210",
+      "midterm_weight": 30,
+      "final_weight": 40,
+      "lab_weight": 30,
+      "a_cut": 90,
+      "b_cut": 80,
+      "c_cut": 70,
+      "d_cut": 60,
+      "max_absences": 3,
+      "students": [
+        {
+          "student_id": "S10482",
+          "name": "Okafor, Dana",
+          "attendance_marks": "PPAPLPPAPP",
+          "midterm": 84,
+          "final_exam": 91,
+          "lab_average": 88.5,
+          "status": "enrolled"
+        },
+        {
+          "student_id": "S10517",
+          "name": "Lindqvist, Maren",
+          "attendance_marks": "PAAPAAPAPP",
+          "midterm": 72,
+          "final_exam": 65,
+          "lab_average": 70,
+          "status": "enrolled"
+        },
+        {
+          "student_id": "S10533",
+          "name": "Ibarra, Sol",
+          "attendance_marks": "PPPAAAAAAA",
+          "midterm": 55,
+          "final_exam": 0,
+          "lab_average": 60,
+          "status": "withdrawn"
+        },
+        {
+          "student_id": "S10561",
+          "name": "Vance, Pru",
+          "attendance_marks": "PPPPPPLPPP",
+          "midterm": 90,
+          "final_exam": 0,
+          "lab_average": 92,
+          "status": "incomplete"
+        }
+      ]
+    },
+    {
+      "course_code": "GEOG 101",
+      "midterm_weight": 25,
+      "final_weight": 45,
+      "lab_weight": 30,
+      "a_cut": 93,
+      "b_cut": 85,
+      "c_cut": 75,
+      "d_cut": 65,
+      "max_absences": 4,
+      "students": [
+        {
+          "student_id": "S20310",
+          "name": "Harbor, Teo",
+          "attendance_marks": "PPPPEPPLPPPPPP",
+          "midterm": 95,
+          "final_exam": 97,
+          "lab_average": 91.5,
+          "status": "enrolled"
+        },
+        {
+          "student_id": "S20344",
+          "name": "Nwosu, Ada",
+          "attendance_marks": "PAPAPAAPAPAPPP",
+          "midterm": 61,
+          "final_exam": 58,
+          "lab_average": 66,
+          "status": "enrolled"
+        }
+      ]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "course_code",
+      "students",
+      "enrolled_count",
+      "flagged_count"
+    ],
+    "properties": {
+      "course_code": {
+        "type": "string",
+        "x-from-fact": "course_code",
+        "description": "Course code copied from the export header."
+      },
+      "students": {
+        "type": "array",
+        "description": "One record per roster row, in roster order.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "student_id",
+            "name",
+            "absences",
+            "attendance_pct",
+            "weighted_score",
+            "letter_grade",
+            "required_record"
+          ],
+          "properties": {
+            "student_id": {
+              "type": "string",
+              "x-from-fact": "students[].student_id",
+              "description": "Student ID copied from the roster."
+            },
+            "name": {
+              "type": "string",
+              "x-from-fact": "students[].name",
+              "description": "Student name copied from the roster."
+            },
+            "absences": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Number of A marks."
+            },
+            "attendance_pct": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 100,
+              "description": "(sessions minus A marks) / sessions * 100, one decimal."
+            },
+            "weighted_score": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 100,
+              "description": "Weighted course score, one decimal; 0 when not enrolled."
+            },
+            "letter_grade": {
+              "type": "string",
+              "enum": [
+                "A",
+                "B",
+                "C",
+                "D",
+                "F",
+                "W",
+                "I"
+              ],
+              "description": "Letter grade; W for withdrawn, I for incomplete."
+            },
+            "required_record": {
+              "type": "string",
+              "enum": [
+                "none",
+                "absence_report",
+                "withdrawal_form",
+                "incomplete_form"
+              ],
+              "description": "Record the instructor must file for this student."
+            }
+          }
+        }
+      },
+      "enrolled_count": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Number of students whose status is enrolled."
+      },
+      "flagged_count": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Number of students whose required_record is not none."
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "6010"
+  ]
+}
