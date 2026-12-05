@@ -1,0 +1,156 @@
+{
+  "id": "s0823",
+  "title": "Ophthalmic Medical Technologists: Calculate corrections for refractive errors.",
+  "domain": "Healthcare Practitioners and Technical Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0823"
+  ],
+  "scope": "Read a clinic refraction record, take the final subjective Rx for one eye, and calculate its minus-cylinder transposition, spherical equivalent and vertex-compensated contact lens power. Output is one JSON object.",
+  "tags": [
+    "refraction",
+    "optics",
+    "transposition",
+    "vertex distance"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is a refraction record from the eye clinic. Take the final subjective prescription for the eye asked about and calculate the minus-cylinder form, the spherical equivalent and the contact lens power corrected for vertex distance.",
+  "facts_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "eye",
+      "sphere",
+      "cylinder",
+      "axis",
+      "vertex_mm"
+    ],
+    "properties": {
+      "eye": {
+        "type": "string",
+        "description": "Which eye the final subjective refraction in the record is for.",
+        "enum": [
+          "OD",
+          "OS"
+        ],
+        "x-cues": {
+          "OD": [
+            "OD",
+            "right eye"
+          ],
+          "OS": [
+            "OS",
+            "left eye"
+          ]
+        }
+      },
+      "sphere": {
+        "type": "number",
+        "description": "Sphere power in diopters of the final subjective refraction for that eye, with its sign as written (-6.00, +2.25). No unit."
+      },
+      "cylinder": {
+        "type": "number",
+        "description": "Cylinder power in diopters of the final subjective refraction, with its sign as written (+1.50 or -1.50). Never zero."
+      },
+      "axis": {
+        "type": "integer",
+        "description": "Cylinder axis in degrees, a whole number from 1 to 180, as written after the x. No degree sign."
+      },
+      "vertex_mm": {
+        "type": "number",
+        "description": "Back vertex distance in millimeters at which the refraction was done, as written. No unit."
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "eye": "OD",
+      "sphere": -6.0,
+      "cylinder": 1.5,
+      "axis": 180,
+      "vertex_mm": 12
+    },
+    {
+      "eye": "OS",
+      "sphere": 1.0,
+      "cylinder": -0.75,
+      "axis": 170,
+      "vertex_mm": 13
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "eye",
+      "minus_sphere",
+      "minus_cylinder",
+      "minus_axis",
+      "spherical_equivalent",
+      "compensation",
+      "contact_sphere",
+      "contact_cylinder",
+      "contact_axis"
+    ],
+    "properties": {
+      "eye": {
+        "type": "string",
+        "enum": [
+          "OD",
+          "OS"
+        ],
+        "description": "Eye of the refraction."
+      },
+      "minus_sphere": {
+        "type": "number",
+        "description": "Sphere after transposing to minus-cylinder form."
+      },
+      "minus_cylinder": {
+        "type": "number",
+        "description": "Cylinder in minus form (zero or negative)."
+      },
+      "minus_axis": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 180,
+        "description": "Axis in minus form."
+      },
+      "spherical_equivalent": {
+        "type": "number",
+        "description": "Sphere plus half the cylinder."
+      },
+      "compensation": {
+        "type": "string",
+        "enum": [
+          "applied",
+          "not_needed"
+        ],
+        "description": "applied only when the stronger meridian is 4.00 D or more in absolute value."
+      },
+      "contact_sphere": {
+        "type": "number",
+        "description": "Contact lens sphere, minus-cylinder form."
+      },
+      "contact_cylinder": {
+        "type": "number",
+        "description": "Contact lens cylinder, minus-cylinder form."
+      },
+      "contact_axis": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 180,
+        "description": "Contact lens axis, same as minus_axis."
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "19263"
+  ]
+}
