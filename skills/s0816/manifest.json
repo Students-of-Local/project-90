@@ -1,0 +1,243 @@
+{
+  "id": "s0816",
+  "title": "Nurse Midwives: Write information in medical records or provide narrative summaries to communicate patient information",
+  "domain": "Healthcare Practitioners and Technical Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0816"
+  ],
+  "scope": "Given a patient encounter note (vitals, meds, visit findings, follow-up plans), write a structured narrative summary of the patient information to communicate to other providers.",
+  "tags": [
+    "medical-records",
+    "narrative-summary",
+    "midwifery",
+    "handoff"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Write a narrative summary of this patient's encounter for other health care providers.",
+  "facts_schema": {
+    "type": "object",
+    "required": [
+      "patient",
+      "encounter",
+      "vitals",
+      "medications",
+      "findings",
+      "plan"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "patient": {
+        "type": "object",
+        "required": [
+          "name",
+          "age_years"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Patient full name as written, including capitalization (e.g. `Mara Velinski`)."
+          },
+          "age_years": {
+            "type": "integer",
+            "description": "Patient age in whole years."
+          }
+        }
+      },
+      "encounter": {
+        "type": "object",
+        "required": [
+          "date",
+          "visit_type",
+          "gestational_weeks"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "date": {
+            "type": "string",
+            "description": "Visit date in YYYY-MM-DD form."
+          },
+          "visit_type": {
+            "type": "string",
+            "enum": [
+              "prenatal",
+              "postpartum",
+              "well-woman",
+              "urgent"
+            ],
+            "x-cues": {
+              "prenatal": [
+                "prenatal",
+                "antenatal"
+              ],
+              "postpartum": [
+                "postpartum",
+                "postnatal"
+              ],
+              "well-woman": [
+                "well-woman",
+                "annual"
+              ],
+              "urgent": [
+                "urgent",
+                "walk-in"
+              ]
+            },
+            "description": "Visit category."
+          },
+          "gestational_weeks": {
+            "type": "integer",
+            "description": "Gestational age in whole weeks; 0 if not pregnant."
+          }
+        }
+      },
+      "vitals": {
+        "type": "object",
+        "required": [
+          "blood_pressure_systolic",
+          "blood_pressure_diastolic",
+          "weight_kg",
+          "fetal_heart_rate"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "blood_pressure_systolic": {
+            "type": "integer",
+            "description": "Systolic BP in mmHg."
+          },
+          "blood_pressure_diastolic": {
+            "type": "integer",
+            "description": "Diastolic BP in mmHg."
+          },
+          "weight_kg": {
+            "type": "number",
+            "description": "Weight in kilograms."
+          },
+          "fetal_heart_rate": {
+            "type": "integer",
+            "description": "Fetal heart rate in beats per minute; 0 if not applicable."
+          }
+        }
+      },
+      "medications": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "description": "Medication name and dose exactly as written, e.g. `Ferrous Sulfate 325 mg`."
+        }
+      },
+      "findings": {
+        "type": "string",
+        "description": "Clinical findings text exactly as written in the note."
+      },
+      "plan": {
+        "type": "object",
+        "required": [
+          "next_visit_days",
+          "referral"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "next_visit_days": {
+            "type": "integer",
+            "description": "Days until the next scheduled visit."
+          },
+          "referral": {
+            "type": "string",
+            "enum": [
+              "none",
+              "obstetric",
+              "lactation",
+              "behavioral health"
+            ],
+            "x-cues": {
+              "none": [
+                "no referral",
+                "none"
+              ],
+              "obstetric": [
+                "obstetric",
+                "OB referral"
+              ],
+              "lactation": [
+                "lactation"
+              ],
+              "behavioral health": [
+                "behavioral health",
+                "counseling"
+              ]
+            },
+            "description": "Referral category."
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "patient": {
+        "name": "Mara Velinski",
+        "age_years": 29
+      },
+      "encounter": {
+        "date": "2026-02-11",
+        "visit_type": "prenatal",
+        "gestational_weeks": 28
+      },
+      "vitals": {
+        "blood_pressure_systolic": 118,
+        "blood_pressure_diastolic": 76,
+        "weight_kg": 71.4,
+        "fetal_heart_rate": 144
+      },
+      "medications": [
+        "Ferrous Sulfate 325 mg",
+        "Prenatal Vitamin 1 tab"
+      ],
+      "findings": "Fundal height consistent with dates; no edema; patient reports mild heartburn.",
+      "plan": {
+        "next_visit_days": 14,
+        "referral": "none"
+      }
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "patient_name",
+      "visit_date",
+      "summary",
+      "next_visit_days"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "patient_name": {
+        "type": "string",
+        "x-from-fact": "patient.name"
+      },
+      "visit_date": {
+        "type": "string",
+        "format": "date"
+      },
+      "summary": {
+        "type": "string",
+        "x-from-fact": "findings"
+      },
+      "next_visit_days": {
+        "type": "integer",
+        "minimum": 0
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "18456"
+  ]
+}
