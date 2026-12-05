@@ -1,0 +1,199 @@
+{
+  "id": "s1184",
+  "title": "Correspondence Clerks: Prepare documents and correspondence, such as damage claims, credit and billing inquiries",
+  "domain": "Office and Administrative Support Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s1184"
+  ],
+  "scope": "Prepare a correspondence document (damage claim, credit or billing inquiry, invoice, or service complaint) from a customer account packet, returning the recipient, the amount, the dates and the reference number as a structured record.",
+  "tags": [
+    "correspondence",
+    "claims",
+    "billing",
+    "invoices",
+    "complaints"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Read the customer account packet and prepare the requested correspondence document (damage claim, credit or billing inquiry, invoice, or service complaint). Return the recipient, the amount, the dates and the reference number.",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "document_type": {
+        "type": "string",
+        "enum": [
+          "damage_claim",
+          "credit_inquiry",
+          "billing_inquiry",
+          "invoice",
+          "service_complaint"
+        ]
+      },
+      "reference_number": {
+        "type": "string",
+        "x-from-fact": "reference_number"
+      },
+      "recipient": {
+        "type": "string",
+        "x-from-fact": "customer_name"
+      },
+      "amount_due": {
+        "type": "number"
+      },
+      "invoice_date": {
+        "type": "string",
+        "format": "date"
+      },
+      "response_due_date": {
+        "type": "string",
+        "format": "date"
+      },
+      "subject": {
+        "type": "string",
+        "enum": [
+          "damaged_goods",
+          "duplicate_charge",
+          "wrong_amount",
+          "late_delivery",
+          "missing_item"
+        ]
+      }
+    },
+    "required": [
+      "document_type",
+      "reference_number",
+      "recipient",
+      "amount_due",
+      "invoice_date",
+      "response_due_date",
+      "subject"
+    ],
+    "additionalProperties": false
+  },
+  "facts_schema": {
+    "type": "object",
+    "properties": {
+      "reference_number": {
+        "type": "string",
+        "description": "the case or invoice reference exactly as printed (e.g. `INV-40718`)"
+      },
+      "customer_name": {
+        "type": "string",
+        "description": "the customer's legal name as printed, without any suffix stripped"
+      },
+      "document_type": {
+        "type": "string",
+        "enum": [
+          "damage_claim",
+          "credit_inquiry",
+          "billing_inquiry",
+          "invoice",
+          "service_complaint"
+        ],
+        "x-cues": {
+          "damage_claim": [
+            "damage claim",
+            "damaged on arrival"
+          ],
+          "credit_inquiry": [
+            "credit inquiry",
+            "credit request"
+          ],
+          "billing_inquiry": [
+            "billing inquiry",
+            "billing question"
+          ],
+          "invoice": [
+            "invoice",
+            "bill for"
+          ],
+          "service_complaint": [
+            "service complaint",
+            "complaint about service"
+          ]
+        }
+      },
+      "subject": {
+        "type": "string",
+        "enum": [
+          "damaged_goods",
+          "duplicate_charge",
+          "wrong_amount",
+          "late_delivery",
+          "missing_item"
+        ],
+        "x-cues": {
+          "damaged_goods": [
+            "arrived damaged",
+            "damaged goods"
+          ],
+          "duplicate_charge": [
+            "charged twice",
+            "duplicate charge"
+          ],
+          "wrong_amount": [
+            "wrong amount",
+            "incorrect total"
+          ],
+          "late_delivery": [
+            "arrived late",
+            "late delivery"
+          ],
+          "missing_item": [
+            "missing item",
+            "not received"
+          ]
+        }
+      },
+      "amount_billed": {
+        "type": "number",
+        "description": "the amount billed in dollars as a plain number"
+      },
+      "amount_paid": {
+        "type": "number",
+        "description": "the amount paid in dollars as a plain number"
+      },
+      "invoice_date": {
+        "type": "string",
+        "description": "the invoice date as YYYY-MM-DD"
+      },
+      "response_window_days": {
+        "type": "integer",
+        "description": "the number of days allowed for a response, as an integer"
+      }
+    },
+    "required": [
+      "reference_number",
+      "customer_name",
+      "document_type",
+      "subject",
+      "amount_billed",
+      "amount_paid",
+      "invoice_date",
+      "response_window_days"
+    ],
+    "additionalProperties": false
+  },
+  "facts_examples": [
+    {
+      "reference_number": "INV-40718",
+      "customer_name": "Harbor Supply Co",
+      "document_type": "damage_claim",
+      "subject": "damaged_goods",
+      "amount_billed": 1240.5,
+      "amount_paid": 1240.5,
+      "invoice_date": "2026-02-03",
+      "response_window_days": 14
+    }
+  ],
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "11270"
+  ]
+}
