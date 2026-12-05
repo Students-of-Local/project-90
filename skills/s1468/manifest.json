@@ -1,0 +1,412 @@
+{
+  "id": "s1468",
+  "title": "Heavy and Tractor-Trailer Truck Drivers: Maintain logs of working hours or of vehicle service or repair status",
+  "domain": "Transportation and Material Moving Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s1468"
+  ],
+  "scope": "From a driver's raw daily duty-event and vehicle service/repair packet, maintain the hours log, cycle total, regulatory violation codes, and per-service due/overdue status.",
+  "tags": [
+    "truck driver",
+    "hours of service",
+    "vehicle maintenance",
+    "compliance log"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Maintain my heavy-truck driver log for the day and tell me which services are due or overdue under the regulations.",
+  "facts_schema": {
+    "type": "object",
+    "required": [
+      "driver_name",
+      "log_date",
+      "vehicle_unit",
+      "regulations",
+      "duty_events",
+      "service_records"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "driver_name": {
+        "type": "string",
+        "description": "The driver's full name exactly as printed on the packet, including capitalization and spaces."
+      },
+      "log_date": {
+        "type": "string",
+        "description": "The log date in YYYY-MM-DD form, with no time or suffix."
+      },
+      "vehicle_unit": {
+        "type": "string",
+        "description": "The vehicle unit identifier exactly as printed, including any Unit prefix and punctuation."
+      },
+      "regulations": {
+        "type": "object",
+        "required": [
+          "max_driving_hours",
+          "max_on_duty_hours",
+          "min_off_duty_hours",
+          "cycle_limit_hours",
+          "cycle_hours_used_before"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "max_driving_hours": {
+            "type": "number",
+            "description": "Maximum driving hours allowed in the day, as a number of hours."
+          },
+          "max_on_duty_hours": {
+            "type": "number",
+            "description": "Maximum total on-duty hours allowed in the day, as a number of hours."
+          },
+          "min_off_duty_hours": {
+            "type": "number",
+            "description": "Minimum off-duty hours required in the day, as a number of hours."
+          },
+          "cycle_limit_hours": {
+            "type": "number",
+            "description": "Maximum accumulated on-duty cycle hours allowed, as a number of hours."
+          },
+          "cycle_hours_used_before": {
+            "type": "number",
+            "description": "On-duty cycle hours already used before this log day, as a number of hours."
+          }
+        }
+      },
+      "duty_events": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "start",
+            "end",
+            "duty_status"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "start": {
+              "type": "string",
+              "description": "Event start as an ISO date-time with seconds and UTC Z, such as 2026-03-14T02:00:00Z."
+            },
+            "end": {
+              "type": "string",
+              "description": "Event end as an ISO date-time with seconds and UTC Z, such as 2026-03-14T04:30:00Z."
+            },
+            "duty_status": {
+              "type": "string",
+              "enum": [
+                "off_duty",
+                "sleeper",
+                "driving",
+                "on_duty_not_driving"
+              ],
+              "x-cues": {
+                "off_duty": [
+                  "off duty",
+                  "off-duty"
+                ],
+                "sleeper": [
+                  "sleeper",
+                  "sleeper berth"
+                ],
+                "driving": [
+                  "driving",
+                  "drive"
+                ],
+                "on_duty_not_driving": [
+                  "on duty not driving",
+                  "on-duty not driving",
+                  "non-driving on duty"
+                ]
+              },
+              "x-task-values": {
+                "10637": [
+                  "off_duty",
+                  "sleeper",
+                  "driving",
+                  "on_duty_not_driving"
+                ]
+              },
+              "description": "The duty status category exactly as one of the four enum values; the input states it by one of its cues."
+            }
+          }
+        }
+      },
+      "service_records": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "service_type",
+            "last_service_odometer",
+            "interval_miles",
+            "current_odometer",
+            "last_service_date",
+            "interval_days",
+            "current_date"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "service_type": {
+              "type": "string",
+              "enum": [
+                "oil_change",
+                "tire_rotation",
+                "brake_inspection",
+                "repair"
+              ],
+              "x-cues": {
+                "oil_change": [
+                  "oil change",
+                  "oil service"
+                ],
+                "tire_rotation": [
+                  "tire rotation",
+                  "rotate tires"
+                ],
+                "brake_inspection": [
+                  "brake inspection",
+                  "brake check"
+                ],
+                "repair": [
+                  "repair",
+                  "repaired"
+                ]
+              },
+              "x-task-values": {
+                "10637": [
+                  "oil_change",
+                  "tire_rotation",
+                  "brake_inspection",
+                  "repair"
+                ]
+              },
+              "description": "The service or repair category exactly as one of the enum values; the input states it by one of its cues."
+            },
+            "last_service_odometer": {
+              "type": "integer",
+              "description": "Odometer reading at the last service, as a whole number of miles with no commas or units."
+            },
+            "interval_miles": {
+              "type": "integer",
+              "description": "Service interval in miles, as a whole number with no commas or units."
+            },
+            "current_odometer": {
+              "type": "integer",
+              "description": "Current odometer reading, as a whole number of miles with no commas or units."
+            },
+            "last_service_date": {
+              "type": "string",
+              "description": "Date of last service in YYYY-MM-DD form, with no time or suffix."
+            },
+            "interval_days": {
+              "type": "integer",
+              "description": "Service interval in days, as a whole number with no units."
+            },
+            "current_date": {
+              "type": "string",
+              "description": "Current date for the service check in YYYY-MM-DD form, with no time or suffix."
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "driver_name": "Marisol Quintero",
+      "log_date": "2026-03-14",
+      "vehicle_unit": "Unit 214",
+      "regulations": {
+        "max_driving_hours": 11,
+        "max_on_duty_hours": 14,
+        "min_off_duty_hours": 10,
+        "cycle_limit_hours": 60,
+        "cycle_hours_used_before": 20
+      },
+      "duty_events": [
+        {
+          "start": "2026-03-14T00:00:00Z",
+          "end": "2026-03-14T02:00:00Z",
+          "duty_status": "off_duty"
+        },
+        {
+          "start": "2026-03-14T02:00:00Z",
+          "end": "2026-03-14T04:30:00Z",
+          "duty_status": "driving"
+        },
+        {
+          "start": "2026-03-14T04:30:00Z",
+          "end": "2026-03-14T05:00:00Z",
+          "duty_status": "on_duty_not_driving"
+        },
+        {
+          "start": "2026-03-14T05:00:00Z",
+          "end": "2026-03-14T07:00:00Z",
+          "duty_status": "off_duty"
+        },
+        {
+          "start": "2026-03-14T07:00:00Z",
+          "end": "2026-03-14T09:00:00Z",
+          "duty_status": "driving"
+        },
+        {
+          "start": "2026-03-14T09:00:00Z",
+          "end": "2026-03-14T10:00:00Z",
+          "duty_status": "on_duty_not_driving"
+        },
+        {
+          "start": "2026-03-14T10:00:00Z",
+          "end": "2026-03-14T20:00:00Z",
+          "duty_status": "off_duty"
+        }
+      ],
+      "service_records": [
+        {
+          "service_type": "oil_change",
+          "last_service_odometer": 100000,
+          "interval_miles": 25000,
+          "current_odometer": 110000,
+          "last_service_date": "2026-01-01",
+          "interval_days": 180,
+          "current_date": "2026-03-14"
+        },
+        {
+          "service_type": "tire_rotation",
+          "last_service_odometer": 110000,
+          "interval_miles": 10000,
+          "current_odometer": 118000,
+          "last_service_date": "2026-02-01",
+          "interval_days": 90,
+          "current_date": "2026-03-14"
+        },
+        {
+          "service_type": "brake_inspection",
+          "last_service_odometer": 90000,
+          "interval_miles": 30000,
+          "current_odometer": 121000,
+          "last_service_date": "2025-11-01",
+          "interval_days": 120,
+          "current_date": "2026-03-14"
+        }
+      ]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "log_date",
+      "total_driving_hours",
+      "total_on_duty_hours",
+      "total_off_duty_hours",
+      "cycle_hours_after",
+      "hours_compliant",
+      "violation_codes",
+      "service_statuses",
+      "service_compliant"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "log_date": {
+        "type": "string",
+        "format": "date",
+        "description": "The log date copied from the input, in YYYY-MM-DD form."
+      },
+      "total_driving_hours": {
+        "type": "number",
+        "description": "Total driving hours for the day, rounded to one decimal."
+      },
+      "total_on_duty_hours": {
+        "type": "number",
+        "description": "Total on-duty hours including driving, rounded to one decimal."
+      },
+      "total_off_duty_hours": {
+        "type": "number",
+        "description": "Total off-duty hours including sleeper, rounded to one decimal."
+      },
+      "cycle_hours_after": {
+        "type": "number",
+        "description": "Cycle hours after adding today's on-duty hours, rounded to one decimal."
+      },
+      "hours_compliant": {
+        "type": "string",
+        "enum": [
+          "compliant",
+          "violation"
+        ],
+        "description": "Whether all hours limits are met."
+      },
+      "violation_codes": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "enum": [
+            "none",
+            "driving_over_limit",
+            "on_duty_over_limit",
+            "off_duty_under_min",
+            "cycle_over_limit"
+          ]
+        },
+        "description": "All violated limits, or none when compliant."
+      },
+      "service_statuses": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "service_type",
+            "status",
+            "miles_until_due",
+            "days_until_due"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "service_type": {
+              "type": "string",
+              "x-from-fact": "service_records[].service_type",
+              "description": "The service type copied unchanged from the aligned input record."
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "ok",
+                "due_soon",
+                "overdue"
+              ],
+              "description": "Computed service status."
+            },
+            "miles_until_due": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Miles remaining before the mileage interval, never negative."
+            },
+            "days_until_due": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Days remaining before the day interval, never negative."
+            }
+          }
+        },
+        "description": "One status per input service record, in input order."
+      },
+      "service_compliant": {
+        "type": "string",
+        "enum": [
+          "compliant",
+          "noncompliant"
+        ],
+        "description": "Whether no service record is overdue."
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "10637"
+  ]
+}
