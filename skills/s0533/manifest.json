@@ -1,0 +1,308 @@
+{
+  "id": "s0533",
+  "title": "Bioinformatics Scientists: Analyze large molecular datasets (microarray, sequencing, proteomics)",
+  "domain": "Life, Physical, and Social Science Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0533"
+  ],
+  "scope": "Given a differential-expression results table (microarray, proteomics or sequencing) with log2 control and treated values, adjusted p-values, detection calls and stated cutoffs, compute each feature's log2 fold change, classify it as up, down, not_significant or excluded, and count the classes. Returns one JSON object.",
+  "tags": [
+    "bioinformatics",
+    "microarray",
+    "proteomics",
+    "differential expression",
+    "genomics"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 2048,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is a results table from a molecular dataset (log2 control and treated values, adjusted p-values, detection calls) plus the analysis cutoffs. Work out which features are up-regulated, down-regulated, not significant or excluded, and count them.",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "dataset_id": {
+        "type": "string",
+        "x-from-fact": "dataset_id",
+        "description": "Dataset name copied exactly from the input."
+      },
+      "assay": {
+        "type": "string",
+        "enum": [
+          "microarray",
+          "proteomics",
+          "sequencing"
+        ],
+        "description": "Assay type of the dataset."
+      },
+      "features": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "feature_id": {
+              "type": "string",
+              "x-from-fact": "features[].feature_id",
+              "description": "Feature identifier copied exactly."
+            },
+            "log2fc": {
+              "type": "number",
+              "description": "treated minus control, two decimals."
+            },
+            "result": {
+              "type": "string",
+              "enum": [
+                "up",
+                "down",
+                "not_significant",
+                "excluded"
+              ],
+              "description": "Classification of the feature."
+            }
+          },
+          "required": [
+            "feature_id",
+            "log2fc",
+            "result"
+          ],
+          "additionalProperties": false
+        },
+        "description": "Every feature of the input table, in input order."
+      },
+      "up_count": {
+        "type": "integer",
+        "description": "Number of features with result up."
+      },
+      "down_count": {
+        "type": "integer",
+        "description": "Number of features with result down."
+      },
+      "not_significant_count": {
+        "type": "integer",
+        "description": "Number of features with result not_significant."
+      },
+      "excluded_count": {
+        "type": "integer",
+        "description": "Number of features with result excluded."
+      }
+    },
+    "required": [
+      "dataset_id",
+      "assay",
+      "features",
+      "up_count",
+      "down_count",
+      "not_significant_count",
+      "excluded_count"
+    ],
+    "additionalProperties": false
+  },
+  "facts_schema": {
+    "type": "object",
+    "properties": {
+      "dataset_id": {
+        "type": "string",
+        "description": "Dataset or run name exactly as written in the report header, with its original capitalization and spaces (for example Kidney Panel Batch 7). No quotes, no trailing punctuation."
+      },
+      "assay": {
+        "type": "string",
+        "enum": [
+          "microarray",
+          "proteomics",
+          "sequencing"
+        ],
+        "x-cues": {
+          "microarray": [
+            "microarray",
+            "probe set"
+          ],
+          "proteomics": [
+            "proteomics",
+            "mass spectrometry"
+          ],
+          "sequencing": [
+            "RNA-seq",
+            "sequencing"
+          ]
+        },
+        "x-task-values": {
+          "16795": [
+            "microarray",
+            "proteomics",
+            "sequencing"
+          ]
+        },
+        "description": "Assay platform named in the report header."
+      },
+      "min_abs_log2fc": {
+        "type": "number",
+        "description": "Cutoff for the smallest absolute log2 fold change that counts, as written in the methods note (for example 1.00). No unit."
+      },
+      "max_adj_p": {
+        "type": "number",
+        "description": "Largest adjusted p-value that counts as significant, as written in the methods note (for example 0.05). Not a percent."
+      },
+      "features": {
+        "type": "array",
+        "description": "The 5 to 12 table rows of the results file, in file order. Other columns such as raw intensities or annotations may also appear in the file.",
+        "items": {
+          "type": "object",
+          "properties": {
+            "feature_id": {
+              "type": "string",
+              "description": "Probe ID, gene symbol or protein accession exactly as written in the row, with no spaces (for example CDKN1A)."
+            },
+            "log2_control": {
+              "type": "number",
+              "description": "Normalized log2 mean value of the control group, written with exactly two decimals."
+            },
+            "log2_treated": {
+              "type": "number",
+              "description": "Normalized log2 mean value of the treated group, written with exactly two decimals."
+            },
+            "adj_p": {
+              "type": "number",
+              "description": "Adjusted p-value of the row, written with up to four decimals."
+            },
+            "call": {
+              "type": "string",
+              "enum": [
+                "present",
+                "absent"
+              ],
+              "x-cues": {
+                "present": [
+                  "present",
+                  "detected above background"
+                ],
+                "absent": [
+                  "absent",
+                  "below background"
+                ]
+              },
+              "x-task-values": {
+                "16795": [
+                  "present",
+                  "absent"
+                ]
+              },
+              "description": "Detection call of the row: present when detected above background, absent when below background."
+            }
+          },
+          "required": [
+            "feature_id",
+            "log2_control",
+            "log2_treated",
+            "adj_p",
+            "call"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": [
+      "dataset_id",
+      "assay",
+      "min_abs_log2fc",
+      "max_adj_p",
+      "features"
+    ],
+    "additionalProperties": false
+  },
+  "facts_examples": [
+    {
+      "dataset_id": "Kidney Panel Batch 7",
+      "assay": "microarray",
+      "min_abs_log2fc": 1.0,
+      "max_adj_p": 0.05,
+      "features": [
+        {
+          "feature_id": "TP53",
+          "log2_control": 6.1,
+          "log2_treated": 7.35,
+          "adj_p": 0.012,
+          "call": "present"
+        },
+        {
+          "feature_id": "CDKN1A",
+          "log2_control": 8.4,
+          "log2_treated": 7.2,
+          "adj_p": 0.03,
+          "call": "present"
+        },
+        {
+          "feature_id": "GAPDH",
+          "log2_control": 5.0,
+          "log2_treated": 5.4,
+          "adj_p": 0.001,
+          "call": "present"
+        },
+        {
+          "feature_id": "MYC",
+          "log2_control": 9.0,
+          "log2_treated": 10.5,
+          "adj_p": 0.2,
+          "call": "present"
+        },
+        {
+          "feature_id": "ACTB",
+          "log2_control": 4.1,
+          "log2_treated": 6.3,
+          "adj_p": 0.001,
+          "call": "absent"
+        }
+      ]
+    },
+    {
+      "dataset_id": "Plasma Run 12",
+      "assay": "proteomics",
+      "min_abs_log2fc": 0.58,
+      "max_adj_p": 0.01,
+      "features": [
+        {
+          "feature_id": "P04637",
+          "log2_control": 20.1,
+          "log2_treated": 20.68,
+          "adj_p": 0.01,
+          "call": "present"
+        },
+        {
+          "feature_id": "Q9Y6K9",
+          "log2_control": 18.25,
+          "log2_treated": 17.5,
+          "adj_p": 0.0004,
+          "call": "present"
+        },
+        {
+          "feature_id": "P60709",
+          "log2_control": 25.0,
+          "log2_treated": 25.1,
+          "adj_p": 0.5,
+          "call": "present"
+        },
+        {
+          "feature_id": "O15360",
+          "log2_control": 15.0,
+          "log2_treated": 13.9,
+          "adj_p": 0.0002,
+          "call": "absent"
+        },
+        {
+          "feature_id": "P31749",
+          "log2_control": 19.0,
+          "log2_treated": 19.4,
+          "adj_p": 0.003,
+          "call": "present"
+        }
+      ]
+    }
+  ],
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "16795"
+  ]
+}
