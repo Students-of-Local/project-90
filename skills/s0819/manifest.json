@@ -1,0 +1,263 @@
+{
+  "id": "s0819",
+  "title": "Dental Hygienists: Maintain patient recall system.",
+  "domain": "Healthcare Practitioners and Technical Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0819"
+  ],
+  "scope": "Processes patient dental hygiene recall records to determine recall intervals, compute due dates, evaluate recall status, and select recall contact actions.",
+  "tags": [
+    "dental_hygiene",
+    "patient_recall",
+    "scheduling",
+    "healthcare"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 2048,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Process the dental hygiene recall roster. Determine recall intervals, compute recall due dates from the last visit date, evaluate recall status relative to the as-of review date, determine appropriate outreach actions, and provide summary counts.",
+  "facts_schema": {
+    "type": "object",
+    "required": [
+      "clinic_name",
+      "as_of_date",
+      "patients"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "clinic_name": {
+        "type": "string",
+        "description": "the dental practice or clinic name with all suffixes exactly as written"
+      },
+      "as_of_date": {
+        "type": "string",
+        "description": "the date the recall system is being maintained or reviewed in YYYY-MM-DD format"
+      },
+      "patients": {
+        "type": "array",
+        "description": "the list of patient recall records under review",
+        "items": {
+          "type": "object",
+          "required": [
+            "patient_id",
+            "patient_name",
+            "last_visit_date",
+            "clinical_category",
+            "preferred_contact"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "patient_id": {
+              "type": "string",
+              "description": "the unique patient chart identifier or record code"
+            },
+            "patient_name": {
+              "type": "string",
+              "description": "the full name of the patient"
+            },
+            "last_visit_date": {
+              "type": "string",
+              "description": "date of the patient's last hygiene prophylaxis or periodontal treatment in YYYY-MM-DD format"
+            },
+            "clinical_category": {
+              "type": "string",
+              "enum": [
+                "perio_maintenance",
+                "moderate_gingivitis_ortho",
+                "routine_adult",
+                "pediatric_low_risk"
+              ],
+              "x-cues": {
+                "perio_maintenance": [
+                  "perio maintenance",
+                  "periodontal maintenance",
+                  "high caries risk",
+                  "perio therapy"
+                ],
+                "moderate_gingivitis_ortho": [
+                  "moderate gingivitis",
+                  "orthodontic",
+                  "ortho appliances",
+                  "moderate risk"
+                ],
+                "routine_adult": [
+                  "routine adult",
+                  "adult prophylaxis",
+                  "low risk adult",
+                  "standard prophy"
+                ],
+                "pediatric_low_risk": [
+                  "pediatric low risk",
+                  "pediatric caries-free",
+                  "child routine",
+                  "child low risk"
+                ]
+              },
+              "description": "clinical classification determining hygiene recall frequency interval"
+            },
+            "preferred_contact": {
+              "type": "string",
+              "enum": [
+                "phone",
+                "email",
+                "mail"
+              ],
+              "x-cues": {
+                "phone": [
+                  "phone call",
+                  "telephone",
+                  "phone"
+                ],
+                "email": [
+                  "email",
+                  "e-mail"
+                ],
+                "mail": [
+                  "postal mail",
+                  "postcard",
+                  "mail"
+                ]
+              },
+              "description": "patient's preferred outreach communication method"
+            }
+          }
+        }
+      }
+    }
+  },
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "clinic_name",
+      "as_of_date",
+      "total_patients_reviewed",
+      "scheduled_recalls",
+      "overdue_count",
+      "patients"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "clinic_name": {
+        "type": "string",
+        "x-from-fact": "clinic_name",
+        "description": "the dental clinic name"
+      },
+      "as_of_date": {
+        "type": "string",
+        "format": "date",
+        "description": "system maintenance as-of date"
+      },
+      "total_patients_reviewed": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "total number of patients in the recall review"
+      },
+      "scheduled_recalls": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "count of patients whose recall is scheduled beyond 30 days"
+      },
+      "overdue_count": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "count of patients past their recall due date"
+      },
+      "patients": {
+        "type": "array",
+        "description": "evaluated recall roster for each patient in input order",
+        "items": {
+          "type": "object",
+          "required": [
+            "patient_id",
+            "patient_name",
+            "recall_interval_months",
+            "recall_due_date",
+            "status",
+            "action"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "patient_id": {
+              "type": "string",
+              "x-from-fact": "patients[].patient_id",
+              "description": "patient identifier"
+            },
+            "patient_name": {
+              "type": "string",
+              "x-from-fact": "patients[].patient_name",
+              "description": "patient full name"
+            },
+            "recall_interval_months": {
+              "type": "integer",
+              "enum": [
+                3,
+                4,
+                6,
+                12
+              ],
+              "description": "assigned recall interval in months"
+            },
+            "recall_due_date": {
+              "type": "string",
+              "format": "date",
+              "description": "calculated recall due date"
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "overdue",
+                "due_soon",
+                "scheduled"
+              ],
+              "description": "recall currency status"
+            },
+            "action": {
+              "type": "string",
+              "enum": [
+                "call_patient",
+                "send_overdue_email",
+                "send_overdue_postcard",
+                "call_to_schedule",
+                "send_email_reminder",
+                "send_postcard_reminder",
+                "none"
+              ],
+              "description": "hygiene coordinator or dental hygienist recall follow-up action"
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "clinic_name": "Apex Family Dental Care",
+      "as_of_date": "2026-06-01",
+      "patients": [
+        {
+          "patient_id": "PT-4091",
+          "patient_name": "Eleanor Vance",
+          "last_visit_date": "2026-03-01",
+          "clinical_category": "perio_maintenance",
+          "preferred_contact": "phone"
+        },
+        {
+          "patient_id": "PT-8104",
+          "patient_name": "Marcus Brody",
+          "last_visit_date": "2025-11-15",
+          "clinical_category": "routine_adult",
+          "preferred_contact": "email"
+        }
+      ]
+    }
+  ],
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "18539"
+  ]
+}
