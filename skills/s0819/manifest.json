@@ -1,0 +1,259 @@
+{
+  "id": "s0819",
+  "title": "Dental Hygienists: Maintain patient recall system",
+  "domain": "Healthcare Practitioners and Technical Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0819"
+  ],
+  "scope": "Given a dental hygiene recall report (report date plus one row per patient with last hygiene visit, recall type, appointment status and reminders already sent), update every patient's recall record: due date, days overdue, recall status and the next contact action. Output is one JSON object.",
+  "tags": [
+    "dental",
+    "recall",
+    "hygiene",
+    "scheduling",
+    "patient-outreach"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1500,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is our dental hygiene recall report. For each patient work out when the recall is due, whether they are overdue, and what the office should do next (reminder, phone call, final letter, move to inactive, or nothing).",
+  "facts_schema": {
+    "type": "object",
+    "properties": {
+      "report_date": {
+        "type": "string",
+        "description": "The date the recall report was run, as written in ISO form YYYY-MM-DD (for example 2025-06-10), with no label or time."
+      },
+      "patients": {
+        "type": "array",
+        "description": "One entry per patient row of the recall report, in the order the rows appear.",
+        "items": {
+          "type": "object",
+          "properties": {
+            "patient_name": {
+              "type": "string",
+              "description": "The patient's full name exactly as written in the row, with capitalization and hyphens kept and no title or chart number (for example Maria Okafor-Lind)."
+            },
+            "last_visit_date": {
+              "type": "string",
+              "description": "Date of the patient's last completed hygiene visit as YYYY-MM-DD (for example 2025-01-15)."
+            },
+            "recall_type": {
+              "type": "string",
+              "description": "The recall category the patient is assigned. It sets the recall interval: adult_prophy 6 months, perio_maintenance 3 months, high_caries_risk 4 months, annual_exam 12 months.",
+              "enum": [
+                "adult_prophy",
+                "perio_maintenance",
+                "high_caries_risk",
+                "annual_exam"
+              ],
+              "x-cues": {
+                "adult_prophy": [
+                  "adult prophy",
+                  "6-month prophy",
+                  "prophylaxis q6"
+                ],
+                "perio_maintenance": [
+                  "perio maintenance",
+                  "periodontal maintenance",
+                  "PM 3 mo"
+                ],
+                "high_caries_risk": [
+                  "high caries risk",
+                  "4-month recall",
+                  "fluoride recall q4"
+                ],
+                "annual_exam": [
+                  "annual exam only",
+                  "12-month recall",
+                  "annual recall"
+                ]
+              },
+              "x-task-values": {
+                "18539": [
+                  "adult_prophy",
+                  "perio_maintenance",
+                  "high_caries_risk",
+                  "annual_exam"
+                ]
+              }
+            },
+            "appointment": {
+              "type": "string",
+              "description": "Whether the patient already has a future hygiene appointment booked: booked if the row shows an appointment date or the word booked, not_booked if it shows none or no appointment.",
+              "enum": [
+                "booked",
+                "not_booked"
+              ],
+              "x-cues": {
+                "booked": [
+                  "booked",
+                  "scheduled for"
+                ],
+                "not_booked": [
+                  "none",
+                  "no appointment",
+                  "not scheduled"
+                ]
+              },
+              "x-task-values": {
+                "18539": [
+                  "booked",
+                  "not_booked"
+                ]
+              }
+            },
+            "reminders_sent": {
+              "type": "integer",
+              "description": "Count of recall reminders (postcards, texts, emails, calls) already sent for this recall, as a whole number."
+            }
+          },
+          "required": [
+            "patient_name",
+            "last_visit_date",
+            "recall_type",
+            "appointment",
+            "reminders_sent"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": [
+      "report_date",
+      "patients"
+    ],
+    "additionalProperties": false
+  },
+  "facts_examples": [
+    {
+      "report_date": "2025-06-10",
+      "patients": [
+        {
+          "patient_name": "Dana Whitfield",
+          "last_visit_date": "2025-01-15",
+          "recall_type": "perio_maintenance",
+          "appointment": "not_booked",
+          "reminders_sent": 0
+        },
+        {
+          "patient_name": "Tom Reyes",
+          "last_visit_date": "2024-11-30",
+          "recall_type": "adult_prophy",
+          "appointment": "booked",
+          "reminders_sent": 0
+        },
+        {
+          "patient_name": "Priya Nandakumar",
+          "last_visit_date": "2023-02-28",
+          "recall_type": "adult_prophy",
+          "appointment": "not_booked",
+          "reminders_sent": 3
+        },
+        {
+          "patient_name": "Lee Park",
+          "last_visit_date": "2025-04-02",
+          "recall_type": "annual_exam",
+          "appointment": "not_booked",
+          "reminders_sent": 0
+        }
+      ]
+    },
+    {
+      "report_date": "2025-03-03",
+      "patients": [
+        {
+          "patient_name": "Harbor Vance",
+          "last_visit_date": "2024-08-31",
+          "recall_type": "high_caries_risk",
+          "appointment": "not_booked",
+          "reminders_sent": 1
+        },
+        {
+          "patient_name": "Maria Okafor-Lind",
+          "last_visit_date": "2024-09-30",
+          "recall_type": "adult_prophy",
+          "appointment": "not_booked",
+          "reminders_sent": 2
+        }
+      ]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "patients": {
+        "type": "array",
+        "description": "One record per patient, in the same order as the report rows.",
+        "items": {
+          "type": "object",
+          "properties": {
+            "patient_name": {
+              "type": "string",
+              "x-from-fact": "patients[].patient_name"
+            },
+            "interval_months": {
+              "type": "integer",
+              "enum": [
+                3,
+                4,
+                6,
+                12
+              ]
+            },
+            "due_date": {
+              "type": "string",
+              "format": "date"
+            },
+            "days_overdue": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "scheduled",
+                "not_due",
+                "due_soon",
+                "overdue",
+                "inactive"
+              ]
+            },
+            "action": {
+              "type": "string",
+              "enum": [
+                "no_action",
+                "send_reminder",
+                "phone_call",
+                "send_final_letter",
+                "move_to_inactive"
+              ]
+            }
+          },
+          "required": [
+            "patient_name",
+            "interval_months",
+            "due_date",
+            "days_overdue",
+            "status",
+            "action"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": [
+      "patients"
+    ],
+    "additionalProperties": false
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "18539"
+  ]
+}
