@@ -1,0 +1,149 @@
+{
+  "id": "s1080",
+  "title": "Tellers: Process and maintain records of customer loans.",
+  "domain": "Office and Administrative Support Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s1080"
+  ],
+  "scope": "Given a loan ledger extract for one customer loan, compute the current outstanding principal, the next payment due date, and the loan status, and return them as JSON.",
+  "tags": [
+    "loans",
+    "records",
+    "tellers",
+    "banking"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "A teller has a customer loan ledger extract. Process and maintain the loan record: work out the outstanding principal, the next payment due date and the loan status, and answer as JSON.",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "loan_id": {
+        "type": "string",
+        "x-from-fact": "loan_id"
+      },
+      "customer_name": {
+        "type": "string",
+        "x-from-fact": "customer_name"
+      },
+      "outstanding_principal": {
+        "type": "number"
+      },
+      "next_due_date": {
+        "type": "string",
+        "format": "date"
+      },
+      "status": {
+        "type": "string",
+        "enum": [
+          "current",
+          "delinquent",
+          "paid_off"
+        ]
+      }
+    },
+    "required": [
+      "loan_id",
+      "customer_name",
+      "outstanding_principal",
+      "next_due_date",
+      "status"
+    ],
+    "additionalProperties": false
+  },
+  "facts_schema": {
+    "type": "object",
+    "properties": {
+      "loan_id": {
+        "type": "string",
+        "description": "The loan identifier exactly as written (e.g. `LN-40217`)."
+      },
+      "customer_name": {
+        "type": "string",
+        "description": "The customer's full name as written, including any middle initial, without titles."
+      },
+      "original_principal": {
+        "type": "number",
+        "description": "The amount originally lent, in dollars."
+      },
+      "payments_made": {
+        "type": "integer",
+        "description": "Number of scheduled payments already posted."
+      },
+      "payment_amount": {
+        "type": "number",
+        "description": "Fixed scheduled payment amount in dollars."
+      },
+      "interest_rate": {
+        "type": "number",
+        "description": "Annual interest rate as a percent.",
+        "x-percent": true
+      },
+      "principal_paid": {
+        "type": "number",
+        "description": "Total principal repaid to date, in dollars."
+      },
+      "first_due_date": {
+        "type": "string",
+        "description": "The first scheduled payment date as YYYY-MM-DD."
+      },
+      "loan_state": {
+        "type": "string",
+        "enum": [
+          "current",
+          "delinquent",
+          "paid_off"
+        ],
+        "x-cues": {
+          "current": [
+            "current",
+            "in good standing"
+          ],
+          "delinquent": [
+            "delinquent",
+            "past due"
+          ],
+          "paid_off": [
+            "paid off",
+            "closed"
+          ]
+        }
+      }
+    },
+    "required": [
+      "loan_id",
+      "customer_name",
+      "original_principal",
+      "payments_made",
+      "payment_amount",
+      "interest_rate",
+      "principal_paid",
+      "first_due_date",
+      "loan_state"
+    ],
+    "additionalProperties": false
+  },
+  "facts_examples": [
+    {
+      "loan_id": "LN-40217",
+      "customer_name": "Maren J. Oyelaran",
+      "original_principal": 12000,
+      "payments_made": 6,
+      "payment_amount": 220.5,
+      "interest_rate": 7.5,
+      "principal_paid": 1480.25,
+      "first_due_date": "2025-01-05",
+      "loan_state": "current"
+    }
+  ],
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "2567"
+  ]
+}
