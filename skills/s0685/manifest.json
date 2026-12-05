@@ -1,0 +1,227 @@
+{
+  "id": "s0685",
+  "title": "Elementary teacher: audit a student record file for accuracy and completeness",
+  "domain": "Educational Instruction and Library Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0685"
+  ],
+  "scope": "Given a student cumulative-file audit sheet listing each required record item, the authority requiring it, entries required vs on file, and a source check, decide the record-keeping action and priority for every item and report the file result as JSON.",
+  "tags": [
+    "student records",
+    "compliance",
+    "elementary school",
+    "cumulative file"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1500,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is a student cumulative file audit sheet. For each required record item, tell me whether it is complete and accurate, what action I need to take, and whether the whole file meets requirements.",
+  "facts_schema": {
+    "type": "object",
+    "required": [
+      "student_name",
+      "records"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "student_name": {
+        "type": "string",
+        "description": "The student's full name exactly as written in the audit sheet header (Mia Calder Ross), with no title, grade or ID number."
+      },
+      "records": {
+        "type": "array",
+        "description": "One entry per record item row of the audit sheet, in sheet order.",
+        "items": {
+          "type": "object",
+          "required": [
+            "item",
+            "authority",
+            "entries_required",
+            "entries_on_file",
+            "source_check"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "item": {
+              "type": "string",
+              "description": "The record item name exactly as written in the sheet (Immunization Record), with no authority, counts or punctuation added."
+            },
+            "authority": {
+              "type": "string",
+              "description": "What requires this record item: law (state or federal law), district_policy (a district policy), regulation (an administrative regulation).",
+              "enum": [
+                "law",
+                "district_policy",
+                "regulation"
+              ],
+              "x-cues": {
+                "law": [
+                  "state law",
+                  "federal law",
+                  "required by law"
+                ],
+                "district_policy": [
+                  "district policy"
+                ],
+                "regulation": [
+                  "administrative regulation"
+                ]
+              }
+            },
+            "entries_required": {
+              "type": "integer",
+              "description": "Number of entries the requirement calls for, written as a plain whole number."
+            },
+            "entries_on_file": {
+              "type": "integer",
+              "description": "Number of entries actually present in the student's file, written as a plain whole number (0 means nothing on file)."
+            },
+            "source_check": {
+              "type": "string",
+              "description": "Result of comparing the file entries with the source document: matches_source or mismatch.",
+              "enum": [
+                "matches_source",
+                "mismatch"
+              ],
+              "x-cues": {
+                "matches_source": [
+                  "matches source document",
+                  "verified against source"
+                ],
+                "mismatch": [
+                  "does not match source",
+                  "discrepancy found"
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "student_name": "Mia Calder Ross",
+      "records": [
+        {
+          "item": "Immunization Record",
+          "authority": "law",
+          "entries_required": 2,
+          "entries_on_file": 2,
+          "source_check": "matches_source"
+        },
+        {
+          "item": "Attendance Register",
+          "authority": "regulation",
+          "entries_required": 180,
+          "entries_on_file": 171,
+          "source_check": "matches_source"
+        },
+        {
+          "item": "Parent Contact Form",
+          "authority": "district_policy",
+          "entries_required": 1,
+          "entries_on_file": 1,
+          "source_check": "mismatch"
+        },
+        {
+          "item": "Health Screening Form",
+          "authority": "law",
+          "entries_required": 1,
+          "entries_on_file": 0,
+          "source_check": "matches_source"
+        }
+      ]
+    },
+    {
+      "student_name": "Daniel Okoro Reyes",
+      "records": [
+        {
+          "item": "Enrollment Form",
+          "authority": "district_policy",
+          "entries_required": 1,
+          "entries_on_file": 1,
+          "source_check": "matches_source"
+        },
+        {
+          "item": "Report Card Copy",
+          "authority": "regulation",
+          "entries_required": 4,
+          "entries_on_file": 4,
+          "source_check": "matches_source"
+        }
+      ]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "student_name",
+      "records",
+      "items_needing_action",
+      "file_result"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "student_name": {
+        "type": "string",
+        "x-from-fact": "student_name"
+      },
+      "records": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "item",
+            "action",
+            "priority"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "item": {
+              "type": "string",
+              "x-from-fact": "records[].item"
+            },
+            "action": {
+              "type": "string",
+              "enum": [
+                "request_missing",
+                "complete_entry",
+                "correct_entry",
+                "keep_as_is"
+              ]
+            },
+            "priority": {
+              "type": "string",
+              "enum": [
+                "none",
+                "normal",
+                "high"
+              ]
+            }
+          }
+        }
+      },
+      "items_needing_action": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "file_result": {
+        "type": "string",
+        "enum": [
+          "compliant",
+          "needs_action"
+        ]
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "6547"
+  ]
+}
