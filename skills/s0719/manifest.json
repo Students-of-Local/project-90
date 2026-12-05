@@ -1,0 +1,203 @@
+{
+  "id": "s0719",
+  "title": "Audio and Video Technicians: Notify supervisors when major equipment repairs are needed.",
+  "domain": "Arts, Design, Entertainment, Sports, and Media Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0719"
+  ],
+  "scope": "Read an AV equipment repair log with a major-repair policy line and a named supervisor; for each logged item in input order decide whether the supervisor must be notified of a major repair (estimate at or above the policy threshold, or a safety hazard) and give the reason and the notice count.",
+  "tags": [
+    "audio-video",
+    "repair log",
+    "supervisor notification",
+    "major repair"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is our AV shop repair log and the major-repair policy. Tell me which items are major repairs so the supervisor must be notified, and why.",
+  "facts_schema": {
+    "type": "object",
+    "required": [
+      "supervisor",
+      "threshold",
+      "items"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "supervisor": {
+        "type": "string",
+        "description": "Full name of the supervisor to notify, exactly as written in the policy or notify line, without title or role words (`Dana Whitlock`)."
+      },
+      "threshold": {
+        "type": "integer",
+        "description": "Policy amount in US dollars at or above which a repair estimate counts as a major repair, digits only, no dollar sign or commas (`3000`)."
+      },
+      "items": {
+        "type": "array",
+        "description": "Logged equipment rows in the order they appear in the repair log.",
+        "items": {
+          "type": "object",
+          "required": [
+            "equipment",
+            "condition",
+            "estimate"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "equipment": {
+              "type": "string",
+              "description": "Equipment name with its model or tag as written in the log row, no quotes (`Studio B Mixing Console SSL-9`)."
+            },
+            "condition": {
+              "type": "string",
+              "description": "Reported fault condition of the row. safety_hazard only when the row reports smoke, burning smell, sparking, exposed wiring or says safety hazard; failed, degraded and cosmetic are NOT hazards.",
+              "enum": [
+                "cosmetic",
+                "degraded",
+                "failed",
+                "safety_hazard"
+              ],
+              "x-cues": {
+                "cosmetic": [
+                  "cosmetic",
+                  "scuffed",
+                  "scratched casing"
+                ],
+                "degraded": [
+                  "intermittent",
+                  "degraded",
+                  "noisy",
+                  "crackling"
+                ],
+                "failed": [
+                  "failed",
+                  "dead",
+                  "no output",
+                  "won't power on"
+                ],
+                "safety_hazard": [
+                  "smoking",
+                  "burning smell",
+                  "sparking",
+                  "exposed wiring",
+                  "safety hazard"
+                ]
+              }
+            },
+            "estimate": {
+              "type": "integer",
+              "description": "Estimated repair cost for the row in US dollars, digits only, no dollar sign or commas (`2450`)."
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "supervisor": "Dana Whitlock",
+      "threshold": 3000,
+      "items": [
+        {
+          "equipment": "Studio B Mixing Console SSL-9",
+          "condition": "failed",
+          "estimate": 4200
+        },
+        {
+          "equipment": "Cam 3 Tripod Head",
+          "condition": "cosmetic",
+          "estimate": 90
+        },
+        {
+          "equipment": "Rack 2 Power Amp PA-40",
+          "condition": "safety_hazard",
+          "estimate": 350
+        }
+      ]
+    },
+    {
+      "supervisor": "Marcus Delgado",
+      "threshold": 1500,
+      "items": [
+        {
+          "equipment": "Harbor Stage Projector HP-7",
+          "condition": "degraded",
+          "estimate": 1500
+        },
+        {
+          "equipment": "Lav Mic Kit 12",
+          "condition": "failed",
+          "estimate": 240
+        }
+      ]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "supervisor",
+      "items",
+      "notify_count"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "supervisor": {
+        "type": "string",
+        "x-from-fact": "supervisor",
+        "description": "Name of the supervisor to notify, copied unchanged."
+      },
+      "items": {
+        "type": "array",
+        "description": "One entry per logged item, in log order.",
+        "items": {
+          "type": "object",
+          "required": [
+            "equipment",
+            "notify",
+            "reason"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "equipment": {
+              "type": "string",
+              "x-from-fact": "items[].equipment",
+              "description": "Equipment name copied unchanged."
+            },
+            "notify": {
+              "type": "string",
+              "enum": [
+                "yes",
+                "no"
+              ],
+              "description": "yes when the repair is major and the supervisor must be notified."
+            },
+            "reason": {
+              "type": "string",
+              "enum": [
+                "cost_over_threshold",
+                "safety_hazard",
+                "both",
+                "none"
+              ],
+              "description": "Why the repair is major; none when it is not."
+            }
+          }
+        }
+      },
+      "notify_count": {
+        "type": "integer",
+        "description": "Number of items with notify yes."
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "3980"
+  ]
+}
