@@ -197,6 +197,71 @@ class McpServerTest(unittest.TestCase):
             search_res = json.loads(replies[4]["result"]["content"][0]["text"])
             self.assertTrue(search_res["ok"])
 
+    def test_works_outside_checkout_and_never_echoes_tokens(self) -> None:
+        fake_pat = "github_pat_11SECRETTOKENVALUE99999999999999999999999999999999999999999999999999999"
+        # Invalid unit_id / lease_id / api_base must never echo raw argument text.
+        for bad_call in (
+            lambda: lease_unit(fake_pat, "tok-ok", api_base="https://example.invalid/api"),
+            lambda: release_lease(fake_pat, "tok-ok", api_base="https://example.invalid/api"),
+            lambda: list_units(fake_pat),
+        ):
+            with self.assertRaises(DeskError) as ctx:
+                bad_call()
+            self.assertNotIn(fake_pat, str(ctx.exception))
+
+        # Outside a checkout (repo_root raises FileNotFoundError), desk list/claim/lease still succeed.
+        with FakeDeskHub(support_claim=True) as hub, mock.patch("p90.desk.repo_root", side_effect=FileNotFoundError("no repo")):
+            units = list_units(hub.url, open_only=True)
+            self.assertEqual(len(units), 2)
+            claimed = claim_unit("tok-outside", api_base=hub.url)
+            self.assertEqual(claimed["lease_id"], "l-s0001")
+            leased = lease_unit("s0002", "tok-outside", api_base=hub.url)
+            self.assertEqual(leased["lease_id"], "l-s0002")
+
+        # Hub echoing the caller token in an error body must be redacted in both desk.py and mcp_server.py.
+        echo_err = (401, {"error": f"rejected token {fake_pat} on upstream"})
+        with mock.patch("p90.desk._request_json", return_value=echo_err):
+            with self.assertRaises(DeskError) as ctx:
+                claim_unit(fake_pat, api_base="https://example.invalid/api")
+            self.assertNotIn(fake_pat, str(ctx.exception))
+            self.assertIn("[redacted]", str(ctx.exception))
+
+        # MCP p90_search falls back to fetch_remote_catalog outside a checkout, and serve_stdio survives errors.
+        remote_cat = {"skills": [{"id": "s0001", "title": "Remote Sample", "status": "certified", "statement": "Commit check"}]}
+        with (
+            mock.patch.dict(os.environ, {"P90_LEASE_TOKEN": fake_pat}),
+            mock.patch("p90.mcp_server.repo_root", side_effect=FileNotFoundError("no repo")),
+            mock.patch("p90.mcp_server.fetch_remote_catalog", return_value=remote_cat) as mock_fetch,
+            mock.patch("p90.desk._request_json", return_value=echo_err),
+        ):
+            reqs = [
+                {"jsonrpc": "2.0", "id": 10, "method": "tools/call", "params": {"name": "p90_search", "arguments": {"query": "Remote", "limit": 2}}},
+                {"jsonrpc": "2.0", "id": 11, "method": "tools/call", "params": {"name": "p90_desk_claim", "arguments": {}}},
+            ]
+            stdin = io.StringIO("\n".join(json.dumps(r) for r in reqs) + "\n")
+            stdout = io.StringIO()
+            self.assertEqual(serve_stdio(stdin, stdout, api_base="https://example.invalid/api"), 0)
+            mock_fetch.assert_called_once()
+            raw_out = stdout.getvalue()
+            self.assertNotIn(fake_pat, raw_out)
+            replies = [json.loads(line) for line in raw_out.splitlines() if line.strip()]
+            self.assertFalse(replies[0]["result"]["isError"])
+            self.assertTrue(replies[1]["result"]["isError"])
+            self.assertIn("[redacted]", replies[1]["result"]["content"][0]["text"])
+
+        # 405 Method Not Allowed from an older hub falls back to list + lease.
+        with FakeDeskHub(support_claim=True) as hub:
+            real_req = __import__("p90.desk", fromlist=["_request_json"])._request_json
+
+            def fake_405(url: str, **kwargs):
+                if url.endswith("/desk/claim"):
+                    return 405, {"error": "Method not allowed"}
+                return real_req(url, **kwargs)
+
+            with mock.patch("p90.desk._request_json", side_effect=fake_405):
+                claimed = claim_unit("pat-405", api_base=hub.url)
+                self.assertEqual(claimed["unit_id"], "s0001")
+
 
 if __name__ == "__main__":
     unittest.main()

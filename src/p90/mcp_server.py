@@ -12,7 +12,7 @@ import os
 import sys
 from typing import Any, TextIO
 
-from p90.catalog import build_catalog, search_catalog
+from p90.catalog import build_catalog, fetch_remote_catalog, search_catalog
 from p90.desk import (
     DEFAULT_DESK_API,
     DEFAULT_TOKEN_ENV,
@@ -23,6 +23,7 @@ from p90.desk import (
     release_lease,
 )
 from p90.schema import repo_root
+from p90.webhook import redact
 
 PROTOCOL_VERSION = "2024-11-05"
 SERVER_INFO = {"name": "p90-desk", "version": "0.1.0"}
@@ -96,8 +97,9 @@ TOOLS: list[dict[str, Any]] = [
 ]
 
 
-def _tool_result(data: Any, *, is_error: bool = False) -> dict[str, Any]:
+def _tool_result(data: Any, *, is_error: bool = False, secrets: tuple[str | None, ...] = ()) -> dict[str, Any]:
     text = data if isinstance(data, str) else json.dumps(data, indent=2, ensure_ascii=False)
+    text = redact(text, *secrets, os.environ.get(DEFAULT_TOKEN_ENV))
     return {"content": [{"type": "text", "text": text}], "isError": is_error}
 
 
@@ -109,6 +111,8 @@ def call_tool(
     token_env: str = DEFAULT_TOKEN_ENV,
 ) -> dict[str, Any]:
     args = arguments if isinstance(arguments, dict) else {}
+    active_token = (os.environ.get(token_env) or "").strip() or None
+    secrets = (active_token,)
     try:
         if name == "p90_desk_list":
             limit = max(1, min(100, int(args.get("limit", 20))))
@@ -118,49 +122,50 @@ def call_tool(
                 level=str(args.get("level") or ""),
                 open_only=True,
             )[:limit]
-            return _tool_result({"ok": True, "open_shown": len(units), "units": units})
+            return _tool_result({"ok": True, "open_shown": len(units), "units": units}, secrets=secrets)
         if name == "p90_desk_claim":
-            token = (os.environ.get(token_env) or "").strip()
-            if not token:
+            if not active_token:
                 return _tool_result(f"Missing ${token_env} in MCP server environment.", is_error=True)
             res = claim_unit(
-                token,
+                active_token,
                 api_base=api_base,
                 group=str(args.get("group") or ""),
                 level=str(args.get("level") or ""),
                 auth_type=str(args.get("auth_type") or ""),
             )
-            return _tool_result(res)
+            return _tool_result(res, secrets=secrets)
         if name == "p90_desk_lease":
-            token = (os.environ.get(token_env) or "").strip()
-            if not token:
+            if not active_token:
                 return _tool_result(f"Missing ${token_env} in MCP server environment.", is_error=True)
             res = lease_unit(
                 str(args.get("unit_id") or ""),
-                token,
+                active_token,
                 api_base=api_base,
                 auth_type=str(args.get("auth_type") or ""),
             )
-            return _tool_result(res)
+            return _tool_result(res, secrets=secrets)
         if name == "p90_desk_release":
-            token = (os.environ.get(token_env) or "").strip()
-            if not token:
+            if not active_token:
                 return _tool_result(f"Missing ${token_env} in MCP server environment.", is_error=True)
             res = release_lease(
                 str(args.get("lease_id") or ""),
-                token,
+                active_token,
                 api_base=api_base,
                 auth_type=str(args.get("auth_type") or ""),
             )
-            return _tool_result(res)
+            return _tool_result(res, secrets=secrets)
         if name == "p90_search":
             query = str(args.get("query") or "").strip()
             limit = max(1, min(25, int(args.get("limit", 8))))
-            hits = search_catalog(build_catalog(repo_root()), query, limit=limit)
-            return _tool_result({"ok": True, "query": query, "results": hits})
-        return _tool_result(f"Unknown tool: {name}", is_error=True)
-    except (DeskError, ValueError, TypeError) as exc:
-        return _tool_result(str(exc), is_error=True)
+            try:
+                catalog = build_catalog(repo_root())
+            except FileNotFoundError:
+                catalog = fetch_remote_catalog()
+            hits = search_catalog(catalog, query, limit=limit)
+            return _tool_result({"ok": True, "query": query, "results": hits}, secrets=secrets)
+        return _tool_result(f"Unknown tool: {name}", is_error=True, secrets=secrets)
+    except (DeskError, ValueError, TypeError, OSError, RuntimeError) as exc:
+        return _tool_result(str(exc), is_error=True, secrets=secrets)
 
 
 def handle_message(
@@ -209,7 +214,12 @@ def serve_stdio(
             if not isinstance(msg, dict):
                 resp = {"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "Invalid Request"}}
             else:
-                resp = handle_message(msg, api_base=api_base, token_env=token_env)
+                try:
+                    resp = handle_message(msg, api_base=api_base, token_env=token_env)
+                except Exception as exc:  # pragma: no cover - defensive stdio guard
+                    active_tok = (os.environ.get(token_env) or "").strip() or None
+                    safe_msg = redact(str(exc), active_tok, os.environ.get(DEFAULT_TOKEN_ENV))
+                    resp = {"jsonrpc": "2.0", "id": msg.get("id"), "error": {"code": -32603, "message": safe_msg}}
         if resp is not None:
             stdout.write(json.dumps(resp, ensure_ascii=False) + "\n")
             stdout.flush()

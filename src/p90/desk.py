@@ -20,6 +20,7 @@ from typing import Any
 
 from p90.catalog import REPO_URL, SITE_URL
 from p90.schema import repo_root
+from p90.webhook import redact
 
 DEFAULT_DESK_API = SITE_URL.rstrip("/") + "/api"
 DEFAULT_TOKEN_ENV = "P90_LEASE_TOKEN"
@@ -36,11 +37,34 @@ class DeskError(RuntimeError):
     """Raised when a Desk API request or input validation fails."""
 
 
+def _redact_text(text: str, *secrets: str | None) -> str:
+    env_secrets = (
+        os.environ.get(DEFAULT_TOKEN_ENV),
+        os.environ.get(DEFAULT_ADMIN_ENV),
+    )
+    return redact(text, *secrets, *env_secrets)
+
+
+def _redact_obj(obj: Any, *secrets: str | None) -> Any:
+    if isinstance(obj, str):
+        return _redact_text(obj, *secrets)
+    if isinstance(obj, list):
+        return [_redact_obj(item, *secrets) for item in obj]
+    if isinstance(obj, dict):
+        return {k: _redact_obj(v, *secrets) for k, v in obj.items()}
+    return obj
+
+
+def _error_message(status: int, body: Any, *secrets: str | None) -> str:
+    raw = body.get("error") if isinstance(body, dict) and body.get("error") else f"HTTP {status}"
+    return _redact_text(str(raw), *secrets)
+
+
 def _validate_api_base(api_base: str) -> str:
     url = api_base.strip().rstrip("/")
     parsed = urllib.parse.urlsplit(url)
     if parsed.scheme not in {"https", "http"} or not parsed.netloc:
-        raise DeskError(f"invalid desk API URL: {api_base!r}")
+        raise DeskError("invalid desk API URL: expected https://... (or http://localhost)")
     if parsed.scheme == "http" and parsed.hostname not in {"127.0.0.1", "localhost", "::1"}:
         raise DeskError("plain http desk API is only allowed for localhost")
     return url
@@ -53,6 +77,7 @@ def _request_json(
     payload: dict[str, Any] | None = None,
     headers: dict[str, str] | None = None,
     timeout: float = TIMEOUT_S,
+    secrets: tuple[str | None, ...] = (),
 ) -> tuple[int, Any]:
     hdrs = {"Accept": "application/json", "User-Agent": "p90-desk-cli"}
     if headers:
@@ -65,7 +90,8 @@ def _request_json(
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             raw = resp.read().decode("utf-8", errors="replace")
-            return resp.status, (json.loads(raw) if raw.strip() else {})
+            parsed = json.loads(raw) if raw.strip() else {}
+            return resp.status, _redact_obj(parsed, *secrets)
     except urllib.error.HTTPError as exc:
         raw = exc.read().decode("utf-8", errors="replace") if exc.fp else ""
         exc.close()
@@ -73,13 +99,16 @@ def _request_json(
             body = json.loads(raw) if raw.strip() else {"error": f"HTTP {exc.code}"}
         except ValueError:
             body = {"error": raw.strip()[:200] or f"HTTP {exc.code}"}
-        return exc.code, body
+        return exc.code, _redact_obj(body, *secrets)
     except (OSError, ValueError) as exc:
-        raise DeskError(f"desk request failed: {exc}") from None
+        raise DeskError(f"desk request failed: {_redact_text(str(exc), *secrets)}") from None
 
 
 def _sample_lookup(root: Path | None) -> dict[str, dict[str, Any]]:
-    base = root or repo_root()
+    try:
+        base = root or repo_root()
+    except FileNotFoundError:
+        return {}
     path = base / SAMPLE_PATH
     if not path.is_file():
         return {}
@@ -123,7 +152,7 @@ def list_units(
     url = f"{base}/desk" + (f"?{urllib.parse.urlencode(params)}" if params else "")
     status, body = _request_json(url)
     if status != 200 or not isinstance(body, dict) or not isinstance(body.get("units"), list):
-        raise DeskError(str(body.get("error") if isinstance(body, dict) else f"HTTP {status}"))
+        raise DeskError(_error_message(status, body))
     sample_map = _sample_lookup(root)
     units = [_enrich_unit(u, sample_map) for u in body["units"] if isinstance(u, dict)]
     if open_only:
@@ -140,16 +169,17 @@ def lease_unit(
     root: Path | None = None,
 ) -> dict[str, Any]:
     if not UNIT_ID_RE.fullmatch(unit_id):
-        raise DeskError(f"invalid unit_id: {unit_id!r}")
+        raise DeskError("invalid unit_id: must match ^[A-Za-z0-9._:@-]{1,64}$")
     if not token or not token.strip():
         raise DeskError(f"missing lease token (set ${DEFAULT_TOKEN_ENV})")
+    tok = token.strip()
     base = _validate_api_base(api_base)
-    payload: dict[str, Any] = {"unit_id": unit_id, "github_token": token.strip()}
+    payload: dict[str, Any] = {"unit_id": unit_id, "github_token": tok}
     if auth_type:
         payload["auth_type"] = auth_type
-    status, body = _request_json(f"{base}/desk/lease", method="POST", payload=payload)
+    status, body = _request_json(f"{base}/desk/lease", method="POST", payload=payload, secrets=(tok,))
     if status not in (200, 201) or not isinstance(body, dict) or not body.get("lease_id"):
-        raise DeskError(str(body.get("error") if isinstance(body, dict) else f"HTTP {status}"))
+        raise DeskError(_error_message(status, body, tok))
     if isinstance(body.get("unit"), dict):
         body["unit"] = _enrich_unit(body["unit"], _sample_lookup(root))
     else:
@@ -170,31 +200,33 @@ def claim_unit(
 ) -> dict[str, Any]:
     if not token or not token.strip():
         raise DeskError(f"missing lease token (set ${DEFAULT_TOKEN_ENV})")
+    tok = token.strip()
     base = _validate_api_base(api_base)
-    payload: dict[str, Any] = {"github_token": token.strip()}
+    payload: dict[str, Any] = {"github_token": tok}
     if group:
         payload["group"] = group
     if level:
         payload["level"] = level
     if auth_type:
         payload["auth_type"] = auth_type
-    status, body = _request_json(f"{base}/desk/claim", method="POST", payload=payload)
+    status, body = _request_json(f"{base}/desk/claim", method="POST", payload=payload, secrets=(tok,))
     if status in (200, 201) and isinstance(body, dict) and body.get("lease_id"):
         if isinstance(body.get("unit"), dict):
             body["unit"] = _enrich_unit(body["unit"], _sample_lookup(root))
         return body
-    if status in (404, 405) and isinstance(body, dict) and "not found" in str(body.get("error", "")).lower():
+    err_text = str(body.get("error", "")).lower() if isinstance(body, dict) else ""
+    if status == 405 or (status == 404 and "not found" in err_text):
         # Backwards-compatible fallback when talking to an older hub without /desk/claim.
         candidates = list_units(base, group=group, level=level, open_only=True, root=root)
         for cand in candidates:
             try:
-                return lease_unit(str(cand["id"]), token, api_base=base, auth_type=auth_type, root=root)
+                return lease_unit(str(cand["id"]), tok, api_base=base, auth_type=auth_type, root=root)
             except DeskError as err:
                 if "leased by another" in str(err).lower():
                     continue
                 raise
         raise DeskError("no open units available")
-    raise DeskError(str(body.get("error") if isinstance(body, dict) else f"HTTP {status}"))
+    raise DeskError(_error_message(status, body, tok))
 
 
 def release_lease(
@@ -205,24 +237,28 @@ def release_lease(
     auth_type: str = "",
 ) -> dict[str, Any]:
     if not LEASE_ID_RE.fullmatch(lease_id):
-        raise DeskError(f"invalid lease_id: {lease_id!r}")
+        raise DeskError("invalid lease_id: must match ^[A-Za-z0-9-]{1,64}$")
     if not token or not token.strip():
         raise DeskError(f"missing lease token (set ${DEFAULT_TOKEN_ENV})")
+    tok = token.strip()
     base = _validate_api_base(api_base)
-    payload: dict[str, Any] = {"lease_id": lease_id, "github_token": token.strip()}
+    payload: dict[str, Any] = {"lease_id": lease_id, "github_token": tok}
     if auth_type:
         payload["auth_type"] = auth_type
-    status, body = _request_json(f"{base}/desk/release", method="POST", payload=payload)
+    status, body = _request_json(f"{base}/desk/release", method="POST", payload=payload, secrets=(tok,))
     if status != 200 or not isinstance(body, dict):
-        raise DeskError(str(body.get("error") if isinstance(body, dict) else f"HTTP {status}"))
+        raise DeskError(_error_message(status, body, tok))
     return body
 
 
 def scaffold_unit(unit: dict[str, Any], root: Path | None = None) -> Path:
-    base = root or repo_root()
+    try:
+        base = root or repo_root()
+    except FileNotFoundError:
+        raise DeskError("not inside a Project 90 checkout; clone the repo before using --scaffold") from None
     uid = str(unit.get("id") or "")
     if not UNIT_ID_RE.fullmatch(uid) or "/" in uid or ".." in uid:
-        raise DeskError(f"unsafe unit id for scaffold: {uid!r}")
+        raise DeskError("unsafe unit id for scaffold")
     dest = base / "skills" / uid
     if not dest.exists():
         shutil.copytree(base / "skills" / "_template", dest)
@@ -238,8 +274,12 @@ def publish_sample_units(
 ) -> dict[str, Any]:
     if not admin_token or not admin_token.strip():
         raise DeskError(f"missing admin token (set ${DEFAULT_ADMIN_ENV})")
+    tok = admin_token.strip()
     base_url = _validate_api_base(api_base)
-    base_dir = root or repo_root()
+    try:
+        base_dir = root or repo_root()
+    except FileNotFoundError:
+        raise DeskError("not inside a Project 90 checkout; run publish from a Project 90 clone") from None
     sample_map = _sample_lookup(base_dir)
     if not sample_map:
         raise DeskError(f"sample file not found: {base_dir / SAMPLE_PATH}")
@@ -265,10 +305,11 @@ def publish_sample_units(
             f"{base_url}/desk/units",
             method="POST",
             payload={"units": chunk},
-            headers={"Authorization": f"Bearer {admin_token.strip()}"},
+            headers={"Authorization": f"Bearer {tok}"},
+            secrets=(tok,),
         )
         if status != 200 or not isinstance(body, dict):
-            raise DeskError(str(body.get("error") if isinstance(body, dict) else f"HTTP {status}"))
+            raise DeskError(_error_message(status, body, tok))
         total += int(body.get("upserted") or len(chunk))
     return {"ok": True, "upserted": total}
 
@@ -395,10 +436,15 @@ def _cmd_desk_publish(args: argparse.Namespace) -> int:
 
 def _wrap(fn):
     def runner(args: argparse.Namespace) -> int:
+        extra_secrets = tuple(
+            os.environ.get(name)
+            for name in (getattr(args, "token_env", None), getattr(args, "admin_env", None))
+            if isinstance(name, str) and name
+        )
         try:
             return int(fn(args))
         except DeskError as exc:
-            print(f"p90 desk: {exc}", file=sys.stderr)
+            print(f"p90 desk: {_redact_text(str(exc), *extra_secrets)}", file=sys.stderr)
             return 1
 
     return runner
