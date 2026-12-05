@@ -1,0 +1,175 @@
+{
+  "id": "s0551",
+  "title": "Correct raw remote sensing data for skew and atmospheric variation errors",
+  "domain": "life-physical-social-science",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0551"
+  ],
+  "scope": "Given a raw sensor data file with a codebook and calibration/atmospheric notes, produce corrected reading values by removing skew offset and atmospheric attenuation, and report the correction applied per band.",
+  "tags": [
+    "remote-sensing",
+    "calibration",
+    "atmospheric-correction",
+    "data-correction"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Correct these raw remote sensing readings for skew and atmospheric variation errors and report the corrected values.",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "sensor": {
+        "type": "string",
+        "x-from-fact": "sensor"
+      },
+      "corrections": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "band": {
+              "type": "string",
+              "enum": [
+                "B1",
+                "B2",
+                "B3",
+                "B4"
+              ]
+            },
+            "raw_value": {
+              "type": "number"
+            },
+            "corrected_value": {
+              "type": "number"
+            },
+            "skew_offset": {
+              "type": "number"
+            },
+            "atmospheric_factor": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "band",
+            "raw_value",
+            "corrected_value",
+            "skew_offset",
+            "atmospheric_factor"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "correction_status": {
+        "type": "string",
+        "enum": [
+          "corrected",
+          "no_correction_needed"
+        ]
+      }
+    },
+    "required": [
+      "sensor",
+      "corrections",
+      "correction_status"
+    ],
+    "additionalProperties": false
+  },
+  "facts_schema": {
+    "type": "object",
+    "properties": {
+      "sensor": {
+        "type": "string",
+        "description": "The sensor name as written in the header, copied exactly (e.g. `Harbor Scan Unit`)."
+      },
+      "bands": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "band": {
+              "type": "string",
+              "enum": [
+                "B1",
+                "B2",
+                "B3",
+                "B4"
+              ],
+              "x-cues": {
+                "B1": [
+                  "B1",
+                  "band 1"
+                ],
+                "B2": [
+                  "B2",
+                  "band 2"
+                ],
+                "B3": [
+                  "B3",
+                  "band 3"
+                ],
+                "B4": [
+                  "B4",
+                  "band 4"
+                ]
+              }
+            },
+            "raw_value": {
+              "type": "number",
+              "description": "The raw digital number as written, with thousands separators removed (e.g. `233,000` is 233000)."
+            },
+            "skew_offset": {
+              "type": "number",
+              "description": "The skew offset in raw units as written in the calibration note."
+            },
+            "atmospheric_transmittance_pct": {
+              "type": "number",
+              "x-percent": true,
+              "description": "The atmospheric transmittance as a percent (e.g. 92% is 92)."
+            }
+          },
+          "required": [
+            "band",
+            "raw_value",
+            "skew_offset",
+            "atmospheric_transmittance_pct"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": [
+      "sensor",
+      "bands"
+    ],
+    "additionalProperties": false
+  },
+  "facts_examples": [
+    {
+      "sensor": "Harbor Scan Unit",
+      "bands": [
+        {
+          "band": "B1",
+          "raw_value": 233000,
+          "skew_offset": 12,
+          "atmospheric_transmittance_pct": 92
+        },
+        {
+          "band": "B2",
+          "raw_value": 118500,
+          "skew_offset": 0,
+          "atmospheric_transmittance_pct": 100
+        }
+      ]
+    }
+  ],
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "16994"
+  ]
+}
