@@ -1,0 +1,451 @@
+{
+  "id": "s0854",
+  "title": "Magnetic Resonance Imaging Technologists: Review physicians' orders to confirm prescribed exams.",
+  "domain": "Healthcare Practitioners and Technical Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0854"
+  ],
+  "scope": "Given an MRI order requisition, the scheduling worklist entry, the safety screen and the site exam catalog, confirm which catalog exam is prescribed, check code, identity, signature and safety, and give the order status as JSON.",
+  "tags": [
+    "mri",
+    "radiology",
+    "physician order",
+    "exam confirmation"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is an MRI order, the scheduling worklist entry and our exam catalog. Review the physician's order and confirm which exam is prescribed and whether it can proceed.",
+  "facts_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "order_mrn",
+      "worklist_mrn",
+      "order_dob",
+      "worklist_dob",
+      "signature",
+      "ordered_code",
+      "body_region",
+      "contrast",
+      "laterality",
+      "implant",
+      "egfr",
+      "catalog"
+    ],
+    "properties": {
+      "order_mrn": {
+        "type": "string",
+        "description": "Patient MRN as printed in the header of the physician's order, digits only, without any 'MRN' prefix (`3300415`)."
+      },
+      "worklist_mrn": {
+        "type": "string",
+        "description": "Patient MRN as printed on the scheduling worklist entry, digits only, without any 'MRN' prefix. Usually equal to the order MRN, sometimes differs by a digit."
+      },
+      "order_dob": {
+        "type": "string",
+        "description": "Patient date of birth as printed on the physician's order, written YYYY-MM-DD (`1969-11-02`)."
+      },
+      "worklist_dob": {
+        "type": "string",
+        "description": "Patient date of birth as printed on the scheduling worklist entry, written YYYY-MM-DD. Usually equal to the order DOB, sometimes differs."
+      },
+      "signature": {
+        "type": "string",
+        "enum": [
+          "signed",
+          "unsigned"
+        ],
+        "x-cues": {
+          "signed": [
+            "Electronically signed by",
+            "signed by Dr."
+          ],
+          "unsigned": [
+            "UNSIGNED",
+            "signature missing",
+            "not signed"
+          ]
+        },
+        "description": "Whether the physician's order carries the ordering physician's signature."
+      },
+      "ordered_code": {
+        "type": "string",
+        "description": "The exam code printed on the order line, exactly as written including any dash suffix (`73221-RT`), without the words 'Code on order'."
+      },
+      "body_region": {
+        "type": "string",
+        "enum": [
+          "brain",
+          "cervical_spine",
+          "lumbar_spine",
+          "knee",
+          "shoulder",
+          "abdomen"
+        ],
+        "x-cues": {
+          "brain": [
+            "MRI brain",
+            "MRI head"
+          ],
+          "cervical_spine": [
+            "cervical spine",
+            "C-spine"
+          ],
+          "lumbar_spine": [
+            "lumbar spine",
+            "L-spine"
+          ],
+          "knee": [
+            "knee"
+          ],
+          "shoulder": [
+            "shoulder"
+          ],
+          "abdomen": [
+            "abdomen"
+          ]
+        },
+        "description": "Body region of the exam described in the order's exam-requested wording."
+      },
+      "contrast": {
+        "type": "string",
+        "enum": [
+          "none",
+          "post_only",
+          "pre_and_post"
+        ],
+        "x-cues": {
+          "none": [
+            "without contrast",
+            "non-contrast"
+          ],
+          "post_only": [
+            "with contrast only",
+            "post-contrast only"
+          ],
+          "pre_and_post": [
+            "pre and post contrast",
+            "without and with contrast"
+          ]
+        },
+        "description": "Contrast protocol described in the order wording. post_only means only post-contrast images; pre_and_post means both."
+      },
+      "laterality": {
+        "type": "string",
+        "enum": [
+          "left",
+          "right",
+          "bilateral",
+          "not_applicable"
+        ],
+        "x-cues": {
+          "left": [
+            "left",
+            "LT"
+          ],
+          "right": [
+            "right",
+            "RT"
+          ],
+          "bilateral": [
+            "bilateral"
+          ],
+          "not_applicable": [
+            "N/A",
+            "midline"
+          ]
+        },
+        "description": "Side of the exam in the order wording."
+      },
+      "implant": {
+        "type": "string",
+        "enum": [
+          "none",
+          "mri_conditional",
+          "mri_unsafe"
+        ],
+        "x-cues": {
+          "none": [
+            "implant screen negative",
+            "no implants"
+          ],
+          "mri_conditional": [
+            "MRI conditional",
+            "MR-conditional device"
+          ],
+          "mri_unsafe": [
+            "MRI unsafe",
+            "non-conditional pacemaker"
+          ]
+        },
+        "description": "Result of the MRI safety implant screen on the order."
+      },
+      "egfr": {
+        "type": "integer",
+        "description": "The eGFR value in mL/min/1.73m2 from the lab line on the order, a whole number without units (`88`)."
+      },
+      "catalog": {
+        "type": "array",
+        "description": "Every exam line of the site MRI exam catalog, in the order printed.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "code",
+            "body_region",
+            "contrast",
+            "laterality"
+          ],
+          "properties": {
+            "code": {
+              "type": "string",
+              "description": "The catalog exam code exactly as printed, including any dash suffix (`73221-LT`)."
+            },
+            "body_region": {
+              "type": "string",
+              "enum": [
+                "brain",
+                "cervical_spine",
+                "lumbar_spine",
+                "knee",
+                "shoulder",
+                "abdomen"
+              ],
+              "x-cues": {
+                "brain": [
+                  "brain",
+                  "head"
+                ],
+                "cervical_spine": [
+                  "cervical spine",
+                  "C-spine"
+                ],
+                "lumbar_spine": [
+                  "lumbar spine",
+                  "L-spine"
+                ],
+                "knee": [
+                  "knee"
+                ],
+                "shoulder": [
+                  "shoulder"
+                ],
+                "abdomen": [
+                  "abdomen"
+                ]
+              },
+              "description": "Body region of this catalog exam."
+            },
+            "contrast": {
+              "type": "string",
+              "enum": [
+                "none",
+                "post_only",
+                "pre_and_post"
+              ],
+              "x-cues": {
+                "none": [
+                  "without contrast",
+                  "non-contrast"
+                ],
+                "post_only": [
+                  "with contrast only",
+                  "post-contrast only"
+                ],
+                "pre_and_post": [
+                  "pre and post contrast",
+                  "without and with contrast"
+                ]
+              },
+              "description": "Contrast protocol of this catalog exam."
+            },
+            "laterality": {
+              "type": "string",
+              "enum": [
+                "left",
+                "right",
+                "bilateral",
+                "not_applicable"
+              ],
+              "x-cues": {
+                "left": [
+                  "left",
+                  "LT"
+                ],
+                "right": [
+                  "right",
+                  "RT"
+                ],
+                "bilateral": [
+                  "bilateral"
+                ],
+                "not_applicable": [
+                  "N/A",
+                  "midline"
+                ]
+              },
+              "description": "Side of this catalog exam."
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "order_mrn": "3300415",
+      "worklist_mrn": "3300415",
+      "order_dob": "1969-11-02",
+      "worklist_dob": "1969-11-02",
+      "signature": "signed",
+      "ordered_code": "73221-RT",
+      "body_region": "shoulder",
+      "contrast": "none",
+      "laterality": "right",
+      "implant": "none",
+      "egfr": 88,
+      "catalog": [
+        {
+          "code": "73221-RT",
+          "body_region": "shoulder",
+          "contrast": "none",
+          "laterality": "right"
+        },
+        {
+          "code": "73221-LT",
+          "body_region": "shoulder",
+          "contrast": "none",
+          "laterality": "left"
+        },
+        {
+          "code": "72141",
+          "body_region": "cervical_spine",
+          "contrast": "none",
+          "laterality": "not_applicable"
+        }
+      ]
+    },
+    {
+      "order_mrn": "5120077",
+      "worklist_mrn": "5120707",
+      "order_dob": "1984-06-19",
+      "worklist_dob": "1984-06-19",
+      "signature": "unsigned",
+      "ordered_code": "70551",
+      "body_region": "brain",
+      "contrast": "pre_and_post",
+      "laterality": "not_applicable",
+      "implant": "mri_conditional",
+      "egfr": 24,
+      "catalog": [
+        {
+          "code": "70551",
+          "body_region": "brain",
+          "contrast": "none",
+          "laterality": "not_applicable"
+        },
+        {
+          "code": "70553",
+          "body_region": "brain",
+          "contrast": "pre_and_post",
+          "laterality": "not_applicable"
+        }
+      ]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "catalog_review",
+      "code_check",
+      "identity_check",
+      "signature_check",
+      "safety_check",
+      "final_status"
+    ],
+    "properties": {
+      "catalog_review": {
+        "type": "array",
+        "description": "One entry per catalog line, in input order.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "code",
+            "decision"
+          ],
+          "properties": {
+            "code": {
+              "type": "string",
+              "x-from-fact": "catalog[].code",
+              "description": "Catalog code copied unchanged."
+            },
+            "decision": {
+              "type": "string",
+              "enum": [
+                "prescribed",
+                "not_prescribed"
+              ],
+              "description": "prescribed when region, contrast and laterality all equal the order."
+            }
+          }
+        }
+      },
+      "code_check": {
+        "type": "string",
+        "enum": [
+          "agrees",
+          "conflicts",
+          "no_catalog_match"
+        ],
+        "description": "Whether the ordered code is the code of a prescribed catalog line."
+      },
+      "identity_check": {
+        "type": "string",
+        "enum": [
+          "match",
+          "mismatch"
+        ],
+        "description": "match only if MRN and DOB both equal between order and worklist."
+      },
+      "signature_check": {
+        "type": "string",
+        "enum": [
+          "signed",
+          "unsigned"
+        ],
+        "description": "Signature state of the order."
+      },
+      "safety_check": {
+        "type": "string",
+        "enum": [
+          "clear",
+          "conditional_review",
+          "implant_hold",
+          "renal_hold"
+        ],
+        "description": "Safety result by first matching rule."
+      },
+      "final_status": {
+        "type": "string",
+        "enum": [
+          "confirmed",
+          "clarify_order",
+          "hold_for_safety"
+        ],
+        "description": "Overall order status."
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "23974"
+  ]
+}
