@@ -1,0 +1,468 @@
+{
+  "id": "s0635",
+  "title": "Atmospheric, Earth, Marine, and Space Sciences Teachers, Postsecondary: Compile bibliographies of specialized materials",
+  "domain": "Educational Instruction and Library Occupations",
+  "version": "0.2.0",
+  "fulfills": [
+    "s0635"
+  ],
+  "scope": "Given a reading-assignment memo (topic subfield, student level cap, earliest publication year, page limit) and a messy library catalog export of candidate readings in atmospheric, ocean, solid-earth, planetary or climate science, screen every candidate, drop duplicates, classify each kept item into a bibliography section, order the kept items, and report the counts as one JSON object.",
+  "tags": [
+    "bibliography",
+    "reading list",
+    "outside reading",
+    "earth science",
+    "postsecondary"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 3500,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is my outside-reading assignment memo and a catalog export of candidate articles, reviews, textbook chapters and reports. Compile the bibliography: keep the suitable readings, drop duplicates and unsuitable ones, group and order the list.",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "entries": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "authors": {
+              "type": "string",
+              "x-from-fact": "items[].authors"
+            },
+            "year": {
+              "type": "integer"
+            },
+            "title": {
+              "type": "string",
+              "x-from-fact": "items[].title"
+            },
+            "venue": {
+              "type": "string",
+              "x-from-fact": "items[].venue"
+            },
+            "decision": {
+              "type": "string",
+              "enum": [
+                "include",
+                "exclude"
+              ]
+            },
+            "reason": {
+              "type": "string",
+              "enum": [
+                "none",
+                "duplicate",
+                "off_topic",
+                "too_old",
+                "too_advanced",
+                "too_long",
+                "not_accessible"
+              ]
+            },
+            "section": {
+              "type": "string",
+              "enum": [
+                "primary_literature",
+                "reviews_and_texts",
+                "agency_reports",
+                "none"
+              ]
+            },
+            "order": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "authors",
+            "year",
+            "title",
+            "venue",
+            "decision",
+            "reason",
+            "section",
+            "order"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "included_count": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "total_pages": {
+        "type": "integer",
+        "minimum": 0
+      }
+    },
+    "required": [
+      "entries",
+      "included_count",
+      "total_pages"
+    ],
+    "additionalProperties": false
+  },
+  "facts_schema": {
+    "type": "object",
+    "properties": {
+      "assignment": {
+        "type": "object",
+        "properties": {
+          "subfield": {
+            "type": "string",
+            "description": "The subfield the assignment topic belongs to, stated in the memo.",
+            "enum": [
+              "atmospheric_science",
+              "oceanography",
+              "solid_earth",
+              "planetary_science",
+              "climate_science"
+            ],
+            "x-cues": {
+              "atmospheric_science": [
+                "atmospheric",
+                "meteorology"
+              ],
+              "oceanography": [
+                "oceanography",
+                "marine"
+              ],
+              "solid_earth": [
+                "geology",
+                "solid earth"
+              ],
+              "planetary_science": [
+                "planetary",
+                "space physics"
+              ],
+              "climate_science": [
+                "climate"
+              ]
+            }
+          },
+          "max_level": {
+            "type": "string",
+            "description": "The highest reading level the students can handle, stated in the memo as a course level.",
+            "enum": [
+              "introductory",
+              "intermediate",
+              "advanced"
+            ],
+            "x-cues": {
+              "introductory": [
+                "introductory",
+                "100-level",
+                "first-year"
+              ],
+              "intermediate": [
+                "intermediate",
+                "200-level",
+                "300-level"
+              ],
+              "advanced": [
+                "advanced",
+                "graduate-level",
+                "400-level"
+              ]
+            }
+          },
+          "earliest_year": {
+            "type": "integer",
+            "description": "The earliest acceptable publication year (readings published in this year or later are acceptable), a four-digit year."
+          },
+          "max_pages": {
+            "type": "integer",
+            "description": "The page limit for a single reading, as a plain number without the unit (a reading with exactly this many pages is acceptable)."
+          }
+        },
+        "required": [
+          "subfield",
+          "max_level",
+          "earliest_year",
+          "max_pages"
+        ],
+        "additionalProperties": false
+      },
+      "items": {
+        "type": "array",
+        "description": "Every candidate reading in the catalog export, in the order the export lists them, including repeated records.",
+        "items": {
+          "type": "object",
+          "properties": {
+            "authors": {
+              "type": "string",
+              "description": "The author list exactly as written in the catalog line, surname first, with initials and their periods (`Hallberg, K.; Osei, M.`), without the year or parentheses."
+            },
+            "year": {
+              "type": "integer",
+              "description": "The four-digit publication year, without parentheses."
+            },
+            "title": {
+              "type": "string",
+              "description": "The title exactly as written, with original capitalization, without quotation marks and without a trailing period."
+            },
+            "venue": {
+              "type": "string",
+              "description": "The journal, book, series or agency name exactly as written, without a trailing period."
+            },
+            "identifier": {
+              "type": "string",
+              "description": "The DOI or report number exactly as written (`10.5555/dsr.2016.014`, `PMS-TR-0457`), without the label `ID` or `DOI`."
+            },
+            "source_type": {
+              "type": "string",
+              "description": "The kind of publication the catalog line names.",
+              "enum": [
+                "journal_article",
+                "review_article",
+                "textbook_chapter",
+                "agency_report"
+              ],
+              "x-cues": {
+                "journal_article": [
+                  "journal article",
+                  "research article"
+                ],
+                "review_article": [
+                  "review article",
+                  "review paper"
+                ],
+                "textbook_chapter": [
+                  "textbook chapter",
+                  "book chapter"
+                ],
+                "agency_report": [
+                  "agency report",
+                  "technical report"
+                ]
+              }
+            },
+            "subfield": {
+              "type": "string",
+              "description": "The subfield the catalog line assigns to the item.",
+              "enum": [
+                "atmospheric_science",
+                "oceanography",
+                "solid_earth",
+                "planetary_science",
+                "climate_science"
+              ],
+              "x-cues": {
+                "atmospheric_science": [
+                  "atmospheric",
+                  "meteorology"
+                ],
+                "oceanography": [
+                  "oceanography",
+                  "marine"
+                ],
+                "solid_earth": [
+                  "geology",
+                  "solid earth"
+                ],
+                "planetary_science": [
+                  "planetary",
+                  "space physics"
+                ],
+                "climate_science": [
+                  "climate"
+                ]
+              }
+            },
+            "level": {
+              "type": "string",
+              "description": "The reading level the catalog line gives the item.",
+              "enum": [
+                "introductory",
+                "intermediate",
+                "advanced"
+              ],
+              "x-cues": {
+                "introductory": [
+                  "introductory",
+                  "100-level",
+                  "first-year"
+                ],
+                "intermediate": [
+                  "intermediate",
+                  "200-level",
+                  "300-level"
+                ],
+                "advanced": [
+                  "advanced",
+                  "graduate-level",
+                  "400-level"
+                ]
+              }
+            },
+            "pages": {
+              "type": "integer",
+              "description": "The page count as a plain number, without the unit `pp`."
+            },
+            "access": {
+              "type": "string",
+              "description": "How the library can supply the item to students.",
+              "enum": [
+                "open_access",
+                "library_licensed",
+                "paywalled",
+                "out_of_print"
+              ],
+              "x-cues": {
+                "open_access": [
+                  "open access",
+                  "free full text"
+                ],
+                "library_licensed": [
+                  "library license",
+                  "campus subscription"
+                ],
+                "paywalled": [
+                  "paywalled",
+                  "no institutional access"
+                ],
+                "out_of_print": [
+                  "out of print",
+                  "not held by library"
+                ]
+              }
+            }
+          },
+          "required": [
+            "authors",
+            "year",
+            "title",
+            "venue",
+            "identifier",
+            "source_type",
+            "subfield",
+            "level",
+            "pages",
+            "access"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": [
+      "assignment",
+      "items"
+    ],
+    "additionalProperties": false
+  },
+  "facts_examples": [
+    {
+      "assignment": {
+        "subfield": "oceanography",
+        "max_level": "intermediate",
+        "earliest_year": 2010,
+        "max_pages": 40
+      },
+      "items": [
+        {
+          "authors": "Hallberg, K.; Osei, M.",
+          "year": 2016,
+          "title": "Eddy Heat Transport in the Southern Ocean",
+          "venue": "Deep Sea Review",
+          "identifier": "10.5555/dsr.2016.014",
+          "source_type": "review_article",
+          "subfield": "oceanography",
+          "level": "intermediate",
+          "pages": 32,
+          "access": "open_access"
+        },
+        {
+          "authors": "Brandt, L.",
+          "year": 2008,
+          "title": "Thermohaline Circulation Basics",
+          "venue": "Marine Notes",
+          "identifier": "10.5555/mn.2008.003",
+          "source_type": "journal_article",
+          "subfield": "oceanography",
+          "level": "introductory",
+          "pages": 18,
+          "access": "library_licensed"
+        },
+        {
+          "authors": "Cheung, J.",
+          "year": 2014,
+          "title": "Mixed Layer Dynamics",
+          "venue": "Ocean Process Papers",
+          "identifier": "10.5555/opp.2014.090",
+          "source_type": "journal_article",
+          "subfield": "oceanography",
+          "level": "intermediate",
+          "pages": 27,
+          "access": "library_licensed"
+        },
+        {
+          "authors": "Hallberg, K.; Osei, M.",
+          "year": 2016,
+          "title": "Eddy Heat Transport in the Southern Ocean",
+          "venue": "Deep Sea Review",
+          "identifier": "10.5555/DSR.2016.014",
+          "source_type": "review_article",
+          "subfield": "oceanography",
+          "level": "intermediate",
+          "pages": 32,
+          "access": "open_access"
+        }
+      ]
+    },
+    {
+      "assignment": {
+        "subfield": "planetary_science",
+        "max_level": "advanced",
+        "earliest_year": 2005,
+        "max_pages": 60
+      },
+      "items": [
+        {
+          "authors": "Nakamura, H.",
+          "year": 2012,
+          "title": "Magnetospheres of Giant Planets",
+          "venue": "Space Physics Annual",
+          "identifier": "SPA-2012-77",
+          "source_type": "textbook_chapter",
+          "subfield": "planetary_science",
+          "level": "advanced",
+          "pages": 60,
+          "access": "open_access"
+        },
+        {
+          "authors": "Abara, C.; Dunn, S.",
+          "year": 2019,
+          "title": "Impact Crater Scaling on Icy Moons",
+          "venue": "Icarus Letters",
+          "identifier": "10.7777/il.2019.45",
+          "source_type": "journal_article",
+          "subfield": "planetary_science",
+          "level": "intermediate",
+          "pages": 14,
+          "access": "paywalled"
+        },
+        {
+          "authors": "Abara, C.; Dunn, S.",
+          "year": 2003,
+          "title": "Crater Counting Methods",
+          "venue": "Planetary Survey Bulletin",
+          "identifier": "PSB-TR-210",
+          "source_type": "agency_report",
+          "subfield": "planetary_science",
+          "level": "introductory",
+          "pages": 22,
+          "access": "open_access"
+        }
+      ]
+    }
+  ],
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "5864"
+  ]
+}
