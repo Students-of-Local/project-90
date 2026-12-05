@@ -1,0 +1,268 @@
+{
+  "id": "s1343",
+  "title": "Record timepieces repaired, serial and model numbers, work performed, and repair charges",
+  "domain": "installation-maintenance-repair",
+  "version": "0.1.0",
+  "fulfills": [
+    "s1343"
+  ],
+  "scope": "Given a watch and clock repair shop's work-order batch (intake tickets and invoice lines), produce a record of timepieces repaired by type, the serial and model numbers of each item, the work performed, and the charge for each repair.",
+  "tags": [
+    "watch-repair",
+    "clock-repair",
+    "work-orders",
+    "invoicing",
+    "records"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "From this batch of watch and clock repair tickets and invoice lines, list how many timepieces of each type were repaired, each item's serial and model number, the work done on it, and the charge for each repair.",
+  "facts_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "shop",
+      "items"
+    ],
+    "properties": {
+      "shop": {
+        "type": "string",
+        "description": "The shop name as printed on the batch header, without any trailing branch code."
+      },
+      "items": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "ticket_no",
+            "timepiece_type",
+            "model_no",
+            "serial_no",
+            "work_performed",
+            "charge_dollars"
+          ],
+          "properties": {
+            "ticket_no": {
+              "type": "string",
+              "description": "The intake ticket number exactly as printed (for example `WR-40217`)."
+            },
+            "timepiece_type": {
+              "type": "string",
+              "enum": [
+                "wristwatch",
+                "pocket watch",
+                "mantel clock",
+                "wall clock",
+                "grandfather clock"
+              ],
+              "x-cues": {
+                "wristwatch": [
+                  "wristwatch",
+                  "wrist watch",
+                  "wristlet"
+                ],
+                "pocket watch": [
+                  "pocket watch",
+                  "pocket"
+                ],
+                "mantel clock": [
+                  "mantel clock",
+                  "mantle clock",
+                  "shelf clock"
+                ],
+                "wall clock": [
+                  "wall clock",
+                  "wall timepiece"
+                ],
+                "grandfather clock": [
+                  "grandfather clock",
+                  "tall case clock",
+                  "longcase"
+                ]
+              }
+            },
+            "model_no": {
+              "type": "string",
+              "description": "The manufacturer model number exactly as printed, letters and hyphens included."
+            },
+            "serial_no": {
+              "type": "string",
+              "description": "The serial number exactly as stamped or printed, leading zeros included."
+            },
+            "work_performed": {
+              "type": "string",
+              "enum": [
+                "movement overhaul",
+                "crystal replacement",
+                "battery replacement",
+                "mainspring replacement",
+                "cleaning and oiling"
+              ],
+              "x-cues": {
+                "movement overhaul": [
+                  "overhaul",
+                  "full service",
+                  "movement service"
+                ],
+                "crystal replacement": [
+                  "crystal",
+                  "glass replaced"
+                ],
+                "battery replacement": [
+                  "battery",
+                  "cell replaced"
+                ],
+                "mainspring replacement": [
+                  "mainspring"
+                ],
+                "cleaning and oiling": [
+                  "clean and oil",
+                  "cleaned and oiled",
+                  "cleaning"
+                ]
+              }
+            },
+            "charge_dollars": {
+              "type": "number",
+              "description": "The repair charge in dollars as written on the invoice line, with no currency symbol and no thousands separators."
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "shop": "Brimwell Horology",
+      "items": [
+        {
+          "ticket_no": "WR-50311",
+          "timepiece_type": "pocket watch",
+          "model_no": "QX-212",
+          "serial_no": "004871",
+          "work_performed": "mainspring replacement",
+          "charge_dollars": 85.0
+        },
+        {
+          "ticket_no": "WR-50312",
+          "timepiece_type": "wall clock",
+          "model_no": "HV-9",
+          "serial_no": "B77120",
+          "work_performed": "cleaning and oiling",
+          "charge_dollars": 120.5
+        }
+      ]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "shop",
+      "counts_by_type",
+      "repairs"
+    ],
+    "properties": {
+      "shop": {
+        "type": "string",
+        "x-from-fact": "shop"
+      },
+      "counts_by_type": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "wristwatch",
+          "pocket watch",
+          "mantel clock",
+          "wall clock",
+          "grandfather clock"
+        ],
+        "properties": {
+          "wristwatch": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "pocket watch": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "mantel clock": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "wall clock": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "grandfather clock": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "repairs": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "ticket_no",
+            "timepiece_type",
+            "model_no",
+            "serial_no",
+            "work_performed",
+            "charge_dollars"
+          ],
+          "properties": {
+            "ticket_no": {
+              "type": "string",
+              "x-from-fact": "items[].ticket_no"
+            },
+            "timepiece_type": {
+              "type": "string",
+              "enum": [
+                "wristwatch",
+                "pocket watch",
+                "mantel clock",
+                "wall clock",
+                "grandfather clock"
+              ]
+            },
+            "model_no": {
+              "type": "string",
+              "x-from-fact": "items[].model_no"
+            },
+            "serial_no": {
+              "type": "string",
+              "x-from-fact": "items[].serial_no"
+            },
+            "work_performed": {
+              "type": "string",
+              "enum": [
+                "movement overhaul",
+                "crystal replacement",
+                "battery replacement",
+                "mainspring replacement",
+                "cleaning and oiling"
+              ]
+            },
+            "charge_dollars": {
+              "type": "number",
+              "minimum": 0
+            }
+          }
+        }
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "14985"
+  ]
+}
