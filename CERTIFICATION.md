@@ -10,7 +10,7 @@ A skill earns **P90 Certified** status (verified by `p90 certify <skill>`) only 
 
 | Gate | Requirement |
 | --- | --- |
-| **1. Toaster Model Ceiling** | Student model is **<= 3.0B parameters** (reference: `LFM3-1.7B` Q4_K_M, `1.1 GB`, CPU-viable). |
+| **1. Toaster Model Ceiling** | Student model is **<= 3.0B parameters** (reference: `LFM3-1.7B` Q4_K_M, `1.1 GB`, CPU-viable). The cap counts parameters active at once: a skill's decision model (for example `d1-2B`) and the student never run on the same request together, each must fit the cap alone, and both together must fit in 2.5 GB. |
 | **2. Zero Failures on Blind Held-Out** | **0 failures (100.0% pass rate)** across **>= 30 blind trials** (`>= 10` unseen `heldout.jsonl` cases x `>= 3` consecutive seeds). Even 1 failure fails certification. |
 | **3. Honest A/B Comparison** | Both `bare` (no skill, no checker loop) and `distilled` runs are recorded on the **exact same model, sampling settings, and blind held-out split**. |
 | **4. Zero Ground-Truth Leakage** | `dev.jsonl` (`>= 5` cases) and `heldout.jsonl` (`>= 10` cases) are strictly disjoint (verified by ID and SHA-256 input hash). Layer 1 (`runtime`) checker inspects **only** `input` and candidate output — never `expected`. |

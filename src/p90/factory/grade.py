@@ -21,7 +21,8 @@ from functools import cached_property
 from pathlib import Path
 
 from p90 import attempts
-from p90.factory.author import HELDOUT_GEN, Author, protocol, skill_paths, student_model, student_url
+from p90.decision import DecisionError, decision_url, probe
+from p90.factory.author import GATES, HELDOUT_GEN, Author, protocol, skill_paths, student_model, student_url
 from p90.factory.family import (
     MIN_CASES_PER_TASK, MIN_TRIALS, SEEDS, family_path, family_sha256, load_family, validate_family,
 )
@@ -29,13 +30,23 @@ from p90.factory.generate import normalized, private_dir, write_private
 from p90.factory.lanes import git_env
 from p90.factory.ledger import state_dir
 from p90.factory.outcomes import outcomes
-from p90.factory.queue import GIT_SAFE, GradeContext, HeldoutFailed, QueueError
+from p90.factory.queue import (
+    GIT_SAFE, OLDER_SPEC_REASON, DecisionServerDown, GradeContext, HeldoutFailed, OlderSpec, QueueError,
+)
 from p90.factory.router import model_family
 from p90.factory.sandbox import sandbox_executor
 from p90.security import scan_path
 
 LOG = logging.getLogger("p90.factory")
 MAX_FAMILY_ATTEMPTS = 3
+# Every HeldoutFailed reason starts with one of these. Only VERDICT_PREFIXES carry a student verdict: an attempt
+# limit, an unchanged rerun or reused cases can follow an attempt that errored or was stopped before any verdict.
+HELDOUT_PREFIX, COVERAGE_PREFIX, NOT_CERTIFIED_PREFIX = "held-out:", "coverage verdict:", "not certified:"
+ATTEMPT_LIMIT, UNCHANGED_RERUN, CASES_REUSED = (
+    "attempt limit", "held-out rerun of an unchanged skill", "held-out cases reused")
+HELDOUT_FAILED_REASONS = (HELDOUT_PREFIX, COVERAGE_PREFIX, NOT_CERTIFIED_PREFIX, ATTEMPT_LIMIT, UNCHANGED_RERUN,
+                          CASES_REUSED)
+VERDICT_PREFIXES = (HELDOUT_PREFIX, COVERAGE_PREFIX, NOT_CERTIFIED_PREFIX)
 PER_TASK_TRIALS = SEEDS * MIN_CASES_PER_TASK
 COVERAGE_PROMPT = Path("research/frame/COVERAGE.md")
 COVERAGE_DIR = Path("research/frame/coverage")
@@ -43,19 +54,36 @@ TASK_STATEMENTS = Path("research/frame/onet/task_statements.csv")
 COVERAGE_BLOCK = re.compile(r"<!-- coverage:begin -->\n(.*?)<!-- coverage:end -->", re.S)
 VERDICTS = ("represents", "narrower", "different")
 COVERAGE_MAX_TOKENS = 1000
-# RUBRIC.md item 9b: Sonnet, unless a Claude model wrote skill text; then Gemini. (family, kind, model)
+COVERAGE_RESPONSE_SCHEMA = {
+    "type": "OBJECT",
+    "properties": {
+        "task_id": {"type": "STRING"},
+        "verdict": {"type": "STRING", "enum": list(VERDICTS)},
+        "reason": {"type": "STRING"},
+    },
+    "required": ["task_id", "verdict", "reason"],
+}
+# RUBRIC.md item 9b: gemini-3.8-flash when a Claude model wrote skill text, else claude-sonnet-5-5. (family, kind, model)
 CHECKERS = (("anthropic", "coverage_sonnet", "claude-sonnet-5-5"), ("google", "coverage_gemini", "gemini-3.8-flash"))
 
 
 def coverage_checker(authors: Iterable[str]) -> tuple[str, str]:
-    """The first checker from no family that wrote skill text, as (kind, model)."""
+    """RUBRIC.md item 9b: gemini-3.8-flash when any Claude model wrote skill text, else claude-sonnet-5-5."""
     families = {model_family(model) for model in authors}
     if "unknown" in families:
         raise QueueError("unknown author family")
-    for family, kind, model in CHECKERS:
-        if family not in families:
-            return kind, model
-    raise QueueError("no coverage checker outside the skill authors' families")
+    by_family = {family: (kind, model) for family, kind, model in CHECKERS}
+    return by_family["google"] if "anthropic" in families else by_family["anthropic"]
+
+
+def coverage_user_text(system: str, task_id: str, title: str, onet_soc: str, statement: str,
+                       cases: Iterable[str]) -> str:
+    """The coverage checker's prompt for one task: the binding check (held-out cases) and dev_eval's early check (dev
+    and validation cases) both build it here, so the two cannot drift. `cases` are the committed JSONL lines."""
+    return "\n".join([
+        system, "", "---", "", f"Task ID: {task_id}", f"Occupation: {title} (O*NET-SOC {onet_soc})",
+        f"Task statement: {statement}", "", "Held-out cases:", *cases,
+    ])
 
 
 def student_eval(skill_id: str, mode: str, root: Path, model: str, sandbox=None) -> dict:
@@ -75,18 +103,26 @@ def git(worktree: Path, *args: str) -> subprocess.CompletedProcess:
     return subprocess.run(["git", *GIT_SAFE, *args], cwd=worktree, capture_output=True, env=git_env())
 
 
-def base_file(worktree: Path, name: str) -> bytes | None:
+def base_file(worktree: Path, name: str, family_id: str) -> bytes | None:
     """A file as the base branch had it when the family was claimed: at the claim commit's parent, by sha, so
-    nothing a teacher or a sandboxed script wrote on the family branch feeds into it. None if it was not there."""
-    found = git(worktree, "log", "--format=%H", "--grep=^P90-Stage: claimed$")
-    claims = found.stdout.decode().split() if found.returncode == 0 else []
+    nothing a teacher or a sandboxed script wrote on the family branch feeds into it. None if it was not there.
+
+    The claim is this family's oldest: on first-parent history, with a `P90-Stage: claimed` trailer and a
+    subject naming the family. Other families' claims reach the base branch through merge commits, and a squash
+    merge's body can carry a claim line onto its first-parent history; the oldest of those predates this
+    family's file (live 2026-12-03: s0194, s0211, s0231, s0326 and s0333 failed "protocol changed")."""
+    found = git(worktree, "log", "--first-parent",
+                "--format=%H%x00%s%x00%(trailers:key=P90-Stage,valueonly,separator=%x2C)")
+    entries = (line.split("\0") for line in found.stdout.decode().splitlines()) if found.returncode == 0 else ()
+    claims = [entry[0] for entry in entries if len(entry) == 3 and entry[2] == "claimed"
+              and entry[1].startswith(f"factory({family_id}): ")]
     shown = git(worktree, "show", f"{claims[-1]}^:{name}") if claims else None
     return shown.stdout if shown is not None and shown.returncode == 0 else None
 
 
 def base_protocol(worktree: Path, family_id: str, model: str) -> tuple[dict, str]:
     """The protocol rebuilt from the family file on the base branch, and that file's hash."""
-    shown = base_file(worktree, family_path(worktree, family_id).relative_to(worktree).as_posix())
+    shown = base_file(worktree, family_path(worktree, family_id).relative_to(worktree).as_posix(), family_id)
     if shown is None:
         raise QueueError("protocol changed")
     try:
@@ -99,7 +135,12 @@ def base_protocol(worktree: Path, family_id: str, model: str) -> tuple[dict, str
 
 def check_protocol(worktree: Path, family_id: str, model: str) -> dict:
     """The pre-registration must be byte for byte what the spec commit wrote, and equal to the protocol rebuilt
-    from the base branch's family file for this student; the worktree's family file must be that same file."""
+    from the base branch's family file for this student; the worktree's family file must be that same file.
+
+    When committed and worktree bytes match, the family file matches the base branch, and `registered` differs
+    from `expected` only in `gates` (e.g. a gate was added to `GATES` after the spec ran), raise `OlderSpec` so
+    the queue rewinds the family without spending a try. Any other difference raises `protocol changed`.
+    """
     name = skill_paths(family_id)["protocol"]
     found = git(worktree, "log", "-1", "--format=%H", "--grep=^P90-Stage: spec$")
     sha = found.stdout.decode().strip()
@@ -113,7 +154,13 @@ def check_protocol(worktree: Path, family_id: str, model: str) -> dict:
         same_family = family_sha256(worktree, family_id) == family_hash
     except (ValueError, OSError):
         raise QueueError("protocol changed") from None
-    if registered != expected or not same_family:
+    if not same_family:
+        raise QueueError("protocol changed")
+    if registered != expected:
+        gates = registered.get("gates") if isinstance(registered, dict) else None
+        if (isinstance(gates, list) and all(isinstance(g, str) for g in gates)
+                and gates != list(GATES) and {**registered, "gates": list(GATES)} == expected):
+            raise OlderSpec(OLDER_SPEC_REASON)
         raise QueueError("protocol changed")
     return registered
 
@@ -137,14 +184,14 @@ def heldout_verdict(result: dict, family: dict, rows: list[dict]) -> str | None:
     """None on a pass, else the reason: 0 failures, at least 30 trials and 9 per task."""
     summary = result["summary"]
     if summary["failures"]:
-        return f"held-out: {summary['failures']} failures of {summary['total']} trials"
+        return f"{HELDOUT_PREFIX} {summary['failures']} failures of {summary['total']} trials"
     if summary["total"] < MIN_TRIALS:
-        return f"held-out: {summary['total']} trials, under {MIN_TRIALS}"
+        return f"{HELDOUT_PREFIX} {summary['total']} trials, under {MIN_TRIALS}"
     sample = {str(row["id"]): row["sample_no"] for row in rows}
     counts = Counter(sample.get(str(trial["case_id"])) for trial in result["trials"])
     short = [str(t["sample_no"]) for t in family["tasks"] if counts[t["sample_no"]] < PER_TASK_TRIALS]
     if short:
-        return f"held-out: under {PER_TASK_TRIALS} trials for samples {', '.join(short)}"
+        return f"{HELDOUT_PREFIX} under {PER_TASK_TRIALS} trials for samples {', '.join(short)}"
     return None
 
 
@@ -228,19 +275,30 @@ class Grader:
                 save_result(result, root)
             return
         if len(tried) >= MAX_FAMILY_ATTEMPTS:
-            raise HeldoutFailed("attempt limit")
+            raise HeldoutFailed(ATTEMPT_LIMIT)
         if any(entry["core_sha256"] == core for entry in saved):
-            raise HeldoutFailed("held-out rerun of an unchanged skill")
+            raise HeldoutFailed(UNCHANGED_RERUN)
         # Any case an earlier attempt saw; an attempt saved before case hashes falls back to its file hash.
         if any(set(hashes) & set(entry["case_hashes"]) if "case_hashes" in entry else entry.get("heldout_sha256") == cases
                for entry in saved):
-            raise HeldoutFailed("held-out cases reused")
+            raise HeldoutFailed(CASES_REUSED)
+        try:
+            manifest = json.loads((root / "skills" / sid / "manifest.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            manifest = None
+        if not isinstance(manifest, dict):
+            raise QueueError("held-out gate failed: manifest.json is not a JSON object")
+        if manifest.get("decision_model"):  # a down server must spend no attempt and no cases: the queue waits
+            try:
+                probe(decision_url())
+            except DecisionError:
+                raise DecisionServerDown("decision server down") from None
         shutil.copyfile(ctx.heldout, root / "skills" / sid / "evals" / "heldout.jsonl")
         model, before = protocol["student_model"], attempts.read_log(root)
         try:
             started = attempts.begin(root, sid, "eval", model)
         except attempts.AttemptError as error:
-            raise HeldoutFailed("attempt limit" if "already has" in str(error) else "held-out rerun of an unchanged skill") from None
+            raise HeldoutFailed(ATTEMPT_LIMIT if "already has" in str(error) else UNCHANGED_RERUN) from None
         # Counted before the student sees a case: a kill from here on still uses up this skill and these cases.
         record, entry = folder / f"attempt-{len(tried) + 1}.json", {"status": "started", "core_sha256": core,
                                                                      "heldout_sha256": cases, "case_hashes": hashes}
@@ -272,7 +330,7 @@ class Grader:
         root, sid = ctx.worktree, ctx.family_id
         missed = self.coverage(root, sid, family)
         if missed:
-            raise HeldoutFailed(f"coverage verdict: samples {', '.join(missed)} not represented")
+            raise HeldoutFailed(f"{COVERAGE_PREFIX} samples {', '.join(missed)} not represented")
         try:
             started = attempts.begin(root, sid, "certify", protocol["student_model"])
         except attempts.AttemptError as error:
@@ -285,7 +343,7 @@ class Grader:
         attempts.end(root, started, {"certified": report.certified, "passed": report.distilled_passed,
                                      "total": report.distilled_total, "failures": report.distilled_failures})
         if not report.certified:
-            raise HeldoutFailed(f"not certified: {len(report.reasons)} reasons")
+            raise HeldoutFailed(f"{NOT_CERTIFIED_PREFIX} {len(report.reasons)} reasons")
         from p90.catalog import report_to_dict
 
         out = root / "results" / sid / "p90-cert.json"
@@ -295,7 +353,7 @@ class Grader:
     def coverage(self, root: Path, sid: str, family: dict) -> list[str]:
         """RUBRIC.md item 9b: one verdict per (task, skill hash, prompt); the first one binds."""
         kind, checker = coverage_checker(Author(router=self.router).skill_text_authors(sid))
-        base, here = base_file(root, COVERAGE_PROMPT.as_posix()), root / COVERAGE_PROMPT
+        base, here = base_file(root, COVERAGE_PROMPT.as_posix(), family["id"]), root / COVERAGE_PROMPT
         block = COVERAGE_BLOCK.search(base.decode("utf-8")) if base is not None else None
         if block is None or here.is_symlink() or not here.is_file() or here.read_bytes() != base:
             raise QueueError("coverage prompt changed")
@@ -303,8 +361,13 @@ class Grader:
         prompt_sha = hashlib.sha256(system.encode()).hexdigest()
         sha = attempts.skill_sha256(root / "skills" / sid)
         log, private = root / COVERAGE_DIR / f"{sid}.jsonl", self.folder(sid) / "coverage.jsonl"
+        logged = read_jsonl(log)
+        for row in read_jsonl(private):  # a rewind drops the worktree log; the PR still publishes earlier verdicts
+            if row not in logged:
+                append_jsonl(log, row)
+                logged.append(row)
         bound: dict[str, dict] = {}
-        merged = jsonl_rows(base_file(root, (COVERAGE_DIR / f"{sid}.jsonl").as_posix()) or b"")
+        merged = jsonl_rows(base_file(root, (COVERAGE_DIR / f"{sid}.jsonl").as_posix(), family["id"]) or b"")
         for row in read_jsonl(private) + merged:  # the state copy survives a failed stage; the worktree's binds nothing
             if (row["skill_sha256"], row["prompt_sha256"]) == (sha, prompt_sha):
                 bound.setdefault(row["task_id"], row)
@@ -315,12 +378,12 @@ class Grader:
             if tid in bound:
                 continue
             cases = [line for line in lines if line.strip() and json.loads(line).get("sample_no") == task["sample_no"]]
-            prompt = "\n".join([
-                system, "", "---", "", f"Task ID: {tid}",
-                f"Occupation: {titles.get(tid, 'unknown')} (O*NET-SOC {task['onet_soc']})",
-                f"Task statement: {task['statement']}", "", "Held-out cases:", *cases,
-            ])
-            result = self.router.route(kind, prompt, COVERAGE_MAX_TOKENS, family_id=sid, stage="coverage")
+            prompt = coverage_user_text(system, tid, titles.get(tid, "unknown"), task["onet_soc"], task["statement"],
+                                        cases)
+            result = self.router.route(
+                kind, prompt, COVERAGE_MAX_TOKENS, family_id=sid, stage="coverage",
+                response_schema=COVERAGE_RESPONSE_SCHEMA,
+            )
             if result.model != checker:
                 raise QueueError(f"coverage checker must be {checker}")
             row = {"task_id": tid, "sample_no": task["sample_no"], "skill": sid, "skill_sha256": sha,
@@ -329,7 +392,10 @@ class Grader:
             append_jsonl(private, row)
             append_jsonl(log, row)
             bound[tid] = row
-        return [str(t["sample_no"]) for t in family["tasks"] if bound[t["task_id"]]["verdict"] != "represents"]
+        # The first logged verdict binds whatever model gave it (RUBRIC.md 9b), but only a "represents" from the
+        # checker 9b names counts: a verdict from another checker (as #169 briefly ran) spends the pair, not done.
+        return [str(t["sample_no"]) for t in family["tasks"]
+                if (bound[t["task_id"]]["verdict"], bound[t["task_id"]].get("model")) != ("represents", checker)]
 
     def sh(self, argv: list[str], cwd: Path, stdin: str | None = None) -> str:
         full = ["git", *GIT_SAFE, *argv[1:]] if argv[0] == "git" else argv
