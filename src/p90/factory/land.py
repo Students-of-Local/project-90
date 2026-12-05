@@ -308,7 +308,8 @@ def land_once(
             pr, family_id = eligible[0]
             number, head_sha = int(pr["number"]), str(pr["headRefOid"])
             key = str(number)
-            if quarantine.get(key) == head_sha:
+            stamp = f"{head_sha}:{classify_checks(pr.get('statusCheckRollup') or ())}"
+            if quarantine.get(key) == stamp:
                 result = LandResult("needs_attention", number, family_id, "quarantined")
             else:
                 quarantine.pop(key, None)
@@ -318,7 +319,7 @@ def land_once(
                     LOG.warning("family %s: PR #%d landing error: %s", family_id, number, type(exc).__name__)
                     result = LandResult("needs_attention", number, family_id, type(exc).__name__)
                 if result.action == "needs_attention":
-                    quarantine[key] = head_sha
+                    quarantine[key] = stamp
             results.append(result)
             if result.action in SKIP_ACTIONS:
                 skipped.add(number)
