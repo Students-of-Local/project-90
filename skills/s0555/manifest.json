@@ -1,0 +1,372 @@
+{
+  "id": "s0555",
+  "title": "Precision Agriculture Technicians: Identify spatial coordinates, using remote sensing and GPS data",
+  "domain": "Life, Physical, and Social Science Occupations",
+  "version": "0.2.0",
+  "fulfills": [
+    "s0555"
+  ],
+  "scope": "Input: a field scouting packet with an image world file (georeference), a table of stress-zone pixel boxes found in remote sensing imagery, a handheld GPS receiver log (degrees and decimal minutes, hemisphere letters, fix quality) and an acceptance tolerance. Output: one JSON object giving, per zone, the map coordinates identified from the imagery, the coordinates identified from the GPS fix, their offset and a status.",
+  "tags": [
+    "precision agriculture",
+    "remote sensing",
+    "GPS",
+    "georeferencing",
+    "coordinates"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1500,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is a drone/satellite image world file, a table of stress zones with pixel boxes, and a handheld GPS log. Work out the latitude and longitude of each zone from the imagery and from the GPS log, compare them, and report them.",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "site_name": {
+        "type": "string",
+        "x-from-fact": "site_name",
+        "description": "Site name copied from the input."
+      },
+      "image_id": {
+        "type": "string",
+        "x-from-fact": "image_id",
+        "description": "Image identifier copied from the input."
+      },
+      "zones": {
+        "type": "array",
+        "description": "One entry per zone, in input order.",
+        "items": {
+          "type": "object",
+          "properties": {
+            "zone_id": {
+              "type": "string",
+              "x-from-fact": "zones[].zone_id",
+              "description": "Zone label copied from the input."
+            },
+            "image_lat": {
+              "type": "number",
+              "minimum": -90,
+              "maximum": 90,
+              "description": "Latitude of the zone box centre from the world file, decimal degrees, 6 decimals."
+            },
+            "image_lon": {
+              "type": "number",
+              "minimum": -180,
+              "maximum": 180,
+              "description": "Longitude of the zone box centre from the world file, decimal degrees, 6 decimals."
+            },
+            "gps_lat": {
+              "type": "number",
+              "minimum": -90,
+              "maximum": 90,
+              "description": "Latitude from the GPS log, signed decimal degrees, 6 decimals."
+            },
+            "gps_lon": {
+              "type": "number",
+              "minimum": -180,
+              "maximum": 180,
+              "description": "Longitude from the GPS log, signed decimal degrees, 6 decimals."
+            },
+            "max_offset_deg": {
+              "type": "number",
+              "minimum": 0,
+              "description": "Larger of |image_lat-gps_lat| and |image_lon-gps_lon|, 6 decimals."
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "confirmed",
+                "offset",
+                "unusable_fix"
+              ],
+              "description": "unusable_fix when the GPS fix quality is no fix; else confirmed when max_offset_deg <= tolerance; else offset."
+            }
+          },
+          "required": [
+            "zone_id",
+            "image_lat",
+            "image_lon",
+            "gps_lat",
+            "gps_lon",
+            "max_offset_deg",
+            "status"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": [
+      "site_name",
+      "image_id",
+      "zones"
+    ],
+    "additionalProperties": false
+  },
+  "facts_schema": {
+    "type": "object",
+    "properties": {
+      "site_name": {
+        "type": "string",
+        "description": "Name of the farm or field site exactly as written, capitalization kept (e.g. `Miller Creek Farm`)."
+      },
+      "image_id": {
+        "type": "string",
+        "description": "Identifier of the satellite or drone image / scene exactly as written (e.g. `UAV_0612_B4`)."
+      },
+      "world_a": {
+        "type": "number",
+        "description": "World file line 1: pixel width in degrees, positive, at most 5 decimals (e.g. 0.00002). World file lines 2 and 3 are 0 and are not facts."
+      },
+      "world_e": {
+        "type": "number",
+        "description": "World file line 4: pixel height in degrees, NEGATIVE, at most 5 decimals (e.g. -0.00002)."
+      },
+      "world_c": {
+        "type": "number",
+        "description": "World file line 5: signed longitude in decimal degrees of the centre of the upper-left pixel (col 0, row 0), at most 6 decimals (e.g. -93.612000)."
+      },
+      "world_f": {
+        "type": "number",
+        "description": "World file line 6: signed latitude in decimal degrees of the centre of the upper-left pixel (col 0, row 0), at most 6 decimals (e.g. 42.034500)."
+      },
+      "tolerance_deg": {
+        "type": "number",
+        "description": "Acceptance tolerance in decimal degrees between image and GPS coordinates (e.g. 0.0003); no unit text."
+      },
+      "zones": {
+        "type": "array",
+        "description": "Stress zones flagged in the imagery, each with a GPS point logged by the scout, in input order.",
+        "items": {
+          "type": "object",
+          "properties": {
+            "zone_id": {
+              "type": "string",
+              "description": "Zone label exactly as written (e.g. `Z1` or `Low NDVI 2`)."
+            },
+            "col_min": {
+              "type": "integer",
+              "description": "Smallest pixel column of the zone box (0-based)."
+            },
+            "col_max": {
+              "type": "integer",
+              "description": "Largest pixel column of the zone box (0-based)."
+            },
+            "row_min": {
+              "type": "integer",
+              "description": "Smallest pixel row of the zone box (0-based)."
+            },
+            "row_max": {
+              "type": "integer",
+              "description": "Largest pixel row of the zone box (0-based)."
+            },
+            "lat_deg": {
+              "type": "integer",
+              "description": "GPS latitude whole degrees, no sign (e.g. 42)."
+            },
+            "lat_min": {
+              "type": "number",
+              "description": "GPS latitude decimal minutes, at most 4 decimals (e.g. 1.9860)."
+            },
+            "lat_hem": {
+              "type": "string",
+              "enum": [
+                "north",
+                "south"
+              ],
+              "x-cues": {
+                "north": [
+                  "N"
+                ],
+                "south": [
+                  "S"
+                ]
+              },
+              "description": "Latitude hemisphere letter N or S written beside the GPS latitude."
+            },
+            "lon_deg": {
+              "type": "integer",
+              "description": "GPS longitude whole degrees, no sign (e.g. 93)."
+            },
+            "lon_min": {
+              "type": "number",
+              "description": "GPS longitude decimal minutes, at most 4 decimals (e.g. 36.5772)."
+            },
+            "lon_hem": {
+              "type": "string",
+              "enum": [
+                "east",
+                "west"
+              ],
+              "x-cues": {
+                "east": [
+                  "E"
+                ],
+                "west": [
+                  "W"
+                ]
+              },
+              "description": "Longitude hemisphere letter E or W written beside the GPS longitude."
+            },
+            "fix_quality": {
+              "type": "string",
+              "enum": [
+                "no_fix",
+                "gps",
+                "dgps",
+                "rtk_fixed",
+                "rtk_float"
+              ],
+              "x-cues": {
+                "no_fix": [
+                  "no fix",
+                  "fix: invalid"
+                ],
+                "gps": [
+                  "GPS fix",
+                  "autonomous"
+                ],
+                "dgps": [
+                  "DGPS"
+                ],
+                "rtk_fixed": [
+                  "RTK fixed"
+                ],
+                "rtk_float": [
+                  "RTK float"
+                ]
+              },
+              "description": "Receiver fix quality reported for the point."
+            }
+          },
+          "required": [
+            "zone_id",
+            "col_min",
+            "col_max",
+            "row_min",
+            "row_max",
+            "lat_deg",
+            "lat_min",
+            "lat_hem",
+            "lon_deg",
+            "lon_min",
+            "lon_hem",
+            "fix_quality"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": [
+      "site_name",
+      "image_id",
+      "world_a",
+      "world_e",
+      "world_c",
+      "world_f",
+      "tolerance_deg",
+      "zones"
+    ],
+    "additionalProperties": false
+  },
+  "facts_examples": [
+    {
+      "site_name": "Miller Creek Farm",
+      "image_id": "UAV_0612_B4",
+      "world_a": 2e-05,
+      "world_e": -2e-05,
+      "world_c": -93.612,
+      "world_f": 42.0345,
+      "tolerance_deg": 0.0003,
+      "zones": [
+        {
+          "zone_id": "Z1",
+          "col_min": 100,
+          "col_max": 140,
+          "row_min": 50,
+          "row_max": 90,
+          "lat_deg": 42,
+          "lat_min": 1.986,
+          "lat_hem": "north",
+          "lon_deg": 93,
+          "lon_min": 36.5772,
+          "lon_hem": "west",
+          "fix_quality": "rtk_fixed"
+        },
+        {
+          "zone_id": "Z2",
+          "col_min": 300,
+          "col_max": 320,
+          "row_min": 200,
+          "row_max": 260,
+          "lat_deg": 42,
+          "lat_min": 1.92,
+          "lat_hem": "north",
+          "lon_deg": 93,
+          "lon_min": 36.348,
+          "lon_hem": "west",
+          "fix_quality": "dgps"
+        },
+        {
+          "zone_id": "Z3",
+          "col_min": 50,
+          "col_max": 70,
+          "row_min": 280,
+          "row_max": 300,
+          "lat_deg": 42,
+          "lat_min": 1.7,
+          "lat_hem": "north",
+          "lon_deg": 93,
+          "lon_min": 36.3,
+          "lon_hem": "west",
+          "fix_quality": "no_fix"
+        }
+      ]
+    },
+    {
+      "site_name": "Harbor Supply Co Test Plot",
+      "image_id": "S2_20240718_T56HLH",
+      "world_a": 5e-05,
+      "world_e": -5e-05,
+      "world_c": 148.25,
+      "world_f": -34.8,
+      "tolerance_deg": 0.0005,
+      "zones": [
+        {
+          "zone_id": "Low NDVI 1",
+          "col_min": 10,
+          "col_max": 25,
+          "row_min": 40,
+          "row_max": 61,
+          "lat_deg": 34,
+          "lat_min": 47.8,
+          "lat_hem": "south",
+          "lon_deg": 148,
+          "lon_min": 15.0,
+          "lon_hem": "east",
+          "fix_quality": "gps"
+        },
+        {
+          "zone_id": "Low NDVI 2",
+          "col_min": 200,
+          "col_max": 233,
+          "row_min": 120,
+          "row_max": 135,
+          "lat_deg": 34,
+          "lat_min": 47.9,
+          "lat_hem": "south",
+          "lon_deg": 148,
+          "lon_min": 15.7,
+          "lon_hem": "east",
+          "fix_quality": "rtk_float"
+        }
+      ]
+    }
+  ],
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "18282"
+  ]
+}
