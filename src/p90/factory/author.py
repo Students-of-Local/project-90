@@ -21,6 +21,7 @@ from functools import cached_property
 from pathlib import Path, PurePosixPath
 from string import Template
 
+from p90.decision import DecisionUnavailable, decision_fields, decision_url
 from p90.factory.family import MIN_TRIALS, SEEDS, cases_per_task, family_sha256, load_family
 from p90.factory.generate import (
     DATE_FORMATS, GateFailed, answer_key_problem, answer_rows, data_gate, examples_fit, facts_schema_problem, strings,
@@ -29,11 +30,12 @@ from p90.factory.generate import (
 from p90.factory.ledger import Ledger, state_dir
 from p90.factory.outcomes import outcomes, record_outcome
 from p90.factory.queue import (
-    FIX_KEYS, AnswerKeyFault, OlderSpec, QueueError, StageContext, manifest_core, manifest_hash, path_hash, snapshot,
+    FIX_KEYS, AnswerKeyFault, DecisionServerDown, DeterministicGate, OlderSpec, QueueError, StageContext, manifest_core,
+    manifest_hash, path_hash, snapshot,
 )
 from p90.factory.router import model_family
 from p90.factory.sandbox import sandbox_executor, sandbox_run
-from p90.honesty import _matches_top_level_schema, _valid_probe_item, renderer_findings
+from p90.honesty import _matches_top_level_schema, _valid_probe_item, checker_findings, renderer_findings
 from p90.schema import MAX_SKILL_LINES, validate_skill
 from p90.security import scan_path
 
@@ -43,7 +45,7 @@ SPEC_MAX_TOKENS = 16_000
 GEN_MAX_TOKENS = 16_000
 TEST_TIMEOUT = 120
 GEN_TIMEOUT = 300
-FIX_ROUNDS = 3
+FIX_ROUNDS = 5
 FIX_ROWS = 10  # failing dev rows shown per fix prompt
 FIX_CLIP = 1500  # characters kept of each shown field
 DEV_WORKERS = 4
@@ -55,6 +57,9 @@ VALIDATION_GEN = "validation_gen"  # outcome and route stage of generator C, the
 VALIDATION_SEED = "validation"  # one fixed seed: a rerun of the stage reproduces the validation rows
 VALIDATION_KIND = "validation_gen"  # route kind of generator C: no Anthropic or Google model, for any author
 VALIDATION_BANNED = ("anthropic", "google")  # the families the spec author and generator B are drawn from
+DECISION_MODEL = "d1-2B"  # the decision model dev_eval tries on a family with an enum or boolean output field
+DEV_COVERAGE_ENV = "P90_DEV_COVERAGE"  # "0" turns dev_eval's early coverage check off
+DEV_COVERAGE_REASON = 200  # characters of the checker's reason kept in the gate's message
 # Pre-registered in protocol.json: every gate a family passes before it is P90 Certified.
 GATES = (
     "SKILL.md length", "manifest", "scan", "checker tests", "bad output test", "answer key", "closed text",
@@ -316,6 +321,43 @@ def read_manifest(path: Path):
         return None
 
 
+def turn_on_runtime_input(path: Path) -> None:
+    """Set runtime_reads_input to true in the manifest on disk, so the checker's runtime layer sees the case input;
+    the queue lets dev_eval make this one grading-key change. A manifest that is not a JSON object is left to the
+    gates."""
+    manifest = read_manifest(path)
+    if isinstance(manifest, dict) and manifest.get("runtime_reads_input") is not True:
+        manifest["runtime_reads_input"] = True
+        path.write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+
+def uses_decision_model(path: Path) -> bool:
+    """Whether the manifest at `path` names a decision model."""
+    manifest = read_manifest(path)
+    return isinstance(manifest, dict) and "decision_model" in manifest
+
+
+def set_decision_model(path: Path, on: bool) -> None:
+    """Set the manifest's decision_model to DECISION_MODEL, or remove it, writing the file only when that changes it;
+    every other key stays as it is. A manifest that is not a JSON object is left to the gates."""
+    manifest = read_manifest(path)
+    if not isinstance(manifest, dict):
+        return
+    if on and manifest.get("decision_model") != DECISION_MODEL:
+        manifest["decision_model"] = DECISION_MODEL
+    elif not on and "decision_model" in manifest:
+        del manifest["decision_model"]
+    else:
+        return
+    path.write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+
+def tries_decision_model(root: Path, family_id: str) -> bool:
+    """Whether dev_eval runs a decision arm: a decision server is set and the manifest has a field it can answer."""
+    manifest = read_manifest(root / skill_paths(family_id)["manifest"])
+    return bool(decision_url()) and isinstance(manifest, dict) and bool(decision_fields(manifest.get("output_schema")))
+
+
 def _canonical_json(value) -> str:
     return json.dumps(value, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
 
@@ -352,6 +394,10 @@ def fix_manifest_problem(before, after) -> str | None:
     if not isinstance(schema, dict) or schema.get("type") != "object":
         got = type(schema).__name__ if not isinstance(schema, dict) else f"type={schema.get('type')!r}"
         return f"output_schema must be an object schema (got {got})"
+    if "renderer" not in after:
+        drift = schema_keys_problem(before.get("output_schema"), schema)
+        if drift:
+            return drift
     if "honesty_probe_inputs" not in after:
         return "honesty_probe_inputs missing while renderer is set" if "renderer" in after else None
     probes = after["honesty_probe_inputs"]
@@ -368,6 +414,37 @@ def fix_manifest_problem(before, after) -> str | None:
     if mismatched:
         return f"honesty_probe_inputs schema mismatch at index {mismatched}"
     return None
+
+
+def schema_keys_problem(before_schema, after_schema) -> str | None:
+    """Why a fix with no renderer may not make `after_schema`: it adds a property key, at any object level, that
+    `before_schema` lacks, else None. Constrained decoding forces an added key on the student and the checker rejects
+    it. Removing a key is allowed: it can drop an optional field the checker refuses."""
+    old = {path for path, _ in _iter_schema_fields(before_schema)}
+    added = {path for path, _ in _iter_schema_fields(after_schema)} - old
+    if not added:
+        return None
+    return f"output_schema property keys added without a renderer (added {', '.join(sorted(added))})"[:300]
+
+
+def fix_files(root: Path, family_id: str) -> dict[str, bytes | None]:
+    """The bytes of each file a dev fix may edit (SKILL.md, render.py, manifest), None for a missing one."""
+    paths = skill_paths(family_id)
+    found = {}
+    for key in ("skill", "render", "manifest"):
+        path = root / paths[key]
+        found[paths[key]] = path.read_bytes() if path.is_file() and not path.is_symlink() else None
+    return found
+
+
+def restore_fix_files(root: Path, files: dict[str, bytes | None]) -> None:
+    """Put each fix-editable file back to `files`' bytes, removing one that was missing."""
+    for name, data in files.items():
+        path = root / name
+        if path.is_symlink() or path.is_file():
+            path.unlink()
+        if data is not None:
+            path.write_bytes(data)
 
 
 def fix_manifest_ok(before, after) -> bool:
@@ -389,6 +466,11 @@ def _is_manifest_gate(gate: str | None) -> bool:
     return gate is not None and (gate in ("manifest", "renderer") or gate.startswith("closed text"))
 
 
+def with_feedback(ctx: StageContext) -> str:
+    """The queue's feedback block after an automatic rewind, set apart from the prompt; "" with none."""
+    return f"\n\n{ctx.feedback}\n" if ctx.feedback else ""
+
+
 def fill(name: str, **values: str) -> str:
     return Template((PROMPTS / name).read_text(encoding="utf-8")).substitute(values)
 
@@ -403,13 +485,15 @@ def student_url() -> str:
     return os.environ.get("P90_STUDENT_BASE_URL") or STUDENT_URL
 
 
-def evaluate_dev(root: Path, family_id: str, model: str, sandbox=sandbox_run, first_seed: int = 1) -> dict:
+def evaluate_dev(root: Path, family_id: str, model: str, sandbox=sandbox_run, first_seed: int = 1,
+                 decision: bool | None = None) -> dict:
     """The distilled dev eval, in process, on a copy of the skill; the checker and renderer run in `sandbox`.
 
     The copy gets an empty held-out file because the loader wants one; the dev split never reads it,
     and no file of that name is ever written in the worktree. The copy's dev.jsonl holds the dev rows followed by the
     validation rows, so both are graded; the worktree's own dev.jsonl is not changed. Seeds run from `first_seed`; the
     confirming run of rule 6 starts after the first run's seeds, so it samples the student afresh instead of replaying.
+    `decision` True or False sets or removes the copy's decision_model; None leaves the manifest as it is.
     """
     from p90.runner import evaluate_skill
 
@@ -420,9 +504,20 @@ def evaluate_dev(root: Path, family_id: str, model: str, sandbox=sandbox_run, fi
         lines = [line for name in ("dev.jsonl", "validation.jsonl") if (skill / "evals" / name).is_file()
                  for line in (skill / "evals" / name).read_text(encoding="utf-8").splitlines() if line.strip()]
         (skill / "evals" / "dev.jsonl").write_text("".join(line + "\n" for line in lines), encoding="utf-8")
+        if decision is not None:
+            set_decision_model(skill / "manifest.json", decision)
         return evaluate_skill(family_id, mode="distilled", split="dev", seeds=SEEDS, model=model, backend_name="openai",
                               first_seed=first_seed, base_url=student_url(), workers=DEV_WORKERS, verbose=False, root=Path(tmp),
                               executor=sandbox_executor(sandbox))
+
+
+def _sample_no(line: str):
+    """A committed case line's sample_no, or None when the line is not a JSON object."""
+    try:
+        row = json.loads(line)
+    except ValueError:
+        return None
+    return row.get("sample_no") if isinstance(row, dict) else None
 
 
 def protocol(family: dict, sha256: str, model: str) -> dict:
@@ -501,7 +596,7 @@ class Author:
             template_skill=(template / "SKILL.md").read_text(encoding="utf-8").strip(),
             template_check=(template / "scripts" / "check.py").read_text(encoding="utf-8").strip(),
             reply_format=Template(REPLY_FORMAT).substitute(allowed=", ".join(sorted(allowed))),
-        )
+        ) + with_feedback(ctx)
         result = self.router.route(
             "draft", prompt, SPEC_MAX_TOKENS, family_id=ctx.family_id, stage="spec",
             response_schema=files_response_schema(allowed, require_all=True),
@@ -522,8 +617,9 @@ class Author:
 
     def stamp_manifest(self, ctx: StageContext, family: dict, model: str) -> None:
         """Write the family's O*NET Task IDs into the manifest, so `p90.attempts` budgets every task, name the
-        family as the one skill it fulfills, whatever the model wrote, and register the skill in its own registry
-        shard, so `p90 verify` passes on the family branch."""
+        family as the one skill it fulfills, set runtime_reads_input, whatever the model wrote, and register the skill in its own registry
+        shard, so `p90 verify` passes on the family branch. A decision_model the model wrote is dropped: only dev_eval
+        sets it."""
         path = ctx.worktree / skill_paths(ctx.family_id)["manifest"]
         try:
             manifest = json.loads(path.read_text(encoding="utf-8"))
@@ -532,7 +628,9 @@ class Author:
         if not isinstance(manifest, dict):
             self.fail(ctx, model, "spec gate failed: manifest")
         manifest["fulfills"] = [ctx.family_id]
+        manifest["runtime_reads_input"] = True  # check_runtime(input, output) gets the case input, as spec.md says
         manifest["onet_task_ids"] = sorted({task["task_id"] for task in family["tasks"]}, key=int)
+        manifest.pop("decision_model", None)
         path.write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
         shard = ctx.worktree / "registry" / "domains" / f"factory-{ctx.family_id}.json"
         shard.parent.mkdir(parents=True, exist_ok=True)
@@ -562,9 +660,11 @@ class Author:
         shared = {  # no checker or answer key: a generator writes facts, and answer.py alone sets each expected
             "family_json": json.dumps(family, indent=2, ensure_ascii=False), "per_task": str(per_task),
             "facts_schema": json.dumps(manifest.get("facts_schema"), indent=2, ensure_ascii=False),
+            # the spec author's own examples, written before any case: B and C follow their string conventions
+            "facts_examples": json.dumps(manifest.get("facts_examples"), indent=2, ensure_ascii=False),
         }
         prompt = fill("generator_a.md", family_id=ctx.family_id, manifest=manifest_text.strip(),
-                      reply_format=Template(REPLY_FORMAT).substitute(allowed=paths["gen"]), **shared)
+                      reply_format=Template(REPLY_FORMAT).substitute(allowed=paths["gen"]), **shared) + with_feedback(ctx)
         result = self.router.route(
             "draft", prompt, GEN_MAX_TOKENS, family_id=ctx.family_id, stage="generator",
             response_schema=files_response_schema((paths["gen"],), require_all=True),
@@ -617,7 +717,7 @@ class Author:
             )
 
     def generate(self, ctx: StageContext, script: Path, seeds: list[str], per_task: int, split: str,
-                 family: dict) -> list[dict]:
+                 family: dict, facts: list | None = None) -> list[dict]:
         """The script's facts rows for each seed, each given its expected by the spec's answer key (rule 1) in one
         run, so an answer key that fails every row of the reply is told from one that fails some. Then the variety
         gate (rule 4) runs on the whole split's facts, so a refusal is charged to the split's writer, as coverage and
@@ -634,6 +734,8 @@ class Author:
         filled = answer_rows(rows, ctx.worktree / paths["answer"], manifest.get("facts_schema"), self.sandbox,
                              manifest.get("output_schema"))
         variety_gate(rows, manifest["facts_schema"], family, split)
+        if facts is not None:  # each row's facts, in row order, for a gate that needs them after answer_rows
+            facts.extend(row["facts"] for row in rows)
         return filled
 
     def spec_author(self, family_id: str) -> str:
@@ -664,8 +766,8 @@ class Author:
         unknown or one of `banned`, (family, whose family it is) pairs checked in order. The router skips the banned
         families' candidates first, so no refused reply is bought; the checks here are the backstop.
 
-        The prompt sees the family file and the facts schema only: never SKILL.md, the checker, the answer key or the
-        dev cases.
+        The prompt sees the family file, the facts schema and the spec's facts examples only: never SKILL.md, the
+        checker, the answer key or the dev cases.
         Returns the reply's model and the script's text.
         """
         prompt = fill(prompt_name, reply_format=Template(REPLY_FORMAT).substitute(allowed=script), **shared)
@@ -721,9 +823,11 @@ class Author:
         return rows, model
 
     def generator_b(self, ctx, family, schema, check, per_task, dev, shared, validation_model: str) -> list[dict]:
-        """Sees the family file and the facts schema only: never SKILL.md or the dev cases. `dev` holds
-        the dev and validation rows, both committed, so neither may share a case with the blind ones. Its writer is
-        from neither the spec author's family nor the validation writer's."""
+        """Sees the family file, the facts schema and the spec's facts examples only: never SKILL.md or the dev
+        cases. `dev` holds the dev and validation rows, both committed, so neither may share a case with the blind
+        ones, and no blind row may repeat an example's facts or an answer the manifest or SKILL.md shows
+        (overlap_gate), unless evals/dev.jsonl holds it too, as CI's audit allows. Its writer is from neither the spec
+        author's family nor the validation writer's."""
         author = self.author_family(ctx.family_id)
         kind = "heldout_gen_not_google" if author == "google" else "heldout_gen_not_anthropic"
         folder = self.heldout_dir(ctx.family_id)
@@ -733,17 +837,22 @@ class Author:
                                                HELDOUT_GEN, kind, banned)
         script = folder / "gen_heldout.py"
         write_private(script, text)
+        paths = skill_paths(ctx.family_id)
+        manifest = json.loads((ctx.worktree / paths["manifest"]).read_text(encoding="utf-8"))
+        facts: list = []
         try:
-            rows = self.generate(ctx, script, [seed], per_task, "held-out", family)
+            rows = self.generate(ctx, script, [seed], per_task, "held-out", family, facts)
             data_gate(rows, family, per_task, check, schema, self.sandbox)
-            overlap_gate(rows, dev)
+            overlap_gate(rows, dev, facts, manifest.get("facts_examples"),
+                         [ctx.worktree / paths["manifest"], ctx.worktree / paths["skill"]], manifest.get("output_schema"),
+                         parse_rows((ctx.worktree / paths["dev"]).read_bytes()))  # the audit's dev: evals/dev.jsonl
         except GateFailed as error:
             self.fail(ctx, model, f"held-out {error}", HELDOUT_GEN)
         record_outcome(self.ledger, ctx.family_id, HELDOUT_GEN, model, True)
         return rows
 
     def dev_eval(self, ctx: StageContext) -> None:
-        """0 failures over the dev and validation rows in two consecutive evaluations, with up to 3 fix rounds that
+        """0 failures over the dev and validation rows in two consecutive evaluations, with up to 5 fix rounds that
         may change only SKILL.md, render.py, and the manifest's FIX_KEYS; render.py exists if and only if the manifest
         names it.
 
@@ -751,7 +860,11 @@ class Author:
         one on the same skill, which spends no fix round. Both clean: the stage passes. The confirming one fails: its
         failures start the next fix round, as any failing evaluation does. "Consecutive" means on the same skill
         text: a fix round changes the skill, so it resets the count, and a clean run before a fix never pairs with
-        one after it."""
+        one after it.
+
+        The best round is the one with the fewest failures, the earlier on a tie. A fix always starts from it: a round
+        with more failures goes back to the best round's SKILL.md, render.py and manifest, and the fix prompt shows the
+        best round's failures. A family that never passes parks with the best round's files and counts."""
         paths = skill_paths(ctx.family_id)
         split = ctx.worktree / paths["validation"]
         validation = parse_rows(split.read_bytes()) if split.is_file() else []
@@ -759,23 +872,41 @@ class Author:
             raise QueueError("dev eval gate failed: no validation split")
         if not scan_path(ctx.worktree / "skills" / ctx.family_id, strict=True).passed:
             raise QueueError("dev eval gate failed: scan")
+        turn_on_runtime_input(ctx.worktree / paths["manifest"])  # a spec from before stamp_manifest set it
+        self.dev_coverage(ctx)
         pinned = graded_files(ctx.worktree, ctx.family_id)  # as the generator commit has them: the queue checked it out
         dev_cases = {str(row["id"]): row for row in parse_rows((ctx.worktree / paths["dev"]).read_bytes())}
         fixer, fixer_miss_recorded = "", False
+        best: tuple[int, list[dict], dict[str, bytes | None]] | None = None  # (round, failing, fix files)
         for round_no in range(FIX_ROUNDS + 1):
+            audit = self.checker_audit(ctx.worktree, ctx.family_id)  # SKILL.md and output_schema change in a fix
+            if audit:
+                # Round 0 audits the spec's check.py on the generator's rows, the same on every try. A later round's
+                # finding can come from the fixer's own FIX_KEYS edits, which a new try starts without: a normal try.
+                gate = DeterministicGate if round_no == 0 else QueueError
+                raise gate(f"dev eval gate failed: checker audit: {audit}")
             failing = self.failing_trials(ctx, pinned, round_no)
             if not failing:  # rule 6: a clean run passes only when the next run, on the same skill, is clean too
                 failing = self.failing_trials(ctx, pinned, round_no, confirming=True)
-            on_validation = sum(str(t["case_id"]).startswith("v-") for t in failing)
             if not failing:
                 if fixer:
                     record_outcome(self.ledger, ctx.family_id, "dev_eval", fixer, True)
                 return
             if fixer and not fixer_miss_recorded:
                 record_outcome(self.ledger, ctx.family_id, "dev_eval", fixer, False)
+            if best is None or len(failing) < len(best[1]):  # fewest failures; a tie keeps the earlier round
+                best = (round_no, failing, fix_files(ctx.worktree, ctx.family_id))
+            if best[0] != round_no and (round_no == FIX_ROUNDS or len(failing) > len(best[1])):
+                LOG.info("family %s: back to fix round %d's files and its %d failures (round %d had %d)",
+                         ctx.family_id, best[0], len(best[1]), round_no, len(failing))
+                restore_fix_files(ctx.worktree, best[2])  # the fixer works from the best state, and a park keeps it
+                failing = best[1]
+            on_validation = sum(str(t["case_id"]).startswith("v-") for t in failing)
             if round_no == FIX_ROUNDS:
-                raise QueueError(f"dev {len(failing)} failures ({len(failing) - on_validation} dev, {on_validation} "
-                                 f"validation) after {FIX_ROUNDS} fix rounds")
+                raise DeterministicGate(
+                    f"dev {len(failing)} failures ({len(failing) - on_validation} dev, {on_validation} "
+                    f"validation) after {FIX_ROUNDS} fix rounds"
+                )
             allowed = {paths["skill"], paths["render"], paths["manifest"]}
             render, manifest = ctx.worktree / paths["render"], ctx.worktree / paths["manifest"]
             before_existed = manifest.is_file() and not manifest.is_symlink()
@@ -860,20 +991,99 @@ class Author:
                 record_outcome(self.ledger, ctx.family_id, "dev_eval", result.model, False)
                 fixer_miss_recorded = True
 
+    def dev_coverage(self, ctx: StageContext) -> None:
+        """RUBRIC.md item 9b's coverage check, run early on the committed dev and validation cases so a spec that
+        scopes a narrower subtask is sent back before the blind attempt is spent. It binds nothing and writes nothing:
+        the certified stage still runs the binding check on the held-out cases.
+
+        Per task in family-file order, one checker call over the dev then validation lines with its sample_no. A
+        "narrower" or "different" verdict raises DeterministicGate, so the queue rewinds the family with the reason.
+        A reply from another model or one that does not parse skips the check (the binding check still runs after
+        held-out) and records a failed dev_coverage outcome, which drops the router's stored reply, so the next
+        dev_eval try asks the checker again instead of reusing it. A checker fault never spends a writer rewind."""
+        if os.environ.get(DEV_COVERAGE_ENV) == "0":
+            return
+        from p90.factory.grade import (  # grade imports this module
+            COVERAGE_BLOCK, COVERAGE_MAX_TOKENS, COVERAGE_PROMPT, COVERAGE_RESPONSE_SCHEMA, coverage_checker,
+            coverage_user_text, occupations, parse_verdict,
+        )
+
+        root, paths = ctx.worktree, skill_paths(ctx.family_id)
+        here = root / COVERAGE_PROMPT
+        block = COVERAGE_BLOCK.search(here.read_text(encoding="utf-8")) if here.is_file() and not here.is_symlink() \
+            else None
+        if block is None:
+            raise QueueError("dev coverage: no coverage prompt")
+        system = block.group(1).strip()
+        kind, checker = coverage_checker(self.skill_text_authors(ctx.family_id))
+        family = load_family(root, ctx.family_id)
+        lines = [line for split in ("dev", "validation") if (root / paths[split]).is_file()
+                 for line in (root / paths[split]).read_text(encoding="utf-8").splitlines() if line.strip()]
+        samples = [_sample_no(line) for line in lines]
+        titles = occupations(root, {t["task_id"] for t in family["tasks"]})
+        for task in family["tasks"]:
+            tid = task["task_id"]
+            cases = [line for line, sample in zip(lines, samples) if sample == task["sample_no"]]
+            prompt = coverage_user_text(system, tid, titles.get(tid, "unknown"), task["onet_soc"], task["statement"],
+                                        cases)
+            result = self.router.route(kind, prompt, COVERAGE_MAX_TOKENS, family_id=ctx.family_id,
+                                       stage="dev_coverage", response_schema=COVERAGE_RESPONSE_SCHEMA)
+            try:
+                if result.model != checker:
+                    raise QueueError(f"coverage checker must be {checker}")
+                verdict = parse_verdict(result.text, tid)
+            except QueueError as error:  # the checker's fault, not the writer's: drop its stored reply, go on
+                record_outcome(self.ledger, ctx.family_id, "dev_coverage", result.model, False)
+                LOG.warning("family %s: dev coverage skipped: %s", ctx.family_id, error)
+                return
+            LOG.info("family %s: dev coverage %s: %s", ctx.family_id, tid, verdict["verdict"])
+            if verdict["verdict"] != "represents":
+                reason = verdict["reason"].replace("\r", " ").replace("\n", " ")[:DEV_COVERAGE_REASON]
+                raise DeterministicGate(f"dev coverage: {verdict['verdict']}: {reason}")
+
     def failing_trials(self, ctx: StageContext, pinned: dict[str, str | None], round_no: int,
                        confirming: bool = False) -> list[dict]:
         """The failing trials of one dev eval, logged with the fix round it ran in."""
-        failing = [t for t in self.dev_trials(ctx, pinned, SEEDS + 1 if confirming else 1) if not t["grade_passed"]]
+        failing = [t for t in self.dev_trials(ctx, pinned, SEEDS + 1 if confirming else 1, confirming=confirming)
+                   if not t["grade_passed"]]
         on_validation = sum(str(t["case_id"]).startswith("v-") for t in failing)
         LOG.info("family %s: dev eval round %d: %d dev and %d validation failures%s", ctx.family_id, round_no,
                  len(failing) - on_validation, on_validation, " (confirming run)" if confirming else "")
         return failing
 
-    def dev_trials(self, ctx: StageContext, pinned: dict[str, str | None], first_seed: int = 1) -> list[dict]:
-        """One dev eval, between two checks that nothing which grades the skill has changed in the stage."""
+    def dev_trials(self, ctx: StageContext, pinned: dict[str, str | None], first_seed: int = 1,
+                   confirming: bool = False) -> list[dict]:
+        """One dev eval, between two checks that nothing which grades the skill has changed in the stage.
+
+        With a decision server and a field it can answer, two arms run on the same seeds, the manifest as it is and
+        with decision_model toggled; the one with fewer failing trials, the arm without it on a tie, is the result,
+        and its decision_model goes into the worktree manifest. A confirming run evaluates only the arm it confirms."""
         self.unchanged(ctx, pinned)
-        result = self.evaluate(ctx.worktree, ctx.family_id, self.model, sandbox=self.sandbox, first_seed=first_seed)
-        self.unchanged(ctx, pinned)
+        if not tries_decision_model(ctx.worktree, ctx.family_id):
+            manifest = ctx.worktree / skill_paths(ctx.family_id)["manifest"]
+            if uses_decision_model(manifest):  # adopted while a decision server was set: without one it cannot run
+                set_decision_model(manifest, False)
+                LOG.info("family %s: decision arm off (no decision server)", ctx.family_id)
+            result = self.evaluate(ctx.worktree, ctx.family_id, self.model, sandbox=self.sandbox, first_seed=first_seed)
+            self.unchanged(ctx, pinned)
+        else:
+            manifest = ctx.worktree / skill_paths(ctx.family_id)["manifest"]
+            current = uses_decision_model(manifest)
+            results = {}
+            for on in [current] if confirming else [current, not current]:
+                try:
+                    results[on] = self.evaluate(ctx.worktree, ctx.family_id, self.model, sandbox=self.sandbox,
+                                                first_seed=first_seed, decision=on)
+                except DecisionUnavailable:  # an outage, not the skill failing: wait without spending a try
+                    raise DecisionServerDown("decision server down") from None
+                self.unchanged(ctx, pinned)
+            fails = {on: sum(not t["grade_passed"] for t in r["trials"]) for on, r in results.items()}
+            won = True in fails and (False not in fails or fails[True] < fails[False])
+            result = results[won]
+            if not confirming:
+                set_decision_model(manifest, won)
+                LOG.info("family %s: decision arm %s (%d vs %d failures)", ctx.family_id, "on" if won else "off",
+                         fails[won], fails[not won])
         out = ctx.worktree / "runs" / ctx.family_id / "dev_distilled.json"  # gitignored
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_text(json.dumps(result, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
@@ -920,6 +1130,17 @@ class Author:
             if finding.blocking:
                 return f"renderer audit {finding.code}"
         return None
+
+    def checker_audit(self, root: Path, family_id: str) -> str | None:
+        """CI's audit-honesty checker probes, run on the dev and validation cases with check.py in the sandbox: the
+        codes and file of each finding CI would block on, else None. Held-out cases are not in the worktree at this
+        stage, so CI's probes on them and its held-out text scan are left out."""
+        paths = skill_paths(family_id)
+        cases = [row for key in ("dev", "validation") if (root / paths[key]).is_file()
+                 for row in parse_rows((root / paths[key]).read_bytes())]
+        found = checker_findings(family_id, root, cases, executor=sandbox_executor(self.sandbox))
+        blocking = sorted({f"{f.code} ({f.file})" for f in found if f.blocking})
+        return ", ".join(blocking) or None
 
     def spec_gate(self, root: Path, family_id: str) -> str | None:
         """The first spec gate that fails, else None.

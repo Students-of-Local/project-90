@@ -404,7 +404,7 @@ class UnitFileCase(unittest.TestCase):
         text = UNIT.read_text()
         for line in ("Type=simple", "ExecStart=%h/.local/bin/p90-factory-start", "Restart=on-failure", "RestartSec=60",
                      "Nice=10", "MemoryMax=6G", "Environment=TMPDIR=%h/.cache/p90-tmp", "Environment=PYTHONUNBUFFERED=1",
-                     "KillSignal=SIGTERM", "TimeoutStopSec=60", "WantedBy=default.target"):
+                     "KillSignal=SIGTERM", "KillMode=mixed", "TimeoutStopSec=3600", "WantedBy=default.target"):
             self.assertIn(line, text.splitlines())
         if not shutil.which("systemd-analyze"):
             self.skipTest("systemd-analyze is not installed")

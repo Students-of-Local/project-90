@@ -15,7 +15,7 @@ from p90.cli import main
 from p90.factory.ledger import STATE_ENV
 
 from p90.factory.queue import MAX_ATTEMPTS, QueueError
-from tests.test_factory_queue import KEY, QueueHarness, write_cases
+from tests.test_factory_queue import KEY, QueueHarness, no_auto_rewinds, write_cases
 
 REASON = "prompt bug fixed in #102"
 
@@ -172,6 +172,7 @@ class RetryCase(QueueHarness):
                 self.log.write_bytes(json.dumps({"family_id": "f1", "retry": 1}).encode() + b"\n" + damage)
                 self.assert_refused(text="retries.jsonl")
 
+    @no_auto_rewinds
     def test_a_retried_family_advances_past_the_failing_stage(self) -> None:
         def broken(ctx) -> None:
             raise RuntimeError("prompt bug")

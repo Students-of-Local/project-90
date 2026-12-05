@@ -34,6 +34,13 @@ from p90.webhook import emit_webhook_event
 
 LOG = logging.getLogger("p90.factory")
 STAGES = ("claimed", "spec", "generator", "dev_eval", "heldout", "certified", "pr")
+
+
+def _resume_order(row: Mapping) -> tuple[int, int, int, str]:
+    """Prioritize furthest stage, then fewer attempts, then untouched rows before rewound/parked rows."""
+    stage = str(row["stage"])
+    rank = -STAGES.index(stage) if stage in STAGES else 1
+    return (rank, int(row["attempts"]), 1 if row.get("parked_reason") else 0, str(row["id"]))
 STATUSES = ("queued", "running", "done", "failed")
 DEFAULT_SEEDS = (0, 1, 2)
 MAX_ATTEMPTS = 3  # tries of one stage before the family is marked failed for a person to look at
@@ -45,6 +52,8 @@ REPLY_LOST_RECHECK_SECONDS = 600
 GATE_SLICE_SECONDS = 30.0  # a gated sleep sees a closed gate within this long
 # A closed lane is not the stage's fault, so these parks do not use up a try.
 LANE_WAITS = (NoOpenLane, LaneExhausted, BatchPending)
+DECISION_RECHECK_SECONDS = 300  # nor is a skill's decision server that is down: the queue asks it again this often
+DECISION_WAIT = "decision server down; tries again in 5 minutes"
 FAMILY_ID = re.compile(r"[a-z0-9][a-z0-9-]{0,63}")
 QUEUE_REASON_MAX = 120  # a pause reason in a board note is cut to this many characters
 # The live board has its own stage names; writing the spec and the generator is authoring there.
@@ -121,6 +130,68 @@ class HeldoutFailed(QueueError):
     """The blind grading failed: terminal for this attempt, so the family fails at once with no retries."""
 
 
+class DecisionServerDown(QueueError):
+    """The skill's decision server did not answer, before held-out grading began or in a dev_eval decision arm: no try
+    is spent, and it waits."""
+
+
+class DeterministicGate(QueueError):
+    """A gate that fails the same way on every try of the same files, such as dev_eval's checker audit of the check.py
+    the spec wrote: the queue treats the stage's tries as used up at once."""
+
+
+# Rule 3 of the self-correction spec: what the queue does by itself when a family's tries are used up, counted from
+# rewinds.jsonl and retries.jsonl (cause AUTO_CAUSE), so a restart keeps them and a hand rewind resets none.
+AUTO_CAUSE = "auto"
+AUTO_REWINDS = 2  # writer failures before held-out grading
+AUTO_DEV_REWINDS = 1  # dev fix-loop misses, counted apart
+AUTO_INFRA_RETRIES = 1  # held-out failures before any eval attempt began; not counted against MAX_RETRIES
+INFRA_REASONS = ("protocol changed",)
+WRITER_STAGES = ("claimed", "spec", "generator", "dev_eval")
+DEV_COVERAGE = re.compile(r"dev coverage: (narrower|different): ")  # Author.dev_coverage's DeterministicGate
+DEV_MISS = re.compile(r"dev (\d+) failures \((\d+) dev, (\d+) validation\) after (\d+) fix rounds")
+# What the queue adds to a failed row's parked_reason after its budget; failure_class reads the reason without it.
+AUTO_PARK_NOTE = re.compile(r"; (?:parked after \d+ automatic (?:rewinds|retries) until a person acts|needs a family file)$")
+
+
+def failure_class(stage: str, reason: str, *, eval_begun: bool = True) -> str:
+    """One of verdict, preheldout_infra, missing_family, writer, dev_miss or other, for a failure at `stage` (the stage
+    that was trying). `eval_begun`: a held-out eval attempt was begun for the family; unknown counts as begun."""
+    from p90.factory.grade import HELDOUT_FAILED_REASONS  # grade imports this module
+
+    reason = AUTO_PARK_NOTE.sub("", reason)
+    if reason.startswith(HELDOUT_FAILED_REASONS):
+        return "verdict"
+    if stage in QUEUE_STAGES:
+        if eval_begun:
+            return "verdict"
+        return "preheldout_infra" if stage == HELDOUT_STAGE and reason in INFRA_REASONS else "other"
+    if reason.startswith("family file ") and reason.endswith(" is missing"):
+        return "missing_family"
+    if DEV_MISS.fullmatch(reason):
+        return "dev_miss"
+    return "writer" if stage in WRITER_STAGES else "other"
+
+
+def feedback_block(reason: str) -> str:
+    """The block an author prompt gets after an automatic rewind: the factory-written reason and a hint for it."""
+    from p90.honesty import FIXES
+
+    miss, coverage = DEV_MISS.fullmatch(reason), DEV_COVERAGE.match(reason)
+    if miss:
+        hint = (f"The last skill still failed {miss[2]} dev and {miss[3]} validation rows after {miss[4]} fix rounds; "
+                "make the rules in SKILL.md cover the row layouts and edge cases the dev rows show.")
+    elif coverage:
+        hint = ("A coverage checker from another model family read each task statement with the dev and validation "
+                f"cases and judged them {coverage[1]}. Write the facts schema, the facts examples and the generators "
+                "so the cases do every action the statement names, on realistic and varied work documents a worker "
+                "in that occupation gets, not a narrower or easier part of it.")
+    else:
+        hint = " ".join(dict.fromkeys(FIXES[code] for code in re.findall(r"HONESTY_[A-Z_]+", reason) if code in FIXES))
+    lines = (f"An earlier build of this family failed: {reason}.", hint, "Write this build so that does not happen again.")
+    return "\n".join(line for line in lines if line)
+
+
 class Stopping(BaseException):
     """Raised on SIGTERM or SIGINT mid-pass; a BaseException so no `except Exception` parks a family for it.
 
@@ -128,9 +199,10 @@ class Stopping(BaseException):
     An author stage (spec, generator, dev_eval) always gives its try back on a stop, so operator restarts
     never spend the 3-try cap or fail a family. A held-out stage (heldout, certified, pr) always keeps its
     try. At heldout the grader logs the blind attempt before the student sees a case, so a rerun of an
-    unchanged skill fails the family unless the grader had already saved a pass: pause before a stop. A stop
-    after the stage committed only leaves its push, and the next pass pushes it whatever the try count. A
-    kill runs no handler, so a killed stage keeps its try unless it had committed."""
+    unchanged skill fails the family unless the grader had already saved a pass. So the daemon never raises
+    this while a held-out stage runs (`Queue.protected`): a stop waits for that stage to finish, then the
+    closed gate ends the pass. A stop after the stage committed only leaves its push, and the next pass pushes
+    it whatever the try count. A kill runs no handler, so a killed stage keeps its try unless it had committed."""
 
 
 STOPPED_REASON = "stopped mid-stage; it runs again"
@@ -157,6 +229,8 @@ class StageContext:
     lane_last_used: str
     # The generator stage only: stores the blind cases outside the worktree and every commit.
     write_heldout: Callable[[Iterable[Mapping]], int] | None = None
+    # After an automatic rewind: feedback_block of its reason, for the spec and generator prompts; else "".
+    feedback: str = ""
 
 
 @dataclass(frozen=True)
@@ -335,11 +409,14 @@ def path_hash(path: Path) -> str | None:
 # The manifest keys a dev fix may change: they shape what the student writes and how render.py is audited, not
 # how the skill is graded. Every other key grades the skill, and no stage after spec may change it.
 FIX_KEYS = ("renderer", "output_schema", "honesty_probe_inputs")
+# Manifest keys only dev_eval's own code writes (no fixer may): whether the skill ships with its decision model.
+FACTORY_KEYS = ("decision_model",)
 
 
 def manifest_core(manifest: dict) -> str:
-    """A manifest object as canonical JSON, without FIX_KEYS: equal exactly when every grading key is equal."""
-    kept = {k: v for k, v in manifest.items() if k not in FIX_KEYS}
+    """A manifest object as canonical JSON, without FIX_KEYS and FACTORY_KEYS: equal exactly when every grading key
+    is equal."""
+    kept = {k: v for k, v in manifest.items() if k not in FIX_KEYS and k not in FACTORY_KEYS}
     return json.dumps(kept, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
 
 
@@ -354,6 +431,20 @@ def manifest_digest(data: bytes | None) -> str | None:
     if not isinstance(manifest, dict):
         return hashlib.sha256(data).hexdigest()
     return hashlib.sha256(manifest_core(manifest).encode("utf-8")).hexdigest()
+
+
+def runtime_input_turned_on(before: bytes | None, path: Path) -> bool:
+    """Whether the manifest at `path` differs from the `before` bytes in grading keys only by runtime_reads_input
+    going from missing or false to true."""
+    if before is None or path.is_symlink() or not path.is_file():
+        return False
+    try:
+        old, new = json.loads(before.decode("utf-8")), json.loads(path.read_bytes().decode("utf-8"))
+    except (ValueError, RecursionError):
+        return False
+    if not isinstance(old, dict) or not isinstance(new, dict) or old.get("runtime_reads_input", False) is not False:
+        return False
+    return manifest_core(new) == manifest_core({**old, "runtime_reads_input": True})
 
 
 def manifest_hash(path: Path) -> str | None:
@@ -503,6 +594,8 @@ def board_event(event: dict) -> dict:
 def _family_note(event: dict) -> str:
     """One family's event after its id. A park says whether the queue tries again by itself or waits for a person."""
     stage, status, reason = event["stage"], event["status"], event["reason"]
+    if event.get("note"):  # the queue's own words for a self-correction, or a park after one
+        return event["note"]
     if status == "parked":
         tries = event.get("attempts", 0)
         if event.get("hold"):
@@ -618,8 +711,11 @@ class Queue:
         self._on_floor: set[tuple[str, str]] = set()  # (stage commit, floor) pairs that passed; ancestry never changes
         self.now: Callable[[], datetime] = lambda: datetime.now(timezone.utc)
         self.wakes: list[datetime | None] = []
-        self.not_before: dict[str, datetime] = {}  # families resting after a lost reply
+        self.not_before: dict[str, datetime] = {}  # families resting after a lost reply or a decision server outage
         self._parked_posted: tuple | None = None  # the queue state of the last queue-level parked event
+        # (stage, family id) from the held-out lock until a held-out stage (QUEUE_STAGES) commits, else None: a stop
+        # waits for it (Stopping)
+        self.protected: tuple[str, str] | None = None
 
     @contextmanager
     def _db(self) -> Iterator[sqlite3.Connection]:
@@ -986,10 +1082,13 @@ class Queue:
         raise QueueError(f"{stage} stage changed a path it may not: {safe_path(shown)}")
 
     def _refuse_manifest_keys(self, worktree: Path, family_id: str, parent: str) -> None:
-        """dev_eval may change the manifest's FIX_KEYS only; a change to any other key puts the worktree back."""
+        """dev_eval may change the manifest's FIX_KEYS only, and turn runtime_reads_input on for a spec from before the
+        factory set it; a change to any other key puts the worktree back."""
         name = f"skills/{family_id}/manifest.json"
         shown = self._run_git("show", f"{parent}:{name}", cwd=worktree)
-        if manifest_hash(worktree / name) != manifest_digest(shown.stdout if shown.returncode == 0 else None):
+        before = shown.stdout if shown.returncode == 0 else None
+        if manifest_hash(worktree / name) != manifest_digest(before) \
+                and not runtime_input_turned_on(before, worktree / name):
             self._reset(worktree, parent)
             raise QueueError("dev_eval stage changed a manifest key it may not")
 
@@ -1125,6 +1224,8 @@ class Queue:
             # the list may have changed while this waited
             if stage == HELDOUT_STAGE and (hold := self._heldout_hold(family_id, self.row(family_id)["last_commit"])):
                 raise HeldoutHold(hold, counted=True)
+            # From here a blind attempt may be logged: a stop waits until the stage commits (cleared in the stage loop)
+            self.protected = (stage, family_id)
             self.grader(GradeContext(family_id, seeds, worktree, path, stage))
 
     def add(self, family_id: str, *, seeds: tuple[int, ...] = DEFAULT_SEEDS, base: str = "origin/main") -> None:
@@ -1156,7 +1257,8 @@ class Queue:
         (`attempts.begin` refuses a second held-out eval of an unchanged skill), `certify` only reads the committed
         held-out results, and with no coverage call on the ledger no checker has seen the cases. Once one has, a
         reply that did not parse was never logged, so a retry could draw a new verdict: refused. A certified retry
-        rebuilds nothing, so it keeps the kept runs.
+        rebuilds nothing, so it keeps the kept runs. One held-out failure may be retried: a `preheldout_infra` one
+        (failure_class), such as "protocol changed" before any eval attempt was begun, so no student saw a case.
         """
         reason = self._hand_reason("retry", reason, family_id)
         with self._family(family_id):
@@ -1165,7 +1267,7 @@ class Queue:
                 raise QueueError(f"family {family_id} is {row['status']}, not failed")
             index = STAGES.index(row["stage"]) + 1
             stage = STAGES[min(index, len(STAGES) - 1)]
-            if stage in QUEUE_STAGES and stage != "certified":
+            if stage in QUEUE_STAGES and stage != "certified" and self._failure_class(row) != "preheldout_infra":
                 raise QueueError(
                     f"family {family_id} failed at {stage}: a family that failed at held-out grading or later "
                     "is never retried, since that would re-roll the blind test"
@@ -1176,20 +1278,29 @@ class Queue:
             number = self._retries(family_id) + 1
             if number > MAX_RETRIES:
                 raise QueueError(f"family {family_id} already has the limit of {MAX_RETRIES} retries")
-            if stage != "certified":
-                self._drop_kept_runs(family_id)
-            line = json.dumps({
-                "ts": self.now().isoformat(), "family_id": family_id, "stage": stage,
-                "attempts_before": row["attempts"], "parked_reason_before": row["parked_reason"],
-                "reason": reason, "retry": number,
-            })
-            self._append_log("retries.jsonl", line)  # before the row moves: no retry goes unlogged
-            try:
-                self._update(family_id, status="queued", attempts=0, parked_reason="")
-            except Exception as error:
-                raise QueueError(f"retry {number} of {family_id} was logged but the row was not requeued "
-                                 f"({type(error).__name__}); it counts against the limit") from None
+            self._requeue(family_id, row, stage, reason, number)
             return number, stage
+
+    def _requeue(self, family_id: str, row: Mapping, stage: str, reason: str, number: int, cause: str = "",
+                 note: str = "") -> None:
+        """Log a retry in retries.jsonl (with `cause` when the queue, not a person, retried) and requeue the row at the
+        stage that failed. `note` becomes the row's parked_reason until the next try starts."""
+        if stage != "certified":
+            self._drop_kept_runs(family_id)
+        record = {
+            "ts": self.now().isoformat(), "family_id": family_id, "stage": stage,
+            "attempts_before": row["attempts"], "parked_reason_before": row["parked_reason"],
+            "reason": reason, "retry": number,
+        }
+        try:  # before the row moves: no retry goes unlogged
+            self._append_log("retries.jsonl", json.dumps({**record, "cause": cause} if cause else record))
+        except OSError as error:
+            raise QueueError(f"{family_id} was not requeued: retries.jsonl was not written ({type(error).__name__})") from None
+        try:
+            self._update(family_id, status="queued", attempts=0, parked_reason=note)
+        except Exception as error:
+            raise QueueError(f"retry {number} of {family_id} was logged but the row was not requeued "
+                             f"({type(error).__name__}); it counts against the limit") from None
 
     def _hand_reason(self, command: str, reason: str, family_id: str) -> str:
         """The stripped reason for a hand command on a queued family, refused when it or the family id is unfit."""
@@ -1278,9 +1389,11 @@ class Queue:
                              f"{row['stage']}, status {row['status']}): its blind cases may have been shown to "
                              "the student, so it is never rewound")
 
-    def _rewind(self, family_id: str, row: Mapping, reason: str, *, attempts: int = 0, cause: str = "") -> str:
+    def _rewind(self, family_id: str, row: Mapping, reason: str, *, attempts: int = 0, cause: str = "",
+                note: str = "", extra: Mapping | None = None) -> str:
         """Move the row back to `claimed` on a new commit holding the claim commit's tree, log it in rewinds.jsonl
-        (with `cause` when the queue, not a person, sent it back) and push the branch. Returns the new commit."""
+        (with `cause` when the queue, not a person, sent it back, and any `extra` fields) and push the branch. `note`
+        is the row's parked_reason until the next try starts, and the feed's words. Returns the new commit."""
         claim = self._claim_commit(row["last_commit"])
         self._drop_kept_runs(family_id)
         message = stage_message(family_id, f"rewind to {STAGES[0]}", STAGES[0], self.factory_commit)
@@ -1289,32 +1402,36 @@ class Queue:
             "ts": self.now().isoformat(), "family_id": family_id, "stage_before": row["stage"],
             "status_before": row["status"], "attempts_before": row["attempts"],
             "parked_reason_before": row["parked_reason"], "commit_before": row["last_commit"], "commit": commit,
-            "retries_before": len(self._family_records("retries.jsonl", family_id)), "reason": reason,
+            "retries_before": len(self._family_records("retries.jsonl", family_id)), "reason": reason, **(extra or {}),
         }
         rebuild = cause == COVERAGE_REBUILD_CAUSE
         if rebuild:  # the attempts it starts from, which `_heldout_started` no longer counts
             record["heldout_attempts_before"] = len(list(self._heldout_folder(family_id).glob("attempt-*.json")))
         line = json.dumps({**record, "cause": cause} if cause else record)
-        if rebuild:  # this line alone allows one rebuild: written before the row moves, so none goes unlogged
+        # A rebuild's line alone allows it, and an automatic rewind's counts against its budget: both are written before
+        # the row moves, so a kill between the two never leaves one unlogged.
+        early = rebuild or cause == AUTO_CAUSE
+        if rebuild:
             try:
                 (self._heldout_folder(family_id) / "seed").unlink(missing_ok=True)
             except OSError as error:
                 raise QueueError(f"the held-out seed of {family_id} was not removed ({type(error).__name__}); "
                                  "the family was not rewound") from None
+        if early:
             try:
                 self._append_log("rewinds.jsonl", line)
             except OSError as error:
-                raise QueueError(f"{family_id} was not rewound: rewinds.jsonl was not written "
-                                 f"({type(error).__name__}); its held-out seed was removed") from None
-        self._update(family_id, stage=STAGES[0], status="queued", attempts=attempts, parked_reason="",
+                raise QueueError(f"{family_id} was not rewound: rewinds.jsonl was not written ({type(error).__name__})"
+                                 + ("; its held-out seed was removed" if rebuild else "")) from None
+        self._update(family_id, stage=STAGES[0], status="queued", attempts=attempts, parked_reason=note,
                      last_commit=commit)
-        if not rebuild:
+        if not early:
             try:  # logged once the row has moved, as `_emit` is: no logged rewind that never happened
                 self._append_log("rewinds.jsonl", line)
             except OSError as error:
                 raise QueueError(f"{family_id} was rewound but rewinds.jsonl was not written "
                                  f"({type(error).__name__}); its earlier hand retries still count") from None
-        self._emit(family_id, STAGES[0], "rewound", reason)
+        self._emit(family_id, STAGES[0], "rewound", reason, **({"note": self.ledger.redact(note)} if note else {}))
         with self._repo_lock():
             self._git("update-ref", f"refs/heads/{row['branch']}", commit)
             pushed = self._run_git("push", "-q", "origin", f"{commit}:refs/heads/{row['branch']}")
@@ -1391,6 +1508,95 @@ class Queue:
         return sum(record.get("cause") == ANSWER_KEY_CAUSE and record.get("retries_before") == retries
                    for record in rewinds[hand + 1:])
 
+    def _eval_begun(self, family_id: str) -> bool:
+        """True when a held-out eval attempt was begun for the family since its last claim: a grader attempt file
+        (counted by name, as `_heldout_started` does) or an eval start in its worktree's attempt log, counted through
+        `p90.attempts`. Anything that cannot be read counts as begun."""
+        from p90 import attempts
+
+        try:
+            worktree = self._worktree_path(family_id)
+            return self._heldout_started(family_id) or (
+                (worktree / ".git").exists() and attempts.started(worktree, family_id, "eval") > 0)
+        except Exception:
+            return True
+
+    def _failure_class(self, row: Mapping) -> str:
+        stage = self._attempting(row)
+        return failure_class(stage, row["parked_reason"], eval_begun=stage in QUEUE_STAGES and self._eval_begun(row["id"]))
+
+    def _auto_used(self, family_id: str, kind: str) -> int:
+        """The queue's own corrections of this kind so far, from the logs: retries for preheldout_infra, rewinds for
+        dev_miss, every other automatic rewind for writer."""
+        if kind == "preheldout_infra":
+            return sum(r.get("cause") == AUTO_CAUSE for r in self._family_records("retries.jsonl", family_id))
+        return sum(r.get("cause") == AUTO_CAUSE and (r.get("failure_class") == "dev_miss") == (kind == "dev_miss")
+                   for r in self._family_records("rewinds.jsonl", family_id))
+
+    def _exhausted(self, family_id: str) -> None:
+        """The stage's tries are used up. A writer failure, a dev miss or a held-out failure before any eval attempt is
+        corrected by the queue itself within its budget (AUTO_REWINDS, AUTO_DEV_REWINDS, AUTO_INFRA_RETRIES); every
+        other family, and one past its budget, fails for a person."""
+        row = self.row(family_id)
+        reason = AUTO_PARK_NOTE.sub("", row["parked_reason"])
+        stage, kind, note = self._attempting(row), self._failure_class(row), ""
+        budget = {"writer": AUTO_REWINDS, "dev_miss": AUTO_DEV_REWINDS, "preheldout_infra": AUTO_INFRA_RETRIES}.get(kind)
+        if kind == "missing_family":
+            self._update(family_id, parked_reason=f"{reason}; needs a family file")
+            note = f"{stage} failed: {reason}; needs a family file; parked until a person acts"
+        elif budget:  # a budget of 0 parks as before this change
+            try:
+                used = self._auto_used(family_id, kind)
+                if used < budget:
+                    self._auto_correct(family_id, {**row, "parked_reason": reason}, stage, kind, used + 1, budget)
+                    return
+                suffix = f"; parked after {budget} automatic {'retries' if kind == 'preheldout_infra' else 'rewinds'}" \
+                         " until a person acts"
+                self._update(family_id, parked_reason=reason + suffix)
+                note = f"{stage} failed: {reason}{suffix}"
+            except QueueError as error:
+                LOG.warning("family %s: not corrected automatically: %s", family_id, error)
+                if self.row(family_id) != row:  # it moved, and only its push or its log line was left
+                    return
+        self._fail(family_id, note)
+
+    def _auto_correct(self, family_id: str, row: Mapping, stage: str, kind: str, number: int, budget: int) -> None:
+        """Rewind a writer failure or a dev miss to claimed, as `rewind` does, or requeue a held-out infrastructure
+        failure, as `retry` does, logged with cause AUTO_CAUSE. The same refusals hold: no blind test is re-rolled."""
+        reason = row["parked_reason"]
+        logged = f"{AUTO_CAUSE}: {stage}: {reason}"[:RETRY_REASON_MAX]
+        if kind == "preheldout_infra":
+            if stage != HELDOUT_STAGE or self._eval_begun(family_id):
+                raise QueueError("a held-out eval attempt was begun; it is never retried")
+            note = f"{stage} failed: {reason}; retried automatically ({number} of {budget}), grading again"
+            self._requeue(family_id, row, stage, logged, number, cause=AUTO_CAUSE, note=note)
+            self._emit(family_id, stage, "requeued", logged, note=self.ledger.redact(note))
+            return
+        self._refuse_rewind(family_id, row)
+        note = f"{stage} failed: {reason}; rewound automatically ({number} of {budget}), building again"
+        self._rewind(family_id, row, logged, cause=AUTO_CAUSE, note=note,
+                     extra={"failure_class": kind, "failed_stage": stage})
+
+    def _feedback(self, family_id: str, stage: str) -> str:
+        """feedback_block of the family's newest rewind when it was automatic: for the spec prompt, and for the generator
+        prompt when that failure came from the generator or dev_eval stage; else "". Any later rewind, by hand or for
+        another cause, clears it. Feedback is optional, so a damaged rewinds.jsonl gives none instead of failing the
+        stage; the budgets still refuse on it."""
+        if stage not in ("spec", "generator"):
+            return ""
+        try:
+            rewinds = self._family_records("rewinds.jsonl", family_id)
+        except QueueError as error:
+            LOG.warning("family %s: no feedback for %s: %s", family_id, stage, error)
+            return ""
+        if not rewinds or rewinds[-1].get("cause") != AUTO_CAUSE:
+            return ""
+        failed, reason = str(rewinds[-1].get("failed_stage", "")), str(rewinds[-1].get("reason", ""))
+        if stage == "generator" and failed not in ("generator", "dev_eval"):
+            return ""
+        prefix = f"{AUTO_CAUSE}: {failed}: "
+        return feedback_block(reason[len(prefix):] if reason.startswith(prefix) else reason)
+
     def _claim_commit(self, last_commit: str) -> str:
         """The newest commit marked `P90-Stage: claimed` on the first-parent history of `last_commit`."""
         log = self._git("log", "--first-parent", "--format=%H %(trailers:key=P90-Stage,valueonly,separator=%x2C)",
@@ -1402,12 +1608,13 @@ class Queue:
         return claim
 
     def _retries(self, family_id: str) -> int:
-        """Hand retries of one family since its latest hand rewind, which starts it over on a new factory."""
+        """Hand retries of one family since its latest hand rewind, which starts it over on a new factory. The queue's
+        own retries (cause AUTO_CAUSE) are not counted."""
         rewinds = [r for r in self._family_records("rewinds.jsonl", family_id) if "cause" not in r]  # hand rewinds
         since = rewinds[-1].get("retries_before", 0) if rewinds else 0
         if not isinstance(since, int) or isinstance(since, bool) or since < 0:
             raise QueueError("rewinds.jsonl has a damaged retries_before; fix it before retrying")
-        return len(self._family_records("retries.jsonl", family_id)) - since
+        return sum(r.get("cause") != AUTO_CAUSE for r in self._family_records("retries.jsonl", family_id)[since:])
 
     def _family_records(self, name: str, family_id: str) -> list[dict]:
         """One family's records in a hand-command log, oldest first. A damaged line refuses instead of being
@@ -1442,7 +1649,7 @@ class Queue:
             raise QueueError(f"family {family_id} is not queued")
         self.ledger.reconcile_orphans()
         self.wakes = []
-        for row in self.rows():
+        for row in sorted(self.rows(), key=_resume_order):
             if row["status"] in ("done", "failed") or family_id not in (None, row["id"]):
                 continue
             if gate is not None and not gate():
@@ -1465,7 +1672,7 @@ class Queue:
         if row["status"] == "running":  # left by a killed run; nothing else has it while we hold the lock
             self._update(family_id, status="queued")
         if row["attempts"] >= MAX_ATTEMPTS and not self._committed_next(family_id, row):
-            self._fail(family_id)  # a stage that committed before a stop or kill only needs its push
+            self._exhausted(family_id)  # a stage that committed before a stop or kill only needs its push
             return
         rest = self.not_before.get(family_id)
         if rest and self.now() < rest:
@@ -1481,6 +1688,10 @@ class Queue:
         except LANE_WAITS as error:
             self._park(family_id, str(error), counted=False, wait=wait_note(error))
             self.wakes.append(self._wake(error))
+        except DecisionServerDown as error:
+            self._park(family_id, str(error), counted=False, wait=DECISION_WAIT)
+            self.not_before[family_id] = self.now() + timedelta(seconds=DECISION_RECHECK_SECONDS)
+            self.wakes.append(self.not_before[family_id])
         except HeldoutHold as error:
             if error.counted:  # seen under the grading lock after the try was counted: give it back
                 self._park(family_id, str(error), counted=False, hold=True)
@@ -1499,8 +1710,13 @@ class Queue:
             self.wakes.append(self.now() if rewound else None)
         except HeldoutFailed as error:
             self._update(family_id, parked_reason=str(error), status="queued")
-            self._fail(family_id)
+            self._exhausted(family_id)  # a verdict: it fails, and failure_class never lets the queue correct it
             self.wakes.append(None)
+        except DeterministicGate as error:  # the same files fail the same way on every try: none is spent again
+            self._update(family_id, parked_reason=str(error), lane_last_used=self._last_lane(family_id), status="queued",
+                         attempts=max(self.row(family_id)["attempts"], 1))  # the one try it took
+            self._exhausted(family_id)
+            self.wakes.append(None if self.row(family_id)["status"] == "failed" else self.now())
         except (RouteError, QueueError) as error:
             self._park(family_id, str(error))
             self.wakes.append(None)
@@ -1587,6 +1803,7 @@ class Queue:
                             runner(StageContext(
                                 family_id, stage, seeds, worktree, row["lane_last_used"],
                                 self._heldout_writer(family_id) if stage == "generator" else None,
+                                self._feedback(family_id, stage),
                             ))
                     except BaseException:  # a raising stage gets the same restore, then its own error goes on
                         try:
@@ -1604,6 +1821,8 @@ class Queue:
                     )
                     self._emit(family_id, stage, "stopped", "try given back" if give_back else "try kept")
                     raise
+                finally:  # set by _grade once it holds the held-out lock; kept through the guard and the commit
+                    self.protected = None
             try:
                 self._git("push", "-q", "origin", row["branch"], cwd=worktree)
             except Stopping:  # the stage is committed: the next pass only pushes, whatever the try count
@@ -1654,12 +1873,15 @@ class Queue:
             attempts=max(attempts, 0), counted=counted, hold=hold, **({"wait": wait} if wait else {}),
         )
         if attempts >= MAX_ATTEMPTS:
-            self._fail(family_id)
+            self._exhausted(family_id)
 
-    def _fail(self, family_id: str) -> None:
+    def _fail(self, family_id: str, note: str = "") -> None:
+        """Mark the family failed for a person; `note` is the feed's words when the queue has its own."""
         row = self.row(family_id)
         self._update(family_id, status="failed")
-        self._emit(family_id, self._attempting(row), "failed", f"{row['attempts']} tries: {row['parked_reason']}")
+        tries = "1 try" if row["attempts"] == 1 else f"{row['attempts']} tries"
+        self._emit(family_id, self._attempting(row), "failed", f"{tries}: {row['parked_reason']}",
+                   **({"note": self.ledger.redact(note)} if note else {}))
         self._prune(family_id)
 
     @staticmethod

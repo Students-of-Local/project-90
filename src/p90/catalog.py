@@ -16,8 +16,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from p90.decision import DECISION_MODELS
 from p90.schema import (
     MAX_SKILL_LINES,
+    MAX_TOASTER_DISK_GB,
     MAX_TOASTER_PARAMS_B,
     MIN_DEV_CASES,
     MIN_HELDOUT_CASES,
@@ -76,6 +78,7 @@ class CertificationReport:
     bare_schema_pass_rate: float | None = None
     sampling: dict[str, Any] | None = None
     provenance: dict[str, Any] | None = None
+    decision_model: dict[str, Any] | None = None
 
 
 def _load_json_if_exists(path: Path) -> dict[str, Any] | None:
@@ -96,6 +99,34 @@ def load_all_registry_tasks(root: Path) -> tuple[dict[str, Any], list[dict[str, 
     return reg, tasks
 
 
+def decision_model_reasons(skill_id: str, recorded: Any, student_disk_gb: Any) -> list[str]:
+    """Why a distilled run's decision model fails the toaster: not allowlisted, over the cap, or too big beside the student.
+
+    The cap counts parameters active at once: the decision model answers before the student, never with it, so each
+    model alone must fit. Both stay loaded, so their disk sizes add up against MAX_TOASTER_DISK_GB.
+    """
+    if not isinstance(recorded, dict):
+        return [f"{skill_id}: decision_model evidence is not an object"]
+    reasons: list[str] = []
+    dm_id, params, disk = recorded.get("id"), recorded.get("parameter_count_b"), recorded.get("disk_size_gb")
+    allowed = DECISION_MODELS.get(dm_id) if isinstance(dm_id, str) else None
+    if allowed is None:
+        reasons.append(f"{skill_id}: decision_model {dm_id!r} is not in DECISION_MODELS")
+    elif (params, disk) != (allowed["parameter_count_b"], allowed["disk_size_gb"]):
+        reasons.append(f"{skill_id}: decision_model {dm_id} recorded params differ from DECISION_MODELS")
+    if not isinstance(params, (int, float)) or params > MAX_TOASTER_PARAMS_B:
+        reasons.append(
+            f"{skill_id}: decision_model parameter_count_b={params!r} violates <= {MAX_TOASTER_PARAMS_B}B toaster cap"
+        )
+    sizes = (student_disk_gb, disk)
+    if not all(isinstance(x, (int, float)) for x in sizes) or sum(sizes) > MAX_TOASTER_DISK_GB:
+        reasons.append(
+            f"{skill_id}: student disk {student_disk_gb!r} GB + decision_model disk {disk!r} GB "
+            f"exceeds the {MAX_TOASTER_DISK_GB} GB toaster budget"
+        )
+    return reasons
+
+
 def evaluate_certification(skill_id: str, root: Path | None = None, *, official: bool = True) -> CertificationReport:
     """Strictly verify Stage 1 (deep security scan) + Stage 2 (0-failure <=3B P vs NP bar)."""
     base = root or repo_root()
@@ -112,8 +143,10 @@ def evaluate_certification(skill_id: str, root: Path | None = None, *, official:
     reasons.extend(val_errors)
 
     fulfills: list[str] = [skill_id]
+    manifest: dict[str, Any] = {}
     try:
         spec = load_skill(skill_id, base)
+        manifest = spec.manifest
         raw_fulfills = spec.manifest.get("fulfills")
         if isinstance(raw_fulfills, list) and raw_fulfills:
             fulfills = [str(x) for x in raw_fulfills]
@@ -137,6 +170,7 @@ def evaluate_certification(skill_id: str, root: Path | None = None, *, official:
     bare_rate = bare_schema_rate = dist_rate = delta_pp = avg_attempts = avg_latency = median_tps = None
     sampling_meta: dict[str, Any] | None = None
     provenance_meta: dict[str, Any] | None = None
+    decision_meta: dict[str, Any] | None = None
 
     if bare is not None:
         bs = bare.get("summary") or {}
@@ -172,6 +206,15 @@ def evaluate_certification(skill_id: str, root: Path | None = None, *, official:
             reasons.append(
                 f"{skill_id}: student parameter_count_b={params_b!r} violates <= {MAX_TOASTER_PARAMS_B}B toaster cap"
             )
+        shipped, ran = manifest.get("decision_model"), dist.get("decision_model")
+        ran = ran.get("id") if isinstance(ran, dict) else ran
+        if shipped != ran:  # the evidence must be for the decision model the skill ships with, or for none
+            reasons.append(f"{skill_id}: manifest decision_model {shipped!r} != distilled evidence {ran!r}")
+        if "decision_model" in dist:
+            recorded = dist["decision_model"]
+            reasons.extend(decision_model_reasons(skill_id, recorded, disk_gb))
+            if isinstance(recorded, dict):
+                decision_meta = {k: recorded.get(k) for k in ("id", "parameter_count_b", "disk_size_gb")}
         if dist.get("split") != "heldout" or dist.get("mode") != "distilled":
             reasons.append(f"{skill_id}: distilled evidence must be split='heldout', mode='distilled'")
         if int(dist.get("seeds") or 0) < MIN_CERT_SEEDS:
@@ -243,6 +286,7 @@ def evaluate_certification(skill_id: str, root: Path | None = None, *, official:
         bare_schema_pass_rate=bare_schema_rate,
         sampling=sampling_meta,
         provenance=provenance_meta,
+        decision_model=decision_meta,
     )
 
 
@@ -839,6 +883,8 @@ def build_catalog(root: Path | None = None) -> dict[str, Any]:
                 "distilled_result_path": f"results/{sid}/heldout_distilled.json",
                 "cert_path": f"results/{sid}/p90-cert.json",
             }
+            if cert.decision_model is not None:  # the site names both models, as in "LFM3-1.7B + d1-2B"
+                ev["decision_model"] = cert.decision_model
         rec = {
             "id": sid,
             "title": m.get("title", sid),
@@ -1069,4 +1115,7 @@ def search_catalog(
 
 
 def report_to_dict(report: CertificationReport) -> dict[str, Any]:
-    return asdict(report)
+    out = asdict(report)
+    if out["decision_model"] is None:  # a skill without a decision model keeps its report as before
+        del out["decision_model"]
+    return out

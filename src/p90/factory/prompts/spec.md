@@ -63,6 +63,8 @@ $family_json
    and the string "1" differ, and so do `true` and "true"), compare every field, text fields included (after
    any normalization you document), and compare numbers within a tolerance smaller than one unit of the
    answer's last written digit: the one-character change can turn 12.345 into 12.341.
+   An `integer` field accepts a float only when it is a whole number (`30.0` passes for `30`, `30.4` fails);
+   `number` fields use the tolerance above. The string `"30"` still fails its type check.
 4. `$test_path` is a `unittest` file that loads the checker by path
    (`Path(__file__).resolve().parents[2] / "skills" / "$family_id" / "scripts" / "check.py"` with
    `importlib.util`), proves valid outputs pass, and proves realistic bad outputs fail with a line such as
@@ -70,7 +72,9 @@ $family_json
 5. Never copy real personal data. Invent neutral names, numbers and places.
 6. You own the answer key. Set `"facts_schema"` in the manifest: a JSON Schema object with `"type": "object"`,
    `"required"` and `"additionalProperties": false`, listing the values a case states and nothing else (the
-   numbers, names and categories a reader takes from the input). Give each property a `"description"`. Every
+   numbers, names and categories a reader takes from the input). Give each property a `"description"`. Each
+   string fact's description says exactly what the value includes and leaves out (suffixes, prefixes, units,
+   punctuation), as in "the depot name with its `Depot` suffix (`Quillon Depot`)". Every
    leaf fact is a string, a number or an integer; objects and arrays may group them, and every object sets
    `"additionalProperties": false` and lists all of its properties in `"required"`. Mark a number the input states as a percent with `"x-percent": true`.
    Make every category an `enum` of strings with `"x-cues"`: an object that maps each value to the phrases

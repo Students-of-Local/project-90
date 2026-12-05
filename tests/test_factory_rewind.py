@@ -12,7 +12,7 @@ from unittest import mock
 from p90.cli import main
 from p90.factory.ledger import STATE_ENV
 from p90.factory.queue import AnswerKeyFault, OlderSpec, QueueError
-from tests.test_factory_queue import KEY, QueueHarness, stage_file, write_cases
+from tests.test_factory_queue import KEY, QueueHarness, no_auto_rewinds, stage_file, write_cases
 
 REASON = "built on the factory before the answer key"
 
@@ -251,6 +251,7 @@ class AnswerKeyFaults(QueueHarness):
     def lines(self) -> list[dict]:
         return [json.loads(line) for line in self.log.read_text().splitlines()] if self.log.exists() else []
 
+    @no_auto_rewinds
     def test_the_family_goes_back_to_spec_and_fails_after_three_faults(self) -> None:
         self.queue.resume(faulty)
         row = self.family()
@@ -269,6 +270,7 @@ class AnswerKeyFaults(QueueHarness):
         spec = [s for s in self.git(self.origin, "log", "--format=%s", "factory/family-f1").splitlines() if s.endswith(": spec")]
         self.assertEqual(len(spec), 3)  # the spec stage ran again after each fault
 
+    @no_auto_rewinds
     def test_a_hand_retry_or_rewind_counts_faults_again_and_keeps_its_own_limit(self) -> None:
         for _ in range(3):
             self.queue.resume(faulty)

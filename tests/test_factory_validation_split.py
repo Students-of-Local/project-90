@@ -337,13 +337,14 @@ class DevEvalWithValidation(Harness):
                          [(HAIKU, True)])
 
     def test_running_out_of_fix_rounds_names_both_splits_and_each_round_is_logged(self) -> None:
+        from p90.factory.author import FIX_ROUNDS
         fix = lambda n: (reply({SKILL_MD_PATH: f"---\nname: demo-fam\ndescription: try {n}\n---\n\n# Try {n}\n"}), HAIKU)  # noqa: E731
         with self.assertLogs("p90.factory", "INFO") as logs, \
-                self.assertRaisesRegex(QueueError, r"^dev 3 failures \(1 dev, 2 validation\) after 3 fix rounds$"):
-            self.run_dev([{"d-10-0", "v-10-0", "v-11-0"}] * 4, [fix(1), fix(2), fix(3)])
+                self.assertRaisesRegex(QueueError, rf"^dev 3 failures \(1 dev, 2 validation\) after {FIX_ROUNDS} fix rounds$"):
+            self.run_dev([{"d-10-0", "v-10-0", "v-11-0"}] * (FIX_ROUNDS + 1), [fix(n) for n in range(1, FIX_ROUNDS + 1)])
         rounds = [line for line in logs.output if "dev eval round" in line]
-        self.assertEqual(len(rounds), 4)
-        self.assertIn("round 3: 1 dev and 2 validation failures", rounds[-1])
+        self.assertEqual(len(rounds), FIX_ROUNDS + 1)
+        self.assertIn(f"round {FIX_ROUNDS}: 1 dev and 2 validation failures", rounds[-1])
 
     def test_case_12_every_dev_and_validation_trial_passes(self) -> None:
         self.run_dev([set(), set()], [])  # rule 6: clean twice
@@ -389,9 +390,8 @@ class Paths(unittest.TestCase):
         self.assertEqual(len(tiers), 1)
         self.assertEqual([(c.lane, c.model) for c in tiers[0]],
                          [("cursor-cli", GROK), ("cerebras", GPT), ("cloudflare", "@cf/openai/gpt-oss-20b"),
-                          ("openrouter", "nvidia/nemotron-3-ultra-550b-a55b:free"),
                           ("openrouter", "baidu/ernie-5.5-flash-preview:free"),
-                          ("huggingface", "meta-llama/Llama-3.2-3B-Instruct"), ("synthetic", "hf:zai-org/GLM-4.7-Flash")])
+                          ("huggingface", "meta-llama/Llama-3.2-3B-Instruct")])
         draft = {(c.lane, c.model) for tier in cascade["draft"] for c in tier}
         for candidate in tiers[0]:
             self.assertNotIn(model_family(candidate.model), ("anthropic", "google", "unknown"))

@@ -6,6 +6,7 @@ facts_schema and counts), never a row's content.
 from __future__ import annotations
 
 import copy
+import dataclasses
 import datetime
 import json
 import math
@@ -17,6 +18,7 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 from p90.factory.queue import AnswerKeyFault, QueueError, _canon, _documents, _nodes, heldout_values
+from p90.honesty import _COPY_MAX_FILE_BYTES, _copied_case, _fold_ws, _heldout_needles
 from p90.script_runner import CHECK_DRIVER, checker_files, driver_stdin, driver_verdicts
 
 CHECK_TIMEOUT = 300
@@ -1105,13 +1107,30 @@ def data_gate(rows: list[dict], family: dict, per_task: int, check: Path, schema
             raise GateFailed("mutation", f"row {number} ({kind})")
 
 
-def overlap_gate(heldout: list[dict], dev: list[dict]) -> None:
+def overlap_gate(heldout: list[dict], dev: list[dict], facts: list | tuple = (), examples=None,
+                 skill_files: list | tuple = (), output_schema=None, exempt: list | None = None) -> None:
     """No held-out input equals a dev input, no ids are shared, and no dev value is, or holds as text, a held-out
-    value the queue's leak check would refuse at commit. `dev` is every committed row: dev and validation."""
+    value the queue's leak check would refuse at commit. `dev` is every committed row: dev and validation.
+
+    Nor does a held-out row reuse the spec's `facts_examples` (kind "example reuse"): its facts (`facts[n]`, aligned
+    with `heldout`) equal to an example's, or an expected answer that CI's honesty audit would flag as copied into
+    one of `skill_files` (the manifest and SKILL.md as they stand). That second test is the audit's own: its needles,
+    with its length floors and its exemption for text in `exempt`, and its matcher. `exempt` is what the audit loads
+    as dev, the rows of evals/dev.jsonl only (`dev` when not given); validation rows exempt nothing there. Only the
+    answer needles are used, since a held-out input line is not an example's value."""
     dev_inputs, dev_ids = {normalized(row["input"]) for row in dev}, {row["id"] for row in dev}
     for number, row in enumerate(heldout, 1):
         if normalized(row["input"]) in dev_inputs or row["id"] in dev_ids:
             raise GateFailed("overlap", f"row {number}")
+    taken = {_canon(example) for example in (examples if isinstance(examples, list) else [])}
+    for number, own in enumerate(facts[:len(heldout)], 1):
+        if _canon(own) in taken:
+            raise GateFailed("example reuse", f"row {number}")
+    texts = [text for text in map(audit_lines, skill_files) if text is not None]
+    for number, needles in enumerate(_heldout_needles(heldout, dev if exempt is None else exempt, output_schema) if texts else (), 1):
+        answers = dataclasses.replace(needles, keys=frozenset(), lines=())
+        if any(_copied_case(lines, blob, answers, [], [], {}) is not None for lines, blob in texts):
+            raise GateFailed("example reuse", f"row {number}")
     needles, texts = heldout_values(json.dumps(row) for row in heldout)
     for number, row in enumerate(dev, 1):
         if any(_canon(node) in needles for doc in _documents(json.dumps(row)) for node in _nodes(doc)):
@@ -1119,6 +1138,16 @@ def overlap_gate(heldout: list[dict], dev: list[dict]) -> None:
         flat = [" ".join(json.dumps(row, ensure_ascii=escaped).split()) for escaped in (False, True)]
         if any(form in text for form in texts for text in flat):  # a held-out text inside a value, as the queue refuses
             raise GateFailed("overlap", f"dev row {number}")
+
+
+def audit_lines(path: Path) -> tuple[list[str], str] | None:
+    """A skill file's folded lines and their blob, read as the honesty audit's copy scan reads it; None for a file the
+    scan skips (missing, a symlink, or over its size cap)."""
+    path = Path(path)
+    if path.is_symlink() or not path.is_file() or path.stat().st_size > _COPY_MAX_FILE_BYTES:
+        return None
+    lines = [_fold_ws(line) for line in path.read_text(encoding="utf-8", errors="ignore").splitlines()]
+    return lines, "\n".join(lines)
 
 
 def validation_gate(rows: list[dict], dev: list[dict]) -> None:

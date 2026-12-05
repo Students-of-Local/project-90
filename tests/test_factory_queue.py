@@ -22,6 +22,11 @@ GIT_ENV = {
 TEST_CASES = [{"input": "a held-out case kept for the tests", "expected": "ok"}]
 
 
+def no_auto_rewinds(test):
+    """For a test of a family that keeps failing: none of the queue's automatic rewinds is left."""
+    return mock.patch.object(queue_module, "AUTO_REWINDS", 0)(test)
+
+
 def write_cases(ctx) -> None:
     """What every real generator does: store its blind cases through the queue."""
     if ctx.write_heldout:

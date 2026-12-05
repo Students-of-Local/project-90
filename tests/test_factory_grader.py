@@ -32,6 +32,7 @@ from tests.test_factory_router import FAKE
 
 SKILL = f"skills/{FAMILY_ID}"
 SKILL_MD_PATH, CHECK_PATH = f"{SKILL}/SKILL.md", f"{SKILL}/scripts/check.py"
+CHECKER_AUDIT = Author.checker_audit  # the real one, so a test that runs setUp twice specs the stub from it
 
 
 def rows(samples: dict[int, int], prefix: str = "h") -> list[dict]:
@@ -61,6 +62,7 @@ class Harness(unittest.TestCase):
         self.root = Path(tmp.name).resolve()
         before = dict(os.environ)
         os.environ.update(GIT_ENV)
+        os.environ["P90_DEV_COVERAGE"] = "0"  # dev_eval's coverage check: tests/test_factory_dev_coverage.py runs it
         self.addCleanup(lambda: (os.environ.clear(), os.environ.update(before)))
         self.fam = family(len(self.SAMPLES))
         for task, sample in zip(self.fam["tasks"], self.SAMPLES):
@@ -87,6 +89,11 @@ class Harness(unittest.TestCase):
         self.router = FakeRouter(self.root / "ledger", [])
         record_outcome(self.router.ledger, FAMILY_ID, "spec", "claude-haiku-5-5", True)
         self.failures, self.evaluated, self.certified = {"bare": 4, "distilled": 0}, [], []
+        # dev_eval's checker audit runs check.py in the sandbox; tests/test_factory_runtime_input.py tests it, and
+        # sets this stub's side_effect to the real audit. Elsewhere it passes, so CI without bubblewrap stays green.
+        patcher = mock.patch.object(Author, "checker_audit", autospec=CHECKER_AUDIT, return_value=None)
+        self.checker_audit = patcher.start()
+        self.addCleanup(patcher.stop)
 
     def write_protocol(self, fam: dict | None = None, model: str = "student-1") -> None:
         record = protocol(fam or self.fam, family_sha256(self.worktree, FAMILY_ID), model)
@@ -177,6 +184,43 @@ class ProtocolCheck(Harness):
             fn()
         self.assertEqual(str(caught.exception), "protocol changed")
         self.assertNotIsInstance(caught.exception, OlderSpec)
+
+    def _rebuild_on(self, side_claim: bool, squash_message: str | None) -> None:
+        """Replay this family's base, claim and spec commits on top of empty-tree history that holds another
+        family's claim: merged in from a side branch, or as a squash commit on the first-parent line."""
+        def tree(rev: str) -> str:
+            return self.git("rev-parse", f"{rev}^{{tree}}").strip()
+
+        def commit(tree_sha: str, message: str, *parents: str) -> str:
+            return self.git("commit-tree", tree_sha, *[a for p in parents for a in ("-p", p)], "-m", message).strip()
+
+        empty = subprocess.run(["git", "mktree"], cwd=self.worktree, input="", check=True, capture_output=True,
+                               text=True).stdout.strip()
+        tip = commit(empty, "old base")
+        if side_claim:
+            other = commit(empty, "factory(s9999): claimed\n\nP90-Stage: claimed", tip)
+            tip = commit(empty, "Merge pull request #1", tip, other)
+        if squash_message is not None:
+            tip = commit(empty, squash_message, tip)
+        base = commit(tree("HEAD~2"), "base", tip)
+        claim = commit(tree("HEAD~1"), f"factory({FAMILY_ID}): claimed\n\nP90-Stage: claimed", base)
+        self.git("update-ref", "HEAD", commit(tree("HEAD"), f"factory({FAMILY_ID}): spec\n\nP90-Stage: spec", claim))
+
+    def test_another_familys_claim_merged_into_the_base_is_not_this_familys_base(self) -> None:
+        """Live 2026-12-03: main held s0853's merged claim commits from before the family file existed, and
+        every family claimed after that merge failed "protocol changed" before held-out grading."""
+        self._rebuild_on(side_claim=True, squash_message=None)
+        expected, _ = base_protocol(self.worktree, FAMILY_ID, "student-1")
+        self.assertEqual(check_protocol(self.worktree, FAMILY_ID, "student-1"), expected)
+
+    def test_a_squash_merged_claim_on_the_base_line_is_not_this_familys_base(self) -> None:
+        """A squash merge's body lists each commit's message, so it can end with a claim trailer."""
+        for squash in ("Family s9999 (#5)\n\n* factory(s9999): claimed\n\nP90-Stage: claimed",
+                       f"factory({FAMILY_ID}) old run (#6)\n\nP90-Stage: claimed"):
+            with self.subTest(squash=squash.splitlines()[0]):
+                self._rebuild_on(side_claim=False, squash_message=squash)
+                expected, _ = base_protocol(self.worktree, FAMILY_ID, "student-1")
+                self.assertEqual(check_protocol(self.worktree, FAMILY_ID, "student-1"), expected)
 
     def test_current_protocol_passes_check_protocol(self) -> None:
         expected, _ = base_protocol(self.worktree, FAMILY_ID, "student-1")
@@ -700,12 +744,16 @@ class DevEvalStage(Harness):
         self.assertEqual((self.worktree / CHECK_PATH).read_text(), before)
         self.assertEqual(self.dev_outcomes(), [("claude-haiku-5-5", False)])
 
-    def test_case_20_still_failing_after_3_rounds(self) -> None:
+    def test_case_20_still_failing_after_fix_rounds(self) -> None:
+        from p90.factory.author import FIX_ROUNDS
         fix = lambda n: (reply({SKILL_MD_PATH: f"---\nname: demo-fam\ndescription: try {n}\n---\n\n# Try {n}\n"}), "claude-haiku-5-5")  # noqa: E731
-        with self.assertRaisesRegex(QueueError, r"^dev 2 failures \(2 dev, 0 validation\) after 3 fix rounds$"):
-            self.run_dev([2, 2, 2, 2], [fix(1), fix(2), fix(3)])
-        self.assertEqual([re.search(r"Fix round (\d)", c["prompt"]).group(1) for c in self.router.calls], ["1", "2", "3"])
-        self.assertEqual(self.dev_outcomes(), [("claude-haiku-5-5", False)] * 3)
+        with self.assertRaisesRegex(QueueError, rf"^dev 2 failures \(2 dev, 0 validation\) after {FIX_ROUNDS} fix rounds$"):
+            self.run_dev([2] * (FIX_ROUNDS + 1), [fix(n) for n in range(1, FIX_ROUNDS + 1)])
+        self.assertEqual(
+            [re.search(r"Fix round (\d)", c["prompt"]).group(1) for c in self.router.calls],
+            [str(n) for n in range(1, FIX_ROUNDS + 1)],
+        )
+        self.assertEqual(self.dev_outcomes(), [("claude-haiku-5-5", False)] * FIX_ROUNDS)
 
     def test_a_graded_file_changed_during_the_stage_is_refused(self) -> None:
         """76-2: the checker, its test file, gen/, the dev cases, manifest and protocol stay as committed."""

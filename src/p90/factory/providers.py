@@ -24,7 +24,9 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from p90.factory.lanes import CLI_PROVIDERS, CREDIT_ONLY_PROVIDERS, Lane
 
 TIMEOUT_SECONDS = 180
-CLI_TIMEOUT_SECONDS = TIMEOUT_SECONDS * 5  # 900s: cursor-agent runs multi-file prompts without per-call billing
+# cursor-agent runs multi-file prompts without per-call billing. Grok's finished validation sets ran 46k to 86k output
+# tokens at about 85 tokens a second (measured 2026-12-03), up to about 1,000s, so 900s cut off the larger ones.
+CLI_TIMEOUT_SECONDS = TIMEOUT_SECONDS * 10  # 1,800s
 MAX_RETRY_AFTER = 3600.0
 USER_AGENT = "project-90-factory"
 # Gemini adds this to ordinary rate limits, so it is not a sign of a billing stop.

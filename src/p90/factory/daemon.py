@@ -209,6 +209,10 @@ class Daemon:
     def _on_signal(self, signum, frame) -> None:
         first = not self.stopped.is_set()
         self.stopped.set()
+        protected = getattr(self.queue, "protected", None)
+        if protected:  # a held-out stage cut short spends its blind attempt: it finishes, then the gate ends the pass
+            LOG.warning("stop deferred until the %s stage of %s finishes", *protected)
+            return
         if self._in_pass and first:  # a second signal must not cut the queue's stop handler short
             raise Stopping  # abandon the stage; it runs again, and an author stage gives its try back
 

@@ -21,6 +21,7 @@ from functools import cached_property
 from pathlib import Path
 
 from p90 import attempts
+from p90.decision import DecisionError, decision_url, probe
 from p90.factory.author import GATES, HELDOUT_GEN, Author, protocol, skill_paths, student_model, student_url
 from p90.factory.family import (
     MIN_CASES_PER_TASK, MIN_TRIALS, SEEDS, family_path, family_sha256, load_family, validate_family,
@@ -29,7 +30,9 @@ from p90.factory.generate import normalized, private_dir, write_private
 from p90.factory.lanes import git_env
 from p90.factory.ledger import state_dir
 from p90.factory.outcomes import outcomes
-from p90.factory.queue import GIT_SAFE, OLDER_SPEC_REASON, GradeContext, HeldoutFailed, OlderSpec, QueueError
+from p90.factory.queue import (
+    GIT_SAFE, OLDER_SPEC_REASON, DecisionServerDown, GradeContext, HeldoutFailed, OlderSpec, QueueError,
+)
 from p90.factory.router import model_family
 from p90.factory.sandbox import sandbox_executor
 from p90.security import scan_path
@@ -73,6 +76,16 @@ def coverage_checker(authors: Iterable[str]) -> tuple[str, str]:
     return by_family["google"] if "anthropic" in families else by_family["anthropic"]
 
 
+def coverage_user_text(system: str, task_id: str, title: str, onet_soc: str, statement: str,
+                       cases: Iterable[str]) -> str:
+    """The coverage checker's prompt for one task: the binding check (held-out cases) and dev_eval's early check (dev
+    and validation cases) both build it here, so the two cannot drift. `cases` are the committed JSONL lines."""
+    return "\n".join([
+        system, "", "---", "", f"Task ID: {task_id}", f"Occupation: {title} (O*NET-SOC {onet_soc})",
+        f"Task statement: {statement}", "", "Held-out cases:", *cases,
+    ])
+
+
 def student_eval(skill_id: str, mode: str, root: Path, model: str, sandbox=None) -> dict:
     from p90.runner import evaluate_skill
 
@@ -90,18 +103,26 @@ def git(worktree: Path, *args: str) -> subprocess.CompletedProcess:
     return subprocess.run(["git", *GIT_SAFE, *args], cwd=worktree, capture_output=True, env=git_env())
 
 
-def base_file(worktree: Path, name: str) -> bytes | None:
+def base_file(worktree: Path, name: str, family_id: str) -> bytes | None:
     """A file as the base branch had it when the family was claimed: at the claim commit's parent, by sha, so
-    nothing a teacher or a sandboxed script wrote on the family branch feeds into it. None if it was not there."""
-    found = git(worktree, "log", "--format=%H", "--grep=^P90-Stage: claimed$")
-    claims = found.stdout.decode().split() if found.returncode == 0 else []
+    nothing a teacher or a sandboxed script wrote on the family branch feeds into it. None if it was not there.
+
+    The claim is this family's oldest: on first-parent history, with a `P90-Stage: claimed` trailer and a
+    subject naming the family. Other families' claims reach the base branch through merge commits, and a squash
+    merge's body can carry a claim line onto its first-parent history; the oldest of those predates this
+    family's file (live 2026-12-03: s0194, s0211, s0231, s0326 and s0333 failed "protocol changed")."""
+    found = git(worktree, "log", "--first-parent",
+                "--format=%H%x00%s%x00%(trailers:key=P90-Stage,valueonly,separator=%x2C)")
+    entries = (line.split("\0") for line in found.stdout.decode().splitlines()) if found.returncode == 0 else ()
+    claims = [entry[0] for entry in entries if len(entry) == 3 and entry[2] == "claimed"
+              and entry[1].startswith(f"factory({family_id}): ")]
     shown = git(worktree, "show", f"{claims[-1]}^:{name}") if claims else None
     return shown.stdout if shown is not None and shown.returncode == 0 else None
 
 
 def base_protocol(worktree: Path, family_id: str, model: str) -> tuple[dict, str]:
     """The protocol rebuilt from the family file on the base branch, and that file's hash."""
-    shown = base_file(worktree, family_path(worktree, family_id).relative_to(worktree).as_posix())
+    shown = base_file(worktree, family_path(worktree, family_id).relative_to(worktree).as_posix(), family_id)
     if shown is None:
         raise QueueError("protocol changed")
     try:
@@ -261,6 +282,17 @@ class Grader:
         if any(set(hashes) & set(entry["case_hashes"]) if "case_hashes" in entry else entry.get("heldout_sha256") == cases
                for entry in saved):
             raise HeldoutFailed(CASES_REUSED)
+        try:
+            manifest = json.loads((root / "skills" / sid / "manifest.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            manifest = None
+        if not isinstance(manifest, dict):
+            raise QueueError("held-out gate failed: manifest.json is not a JSON object")
+        if manifest.get("decision_model"):  # a down server must spend no attempt and no cases: the queue waits
+            try:
+                probe(decision_url())
+            except DecisionError:
+                raise DecisionServerDown("decision server down") from None
         shutil.copyfile(ctx.heldout, root / "skills" / sid / "evals" / "heldout.jsonl")
         model, before = protocol["student_model"], attempts.read_log(root)
         try:
@@ -321,7 +353,7 @@ class Grader:
     def coverage(self, root: Path, sid: str, family: dict) -> list[str]:
         """RUBRIC.md item 9b: one verdict per (task, skill hash, prompt); the first one binds."""
         kind, checker = coverage_checker(Author(router=self.router).skill_text_authors(sid))
-        base, here = base_file(root, COVERAGE_PROMPT.as_posix()), root / COVERAGE_PROMPT
+        base, here = base_file(root, COVERAGE_PROMPT.as_posix(), family["id"]), root / COVERAGE_PROMPT
         block = COVERAGE_BLOCK.search(base.decode("utf-8")) if base is not None else None
         if block is None or here.is_symlink() or not here.is_file() or here.read_bytes() != base:
             raise QueueError("coverage prompt changed")
@@ -335,7 +367,7 @@ class Grader:
                 append_jsonl(log, row)
                 logged.append(row)
         bound: dict[str, dict] = {}
-        merged = jsonl_rows(base_file(root, (COVERAGE_DIR / f"{sid}.jsonl").as_posix()) or b"")
+        merged = jsonl_rows(base_file(root, (COVERAGE_DIR / f"{sid}.jsonl").as_posix(), family["id"]) or b"")
         for row in read_jsonl(private) + merged:  # the state copy survives a failed stage; the worktree's binds nothing
             if (row["skill_sha256"], row["prompt_sha256"]) == (sha, prompt_sha):
                 bound.setdefault(row["task_id"], row)
@@ -346,11 +378,8 @@ class Grader:
             if tid in bound:
                 continue
             cases = [line for line in lines if line.strip() and json.loads(line).get("sample_no") == task["sample_no"]]
-            prompt = "\n".join([
-                system, "", "---", "", f"Task ID: {tid}",
-                f"Occupation: {titles.get(tid, 'unknown')} (O*NET-SOC {task['onet_soc']})",
-                f"Task statement: {task['statement']}", "", "Held-out cases:", *cases,
-            ])
+            prompt = coverage_user_text(system, tid, titles.get(tid, "unknown"), task["onet_soc"], task["statement"],
+                                        cases)
             result = self.router.route(
                 kind, prompt, COVERAGE_MAX_TOKENS, family_id=sid, stage="coverage",
                 response_schema=COVERAGE_RESPONSE_SCHEMA,

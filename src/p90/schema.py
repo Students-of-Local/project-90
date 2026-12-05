@@ -12,7 +12,10 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Any
 
+from p90.decision import DECISION_MODELS, decision_fields
+
 MAX_TOASTER_PARAMS_B = 3.0
+MAX_TOASTER_DISK_GB = 2.5  # every model a skill loads stays resident: their quantized sizes add up
 MAX_SKILL_LINES = 250
 MIN_DEV_CASES = 5
 MIN_HELDOUT_CASES = 10
@@ -420,6 +423,15 @@ def validate_skill(skill_id: str, root: Path | None = None) -> list[str]:
                 if pkeys[0] == pkeys[1]:
                     errors.append(f"{skill_id}: honesty_probe_inputs entries must be distinct")
                 probe_checks.extend((f"honesty_probe_inputs[{i}]", str(k)) for i, k in enumerate(pkeys))
+
+    if "decision_model" in m:
+        dmodel = m["decision_model"]
+        if not isinstance(dmodel, str) or dmodel not in DECISION_MODELS:
+            errors.append(
+                f"{skill_id}: decision_model={dmodel!r} is not an allowed decision model ({', '.join(DECISION_MODELS)})"
+            )
+        elif not decision_fields(m.get("output_schema")):
+            errors.append(f"{skill_id}: decision_model with no enum or boolean field in output_schema")
 
     grading_mode = m.get("grading_mode")
     if grading_mode is not None and (not isinstance(grading_mode, str) or grading_mode not in {"exact", "rubric"}):

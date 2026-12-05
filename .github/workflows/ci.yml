@@ -11,35 +11,79 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
       - name: Run hardened zero-execution AST/Unicode/entropy security scan
         run: PYTHONPATH=src python3 -m p90 scan --strict skills/ skill/
+      - id: clamav-scope
+        name: Check whether PR touches skills or CI workflow
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          if [ "$EVENT_NAME" != "pull_request" ] || [ -z "$BASE_REF" ]; then
+            echo "run_clamav=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if ! git fetch --no-tags origin "+${BASE_REF}:refs/remotes/origin/${BASE_REF}"; then
+            echo "git fetch failed; failing closed to run ClamAV scan"
+            echo "run_clamav=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          DIFF_FILE="$RUNNER_TEMP/clamav-changed.z"
+          if ! git diff --no-renames --name-only -z "origin/${BASE_REF}...HEAD" > "$DIFF_FILE"; then
+            echo "git diff failed; failing closed to run ClamAV scan"
+            echo "run_clamav=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ ! -s "$DIFF_FILE" ]; then
+            echo "Empty diff; failing closed to run ClamAV scan"
+            echo "run_clamav=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          while IFS= read -r -d '' path; do
+            [ -z "$path" ] && continue
+            if [[ "$path" =~ ^skills?/ ]] || [[ "$path" == ".github/workflows/ci.yml" ]]; then
+              echo "Skill or workflow path changed ($path); running ClamAV scan"
+              echo "run_clamav=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          done < "$DIFF_FILE"
+          echo "No skill or workflow paths changed; skipping ClamAV on PR (zero-execution p90 scan still ran)"
+          echo "run_clamav=false" >> "$GITHUB_OUTPUT"
       - name: Install and update ClamAV virus scanner
+        if: steps.clamav-scope.outputs.run_clamav == 'true'
         run: |
           sudo apt-get update
           sudo apt-get install -y clamav
           sudo systemctl stop clamav-freshclam || true
           sudo freshclam || true
       - name: Run ClamAV virus & malware scan over all skills
+        if: steps.clamav-scope.outputs.run_clamav == 'true'
         run: clamscan --recursive --infected --no-summary skills/ skill/
 
   verify:
     name: "Stage 2: Unit Tests, P90 Certification & Catalog Integrity"
-    needs: security-and-virus-scan
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+          cache: "pip"
       - name: Install the factory SDKs so their adapter tests run instead of skipping
         run: python3 -m pip install -e '.[factory]'
-      - name: Run unit tests (checkers, adversarial security tests, search & cert gates)
+      - name: Run unit tests in parallel (checkers, adversarial security tests, search & cert gates)
         env:
           P90_REQUIRE_SDK: "1"
-        run: python3 -m unittest discover -s tests -t . -v
+        # test_every_certified_skill_passes_and_cli_exits_zero invokes `p90 audit-honesty` on every certified skill,
+        # which the immediately following `p90 audit-honesty` step runs over all skills (certified and draft alike).
+        run: python3 scripts/run_tests_parallel.py --exclude test_every_certified_skill_passes_and_cli_exits_zero
       - name: Validate Project 90 manifests, toaster budgets, fulfills links, and splits
         run: PYTHONPATH=src python3 -m p90 verify
       - name: Audit every skill's scripts and files for honesty faults
@@ -54,10 +98,59 @@ jobs:
           diff -u docs/SCOREBOARD.md /tmp/scoreboard.md
       - name: Check site/catalog.json and site/status.json build cleanly
         run: PYTHONPATH=src python3 -m p90 build-site --out-dir /tmp/p90-site
-      - uses: actions/setup-node@v4
+      - id: site-scope
+        name: Check whether PR touches site or site-generation paths
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          if [ "$EVENT_NAME" != "pull_request" ] || [ -z "$BASE_REF" ]; then
+            echo "run_browser=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if ! git fetch --no-tags origin "+${BASE_REF}:refs/remotes/origin/${BASE_REF}"; then
+            echo "git fetch failed; failing closed to run site browser test"
+            echo "run_browser=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          DIFF_FILE="$RUNNER_TEMP/site-changed.z"
+          if ! git diff --no-renames --name-only -z "origin/${BASE_REF}...HEAD" > "$DIFF_FILE"; then
+            echo "git diff failed; failing closed to run site browser test"
+            echo "run_browser=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ ! -s "$DIFF_FILE" ]; then
+            echo "Empty diff; failing closed to run site browser test"
+            echo "run_browser=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          while IFS= read -r -d '' path; do
+            [ -z "$path" ] && continue
+            if [[ "$path" =~ ^site/ ]] || \
+               [[ "$path" =~ ^src/p90/(catalog|cli)\.py$ ]] || \
+               [[ "$path" == "tests/test_site_browser.mjs" ]] || \
+               [[ "$path" == "docs/SCOREBOARD.md" ]] || \
+               [[ "$path" == ".github/workflows/ci.yml" ]]; then
+              echo "Site-related path changed ($path); running site browser test"
+              echo "run_browser=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          done < "$DIFF_FILE"
+          echo "No site-related paths changed; skipping Playwright Chromium install and site browser test on PR"
+          echo "run_browser=false" >> "$GITHUB_OUTPUT"
+      - if: steps.site-scope.outputs.run_browser == 'true'
+        uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - name: Install Playwright Chromium for the site browser test
+      - if: steps.site-scope.outputs.run_browser == 'true'
+        name: Cache Playwright Chromium browser
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: ms-playwright-${{ runner.os }}-${{ hashFiles('.github/workflows/ci.yml') }}
+          restore-keys: ms-playwright-${{ runner.os }}-
+      - if: steps.site-scope.outputs.run_browser == 'true'
+        name: Install Playwright Chromium for the site browser test
         run: |
           # Bounded retry around Chromium + Ubuntu apt dep install so transient apt blips do not fail CI (#417).
           npm install --no-save --prefix /tmp/p90-pw playwright
@@ -71,10 +164,11 @@ jobs:
             echo "playwright install attempt $attempt failed; retrying in $((attempt * 15))s" >&2
             sleep $((attempt * 15))
           done
-      - name: Run site browser test (fixture hub, WebSocket, desk, JavaScript off, /next/ redirect)
+      - if: steps.site-scope.outputs.run_browser == 'true'
+        name: Run site browser test (fixture hub, WebSocket, desk, JavaScript off, /next/ redirect)
         run: NODE_PATH=/tmp/p90-pw/node_modules node tests/test_site_browser.mjs --write-screenshots "$RUNNER_TEMP/site-shots"
       - name: Upload site screenshots
-        if: always()
+        if: always() && steps.site-scope.outputs.run_browser == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: site-screenshots

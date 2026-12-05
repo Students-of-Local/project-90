@@ -346,7 +346,7 @@ class AdapterCase(ProviderCase):
         """Live 2026-12-01 failure: 540s cursor-agent timeout parked cursor-cli for 3600s."""
         import subprocess
 
-        self.assertGreaterEqual(CLI_TIMEOUT_SECONDS, 900)
+        self.assertGreaterEqual(CLI_TIMEOUT_SECONDS, 1800)
         seen_timeout: list[int] = []
 
         def fake_run(argv, **kwargs):

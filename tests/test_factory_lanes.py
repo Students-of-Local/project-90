@@ -156,11 +156,11 @@ class TestLaneConfig(unittest.TestCase):
 
 
 class AllowedLanes(unittest.TestCase):
-    """Existing prepaid credit lanes (Claude 2, Gemini), free lanes (OpenRouter, Cerebras), Synthetic, and
-    Cursor CLI may run for factory work (owner, 2026-12-01; claude-1 removed, 2026-12-02). Paid Anthropic plans
-    and the Claude CLI stay refused."""
+    """Existing prepaid credit lanes (Claude 2, Gemini), free lanes (OpenRouter, Cerebras) and Cursor CLI may run
+    for factory work (owner, 2026-12-01; claude-1 and synthetic removed, 2026-12-02). Paid Anthropic plans and the
+    Claude CLI stay refused."""
 
-    ALLOWED = {"claude-2", "gemini-1", "openrouter", "cerebras", "synthetic", "cursor-cli"}
+    ALLOWED = {"claude-2", "gemini-1", "openrouter", "cerebras", "cursor-cli"}
 
     def test_only_the_allowed_lanes_are_enabled(self) -> None:
         cfg = load_lanes()
@@ -245,7 +245,36 @@ class AllowedLanes(unittest.TestCase):
             path = Path(tmp) / "lanes.toml"
             for bad in (by_id, by_env):
                 path.write_text(bad, encoding="utf-8")
-                with self.assertRaisesRegex(ConfigError, "claude-1 was removed"):
+                with self.assertRaisesRegex(ConfigError, "was removed from the factory"):
+                    load_lanes(path)
+
+    def test_synthetic_is_removed_and_refused(self) -> None:
+        from p90.frame_label import LANES as FRAME_LANES
+
+        cfg = load_lanes()
+        self.assertNotIn("synthetic", cfg.lanes)
+        self.assertNotIn("P90_SYNTHETIC_KEY", {lane.key_env for lane in cfg.lanes.values()})
+        self.assertNotIn("synthetic", {c.lane for tiers in load_cascade(cfg).values() for tier in tiers for c in tier})
+        self.assertNotIn("synthetic", {lid for lanes in FRAME_LANES.values() for lid in lanes})
+        # A Lane built in code under the old id or key is refused at call time.
+        for bad_lane, reason in (
+            (replace(cfg.lanes["cursor-cli"], id="synthetic"), "lane 'synthetic' was removed from the factory"),
+            (replace(cfg.lanes["openrouter"], id="other", key_env="P90_SYNTHETIC_KEY"),
+             "lane 'other' uses P90_SYNTHETIC_KEY, a key that was removed from the factory"),
+        ):
+            with self.subTest(bad_lane.id):
+                self.assertEqual(refusal(bad_lane, "x:free", committed=D(0), worst=D(0), now=NOW), ("disabled", reason))
+        # A lanes.toml that adds it back, by id or by key, does not load.
+        by_id = (
+            '[lanes.synthetic]\nprovider = "openai"\nkind = "subscription"\nbase_url = "https://example.invalid/v1"\n'
+            'key_env = "P90_OTHER_KEY"\nmodels = ["m"]\n'
+        )
+        by_env = by_id.replace("[lanes.synthetic]", "[lanes.other]").replace("P90_OTHER_KEY", "P90_SYNTHETIC_KEY")
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "lanes.toml"
+            for bad in (by_id, by_env):
+                path.write_text(bad, encoding="utf-8")
+                with self.subTest(bad[:20]), self.assertRaisesRegex(ConfigError, "removed from the factory .owner"):
                     load_lanes(path)
 
     def test_no_lane_uses_the_claude_cli(self) -> None:

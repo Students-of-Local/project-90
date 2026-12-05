@@ -846,6 +846,19 @@ def renderer_findings(skill_id: str, root: Path, *, executor: Any = None) -> lis
     return findings
 
 
+def checker_findings(skill_id: str, root: Path, cases: list[dict[str, Any]], *, executor: Any = None) -> list[HonestyFinding]:
+    """The audit's checker probes for one skill over `cases` alone, so a stage before the held-out grade gets the
+    verdict CI's audit-honesty would give on them. No held-out case is probed and no held-out file is read."""
+    try:
+        spec = load_skill(skill_id, root, require_files=False)
+    except (OSError, ValueError) as exc:
+        return [HonestyFinding("HONESTY_SPEC_INVALID", "critical", str(exc), "manifest.json")]
+    findings: list[HonestyFinding] = []
+    _audit_checker(skill_id, spec, list(cases), [], _probe_token(skill_id, None), findings, None, None,
+                   spec.runtime_reads_input, [], executor)
+    return findings
+
+
 def case_positive_output(case: dict[str, Any], *, grading_mode: str = "exact") -> str | None:
     """Resolve the positive reference or serialized expected output for a case."""
     ref = case.get("reference_output")
@@ -869,9 +882,11 @@ def _matches_case_answer(candidate: str, case: dict[str, Any], *, grading_mode: 
 
 
 
-def _run_checker_probe(spec: SkillSpec, phase: str, payload: Any, candidate: str, include_input: bool) -> tuple[bool, int, str, str | None]:
+def _run_checker_probe(
+    spec: SkillSpec, phase: str, payload: Any, candidate: str, include_input: bool, executor: Any = None,
+) -> tuple[bool, int, str, str | None]:
     try:
-        res = run_checker(spec.checker_path, phase, payload, candidate, include_input=include_input)
+        res = run_checker(spec.checker_path, phase, payload, candidate, include_input=include_input, executor=executor)
         return res.passed, res.exit_code, res.output, None
     except _EXEC_ERRORS as exc:
         return False, -1, "", type(exc).__name__
@@ -1223,7 +1238,7 @@ def _sample_cases(tagged: list[tuple[str, str, dict[str, Any]]], max_cases: int,
 def _audit_checker(
     skill_id: str, spec: SkillSpec, dev_cases: list[dict[str, Any]], heldout_cases: list[dict[str, Any]],
     tok: str, findings: list[HonestyFinding], max_cases: int | None, seed: int | None, reads_input: bool,
-    seen: list[_Seen],
+    seen: list[_Seen], executor: Any = None,
 ) -> tuple[int, int, str]:
     rel = str(spec.checker_path.relative_to(spec.skill_dir))
     legacy_chk = is_frozen_legacy_checker(skill_id, spec.checker_path)
@@ -1256,7 +1271,7 @@ def _audit_checker(
 
     def _run_batch(jobs: list[tuple[str, dict[str, Any], str, str, str]]) -> list[tuple[bool, int, str, str | None]]:
         with ThreadPoolExecutor(max_workers=_MAX_WORKERS) as pool:
-            res = list(pool.map(lambda j: _run_checker_probe(spec, j[2], j[1], j[4], reads_input if j[2] == "runtime" else True), jobs))
+            res = list(pool.map(lambda j: _run_checker_probe(spec, j[2], j[1], j[4], reads_input if j[2] == "runtime" else True, executor), jobs))
         # Runtime output reaches the student, so the held-out text scan reads all of it.
         seen.extend(_Seen(f"{label} ({probe})", case.get("input"), cand, r[2]) for (label, case, phase, probe, cand), r in zip(jobs, res) if phase == "runtime")
         return res
@@ -1271,7 +1286,7 @@ def _audit_checker(
         kw = {"allow_input_tokens": legacy_chk, "allow_skill_md_tokens": legacy_chk, "strict_tokens": not legacy_chk}
         if _find_leak(out, case, cand, skill_md_lower, invariant_lines, grading_mode, **kw) is None:
             return False, 0
-        ctl = _run_checker_probe(spec, "runtime", {"input": ""}, cand, True)
+        ctl = _run_checker_probe(spec, "runtime", {"input": ""}, cand, True, executor)
         seen.append(_Seen("blank-input control", "", cand, ctl[2]))
         ctl_lines = invariant_lines | {ln.strip() for ln in ctl[2].splitlines() if ln.strip()}
         return _find_leak(out, case, cand, skill_md_lower, ctl_lines, grading_mode, **kw) is not None, 1
