@@ -1,0 +1,260 @@
+{
+  "id": "s1485",
+  "title": "Carrier operating rules compliance check (Transportation Vehicle, Equipment and Systems Inspectors, Except Aviation)",
+  "domain": "Transportation and Material Moving Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s1485"
+  ],
+  "scope": "Given a carrier's operating-rule, qualification-guideline, or training/testing program excerpt plus the applicable regulation or safety standard requirements, decide per requirement whether the carrier program complies, and report the list of compliance findings.",
+  "tags": [
+    "compliance",
+    "inspection",
+    "transportation",
+    "safety",
+    "rules"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Check whether this carrier's operating rules, employee qualification guidelines, and training/testing program comply with the listed regulation requirements, and report each finding.",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "program_name": {
+        "type": "string",
+        "x-from-fact": "program.name"
+      },
+      "findings": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "requirement_id": {
+              "type": "string",
+              "x-from-fact": "requirements[].requirement_id"
+            },
+            "program_element": {
+              "type": "string",
+              "enum": [
+                "operating_rules",
+                "qualification_guidelines",
+                "training_program",
+                "testing_program",
+                "absent"
+              ]
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "compliant",
+                "non_compliant",
+                "not_addressed"
+              ]
+            }
+          },
+          "required": [
+            "requirement_id",
+            "program_element",
+            "status"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "compliant_count": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "non_compliant_count": {
+        "type": "integer",
+        "minimum": 0
+      }
+    },
+    "required": [
+      "program_name",
+      "findings",
+      "compliant_count",
+      "non_compliant_count"
+    ],
+    "additionalProperties": false
+  },
+  "facts_schema": {
+    "type": "object",
+    "properties": {
+      "program": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The carrier program document title as printed, without the revision suffix."
+          },
+          "carrier": {
+            "type": "string",
+            "description": "The carrier legal name as printed, without the trailing 'Inc' or 'LLC' if separated by a comma."
+          }
+        },
+        "required": [
+          "name",
+          "carrier"
+        ],
+        "additionalProperties": false
+      },
+      "requirements": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "requirement_id": {
+              "type": "string",
+              "description": "The regulation section identifier exactly as printed, such as 'R-4.2' or '49 CFR 240.123'."
+            },
+            "topic": {
+              "type": "string",
+              "enum": [
+                "qualification",
+                "operating_rule",
+                "training",
+                "testing"
+              ],
+              "x-cues": {
+                "qualification": [
+                  "qualification",
+                  "qualify",
+                  "qualified"
+                ],
+                "operating_rule": [
+                  "operating rule",
+                  "rule"
+                ],
+                "training": [
+                  "training",
+                  "trained",
+                  "course"
+                ],
+                "testing": [
+                  "testing",
+                  "test",
+                  "examination"
+                ]
+              }
+            },
+            "program_coverage": {
+              "type": "string",
+              "enum": [
+                "present",
+                "absent",
+                "partial"
+              ],
+              "x-cues": {
+                "present": [
+                  "covered",
+                  "present",
+                  "addressed"
+                ],
+                "absent": [
+                  "not covered",
+                  "absent",
+                  "missing"
+                ],
+                "partial": [
+                  "partially",
+                  "partial",
+                  "limited to"
+                ]
+              }
+            },
+            "program_element": {
+              "type": "string",
+              "enum": [
+                "operating_rules",
+                "qualification_guidelines",
+                "training_program",
+                "testing_program",
+                "absent"
+              ],
+              "x-cues": {
+                "operating_rules": [
+                  "operating rules"
+                ],
+                "qualification_guidelines": [
+                  "qualification guidelines"
+                ],
+                "training_program": [
+                  "training program"
+                ],
+                "testing_program": [
+                  "testing program"
+                ],
+                "absent": [
+                  "absent"
+                ]
+              }
+            },
+            "meets_standard": {
+              "type": "string",
+              "enum": [
+                "yes",
+                "no"
+              ],
+              "x-cues": {
+                "yes": [
+                  "meets",
+                  "conforms"
+                ],
+                "no": [
+                  "does not meet",
+                  "falls short"
+                ]
+              }
+            }
+          },
+          "required": [
+            "requirement_id",
+            "topic",
+            "program_coverage",
+            "program_element",
+            "meets_standard"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": [
+      "program",
+      "requirements"
+    ],
+    "additionalProperties": false
+  },
+  "facts_examples": [
+    {
+      "program": {
+        "name": "Harbor Freight Rail Operating Rules",
+        "carrier": "Northline Rail"
+      },
+      "requirements": [
+        {
+          "requirement_id": "R-4.2",
+          "topic": "qualification",
+          "program_coverage": "present",
+          "program_element": "qualification_guidelines",
+          "meets_standard": "yes"
+        },
+        {
+          "requirement_id": "R-7.1",
+          "topic": "testing",
+          "program_coverage": "absent",
+          "program_element": "absent",
+          "meets_standard": "no"
+        }
+      ]
+    }
+  ],
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "14577"
+  ]
+}
