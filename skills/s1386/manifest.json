@@ -1,0 +1,321 @@
+{
+  "id": "s1386",
+  "title": "Computer Numerically Controlled Tool Programmers: Compare encoded tapes or computer printouts with original part",
+  "domain": "Production Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s1386"
+  ],
+  "scope": "Verify CNC tape or printout program instructions against blueprint specifications and tool requirements.",
+  "tags": [
+    "cnc",
+    "blueprint",
+    "g-code",
+    "verification",
+    "machining"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Compare the CNC program instructions from the tape or printout with the engineering blueprint specifications, flag any discrepancies, and report overall verification pass or fail status.",
+  "facts_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "program_id",
+      "part_number",
+      "coord_tolerance",
+      "blocks"
+    ],
+    "properties": {
+      "program_id": {
+        "type": "string",
+        "description": "the program identifier code (e.g. O1001)"
+      },
+      "part_number": {
+        "type": "string",
+        "description": "the engineering part number (e.g. PN-4421-A)"
+      },
+      "coord_tolerance": {
+        "type": "number",
+        "description": "acceptable coordinate deviation tolerance in inches"
+      },
+      "blocks": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "block_number",
+            "instruction_type",
+            "programmed_feed_ipm",
+            "specified_feed_ipm",
+            "programmed_speed_rpm",
+            "specified_speed_rpm",
+            "programmed_x",
+            "blueprint_x",
+            "programmed_y",
+            "blueprint_y",
+            "programmed_z",
+            "blueprint_z",
+            "programmed_tool_id",
+            "blueprint_tool_id",
+            "programmed_coolant",
+            "blueprint_coolant",
+            "programmed_op_code",
+            "blueprint_op_code"
+          ],
+          "properties": {
+            "block_number": {
+              "type": "string",
+              "description": "instruction line or sequence block number"
+            },
+            "instruction_type": {
+              "type": "string",
+              "description": "machining operation description label"
+            },
+            "programmed_feed_ipm": {
+              "type": "number",
+              "description": "feed rate in inches per minute on the printout"
+            },
+            "specified_feed_ipm": {
+              "type": "number",
+              "description": "feed rate specified on original manufacturing blueprint"
+            },
+            "programmed_speed_rpm": {
+              "type": "integer",
+              "description": "spindle speed in RPM on printout"
+            },
+            "specified_speed_rpm": {
+              "type": "integer",
+              "description": "spindle speed specified on original manufacturing blueprint"
+            },
+            "programmed_x": {
+              "type": "number",
+              "description": "X-axis target dimension in encoded block"
+            },
+            "blueprint_x": {
+              "type": "number",
+              "description": "X-axis coordinate per blueprint"
+            },
+            "programmed_y": {
+              "type": "number",
+              "description": "Y-axis target dimension in encoded block"
+            },
+            "blueprint_y": {
+              "type": "number",
+              "description": "Y-axis coordinate per blueprint"
+            },
+            "programmed_z": {
+              "type": "number",
+              "description": "Z-axis target dimension in encoded block"
+            },
+            "blueprint_z": {
+              "type": "number",
+              "description": "Z-axis coordinate per blueprint"
+            },
+            "programmed_tool_id": {
+              "type": "string",
+              "description": "tool number called in instruction block"
+            },
+            "blueprint_tool_id": {
+              "type": "string",
+              "description": "tool number called on blueprint tool list"
+            },
+            "programmed_coolant": {
+              "type": "string",
+              "enum": [
+                "FLOOD",
+                "MIST",
+                "THRU_SPINDLE",
+                "OFF"
+              ],
+              "x-cues": {
+                "FLOOD": [
+                  "flood coolant",
+                  "FLOOD",
+                  "M08"
+                ],
+                "MIST": [
+                  "mist coolant",
+                  "MIST",
+                  "M07"
+                ],
+                "THRU_SPINDLE": [
+                  "through spindle coolant",
+                  "TSC",
+                  "THRU_SPINDLE"
+                ],
+                "OFF": [
+                  "coolant off",
+                  "OFF",
+                  "M09"
+                ]
+              },
+              "description": "coolant status encoded on tape/printout"
+            },
+            "blueprint_coolant": {
+              "type": "string",
+              "enum": [
+                "FLOOD",
+                "MIST",
+                "THRU_SPINDLE",
+                "OFF"
+              ],
+              "x-cues": {
+                "FLOOD": [
+                  "flood coolant",
+                  "FLOOD",
+                  "M08"
+                ],
+                "MIST": [
+                  "mist coolant",
+                  "MIST",
+                  "M07"
+                ],
+                "THRU_SPINDLE": [
+                  "through spindle coolant",
+                  "TSC",
+                  "THRU_SPINDLE"
+                ],
+                "OFF": [
+                  "coolant off",
+                  "OFF",
+                  "M09"
+                ]
+              },
+              "description": "coolant mode specified on blueprint sheet"
+            },
+            "programmed_op_code": {
+              "type": "string",
+              "description": "canned cycle or preparatory code in instruction block"
+            },
+            "blueprint_op_code": {
+              "type": "string",
+              "description": "machining operation cycle indicated on blueprint process plan"
+            }
+          }
+        }
+      }
+    }
+  },
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "program_id",
+      "part_number",
+      "overall_status",
+      "block_verifications",
+      "discrepancy_count"
+    ],
+    "properties": {
+      "program_id": {
+        "type": "string",
+        "x-from-fact": "program_id",
+        "description": "the program identifier copied from facts"
+      },
+      "part_number": {
+        "type": "string",
+        "x-from-fact": "part_number",
+        "description": "the part number copied from facts"
+      },
+      "overall_status": {
+        "type": "string",
+        "enum": [
+          "VERIFIED_PASS",
+          "VERIFIED_FAIL"
+        ],
+        "description": "VERIFIED_PASS if zero discrepancies, else VERIFIED_FAIL"
+      },
+      "block_verifications": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "block_number",
+            "instruction_type",
+            "status",
+            "discrepancy_type"
+          ],
+          "properties": {
+            "block_number": {
+              "type": "string",
+              "x-from-fact": "blocks[].block_number",
+              "description": "the block sequence number copied from input facts"
+            },
+            "instruction_type": {
+              "type": "string",
+              "x-from-fact": "blocks[].instruction_type",
+              "description": "the instruction operation name copied from input facts"
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "MATCH",
+                "MISMATCH"
+              ],
+              "description": "MATCH if instruction matches blueprint, MISMATCH otherwise"
+            },
+            "discrepancy_type": {
+              "type": "string",
+              "enum": [
+                "NONE",
+                "FEED_RATE_MISMATCH",
+                "SPINDLE_SPEED_MISMATCH",
+                "COORDINATE_DIMENSION_MISMATCH",
+                "TOOL_CALL_MISMATCH",
+                "COOLANT_MODE_MISMATCH",
+                "OPERATION_SEQUENCE_MISMATCH"
+              ],
+              "description": "first discrepancy category detected, or NONE"
+            }
+          }
+        }
+      },
+      "discrepancy_count": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "total number of MISMATCH blocks found"
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "program_id": "O1002",
+      "part_number": "AERO-FLANGE-78",
+      "coord_tolerance": 0.0005,
+      "blocks": [
+        {
+          "block_number": "N0010",
+          "instruction_type": "ROUGH_FACE",
+          "programmed_feed_ipm": 12.5,
+          "specified_feed_ipm": 12.5,
+          "programmed_speed_rpm": 1800,
+          "specified_speed_rpm": 1800,
+          "programmed_x": 0.0,
+          "blueprint_x": 0.0,
+          "programmed_y": 0.0,
+          "blueprint_y": 0.0,
+          "programmed_z": 1.0,
+          "blueprint_z": 1.0,
+          "programmed_tool_id": "T01",
+          "blueprint_tool_id": "T01",
+          "programmed_coolant": "FLOOD",
+          "blueprint_coolant": "FLOOD",
+          "programmed_op_code": "G00",
+          "blueprint_op_code": "G00"
+        }
+      ]
+    }
+  ],
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "11964"
+  ]
+}
