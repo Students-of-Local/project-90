@@ -1,0 +1,161 @@
+{
+  "id": "s0537",
+  "title": "Geneticists: create or use statistical models for the analysis of genetic data",
+  "domain": "life-science-statistics",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0537"
+  ],
+  "scope": "Given a genetic association dataset summary (allele counts by genotype group, sample sizes, covariates), fit or apply a simple statistical model (logistic regression odds ratio with confidence interval, or a Hardy-Weinberg equilibrium test) and report the model estimate, interval and test result.",
+  "tags": [
+    "genetics",
+    "statistics",
+    "association",
+    "hardy-weinberg",
+    "odds-ratio"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Given allele and genotype counts for cases and controls, compute the allelic odds ratio with a 95% confidence interval and test Hardy-Weinberg equilibrium in controls. Return JSON.",
+  "facts_schema": {
+    "type": "object",
+    "required": [
+      "study",
+      "cases",
+      "controls",
+      "hwe_group"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "study": {
+        "type": "string",
+        "description": "The study name exactly as written in the header, including any trailing words such as 'Cohort' (for example `Harbor Valley Cohort`)."
+      },
+      "cases": {
+        "type": "object",
+        "required": [
+          "AA",
+          "Aa",
+          "aa"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "AA": {
+            "type": "integer",
+            "description": "Count of case samples with genotype AA."
+          },
+          "Aa": {
+            "type": "integer",
+            "description": "Count of case samples with genotype Aa."
+          },
+          "aa": {
+            "type": "integer",
+            "description": "Count of case samples with genotype aa."
+          }
+        }
+      },
+      "controls": {
+        "type": "object",
+        "required": [
+          "AA",
+          "Aa",
+          "aa"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "AA": {
+            "type": "integer",
+            "description": "Count of control samples with genotype AA."
+          },
+          "Aa": {
+            "type": "integer",
+            "description": "Count of control samples with genotype Aa."
+          },
+          "aa": {
+            "type": "integer",
+            "description": "Count of control samples with genotype aa."
+          }
+        }
+      },
+      "hwe_group": {
+        "type": "string",
+        "enum": [
+          "controls",
+          "cases"
+        ],
+        "x-cues": {
+          "controls": [
+            "control",
+            "unaffected"
+          ],
+          "cases": [
+            "case",
+            "affected"
+          ]
+        },
+        "description": "Which group the Hardy-Weinberg test is applied to."
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "study": "Harbor Valley Cohort",
+      "cases": {
+        "AA": 120,
+        "Aa": 210,
+        "aa": 90
+      },
+      "controls": {
+        "AA": 150,
+        "Aa": 200,
+        "aa": 70
+      },
+      "hwe_group": "controls"
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "study",
+      "allelic_odds_ratio",
+      "ci_low",
+      "ci_high",
+      "hwe_p_value_within_limit"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "study": {
+        "type": "string",
+        "x-from-fact": "study"
+      },
+      "allelic_odds_ratio": {
+        "type": "number",
+        "minimum": 0
+      },
+      "ci_low": {
+        "type": "number",
+        "minimum": 0
+      },
+      "ci_high": {
+        "type": "number",
+        "minimum": 0
+      },
+      "hwe_p_value_within_limit": {
+        "type": "string",
+        "enum": [
+          "yes",
+          "no"
+        ]
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "16837"
+  ]
+}
