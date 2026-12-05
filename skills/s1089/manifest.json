@@ -1,0 +1,224 @@
+{
+  "id": "s1089",
+  "title": "Customer Service Representatives: Check to ensure that appropriate changes were made to resolve customers' problems.",
+  "domain": "office-admin",
+  "version": "0.1.0",
+  "fulfills": [
+    "s1089"
+  ],
+  "scope": "Given a customer service ticket record with the reported problem, the change log of corrective actions, and the post-change verification readings, decide whether the changes resolved the problem and report the verification result.",
+  "tags": [
+    "customer-service",
+    "verification",
+    "ticket-review"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Check whether the changes made on a customer ticket actually resolved the customer's problem, using the change log and the post-change readings.",
+  "facts_schema": {
+    "type": "object",
+    "required": [
+      "ticket",
+      "problem",
+      "changes",
+      "checks"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "ticket": {
+        "type": "object",
+        "required": [
+          "ticket_id",
+          "customer"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "ticket_id": {
+            "type": "string",
+            "description": "the ticket identifier exactly as written (e.g. `TKT-40213`)"
+          },
+          "customer": {
+            "type": "string",
+            "description": "the customer name exactly as written, without any honorific"
+          }
+        }
+      },
+      "problem": {
+        "type": "object",
+        "required": [
+          "category",
+          "reported_value",
+          "target_value"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "category": {
+            "type": "string",
+            "enum": [
+              "billing",
+              "connectivity",
+              "delivery",
+              "account_access"
+            ],
+            "x-cues": {
+              "billing": [
+                "overcharged",
+                "invoice",
+                "billing"
+              ],
+              "connectivity": [
+                "no signal",
+                "outage",
+                "connection"
+              ],
+              "delivery": [
+                "not delivered",
+                "late delivery",
+                "delivery"
+              ],
+              "account_access": [
+                "locked out",
+                "password",
+                "login"
+              ]
+            }
+          },
+          "reported_value": {
+            "type": "number",
+            "description": "the numeric reading the customer reported as wrong, as written"
+          },
+          "target_value": {
+            "type": "number",
+            "description": "the numeric reading the service agreement promises, as written"
+          }
+        }
+      },
+      "changes": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "change_id",
+            "action",
+            "applied_on"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "change_id": {
+              "type": "string",
+              "description": "the change-log identifier exactly as written"
+            },
+            "action": {
+              "type": "string",
+              "description": "the action description exactly as written in the change log"
+            },
+            "applied_on": {
+              "type": "string",
+              "description": "the date the change was applied, written as `YYYY-MM-DD`"
+            }
+          }
+        }
+      },
+      "checks": {
+        "type": "object",
+        "required": [
+          "verified",
+          "post_change_value",
+          "checked_on"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "verified": {
+            "type": "string",
+            "enum": [
+              "yes",
+              "no"
+            ],
+            "x-cues": {
+              "yes": [
+                "verified: yes",
+                "confirmed"
+              ],
+              "no": [
+                "verified: no",
+                "not confirmed"
+              ]
+            }
+          },
+          "post_change_value": {
+            "type": "number",
+            "description": "the post-change reading as written"
+          },
+          "checked_on": {
+            "type": "string",
+            "description": "the verification date written as `YYYY-MM-DD`"
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "ticket": {
+        "ticket_id": "TKT-40213",
+        "customer": "Mara Quillon"
+      },
+      "problem": {
+        "category": "billing",
+        "reported_value": 129.5,
+        "target_value": 99.0
+      },
+      "changes": [
+        {
+          "change_id": "CHG-771",
+          "action": "rebated overcharge on invoice",
+          "applied_on": "2026-03-02"
+        }
+      ],
+      "checks": {
+        "verified": "yes",
+        "post_change_value": 99.0,
+        "checked_on": "2026-03-04"
+      }
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "ticket_id",
+      "resolved",
+      "post_change_value",
+      "verification_date"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "ticket_id": {
+        "type": "string",
+        "x-from-fact": "ticket.ticket_id"
+      },
+      "resolved": {
+        "type": "string",
+        "enum": [
+          "resolved",
+          "not_resolved"
+        ]
+      },
+      "post_change_value": {
+        "type": "number"
+      },
+      "verification_date": {
+        "type": "string",
+        "format": "date"
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "2580"
+  ]
+}
