@@ -1,0 +1,441 @@
+{
+  "id": "s0470",
+  "title": "Electrical and Electronics Drafters: Generate computer tapes of final layout design to produce layered photo masks",
+  "domain": "Architecture and Engineering Occupations",
+  "version": "0.2.0",
+  "fulfills": [
+    "s0470"
+  ],
+  "scope": "From a photoplot tape request sheet (final PCB layout status, output medium, plotter input format, layer file table with function, side, stack position and record counts, board outline, reel capacity) produce the tape job: release decision, tape format, film or mask stock, per-layer plot instructions (polarity, mirroring, plot order, drill files skipped), media count and tape reel count, as one JSON object.",
+  "tags": [
+    "photoplot",
+    "photomask",
+    "gerber",
+    "PCB layout",
+    "drafting",
+    "artwork tape"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is a photoplot tape request sheet for a finished circuit board layout. Prepare the computer tape job that will produce the layered photo masks or photoplot the design onto film: say whether to release, the tape format, the film or mask stock, how each layer is plotted, and how many media pieces and tape reels are needed.",
+  "facts_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "board_name",
+      "design_status",
+      "open_drc",
+      "medium",
+      "emulsion",
+      "plotter_input",
+      "board_width_in",
+      "board_height_in",
+      "film_sets",
+      "reel_capacity",
+      "layers"
+    ],
+    "properties": {
+      "board_name": {
+        "type": "string",
+        "description": "The board name exactly as written on the request sheet, including its part code and words, with no label and no revision (`PX-210 Motor Driver`)."
+      },
+      "design_status": {
+        "type": "string",
+        "enum": [
+          "final",
+          "draft"
+        ],
+        "x-cues": {
+          "final": [
+            "Layout status: FINAL",
+            "released as final",
+            "final layout"
+          ],
+          "draft": [
+            "Layout status: DRAFT",
+            "not yet released",
+            "draft layout"
+          ]
+        },
+        "description": "Whether the layout is released as the final design (final) or is still a working draft (draft)."
+      },
+      "open_drc": {
+        "type": "integer",
+        "description": "Count of open design rule check violations stated on the sheet, as a whole number (0 when none)."
+      },
+      "medium": {
+        "type": "string",
+        "enum": [
+          "photomask",
+          "film"
+        ],
+        "x-cues": {
+          "photomask": [
+            "glass photomask plates",
+            "layered photomasks",
+            "photomask"
+          ],
+          "film": [
+            "photoplot onto film",
+            "photoplot film",
+            "film artwork"
+          ]
+        },
+        "description": "What the tapes will produce: photomask plates (photomask) or photoplotted film (film)."
+      },
+      "emulsion": {
+        "type": "string",
+        "enum": [
+          "emulsion_down",
+          "emulsion_up"
+        ],
+        "x-cues": {
+          "emulsion_down": [
+            "emulsion down",
+            "RRED"
+          ],
+          "emulsion_up": [
+            "emulsion up",
+            "RREU"
+          ]
+        },
+        "description": "Which way the emulsion faces when the media is exposed."
+      },
+      "plotter_input": {
+        "type": "string",
+        "enum": [
+          "rs274x",
+          "rs274d"
+        ],
+        "x-cues": {
+          "rs274x": [
+            "RS-274X",
+            "embedded apertures",
+            "extended Gerber"
+          ],
+          "rs274d": [
+            "RS-274D",
+            "separate aperture file",
+            "standard Gerber"
+          ]
+        },
+        "description": "The data format the photoplotter reads: extended Gerber with apertures inside the data (rs274x) or standard Gerber with a separate aperture list (rs274d)."
+      },
+      "board_width_in": {
+        "type": "number",
+        "description": "Board outline width in inches as written, number only (`4.5`)."
+      },
+      "board_height_in": {
+        "type": "number",
+        "description": "Board outline height in inches as written, number only (`3.25`)."
+      },
+      "film_sets": {
+        "type": "integer",
+        "description": "Number of complete sets of film or masks requested, whole number."
+      },
+      "reel_capacity": {
+        "type": "integer",
+        "description": "Records one tape reel holds, digits only with thousands commas removed (`40,000` is 40000)."
+      },
+      "layers": {
+        "type": "array",
+        "description": "One entry per row of the layer file table, in the order printed.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "file_name",
+            "function",
+            "side",
+            "stack_position",
+            "records"
+          ],
+          "properties": {
+            "file_name": {
+              "type": "string",
+              "description": "The layer file name exactly as printed, with its extension and original capitalization (`PX210_TOP.gbr`)."
+            },
+            "function": {
+              "type": "string",
+              "enum": [
+                "signal",
+                "plane",
+                "soldermask",
+                "silkscreen",
+                "drill"
+              ],
+              "x-cues": {
+                "signal": [
+                  "signal",
+                  "routing layer"
+                ],
+                "plane": [
+                  "plane",
+                  "power plane",
+                  "ground plane"
+                ],
+                "soldermask": [
+                  "soldermask",
+                  "solder mask"
+                ],
+                "silkscreen": [
+                  "silkscreen",
+                  "legend"
+                ],
+                "drill": [
+                  "drill",
+                  "NC drill"
+                ]
+              },
+              "description": "What the layer is for."
+            },
+            "side": {
+              "type": "string",
+              "enum": [
+                "top",
+                "bottom",
+                "inner"
+              ],
+              "x-cues": {
+                "top": [
+                  "top",
+                  "component side"
+                ],
+                "bottom": [
+                  "bottom",
+                  "solder side"
+                ],
+                "inner": [
+                  "inner",
+                  "internal"
+                ]
+              },
+              "description": "Which side of the board the layer belongs to."
+            },
+            "stack_position": {
+              "type": "integer",
+              "description": "Stack position number of the layer as printed; unique per layer."
+            },
+            "records": {
+              "type": "integer",
+              "description": "Number of tape records in the layer file, digits only with thousands commas removed (`12,400` is 12400)."
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "board_name": "PX-210 Motor Driver",
+      "design_status": "final",
+      "open_drc": 0,
+      "medium": "film",
+      "emulsion": "emulsion_down",
+      "plotter_input": "rs274x",
+      "board_width_in": 4.5,
+      "board_height_in": 3.25,
+      "film_sets": 2,
+      "reel_capacity": 40000,
+      "layers": [
+        {
+          "file_name": "PX210_BOT.gbr",
+          "function": "signal",
+          "side": "bottom",
+          "stack_position": 3,
+          "records": 12400
+        },
+        {
+          "file_name": "PX210_TOP.gbr",
+          "function": "signal",
+          "side": "top",
+          "stack_position": 1,
+          "records": 15200
+        },
+        {
+          "file_name": "PX210_GND.gbr",
+          "function": "plane",
+          "side": "inner",
+          "stack_position": 2,
+          "records": 6100
+        },
+        {
+          "file_name": "PX210_SMT.gbr",
+          "function": "soldermask",
+          "side": "top",
+          "stack_position": 4,
+          "records": 3300
+        },
+        {
+          "file_name": "PX210_DRL.drl",
+          "function": "drill",
+          "side": "top",
+          "stack_position": 5,
+          "records": 2050
+        }
+      ]
+    },
+    {
+      "board_name": "Lantern Sensor Hub",
+      "design_status": "draft",
+      "open_drc": 3,
+      "medium": "photomask",
+      "emulsion": "emulsion_up",
+      "plotter_input": "rs274d",
+      "board_width_in": 6.2,
+      "board_height_in": 3.1,
+      "film_sets": 1,
+      "reel_capacity": 25000,
+      "layers": [
+        {
+          "file_name": "LSH_L2_sig.art",
+          "function": "signal",
+          "side": "inner",
+          "stack_position": 2,
+          "records": 21800
+        },
+        {
+          "file_name": "LSH_L1_sig.art",
+          "function": "signal",
+          "side": "top",
+          "stack_position": 1,
+          "records": 18900
+        },
+        {
+          "file_name": "LSH_SILK.art",
+          "function": "silkscreen",
+          "side": "bottom",
+          "stack_position": 3,
+          "records": 4700
+        }
+      ]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "board_name",
+      "release",
+      "tape_format",
+      "film_stock",
+      "layers",
+      "media_total",
+      "tape_records_total",
+      "reels"
+    ],
+    "properties": {
+      "board_name": {
+        "type": "string",
+        "x-from-fact": "board_name",
+        "description": "Board name copied from the sheet."
+      },
+      "release": {
+        "type": "string",
+        "enum": [
+          "write_tapes",
+          "hold"
+        ],
+        "description": "write_tapes when the layout is final and has 0 open DRC violations; otherwise hold."
+      },
+      "tape_format": {
+        "type": "string",
+        "enum": [
+          "rs274x",
+          "rs274d_with_aperture_file"
+        ],
+        "description": "Format of the tape data."
+      },
+      "film_stock": {
+        "type": "string",
+        "enum": [
+          "film_12x18",
+          "film_18x24",
+          "film_24x36",
+          "mask_5x5",
+          "mask_7x7",
+          "mask_9x9",
+          "oversize"
+        ],
+        "description": "Smallest stock that holds the board plus a 1 inch border on every side."
+      },
+      "layers": {
+        "type": "array",
+        "description": "One entry per source layer, in input order.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "file_name",
+            "action",
+            "polarity",
+            "mirror",
+            "plot_order"
+          ],
+          "properties": {
+            "file_name": {
+              "type": "string",
+              "x-from-fact": "layers[].file_name",
+              "description": "Layer file name copied from the table."
+            },
+            "action": {
+              "type": "string",
+              "enum": [
+                "plot",
+                "skip"
+              ],
+              "description": "plot for every layer except drill; skip for drill layers."
+            },
+            "polarity": {
+              "type": "string",
+              "enum": [
+                "positive",
+                "negative",
+                "none"
+              ],
+              "description": "Plot polarity by function rule; none for skipped layers."
+            },
+            "mirror": {
+              "type": "string",
+              "enum": [
+                "mirrored",
+                "right_reading",
+                "none"
+              ],
+              "description": "Mirroring by emulsion and side rule; none for skipped layers."
+            },
+            "plot_order": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Plot sequence 1..n among plotted layers by ascending stack position; 0 for skipped layers."
+            }
+          }
+        }
+      },
+      "media_total": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Plotted layers times film sets."
+      },
+      "tape_records_total": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Sum of records of plotted layers."
+      },
+      "reels": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Tape reels needed, total records divided by reel capacity, rounded up."
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "21960"
+  ]
+}
