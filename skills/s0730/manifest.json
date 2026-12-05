@@ -1,0 +1,200 @@
+{
+  "id": "s0730",
+  "title": "Film and Video Editors: Verify key numbers and time codes on materials.",
+  "domain": "Arts, Design, Entertainment, Sports, and Media Occupations",
+  "version": "0.2.0",
+  "fulfills": [
+    "s0730"
+  ],
+  "scope": "Given a cut list (clip name, key number, source in, source out, listed duration, frame rate) and a lab report with key numbers, verify each clip's key number and time codes and return one status pair per clip as JSON.",
+  "tags": [
+    "film editing",
+    "key numbers",
+    "time codes",
+    "verification",
+    "EDL"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1800,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is a cut list and a lab report for a reel. Check every clip's key number against the lab report and check its time codes. Tell me which clips are wrong and why.",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "clips": {
+        "type": "array",
+        "minItems": 1,
+        "items": {
+          "type": "object",
+          "properties": {
+            "clip_name": {
+              "type": "string",
+              "x-from-fact": "clips[].clip_name",
+              "description": "The clip name copied exactly from the cut list."
+            },
+            "key_number_status": {
+              "type": "string",
+              "enum": [
+                "match",
+                "mismatch",
+                "malformed"
+              ],
+              "description": "malformed = cut-list key number breaks the format rule; mismatch = well-formed but different from the lab report; match = well-formed and identical to the lab report."
+            },
+            "timecode_status": {
+              "type": "string",
+              "enum": [
+                "ok",
+                "invalid_code",
+                "out_before_in",
+                "duration_error"
+              ],
+              "description": "First rule that applies: invalid_code, out_before_in, duration_error, else ok."
+            }
+          },
+          "required": [
+            "clip_name",
+            "key_number_status",
+            "timecode_status"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": [
+      "clips"
+    ],
+    "additionalProperties": false
+  },
+  "facts_schema": {
+    "type": "object",
+    "properties": {
+      "frame_rate": {
+        "type": "string",
+        "enum": [
+          "24",
+          "25",
+          "30"
+        ],
+        "x-cues": {
+          "24": [
+            "24 fps",
+            "24fps",
+            "24 fps NDF"
+          ],
+          "25": [
+            "25 fps",
+            "25fps",
+            "25 fps NDF"
+          ],
+          "30": [
+            "30 fps",
+            "30fps",
+            "30 fps NDF"
+          ]
+        },
+        "description": "Non-drop-frame timecode rate stated in the header of the cut list, in frames per second."
+      },
+      "clips": {
+        "type": "array",
+        "minItems": 1,
+        "description": "One entry per clip, in cut-list order. Shown in the input as a cut list (one row per clip with name, key number, source in, source out, listed duration) plus a separate lab or negative report that lists the key number printed for each clip name. Lab rows may be in a different order and the document may carry notes, reel headers and comments.",
+        "items": {
+          "type": "object",
+          "properties": {
+            "clip_name": {
+              "type": "string",
+              "description": "Clip name exactly as written in the cut list, with original capitalization and spaces (Harbor Pier Wide)."
+            },
+            "key_number_cut": {
+              "type": "string",
+              "description": "Key number exactly as written on the cut-list row, characters and spaces unchanged, including any frame offset after the plus sign (KJ 23 4567 8901+12). May be deliberately malformed."
+            },
+            "key_number_lab": {
+              "type": "string",
+              "description": "Key number for the same clip exactly as printed on the lab report, characters and spaces unchanged (KJ 23 4567 8901+12)."
+            },
+            "tc_in": {
+              "type": "string",
+              "description": "Source IN timecode of the cut-list row in the form HH:MM:SS:FF exactly as written (01:02:03:04). May contain an impossible field."
+            },
+            "tc_out": {
+              "type": "string",
+              "description": "Source OUT timecode of the cut-list row in the form HH:MM:SS:FF exactly as written (01:02:05:10)."
+            },
+            "tc_duration": {
+              "type": "string",
+              "description": "Duration listed on the cut-list row in the form HH:MM:SS:FF exactly as written (00:00:02:06)."
+            }
+          },
+          "required": [
+            "clip_name",
+            "key_number_cut",
+            "key_number_lab",
+            "tc_in",
+            "tc_out",
+            "tc_duration"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": [
+      "frame_rate",
+      "clips"
+    ],
+    "additionalProperties": false
+  },
+  "facts_examples": [
+    {
+      "frame_rate": "24",
+      "clips": [
+        {
+          "clip_name": "Harbor Pier Wide",
+          "key_number_cut": "KJ 23 4567 8901+12",
+          "key_number_lab": "KJ 23 4567 8901+12",
+          "tc_in": "01:02:03:04",
+          "tc_out": "01:02:05:10",
+          "tc_duration": "00:00:02:06"
+        },
+        {
+          "clip_name": "Dock Crane Close",
+          "key_number_cut": "KJ 23 4567 8911+12",
+          "key_number_lab": "KJ 23 4567 8901+12",
+          "tc_in": "00:10:00:05",
+          "tc_out": "00:10:03:30",
+          "tc_duration": "00:00:03:25"
+        }
+      ]
+    },
+    {
+      "frame_rate": "25",
+      "clips": [
+        {
+          "clip_name": "Market Street Pan",
+          "key_number_cut": "KN 41 0022 3380+16",
+          "key_number_lab": "KN 41 0022 3380+06",
+          "tc_in": "02:15:10:00",
+          "tc_out": "02:15:08:12",
+          "tc_duration": "00:00:01:00"
+        },
+        {
+          "clip_name": "Rooftop Dusk",
+          "key_number_cut": "KN 41 0022 3395+03",
+          "key_number_lab": "KN 41 0022 3395+03",
+          "tc_in": "02:20:00:00",
+          "tc_out": "02:20:04:00",
+          "tc_duration": "00:00:03:24"
+        }
+      ]
+    }
+  ],
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "4056"
+  ]
+}
