@@ -1,0 +1,180 @@
+{
+  "id": "s1269",
+  "title": "Policy change review: determine whether a policy change is needed and its effect",
+  "domain": "Office and Administrative Support Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s1269"
+  ],
+  "scope": "Given a policyholder or agent letter plus an excerpt of the original application and related company document lines, decide whether a policy change is needed and state its effect (premium change and coverage effect).",
+  "tags": [
+    "insurance",
+    "policy",
+    "endorsement",
+    "claims-clerk"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "change_needed",
+      "change_type",
+      "premium_change_usd",
+      "new_annual_premium_usd",
+      "effective_date",
+      "coverage_effect"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "change_needed": {
+        "type": "string",
+        "enum": [
+          "yes",
+          "no"
+        ]
+      },
+      "change_type": {
+        "type": "string",
+        "enum": [
+          "coverage_increase",
+          "coverage_decrease",
+          "address_correction",
+          "vehicle_or_property_update",
+          "none"
+        ]
+      },
+      "premium_change_usd": {
+        "type": "number"
+      },
+      "new_annual_premium_usd": {
+        "type": "number"
+      },
+      "effective_date": {
+        "type": "string",
+        "format": "date"
+      },
+      "coverage_effect": {
+        "type": "string",
+        "enum": [
+          "broadened",
+          "narrowed",
+          "unchanged"
+        ]
+      }
+    }
+  },
+  "facts_schema": {
+    "type": "object",
+    "required": [
+      "request_kind",
+      "policy_annual_premium_usd",
+      "requested_coverage_limit_usd",
+      "current_coverage_limit_usd",
+      "premium_rate_per_1000_usd",
+      "request_effective_date",
+      "letter_mentions_change"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "request_kind": {
+        "type": "string",
+        "enum": [
+          "raise_limit",
+          "lower_limit",
+          "correct_address",
+          "update_vehicle",
+          "no_request"
+        ],
+        "x-cues": {
+          "raise_limit": [
+            "increase coverage",
+            "raise the limit",
+            "additional coverage"
+          ],
+          "lower_limit": [
+            "reduce coverage",
+            "lower the limit",
+            "decrease coverage"
+          ],
+          "correct_address": [
+            "address correction",
+            "new mailing address",
+            "moved to"
+          ],
+          "update_vehicle": [
+            "replace the vehicle",
+            "update vehicle",
+            "new vehicle"
+          ],
+          "no_request": [
+            "no change",
+            "just checking",
+            "for our records"
+          ]
+        },
+        "description": "The change the letter asks for, one of the cue-matched values."
+      },
+      "policy_annual_premium_usd": {
+        "type": "number",
+        "description": "Current annual premium in dollars as written in the policy schedule."
+      },
+      "requested_coverage_limit_usd": {
+        "type": "number",
+        "description": "Coverage limit the letter requests, in dollars, digits only."
+      },
+      "current_coverage_limit_usd": {
+        "type": "number",
+        "description": "Coverage limit on the original application, in dollars."
+      },
+      "premium_rate_per_1000_usd": {
+        "type": "number",
+        "description": "Premium charged per 1000 dollars of coverage, as stated in the rating table."
+      },
+      "request_effective_date": {
+        "type": "string",
+        "description": "Effective date the letter requests, written as YYYY-MM-DD."
+      },
+      "letter_mentions_change": {
+        "type": "string",
+        "enum": [
+          "yes",
+          "no"
+        ],
+        "x-cues": {
+          "yes": [
+            "please change",
+            "we request",
+            "effective"
+          ],
+          "no": [
+            "no action needed",
+            "for your records only"
+          ]
+        },
+        "description": "Whether the letter asks for a change at all."
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "request_kind": "raise_limit",
+      "policy_annual_premium_usd": 1200,
+      "requested_coverage_limit_usd": 300000,
+      "current_coverage_limit_usd": 200000,
+      "premium_rate_per_1000_usd": 4,
+      "request_effective_date": "2026-04-01",
+      "letter_mentions_change": "yes"
+    }
+  ],
+  "bare_prompt": "Read this policyholder letter and the original application lines. Decide whether a policy change is needed, the premium change, and the coverage effect.",
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "23325"
+  ]
+}
