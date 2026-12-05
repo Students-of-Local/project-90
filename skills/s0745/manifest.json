@@ -1,0 +1,265 @@
+{
+  "id": "s0745",
+  "title": "Graphic Designers: Maintain archive of images, photos, or previous work products.",
+  "domain": "Arts, Design, Entertainment, Sports, and Media Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0745"
+  ],
+  "scope": "Given a design studio archive intake register (one row per file) and a stale-draft cutoff date, decide for every file whether to archive it (and into which archive folder), keep it active, delete it as a duplicate, or hold it for an image-rights review, then tally the actions.",
+  "tags": [
+    "graphic design",
+    "archive",
+    "file management",
+    "images",
+    "photos",
+    "work products"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 2048,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is our studio's archive intake register of design files, photos and past work. Tell me, for each file, whether it should be archived (and where), kept active, deleted, or held for a rights review.",
+  "facts_schema": {
+    "type": "object",
+    "properties": {
+      "stale_before": {
+        "type": "string",
+        "description": "The cutoff date from the archive policy line, written exactly as in the input in YYYY-MM-DD form (`2024-03-01`). Working drafts last modified before this date are stale."
+      },
+      "files": {
+        "type": "array",
+        "description": "One entry per register row, in the order the rows appear in the input.",
+        "items": {
+          "type": "object",
+          "properties": {
+            "file_name": {
+              "type": "string",
+              "description": "The full file name exactly as written in the register, with spaces, capitalization and extension (`Harbor Supply Co Logo Final.ai`). No quotes, no folder path."
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "final artwork",
+                "working draft",
+                "photo",
+                "duplicate copy"
+              ],
+              "description": "What the file is, from the register's type column.",
+              "x-cues": {
+                "final artwork": [
+                  "final artwork",
+                  "delivered final"
+                ],
+                "working draft": [
+                  "working draft",
+                  "WIP file"
+                ],
+                "photo": [
+                  "photograph",
+                  "photo shoot image"
+                ],
+                "duplicate copy": [
+                  "duplicate copy",
+                  "dupe"
+                ]
+              }
+            },
+            "last_modified": {
+              "type": "string",
+              "description": "The date the file was last modified, exactly as written in the register in YYYY-MM-DD form (`2024-02-11`)."
+            },
+            "approval": {
+              "type": "string",
+              "enum": [
+                "signed off",
+                "awaiting sign-off"
+              ],
+              "description": "Client approval state from the register's status column.",
+              "x-cues": {
+                "signed off": [
+                  "client signed off",
+                  "sign-off received"
+                ],
+                "awaiting sign-off": [
+                  "awaiting sign-off",
+                  "sign-off pending"
+                ]
+              }
+            },
+            "license": {
+              "type": "string",
+              "enum": [
+                "owned",
+                "licensed",
+                "license expired"
+              ],
+              "description": "Image-rights state from the register's rights column.",
+              "x-cues": {
+                "owned": [
+                  "owned in-house",
+                  "own work"
+                ],
+                "licensed": [
+                  "stock license active",
+                  "license current"
+                ],
+                "license expired": [
+                  "stock license expired",
+                  "license lapsed"
+                ]
+              }
+            }
+          },
+          "required": [
+            "file_name",
+            "kind",
+            "last_modified",
+            "approval",
+            "license"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": [
+      "stale_before",
+      "files"
+    ],
+    "additionalProperties": false
+  },
+  "facts_examples": [
+    {
+      "stale_before": "2024-03-01",
+      "files": [
+        {
+          "file_name": "Harbor Supply Co Logo Final.ai",
+          "kind": "final artwork",
+          "last_modified": "2024-02-11",
+          "approval": "signed off",
+          "license": "owned"
+        },
+        {
+          "file_name": "Harbor Supply Co Banner v2.psd",
+          "kind": "working draft",
+          "last_modified": "2024-01-20",
+          "approval": "awaiting sign-off",
+          "license": "owned"
+        },
+        {
+          "file_name": "Harbor Supply Co Banner v2 copy.psd",
+          "kind": "duplicate copy",
+          "last_modified": "2024-04-02",
+          "approval": "awaiting sign-off",
+          "license": "owned"
+        },
+        {
+          "file_name": "Dock Photo 0412.jpg",
+          "kind": "photo",
+          "last_modified": "2024-04-12",
+          "approval": "awaiting sign-off",
+          "license": "license expired"
+        },
+        {
+          "file_name": "Brochure Cover Final.pdf",
+          "kind": "final artwork",
+          "last_modified": "2024-05-01",
+          "approval": "awaiting sign-off",
+          "license": "licensed"
+        }
+      ]
+    },
+    {
+      "stale_before": "2023-09-15",
+      "files": [
+        {
+          "file_name": "Quillon Depot Poster.indd",
+          "kind": "working draft",
+          "last_modified": "2023-09-15",
+          "approval": "awaiting sign-off",
+          "license": "licensed"
+        },
+        {
+          "file_name": "team_portrait_07.tif",
+          "kind": "photo",
+          "last_modified": "2023-11-02",
+          "approval": "signed off",
+          "license": "owned"
+        }
+      ]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "files": {
+        "type": "array",
+        "minItems": 1,
+        "items": {
+          "type": "object",
+          "properties": {
+            "file_name": {
+              "type": "string",
+              "x-from-fact": "files[].file_name"
+            },
+            "action": {
+              "type": "string",
+              "enum": [
+                "archive",
+                "keep_active",
+                "delete",
+                "hold_for_rights"
+              ]
+            },
+            "folder": {
+              "type": "string",
+              "enum": [
+                "finals",
+                "photos",
+                "source_files",
+                "none"
+              ]
+            }
+          },
+          "required": [
+            "file_name",
+            "action",
+            "folder"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "archived_count": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "deleted_count": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "held_count": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "kept_active_count": {
+        "type": "integer",
+        "minimum": 0
+      }
+    },
+    "required": [
+      "files",
+      "archived_count",
+      "deleted_count",
+      "held_count",
+      "kept_active_count"
+    ],
+    "additionalProperties": false
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "15228"
+  ]
+}
