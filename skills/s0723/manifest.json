@@ -1,0 +1,271 @@
+{
+  "id": "s0723",
+  "title": "Broadcast Technicians: Regulate the fidelity, brightness, and contrast of video transmissions, using video console",
+  "domain": "Arts, Design, Entertainment, Sports, and Media Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0723"
+  ],
+  "scope": "Given a video console readout log for one transmission (fidelity, brightness and contrast readings against their configured limits), decide the adjustment status of each parameter and the overall transmission regulation outcome.",
+  "tags": [
+    "broadcast",
+    "video",
+    "console",
+    "fidelity",
+    "brightness",
+    "contrast"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Regulate the fidelity, brightness, and contrast of a video transmission from this console log and report the status of each.",
+  "facts_schema": {
+    "type": "object",
+    "required": [
+      "transmission_id",
+      "channel",
+      "parameters"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "transmission_id": {
+        "type": "string",
+        "description": "The transmission identifier as written, e.g. `TX-4471`."
+      },
+      "channel": {
+        "type": "string",
+        "description": "The channel name as written, including any suffix, e.g. `Harbor Two`."
+      },
+      "parameters": {
+        "type": "object",
+        "required": [
+          "fidelity",
+          "brightness",
+          "contrast"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "fidelity": {
+            "type": "object",
+            "required": [
+              "reading",
+              "limit",
+              "status"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "reading": {
+                "type": "number",
+                "description": "Measured fidelity reading as a plain number."
+              },
+              "limit": {
+                "type": "number",
+                "description": "Configured fidelity limit as a plain number."
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "within",
+                  "above",
+                  "below"
+                ],
+                "x-cues": {
+                  "within": [
+                    "within tolerance",
+                    "at limit",
+                    "nominal"
+                  ],
+                  "above": [
+                    "over limit",
+                    "above limit",
+                    "exceeds"
+                  ],
+                  "below": [
+                    "under limit",
+                    "below limit",
+                    "short of"
+                  ]
+                },
+                "description": "Status of the reading against the limit."
+              }
+            }
+          },
+          "brightness": {
+            "type": "object",
+            "required": [
+              "reading",
+              "limit",
+              "status"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "reading": {
+                "type": "number",
+                "description": "Measured brightness reading as a plain number."
+              },
+              "limit": {
+                "type": "number",
+                "description": "Configured brightness limit as a plain number."
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "within",
+                  "above",
+                  "below"
+                ],
+                "x-cues": {
+                  "within": [
+                    "within tolerance",
+                    "at limit",
+                    "nominal"
+                  ],
+                  "above": [
+                    "over limit",
+                    "above limit",
+                    "exceeds"
+                  ],
+                  "below": [
+                    "under limit",
+                    "below limit",
+                    "short of"
+                  ]
+                },
+                "description": "Status of the reading against the limit."
+              }
+            }
+          },
+          "contrast": {
+            "type": "object",
+            "required": [
+              "reading",
+              "limit",
+              "status"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "reading": {
+                "type": "number",
+                "description": "Measured contrast reading as a plain number."
+              },
+              "limit": {
+                "type": "number",
+                "description": "Configured contrast limit as a plain number."
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "within",
+                  "above",
+                  "below"
+                ],
+                "x-cues": {
+                  "within": [
+                    "within tolerance",
+                    "at limit",
+                    "nominal"
+                  ],
+                  "above": [
+                    "over limit",
+                    "above limit",
+                    "exceeds"
+                  ],
+                  "below": [
+                    "under limit",
+                    "below limit",
+                    "short of"
+                  ]
+                },
+                "description": "Status of the reading against the limit."
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "transmission_id": "TX-4471",
+      "channel": "Harbor Two",
+      "parameters": {
+        "fidelity": {
+          "reading": 92.5,
+          "limit": 90.0,
+          "status": "above"
+        },
+        "brightness": {
+          "reading": 70.0,
+          "limit": 70.0,
+          "status": "within"
+        },
+        "contrast": {
+          "reading": 48.0,
+          "limit": 55.0,
+          "status": "below"
+        }
+      }
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "transmission_id",
+      "channel",
+      "fidelity_status",
+      "brightness_status",
+      "contrast_status",
+      "regulation_outcome"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "transmission_id": {
+        "type": "string",
+        "x-from-fact": "transmission_id"
+      },
+      "channel": {
+        "type": "string",
+        "x-from-fact": "channel"
+      },
+      "fidelity_status": {
+        "type": "string",
+        "enum": [
+          "within",
+          "above",
+          "below"
+        ]
+      },
+      "brightness_status": {
+        "type": "string",
+        "enum": [
+          "within",
+          "above",
+          "below"
+        ]
+      },
+      "contrast_status": {
+        "type": "string",
+        "enum": [
+          "within",
+          "above",
+          "below"
+        ]
+      },
+      "regulation_outcome": {
+        "type": "string",
+        "enum": [
+          "regulated",
+          "adjust_required"
+        ]
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "4010"
+  ]
+}
