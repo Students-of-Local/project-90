@@ -1,0 +1,147 @@
+{
+  "id": "s1426",
+  "title": "Biomass plant parts and supply inventory management",
+  "domain": "Production Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s1426"
+  ],
+  "scope": "Given a biomass plant inventory ledger (part records with on-hand quantity, reorder point, unit cost, and supplier), report which parts are below reorder point, the order quantity needed to restore stock, and the total inventory value per part.",
+  "tags": [
+    "inventory",
+    "parts",
+    "supply",
+    "biomass",
+    "reorder"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "A biomass plant keeps a parts and supply inventory ledger. For each part, tell me whether it is below its reorder point, how many units to order to restore stock, and the total on-hand value of that part.",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "parts": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "part_number": {
+              "type": "string",
+              "x-from-fact": "parts[].part_number"
+            },
+            "description": {
+              "type": "string",
+              "x-from-fact": "parts[].description"
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "below_reorder",
+                "at_or_above_reorder"
+              ]
+            },
+            "order_quantity": {
+              "type": "integer"
+            },
+            "on_hand_value": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "part_number",
+            "description",
+            "status",
+            "order_quantity",
+            "on_hand_value"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": [
+      "parts"
+    ],
+    "additionalProperties": false
+  },
+  "facts_schema": {
+    "type": "object",
+    "properties": {
+      "parts": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "part_number": {
+              "type": "string",
+              "description": "The part number exactly as written in the ledger (for example `BP-2290`)."
+            },
+            "description": {
+              "type": "string",
+              "description": "The part description exactly as written, without the trailing supplier name."
+            },
+            "on_hand_qty": {
+              "type": "integer",
+              "description": "Units currently on hand."
+            },
+            "reorder_point": {
+              "type": "integer",
+              "description": "Units at which a reorder is triggered."
+            },
+            "order_up_to": {
+              "type": "integer",
+              "description": "Target stock level after reordering."
+            },
+            "unit_cost": {
+              "type": "number",
+              "description": "Cost per unit in dollars."
+            }
+          },
+          "required": [
+            "part_number",
+            "description",
+            "on_hand_qty",
+            "reorder_point",
+            "order_up_to",
+            "unit_cost"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": [
+      "parts"
+    ],
+    "additionalProperties": false
+  },
+  "facts_examples": [
+    {
+      "parts": [
+        {
+          "part_number": "BP-2290",
+          "description": "Feed auger bearing",
+          "on_hand_qty": 3,
+          "reorder_point": 5,
+          "order_up_to": 12,
+          "unit_cost": 84.5
+        },
+        {
+          "part_number": "BP-1107",
+          "description": "Grate drive belt",
+          "on_hand_qty": 9,
+          "reorder_point": 4,
+          "order_up_to": 10,
+          "unit_cost": 31.25
+        }
+      ]
+    }
+  ],
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "17868"
+  ]
+}
