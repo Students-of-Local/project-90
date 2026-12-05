@@ -1,0 +1,278 @@
+{
+  "id": "s0943",
+  "title": "Schedule recreation facility use (courts, lanes, diamonds, golf courses)",
+  "domain": "Personal Care and Service Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0943"
+  ],
+  "scope": "Given one facility's hours, number of units (courts, lanes, diamonds or golf courses), its existing bookings and an ordered list of new group requests, assign each request to a unit and start hour or give the refusal reason, and return JSON.",
+  "tags": [
+    "scheduling",
+    "recreation",
+    "facility booking",
+    "tennis",
+    "bowling",
+    "softball",
+    "golf"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is today's booking sheet for our recreation facility with the hours, the existing reservations and a list of new requests. Schedule the requests onto courts, lanes, diamonds or courses and tell me which ones can be booked.",
+  "facts_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "facility_kind",
+      "unit_count",
+      "open_hour",
+      "close_hour",
+      "existing_bookings",
+      "requests"
+    ],
+    "properties": {
+      "facility_kind": {
+        "type": "string",
+        "enum": [
+          "tennis_court",
+          "bowling_lane",
+          "softball_diamond",
+          "golf_course"
+        ],
+        "x-cues": {
+          "tennis_court": [
+            "Tennis Courts",
+            "tennis court"
+          ],
+          "bowling_lane": [
+            "Bowling Alley",
+            "bowling lanes"
+          ],
+          "softball_diamond": [
+            "Softball Diamonds",
+            "softball diamond"
+          ],
+          "golf_course": [
+            "Golf Course",
+            "golf courses"
+          ]
+        },
+        "description": "Kind of facility being scheduled. tennis_court: longest booking 2 hours. bowling_lane: longest booking 2 hours. softball_diamond: longest booking 3 hours. golf_course: longest booking 5 hours."
+      },
+      "unit_count": {
+        "type": "integer",
+        "description": "How many bookable units the facility has (courts, lanes, diamonds or courses), numbered 1 to this number. Plain number, no unit word."
+      },
+      "open_hour": {
+        "type": "integer",
+        "description": "Hour the facility opens, on the 24-hour clock as a whole number (8 for 8 AM, 14 for 2 PM)."
+      },
+      "close_hour": {
+        "type": "integer",
+        "description": "Hour the facility closes, on the 24-hour clock as a whole number (20 for 8 PM). A booking may end exactly at this hour."
+      },
+      "existing_bookings": {
+        "type": "array",
+        "description": "Reservations already on the sheet, in sheet order. May be empty.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "unit",
+            "start_hour",
+            "end_hour"
+          ],
+          "properties": {
+            "unit": {
+              "type": "integer",
+              "description": "Unit number the reservation holds (the 2 in Court 2)."
+            },
+            "start_hour": {
+              "type": "integer",
+              "description": "First hour held, 24-hour clock whole number."
+            },
+            "end_hour": {
+              "type": "integer",
+              "description": "Hour the reservation ends, 24-hour clock whole number. The hour itself is free again."
+            }
+          }
+        }
+      },
+      "requests": {
+        "type": "array",
+        "description": "New requests in the order received (first come, first served).",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "group",
+            "start_hour",
+            "hours"
+          ],
+          "properties": {
+            "group": {
+              "type": "string",
+              "description": "Name of the group or person asking, copied exactly as written, with original capitalization (Harbor Supply Co)."
+            },
+            "start_hour": {
+              "type": "integer",
+              "description": "Requested start hour, 24-hour clock whole number."
+            },
+            "hours": {
+              "type": "integer",
+              "description": "Requested length in whole hours, number only."
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "facility_kind": "bowling_lane",
+      "unit_count": 4,
+      "open_hour": 10,
+      "close_hour": 22,
+      "existing_bookings": [
+        {
+          "unit": 1,
+          "start_hour": 18,
+          "end_hour": 20
+        },
+        {
+          "unit": 2,
+          "start_hour": 18,
+          "end_hour": 21
+        }
+      ],
+      "requests": [
+        {
+          "group": "Tuesday League",
+          "start_hour": 18,
+          "hours": 2
+        },
+        {
+          "group": "Kim Family",
+          "start_hour": 19,
+          "hours": 1
+        },
+        {
+          "group": "Rec Staff Party",
+          "start_hour": 21,
+          "hours": 2
+        },
+        {
+          "group": "Late Crew",
+          "start_hour": 20,
+          "hours": 3
+        }
+      ]
+    },
+    {
+      "facility_kind": "softball_diamond",
+      "unit_count": 2,
+      "open_hour": 9,
+      "close_hour": 21,
+      "existing_bookings": [
+        {
+          "unit": 1,
+          "start_hour": 9,
+          "end_hour": 12
+        },
+        {
+          "unit": 2,
+          "start_hour": 17,
+          "end_hour": 19
+        }
+      ],
+      "requests": [
+        {
+          "group": "Westside Wolves",
+          "start_hour": 10,
+          "hours": 2
+        },
+        {
+          "group": "Parks Dept",
+          "start_hour": 11,
+          "hours": 3
+        },
+        {
+          "group": "Oak Hill Elementary",
+          "start_hour": 8,
+          "hours": 2
+        },
+        {
+          "group": "Dana Ortiz",
+          "start_hour": 17,
+          "hours": 3
+        }
+      ]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "schedule",
+      "booked_count"
+    ],
+    "properties": {
+      "schedule": {
+        "type": "array",
+        "description": "One entry per request, in the same order as the requests.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "group",
+            "decision",
+            "unit",
+            "start_hour"
+          ],
+          "properties": {
+            "group": {
+              "type": "string",
+              "x-from-fact": "requests[].group",
+              "description": "Group name copied exactly."
+            },
+            "decision": {
+              "type": "string",
+              "enum": [
+                "booked",
+                "too_long",
+                "outside_hours",
+                "full"
+              ],
+              "description": "booked: a unit was assigned. too_long: more hours than the facility maximum. outside_hours: starts before opening or ends after closing. full: no unit is free for every requested hour."
+            },
+            "unit": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Assigned unit number, 0 when not booked."
+            },
+            "start_hour": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 24,
+              "description": "Requested start hour when booked, 0 when not booked."
+            }
+          }
+        }
+      },
+      "booked_count": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Number of entries whose decision is booked."
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "5133"
+  ]
+}
