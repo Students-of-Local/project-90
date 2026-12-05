@@ -1,0 +1,334 @@
+{
+  "id": "s0498",
+  "title": "Surveying and Mapping Technicians: Earth curvature, atmospheric, traverse closure and azimuth calculations",
+  "domain": "Architecture and Engineering Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0498"
+  ],
+  "scope": "Given a survey field-notes packet (traverse legs, level-run readings, instrument and atmospheric records), compute the earth-curvature correction, atmospheric refraction effect, traverse angular/linear closure, azimuth, and marker placement offset named in the task.",
+  "tags": [
+    "surveying",
+    "geodesy",
+    "traverse",
+    "azimuth",
+    "curvature"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "From this survey field-notes packet, compute the earth curvature correction, atmospheric effect, traverse closure, azimuths and level-run results and report them as JSON.",
+  "facts_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "project",
+      "instrument",
+      "atmosphere",
+      "traverse",
+      "level_run",
+      "markers"
+    ],
+    "properties": {
+      "project": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "datum"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The project name exactly as written in the packet header (e.g. `Ridgeway Parcel 7`)."
+          },
+          "datum": {
+            "type": "string",
+            "description": "The horizontal datum label exactly as written (e.g. `NAD83 local`)."
+          }
+        }
+      },
+      "instrument": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "earth_radius_m",
+          "station_height_m",
+          "target_height_m",
+          "stationing_order"
+        ],
+        "properties": {
+          "earth_radius_m": {
+            "type": "number",
+            "description": "Mean earth radius in metres as stated in the packet."
+          },
+          "station_height_m": {
+            "type": "number",
+            "description": "Instrument height above the mark in metres."
+          },
+          "target_height_m": {
+            "type": "number",
+            "description": "Target prism height above the mark in metres."
+          },
+          "stationing_order": {
+            "type": "string",
+            "description": "Order of stations as written, e.g. `A-B-C-D`."
+          }
+        }
+      },
+      "atmosphere": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "refraction_coefficient",
+          "mean_temp_c",
+          "mean_pressure_hpa",
+          "mean_slope_distance_m"
+        ],
+        "properties": {
+          "refraction_coefficient": {
+            "type": "number",
+            "description": "Refraction coefficient k as a plain number (0.13 for 0.13)."
+          },
+          "mean_temp_c": {
+            "type": "number",
+            "description": "Mean air temperature in degrees Celsius."
+          },
+          "mean_pressure_hpa": {
+            "type": "number",
+            "description": "Mean station pressure in hPa."
+          },
+          "mean_slope_distance_m": {
+            "type": "number",
+            "description": "Mean measured slope distance in metres."
+          }
+        }
+      },
+      "traverse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "legs",
+          "misclosure_expected_m",
+          "closure_tolerance_m",
+          "closed_loop"
+        ],
+        "properties": {
+          "legs": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "leg_id",
+                "bearing_deg",
+                "distance_m"
+              ],
+              "properties": {
+                "leg_id": {
+                  "type": "string",
+                  "description": "Leg identifier as written, e.g. `L1`."
+                },
+                "bearing_deg": {
+                  "type": "number",
+                  "description": "Observed horizontal bearing of the leg in decimal degrees."
+                },
+                "distance_m": {
+                  "type": "number",
+                  "description": "Horizontal distance of the leg in metres."
+                }
+              }
+            }
+          },
+          "misclosure_expected_m": {
+            "type": "number",
+            "description": "Expected linear misclosure of the loop in metres (0 for a closed loop)."
+          },
+          "closure_tolerance_m": {
+            "type": "number",
+            "description": "Allowed linear closure tolerance in metres."
+          },
+          "closed_loop": {
+            "type": "string",
+            "description": "Loop label as written, e.g. `Loop-1`."
+          }
+        }
+      },
+      "level_run": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "start_elev_m",
+          "backsights_m",
+          "foresights_m",
+          "known_end_elev_m"
+        ],
+        "properties": {
+          "start_elev_m": {
+            "type": "number",
+            "description": "Starting benchmark elevation in metres."
+          },
+          "backsights_m": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "description": "Backsight readings in metres, in order."
+          },
+          "foresights_m": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "description": "Foresight readings in metres, in order (same count as backsights)."
+          },
+          "known_end_elev_m": {
+            "type": "number",
+            "description": "Published elevation of the closing benchmark in metres."
+          }
+        }
+      },
+      "markers": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "marker_id",
+            "design_offset_m",
+            "measured_offset_m"
+          ],
+          "properties": {
+            "marker_id": {
+              "type": "string",
+              "description": "Marker identifier as written, e.g. `M-14`."
+            },
+            "design_offset_m": {
+              "type": "number",
+              "description": "Designed offset from the line in metres."
+            },
+            "measured_offset_m": {
+              "type": "number",
+              "description": "Measured offset from the line in metres."
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "project": {
+        "name": "Ridgeway Parcel 7",
+        "datum": "NAD83 local"
+      },
+      "instrument": {
+        "earth_radius_m": 6371000,
+        "station_height_m": 1.52,
+        "target_height_m": 1.6,
+        "stationing_order": "A-B-C-D"
+      },
+      "atmosphere": {
+        "refraction_coefficient": 0.13,
+        "mean_temp_c": 18.5,
+        "mean_pressure_hpa": 1009.0,
+        "mean_slope_distance_m": 412.6
+      },
+      "traverse": {
+        "legs": [
+          {
+            "leg_id": "L1",
+            "bearing_deg": 45.25,
+            "distance_m": 120.4
+          },
+          {
+            "leg_id": "L2",
+            "bearing_deg": 135.1,
+            "distance_m": 98.7
+          }
+        ],
+        "misclosure_expected_m": 0.0,
+        "closure_tolerance_m": 0.05,
+        "closed_loop": "Loop-1"
+      },
+      "level_run": {
+        "start_elev_m": 102.345,
+        "backsights_m": [
+          1.21,
+          1.455
+        ],
+        "foresights_m": [
+          0.98,
+          1.12
+        ],
+        "known_end_elev_m": 102.68
+      },
+      "markers": [
+        {
+          "marker_id": "M-14",
+          "design_offset_m": 2.5,
+          "measured_offset_m": 2.512
+        }
+      ]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "project_name",
+      "earth_curvature_correction_m",
+      "atmospheric_refraction_correction_m",
+      "traverse_linear_misclosure_m",
+      "traverse_within_tolerance",
+      "azimuths_deg",
+      "level_run_misclosure_m",
+      "level_run_within_tolerance",
+      "marker_offset_residuals_m"
+    ],
+    "properties": {
+      "project_name": {
+        "type": "string",
+        "x-from-fact": "project.name"
+      },
+      "earth_curvature_correction_m": {
+        "type": "number"
+      },
+      "atmospheric_refraction_correction_m": {
+        "type": "number"
+      },
+      "traverse_linear_misclosure_m": {
+        "type": "number"
+      },
+      "traverse_within_tolerance": {
+        "type": "boolean"
+      },
+      "azimuths_deg": {
+        "type": "array",
+        "items": {
+          "type": "number"
+        }
+      },
+      "level_run_misclosure_m": {
+        "type": "number"
+      },
+      "level_run_within_tolerance": {
+        "type": "boolean"
+      },
+      "marker_offset_residuals_m": {
+        "type": "array",
+        "items": {
+          "type": "number"
+        }
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "22126"
+  ]
+}
