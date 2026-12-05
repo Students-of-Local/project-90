@@ -1,0 +1,137 @@
+{
+  "id": "s1139",
+  "title": "Desktop Publishers: Transmit, deliver, or mail publication master to printer for production into film and plates.",
+  "domain": "office-admin",
+  "version": "0.1.0",
+  "fulfills": [
+    "s1139"
+  ],
+  "scope": "Given a delivery log or transmittal record for a publication master sent to a printer, report the transmission method, recipient printer, dispatch date, and whether the master was delivered complete for film and plate production.",
+  "tags": [
+    "publishing",
+    "prepress",
+    "transmittal",
+    "delivery"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Read this publication transmittal log and report how the publication master was sent to the printer, the printer name, the dispatch date, and whether it was delivered complete.",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "printer": {
+        "type": "string",
+        "x-from-fact": "printer"
+      },
+      "method": {
+        "type": "string",
+        "enum": [
+          "courier",
+          "mail",
+          "hand_delivery",
+          "electronic_transfer"
+        ]
+      },
+      "dispatch_date": {
+        "type": "string",
+        "format": "date"
+      },
+      "complete": {
+        "type": "string",
+        "enum": [
+          "yes",
+          "no"
+        ]
+      }
+    },
+    "required": [
+      "printer",
+      "method",
+      "dispatch_date",
+      "complete"
+    ],
+    "additionalProperties": false
+  },
+  "facts_schema": {
+    "type": "object",
+    "properties": {
+      "printer": {
+        "type": "string",
+        "description": "the printer company name as written in the log"
+      },
+      "method": {
+        "type": "string",
+        "enum": [
+          "courier",
+          "mail",
+          "hand_delivery",
+          "electronic_transfer"
+        ],
+        "x-cues": {
+          "courier": [
+            "courier",
+            "overnight"
+          ],
+          "mail": [
+            "mailed",
+            "postal"
+          ],
+          "hand_delivery": [
+            "hand delivered",
+            "in person"
+          ],
+          "electronic_transfer": [
+            "ftp",
+            "uploaded",
+            "electronic"
+          ]
+        }
+      },
+      "dispatch_date": {
+        "type": "string",
+        "description": "the date the master was sent, as YYYY-MM-DD"
+      },
+      "complete": {
+        "type": "string",
+        "enum": [
+          "yes",
+          "no"
+        ],
+        "x-cues": {
+          "yes": [
+            "complete",
+            "all files included"
+          ],
+          "no": [
+            "missing",
+            "incomplete"
+          ]
+        }
+      }
+    },
+    "required": [
+      "printer",
+      "method",
+      "dispatch_date",
+      "complete"
+    ],
+    "additionalProperties": false
+  },
+  "facts_examples": [
+    {
+      "printer": "Harbor Print Co",
+      "method": "courier",
+      "dispatch_date": "2026-03-14",
+      "complete": "yes"
+    }
+  ],
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "2830"
+  ]
+}
