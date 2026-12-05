@@ -1,0 +1,442 @@
+{
+  "id": "s0012",
+  "title": "Food Service Managers: check expenses and payroll against budget and approvals",
+  "domain": "Management Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0012"
+  ],
+  "scope": "Given a restaurant cost-control packet (authorized approver list, category budgets, payroll budget, payroll register, expense register), flag each expense as ok, not authorized, not budgeted or over budget, total spending per budget category, and check payroll against its budget.",
+  "tags": [
+    "budget",
+    "payroll",
+    "expenses",
+    "authorization",
+    "food service"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 2048,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is a restaurant's budget, payroll register and expense register with a list of authorized approvers. Review every expense to make sure it is authorized and budgeted, and check payroll against the payroll budget.",
+  "facts_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "restaurant",
+      "approvers",
+      "budget_lines",
+      "payroll_budget",
+      "payroll",
+      "transactions"
+    ],
+    "properties": {
+      "restaurant": {
+        "type": "string",
+        "description": "The restaurant or unit name as written in the packet heading, with original capitalization and no extra words (Cedar Hollow Bistro)."
+      },
+      "approvers": {
+        "type": "array",
+        "description": "Names on the authorized approvers list, in the order listed, each exactly as written (M. Okafor). Names only, no titles.",
+        "items": {
+          "type": "string",
+          "description": "One authorized approver name exactly as written in the list."
+        }
+      },
+      "budget_lines": {
+        "type": "array",
+        "description": "Budget table rows in table order. Each category appears at most once.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "category",
+            "budget"
+          ],
+          "properties": {
+            "category": {
+              "type": "string",
+              "description": "Expense category of the budget row.",
+              "enum": [
+                "food",
+                "beverage",
+                "supplies",
+                "utilities",
+                "repairs",
+                "marketing"
+              ],
+              "x-cues": {
+                "food": [
+                  "Food",
+                  "Food cost"
+                ],
+                "beverage": [
+                  "Beverage",
+                  "Bar"
+                ],
+                "supplies": [
+                  "Supplies",
+                  "Paper & cleaning"
+                ],
+                "utilities": [
+                  "Utilities",
+                  "Gas & electric"
+                ],
+                "repairs": [
+                  "Repairs",
+                  "Maintenance"
+                ],
+                "marketing": [
+                  "Marketing",
+                  "Advertising"
+                ]
+              }
+            },
+            "budget": {
+              "type": "number",
+              "description": "Budgeted dollars for the category for the period, as written, without the dollar sign or thousands separators."
+            }
+          }
+        }
+      },
+      "payroll_budget": {
+        "type": "number",
+        "description": "Payroll budget in dollars for the period as written, without the dollar sign or thousands separators."
+      },
+      "payroll": {
+        "type": "array",
+        "description": "Payroll register rows in register order.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "employee",
+            "hours",
+            "rate",
+            "timesheet"
+          ],
+          "properties": {
+            "employee": {
+              "type": "string",
+              "description": "Employee name exactly as written in the register (Ana Duarte)."
+            },
+            "hours": {
+              "type": "number",
+              "description": "Hours paid for the period as written, at most 2 decimals."
+            },
+            "rate": {
+              "type": "number",
+              "description": "Hourly pay rate in dollars as written, without the dollar sign."
+            },
+            "timesheet": {
+              "type": "string",
+              "description": "Whether the timesheet carries a manager signature.",
+              "enum": [
+                "signed",
+                "unsigned"
+              ],
+              "x-cues": {
+                "signed": [
+                  "signed",
+                  "signed off"
+                ],
+                "unsigned": [
+                  "unsigned",
+                  "not signed",
+                  "missing"
+                ]
+              }
+            }
+          }
+        }
+      },
+      "transactions": {
+        "type": "array",
+        "description": "Expense register rows in register order.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "ref",
+            "vendor",
+            "category",
+            "amount",
+            "approved_by"
+          ],
+          "properties": {
+            "ref": {
+              "type": "string",
+              "description": "Invoice or reference number exactly as written (INV-2041), unique within the register."
+            },
+            "vendor": {
+              "type": "string",
+              "description": "Vendor name exactly as written (Harbor Supply Co)."
+            },
+            "category": {
+              "type": "string",
+              "description": "Expense category of the row.",
+              "enum": [
+                "food",
+                "beverage",
+                "supplies",
+                "utilities",
+                "repairs",
+                "marketing"
+              ],
+              "x-cues": {
+                "food": [
+                  "Food",
+                  "Food cost"
+                ],
+                "beverage": [
+                  "Beverage",
+                  "Bar"
+                ],
+                "supplies": [
+                  "Supplies",
+                  "Paper & cleaning"
+                ],
+                "utilities": [
+                  "Utilities",
+                  "Gas & electric"
+                ],
+                "repairs": [
+                  "Repairs",
+                  "Maintenance"
+                ],
+                "marketing": [
+                  "Marketing",
+                  "Advertising"
+                ]
+              }
+            },
+            "amount": {
+              "type": "number",
+              "description": "Positive invoice amount in dollars as written, without the dollar sign or thousands separators."
+            },
+            "approved_by": {
+              "type": "string",
+              "description": "Name in the Approved by column exactly as written (L. Brandt), or the word none when the column reads none."
+            }
+          }
+        }
+      }
+    }
+  },
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "restaurant",
+      "transactions",
+      "categories",
+      "payroll",
+      "payroll_total",
+      "payroll_status"
+    ],
+    "properties": {
+      "restaurant": {
+        "type": "string",
+        "x-from-fact": "restaurant",
+        "description": "Restaurant name copied from the packet."
+      },
+      "transactions": {
+        "type": "array",
+        "description": "One entry per expense row, in input order.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "ref",
+            "decision"
+          ],
+          "properties": {
+            "ref": {
+              "type": "string",
+              "x-from-fact": "transactions[].ref"
+            },
+            "decision": {
+              "type": "string",
+              "enum": [
+                "ok",
+                "not_authorized",
+                "no_budget_line",
+                "over_budget"
+              ]
+            }
+          }
+        }
+      },
+      "categories": {
+        "type": "array",
+        "description": "One entry per budget row, in budget table order.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "category",
+            "spent",
+            "status"
+          ],
+          "properties": {
+            "category": {
+              "type": "string",
+              "enum": [
+                "food",
+                "beverage",
+                "supplies",
+                "utilities",
+                "repairs",
+                "marketing"
+              ]
+            },
+            "spent": {
+              "type": "number"
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "within_budget",
+                "over_budget"
+              ]
+            }
+          }
+        }
+      },
+      "payroll": {
+        "type": "array",
+        "description": "One entry per payroll row, in register order.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "employee",
+            "decision"
+          ],
+          "properties": {
+            "employee": {
+              "type": "string",
+              "x-from-fact": "payroll[].employee"
+            },
+            "decision": {
+              "type": "string",
+              "enum": [
+                "ok",
+                "unsigned_timesheet"
+              ]
+            }
+          }
+        }
+      },
+      "payroll_total": {
+        "type": "number"
+      },
+      "payroll_status": {
+        "type": "string",
+        "enum": [
+          "within_budget",
+          "over_budget"
+        ]
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "restaurant": "Cedar Hollow Bistro",
+      "approvers": [
+        "M. Okafor",
+        "L. Brandt"
+      ],
+      "budget_lines": [
+        {
+          "category": "food",
+          "budget": 12000
+        },
+        {
+          "category": "beverage",
+          "budget": 3500
+        },
+        {
+          "category": "supplies",
+          "budget": 1800
+        },
+        {
+          "category": "utilities",
+          "budget": 2400
+        }
+      ],
+      "payroll_budget": 2000,
+      "payroll": [
+        {
+          "employee": "Ana Duarte",
+          "hours": 38.5,
+          "rate": 18.0,
+          "timesheet": "signed"
+        },
+        {
+          "employee": "Tom Weller",
+          "hours": 40,
+          "rate": 21.5,
+          "timesheet": "unsigned"
+        },
+        {
+          "employee": "Ivy Chen",
+          "hours": 32,
+          "rate": 17.25,
+          "timesheet": "signed"
+        }
+      ],
+      "transactions": [
+        {
+          "ref": "INV-2041",
+          "vendor": "Harbor Supply Co",
+          "category": "food",
+          "amount": 4250.0,
+          "approved_by": "M. Okafor"
+        },
+        {
+          "ref": "INV-2042",
+          "vendor": "Lakeside Produce",
+          "category": "food",
+          "amount": 5100.5,
+          "approved_by": "L. Brandt"
+        },
+        {
+          "ref": "INV-2043",
+          "vendor": "Northgate Print",
+          "category": "marketing",
+          "amount": 600.0,
+          "approved_by": "M. Okafor"
+        },
+        {
+          "ref": "INV-2044",
+          "vendor": "Lakeside Produce",
+          "category": "food",
+          "amount": 3100.0,
+          "approved_by": "M. Okafor"
+        },
+        {
+          "ref": "INV-2045",
+          "vendor": "Delta Beverage",
+          "category": "beverage",
+          "amount": 1900.0,
+          "approved_by": "none"
+        },
+        {
+          "ref": "INV-2046",
+          "vendor": "Pine Paper Co",
+          "category": "supplies",
+          "amount": 950.0,
+          "approved_by": "T. Weller"
+        }
+      ]
+    }
+  ],
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "1081"
+  ]
+}
