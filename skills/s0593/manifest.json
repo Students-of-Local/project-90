@@ -1,0 +1,224 @@
+{
+  "id": "s0593",
+  "title": "Recommend acceptance or rejection of claims or compromise settlements",
+  "domain": "legal",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0593"
+  ],
+  "scope": "Given a claim or compromise-settlement case summary with stated facts, apply the governing rule to recommend ACCEPT or REJECT and give the reason.",
+  "tags": [
+    "claims",
+    "adjudication",
+    "settlement",
+    "recommendation"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Recommend whether to accept or reject the claim or compromise settlement, according to the stated laws, regulations, policies and precedents.",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "recommendation": {
+        "type": "string",
+        "enum": [
+          "ACCEPT",
+          "REJECT"
+        ]
+      },
+      "claim_id": {
+        "type": "string",
+        "x-from-fact": "claim_id"
+      },
+      "basis": {
+        "type": "string",
+        "enum": [
+          "statute",
+          "regulation",
+          "policy",
+          "precedent"
+        ]
+      },
+      "reason": {
+        "type": "string",
+        "enum": [
+          "meets_all_criteria",
+          "fails_eligibility",
+          "untimely_filing",
+          "amount_exceeds_limit",
+          "insufficient_documentation",
+          "settlement_within_authority",
+          "settlement_outside_authority"
+        ]
+      }
+    },
+    "required": [
+      "recommendation",
+      "claim_id",
+      "basis",
+      "reason"
+    ],
+    "additionalProperties": false
+  },
+  "facts_schema": {
+    "type": "object",
+    "properties": {
+      "claim_id": {
+        "type": "string",
+        "description": "the claim or case identifier exactly as written (for example `CLM-4471`)"
+      },
+      "claim_type": {
+        "type": "string",
+        "enum": [
+          "benefit_claim",
+          "compromise_settlement"
+        ],
+        "x-cues": {
+          "benefit_claim": [
+            "benefit claim",
+            "claim for benefits"
+          ],
+          "compromise_settlement": [
+            "compromise settlement",
+            "proposed settlement"
+          ]
+        }
+      },
+      "eligible": {
+        "type": "string",
+        "enum": [
+          "yes",
+          "no"
+        ],
+        "x-cues": {
+          "yes": [
+            "is eligible",
+            "meets eligibility"
+          ],
+          "no": [
+            "is not eligible",
+            "fails eligibility"
+          ]
+        }
+      },
+      "filed_on_time": {
+        "type": "string",
+        "enum": [
+          "yes",
+          "no"
+        ],
+        "x-cues": {
+          "yes": [
+            "filed on time",
+            "timely filed"
+          ],
+          "no": [
+            "filed late",
+            "untimely"
+          ]
+        }
+      },
+      "documentation_complete": {
+        "type": "string",
+        "enum": [
+          "yes",
+          "no"
+        ],
+        "x-cues": {
+          "yes": [
+            "documentation complete",
+            "all documents provided"
+          ],
+          "no": [
+            "documentation missing",
+            "incomplete documentation"
+          ]
+        }
+      },
+      "claimed_amount": {
+        "type": "number",
+        "description": "the claimed or offered amount in dollars as a number"
+      },
+      "amount_limit": {
+        "type": "number",
+        "description": "the statutory or policy limit in dollars as a number"
+      },
+      "settlement_authority": {
+        "type": "number",
+        "description": "the approval authority in dollars as a number (compromise settlements only)"
+      },
+      "governing_basis": {
+        "type": "string",
+        "enum": [
+          "statute",
+          "regulation",
+          "policy",
+          "precedent"
+        ],
+        "x-cues": {
+          "statute": [
+            "under the statute",
+            "statutory"
+          ],
+          "regulation": [
+            "under the regulation",
+            "regulatory"
+          ],
+          "policy": [
+            "under policy",
+            "agency policy"
+          ],
+          "precedent": [
+            "precedent decision",
+            "prior decision"
+          ]
+        }
+      }
+    },
+    "required": [
+      "claim_id",
+      "claim_type",
+      "eligible",
+      "filed_on_time",
+      "documentation_complete",
+      "claimed_amount",
+      "amount_limit",
+      "settlement_authority",
+      "governing_basis"
+    ],
+    "additionalProperties": false
+  },
+  "facts_examples": [
+    {
+      "claim_id": "CLM-1204",
+      "claim_type": "benefit_claim",
+      "eligible": "yes",
+      "filed_on_time": "yes",
+      "documentation_complete": "yes",
+      "claimed_amount": 5200,
+      "amount_limit": 15000,
+      "settlement_authority": 0,
+      "governing_basis": "regulation"
+    },
+    {
+      "claim_id": "CLM-3318",
+      "claim_type": "compromise_settlement",
+      "eligible": "yes",
+      "filed_on_time": "yes",
+      "documentation_complete": "yes",
+      "claimed_amount": 40000,
+      "amount_limit": 0,
+      "settlement_authority": 25000,
+      "governing_basis": "policy"
+    }
+  ],
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "7621"
+  ]
+}
