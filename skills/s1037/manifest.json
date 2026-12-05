@@ -1,0 +1,430 @@
+{
+  "id": "s1037",
+  "title": "Word Processors and Typists: sort, compile, update and merge record lists",
+  "domain": "Office and Administrative Support Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s1037"
+  ],
+  "scope": "Given a master record list, an update memo, a second file to merge in, and a request naming a department and a sort order, apply the updates, merge the files without duplicates, retrieve the requested department, sort and rank the compiled list, and report the count and total as one JSON object.",
+  "tags": [
+    "sort",
+    "compile",
+    "merge",
+    "update",
+    "retrieve",
+    "records",
+    "word-processing"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 2048,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is a master record list, an update memo, and a second file of records. Apply the updates, merge the second file into the master list (skip duplicates), pull the records for the requested department, sort them as requested, and give me the compiled list with the count and total.",
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "master_rows",
+      "merge_rows",
+      "included_count",
+      "included_total"
+    ],
+    "properties": {
+      "master_rows": {
+        "type": "array",
+        "description": "One row per master record, in the master list order.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "record_no",
+            "name",
+            "change",
+            "final_amount",
+            "included",
+            "rank"
+          ],
+          "properties": {
+            "record_no": {
+              "type": "string",
+              "x-from-fact": "master[].record_no"
+            },
+            "name": {
+              "type": "string",
+              "x-from-fact": "master[].name"
+            },
+            "change": {
+              "type": "string",
+              "enum": [
+                "updated",
+                "unchanged"
+              ]
+            },
+            "final_amount": {
+              "type": "number"
+            },
+            "included": {
+              "type": "string",
+              "enum": [
+                "yes",
+                "no"
+              ]
+            },
+            "rank": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        }
+      },
+      "merge_rows": {
+        "type": "array",
+        "description": "One row per record of the merge file, in the merge file order.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "record_no",
+            "name",
+            "change",
+            "final_amount",
+            "included",
+            "rank"
+          ],
+          "properties": {
+            "record_no": {
+              "type": "string",
+              "x-from-fact": "merge_file[].record_no"
+            },
+            "name": {
+              "type": "string",
+              "x-from-fact": "merge_file[].name"
+            },
+            "change": {
+              "type": "string",
+              "enum": [
+                "added",
+                "duplicate_skipped"
+              ]
+            },
+            "final_amount": {
+              "type": "number"
+            },
+            "included": {
+              "type": "string",
+              "enum": [
+                "yes",
+                "no"
+              ]
+            },
+            "rank": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        }
+      },
+      "included_count": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "included_total": {
+        "type": "number"
+      }
+    }
+  },
+  "facts_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "sort_order",
+      "retrieve_dept",
+      "master",
+      "updates",
+      "merge_file"
+    ],
+    "properties": {
+      "sort_order": {
+        "type": "string",
+        "description": "The order the request asks for the compiled list.",
+        "enum": [
+          "name_a_to_z",
+          "amount_high_to_low",
+          "record_no"
+        ],
+        "x-cues": {
+          "name_a_to_z": [
+            "alphabetically by name",
+            "A to Z by name"
+          ],
+          "amount_high_to_low": [
+            "largest amount first",
+            "highest amount first"
+          ],
+          "record_no": [
+            "by record number",
+            "in record number order"
+          ]
+        }
+      },
+      "retrieve_dept": {
+        "type": "string",
+        "description": "The department whose records the request asks to pull.",
+        "enum": [
+          "Accounting",
+          "Sales",
+          "Operations"
+        ],
+        "x-cues": {
+          "Accounting": [
+            "Accounting"
+          ],
+          "Sales": [
+            "Sales"
+          ],
+          "Operations": [
+            "Operations"
+          ]
+        }
+      },
+      "master": {
+        "type": "array",
+        "minItems": 3,
+        "maxItems": 8,
+        "description": "Rows of the master record list, in the order printed.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "record_no",
+            "name",
+            "dept",
+            "amount"
+          ],
+          "properties": {
+            "record_no": {
+              "type": "string",
+              "description": "Record number as printed: R- followed by 3 digits (R-104). Unique within the master list."
+            },
+            "name": {
+              "type": "string",
+              "description": "Account name as printed, letters, digits and spaces only, no punctuation (Harbor Supply Co)."
+            },
+            "dept": {
+              "type": "string",
+              "description": "Department the record belongs to.",
+              "enum": [
+                "Accounting",
+                "Sales",
+                "Operations"
+              ],
+              "x-cues": {
+                "Accounting": [
+                  "Accounting"
+                ],
+                "Sales": [
+                  "Sales"
+                ],
+                "Operations": [
+                  "Operations"
+                ]
+              }
+            },
+            "amount": {
+              "type": "number",
+              "description": "Amount in dollars as printed, at most two decimals, without the $ sign or thousands commas."
+            }
+          }
+        }
+      },
+      "updates": {
+        "type": "array",
+        "minItems": 1,
+        "maxItems": 5,
+        "description": "Lines of the update memo, in the order printed. Each record_no matches a master record.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "record_no",
+            "new_amount"
+          ],
+          "properties": {
+            "record_no": {
+              "type": "string",
+              "description": "Record number the memo line corrects, as printed (R-103)."
+            },
+            "new_amount": {
+              "type": "number",
+              "description": "Replacement amount in dollars, at most two decimals, without the $ sign or commas."
+            }
+          }
+        }
+      },
+      "merge_file": {
+        "type": "array",
+        "minItems": 1,
+        "maxItems": 5,
+        "description": "Rows of the second file to merge in, in the order printed. Some may repeat a master record number.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "record_no",
+            "name",
+            "dept",
+            "amount"
+          ],
+          "properties": {
+            "record_no": {
+              "type": "string",
+              "description": "Record number as printed: R- followed by 3 digits (R-105)."
+            },
+            "name": {
+              "type": "string",
+              "description": "Account name as printed, letters, digits and spaces only, no punctuation (Alder Tools)."
+            },
+            "dept": {
+              "type": "string",
+              "description": "Department the record belongs to.",
+              "enum": [
+                "Accounting",
+                "Sales",
+                "Operations"
+              ],
+              "x-cues": {
+                "Accounting": [
+                  "Accounting"
+                ],
+                "Sales": [
+                  "Sales"
+                ],
+                "Operations": [
+                  "Operations"
+                ]
+              }
+            },
+            "amount": {
+              "type": "number",
+              "description": "Amount in dollars as printed, at most two decimals, without the $ sign or thousands commas."
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "sort_order": "name_a_to_z",
+      "retrieve_dept": "Sales",
+      "master": [
+        {
+          "record_no": "R-101",
+          "name": "Harbor Supply Co",
+          "dept": "Sales",
+          "amount": 1200.0
+        },
+        {
+          "record_no": "R-102",
+          "name": "Delta Print Works",
+          "dept": "Accounting",
+          "amount": 450.5
+        },
+        {
+          "record_no": "R-103",
+          "name": "Birch Lane Cafe",
+          "dept": "Sales",
+          "amount": 980.0
+        },
+        {
+          "record_no": "R-104",
+          "name": "Orion Freight",
+          "dept": "Sales",
+          "amount": 2100.0
+        }
+      ],
+      "updates": [
+        {
+          "record_no": "R-103",
+          "new_amount": 1010.0
+        },
+        {
+          "record_no": "R-102",
+          "new_amount": 500.0
+        }
+      ],
+      "merge_file": [
+        {
+          "record_no": "R-104",
+          "name": "Orion Freight",
+          "dept": "Sales",
+          "amount": 2100.0
+        },
+        {
+          "record_no": "R-105",
+          "name": "Alder Tools",
+          "dept": "Sales",
+          "amount": 300.0
+        },
+        {
+          "record_no": "R-106",
+          "name": "Quartz Dental",
+          "dept": "Operations",
+          "amount": 760.0
+        }
+      ]
+    },
+    {
+      "sort_order": "record_no",
+      "retrieve_dept": "Operations",
+      "master": [
+        {
+          "record_no": "R-210",
+          "name": "Pine Ridge Clinic",
+          "dept": "Operations",
+          "amount": 800.0
+        },
+        {
+          "record_no": "R-205",
+          "name": "Cobalt Media",
+          "dept": "Sales",
+          "amount": 1500.25
+        },
+        {
+          "record_no": "R-208",
+          "name": "Mesa Grill",
+          "dept": "Operations",
+          "amount": 640.75
+        }
+      ],
+      "updates": [
+        {
+          "record_no": "R-205",
+          "new_amount": 1600.25
+        }
+      ],
+      "merge_file": [
+        {
+          "record_no": "R-199",
+          "name": "Tidewater Labs",
+          "dept": "Operations",
+          "amount": 410.0
+        },
+        {
+          "record_no": "R-208",
+          "name": "Mesa Grill",
+          "dept": "Operations",
+          "amount": 640.75
+        }
+      ]
+    }
+  ],
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "799"
+  ]
+}
