@@ -1,0 +1,383 @@
+{
+  "id": "s0715",
+  "title": "Compile game scores and athletic records from an official's scoresheet",
+  "domain": "Arts, Design, Entertainment, Sports, and Media Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0715"
+  ],
+  "scope": "Read a basketball-style game scoresheet (players with free throws, two-point baskets, three-point baskets and personal fouls, plus the foul-out limit and each team's season record before the game) and return a JSON record with player points, team totals, margin, result, foul-outs, top scorers and updated win-loss records.",
+  "tags": [
+    "sports officials",
+    "scorekeeping",
+    "game records",
+    "scoresheet"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 2048,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is the scoresheet from a game I officiated. Work out each player's points, both team totals, who won and by how much, who fouled out, who the top scorer is, and update each team's win-loss record.",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "home_total": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Sum of points of all home players"
+      },
+      "away_total": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Sum of points of all away (visitor) players"
+      },
+      "margin": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Absolute difference between the two totals"
+      },
+      "result": {
+        "type": "string",
+        "enum": [
+          "home_win",
+          "away_win",
+          "tie"
+        ],
+        "description": "home_win if home total is higher, away_win if away total is higher, tie if equal"
+      },
+      "home_record": {
+        "type": "object",
+        "properties": {
+          "wins": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "losses": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "wins",
+          "losses"
+        ],
+        "additionalProperties": false,
+        "description": "Home team season record after this game"
+      },
+      "away_record": {
+        "type": "object",
+        "properties": {
+          "wins": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "losses": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "wins",
+          "losses"
+        ],
+        "additionalProperties": false,
+        "description": "Away team season record after this game"
+      },
+      "home_players": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "x-from-fact": "home_players[].name"
+            },
+            "points": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "fouled_out": {
+              "type": "string",
+              "enum": [
+                "yes",
+                "no"
+              ]
+            },
+            "top_scorer": {
+              "type": "string",
+              "enum": [
+                "yes",
+                "no"
+              ]
+            }
+          },
+          "required": [
+            "name",
+            "points",
+            "fouled_out",
+            "top_scorer"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "away_players": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "x-from-fact": "away_players[].name"
+            },
+            "points": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "fouled_out": {
+              "type": "string",
+              "enum": [
+                "yes",
+                "no"
+              ]
+            },
+            "top_scorer": {
+              "type": "string",
+              "enum": [
+                "yes",
+                "no"
+              ]
+            }
+          },
+          "required": [
+            "name",
+            "points",
+            "fouled_out",
+            "top_scorer"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": [
+      "home_total",
+      "away_total",
+      "margin",
+      "result",
+      "home_record",
+      "away_record",
+      "home_players",
+      "away_players"
+    ],
+    "additionalProperties": false
+  },
+  "facts_schema": {
+    "type": "object",
+    "properties": {
+      "home_team": {
+        "type": "string",
+        "description": "Home team name exactly as written on the scoresheet, e.g. `Harbor Hawks`"
+      },
+      "away_team": {
+        "type": "string",
+        "description": "Visitor (away) team name exactly as written on the scoresheet, e.g. `Granite Ridge`"
+      },
+      "foul_limit": {
+        "type": "integer",
+        "description": "Number of personal fouls at which a player is disqualified (fouls out), as stated on the scoresheet"
+      },
+      "home_wins_before": {
+        "type": "integer",
+        "description": "Home team wins in its season record before this game"
+      },
+      "home_losses_before": {
+        "type": "integer",
+        "description": "Home team losses in its season record before this game"
+      },
+      "away_wins_before": {
+        "type": "integer",
+        "description": "Away team wins in its season record before this game"
+      },
+      "away_losses_before": {
+        "type": "integer",
+        "description": "Away team losses in its season record before this game"
+      },
+      "home_players": {
+        "type": "array",
+        "description": "Home team players in the order listed on the scoresheet",
+        "items": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "description": "Player name exactly as written, without jersey number (e.g. `Dan Ortiz`)"
+            },
+            "free_throws": {
+              "type": "integer",
+              "description": "Free throws made (1 point each)"
+            },
+            "two_pointers": {
+              "type": "integer",
+              "description": "Two-point field goals made (2 points each), not counting three-pointers"
+            },
+            "three_pointers": {
+              "type": "integer",
+              "description": "Three-point field goals made (3 points each)"
+            },
+            "fouls": {
+              "type": "integer",
+              "description": "Personal fouls charged to the player"
+            }
+          },
+          "required": [
+            "name",
+            "free_throws",
+            "two_pointers",
+            "three_pointers",
+            "fouls"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "away_players": {
+        "type": "array",
+        "description": "Visitor (away) team players in the order listed on the scoresheet",
+        "items": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "description": "Player name exactly as written, without jersey number (e.g. `Sam Rowe`)"
+            },
+            "free_throws": {
+              "type": "integer",
+              "description": "Free throws made (1 point each)"
+            },
+            "two_pointers": {
+              "type": "integer",
+              "description": "Two-point field goals made (2 points each), not counting three-pointers"
+            },
+            "three_pointers": {
+              "type": "integer",
+              "description": "Three-point field goals made (3 points each)"
+            },
+            "fouls": {
+              "type": "integer",
+              "description": "Personal fouls charged to the player"
+            }
+          },
+          "required": [
+            "name",
+            "free_throws",
+            "two_pointers",
+            "three_pointers",
+            "fouls"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": [
+      "home_team",
+      "away_team",
+      "foul_limit",
+      "home_wins_before",
+      "home_losses_before",
+      "away_wins_before",
+      "away_losses_before",
+      "home_players",
+      "away_players"
+    ],
+    "additionalProperties": false
+  },
+  "facts_examples": [
+    {
+      "home_team": "Harbor Hawks",
+      "away_team": "Granite Ridge",
+      "foul_limit": 5,
+      "home_wins_before": 6,
+      "home_losses_before": 3,
+      "away_wins_before": 4,
+      "away_losses_before": 5,
+      "home_players": [
+        {
+          "name": "Dan Ortiz",
+          "free_throws": 2,
+          "two_pointers": 3,
+          "three_pointers": 1,
+          "fouls": 5
+        },
+        {
+          "name": "Lee Park",
+          "free_throws": 0,
+          "two_pointers": 2,
+          "three_pointers": 0,
+          "fouls": 2
+        }
+      ],
+      "away_players": [
+        {
+          "name": "Sam Rowe",
+          "free_throws": 4,
+          "two_pointers": 2,
+          "three_pointers": 2,
+          "fouls": 3
+        },
+        {
+          "name": "Ty Brandt",
+          "free_throws": 1,
+          "two_pointers": 1,
+          "three_pointers": 0,
+          "fouls": 4
+        }
+      ]
+    },
+    {
+      "home_team": "Cedar Falls Comets",
+      "away_team": "Mill Creek Bears",
+      "foul_limit": 6,
+      "home_wins_before": 10,
+      "home_losses_before": 2,
+      "away_wins_before": 3,
+      "away_losses_before": 9,
+      "home_players": [
+        {
+          "name": "Ava Lindqvist",
+          "free_throws": 3,
+          "two_pointers": 4,
+          "three_pointers": 2,
+          "fouls": 2
+        },
+        {
+          "name": "Marcus Doyle",
+          "free_throws": 1,
+          "two_pointers": 2,
+          "three_pointers": 0,
+          "fouls": 6
+        }
+      ],
+      "away_players": [
+        {
+          "name": "Priya Nair",
+          "free_throws": 5,
+          "two_pointers": 3,
+          "three_pointers": 2,
+          "fouls": 1
+        },
+        {
+          "name": "Joe Kimball",
+          "free_throws": 0,
+          "two_pointers": 1,
+          "three_pointers": 1,
+          "fouls": 3
+        }
+      ]
+    }
+  ],
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "3923"
+  ]
+}
