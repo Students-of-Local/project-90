@@ -1,0 +1,244 @@
+{
+  "id": "s1485",
+  "title": "Carrier operating rules compliance check",
+  "domain": "Transportation and Material Moving Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s1485"
+  ],
+  "scope": "Given a carrier rule, qualification guideline, or training/testing program summary with its governing regulation requirement, determine whether the carrier item meets each requirement and list any gaps.",
+  "tags": [
+    "inspection",
+    "compliance",
+    "carrier",
+    "safety",
+    "regulation"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Examine a carrier's operating rules, employee qualification guidelines, or training and testing program against the applicable regulations and safety standards, and report which requirements are met and which are not.",
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "item_name",
+      "item_kind",
+      "overall_status",
+      "requirements"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "item_name": {
+        "type": "string",
+        "x-from-fact": "carrier_item.name"
+      },
+      "item_kind": {
+        "type": "string",
+        "enum": [
+          "operating_rule",
+          "qualification_guideline",
+          "training_program",
+          "testing_program"
+        ],
+        "x-from-fact": "carrier_item.kind"
+      },
+      "overall_status": {
+        "type": "string",
+        "enum": [
+          "compliant",
+          "non_compliant"
+        ]
+      },
+      "requirements": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "requirement_id",
+            "status",
+            "gap"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "requirement_id": {
+              "type": "string",
+              "x-from-fact": "requirements[].id"
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "met",
+                "not_met"
+              ]
+            },
+            "gap": {
+              "type": "string",
+              "enum": [
+                "none",
+                "missing_element",
+                "below_minimum",
+                "wrong_frequency",
+                "no_documented_testing"
+              ]
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_schema": {
+    "type": "object",
+    "required": [
+      "carrier_item",
+      "requirements"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "carrier_item": {
+        "type": "object",
+        "required": [
+          "name",
+          "kind"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The carrier document title, exactly as written, without the revision suffix."
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "operating_rule",
+              "qualification_guideline",
+              "training_program",
+              "testing_program"
+            ],
+            "x-cues": {
+              "operating_rule": [
+                "operating rule",
+                "operating procedure"
+              ],
+              "qualification_guideline": [
+                "qualification guideline",
+                "qualification standard"
+              ],
+              "training_program": [
+                "training program",
+                "training curriculum"
+              ],
+              "testing_program": [
+                "testing program",
+                "proficiency test"
+              ]
+            }
+          }
+        }
+      },
+      "requirements": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "id",
+            "regulation_text",
+            "carrier_text",
+            "element_present",
+            "minimum_required",
+            "carrier_value",
+            "frequency_required",
+            "frequency_carrier"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "type": "string",
+              "description": "The requirement identifier as written in the regulation table (e.g. R-3)."
+            },
+            "regulation_text": {
+              "type": "string",
+              "description": "The regulation's requirement wording, exactly as written."
+            },
+            "carrier_text": {
+              "type": "string",
+              "description": "The carrier's matching clause wording, exactly as written, or NONE if absent."
+            },
+            "element_present": {
+              "type": "string",
+              "enum": [
+                "yes",
+                "no"
+              ],
+              "x-cues": {
+                "yes": [
+                  "included",
+                  "present",
+                  "stated"
+                ],
+                "no": [
+                  "not included",
+                  "absent",
+                  "omitted"
+                ]
+              }
+            },
+            "minimum_required": {
+              "type": "integer",
+              "description": "The minimum hours or count the regulation requires."
+            },
+            "carrier_value": {
+              "type": "integer",
+              "description": "The hours or count the carrier specifies."
+            },
+            "frequency_required": {
+              "type": "integer",
+              "description": "Months between required repetitions, per the regulation."
+            },
+            "frequency_carrier": {
+              "type": "integer",
+              "description": "Months between repetitions per the carrier program; 0 if none is documented."
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "carrier_item": {
+        "name": "Ridgeline Freight Brake Testing Program",
+        "kind": "testing_program"
+      },
+      "requirements": [
+        {
+          "id": "R-1",
+          "regulation_text": "Brake systems tested at least annually.",
+          "carrier_text": "Brake tests scheduled every 12 months.",
+          "element_present": "yes",
+          "minimum_required": 0,
+          "carrier_value": 0,
+          "frequency_required": 12,
+          "frequency_carrier": 12
+        },
+        {
+          "id": "R-2",
+          "regulation_text": "Engineers complete 8 hours of recertification training.",
+          "carrier_text": "Recertification training of 6 hours.",
+          "element_present": "yes",
+          "minimum_required": 8,
+          "carrier_value": 6,
+          "frequency_required": 24,
+          "frequency_carrier": 24
+        }
+      ]
+    }
+  ],
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "14577"
+  ]
+}
