@@ -1,0 +1,251 @@
+{
+  "id": "s1269",
+  "title": "Insurance Claims and Policy Processing Clerks: Examine letters from policyholders or agents, original insurance applications, and other company documents to determine if changes are needed and effects of changes",
+  "domain": "Office and Administrative Support Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s1269"
+  ],
+  "scope": "Given a policyholder or agent letter plus the policy record and company documents, decide whether a policy change is needed and state the effect of that change on premium and coverage.",
+  "tags": [
+    "insurance",
+    "policy-change",
+    "claims",
+    "underwriting-review"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Read the policyholder letter and the policy documents. Decide whether the policy needs a change and describe the effect of that change on premium and coverage.",
+  "facts_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "policy",
+      "request",
+      "current",
+      "proposed",
+      "premium"
+    ],
+    "properties": {
+      "policy": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "policy_number",
+          "insured_name"
+        ],
+        "properties": {
+          "policy_number": {
+            "type": "string",
+            "description": "the policy identifier exactly as printed, e.g. POL-88213"
+          },
+          "insured_name": {
+            "type": "string",
+            "description": "the named insured's full name exactly as printed, without titles"
+          }
+        }
+      },
+      "request": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "change_type",
+          "source"
+        ],
+        "properties": {
+          "change_type": {
+            "type": "string",
+            "enum": [
+              "coverage_increase",
+              "coverage_decrease",
+              "add_driver",
+              "remove_driver",
+              "address_change",
+              "vehicle_change",
+              "no_change"
+            ],
+            "x-cues": {
+              "coverage_increase": [
+                "raise the limit",
+                "increase coverage",
+                "higher limit"
+              ],
+              "coverage_decrease": [
+                "lower the limit",
+                "reduce coverage",
+                "decrease coverage"
+              ],
+              "add_driver": [
+                "add driver",
+                "add a driver",
+                "new driver"
+              ],
+              "remove_driver": [
+                "remove driver",
+                "drop driver",
+                "remove a driver"
+              ],
+              "address_change": [
+                "new address",
+                "moved to",
+                "change of address"
+              ],
+              "vehicle_change": [
+                "replace vehicle",
+                "new vehicle",
+                "sold the vehicle"
+              ],
+              "no_change": [
+                "no change",
+                "no changes needed",
+                "just confirming"
+              ]
+            }
+          },
+          "source": {
+            "type": "string",
+            "description": "the document the request came from, e.g. 'letter of 2026-02-03' or 'agent memo' exactly as titled"
+          }
+        }
+      },
+      "current": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "limit_usd",
+          "deductible_usd"
+        ],
+        "properties": {
+          "limit_usd": {
+            "type": "integer",
+            "description": "current coverage limit in whole US dollars, digits only, commas removed"
+          },
+          "deductible_usd": {
+            "type": "integer",
+            "description": "current deductible in whole US dollars, digits only, commas removed"
+          }
+        }
+      },
+      "proposed": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "limit_usd",
+          "deductible_usd"
+        ],
+        "properties": {
+          "limit_usd": {
+            "type": "integer",
+            "description": "requested coverage limit in whole US dollars, digits only, commas removed"
+          },
+          "deductible_usd": {
+            "type": "integer",
+            "description": "requested deductible in whole US dollars, digits only, commas removed"
+          }
+        }
+      },
+      "premium": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "current_annual_usd",
+          "rate_change_percent"
+        ],
+        "properties": {
+          "current_annual_usd": {
+            "type": "number",
+            "description": "current annual premium in dollars with cents as a decimal number"
+          },
+          "rate_change_percent": {
+            "type": "number",
+            "x-percent": true,
+            "description": "the rate change the company file states for this change, as a percent number"
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "policy": {
+        "policy_number": "POL-40217",
+        "insured_name": "Dana Whitfield"
+      },
+      "request": {
+        "change_type": "coverage_increase",
+        "source": "letter of 2026-02-03"
+      },
+      "current": {
+        "limit_usd": 250000,
+        "deductible_usd": 500
+      },
+      "proposed": {
+        "limit_usd": 400000,
+        "deductible_usd": 500
+      },
+      "premium": {
+        "current_annual_usd": 1180.0,
+        "rate_change_percent": 12.5
+      }
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "policy_number",
+      "change_needed",
+      "change_type",
+      "new_limit_usd",
+      "new_deductible_usd",
+      "new_annual_premium_usd",
+      "premium_difference_usd"
+    ],
+    "properties": {
+      "policy_number": {
+        "type": "string",
+        "x-from-fact": "policy.policy_number"
+      },
+      "change_needed": {
+        "type": "string",
+        "enum": [
+          "yes",
+          "no"
+        ]
+      },
+      "change_type": {
+        "type": "string",
+        "enum": [
+          "coverage_increase",
+          "coverage_decrease",
+          "add_driver",
+          "remove_driver",
+          "address_change",
+          "vehicle_change",
+          "no_change"
+        ]
+      },
+      "new_limit_usd": {
+        "type": "integer"
+      },
+      "new_deductible_usd": {
+        "type": "integer"
+      },
+      "new_annual_premium_usd": {
+        "type": "number"
+      },
+      "premium_difference_usd": {
+        "type": "number"
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "23325"
+  ]
+}
