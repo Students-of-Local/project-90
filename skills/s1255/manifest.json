@@ -1,0 +1,189 @@
+{
+  "id": "s1255",
+  "title": "Court, Municipal, and License Clerks: Perform general office duties, such as taking or transcribing dictation, typing",
+  "domain": "Office and Administrative Support Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s1255"
+  ],
+  "scope": "Given a batch of general office work items (dictation notes, correspondence to proofread, official forms to distribute or file, appointment requests), produce a structured record of the requested office actions and the schedule/filing outcome for each item.",
+  "tags": [
+    "office",
+    "clerical",
+    "dictation",
+    "filing",
+    "scheduling",
+    "proofreading"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "A clerk's office batch lists several items: dictation to transcribe, letters to type or proofread, official forms to distribute or file, and appointments to schedule. For each item, say what general office action is needed and the result.",
+  "facts_schema": {
+    "type": "object",
+    "required": [
+      "items"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "items": {
+        "type": "array",
+        "description": "One entry per office work item in the batch, in input order.",
+        "items": {
+          "type": "object",
+          "required": [
+            "item_id",
+            "action",
+            "subject",
+            "date",
+            "count"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "item_id": {
+              "type": "string",
+              "description": "The item reference exactly as written, such as `OF-204`."
+            },
+            "action": {
+              "type": "string",
+              "enum": [
+                "transcribe",
+                "type",
+                "proofread",
+                "distribute",
+                "file",
+                "schedule"
+              ],
+              "description": "The office action the item requires.",
+              "x-cues": {
+                "transcribe": [
+                  "transcribe",
+                  "dictation"
+                ],
+                "type": [
+                  "type",
+                  "typing"
+                ],
+                "proofread": [
+                  "proofread",
+                  "proofing"
+                ],
+                "distribute": [
+                  "distribute",
+                  "distribution"
+                ],
+                "file": [
+                  "file",
+                  "filing"
+                ],
+                "schedule": [
+                  "schedule",
+                  "appointment"
+                ]
+              }
+            },
+            "subject": {
+              "type": "string",
+              "description": "The document or appointment subject exactly as written, including any suffix like `Notice` or `Order`."
+            },
+            "date": {
+              "type": "string",
+              "description": "The item's date as written, in YYYY-MM-DD form."
+            },
+            "count": {
+              "type": "integer",
+              "description": "Number of copies, pages, or recipients stated for the item."
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "items": [
+        {
+          "item_id": "OF-204",
+          "action": "file",
+          "subject": "Harbor Supply Co Order",
+          "date": "2026-03-02",
+          "count": 3
+        },
+        {
+          "item_id": "OF-205",
+          "action": "schedule",
+          "subject": "Ridge Hearing",
+          "date": "2026-03-05",
+          "count": 1
+        }
+      ]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "items"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "items": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "item_id",
+            "action",
+            "subject",
+            "date",
+            "count",
+            "result"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "item_id": {
+              "type": "string",
+              "x-from-fact": "items[].item_id"
+            },
+            "action": {
+              "type": "string",
+              "enum": [
+                "transcribe",
+                "type",
+                "proofread",
+                "distribute",
+                "file",
+                "schedule"
+              ]
+            },
+            "subject": {
+              "type": "string",
+              "x-from-fact": "items[].subject"
+            },
+            "date": {
+              "type": "string",
+              "format": "date"
+            },
+            "count": {
+              "type": "integer"
+            },
+            "result": {
+              "type": "string",
+              "enum": [
+                "completed",
+                "pending"
+              ]
+            }
+          }
+        }
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "23283"
+  ]
+}
