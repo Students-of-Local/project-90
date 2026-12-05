@@ -163,20 +163,22 @@ def diagnose_reply(text: str) -> str:
     return f"no complete JSON object decoded ({first_error or 'unknown error'}; chars={len(text)})"
 
 
-def parse_reply(text: str) -> dict[str, str]:
+def parse_reply(text: str, allowed: Iterable[str] | None = None) -> dict[str, str]:
     """The `files` map of the last complete JSON object in `text` that has a `files` key.
 
     Prose often quotes JSON around the answer: the renderer contract names a `{}` reply, and a model may restate the
     reply format or give a draft before its corrected answer. So a complete object with no `files` key is skipped
     whole (nothing nested in it is read), and of the objects that have the key, the last one decides: its `files` must
-    be a non-empty map of path to text, or the reply is refused.
+    be a non-empty map of path to text, or the reply is refused. When no object has a `files` key and `allowed` is
+    given, a bare non-empty map whose keys are all in `allowed` and whose values are all strings is accepted as well.
     """
-    files = _last_files(text)
+    allowed_set = frozenset(allowed) if allowed is not None else None
+    files = _last_files(text, allowed_set)
     if files is None:
         # Only after the strict read fails: a backslash before a character JSON cannot escape (a regex `\d`) is read
         # as the literal backslash the author wrote. Nothing else is repaired.
         repaired = INVALID_ESCAPE.sub(_escape_backslash, text)
-        files = _last_files(repaired) if repaired != text else None
+        files = _last_files(repaired, allowed_set) if repaired != text else None
     if files is None:
         raise QueueError("reply not parseable")
     return files
@@ -190,21 +192,31 @@ def _escape_backslash(match: re.Match) -> str:
     return match.group(0) if match.group(1) and match.group(1) in '"\\/bfnrtu' else "\\" + match.group(0)
 
 
-def _last_files(text: str) -> dict[str, str] | None:
+def _last_files(text: str, allowed: frozenset[str] | None = None) -> dict[str, str] | None:
     decoder = json.JSONDecoder()
-    start, last = 0, None
+    start, seen_files, last, last_bare = 0, False, None, None
     while (open_at := text.find("{", start)) >= 0:
         try:
             value, end = decoder.raw_decode(text, open_at)
         except (ValueError, RecursionError):
             start = open_at + 1
             continue
-        if isinstance(value, dict) and "files" in value:
-            last = value["files"]
+        if isinstance(value, dict):
+            if "files" in value:
+                seen_files = True
+                last = value["files"]
+            elif (
+                allowed
+                and value
+                and all(isinstance(k, str) and k in allowed and isinstance(v, str) for k, v in value.items())
+            ):
+                last_bare = value
         start = end  # skipped whole: a `files` map nested in another object is never the answer
-    if isinstance(last, dict) and last and all(isinstance(k, str) and isinstance(v, str) for k, v in last.items()):
-        return last
-    return None
+    if seen_files:
+        if isinstance(last, dict) and last and all(isinstance(k, str) and isinstance(v, str) for k, v in last.items()):
+            return last
+        return None
+    return last_bare
 
 
 def bad_path(worktree: Path, files: dict[str, str], allowed: set[str]) -> str | None:
@@ -588,7 +600,7 @@ class Author:
         if getattr(result, "truncated", False):
             self.fail(ctx, result.model, "reply truncated at max_tokens")
         try:
-            files = parse_reply(result.text)
+            files = parse_reply(result.text, allowed=allowed)
         except QueueError:
             LOG.warning("family %s stage %s (%s/%s): reply not parseable: %s",
                         ctx.family_id, ctx.stage, result.lane, result.model, diagnose_reply(result.text))
@@ -803,7 +815,7 @@ class Author:
         if getattr(result, "truncated", False):
             self.fail(ctx, result.model, "reply truncated at max_tokens", stage)
         try:
-            files = parse_reply(result.text)
+            files = parse_reply(result.text, allowed=(script,))
         except QueueError:
             LOG.warning("family %s stage %s (%s/%s): reply not parseable: %s",
                         ctx.family_id, stage, result.lane, result.model, diagnose_reply(result.text))
@@ -1195,6 +1207,7 @@ class Author:
             return "answer key"
         problem = facts_schema_problem(facts, [task["task_id"] for task in load_family(root, family_id)["tasks"]])
         if problem is not None:
+            LOG.warning("family %s: spec_gate facts_schema failed at %s", family_id, problem)
             return f"answer key ({problem[:100]})"
         closed = closed_text_problem(manifest)  # before the examples' answers are checked against output_schema
         if closed is not None:
@@ -1632,12 +1645,36 @@ def repair_closed_text(manifest, before=None):
     return _strip_dropped_probe_keys(out, repaired)
 
 
+def _repair_facts_node(node) -> None:
+    if not isinstance(node, dict):
+        return
+    if node.get("type") == "object" and isinstance(node.get("properties"), dict) and node["properties"]:
+        if "additionalProperties" not in node:
+            node["additionalProperties"] = False
+        if "required" not in node:
+            node["required"] = list(node["properties"].keys())
+        for sub in node["properties"].values():
+            _repair_facts_node(sub)
+    elif node.get("type") == "array":
+        _repair_facts_node(node.get("items"))
+
+
+def repair_facts_schema(manifest: dict) -> dict:
+    """Fill omitted `additionalProperties: false` and `required` boilerplate on `facts_schema` objects."""
+    facts = manifest.get("facts_schema")
+    if not isinstance(facts, dict):
+        return manifest
+    out = copy.deepcopy(manifest)
+    _repair_facts_node(out["facts_schema"])
+    return out
+
+
 def write_repaired_manifest(path: Path, before=None) -> None:
-    """Rewrite `path` when repair_closed_text would change the manifest."""
+    """Rewrite `path` when repair_facts_schema or repair_closed_text would change the manifest."""
     manifest = read_manifest(path)
     if not isinstance(manifest, dict):
         return
-    repaired = repair_closed_text(manifest, before)
+    repaired = repair_closed_text(repair_facts_schema(manifest), before)
     if repaired != manifest:
         path.write_text(json.dumps(repaired, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
@@ -1689,7 +1726,10 @@ DIGITS = re.compile(r"[0-9]+")
 
 
 def fix_lines(trial: dict) -> list[str]:
-    return [line for line in str(trial.get("grade_log", "")).splitlines() if "FIX" in line]
+    return [
+        line for line in str(trial.get("grade_log", "")).splitlines()
+        if "FIX" in line or line.lstrip().startswith("FAIL:")
+    ]
 
 
 def mask_fix(line: str) -> str:
