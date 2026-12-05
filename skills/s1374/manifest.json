@@ -1,0 +1,289 @@
+{
+  "id": "s1374",
+  "title": "Prepress page makeup: enter text blocks, alter their size, position them on pages",
+  "domain": "Production Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s1374"
+  ],
+  "scope": "From a prepress job ticket (page text depth, block spacing, leading rule, and a list of text blocks with line counts, sizes and size changes), output each block with its keyed text, altered point size, leading, page number and vertical position.",
+  "tags": [
+    "prepress",
+    "page makeup",
+    "text size",
+    "layout",
+    "typesetting"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1536,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is a prepress job ticket with text blocks, size changes, spacing and page depth. Enter each block, change its text size as instructed, and position the blocks down the pages. Give the page and vertical position of every block.",
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "job",
+      "pages_used",
+      "blocks"
+    ],
+    "properties": {
+      "job": {
+        "type": "string",
+        "x-from-fact": "job_name",
+        "description": "Job name copied from the ticket."
+      },
+      "pages_used": {
+        "type": "integer",
+        "minimum": 1,
+        "description": "Page number of the last block."
+      },
+      "blocks": {
+        "type": "array",
+        "minItems": 1,
+        "description": "Every block in ticket order.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "name",
+            "text",
+            "new_size_pt",
+            "leading_pt",
+            "page",
+            "y_pt"
+          ],
+          "properties": {
+            "name": {
+              "type": "string",
+              "x-from-fact": "blocks[].name",
+              "description": "Block label copied from the ticket."
+            },
+            "text": {
+              "type": "string",
+              "x-from-fact": "blocks[].text",
+              "description": "Block text copied from the ticket."
+            },
+            "new_size_pt": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Point size after the size change."
+            },
+            "leading_pt": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "New size plus the leading addition."
+            },
+            "page": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Page the block is placed on."
+            },
+            "y_pt": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Distance in points from the top of the text area to the top of the block."
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "job_name",
+      "page_depth_pt",
+      "gap_pt",
+      "leading_add_pt",
+      "blocks"
+    ],
+    "properties": {
+      "job_name": {
+        "type": "string",
+        "description": "The job or publication name exactly as printed on the ticket, with original capitalization and no trailing punctuation (`Harbor Supply Co Spring Flyer`)."
+      },
+      "page_depth_pt": {
+        "type": "integer",
+        "description": "Usable text depth of every page in points, number only (for example 600). Shown as page text depth, live area height or similar."
+      },
+      "gap_pt": {
+        "type": "integer",
+        "description": "Space in points left between one block and the next, number only (for example 12)."
+      },
+      "leading_add_pt": {
+        "type": "integer",
+        "description": "Points added to a block's point size to get its leading, number only (for example 2 when the ticket says leading = size + 2)."
+      },
+      "blocks": {
+        "type": "array",
+        "description": "The text blocks in the order the ticket lists them (3 to 8 blocks).",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "name",
+            "text",
+            "lines",
+            "size_pt",
+            "change",
+            "delta_pt"
+          ],
+          "properties": {
+            "name": {
+              "type": "string",
+              "description": "The block label exactly as printed, original capitalization (`Sidebar Tips`)."
+            },
+            "text": {
+              "type": "string",
+              "description": "The copy to be keyed for the block exactly as printed, without surrounding quotation marks; contains no double quotes or backslashes (`Spring Sale Starts Friday`)."
+            },
+            "lines": {
+              "type": "integer",
+              "description": "Number of text lines the block runs, number only."
+            },
+            "size_pt": {
+              "type": "integer",
+              "description": "Current point size before any change, number only (for example 36)."
+            },
+            "change": {
+              "type": "string",
+              "enum": [
+                "enlarge",
+                "reduce",
+                "keep"
+              ],
+              "x-cues": {
+                "enlarge": [
+                  "enlarge",
+                  "increase",
+                  "make larger"
+                ],
+                "reduce": [
+                  "reduce",
+                  "shrink",
+                  "make smaller"
+                ],
+                "keep": [
+                  "keep",
+                  "no change",
+                  "leave as is"
+                ]
+              },
+              "x-task-values": {
+                "10403": [
+                  "enlarge",
+                  "reduce",
+                  "keep"
+                ]
+              },
+              "description": "What to do to the point size: enlarge adds delta_pt, reduce subtracts delta_pt, keep leaves the size."
+            },
+            "delta_pt": {
+              "type": "integer",
+              "description": "Points to add or subtract, number only; 0 when the change is keep (shown as 0 pt)."
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "job_name": "Harbor Supply Co Spring Flyer",
+      "page_depth_pt": 600,
+      "gap_pt": 12,
+      "leading_add_pt": 2,
+      "blocks": [
+        {
+          "name": "Headline",
+          "text": "Spring Sale Starts Friday",
+          "lines": 2,
+          "size_pt": 36,
+          "change": "enlarge",
+          "delta_pt": 4
+        },
+        {
+          "name": "Intro",
+          "text": "Everything in store is marked down",
+          "lines": 5,
+          "size_pt": 11,
+          "change": "keep",
+          "delta_pt": 0
+        },
+        {
+          "name": "Price List",
+          "text": "Rakes 12 Shovels 15",
+          "lines": 14,
+          "size_pt": 10,
+          "change": "reduce",
+          "delta_pt": 1
+        },
+        {
+          "name": "Sidebar Tips",
+          "text": "Oil blades twice a year",
+          "lines": 20,
+          "size_pt": 12,
+          "change": "enlarge",
+          "delta_pt": 2
+        },
+        {
+          "name": "Footer",
+          "text": "Open daily 9 to 5",
+          "lines": 2,
+          "size_pt": 9,
+          "change": "keep",
+          "delta_pt": 0
+        }
+      ]
+    },
+    {
+      "job_name": "Northgate Print Shop Menu",
+      "page_depth_pt": 400,
+      "gap_pt": 10,
+      "leading_add_pt": 3,
+      "blocks": [
+        {
+          "name": "Title",
+          "text": "Dinner Menu",
+          "lines": 1,
+          "size_pt": 30,
+          "change": "reduce",
+          "delta_pt": 6
+        },
+        {
+          "name": "Starters",
+          "text": "Soup Salad Bread",
+          "lines": 12,
+          "size_pt": 10,
+          "change": "enlarge",
+          "delta_pt": 1
+        },
+        {
+          "name": "Mains",
+          "text": "Pie Stew Roast",
+          "lines": 16,
+          "size_pt": 10,
+          "change": "enlarge",
+          "delta_pt": 2
+        },
+        {
+          "name": "Notes",
+          "text": "Ask about allergens",
+          "lines": 3,
+          "size_pt": 8,
+          "change": "keep",
+          "delta_pt": 0
+        }
+      ]
+    }
+  ],
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "10403"
+  ]
+}
