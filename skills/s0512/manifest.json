@@ -1,0 +1,496 @@
+{
+  "id": "s0512",
+  "title": "Geographers: Locate and obtain existing geographic information databases.",
+  "domain": "Life, Physical, and Social Science Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0512"
+  ],
+  "scope": "Given a project memo (study area, theme, minimum year, resolution and fee limits) and a messy data-portal catalog, locate which existing geographic databases qualify and state how to obtain each one (download, request, purchase, agreement) with total fee.",
+  "tags": [
+    "geography",
+    "gis",
+    "data catalog",
+    "data acquisition"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is a project memo and a catalog of GIS datasets from several data portals. Find the existing geographic databases that fit our study area and requirements, and tell me how to obtain each one.",
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "datasets",
+      "selected_count",
+      "total_fee",
+      "best_pick"
+    ],
+    "properties": {
+      "datasets": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "dataset_id",
+            "provider",
+            "decision",
+            "obtain_step"
+          ],
+          "properties": {
+            "dataset_id": {
+              "type": "string",
+              "x-from-fact": "datasets[].dataset_id",
+              "description": "Catalog id copied unchanged."
+            },
+            "provider": {
+              "type": "string",
+              "x-from-fact": "datasets[].provider",
+              "description": "Provider copied unchanged; the party to obtain the data from."
+            },
+            "decision": {
+              "type": "string",
+              "enum": [
+                "select",
+                "reject_theme",
+                "reject_area",
+                "reject_year",
+                "reject_resolution",
+                "reject_format",
+                "reject_fee"
+              ],
+              "description": "First failed check in order theme, area, year, resolution, format, fee; select if none fail."
+            },
+            "obtain_step": {
+              "type": "string",
+              "enum": [
+                "download",
+                "submit_request",
+                "purchase",
+                "sign_agreement",
+                "none"
+              ],
+              "description": "How to obtain a selected dataset; none for rejected ones."
+            }
+          }
+        }
+      },
+      "selected_count": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Number of selected datasets."
+      },
+      "total_fee": {
+        "type": "number",
+        "minimum": 0,
+        "description": "Sum of fees in dollars of selected datasets."
+      },
+      "best_pick": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "1-based catalog position of the selected dataset with the finest resolution (earlier on tie); 0 if none selected."
+      }
+    }
+  },
+  "facts_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "project_area",
+      "project_state",
+      "project_country",
+      "required_theme",
+      "min_year",
+      "max_resolution_m",
+      "fee_limit",
+      "datasets"
+    ],
+    "properties": {
+      "project_area": {
+        "type": "string",
+        "description": "Study-area name exactly as written in the memo, with its suffix (`Harlow County`)."
+      },
+      "project_state": {
+        "type": "string",
+        "description": "State or province containing the study area exactly as written (`State of Marren`)."
+      },
+      "project_country": {
+        "type": "string",
+        "description": "Country containing the study area exactly as written (`Republic of Veldia`)."
+      },
+      "required_theme": {
+        "type": "string",
+        "enum": [
+          "land_cover",
+          "hydrography",
+          "roads",
+          "parcels",
+          "elevation",
+          "soils"
+        ],
+        "x-cues": {
+          "land_cover": [
+            "land cover",
+            "LULC",
+            "land-use/land-cover"
+          ],
+          "hydrography": [
+            "hydrography",
+            "streams and water bodies",
+            "stream network"
+          ],
+          "roads": [
+            "road centerlines",
+            "street network",
+            "roads"
+          ],
+          "parcels": [
+            "parcel boundaries",
+            "cadastral",
+            "parcels"
+          ],
+          "elevation": [
+            "elevation",
+            "DEM",
+            "digital elevation model"
+          ],
+          "soils": [
+            "soil survey",
+            "soil map units",
+            "soils"
+          ]
+        },
+        "x-task-values": {
+          "5506": [
+            "land_cover",
+            "hydrography",
+            "roads",
+            "parcels",
+            "elevation",
+            "soils"
+          ]
+        },
+        "description": "The theme the project needs."
+      },
+      "min_year": {
+        "type": "integer",
+        "description": "Earliest acceptable year of last update, 4 digits (2015)."
+      },
+      "max_resolution_m": {
+        "type": "number",
+        "description": "Coarsest acceptable resolution in meters, number only (10)."
+      },
+      "fee_limit": {
+        "type": "number",
+        "description": "Highest acceptable fee for one dataset in dollars, no $ sign or commas (200)."
+      },
+      "datasets": {
+        "type": "array",
+        "description": "Catalog entries in the order listed.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "dataset_id",
+            "provider",
+            "theme",
+            "coverage_area",
+            "format",
+            "data_year",
+            "resolution_m",
+            "access",
+            "fee"
+          ],
+          "properties": {
+            "dataset_id": {
+              "type": "string",
+              "description": "Catalog id exactly as written, without the word ID (`EL-101`)."
+            },
+            "provider": {
+              "type": "string",
+              "description": "Providing agency or organization name exactly as written (`Marren State GIS Office`)."
+            },
+            "theme": {
+              "type": "string",
+              "enum": [
+                "land_cover",
+                "hydrography",
+                "roads",
+                "parcels",
+                "elevation",
+                "soils"
+              ],
+              "x-cues": {
+                "land_cover": [
+                  "land cover",
+                  "LULC",
+                  "land-use/land-cover"
+                ],
+                "hydrography": [
+                  "hydrography",
+                  "streams and water bodies",
+                  "stream network"
+                ],
+                "roads": [
+                  "road centerlines",
+                  "street network",
+                  "roads"
+                ],
+                "parcels": [
+                  "parcel boundaries",
+                  "cadastral",
+                  "parcels"
+                ],
+                "elevation": [
+                  "elevation",
+                  "DEM",
+                  "digital elevation model"
+                ],
+                "soils": [
+                  "soil survey",
+                  "soil map units",
+                  "soils"
+                ]
+              },
+              "x-task-values": {
+                "5506": [
+                  "land_cover",
+                  "hydrography",
+                  "roads",
+                  "parcels",
+                  "elevation",
+                  "soils"
+                ]
+              },
+              "description": "Theme of the dataset."
+            },
+            "coverage_area": {
+              "type": "string",
+              "description": "Area the dataset covers exactly as written (`Tiller County`, `State of Marren`, `Republic of Veldia`)."
+            },
+            "format": {
+              "type": "string",
+              "enum": [
+                "shapefile",
+                "geodatabase",
+                "geotiff",
+                "geojson",
+                "pdf_map",
+                "csv_table"
+              ],
+              "x-cues": {
+                "shapefile": [
+                  "shapefile",
+                  ".shp"
+                ],
+                "geodatabase": [
+                  "file geodatabase",
+                  ".gdb"
+                ],
+                "geotiff": [
+                  "GeoTIFF",
+                  ".tif"
+                ],
+                "geojson": [
+                  "GeoJSON"
+                ],
+                "pdf_map": [
+                  "PDF map",
+                  "scanned PDF"
+                ],
+                "csv_table": [
+                  "CSV table",
+                  "spreadsheet table"
+                ]
+              },
+              "x-task-values": {
+                "5506": [
+                  "shapefile",
+                  "geodatabase",
+                  "geotiff",
+                  "geojson",
+                  "pdf_map",
+                  "csv_table"
+                ]
+              },
+              "description": "File format offered."
+            },
+            "data_year": {
+              "type": "integer",
+              "description": "Year the dataset was last updated, 4 digits (2019)."
+            },
+            "resolution_m": {
+              "type": "number",
+              "description": "Spatial resolution in meters, number only (10)."
+            },
+            "access": {
+              "type": "string",
+              "enum": [
+                "open_download",
+                "request_form",
+                "paid",
+                "agreement"
+              ],
+              "x-cues": {
+                "open_download": [
+                  "free download",
+                  "open data",
+                  "direct download"
+                ],
+                "request_form": [
+                  "request form",
+                  "email request",
+                  "submit a request"
+                ],
+                "paid": [
+                  "purchase",
+                  "paid license",
+                  "for sale"
+                ],
+                "agreement": [
+                  "data sharing agreement",
+                  "signed agreement",
+                  "MOU required"
+                ]
+              },
+              "x-task-values": {
+                "5506": [
+                  "open_download",
+                  "request_form",
+                  "paid",
+                  "agreement"
+                ]
+              },
+              "description": "Access route offered by the provider."
+            },
+            "fee": {
+              "type": "number",
+              "description": "Fee in dollars as written, no $ sign or commas (150.00); 0 when free."
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "project_area": "Harlow County",
+      "project_state": "State of Marren",
+      "project_country": "Republic of Veldia",
+      "required_theme": "elevation",
+      "min_year": 2015,
+      "max_resolution_m": 10,
+      "fee_limit": 200,
+      "datasets": [
+        {
+          "dataset_id": "EL-101",
+          "provider": "Marren State GIS Office",
+          "theme": "elevation",
+          "coverage_area": "State of Marren",
+          "format": "geotiff",
+          "data_year": 2019,
+          "resolution_m": 10,
+          "access": "open_download",
+          "fee": 0
+        },
+        {
+          "dataset_id": "EL-102",
+          "provider": "Tiller County Survey",
+          "theme": "elevation",
+          "coverage_area": "Tiller County",
+          "format": "geotiff",
+          "data_year": 2021,
+          "resolution_m": 5,
+          "access": "request_form",
+          "fee": 0
+        },
+        {
+          "dataset_id": "RD-7",
+          "provider": "Veldia Mapping Agency",
+          "theme": "roads",
+          "coverage_area": "Republic of Veldia",
+          "format": "shapefile",
+          "data_year": 2022,
+          "resolution_m": 5,
+          "access": "paid",
+          "fee": 90.0
+        },
+        {
+          "dataset_id": "EL-205",
+          "provider": "Harlow Lidar Consortium",
+          "theme": "elevation",
+          "coverage_area": "Harlow County",
+          "format": "geotiff",
+          "data_year": 2020,
+          "resolution_m": 1,
+          "access": "paid",
+          "fee": 150.0
+        },
+        {
+          "dataset_id": "EL-300",
+          "provider": "Veldia Survey Office",
+          "theme": "elevation",
+          "coverage_area": "Republic of Veldia",
+          "format": "geodatabase",
+          "data_year": 2012,
+          "resolution_m": 30,
+          "access": "open_download",
+          "fee": 0
+        }
+      ]
+    },
+    {
+      "project_area": "Brindle County",
+      "project_state": "Province of Ostrel",
+      "project_country": "Kingdom of Calda",
+      "required_theme": "soils",
+      "min_year": 2010,
+      "max_resolution_m": 30,
+      "fee_limit": 500.5,
+      "datasets": [
+        {
+          "dataset_id": "SO-11",
+          "provider": "Ostrel Soil Survey Unit",
+          "theme": "soils",
+          "coverage_area": "Brindle County",
+          "format": "pdf_map",
+          "data_year": 2016,
+          "resolution_m": 20,
+          "access": "agreement",
+          "fee": 0
+        },
+        {
+          "dataset_id": "SO-12",
+          "provider": "Calda National Atlas",
+          "theme": "soils",
+          "coverage_area": "Kingdom of Calda",
+          "format": "shapefile",
+          "data_year": 2011,
+          "resolution_m": 30,
+          "access": "agreement",
+          "fee": 300.5
+        },
+        {
+          "dataset_id": "SO-13",
+          "provider": "Brindle Soil Cooperative",
+          "theme": "soils",
+          "coverage_area": "Brindle County",
+          "format": "geojson",
+          "data_year": 2018,
+          "resolution_m": 15,
+          "access": "paid",
+          "fee": 650
+        }
+      ]
+    }
+  ],
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "5506"
+  ]
+}
