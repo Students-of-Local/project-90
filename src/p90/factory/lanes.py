@@ -17,7 +17,15 @@ from pathlib import Path
 from p90.schema import repo_root
 
 KINDS = ("free", "credit", "subscription")
-CLI_PROVIDERS = ("claude-cli", "cursor-cli")
+CLI_PROVIDERS = ("cursor-cli",)
+# The Claude CLI may not be used by the factory (owner, 2026-12-01).
+# claude-1 (P90_CLAUDE_1_KEY) and synthetic (P90_SYNTHETIC_KEY) were removed from the factory (owner, 2026-12-02).
+# Anthropic API lanes are restricted to existing prepaid credit lanes with an explicit positive budget_usd;
+# paid Anthropic plans/subscriptions stay refused (owner, 2026-12-01).
+FORBIDDEN_PROVIDERS = ("claude-cli",)
+FORBIDDEN_LANES = ("claude-1", "synthetic")
+FORBIDDEN_KEY_ENVS = ("P90_CLAUDE_1_KEY", "P90_SYNTHETIC_KEY")
+CREDIT_ONLY_PROVIDERS = ("anthropic",)
 PROVIDERS = ("anthropic", "gemini", "openai", *CLI_PROVIDERS)
 MILLION = Decimal(1_000_000)
 
@@ -84,7 +92,17 @@ class LaneConfig:
         """Every key, account and hub token value in `env`, so writers and errors can redact them."""
         names = [n for lane in self.lanes.values() for n in (lane.key_env, lane.account_env) if n]
         names += HUB_TOKEN_ENVS
-        return tuple(env[n] for n in names if len(env.get(n, "")) >= 6)
+        names += [k for k in env if k.startswith("P90_") and k.endswith(("_KEY", "_TOKEN"))]
+        seen: set[str] = set()
+        values: list[str] = []
+        for n in names:
+            if n in seen:
+                continue
+            seen.add(n)
+            value = env.get(n, "")
+            if len(value) >= 6:
+                values.append(value)
+        return tuple(values)
 
     def price(self, model: str, when: datetime) -> Price:
         """The newest price in effect on `when` (UTC date), else the earliest known one."""
@@ -112,10 +130,23 @@ class LaneConfig:
         return (tokens_in * rate_in + (tokens_out + tokens_thinking) * rate_out) / MILLION
 
 
+def removed_reason(lane: Lane) -> str | None:
+    """Why `lane` may not run because it, or the key it uses, was removed from the factory, else None."""
+    if lane.id in FORBIDDEN_LANES:
+        return f"lane {lane.id!r} was removed from the factory"
+    if lane.key_env in FORBIDDEN_KEY_ENVS:
+        return f"lane {lane.id!r} uses {lane.key_env}, a key that was removed from the factory"
+    return None
+
+
 def refusal(
     lane: Lane, model: str, *, committed: Decimal, worst: Decimal, now: datetime
 ) -> tuple[str, str] | None:
     """(code, reason) when this call must not be made, else None. `committed` is spent plus held."""
+    if removed := removed_reason(lane):
+        return "disabled", removed
+    if lane.provider in CREDIT_ONLY_PROVIDERS and lane.kind != "credit":
+        return "disabled", f"provider {lane.provider!r} is restricted to prepaid credit lanes"
     if not lane.enabled:
         return "disabled", "lane is disabled"
     if lane.not_after is not None and now >= lane.not_after:
@@ -173,6 +204,14 @@ def _lane(lane_id: str, row: dict) -> Lane:
         lane = Lane(id=lane_id, **{**row, "models": tuple(row["models"])})
     except (KeyError, TypeError) as exc:
         raise ConfigError(f"Bad lane {lane_id!r}: {exc}") from None
+    if removed := removed_reason(lane):
+        raise ConfigError(f"{removed[0].upper()}{removed[1:]} (owner, 2026-12-02).")
+    if lane.provider in FORBIDDEN_PROVIDERS:
+        raise ConfigError(f"Lane {lane_id!r}: the Claude CLI may not be used by the factory (owner, 2026-12-01).")
+    if lane.provider in CREDIT_ONLY_PROVIDERS and (lane.kind != "credit" or lane.budget_usd <= 0):
+        raise ConfigError(
+            f"Lane {lane_id!r}: provider {lane.provider!r} may only use prepaid credit lanes with a positive budget."
+        )
     if lane.kind not in KINDS or lane.provider not in PROVIDERS:
         raise ConfigError(f"Lane {lane_id!r} has an unknown kind or provider.")
     if lane.not_after is not None and (

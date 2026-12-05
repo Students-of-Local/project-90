@@ -785,6 +785,37 @@ class TestP90Core(unittest.TestCase):
             with self.assertRaises(ValueError):
                 export_training_jsonl(["demo-schema"], Path(tmp) / "blocked.jsonl", root=troot)
 
+    def test_evaluate_skill_first_seed_offsets_the_seeds(self) -> None:
+        # The factory's confirming dev run (rule 6) starts after the first run's seeds so it does not replay them.
+        from p90.backends import ChatResponse, LocalBackend, ModelInfo
+        from p90.runner import evaluate_skill
+
+        fake_info = ModelInfo(model="LFM3-1.7B", backend="openai", base_url="http://127.0.0.1:8090", parameter_count_b=1.729,
+                              quantization="Q4_K - Medium", disk_size_gb=1.09)
+        sent: list[int] = []
+
+        def fake_chat(self_obj, model, messages, *, seed=1, **kw):
+            sent.append(seed)
+            return ChatResponse(content="{}", thinking="", tokens_out=4, tokens_in=20, latency_ms=2.0, tok_per_sec=100.0)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            troot = self._make_schema_skill_repo(Path(tmp))
+            with self.assertRaises(ValueError):
+                evaluate_skill("demo-schema", mode="distilled", split="heldout", seeds=1, first_seed=2, model="LFM3-1.7B",
+                               verbose=False, root=troot)
+            with self.assertRaises(ValueError):
+                evaluate_skill("demo-schema", mode="distilled", split="dev", seeds=1, first_seed=0, model="LFM3-1.7B",
+                               verbose=False, root=troot)
+            with (
+                mock.patch.object(LocalBackend, "inspect_model", return_value=fake_info),
+                mock.patch.object(LocalBackend, "chat", fake_chat),
+            ):
+                res = evaluate_skill("demo-schema", mode="distilled", split="dev", seeds=2, first_seed=4, limit=1,
+                                     model="LFM3-1.7B", backend_name="openai", base_url="http://127.0.0.1:8090",
+                                     max_attempts=1, verbose=False, root=troot)
+        self.assertEqual([t["seed"] for t in res["trials"]], [4, 5])
+        self.assertEqual(sorted(set(sent)), [4, 5])
+
     def test_evaluate_skill_workers_and_retry_temperature(self) -> None:
         from p90.backends import ChatResponse, LocalBackend, ModelInfo
         from p90.runner import evaluate_skill

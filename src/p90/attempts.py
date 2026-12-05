@@ -144,6 +144,15 @@ def logged_hashes(records: list[dict], task_id: str) -> list[str]:
     return hashes
 
 
+def started(root: Path, skill: str, command: str) -> int:
+    """How many runs of `command` (eval or certify) were started on `skill` in the logs under `root`: a count only."""
+    if command not in COMMANDS:
+        raise ValueError(f"command must be one of {COMMANDS}")
+    log_name(skill)
+    return sum(rec.get("event") == "start" and rec.get("skill") == skill and rec.get("command") == command
+               for rec in read_log(root))
+
+
 def begin(root: Path, skill: str, command: str, model: str | None) -> dict | None:
     """Check the budget and log the start of a run; None when the skill lists no O*NET task."""
     if command not in COMMANDS:

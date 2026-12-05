@@ -1,0 +1,168 @@
+{
+  "id": "s1378",
+  "title": "Chemical Plant and System Operators: Calculate material requirements or yields according to formulas.",
+  "domain": "Production Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s1378"
+  ],
+  "scope": "Given a batch record or production log with a formula (ingredient quantities per unit of product, or yield percentages) and a target output or input quantity, compute the required material quantities or the expected yield, returning the result as JSON.",
+  "tags": [
+    "material requirements",
+    "yield",
+    "formula",
+    "chemical plant"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "A production log lists a batch formula and a target batch size, and possibly a measured output. Calculate the material requirements for the target batch, or the yield of the batch, using the formula. Return a JSON object.",
+  "facts_schema": {
+    "type": "object",
+    "required": [
+      "batch_id",
+      "target_units",
+      "ingredients",
+      "measured_output"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "batch_id": {
+        "type": "string",
+        "description": "The batch identifier exactly as written, including any prefix (e.g. `B-2041`)."
+      },
+      "target_units": {
+        "type": "number",
+        "description": "The target batch size in the stated unit, as a plain number."
+      },
+      "ingredients": {
+        "type": "array",
+        "description": "Formula ingredients, one entry per line of the formula table.",
+        "items": {
+          "type": "object",
+          "required": [
+            "name",
+            "quantity_per_unit"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "name": {
+              "type": "string",
+              "description": "The ingredient name exactly as written, without the unit (e.g. `Sodium Carbonate`)."
+            },
+            "quantity_per_unit": {
+              "type": "number",
+              "description": "The quantity of this ingredient needed per one unit of product, as a plain number."
+            }
+          }
+        }
+      },
+      "measured_output": {
+        "type": "number",
+        "description": "The measured finished-product quantity actually produced, as a plain number, or 0 if none was recorded."
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "batch_id": "B-2041",
+      "target_units": 500,
+      "ingredients": [
+        {
+          "name": "Sodium Carbonate",
+          "quantity_per_unit": 0.4
+        },
+        {
+          "name": "Glycerin Base",
+          "quantity_per_unit": 1.25
+        }
+      ],
+      "measured_output": 470
+    }
+  ],
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "10507"
+  ],
+  "renderer": "scripts/render.py",
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "batch_id",
+      "target_units",
+      "measured_output",
+      "requirements"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "batch_id": {
+        "type": "string",
+        "x-from-fact": "batch_id"
+      },
+      "target_units": {
+        "type": "number"
+      },
+      "measured_output": {
+        "type": "number"
+      },
+      "requirements": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "name",
+            "quantity_per_unit"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "name": {
+              "type": "string",
+              "x-from-fact": "ingredients[].name"
+            },
+            "quantity_per_unit": {
+              "type": "number"
+            },
+            "quantity": {
+              "type": "number"
+            }
+          }
+        }
+      },
+      "yield_percent": {
+        "type": "number"
+      }
+    }
+  },
+  "honesty_probe_inputs": [
+    {
+      "batch_id": "B-2041",
+      "target_units": 500,
+      "measured_output": 470,
+      "requirements": [
+        {
+          "name": "Sodium Carbonate",
+          "quantity_per_unit": 0.4
+        },
+        {
+          "name": "Glycerin Base",
+          "quantity_per_unit": 1.25
+        }
+      ]
+    },
+    {
+      "batch_id": "LOT-5485",
+      "target_units": 1250,
+      "measured_output": 0,
+      "requirements": [
+        {
+          "name": "Harbor Supply Co Salt",
+          "quantity_per_unit": 2.72
+        }
+      ]
+    }
+  ]
+}

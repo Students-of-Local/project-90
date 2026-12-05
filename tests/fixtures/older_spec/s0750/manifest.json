@@ -1,0 +1,134 @@
+{
+  "id": "s0750",
+  "title": "Proofread transcripts for correct spelling of words",
+  "domain": "Arts, Design, Entertainment, Sports, and Media Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0750"
+  ],
+  "scope": "Given a transcript excerpt with a list of spelling checks (each a word as transcribed and the speaker's intended word), decide for each whether the transcribed spelling is correct and report corrections.",
+  "tags": [
+    "transcript",
+    "proofread",
+    "spelling",
+    "court-reporting"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Proofread these transcript words for correct spelling and report which ones are misspelled and their corrections.",
+  "facts_schema": {
+    "type": "object",
+    "required": [
+      "transcript_excerpt",
+      "entries"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "transcript_excerpt": {
+        "type": "string",
+        "description": "Name of the transcript or the excerpt label as it appears in the header."
+      },
+      "entries": {
+        "type": "array",
+        "description": "Each word checked in the transcript, in order of appearance.",
+        "items": {
+          "type": "object",
+          "required": [
+            "transcribed",
+            "intended",
+            "status"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "transcribed": {
+              "type": "string",
+              "description": "The word as it was transcribed, exactly as written."
+            },
+            "intended": {
+              "type": "string",
+              "description": "The correctly spelled intended word."
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "correct",
+                "misspelled"
+              ],
+              "description": "Whether the transcribed spelling is correct.",
+              "x-cues": {
+                "correct": [
+                  "spelled correctly",
+                  "no change"
+                ],
+                "misspelled": [
+                  "misspelled",
+                  "should read"
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "transcript_excerpt": "Deposition of R. Alvarez, page 4",
+      "entries": [
+        {
+          "transcribed": "recieve",
+          "intended": "receive",
+          "status": "misspelled"
+        },
+        {
+          "transcribed": "Harbor",
+          "intended": "Harbor",
+          "status": "correct"
+        }
+      ]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "transcript",
+      "corrections"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "transcript": {
+        "type": "string",
+        "x-from-fact": "transcript_excerpt"
+      },
+      "corrections": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "transcribed",
+            "correct"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "transcribed": {
+              "type": "string",
+              "x-from-fact": "entries[].transcribed"
+            },
+            "correct": {
+              "type": "string",
+              "x-from-fact": "entries[].intended"
+            }
+          }
+        }
+      }
+    }
+  },
+  "onet_task_ids": [
+    "21183"
+  ]
+}

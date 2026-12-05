@@ -1,0 +1,70 @@
+"""Guard checks for GitHub Actions workflow structure (Pages two-job deploy and CI install retries)."""
+from __future__ import annotations
+
+import re
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+PAGES = ROOT / ".github" / "workflows" / "pages.yml"
+CI = ROOT / ".github" / "workflows" / "ci.yml"
+
+
+def top_level_section(text: str, name: str) -> str:
+    match = re.search(rf"^{re.escape(name)}:\n((?:[ \t]+.*\n|\n)*)", text, re.M)
+    return match.group(1) if match else ""
+
+
+def job_blocks(text: str) -> dict[str, str]:
+    jobs_text = top_level_section(text, "jobs")
+    matches = list(re.finditer(r"^  ([A-Za-z0-9_-]+):\n", jobs_text, re.M))
+    blocks: dict[str, str] = {}
+    for i, m in enumerate(matches):
+        start = m.end()
+        end = matches[i + 1].start() if i + 1 < len(matches) else len(jobs_text)
+        blocks[m.group(1)] = jobs_text[start:end]
+    return blocks
+
+
+class WorkflowContracts(unittest.TestCase):
+    def test_pages_workflow_splits_build_and_deploy_with_serialized_concurrency_and_retry(self) -> None:
+        text = PAGES.read_text(encoding="utf-8")
+        concurrency = top_level_section(text, "concurrency")
+        self.assertRegex(concurrency, r"(?m)^  group:\s+pages\s*$", "workflow concurrency group must stay 'pages'")
+        self.assertRegex(concurrency, r"(?m)^  cancel-in-progress:\s+false\s*$", "live Pages deploys must never be cancelled")
+
+        jobs = job_blocks(text)
+        self.assertEqual(list(jobs), ["build", "deploy"], "pages.yml must have separate build then deploy jobs")
+
+        build, deploy = jobs["build"], jobs["deploy"]
+        self.assertIn("actions/upload-pages-artifact@v3", build)
+        self.assertNotIn("actions/deploy-pages", build, "deploy-pages must not run in the upload job")
+
+        self.assertRegex(deploy, r"(?m)^    needs:\s+build\s*$", "deploy job must wait for build")
+        self.assertRegex(deploy, r"(?m)^      name:\s+github-pages\s*$", "deploy job must hold the github-pages environment")
+        self.assertNotIn("actions/upload-pages-artifact", deploy)
+        self.assertIn("actions/deploy-pages@v4", deploy)
+        self.assertIn("for attempt in 1 2 3 4 5 6; do", deploy)
+        self.assertIn("artifacts?name=github-pages", deploy)
+        self.assertNotIn("continue-on-error: true", deploy)
+
+    def test_ci_workflow_retries_playwright_install_without_cancelling_main_runs(self) -> None:
+        text = CI.read_text(encoding="utf-8")
+        self.assertEqual(top_level_section(text, "concurrency"), "", "ci.yml must not cancel in-progress CI runs")
+        self.assertNotRegex(text, r"fetch-depth:.*&&\s*0\s*\|\|", "numeric 0 is falsy in GitHub Actions expressions")
+        jobs = job_blocks(text)
+        scan, verify = jobs["security-and-virus-scan"], jobs["verify"]
+        self.assertIn("fetch-depth: 0", scan)
+        self.assertIn("git diff --no-renames --name-only -z", scan)
+        self.assertIn("read -r -d ''", scan)
+        self.assertIn("^skills?/", scan)
+        self.assertIn("clamscan --recursive --infected --no-summary skills/ skill/", scan)
+        self.assertIn("fetch-depth: 0", verify)
+        self.assertIn("git diff --no-renames --name-only -z", verify)
+        self.assertIn("read -r -d ''", verify)
+        self.assertIn("playwright install --with-deps chromium", verify)
+        self.assertIn("for attempt in 1 2 3; do", verify)
+
+
+if __name__ == "__main__":
+    unittest.main()

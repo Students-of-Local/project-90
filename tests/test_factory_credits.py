@@ -21,7 +21,7 @@ FIXTURE = "fixture-admin-not-real"
 class CreditsBodyCase(QueueHarness):
     def test_body_has_the_exact_shape(self) -> None:
         ledger = Ledger(self.state)
-        ledger.append(lane="claude-1", model="m", mode="batch", cost_usd=Decimal("1.25"))
+        ledger.append(lane="claude-2", model="m", mode="batch", cost_usd=Decimal("1.25"))
         ledger.park("cerebras", NOW + timedelta(hours=3), "usage limit")
         ledger.mark_exhausted("huggingface", "credit balance too low")
         body = credits_body(CFG, ledger, {"queued": 2, "running": 1, "done": 3, "failed": 0}, NOW)
@@ -31,17 +31,35 @@ class CreditsBodyCase(QueueHarness):
         lanes = {lane["id"]: lane for lane in body["lanes"]}
         self.assertTrue(all(set(lane) == LANE_KEYS for lane in body["lanes"]))
         self.assertNotIn("nous", lanes)  # disabled
-        self.assertEqual(lanes["claude-1"], {
-            "id": "claude-1", "label": "Claude credits 1", "kind": "credit", "spent_usd": 1.25, "cap_usd": 190.0,
+        self.assertEqual(lanes["claude-2"], {
+            "id": "claude-2", "label": "Claude credits 2", "kind": "credit", "spent_usd": 1.25, "cap_usd": 190.0,
             "expires_utc": "2026-12-26T19:00:00Z", "state": "open", "parked_until_utc": None,
         })
         self.assertEqual((lanes["cerebras"]["state"], lanes["cerebras"]["parked_until_utc"]), ("parked", "2026-12-01T03:00:00Z"))
         self.assertEqual((lanes["cerebras"]["cap_usd"], lanes["cerebras"]["spent_usd"]), (None, 0.0))
         self.assertEqual(lanes["huggingface"]["state"], "exhausted")
-        self.assertEqual(lanes["synthetic"]["kind"], "subscription")
+        self.assertEqual(lanes["cursor-cli"]["kind"], "subscription")
+        self.assertNotIn("synthetic", lanes)  # removed (owner, 2026-12-02)
         late = credits_body(CFG, ledger, {}, NOW + timedelta(days=30))
         self.assertEqual({lane["id"]: lane["state"] for lane in late["lanes"]}["claude-2"], "exhausted")  # expired
         self.assertTrue(all(lane.label for lane in CFG.lanes.values()))
+
+    def test_default_config_credits_panel_includes_claude_credit_lanes_and_parks_cerebras_honestly(self) -> None:
+        """Production lanes.toml shows exactly claude-2, Gemini, OpenRouter, Cerebras and Cursor CLI (owner, 2026-12-02)."""
+        from p90.factory.lanes import load_lanes
+
+        real_cfg = load_lanes()
+        ledger = Ledger(self.state)
+        ledger.append(lane="claude-2", model="claude-haiku-5-5", mode="batch", cost_usd=Decimal("0.0000036"))
+        ledger.park("cerebras", NOW + timedelta(days=2), "payment required (402)")
+        body = credits_body(real_cfg, ledger, {"queued": 84, "running": 4, "done": 0, "failed": 17}, NOW)
+        ids = [lane["id"] for lane in body["lanes"]]
+        self.assertEqual(ids, ["claude-2", "gemini-1", "openrouter", "cerebras", "cursor-cli"])
+        by_id = {lane["id"]: lane for lane in body["lanes"]}
+        self.assertEqual((by_id["claude-2"]["label"], by_id["claude-2"]["cap_usd"], by_id["claude-2"]["state"]),
+                         ("Claude credits 2", 190.0, "open"))
+        self.assertEqual(by_id["cerebras"]["state"], "parked")
+        self.assertEqual(by_id["cerebras"]["parked_until_utc"], "2026-12-03T00:00:00Z")
 
 
 class CreditsEmitterCase(QueueHarness):
@@ -96,7 +114,7 @@ class HubTokenCase(QueueHarness):
         queue.progress = lambda event: None
         queue.add("f1")
         for value in tokens.values():
-            queue.ledger.mark_exhausted("claude-1", f"echoed {value}")
+            queue.ledger.mark_exhausted("claude-2", f"echoed {value}")
             worktree = self.state / "worktrees" / "f1"
             (worktree / "skills" / "f1").mkdir(parents=True, exist_ok=True)
             (worktree / "skills" / "f1" / "SKILL.md").write_text(value)
