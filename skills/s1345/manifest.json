@@ -1,0 +1,226 @@
+{
+  "id": "s1345",
+  "title": "Radio, Cellular, and Tower Equipment Installers and Repairers: Complete reports related to project status, progress",
+  "domain": "Installation, Maintenance, and Repair Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s1345"
+  ],
+  "scope": "Given a project work-log or status packet for a radio, cellular or tower installation job, produce a structured status report stating the project identifier, phase, percent complete, milestone counts, schedule variance in days and the next action, as the task 'Complete reports related to project status, progress, or other work details, using computer software' requires.",
+  "tags": [
+    "status-report",
+    "project-progress",
+    "tower",
+    "installation"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Read this tower installation project work log and write a status report with the project id, phase, percent complete, milestones done versus total, days ahead or behind schedule, and the next action.",
+  "facts_schema": {
+    "type": "object",
+    "required": [
+      "project",
+      "schedule",
+      "milestones"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "project": {
+        "type": "object",
+        "required": [
+          "project_id",
+          "site_name",
+          "phase"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "project_id": {
+            "type": "string",
+            "description": "The project identifier exactly as written, e.g. PRJ-4471-TW (no surrounding text)."
+          },
+          "site_name": {
+            "type": "string",
+            "description": "The tower site name exactly as written, including any Site prefix (e.g. Ridgeback Site 7)."
+          },
+          "phase": {
+            "type": "string",
+            "enum": [
+              "survey",
+              "civil",
+              "erection",
+              "antenna_mount",
+              "commissioning"
+            ],
+            "x-cues": {
+              "survey": [
+                "site survey",
+                "survey phase"
+              ],
+              "civil": [
+                "civil works",
+                "foundation"
+              ],
+              "erection": [
+                "tower erection",
+                "erection phase"
+              ],
+              "antenna_mount": [
+                "antenna mount",
+                "antenna install"
+              ],
+              "commissioning": [
+                "commissioning",
+                "on-air test"
+              ]
+            }
+          }
+        }
+      },
+      "schedule": {
+        "type": "object",
+        "required": [
+          "planned_days",
+          "actual_days"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "planned_days": {
+            "type": "integer",
+            "description": "Planned duration in whole days as stated in the schedule (digits only, thousands separators removed)."
+          },
+          "actual_days": {
+            "type": "integer",
+            "description": "Actual elapsed days to date as stated in the log (digits only)."
+          }
+        }
+      },
+      "milestones": {
+        "type": "object",
+        "required": [
+          "total",
+          "completed"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "total": {
+            "type": "integer",
+            "description": "Total milestones listed in the plan."
+          },
+          "completed": {
+            "type": "integer",
+            "description": "Milestones marked done in the log."
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "project": {
+        "project_id": "PRJ-4471-TW",
+        "site_name": "Ridgeback Site 7",
+        "phase": "erection"
+      },
+      "schedule": {
+        "planned_days": 42,
+        "actual_days": 45
+      },
+      "milestones": {
+        "total": 10,
+        "completed": 6
+      }
+    },
+    {
+      "project": {
+        "project_id": "PRJ-1180-CL",
+        "site_name": "Harbor Supply Co Yard",
+        "phase": "commissioning"
+      },
+      "schedule": {
+        "planned_days": 20,
+        "actual_days": 18
+      },
+      "milestones": {
+        "total": 8,
+        "completed": 8
+      }
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "project_id",
+      "site_name",
+      "phase",
+      "percent_complete",
+      "milestones_done",
+      "milestones_total",
+      "schedule_variance_days",
+      "schedule_status",
+      "next_action"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "project_id": {
+        "type": "string",
+        "x-from-fact": "project.project_id"
+      },
+      "site_name": {
+        "type": "string",
+        "x-from-fact": "project.site_name"
+      },
+      "phase": {
+        "type": "string",
+        "enum": [
+          "survey",
+          "civil",
+          "erection",
+          "antenna_mount",
+          "commissioning"
+        ]
+      },
+      "percent_complete": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 100
+      },
+      "milestones_done": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "milestones_total": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "schedule_variance_days": {
+        "type": "integer"
+      },
+      "schedule_status": {
+        "type": "string",
+        "enum": [
+          "ahead",
+          "on_schedule",
+          "behind"
+        ]
+      },
+      "next_action": {
+        "type": "string",
+        "enum": [
+          "proceed_next_phase",
+          "close_out_milestones",
+          "escalate_delay",
+          "await_inspection"
+        ]
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "19412"
+  ]
+}
