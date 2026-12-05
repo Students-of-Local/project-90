@@ -1,0 +1,353 @@
+{
+  "id": "s0427",
+  "title": "Robotics Engineers: Create back-ups of robot programs or parameters.",
+  "domain": "Architecture and Engineering Occupations",
+  "version": "0.2.0",
+  "fulfills": [
+    "s0427"
+  ],
+  "scope": "From a robot controller file listing plus a backup request (mode, last backup, schedule, destination space, retention, existing backup sets), produce the backup record: which programs and parameter files get copied, totals, space check, which old sets to delete, and the next due date.",
+  "tags": [
+    "robot",
+    "backup",
+    "programs",
+    "parameters",
+    "controller"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 2048,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is the file list of a robot controller and the backup request for today. Create the back-up of the robot programs and parameters: say which files are copied, how much is copied, whether it fits on the destination, which old backup sets are deleted, and when the next backup is due. Answer as JSON.",
+  "facts_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "robot",
+      "run_date",
+      "mode",
+      "last_backup_date",
+      "interval_days",
+      "free_space_kb",
+      "retain_count",
+      "files",
+      "existing_sets"
+    ],
+    "properties": {
+      "robot": {
+        "type": "string",
+        "description": "Robot or cell name exactly as written in the request header, original capitalization, no punctuation added (for example `Weld Cell 4 R2`)."
+      },
+      "run_date": {
+        "type": "string",
+        "description": "Date of today's backup run as written, ISO form YYYY-MM-DD (for example `2025-06-12`)."
+      },
+      "mode": {
+        "type": "string",
+        "enum": [
+          "full",
+          "incremental"
+        ],
+        "x-cues": {
+          "full": [
+            "full backup"
+          ],
+          "incremental": [
+            "incremental backup"
+          ]
+        },
+        "x-task-values": {
+          "16516": [
+            "full",
+            "incremental"
+          ]
+        },
+        "description": "Backup type requested. full = every program and parameter file is copied. incremental = only program/parameter files modified after the last backup date are copied."
+      },
+      "last_backup_date": {
+        "type": "string",
+        "description": "Date of the previous backup as written, ISO form YYYY-MM-DD."
+      },
+      "interval_days": {
+        "type": "integer",
+        "description": "Number of days between scheduled backups, digits only."
+      },
+      "free_space_kb": {
+        "type": "integer",
+        "description": "Free space on the backup destination in KB, digits only, thousands separators removed."
+      },
+      "retain_count": {
+        "type": "integer",
+        "description": "Number of backup sets to keep in total after today's new set is created (the new set counts), digits only."
+      },
+      "files": {
+        "type": "array",
+        "description": "Every file in the controller file list, in listed order.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "name",
+            "size_kb",
+            "modified"
+          ],
+          "properties": {
+            "name": {
+              "type": "string",
+              "description": "File name with its extension exactly as listed, original capitalization (for example `SEAM_A1.TP`). Never contains a size or date."
+            },
+            "size_kb": {
+              "type": "integer",
+              "description": "File size in KB, digits only, thousands separators removed."
+            },
+            "modified": {
+              "type": "string",
+              "description": "Last-modified date as listed, ISO form YYYY-MM-DD."
+            }
+          }
+        }
+      },
+      "existing_sets": {
+        "type": "array",
+        "description": "Backup sets already stored on the destination, in listed order.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "name",
+            "created"
+          ],
+          "properties": {
+            "name": {
+              "type": "string",
+              "description": "Backup set name exactly as listed (for example `BK_2025-05-29`)."
+            },
+            "created": {
+              "type": "string",
+              "description": "Date the set was created as listed, ISO form YYYY-MM-DD."
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "robot": "Weld Cell 4 R2",
+      "run_date": "2025-06-12",
+      "mode": "incremental",
+      "last_backup_date": "2025-05-29",
+      "interval_days": 14,
+      "free_space_kb": 1500,
+      "retain_count": 3,
+      "files": [
+        {
+          "name": "SEAM_A1.TP",
+          "size_kb": 420,
+          "modified": "2025-06-02"
+        },
+        {
+          "name": "SEAM_A2.TP",
+          "size_kb": 388,
+          "modified": "2025-05-20"
+        },
+        {
+          "name": "SYSVARS.SV",
+          "size_kb": 512,
+          "modified": "2025-06-10"
+        },
+        {
+          "name": "ERR_HIST.LOG",
+          "size_kb": 900,
+          "modified": "2025-06-11"
+        },
+        {
+          "name": "DIN_MAP.io",
+          "size_kb": 64,
+          "modified": "2025-05-29"
+        }
+      ],
+      "existing_sets": [
+        {
+          "name": "BK_2025-04-30",
+          "created": "2025-04-30"
+        },
+        {
+          "name": "BK_2025-05-15",
+          "created": "2025-05-15"
+        },
+        {
+          "name": "BK_2025-05-29",
+          "created": "2025-05-29"
+        }
+      ]
+    },
+    {
+      "robot": "Palletizer P7",
+      "run_date": "2025-11-03",
+      "mode": "full",
+      "last_backup_date": "2025-10-20",
+      "interval_days": 7,
+      "free_space_kb": 2000,
+      "retain_count": 2,
+      "files": [
+        {
+          "name": "PALLET_MAIN.LS",
+          "size_kb": 1204,
+          "modified": "2025-10-25"
+        },
+        {
+          "name": "zero_pos.vr",
+          "size_kb": 96,
+          "modified": "2025-09-01"
+        },
+        {
+          "name": "CAM_CAL.CFG",
+          "size_kb": 310,
+          "modified": "2025-10-30"
+        },
+        {
+          "name": "readme",
+          "size_kb": 4,
+          "modified": "2025-01-15"
+        }
+      ],
+      "existing_sets": [
+        {
+          "name": "ARC_A",
+          "created": "2025-10-06"
+        },
+        {
+          "name": "ARC_B",
+          "created": "2025-10-20"
+        }
+      ]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "robot",
+      "backup_date",
+      "mode",
+      "files",
+      "programs_copied",
+      "parameters_copied",
+      "files_copied",
+      "total_copy_kb",
+      "space",
+      "old_sets",
+      "next_backup_due"
+    ],
+    "properties": {
+      "robot": {
+        "type": "string",
+        "x-from-fact": "robot"
+      },
+      "backup_date": {
+        "type": "string",
+        "format": "date"
+      },
+      "mode": {
+        "type": "string",
+        "enum": [
+          "full",
+          "incremental"
+        ]
+      },
+      "files": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "name",
+            "category",
+            "action"
+          ],
+          "properties": {
+            "name": {
+              "type": "string",
+              "x-from-fact": "files[].name"
+            },
+            "category": {
+              "type": "string",
+              "enum": [
+                "program",
+                "parameter",
+                "other"
+              ]
+            },
+            "action": {
+              "type": "string",
+              "enum": [
+                "copy",
+                "skip_unchanged",
+                "exclude"
+              ]
+            }
+          }
+        }
+      },
+      "programs_copied": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "parameters_copied": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "files_copied": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "total_copy_kb": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "space": {
+        "type": "string",
+        "enum": [
+          "fits",
+          "too_large"
+        ]
+      },
+      "old_sets": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "name",
+            "decision"
+          ],
+          "properties": {
+            "name": {
+              "type": "string",
+              "x-from-fact": "existing_sets[].name"
+            },
+            "decision": {
+              "type": "string",
+              "enum": [
+                "keep",
+                "delete"
+              ]
+            }
+          }
+        }
+      },
+      "next_backup_due": {
+        "type": "string",
+        "format": "date"
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "16516"
+  ]
+}
