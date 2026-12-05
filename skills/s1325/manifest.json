@@ -1,0 +1,244 @@
+{
+  "id": "s1325",
+  "title": "Verify database records against a field audit sheet",
+  "domain": "Installation, Maintenance, and Repair Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s1325"
+  ],
+  "scope": "Given a site verification worksheet with a database extract and a technician field audit of telecom equipment, compare each database record with the field reading and report a verdict per record, a mismatch count and an overall result as JSON.",
+  "tags": [
+    "database",
+    "verification",
+    "telecom",
+    "inventory",
+    "audit"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is the equipment database extract for a site and the technician's field audit of the same equipment. Verify the database against what was found on site and tell me which records are correct and which need correcting.",
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "site",
+      "results",
+      "mismatch_count",
+      "overall"
+    ],
+    "properties": {
+      "site": {
+        "type": "string",
+        "x-from-fact": "site",
+        "description": "Site name copied from the worksheet header."
+      },
+      "results": {
+        "type": "array",
+        "description": "One entry per database record, in worksheet order.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "asset_tag",
+            "verdict"
+          ],
+          "properties": {
+            "asset_tag": {
+              "type": "string",
+              "x-from-fact": "records[].asset_tag",
+              "description": "Asset tag copied from the record."
+            },
+            "verdict": {
+              "type": "string",
+              "enum": [
+                "verified",
+                "serial_mismatch",
+                "port_mismatch",
+                "status_mismatch",
+                "multiple_mismatch",
+                "not_found"
+              ],
+              "description": "Result of comparing the database record with the field reading."
+            }
+          }
+        }
+      },
+      "mismatch_count": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Number of records whose verdict is not verified."
+      },
+      "overall": {
+        "type": "string",
+        "enum": [
+          "all_verified",
+          "corrections_needed"
+        ],
+        "description": "all_verified only when mismatch_count is 0."
+      }
+    }
+  },
+  "facts_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "site",
+      "records"
+    ],
+    "properties": {
+      "site": {
+        "type": "string",
+        "description": "Site or exchange name from the worksheet header, exactly as written, with no label prefix (`Marlow Street Exchange`)."
+      },
+      "records": {
+        "type": "array",
+        "description": "One entry per equipment record, in the order the database extract lists them. Each record pairs a database row with the technician's field audit row for the same asset tag.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "asset_tag",
+            "db_serial",
+            "db_port",
+            "db_status",
+            "field_serial",
+            "field_port",
+            "field_status"
+          ],
+          "properties": {
+            "asset_tag": {
+              "type": "string",
+              "description": "Asset tag exactly as printed, with its prefix and hyphen (`AT-40817`)."
+            },
+            "db_serial": {
+              "type": "string",
+              "description": "Serial number in the database extract, exactly as printed, letters digits and hyphens (`SN-7731-A`)."
+            },
+            "db_port": {
+              "type": "string",
+              "description": "Shelf, slot or port location in the database extract, exactly as printed (`Shelf 2/Slot 4`)."
+            },
+            "db_status": {
+              "type": "string",
+              "enum": [
+                "active",
+                "spare",
+                "retired"
+              ],
+              "x-cues": {
+                "active": [
+                  "Active"
+                ],
+                "spare": [
+                  "Spare"
+                ],
+                "retired": [
+                  "Retired"
+                ]
+              },
+              "description": "Service status recorded in the database."
+            },
+            "field_serial": {
+              "type": "string",
+              "description": "Serial number the technician read off the unit, exactly as written (`SN-7731-A`); `-` when the unit was not found."
+            },
+            "field_port": {
+              "type": "string",
+              "description": "Shelf, slot or port location where the technician found the unit, exactly as written (`Shelf 2/Slot 4`); `-` when the unit was not found."
+            },
+            "field_status": {
+              "type": "string",
+              "enum": [
+                "active",
+                "spare",
+                "retired",
+                "not_seen"
+              ],
+              "x-cues": {
+                "active": [
+                  "Active"
+                ],
+                "spare": [
+                  "Spare"
+                ],
+                "retired": [
+                  "Retired"
+                ],
+                "not_seen": [
+                  "Not Found"
+                ]
+              },
+              "description": "Status the technician observed; not_seen when the unit could not be found on site."
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "site": "Marlow Street Exchange",
+      "records": [
+        {
+          "asset_tag": "AT-40817",
+          "db_serial": "SN-7731-A",
+          "db_port": "Shelf 2/Slot 4",
+          "db_status": "active",
+          "field_serial": "SN-7731-A",
+          "field_port": "Shelf 2/Slot 4",
+          "field_status": "active"
+        },
+        {
+          "asset_tag": "AT-40818",
+          "db_serial": "SN-7732-A",
+          "db_port": "Shelf 2/Slot 5",
+          "db_status": "spare",
+          "field_serial": "SN-7732-A",
+          "field_port": "Shelf 2/Slot 6",
+          "field_status": "spare"
+        },
+        {
+          "asset_tag": "AT-40819",
+          "db_serial": "SN-8800-C",
+          "db_port": "Shelf 3/Slot 1",
+          "db_status": "active",
+          "field_serial": "SN-8080-C",
+          "field_port": "Shelf 3/Slot 3",
+          "field_status": "active"
+        },
+        {
+          "asset_tag": "AT-40820",
+          "db_serial": "SN-5150-B",
+          "db_port": "Shelf 3/Slot 2",
+          "db_status": "retired",
+          "field_serial": "-",
+          "field_port": "-",
+          "field_status": "not_seen"
+        }
+      ]
+    },
+    {
+      "site": "Harbor Supply Co Annex",
+      "records": [
+        {
+          "asset_tag": "AT-10002",
+          "db_serial": "ZX-440917",
+          "db_port": "Rack 1/Port 12",
+          "db_status": "active",
+          "field_serial": "ZX-440917",
+          "field_port": "Rack 1/Port 12",
+          "field_status": "retired"
+        }
+      ]
+    }
+  ],
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "11677"
+  ]
+}
