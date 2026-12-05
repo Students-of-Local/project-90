@@ -1,0 +1,236 @@
+{
+  "id": "s0467",
+  "title": "Electrical drafting review: check construction drawings and cost estimates for accuracy and code conformity",
+  "domain": "Architecture and Engineering Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0467"
+  ],
+  "scope": "Given a review packet with a drawing schedule, a cost estimate sheet and a code minimum table, check each line for quantity match, extension arithmetic and code conformity, check the stated estimate total, and return a JSON review result.",
+  "tags": [
+    "drafting",
+    "estimate",
+    "review",
+    "code conformity"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Review this completed electrical construction drawing schedule and cost estimate. Check each line for accuracy and for conformity to the code table, and tell me what must be corrected.",
+  "facts_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "project",
+      "lines",
+      "estimate_total_stated"
+    ],
+    "properties": {
+      "project": {
+        "type": "string",
+        "description": "The project name exactly as written in the packet title, with original capitalization and no trailing punctuation (`Harbor Supply Co Dock Lighting`)."
+      },
+      "lines": {
+        "type": "array",
+        "description": "One entry per estimate line, in the order the estimate sheet lists them.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "item",
+            "drawing_qty",
+            "estimate_qty",
+            "unit_cost",
+            "estimate_extended",
+            "drawing_rating",
+            "code_min_rating"
+          ],
+          "properties": {
+            "item": {
+              "type": "string",
+              "description": "The line item description exactly as written in the estimate, with no quantity or price (`Feeder conduit 2 in EMT`)."
+            },
+            "drawing_qty": {
+              "type": "integer",
+              "description": "Quantity counted on the drawing schedule for this item, a whole number with no unit."
+            },
+            "estimate_qty": {
+              "type": "integer",
+              "description": "Quantity used in the cost estimate for this item, a whole number with no unit."
+            },
+            "unit_cost": {
+              "type": "number",
+              "description": "Unit cost in dollars from the estimate, no dollar sign or thousands separator."
+            },
+            "estimate_extended": {
+              "type": "number",
+              "description": "The extended amount in dollars as written on the estimate line, no dollar sign or thousands separator."
+            },
+            "drawing_rating": {
+              "type": "integer",
+              "description": "The ampere rating shown on the drawing for this item."
+            },
+            "code_min_rating": {
+              "type": "integer",
+              "description": "The minimum ampere rating the code table requires for this item."
+            }
+          }
+        }
+      },
+      "estimate_total_stated": {
+        "type": "number",
+        "description": "The estimate total in dollars as written at the bottom of the estimate sheet, no dollar sign or thousands separator."
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "project": "Harbor Supply Co Dock Lighting",
+      "lines": [
+        {
+          "item": "LED high-bay fixture",
+          "drawing_qty": 12,
+          "estimate_qty": 12,
+          "unit_cost": 185.5,
+          "estimate_extended": 2226.0,
+          "drawing_rating": 20,
+          "code_min_rating": 20
+        },
+        {
+          "item": "Feeder conduit 2 in EMT",
+          "drawing_qty": 240,
+          "estimate_qty": 250,
+          "unit_cost": 8.4,
+          "estimate_extended": 2100.0,
+          "drawing_rating": 60,
+          "code_min_rating": 70
+        }
+      ],
+      "estimate_total_stated": 4326.0
+    },
+    {
+      "project": "Quillon Depot Panel Upgrade",
+      "lines": [
+        {
+          "item": "Panel LP-2 main breaker",
+          "drawing_qty": 1,
+          "estimate_qty": 1,
+          "unit_cost": 940.0,
+          "estimate_extended": 940.0,
+          "drawing_rating": 200,
+          "code_min_rating": 175
+        },
+        {
+          "item": "GFCI receptacle",
+          "drawing_qty": 18,
+          "estimate_qty": 18,
+          "unit_cost": 22.35,
+          "estimate_extended": 412.3,
+          "drawing_rating": 20,
+          "code_min_rating": 20
+        }
+      ],
+      "estimate_total_stated": 1352.3
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "project",
+      "lines",
+      "stated_total_status",
+      "corrected_total",
+      "lines_needing_action",
+      "decision"
+    ],
+    "properties": {
+      "project": {
+        "type": "string",
+        "x-from-fact": "project"
+      },
+      "lines": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "item",
+            "qty_status",
+            "extension_status",
+            "code_status",
+            "action",
+            "corrected_extended"
+          ],
+          "properties": {
+            "item": {
+              "type": "string",
+              "x-from-fact": "lines[].item"
+            },
+            "qty_status": {
+              "type": "string",
+              "enum": [
+                "match",
+                "mismatch"
+              ]
+            },
+            "extension_status": {
+              "type": "string",
+              "enum": [
+                "correct",
+                "incorrect"
+              ]
+            },
+            "code_status": {
+              "type": "string",
+              "enum": [
+                "conforms",
+                "violates"
+              ]
+            },
+            "action": {
+              "type": "string",
+              "enum": [
+                "approve",
+                "correct_estimate",
+                "revise_drawing",
+                "correct_both"
+              ]
+            },
+            "corrected_extended": {
+              "type": "number"
+            }
+          }
+        }
+      },
+      "stated_total_status": {
+        "type": "string",
+        "enum": [
+          "correct",
+          "incorrect"
+        ]
+      },
+      "corrected_total": {
+        "type": "number"
+      },
+      "lines_needing_action": {
+        "type": "integer"
+      },
+      "decision": {
+        "type": "string",
+        "enum": [
+          "approved",
+          "returned"
+        ]
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "21948"
+  ]
+}
