@@ -1,0 +1,230 @@
+{
+  "id": "s0946",
+  "title": "Animal care log: keep health, diet and behavior records",
+  "domain": "Personal Care and Service Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0946"
+  ],
+  "scope": "Turn one animal's dated care and training log (weigh-ins, feedings, training sessions) into a structured record: one entry per dated line with category, status and follow-up flag, plus the follow-up count.",
+  "tags": [
+    "animal training",
+    "records",
+    "health",
+    "diet",
+    "behavior"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1500,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is my daily log for one animal. Turn it into a care record: for each dated entry say whether it documents health, diet or behavior, rate it, and flag the ones that need follow-up.",
+  "facts_schema": {
+    "type": "object",
+    "required": [
+      "animal_name",
+      "entries"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "animal_name": {
+        "type": "string",
+        "description": "The animal's name exactly as written in the log, with its original capitalization and any second word (Juniper, Blue Moon). No species, breed or owner."
+      },
+      "entries": {
+        "type": "array",
+        "description": "The dated log entries, in the order they appear in the log. One item per dated entry.",
+        "items": {
+          "type": "object",
+          "required": [
+            "date",
+            "category",
+            "value",
+            "baseline"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "date": {
+              "type": "string",
+              "description": "The entry date written as YYYY-MM-DD exactly as it appears in the log (2026-03-14). No time of day."
+            },
+            "category": {
+              "type": "string",
+              "enum": [
+                "health",
+                "diet",
+                "behavior"
+              ],
+              "description": "What the entry documents: a weigh-in or body check is health, a feeding or meal is diet, a training session or drill is behavior.",
+              "x-cues": {
+                "health": [
+                  "weigh-in",
+                  "body weight",
+                  "scale",
+                  "weight check"
+                ],
+                "diet": [
+                  "fed",
+                  "meal",
+                  "ration",
+                  "offered",
+                  "ate"
+                ],
+                "behavior": [
+                  "training session",
+                  "recall drill",
+                  "reps",
+                  "trials",
+                  "correct responses"
+                ]
+              }
+            },
+            "value": {
+              "type": "number",
+              "description": "The measured result of the entry, digits only, no unit and no thousands comma. health: today's weight. diet: amount actually eaten. behavior: number of correct responses."
+            },
+            "baseline": {
+              "type": "number",
+              "description": "The number the result is compared with, greater than 0, digits only, no unit and no thousands comma. health: the previous weigh-in weight. diet: amount offered. behavior: number of attempts."
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "animal_name": "Blue Moon",
+      "entries": [
+        {
+          "date": "2026-03-03",
+          "category": "diet",
+          "value": 1700,
+          "baseline": 2000
+        },
+        {
+          "date": "2026-03-04",
+          "category": "health",
+          "value": 512,
+          "baseline": 540
+        },
+        {
+          "date": "2026-03-05",
+          "category": "behavior",
+          "value": 9,
+          "baseline": 10
+        }
+      ]
+    },
+    {
+      "animal_name": "Nina",
+      "entries": [
+        {
+          "date": "2026-04-10",
+          "category": "health",
+          "value": 0.46,
+          "baseline": 0.45
+        },
+        {
+          "date": "2026-04-11",
+          "category": "diet",
+          "value": 18,
+          "baseline": 40
+        },
+        {
+          "date": "2026-04-12",
+          "category": "behavior",
+          "value": 4,
+          "baseline": 10
+        },
+        {
+          "date": "2026-04-13",
+          "category": "behavior",
+          "value": 6,
+          "baseline": 10
+        }
+      ]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "animal",
+      "entries",
+      "follow_up_count"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "animal": {
+        "type": "string",
+        "x-from-fact": "animal_name",
+        "description": "The animal name copied exactly."
+      },
+      "entries": {
+        "type": "array",
+        "description": "One record per log entry, in log order.",
+        "items": {
+          "type": "object",
+          "required": [
+            "date",
+            "category",
+            "status",
+            "follow_up"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "date": {
+              "type": "string",
+              "format": "date",
+              "description": "Entry date, YYYY-MM-DD."
+            },
+            "category": {
+              "type": "string",
+              "enum": [
+                "health",
+                "diet",
+                "behavior"
+              ],
+              "description": "What the entry documents."
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "stable",
+                "gain",
+                "loss",
+                "full",
+                "partial",
+                "poor",
+                "on_target",
+                "developing",
+                "off_target"
+              ],
+              "description": "Rating of the entry by the category rules."
+            },
+            "follow_up": {
+              "type": "string",
+              "enum": [
+                "yes",
+                "no"
+              ],
+              "description": "yes when status is poor, gain, loss or off_target."
+            }
+          }
+        }
+      },
+      "follow_up_count": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Number of entries whose follow_up is yes."
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "7995"
+  ]
+}
