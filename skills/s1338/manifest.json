@@ -1,0 +1,173 @@
+{
+  "id": "s1338",
+  "title": "Record repairs made, time spent, and parts used",
+  "domain": "Installation, Maintenance, and Repair Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s1338"
+  ],
+  "scope": "Given a small-engine shop work-order log, produce one repair record per work order: the order id, equipment, repair description, labor hours spent, and the parts used with quantities.",
+  "tags": [
+    "repair",
+    "maintenance",
+    "small-engine",
+    "work-order",
+    "record"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "From this shop log, record each repair: its work order id, the equipment, what was repaired, the labor hours, and the parts used with quantities.",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "records": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "work_order": {
+              "type": "string",
+              "x-from-fact": "orders[].work_order"
+            },
+            "equipment": {
+              "type": "string",
+              "x-from-fact": "orders[].equipment"
+            },
+            "repair": {
+              "type": "string",
+              "x-from-fact": "orders[].repair"
+            },
+            "labor_hours": {
+              "type": "number"
+            },
+            "parts": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "part_number": {
+                    "type": "string",
+                    "x-from-fact": "orders[].parts[].part_number"
+                  },
+                  "quantity": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "part_number",
+                  "quantity"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": [
+            "work_order",
+            "equipment",
+            "repair",
+            "labor_hours",
+            "parts"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": [
+      "records"
+    ],
+    "additionalProperties": false
+  },
+  "facts_schema": {
+    "type": "object",
+    "properties": {
+      "orders": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "work_order": {
+              "type": "string",
+              "description": "the work order id exactly as written (e.g. `WO-4417`)"
+            },
+            "equipment": {
+              "type": "string",
+              "description": "the equipment name exactly as written, without any trailing unit tag"
+            },
+            "repair": {
+              "type": "string",
+              "description": "the repair description exactly as written"
+            },
+            "labor_minutes": {
+              "type": "integer",
+              "description": "labor time stated in minutes"
+            },
+            "parts": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "part_number": {
+                    "type": "string",
+                    "description": "the part number exactly as written"
+                  },
+                  "quantity": {
+                    "type": "integer",
+                    "description": "number of units used"
+                  }
+                },
+                "required": [
+                  "part_number",
+                  "quantity"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": [
+            "work_order",
+            "equipment",
+            "repair",
+            "labor_minutes",
+            "parts"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": [
+      "orders"
+    ],
+    "additionalProperties": false
+  },
+  "facts_examples": [
+    {
+      "orders": [
+        {
+          "work_order": "WO-4417",
+          "equipment": "Ridgeline 21in Mower",
+          "repair": "Replaced carburetor and fuel line",
+          "labor_minutes": 90,
+          "parts": [
+            {
+              "part_number": "CB-7733",
+              "quantity": 1
+            },
+            {
+              "part_number": "FL-2201",
+              "quantity": 2
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "13777"
+  ]
+}
