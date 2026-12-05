@@ -1,0 +1,245 @@
+{
+  "id": "s1325",
+  "title": "Verify equipment database records against field readings",
+  "domain": "Installation, Maintenance, and Repair Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s1325"
+  ],
+  "scope": "Given an equipment database extract and a field walk-through sheet, compare each record (serial, location, status, field result) and return one verification decision per asset tag plus counts and an overall database status.",
+  "tags": [
+    "database verification",
+    "telecom",
+    "inventory audit",
+    "records reconciliation"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is an equipment database extract and the field sheet from my site walk-through. Verify the database against what I found in the field and tell me which records are correct and which need fixing.",
+  "facts_schema": {
+    "type": "object",
+    "required": [
+      "records"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "records": {
+        "type": "array",
+        "description": "One entry per asset in the database extract, in the order the extract lists them. Each asset also has a field walk-through line.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "asset_tag",
+            "db_serial",
+            "db_location",
+            "db_status",
+            "field_check",
+            "field_serial",
+            "field_location"
+          ],
+          "properties": {
+            "asset_tag": {
+              "type": "string",
+              "description": "The asset tag exactly as printed in the database extract, with its prefix and digits and no extra words (for example NID-0412)."
+            },
+            "db_serial": {
+              "type": "string",
+              "description": "The serial number stored in the database for this asset, exactly as written, no label text (for example FT4821A)."
+            },
+            "db_location": {
+              "type": "string",
+              "description": "The rack, shelf or cabinet location stored in the database, exactly as written (for example R12-U07 or Cabinet North Annex)."
+            },
+            "db_status": {
+              "type": "string",
+              "description": "The lifecycle status stored in the database for this asset.",
+              "enum": [
+                "active",
+                "retired"
+              ],
+              "x-cues": {
+                "active": [
+                  "in service",
+                  "active",
+                  "live"
+                ],
+                "retired": [
+                  "retired",
+                  "decommissioned",
+                  "removed from service"
+                ]
+              }
+            },
+            "field_check": {
+              "type": "string",
+              "description": "Whether the technician physically found and read the unit on the walk-through.",
+              "enum": [
+                "read",
+                "not_found"
+              ],
+              "x-cues": {
+                "read": [
+                  "label read",
+                  "read on site",
+                  "found and read"
+                ],
+                "not_found": [
+                  "not found on site",
+                  "could not locate",
+                  "no unit at location"
+                ]
+              }
+            },
+            "field_serial": {
+              "type": "string",
+              "description": "The serial number the technician read on the unit, exactly as written; the single character - when the unit was not found."
+            },
+            "field_location": {
+              "type": "string",
+              "description": "The location where the technician found the unit, exactly as written; the single character - when the unit was not found."
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "records": [
+        {
+          "asset_tag": "NID-0412",
+          "db_serial": "FT4821A",
+          "db_location": "R12-U07",
+          "db_status": "active",
+          "field_check": "read",
+          "field_serial": "ft4821a",
+          "field_location": "R12-U07"
+        },
+        {
+          "asset_tag": "ONT-7731",
+          "db_serial": "ZX99014",
+          "db_location": "Cabinet North Annex",
+          "db_status": "active",
+          "field_check": "read",
+          "field_serial": "ZX99041",
+          "field_location": "Cabinet North Annex"
+        },
+        {
+          "asset_tag": "MUX-0090",
+          "db_serial": "QA55120",
+          "db_location": "R03-U02",
+          "db_status": "active",
+          "field_check": "not_found",
+          "field_serial": "-",
+          "field_location": "-"
+        },
+        {
+          "asset_tag": "RTR-3305",
+          "db_serial": "LM20877",
+          "db_location": "R05-U11",
+          "db_status": "retired",
+          "field_check": "not_found",
+          "field_serial": "-",
+          "field_location": "-"
+        },
+        {
+          "asset_tag": "SW-1180",
+          "db_serial": "PK77310",
+          "db_location": "R08-U04",
+          "db_status": "active",
+          "field_check": "read",
+          "field_serial": "PK77310",
+          "field_location": "R09-U04"
+        }
+      ]
+    },
+    {
+      "records": [
+        {
+          "asset_tag": "ONT-5521",
+          "db_serial": "AB1000",
+          "db_location": "R01-U01",
+          "db_status": "retired",
+          "field_check": "read",
+          "field_serial": "AB1000",
+          "field_location": "R01-U01"
+        },
+        {
+          "asset_tag": "NID-0777",
+          "db_serial": "CD2000",
+          "db_location": "R02-U02",
+          "db_status": "active",
+          "field_check": "read",
+          "field_serial": "CD2001",
+          "field_location": "R02-U03"
+        }
+      ]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "results",
+      "verified_count",
+      "exception_count",
+      "database_status"
+    ],
+    "properties": {
+      "results": {
+        "type": "array",
+        "description": "One entry per database record, in input order.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "asset_tag",
+            "decision"
+          ],
+          "properties": {
+            "asset_tag": {
+              "type": "string",
+              "x-from-fact": "records[].asset_tag"
+            },
+            "decision": {
+              "type": "string",
+              "enum": [
+                "verified",
+                "serial_mismatch",
+                "location_mismatch",
+                "both_mismatch",
+                "missing_in_field",
+                "retired_but_present"
+              ]
+            }
+          }
+        }
+      },
+      "verified_count": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "exception_count": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "database_status": {
+        "type": "string",
+        "enum": [
+          "clean",
+          "needs_correction"
+        ]
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "11677"
+  ]
+}
