@@ -94,8 +94,9 @@ def _cmd_reconcile(args: argparse.Namespace) -> int:
     return 0
 
 
-def _queue_command(args: argparse.Namespace, action, *, grader=None, credits: bool = False) -> int:
+def _queue_command(args: argparse.Namespace, action, *, grader=None, credits: bool = False, land: bool = False) -> int:
     from p90.factory.credits import CreditsEmitter, stop_all
+    from p90.factory.land import PrLander
     from p90.factory.lanes import ConfigError
     from p90.factory.ledger import LedgerError
     from p90.factory.queue import WEBHOOK_DEADLINE_SECONDS, Queue, QueueError
@@ -104,11 +105,14 @@ def _queue_command(args: argparse.Namespace, action, *, grader=None, credits: bo
     queue = Queue(grader=grader)
     emitter = CreditsEmitter(queue) if credits else None  # the board's credits, while the work runs
     dial = SampleEmitter(queue) if credits else None  # the sample dial and the stage strip, likewise
+    lander = PrLander(queue) if land else None  # auto-syncs and merges green certified family PRs
     try:
         if emitter:
             emitter.start()
         if dial:
             dial.start()
+        if lander:
+            lander.start()
         action(queue)
     except ConfigError as error:
         print(f"factory {args.factory_cmd}: {error}", file=sys.stderr)
@@ -117,7 +121,7 @@ def _queue_command(args: argparse.Namespace, action, *, grader=None, credits: bo
         print(f"factory {args.factory_cmd}: {error}", file=sys.stderr)
         return 1
     finally:
-        stop_all(*(poster for poster in (emitter, dial) if poster))  # both signalled, then one shared deadline
+        stop_all(*(poster for poster in (emitter, dial, lander) if poster))  # all signalled, then one shared deadline
         flush = getattr(queue.progress, "flush", None)
         if flush:
             flush(WEBHOOK_DEADLINE_SECONDS)  # a silent hub delays the exit by at most this
@@ -253,7 +257,21 @@ def _cmd_daemon(args: argparse.Namespace) -> int:
             start_paused(queue.directory, queue.ledger.redact)
         Daemon(queue, loaded[0]).serve()
 
-    return _queue_command(args, serve, grader=loaded[1], credits=True)
+    return _queue_command(args, serve, grader=loaded[1], credits=True, land=True)
+
+
+def _cmd_land(args: argparse.Namespace) -> int:
+    import logging
+
+    from p90.factory.land import land_once
+
+    logging.basicConfig(level=logging.INFO, stream=sys.stderr, format="%(levelname)s %(name)s: %(message)s")
+    results = land_once(max_steps=args.max_steps)
+    for res in results:
+        label = f"PR #{res.pr} ({res.family_id})" if res.pr is not None else "queue"
+        suffix = f": {res.detail}" if res.detail else ""
+        print(f"{res.action} {label}{suffix}")
+    return 0
 
 
 def _cmd_pause(args: argparse.Namespace) -> int:
@@ -359,6 +377,11 @@ def _register_factory(sub: argparse._SubParsersAction) -> None:
     choice.add_argument("--clear", action="store_true",
                         help="remove the list: every family built on the factory floor or later may start held-out")
     only.set_defaults(func=_cmd_heldout_only)
+    land = commands.add_parser(
+        "land", help="Refresh or merge the oldest certified factory/family-* PR (FIFO, under host lock)",
+    )
+    land.add_argument("--max-steps", type=int, default=5, help="maximum merges/refreshes per invocation")
+    land.set_defaults(func=_cmd_land)
 
 
 def register(sub: argparse._SubParsersAction) -> None:

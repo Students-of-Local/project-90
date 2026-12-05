@@ -466,6 +466,26 @@ def _is_manifest_gate(gate: str | None) -> bool:
     return gate is not None and (gate in ("manifest", "renderer") or gate.startswith("closed text"))
 
 
+def _scan_detail(report) -> str:
+    """First blocking scan finding code and message, single-line and clipped for logs and gate errors."""
+    findings = getattr(report, "findings", None) or ()
+    for finding in findings:
+        code = str(getattr(finding, "code", "") or "").strip()
+        msg = " ".join(str(getattr(finding, "message", "") or "").split())
+        if code:
+            return f"{code}: {msg}"[:120] if msg else code
+    return ""
+
+
+def _scan_gate(path: Path, family_id: str, label: str, *, include_detail: bool = True) -> None:
+    report = scan_path(path, strict=True)
+    if report.passed:
+        return
+    detail = _scan_detail(report)
+    LOG.warning("family %s: scan failed on %s%s", family_id, label, f" ({detail})" if detail else "")
+    raise GateFailed("scan", f"{label} ({detail})" if (include_detail and detail) else label)
+
+
 def with_feedback(ctx: StageContext) -> str:
     """The queue's feedback block after an automatic rewind, set apart from the prompt; "" with none."""
     return f"\n\n{ctx.feedback}\n" if ctx.feedback else ""
@@ -672,8 +692,7 @@ class Author:
         self.take(ctx, result, {paths["gen"]})
         gen = ctx.worktree / paths["gen"]
         try:
-            if not scan_path(ctx.worktree / "skills" / ctx.family_id, strict=True).passed:
-                raise GateFailed("scan", paths["gen"])
+            _scan_gate(ctx.worktree / "skills" / ctx.family_id, ctx.family_id, paths["gen"])
             dev = self.generate(ctx, gen, [str(seed) for seed in range(SEEDS)], per_task, "dev", family)
             wrong = next((n for n, row in enumerate(dev, 1) if not row["id"].startswith("d-")), None)
             if wrong is not None:
@@ -682,8 +701,7 @@ class Author:
             (ctx.worktree / paths["dev"]).parent.mkdir(parents=True, exist_ok=True)
             (ctx.worktree / paths["dev"]).write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in dev),
                                                      encoding="utf-8")
-            if not scan_path(ctx.worktree / "skills" / ctx.family_id, strict=True).passed:  # the dev rows too
-                raise GateFailed("scan", paths["dev"])
+            _scan_gate(ctx.worktree / "skills" / ctx.family_id, ctx.family_id, paths["dev"], include_detail=False)
         except GateFailed as error:
             self.fail(ctx, result.model, str(error))
         record_outcome(self.ledger, ctx.family_id, "generator", result.model, True)
@@ -808,13 +826,11 @@ class Author:
         script.parent.mkdir(parents=True, exist_ok=True)
         script.write_text(text, encoding="utf-8")
         try:
-            if not scan_path(ctx.worktree / "skills" / ctx.family_id, strict=True).passed:  # before the script runs
-                raise GateFailed("scan", "gen_validation.py")
+            _scan_gate(ctx.worktree / "skills" / ctx.family_id, ctx.family_id, "gen_validation.py")
             rows = self.generate(ctx, script, [VALIDATION_SEED], per_task, "validation", family)
             (ctx.worktree / paths["validation"]).write_text(
                 "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
-            if not scan_path(ctx.worktree / "skills" / ctx.family_id, strict=True).passed:  # the script and its rows
-                raise GateFailed("scan", "gen_validation.py")
+            _scan_gate(ctx.worktree / "skills" / ctx.family_id, ctx.family_id, "gen_validation.py")
             validation_gate(rows, dev)
             data_gate(rows, family, per_task, check, schema, self.sandbox)
         except GateFailed as error:
@@ -870,7 +886,10 @@ class Author:
         validation = parse_rows(split.read_bytes()) if split.is_file() else []
         if not validation:  # a family from before the validation split stays parked here and fails; it is not sent back
             raise QueueError("dev eval gate failed: no validation split")
-        if not scan_path(ctx.worktree / "skills" / ctx.family_id, strict=True).passed:
+        report = scan_path(ctx.worktree / "skills" / ctx.family_id, strict=True)
+        if not report.passed:
+            detail = _scan_detail(report)
+            LOG.warning("family %s: dev_eval scan failed%s", ctx.family_id, f" ({detail})" if detail else "")
             raise QueueError("dev eval gate failed: scan")
         turn_on_runtime_input(ctx.worktree / paths["manifest"])  # a spec from before stamp_manifest set it
         self.dev_coverage(ctx)
@@ -1116,7 +1135,10 @@ class Author:
         exists = render.is_file() and not render.is_symlink()
         if (named is not None and named != RENDERER) or (named is not None) != exists:
             return "renderer"
-        if not scan_path(root / "skills" / family_id, strict=True).passed:
+        report = scan_path(root / "skills" / family_id, strict=True)
+        if not report.passed:
+            detail = _scan_detail(report)
+            LOG.warning("family %s: skill_gate scan failed%s", family_id, f" ({detail})" if detail else "")
             return "scan"
         if named is not None:
             return self.renderer_audit(root, family_id)  # after the scan: render.py runs only once it passed
