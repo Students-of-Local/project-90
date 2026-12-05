@@ -1,0 +1,375 @@
+{
+  "id": "s0944",
+  "title": "Residential Advisors: Assign rooms to students.",
+  "domain": "Personal Care and Service Occupations",
+  "version": "0.2.0",
+  "fulfills": [
+    "s0944"
+  ],
+  "scope": "Given a residence-hall room list (wing, beds, filled beds, accessible, floor type) and a student roster in priority order (wing, accessibility need, quiet preference), assign each student a room number or put the student on the waitlist, as one JSON object.",
+  "tags": [
+    "housing",
+    "room assignment",
+    "residence life",
+    "residential advisor"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1536,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is our residence hall room list and the list of students waiting for housing. Assign a room to each student, and tell me who has to go on the waitlist.",
+  "facts_schema": {
+    "type": "object",
+    "properties": {
+      "rooms": {
+        "type": "array",
+        "description": "The rooms of the hall in the order the room list shows them. Room numbers are unique within one case.",
+        "items": {
+          "type": "object",
+          "properties": {
+            "room_number": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "The room number as written, digits only, no hall name or prefix (214)."
+            },
+            "wing": {
+              "type": "string",
+              "enum": [
+                "women",
+                "men",
+                "inclusive"
+              ],
+              "x-cues": {
+                "women": [
+                  "Women's wing",
+                  "women only",
+                  "W wing"
+                ],
+                "men": [
+                  "Men's wing",
+                  "men only",
+                  "M wing"
+                ],
+                "inclusive": [
+                  "all-gender",
+                  "gender-inclusive",
+                  "inclusive wing"
+                ]
+              },
+              "description": "Which students may live in the room: women, men, or inclusive (all-gender wing)."
+            },
+            "beds": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Total number of beds in the room."
+            },
+            "occupied": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Number of beds already taken by current residents before any new assignment."
+            },
+            "accessible": {
+              "type": "string",
+              "enum": [
+                "yes",
+                "no"
+              ],
+              "x-cues": {
+                "yes": [
+                  "accessible",
+                  "ADA",
+                  "step-free",
+                  "roll-in shower"
+                ],
+                "no": [
+                  "not accessible",
+                  "non-ADA",
+                  "no"
+                ]
+              },
+              "description": "yes when the room is an accessible (ADA) room, otherwise no."
+            },
+            "floor": {
+              "type": "string",
+              "enum": [
+                "quiet",
+                "standard"
+              ],
+              "x-cues": {
+                "quiet": [
+                  "quiet floor",
+                  "quiet hours",
+                  "quiet"
+                ],
+                "standard": [
+                  "standard floor",
+                  "regular",
+                  "general"
+                ]
+              },
+              "description": "quiet when the room is on a quiet floor, otherwise standard."
+            }
+          },
+          "required": [
+            "room_number",
+            "wing",
+            "beds",
+            "occupied",
+            "accessible",
+            "floor"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "students": {
+        "type": "array",
+        "description": "Students waiting for a room, in priority order (the order of the list in the input).",
+        "items": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "description": "The student's full name exactly as written, same capitalization and punctuation, no title (Mei Lin Zhou)."
+            },
+            "wing": {
+              "type": "string",
+              "enum": [
+                "women",
+                "men",
+                "inclusive"
+              ],
+              "x-cues": {
+                "women": [
+                  "women's wing requested",
+                  "women's housing",
+                  "W"
+                ],
+                "men": [
+                  "men's wing requested",
+                  "men's housing",
+                  "M"
+                ],
+                "inclusive": [
+                  "all-gender housing",
+                  "gender-inclusive housing",
+                  "inclusive"
+                ]
+              },
+              "description": "The wing the student must be housed in."
+            },
+            "accessible_need": {
+              "type": "string",
+              "enum": [
+                "yes",
+                "no"
+              ],
+              "x-cues": {
+                "yes": [
+                  "needs accessible room",
+                  "accessibility accommodation approved",
+                  "ADA room required"
+                ],
+                "no": [
+                  "no accommodation",
+                  "no accessibility need",
+                  "none"
+                ]
+              },
+              "description": "yes when the student has an approved need for an accessible room, otherwise no."
+            },
+            "quiet_pref": {
+              "type": "string",
+              "enum": [
+                "quiet",
+                "any"
+              ],
+              "x-cues": {
+                "quiet": [
+                  "prefers quiet floor",
+                  "quiet floor requested",
+                  "quiet"
+                ],
+                "any": [
+                  "no floor preference",
+                  "any floor",
+                  "no preference"
+                ]
+              },
+              "description": "quiet when the student asks for a quiet floor; any when the student has no floor preference."
+            }
+          },
+          "required": [
+            "name",
+            "wing",
+            "accessible_need",
+            "quiet_pref"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": [
+      "rooms",
+      "students"
+    ],
+    "additionalProperties": false
+  },
+  "facts_examples": [
+    {
+      "rooms": [
+        {
+          "room_number": 101,
+          "wing": "women",
+          "beds": 2,
+          "occupied": 1,
+          "accessible": "yes",
+          "floor": "standard"
+        },
+        {
+          "room_number": 102,
+          "wing": "women",
+          "beds": 2,
+          "occupied": 0,
+          "accessible": "no",
+          "floor": "quiet"
+        },
+        {
+          "room_number": 201,
+          "wing": "men",
+          "beds": 2,
+          "occupied": 0,
+          "accessible": "no",
+          "floor": "standard"
+        }
+      ],
+      "students": [
+        {
+          "name": "Priya Nair",
+          "wing": "women",
+          "accessible_need": "no",
+          "quiet_pref": "quiet"
+        },
+        {
+          "name": "Tom Okafor",
+          "wing": "men",
+          "accessible_need": "no",
+          "quiet_pref": "any"
+        },
+        {
+          "name": "Ana Soto",
+          "wing": "inclusive",
+          "accessible_need": "no",
+          "quiet_pref": "any"
+        }
+      ]
+    },
+    {
+      "rooms": [
+        {
+          "room_number": 305,
+          "wing": "inclusive",
+          "beds": 1,
+          "occupied": 0,
+          "accessible": "yes",
+          "floor": "quiet"
+        },
+        {
+          "room_number": 306,
+          "wing": "inclusive",
+          "beds": 3,
+          "occupied": 3,
+          "accessible": "no",
+          "floor": "standard"
+        },
+        {
+          "room_number": 412,
+          "wing": "men",
+          "beds": 2,
+          "occupied": 1,
+          "accessible": "no",
+          "floor": "quiet"
+        },
+        {
+          "room_number": 410,
+          "wing": "men",
+          "beds": 2,
+          "occupied": 0,
+          "accessible": "no",
+          "floor": "standard"
+        }
+      ],
+      "students": [
+        {
+          "name": "Mei Lin Zhou",
+          "wing": "inclusive",
+          "accessible_need": "yes",
+          "quiet_pref": "quiet"
+        },
+        {
+          "name": "Jo Park",
+          "wing": "inclusive",
+          "accessible_need": "no",
+          "quiet_pref": "any"
+        },
+        {
+          "name": "Harbor Quinn",
+          "wing": "men",
+          "accessible_need": "no",
+          "quiet_pref": "quiet"
+        },
+        {
+          "name": "Luis Ortega",
+          "wing": "men",
+          "accessible_need": "yes",
+          "quiet_pref": "any"
+        }
+      ]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "assignments": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "student": {
+              "type": "string",
+              "x-from-fact": "students[].name"
+            },
+            "room": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Assigned room number, or 0 when the student is waitlisted."
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "assigned",
+                "waitlist"
+              ]
+            }
+          },
+          "required": [
+            "student",
+            "room",
+            "status"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": [
+      "assignments"
+    ],
+    "additionalProperties": false
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "6983"
+  ]
+}
