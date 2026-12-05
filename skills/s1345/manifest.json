@@ -1,0 +1,241 @@
+{
+  "id": "s1345",
+  "title": "Complete project status and progress reports using computer software",
+  "domain": "Installation, Maintenance, and Repair Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s1345"
+  ],
+  "scope": "Given a project work log or status notes for a radio, cellular, or tower equipment job, produce a structured project status report with the project identifier, reporting date, completion percentage, milestone status and open items.",
+  "tags": [
+    "project status",
+    "progress report",
+    "tower",
+    "installation",
+    "reporting"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Write a project status and progress report from these field work notes for a cell tower installation.",
+  "facts_schema": {
+    "type": "object",
+    "required": [
+      "project",
+      "site",
+      "report_date",
+      "milestones",
+      "open_items"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "project": {
+        "type": "object",
+        "required": [
+          "project_id",
+          "project_name"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "project_id": {
+            "type": "string",
+            "description": "The project identifier exactly as written, e.g. `PRJ-4471`."
+          },
+          "project_name": {
+            "type": "string",
+            "description": "The project name exactly as written, without any trailing period."
+          }
+        }
+      },
+      "site": {
+        "type": "object",
+        "required": [
+          "site_name"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "site_name": {
+            "type": "string",
+            "description": "The tower or site name exactly as written, e.g. `Harrow Ridge Tower 7`."
+          }
+        }
+      },
+      "report_date": {
+        "type": "string",
+        "description": "The status date as written, in YYYY-MM-DD form."
+      },
+      "milestones": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "name",
+            "status",
+            "percent_complete"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "name": {
+              "type": "string",
+              "description": "The milestone name exactly as written."
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "complete",
+                "in_progress",
+                "not_started",
+                "blocked"
+              ],
+              "x-cues": {
+                "complete": [
+                  "done",
+                  "complete",
+                  "closed out"
+                ],
+                "in_progress": [
+                  "in progress",
+                  "underway",
+                  "ongoing"
+                ],
+                "not_started": [
+                  "not started",
+                  "pending start",
+                  "queued"
+                ],
+                "blocked": [
+                  "blocked",
+                  "on hold",
+                  "waiting on parts"
+                ]
+              }
+            },
+            "percent_complete": {
+              "type": "number",
+              "x-percent": true,
+              "description": "The completion percentage as written, numeric value only."
+            }
+          }
+        }
+      },
+      "open_items": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "description": "One open item description exactly as written."
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "project": {
+        "project_id": "PRJ-1902",
+        "project_name": "Lowmere Corridor Upgrade"
+      },
+      "site": {
+        "site_name": "Brackett Hill Tower 3"
+      },
+      "report_date": "2026-02-11",
+      "milestones": [
+        {
+          "name": "Foundation pour",
+          "status": "complete",
+          "percent_complete": 100
+        },
+        {
+          "name": "Antenna mount",
+          "status": "in_progress",
+          "percent_complete": 45
+        },
+        {
+          "name": "Coax routing",
+          "status": "not_started",
+          "percent_complete": 0
+        }
+      ],
+      "open_items": [
+        "Confirm grounding kit delivery"
+      ]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "project_id",
+      "project_name",
+      "site_name",
+      "report_date",
+      "overall_percent_complete",
+      "milestones",
+      "open_items"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "project_id": {
+        "type": "string",
+        "x-from-fact": "project.project_id"
+      },
+      "project_name": {
+        "type": "string",
+        "x-from-fact": "project.project_name"
+      },
+      "site_name": {
+        "type": "string",
+        "x-from-fact": "site.site_name"
+      },
+      "report_date": {
+        "type": "string",
+        "format": "date"
+      },
+      "overall_percent_complete": {
+        "type": "number"
+      },
+      "milestones": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "name",
+            "status",
+            "percent_complete"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "name": {
+              "type": "string",
+              "x-from-fact": "milestones[].name"
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "complete",
+                "in_progress",
+                "not_started",
+                "blocked"
+              ]
+            },
+            "percent_complete": {
+              "type": "number"
+            }
+          }
+        }
+      },
+      "open_items": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "x-from-fact": "open_items[]"
+        }
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "19412"
+  ]
+}
