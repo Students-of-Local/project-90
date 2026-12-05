@@ -1,0 +1,358 @@
+{
+  "id": "s0511",
+  "title": "Map revision job sheet: rescale a route, assign UTM zones and latitude bands, classify contours, set profile axis",
+  "domain": "Life, Physical, and Social Science Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0511"
+  ],
+  "scope": "Input is a GIS map revision job sheet (title, existing and new scale, measured route length, contour interval, station table with longitude, latitude and elevation). Output is one JSON object with the redrawn route length, ground length, scale change, elevation profile axis range and per-station UTM zone, latitude band, contour class and elevation rise.",
+  "tags": [
+    "cartography",
+    "GIS",
+    "map scale",
+    "UTM",
+    "contour",
+    "elevation profile"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1500,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is a map revision job sheet with the old and new map scale, a route length measured on the old sheet, a contour interval and a table of survey stations with longitude, latitude and elevation. Work out the new route length, ground length, profile axis range, and for each station the UTM zone, latitude band, contour class and rise from the previous station. Reply as JSON.",
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "map_title",
+      "scale_change",
+      "route_length_new_mm",
+      "route_ground_m",
+      "profile_axis_bottom_m",
+      "profile_axis_top_m",
+      "stations"
+    ],
+    "properties": {
+      "map_title": {
+        "type": "string",
+        "x-from-fact": "map_title",
+        "description": "Map title copied unchanged from the job sheet."
+      },
+      "scale_change": {
+        "type": "string",
+        "enum": [
+          "enlarge",
+          "reduce",
+          "same"
+        ],
+        "description": "enlarge when the new scale denominator is smaller than the old one, reduce when it is larger, same when equal."
+      },
+      "route_length_new_mm": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Route length in mm on the redrawn sheet, rounded half up."
+      },
+      "route_ground_m": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Route length on the ground in metres, rounded half up."
+      },
+      "profile_axis_bottom_m": {
+        "type": "integer",
+        "description": "Lowest elevation rounded down to a multiple of the contour interval."
+      },
+      "profile_axis_top_m": {
+        "type": "integer",
+        "description": "Next multiple of the contour interval strictly above the highest elevation."
+      },
+      "stations": {
+        "type": "array",
+        "minItems": 1,
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "name",
+            "utm_zone",
+            "latitude_band",
+            "contour_class",
+            "rise_from_previous_m"
+          ],
+          "properties": {
+            "name": {
+              "type": "string",
+              "x-from-fact": "stations[].name",
+              "description": "Station name copied unchanged."
+            },
+            "utm_zone": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 60,
+              "description": "UTM longitude zone number."
+            },
+            "latitude_band": {
+              "type": "string",
+              "enum": [
+                "C",
+                "D",
+                "E",
+                "F",
+                "G",
+                "H",
+                "J",
+                "K",
+                "L",
+                "M",
+                "N",
+                "P",
+                "Q",
+                "R",
+                "S",
+                "T",
+                "U",
+                "V",
+                "W",
+                "X"
+              ],
+              "description": "UTM latitude band letter."
+            },
+            "contour_class": {
+              "type": "string",
+              "enum": [
+                "index",
+                "intermediate",
+                "between"
+              ],
+              "description": "index: elevation is a multiple of 5 times the interval; intermediate: multiple of the interval but not of 5 times it; between: not a multiple of the interval."
+            },
+            "rise_from_previous_m": {
+              "type": "integer",
+              "description": "Elevation minus the previous station elevation; 0 for the first station."
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "map_title",
+      "original_scale_denominator",
+      "new_scale_denominator",
+      "route_length_mm",
+      "contour_interval_m",
+      "stations"
+    ],
+    "properties": {
+      "map_title": {
+        "type": "string",
+        "description": "The map title exactly as printed in the job sheet header, plain letters, digits and spaces only, no quotes or punctuation (Alder Creek Trail Map)."
+      },
+      "original_scale_denominator": {
+        "type": "integer",
+        "minimum": 1000,
+        "maximum": 500000,
+        "description": "N in the existing sheet scale 1:N, written as plain digits with no comma or space (24000). Leaves out the 1: prefix."
+      },
+      "new_scale_denominator": {
+        "type": "integer",
+        "minimum": 1000,
+        "maximum": 500000,
+        "description": "N in the requested reissue scale 1:N, written as plain digits with no comma or space (50000). Leaves out the 1: prefix."
+      },
+      "route_length_mm": {
+        "type": "integer",
+        "minimum": 10,
+        "maximum": 900,
+        "description": "Length of the route measured on the existing sheet, in whole millimetres, digits only, unit left out (125)."
+      },
+      "contour_interval_m": {
+        "type": "integer",
+        "minimum": 5,
+        "maximum": 100,
+        "description": "Contour interval of the sheet in metres, digits only, unit left out (20)."
+      },
+      "stations": {
+        "type": "array",
+        "minItems": 3,
+        "maxItems": 6,
+        "description": "Survey stations in the order of the job sheet station table. Write the sheet as a work document: header lines, scale notes, then a station table or list.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "name",
+            "lon_deg",
+            "lon_min",
+            "lon_hemisphere",
+            "lat_deg",
+            "lat_min",
+            "lat_hemisphere",
+            "elevation_m"
+          ],
+          "properties": {
+            "name": {
+              "type": "string",
+              "description": "Station name exactly as written, plain letters, digits and spaces only, no commas or pipe characters (Camp Ridge Gauge)."
+            },
+            "lon_deg": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 179,
+              "description": "Whole degrees of longitude, digits only, no sign and no degree symbol (118)."
+            },
+            "lon_min": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 59,
+              "description": "Minutes of longitude, 1 to 59, written as a plain integer without a leading zero (5, not 05)."
+            },
+            "lon_hemisphere": {
+              "type": "string",
+              "enum": [
+                "east",
+                "west"
+              ],
+              "x-cues": {
+                "east": [
+                  "East",
+                  "E"
+                ],
+                "west": [
+                  "West",
+                  "W"
+                ]
+              },
+              "description": "Whether the longitude is east or west of Greenwich."
+            },
+            "lat_deg": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 79,
+              "description": "Whole degrees of latitude, digits only, no sign and no degree symbol (46)."
+            },
+            "lat_min": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 59,
+              "description": "Minutes of latitude, 1 to 59, written as a plain integer without a leading zero (9, not 09)."
+            },
+            "lat_hemisphere": {
+              "type": "string",
+              "enum": [
+                "north",
+                "south"
+              ],
+              "x-cues": {
+                "north": [
+                  "North",
+                  "N"
+                ],
+                "south": [
+                  "South",
+                  "S"
+                ]
+              },
+              "description": "Whether the latitude is north or south of the equator."
+            },
+            "elevation_m": {
+              "type": "integer",
+              "minimum": 5,
+              "maximum": 4500,
+              "description": "Station elevation in metres above sea level, digits only with no thousands separator and no unit (1240)."
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "map_title": "Alder Creek Trail Map",
+      "original_scale_denominator": 24000,
+      "new_scale_denominator": 50000,
+      "route_length_mm": 125,
+      "contour_interval_m": 20,
+      "stations": [
+        {
+          "name": "Camp Ridge Gauge",
+          "lon_deg": 118,
+          "lon_min": 30,
+          "lon_hemisphere": "west",
+          "lat_deg": 46,
+          "lat_min": 15,
+          "lat_hemisphere": "north",
+          "elevation_m": 1240
+        },
+        {
+          "name": "Alder Ford",
+          "lon_deg": 118,
+          "lon_min": 12,
+          "lon_hemisphere": "west",
+          "lat_deg": 46,
+          "lat_min": 9,
+          "lat_hemisphere": "north",
+          "elevation_m": 1105
+        },
+        {
+          "name": "Pine Saddle",
+          "lon_deg": 117,
+          "lon_min": 58,
+          "lon_hemisphere": "west",
+          "lat_deg": 46,
+          "lat_min": 2,
+          "lat_hemisphere": "north",
+          "elevation_m": 1300
+        }
+      ]
+    },
+    {
+      "map_title": "Kestrel Bay Survey Sheet",
+      "original_scale_denominator": 50000,
+      "new_scale_denominator": 25000,
+      "route_length_mm": 84,
+      "contour_interval_m": 10,
+      "stations": [
+        {
+          "name": "Pier Marker",
+          "lon_deg": 151,
+          "lon_min": 12,
+          "lon_hemisphere": "east",
+          "lat_deg": 33,
+          "lat_min": 52,
+          "lat_hemisphere": "south",
+          "elevation_m": 25
+        },
+        {
+          "name": "Cliff Beacon",
+          "lon_deg": 151,
+          "lon_min": 20,
+          "lon_hemisphere": "east",
+          "lat_deg": 33,
+          "lat_min": 40,
+          "lat_hemisphere": "south",
+          "elevation_m": 150
+        },
+        {
+          "name": "Quarry Gate",
+          "lon_deg": 150,
+          "lon_min": 55,
+          "lon_hemisphere": "east",
+          "lat_deg": 34,
+          "lat_min": 5,
+          "lat_hemisphere": "south",
+          "elevation_m": 87
+        }
+      ]
+    }
+  ],
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "5503"
+  ]
+}
