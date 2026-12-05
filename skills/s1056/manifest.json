@@ -1,0 +1,171 @@
+{
+  "id": "s1056",
+  "title": "Bookkeeping, Accounting, and Auditing Clerks: Code documents according to company procedures.",
+  "domain": "Office and Administrative Support Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s1056"
+  ],
+  "scope": "Given a bookkeeping source document (invoice or voucher lines) and a company coding procedure, assign each line to its ledger account code, division code and posting period, and report the coded total.",
+  "tags": [
+    "coding",
+    "bookkeeping",
+    "ledger",
+    "documents"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Code each line of this voucher to the right ledger account and division according to our company coding procedure, and give the coded total.",
+  "facts_schema": {
+    "type": "object",
+    "required": [
+      "document_no",
+      "period",
+      "lines"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "document_no": {
+        "type": "string",
+        "description": "The voucher number exactly as printed (for example `VCH-4471`)."
+      },
+      "period": {
+        "type": "string",
+        "description": "The posting period as printed (for example `2026-03`)."
+      },
+      "lines": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "description",
+            "category",
+            "amount"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "description": {
+              "type": "string",
+              "description": "The line item description exactly as printed."
+            },
+            "category": {
+              "type": "string",
+              "enum": [
+                "office_supplies",
+                "travel",
+                "software",
+                "utilities"
+              ],
+              "x-cues": {
+                "office_supplies": [
+                  "paper",
+                  "toner",
+                  "stationery"
+                ],
+                "travel": [
+                  "airfare",
+                  "hotel",
+                  "mileage"
+                ],
+                "software": [
+                  "license",
+                  "subscription",
+                  "saas"
+                ],
+                "utilities": [
+                  "electric",
+                  "water",
+                  "internet"
+                ]
+              }
+            },
+            "amount": {
+              "type": "number",
+              "description": "The line amount in dollars as a plain number (commas removed)."
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "document_no": "VCH-1001",
+      "period": "2026-03",
+      "lines": [
+        {
+          "description": "Printer toner cartridges",
+          "category": "office_supplies",
+          "amount": 245.5
+        },
+        {
+          "description": "Team license renewal",
+          "category": "software",
+          "amount": 1200
+        }
+      ]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "document_no",
+      "period",
+      "lines",
+      "total"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "document_no": {
+        "type": "string",
+        "x-from-fact": "document_no"
+      },
+      "period": {
+        "type": "string",
+        "x-from-fact": "period"
+      },
+      "lines": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "description",
+            "account_code",
+            "amount"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "description": {
+              "type": "string",
+              "x-from-fact": "lines[].description"
+            },
+            "account_code": {
+              "type": "string",
+              "enum": [
+                "6100",
+                "6200",
+                "6300",
+                "6400"
+              ]
+            },
+            "amount": {
+              "type": "number"
+            }
+          }
+        }
+      },
+      "total": {
+        "type": "number"
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "2493"
+  ]
+}
