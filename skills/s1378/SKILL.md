@@ -1,40 +1,39 @@
 ---
 name: s1378
-description: Compute material requirements and yield for a chemical batch from a formula and a target size.
+description: Extract batch facts from a production log; render.py computes material requirements and yield.
 ---
 
-# Material Requirements and Yield (Project 90, <= 3B Tier)
+# Material Requirements and Yield
+
+You only COPY numbers and names from the log. You do NOT multiply or divide: the script render.py does that.
 
 ## Output Format
 
 Return one JSON object and nothing else. No markdown fences, no prose.
 
-{"batch_id": "<batch id copied exactly>", "requirements": [{"name": "<ingredient name copied exactly>", "quantity": <number>}], "yield_percent": <number>}
+{"batch_id": "<batch id>", "target_units": <number>, "measured_output": <number>, "requirements": [{"name": "<ingredient name>", "quantity_per_unit": <number>}]}
+
+Do not add any other key (no quantity, no yield_percent).
 
 ## Steps
 
-1. Copy the batch id exactly as written, with its original capitalization and prefix.
-2. For each ingredient in the formula, copy its name exactly as written, with its original capitalization.
-3. Requirement quantity = quantity_per_unit multiplied by target_units. Keep full precision.
-4. Yield percent = measured_output divided by target_units, multiplied by 100. If measured_output is 0 or missing, set yield_percent to 0.
-5. Round every number to 2 decimal places.
-6. Check the JSON before answering: keys and types match the skeleton.
+1. batch_id: copy the batch id character for character, with its original capitalization and prefix (for example `B-2632`, `LOT-5485`, `CP-1669`). It follows words like Batch, Batch No., Batch ref. It is not the work order number (WO-...), not a lot number like L6606, not a PO.
+2. target_units: the planned amount of finished product. It is labelled Scheduled charge, Target output, Target batch size, Batch size ordered, planned qty, or similar. It is NOT the measured / packed-out / recorded output. Write it as a plain number. Remove thousands commas and keep every digit: `1,250` becomes `1250`, `15,000` becomes `15000`, `862.5` stays `862.5`. Ignore the unit word (L, gal, lb, kg, pounds, liters).
+3. measured_output: the amount actually produced: Measured output, Packed-out quantity, Finished product recorded. Plain number, commas removed (`13,350` becomes `13350`). If the log says none recorded or 0, write 0.
+4. requirements: one entry per ingredient line of the FORMULA, in the order listed, and only those lines. Do not invent or add ingredients (the product name is not an ingredient). name = copy the ingredient name exactly with its original capitalization, without the unit. quantity_per_unit = the rate per 1 unit of product (column or text like `Qty per unit`, `qty/unit`, `Rate per unit`, `lb/unit`, `per unit of finished product`). Copy the rate as written, for example 2.26 or 0.244. Do NOT copy the Lot, Tank, Grade, Seq, setpoint, hold time, drums filled or revision numbers.
+5. Do not multiply anything. Do not write numbers as strings.
+6. The script checks the reply. If it prints a line starting with FIX:, correct that and answer again.
 
-## Traps (Do Not Do These)
+## Example 1
 
-- Do not change the batch id or ingredient names, even the capitalization.
-- Do not write a number as a string.
-- Do not divide by quantity_per_unit; multiply.
-- Do not put a % sign in yield_percent; it is a plain number.
-
-## Examples
-
-### Example 1
 Input: Batch `B-2041` targets 500 units. Ingredients: Sodium Carbonate 0.4 per unit, Glycerin Base 1.25 per unit. Measured output 470.
-Output:
-{"batch_id": "B-2041", "requirements": [{"name": "Sodium Carbonate", "quantity": 200.0}, {"name": "Glycerin Base", "quantity": 625.0}], "yield_percent": 94.0}
 
-### Example 2
-Input: Batch `CH-77` targets 120 units. Ingredients: Harbor Supply Co Salt 2.5 per unit. Measured output 0.
 Output:
-{"batch_id": "CH-77", "requirements": [{"name": "Harbor Supply Co Salt", "quantity": 300.0}], "yield_percent": 0.0}
+{"batch_id": "B-2041", "target_units": 500, "measured_output": 470, "requirements": [{"name": "Sodium Carbonate", "quantity_per_unit": 0.4}, {"name": "Glycerin Base", "quantity_per_unit": 1.25}]}
+
+## Example 2
+
+Input: Batch ref LOT-5485. Target output: 1,250 pounds. Formula per 1 lb: Harbor Supply Co Salt: 2.72 lb/unit. Measured output: 0 pounds (none recorded).
+
+Output:
+{"batch_id": "LOT-5485", "target_units": 1250, "measured_output": 0, "requirements": [{"name": "Harbor Supply Co Salt", "quantity_per_unit": 2.72}]}
