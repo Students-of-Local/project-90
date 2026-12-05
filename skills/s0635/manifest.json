@@ -1,0 +1,508 @@
+{
+  "id": "s0635",
+  "title": "Compile a reading-assignment bibliography from a raw library export for an earth, atmospheric, marine or space science course",
+  "domain": "Educational Instruction and Library Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0635"
+  ],
+  "scope": "Input: an instructor's outside-reading request (two unit subjects, earliest publication year, page limit for required items) plus a messy raw library or database search export of candidate sources. Output: one JSON bibliography decision per source in input order (duplicate removal, specialized-material screening, subject match to a unit, recency, availability, required or supplementary role, unit assignment and alphabetical bibliography position), plus totals.",
+  "tags": [
+    "bibliography",
+    "reading list",
+    "earth science",
+    "postsecondary teaching",
+    "literature screening"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 2048,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is my request for an outside reading assignment and the raw library search export. Compile the bibliography of specialized materials for the assignment: drop duplicates and non-specialized or unusable sources, assign each kept source to a unit, mark it required or supplementary, and put the kept sources in alphabetical order within each unit.",
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "entries",
+      "included_count",
+      "required_pages"
+    ],
+    "properties": {
+      "entries": {
+        "type": "array",
+        "description": "One object per source in the export, in the same order as the export.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "author",
+            "title",
+            "year",
+            "decision",
+            "unit",
+            "position"
+          ],
+          "properties": {
+            "author": {
+              "type": "string",
+              "x-from-fact": "items[].author",
+              "description": "Author text copied exactly from the export."
+            },
+            "title": {
+              "type": "string",
+              "x-from-fact": "items[].title",
+              "description": "Title copied exactly from the export."
+            },
+            "year": {
+              "type": "integer",
+              "description": "Publication year of the source."
+            },
+            "decision": {
+              "type": "string",
+              "enum": [
+                "include_required",
+                "include_supplementary",
+                "exclude_duplicate",
+                "exclude_not_specialized",
+                "exclude_off_topic",
+                "exclude_too_old",
+                "exclude_unavailable"
+              ],
+              "description": "First rule that applies: duplicate, not specialized, off topic, too old, unavailable; otherwise include."
+            },
+            "unit": {
+              "type": "string",
+              "enum": [
+                "unit_1",
+                "unit_2",
+                "none"
+              ],
+              "description": "Unit the included source is assigned to; none for every excluded source."
+            },
+            "position": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Place in the final bibliography (1 = first); 0 for excluded sources."
+            }
+          }
+        }
+      },
+      "included_count": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Number of included sources."
+      },
+      "required_pages": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Sum of the page counts of sources marked include_required."
+      }
+    }
+  },
+  "facts_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "course_title",
+      "assignment",
+      "items"
+    ],
+    "properties": {
+      "course_title": {
+        "type": "string",
+        "description": "Course name with its catalog code as written in the request, for example `GEOS 340 Climate and Ocean Systems`. No instructor name."
+      },
+      "assignment": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "unit_1_subject",
+          "unit_2_subject",
+          "earliest_year",
+          "max_pages"
+        ],
+        "properties": {
+          "unit_1_subject": {
+            "type": "string",
+            "enum": [
+              "atmosphere",
+              "oceans",
+              "solid_earth",
+              "hydrology",
+              "paleoclimate",
+              "planetary"
+            ],
+            "x-cues": {
+              "atmosphere": [
+                "atmospheric science",
+                "atmospheric dynamics"
+              ],
+              "oceans": [
+                "physical oceanography",
+                "ocean circulation"
+              ],
+              "solid_earth": [
+                "solid-earth geophysics",
+                "seismology and tectonics"
+              ],
+              "hydrology": [
+                "hydrology",
+                "surface and groundwater"
+              ],
+              "paleoclimate": [
+                "paleoclimatology",
+                "ancient climates"
+              ],
+              "planetary": [
+                "planetary science",
+                "space and planetary geology"
+              ]
+            },
+            "description": "Subject of the first unit of the reading assignment. Differs from the second unit's subject."
+          },
+          "unit_2_subject": {
+            "type": "string",
+            "enum": [
+              "atmosphere",
+              "oceans",
+              "solid_earth",
+              "hydrology",
+              "paleoclimate",
+              "planetary"
+            ],
+            "x-cues": {
+              "atmosphere": [
+                "atmospheric science",
+                "atmospheric dynamics"
+              ],
+              "oceans": [
+                "physical oceanography",
+                "ocean circulation"
+              ],
+              "solid_earth": [
+                "solid-earth geophysics",
+                "seismology and tectonics"
+              ],
+              "hydrology": [
+                "hydrology",
+                "surface and groundwater"
+              ],
+              "paleoclimate": [
+                "paleoclimatology",
+                "ancient climates"
+              ],
+              "planetary": [
+                "planetary science",
+                "space and planetary geology"
+              ]
+            },
+            "description": "Subject of the second unit of the reading assignment."
+          },
+          "earliest_year": {
+            "type": "integer",
+            "description": "Earliest acceptable publication year, a plain 4-digit year with no words (2010). A source published in that year is acceptable."
+          },
+          "max_pages": {
+            "type": "integer",
+            "description": "Largest page count a single required reading may have, a plain number with no units (40). A source with exactly this many pages still fits."
+          }
+        }
+      },
+      "items": {
+        "type": "array",
+        "description": "Candidate sources of the library or database export, in export order (at least 4 sources).",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "author",
+            "year",
+            "title",
+            "venue",
+            "subject",
+            "source_type",
+            "access",
+            "pages"
+          ],
+          "properties": {
+            "author": {
+              "type": "string",
+              "description": "Lead author exactly as listed, surname first with initials and final period (`Okafor, L. M.`). No year and no et al. text."
+            },
+            "year": {
+              "type": "integer",
+              "description": "Publication year as a plain 4-digit number."
+            },
+            "title": {
+              "type": "string",
+              "description": "Title exactly as listed with its original capitalization, without quotation marks and without a final period."
+            },
+            "venue": {
+              "type": "string",
+              "description": "Journal, publisher, agency or website name as listed (`Journal of Climate Dynamics`). No volume, issue or page numbers."
+            },
+            "subject": {
+              "type": "string",
+              "enum": [
+                "atmosphere",
+                "oceans",
+                "solid_earth",
+                "hydrology",
+                "paleoclimate",
+                "planetary"
+              ],
+              "x-cues": {
+                "atmosphere": [
+                  "atmospheric science",
+                  "atmospheric dynamics"
+                ],
+                "oceans": [
+                  "physical oceanography",
+                  "ocean circulation"
+                ],
+                "solid_earth": [
+                  "solid-earth geophysics",
+                  "seismology and tectonics"
+                ],
+                "hydrology": [
+                  "hydrology",
+                  "surface and groundwater"
+                ],
+                "paleoclimate": [
+                  "paleoclimatology",
+                  "ancient climates"
+                ],
+                "planetary": [
+                  "planetary science",
+                  "space and planetary geology"
+                ]
+              },
+              "description": "Subject heading the catalog gives the source."
+            },
+            "source_type": {
+              "type": "string",
+              "enum": [
+                "journal_article",
+                "monograph",
+                "technical_report",
+                "dataset",
+                "news_article",
+                "web_page",
+                "textbook"
+              ],
+              "x-cues": {
+                "journal_article": [
+                  "journal article",
+                  "peer-reviewed article"
+                ],
+                "monograph": [
+                  "monograph",
+                  "scholarly book"
+                ],
+                "technical_report": [
+                  "technical report",
+                  "agency report"
+                ],
+                "dataset": [
+                  "dataset",
+                  "data release"
+                ],
+                "news_article": [
+                  "news article",
+                  "magazine feature"
+                ],
+                "web_page": [
+                  "web page",
+                  "blog post"
+                ],
+                "textbook": [
+                  "introductory textbook",
+                  "general textbook"
+                ]
+              },
+              "description": "Kind of material the catalog lists."
+            },
+            "access": {
+              "type": "string",
+              "enum": [
+                "open_access",
+                "library_licensed",
+                "not_available"
+              ],
+              "x-cues": {
+                "open_access": [
+                  "open access",
+                  "free full text"
+                ],
+                "library_licensed": [
+                  "library license",
+                  "subscription via library"
+                ],
+                "not_available": [
+                  "not held",
+                  "out of print"
+                ]
+              },
+              "description": "Whether students can get the source."
+            },
+            "pages": {
+              "type": "integer",
+              "description": "Page count as a plain number with no units (28)."
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "course_title": "GEOS 340 Climate and Ocean Systems",
+      "assignment": {
+        "unit_1_subject": "atmosphere",
+        "unit_2_subject": "oceans",
+        "earliest_year": 2010,
+        "max_pages": 40
+      },
+      "items": [
+        {
+          "author": "Okafor, L. M.",
+          "year": 2016,
+          "title": "Jet Stream Variability Under Warming",
+          "venue": "Journal of Climate Dynamics",
+          "subject": "atmosphere",
+          "source_type": "journal_article",
+          "access": "open_access",
+          "pages": 28
+        },
+        {
+          "author": "Lindqvist, P.",
+          "year": 2012,
+          "title": "Deep Water Formation in the Nordic Seas",
+          "venue": "Marine Press",
+          "subject": "oceans",
+          "source_type": "monograph",
+          "access": "library_licensed",
+          "pages": 312
+        },
+        {
+          "author": "Brandvold, S.",
+          "year": 2018,
+          "title": "Jet stream variability under warming",
+          "venue": "Climate Digest",
+          "subject": "atmosphere",
+          "source_type": "news_article",
+          "access": "open_access",
+          "pages": 4
+        },
+        {
+          "author": "Teague, R.",
+          "year": 2008,
+          "title": "Mixed Layer Heat Budgets",
+          "venue": "Ocean Agency",
+          "subject": "oceans",
+          "source_type": "technical_report",
+          "access": "open_access",
+          "pages": 55
+        },
+        {
+          "author": "Haddad, N.",
+          "year": 2019,
+          "title": "Storm Tracks Explained",
+          "venue": "Weather Notebook",
+          "subject": "atmosphere",
+          "source_type": "web_page",
+          "access": "open_access",
+          "pages": 3
+        },
+        {
+          "author": "Mwangi, T.",
+          "year": 2020,
+          "title": "Monsoon Onset Records",
+          "venue": "Basin Data Center",
+          "subject": "hydrology",
+          "source_type": "dataset",
+          "access": "open_access",
+          "pages": 6
+        },
+        {
+          "author": "Vance, K.",
+          "year": 2014,
+          "title": "Tropical Cyclone Intensity Trends",
+          "venue": "National Weather Agency",
+          "subject": "atmosphere",
+          "source_type": "technical_report",
+          "access": "open_access",
+          "pages": 44
+        },
+        {
+          "author": "Ibarra, C.",
+          "year": 2015,
+          "title": "Eddy Heat Transport in the Southern Ocean",
+          "venue": "Journal of Ocean Fluids",
+          "subject": "oceans",
+          "source_type": "journal_article",
+          "access": "not_available",
+          "pages": 22
+        }
+      ]
+    },
+    {
+      "course_title": "ASTR 410 Planetary Surfaces",
+      "assignment": {
+        "unit_1_subject": "planetary",
+        "unit_2_subject": "solid_earth",
+        "earliest_year": 2005,
+        "max_pages": 35
+      },
+      "items": [
+        {
+          "author": "Sorensen, A. J.",
+          "year": 2005,
+          "title": "Impact Crater Scaling on Icy Moons",
+          "venue": "Icarus Letters",
+          "subject": "planetary",
+          "source_type": "journal_article",
+          "access": "library_licensed",
+          "pages": 35
+        },
+        {
+          "author": "Abara, E.",
+          "year": 2011,
+          "title": "Subduction Zone Seismicity",
+          "venue": "Tectonics Quarterly",
+          "subject": "solid_earth",
+          "source_type": "journal_article",
+          "access": "open_access",
+          "pages": 41
+        },
+        {
+          "author": "Nakamura, Y.",
+          "year": 2013,
+          "title": "A Tour of the Solar System",
+          "venue": "Campus Science Books",
+          "subject": "planetary",
+          "source_type": "textbook",
+          "access": "library_licensed",
+          "pages": 400
+        },
+        {
+          "author": "Delacroix, M.",
+          "year": 2009,
+          "title": "Martian Dune Fields",
+          "venue": "Planetary Mapping Office",
+          "subject": "planetary",
+          "source_type": "dataset",
+          "access": "open_access",
+          "pages": 12
+        }
+      ]
+    }
+  ],
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "5864"
+  ]
+}
