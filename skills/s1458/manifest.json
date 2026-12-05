@@ -1,0 +1,195 @@
+{
+  "id": "s1458",
+  "title": "Light Truck Drivers: Maintain records, such as vehicle logs, records of cargo, or billing statements, in accordance with regulations",
+  "domain": "Transportation and Material Moving Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s1458"
+  ],
+  "scope": "Given a light truck driver's raw trip record (vehicle log entries, cargo manifest lines, billing statement lines), maintain the record by producing a regulation-compliant summary: total logged hours, cargo weight totals, and billed amount with tax, each stated as a number.",
+  "tags": [
+    "records",
+    "vehicle-log",
+    "cargo",
+    "billing",
+    "compliance"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Maintain the vehicle log, cargo records, and billing statement for this driver's trip in accordance with regulations and summarize the totals.",
+  "facts_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "driver",
+      "vehicle",
+      "log_entries",
+      "cargo_lines",
+      "billing"
+    ],
+    "properties": {
+      "driver": {
+        "type": "string",
+        "description": "The driver's full name as printed on the log header, without any title."
+      },
+      "vehicle": {
+        "type": "string",
+        "description": "The vehicle unit identifier as printed (e.g. `Unit 14`), including the word Unit."
+      },
+      "log_entries": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "date",
+            "hours_driven",
+            "status"
+          ],
+          "properties": {
+            "date": {
+              "type": "string",
+              "description": "The log date as written, YYYY-MM-DD."
+            },
+            "hours_driven": {
+              "type": "number",
+              "description": "Hours driven on that entry, as stated."
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "compliant",
+                "noncompliant"
+              ],
+              "x-cues": {
+                "compliant": [
+                  "within limit",
+                  "ok"
+                ],
+                "noncompliant": [
+                  "over limit",
+                  "violation"
+                ]
+              }
+            }
+          }
+        }
+      },
+      "cargo_lines": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "item",
+            "weight_kg"
+          ],
+          "properties": {
+            "item": {
+              "type": "string",
+              "description": "The cargo item name as printed."
+            },
+            "weight_kg": {
+              "type": "number",
+              "description": "Weight in kilograms as a plain number, thousands separators removed."
+            }
+          }
+        }
+      },
+      "billing": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "subtotal",
+          "tax_rate"
+        ],
+        "properties": {
+          "subtotal": {
+            "type": "number",
+            "description": "Billing subtotal in dollars, plain number."
+          },
+          "tax_rate": {
+            "type": "number",
+            "x-percent": true,
+            "description": "Tax rate as stated, percent."
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "driver": "Marlow Greaves",
+      "vehicle": "Unit 14",
+      "log_entries": [
+        {
+          "date": "2026-03-02",
+          "hours_driven": 7.5,
+          "status": "compliant"
+        },
+        {
+          "date": "2026-03-03",
+          "hours_driven": 11.25,
+          "status": "noncompliant"
+        }
+      ],
+      "cargo_lines": [
+        {
+          "item": "Ceramic tiles",
+          "weight_kg": 1200
+        },
+        {
+          "item": "Copper pipe",
+          "weight_kg": 450.5
+        }
+      ],
+      "billing": {
+        "subtotal": 830.0,
+        "tax_rate": 8.0
+      }
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "driver",
+      "vehicle",
+      "total_hours",
+      "total_cargo_kg",
+      "billed_total",
+      "noncompliant_count"
+    ],
+    "properties": {
+      "driver": {
+        "type": "string",
+        "x-from-fact": "driver"
+      },
+      "vehicle": {
+        "type": "string",
+        "x-from-fact": "vehicle"
+      },
+      "total_hours": {
+        "type": "number"
+      },
+      "total_cargo_kg": {
+        "type": "number"
+      },
+      "billed_total": {
+        "type": "number"
+      },
+      "noncompliant_count": {
+        "type": "integer"
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "8622"
+  ]
+}
