@@ -1,0 +1,254 @@
+{
+  "id": "s1080",
+  "title": "Tellers: Process and maintain records of customer loans.",
+  "domain": "Office and Administrative Support Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s1080"
+  ],
+  "scope": "Given a loan-servicing ledger excerpt for one customer loan (principal, annual rate, term, payment history, fees, and a posting request), process the posting and return the updated loan record: outstanding principal, interest accrued, next due date and payment status, as structured fields.",
+  "tags": [
+    "loans",
+    "records",
+    "teller",
+    "ledger",
+    "posting"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "A customer loan ledger excerpt and a payment posting request are below. Process the posting and report the updated loan record: outstanding principal, interest accrued, next due date and status.",
+  "facts_schema": {
+    "type": "object",
+    "required": [
+      "customer",
+      "loan",
+      "posting",
+      "payments"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "customer": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The borrower's full name exactly as written in the account header, with original capitalization and no titles."
+          }
+        }
+      },
+      "loan": {
+        "type": "object",
+        "required": [
+          "loan_id",
+          "product",
+          "principal_original",
+          "annual_rate_percent",
+          "term_months",
+          "first_due_date",
+          "fee_late",
+          "fee_outstanding"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "loan_id": {
+            "type": "string",
+            "description": "The loan account number exactly as printed, including any dashes, without the words 'Loan No'."
+          },
+          "product": {
+            "type": "string",
+            "enum": [
+              "personal",
+              "auto",
+              "home_equity"
+            ],
+            "x-cues": {
+              "personal": [
+                "personal loan",
+                "unsecured"
+              ],
+              "auto": [
+                "auto loan",
+                "vehicle"
+              ],
+              "home_equity": [
+                "home equity",
+                "HELOC"
+              ]
+            }
+          },
+          "principal_original": {
+            "type": "number",
+            "description": "Original amount financed in dollars, with thousands separators removed (233,000 becomes 233000)."
+          },
+          "annual_rate_percent": {
+            "type": "number",
+            "x-percent": true,
+            "description": "Stated annual interest rate as a percent number (6.25% gives 6.25)."
+          },
+          "term_months": {
+            "type": "integer",
+            "description": "Scheduled term in whole months."
+          },
+          "first_due_date": {
+            "type": "string",
+            "description": "First scheduled payment date written as YYYY-MM-DD."
+          },
+          "fee_late": {
+            "type": "number",
+            "description": "Late-payment fee in dollars per late event."
+          },
+          "fee_outstanding": {
+            "type": "number",
+            "description": "Unpaid fees carried on the account before this posting, in dollars."
+          }
+        }
+      },
+      "posting": {
+        "type": "object",
+        "required": [
+          "posted_on",
+          "amount_tendered",
+          "payment_kind"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "posted_on": {
+            "type": "string",
+            "description": "Date the teller posts the payment, written as YYYY-MM-DD."
+          },
+          "amount_tendered": {
+            "type": "number",
+            "description": "Cash or check amount received, in dollars."
+          },
+          "payment_kind": {
+            "type": "string",
+            "enum": [
+              "regular",
+              "payoff",
+              "extra_principal"
+            ],
+            "x-cues": {
+              "regular": [
+                "regular installment",
+                "scheduled payment"
+              ],
+              "payoff": [
+                "payoff",
+                "full satisfaction"
+              ],
+              "extra_principal": [
+                "extra principal",
+                "principal-only"
+              ]
+            }
+          }
+        }
+      },
+      "payments": {
+        "type": "array",
+        "description": "Prior posted payments in date order, each with its date and amount.",
+        "items": {
+          "type": "object",
+          "required": [
+            "date",
+            "amount"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "date": {
+              "type": "string",
+              "description": "Date of the prior payment, YYYY-MM-DD."
+            },
+            "amount": {
+              "type": "number",
+              "description": "Amount of that prior payment in dollars."
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "customer": {
+        "name": "Mira Tallgrove"
+      },
+      "loan": {
+        "loan_id": "LN-40218-B",
+        "product": "auto",
+        "principal_original": 24000,
+        "annual_rate_percent": 6.0,
+        "term_months": 36,
+        "first_due_date": "2025-02-01",
+        "fee_late": 25,
+        "fee_outstanding": 0
+      },
+      "posting": {
+        "posted_on": "2025-03-03",
+        "amount_tendered": 1000,
+        "payment_kind": "regular"
+      },
+      "payments": [
+        {
+          "date": "2025-02-01",
+          "amount": 739.19
+        }
+      ]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "loan_id",
+      "status",
+      "outstanding_principal",
+      "interest_accrued",
+      "fees_outstanding",
+      "next_due_date"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "loan_id": {
+        "type": "string",
+        "x-from-fact": "loan.loan_id"
+      },
+      "status": {
+        "type": "string",
+        "enum": [
+          "current",
+          "late",
+          "paid_off"
+        ]
+      },
+      "outstanding_principal": {
+        "type": "number",
+        "minimum": 0
+      },
+      "interest_accrued": {
+        "type": "number",
+        "minimum": 0
+      },
+      "fees_outstanding": {
+        "type": "number",
+        "minimum": 0
+      },
+      "next_due_date": {
+        "type": "string",
+        "format": "date"
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "2567"
+  ]
+}
