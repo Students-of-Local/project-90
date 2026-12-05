@@ -1,0 +1,193 @@
+{
+  "id": "s1312",
+  "title": "Medical equipment maintenance, repair, and update record keeping",
+  "domain": "Installation, Maintenance, and Repair Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s1312"
+  ],
+  "scope": "Given a maintenance log for one piece of medical equipment (service events, repairs, and required software or firmware updates), produce a structured record summary of the maintenance, repair, and update history.",
+  "tags": [
+    "medical equipment",
+    "maintenance records",
+    "repair log",
+    "firmware updates"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Keep records of maintenance, repair, and required updates for this medical equipment log and summarize them.",
+  "facts_schema": {
+    "type": "object",
+    "required": [
+      "equipment",
+      "events"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "equipment": {
+        "type": "object",
+        "required": [
+          "asset_tag",
+          "model"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "asset_tag": {
+            "type": "string",
+            "description": "the asset tag exactly as written, including any prefix (e.g. `MX-2214`)"
+          },
+          "model": {
+            "type": "string",
+            "description": "the model name exactly as written (e.g. `Lumen 400`)"
+          }
+        }
+      },
+      "events": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "date",
+            "kind",
+            "description",
+            "cost_usd"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "date": {
+              "type": "string",
+              "description": "event date as written, ISO form YYYY-MM-DD"
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "maintenance",
+                "repair",
+                "update"
+              ],
+              "x-cues": {
+                "maintenance": [
+                  "PM",
+                  "preventive",
+                  "calibration",
+                  "inspection"
+                ],
+                "repair": [
+                  "repair",
+                  "replaced",
+                  "fault",
+                  "corrective"
+                ],
+                "update": [
+                  "firmware",
+                  "software update",
+                  "required update",
+                  "patch"
+                ]
+              }
+            },
+            "description": {
+              "type": "string",
+              "description": "short description as written in the log, without the date"
+            },
+            "cost_usd": {
+              "type": "number",
+              "description": "cost in US dollars as a plain number, 0 if none stated"
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "equipment": {
+        "asset_tag": "MX-2214",
+        "model": "Lumen 400"
+      },
+      "events": [
+        {
+          "date": "2025-01-09",
+          "kind": "maintenance",
+          "description": "quarterly calibration",
+          "cost_usd": 0
+        },
+        {
+          "date": "2025-03-22",
+          "kind": "repair",
+          "description": "replaced detector board",
+          "cost_usd": 1450.5
+        },
+        {
+          "date": "2025-04-02",
+          "kind": "update",
+          "description": "firmware 4.2.1 required update",
+          "cost_usd": 0
+        }
+      ]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "asset_tag",
+      "model",
+      "records"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "asset_tag": {
+        "type": "string",
+        "x-from-fact": "equipment.asset_tag"
+      },
+      "model": {
+        "type": "string",
+        "x-from-fact": "equipment.model"
+      },
+      "records": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "date",
+            "kind",
+            "description",
+            "cost_usd"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "date": {
+              "type": "string",
+              "format": "date"
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "maintenance",
+                "repair",
+                "update"
+              ]
+            },
+            "description": {
+              "type": "string",
+              "x-from-fact": "events[].description"
+            },
+            "cost_usd": {
+              "type": "number",
+              "minimum": 0
+            }
+          }
+        }
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "3064"
+  ]
+}
