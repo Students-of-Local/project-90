@@ -1,0 +1,282 @@
+{
+  "id": "s0221",
+  "title": "Prepare detailed reports on audit findings from an audit workpaper summary",
+  "domain": "Business and Financial Operations Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0221"
+  ],
+  "scope": "Input: an audit workpaper summary (client, period end, materiality, clearly trivial threshold, and per-account book balance, audited balance and note). Output: one JSON audit findings report with a finding per account (difference, direction, severity, cause, recommendation), totals and an overall conclusion.",
+  "tags": [
+    "audit",
+    "findings",
+    "report",
+    "materiality",
+    "workpaper"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1500,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is an audit workpaper summary with book and audited balances per account, the materiality and the clearly trivial threshold. Prepare a detailed report on the audit findings.",
+  "facts_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "client",
+      "period_end",
+      "materiality",
+      "trivial_threshold",
+      "accounts"
+    ],
+    "properties": {
+      "client": {
+        "type": "string",
+        "description": "The client name exactly as written in the workpaper header, with any suffix such as Co or Inc and no label (`Harbor Supply Co`)."
+      },
+      "period_end": {
+        "type": "string",
+        "description": "The period-end date text exactly as written in the header, without the label (`December 31, 2024`)."
+      },
+      "materiality": {
+        "type": "number",
+        "description": "Overall materiality in dollars, as a plain number without the dollar sign or thousands separators."
+      },
+      "trivial_threshold": {
+        "type": "number",
+        "description": "The clearly trivial threshold in dollars, as a plain number without the dollar sign or thousands separators."
+      },
+      "accounts": {
+        "type": "array",
+        "description": "One entry per audited account, in the order of the workpaper rows.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "ref",
+            "account",
+            "book_balance",
+            "audited_balance",
+            "cause"
+          ],
+          "properties": {
+            "ref": {
+              "type": "string",
+              "description": "The workpaper reference code exactly as written, with its letter and dash (`C-1`)."
+            },
+            "account": {
+              "type": "string",
+              "description": "The account name exactly as written in the row, with its original capitalization (`Accounts Receivable`)."
+            },
+            "book_balance": {
+              "type": "number",
+              "description": "The balance per the client's books in dollars, plain number, no separators."
+            },
+            "audited_balance": {
+              "type": "number",
+              "description": "The balance per audit testing in dollars, plain number, no separators."
+            },
+            "cause": {
+              "type": "string",
+              "description": "The cause of the difference signalled by the row's note.",
+              "enum": [
+                "cutoff_error",
+                "unrecorded_item",
+                "misclassification",
+                "valuation_error",
+                "no_cause_noted"
+              ],
+              "x-cues": {
+                "cutoff_error": [
+                  "cutoff",
+                  "recorded in the wrong period"
+                ],
+                "unrecorded_item": [
+                  "unrecorded",
+                  "not recorded"
+                ],
+                "misclassification": [
+                  "misclassified",
+                  "reclass"
+                ],
+                "valuation_error": [
+                  "valuation",
+                  "write-down",
+                  "impairment"
+                ],
+                "no_cause_noted": [
+                  "agreed to support",
+                  "no cause noted",
+                  "no exception"
+                ]
+              },
+              "x-task-values": {
+                "21505": [
+                  "cutoff_error",
+                  "unrecorded_item",
+                  "misclassification",
+                  "valuation_error",
+                  "no_cause_noted"
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "client": "Harbor Supply Co",
+      "period_end": "December 31, 2024",
+      "materiality": 50000.0,
+      "trivial_threshold": 2500.0,
+      "accounts": [
+        {
+          "ref": "C-1",
+          "account": "Cash",
+          "book_balance": 120400.0,
+          "audited_balance": 120400.0,
+          "cause": "no_cause_noted"
+        },
+        {
+          "ref": "D-2",
+          "account": "Accounts Receivable",
+          "book_balance": 312750.0,
+          "audited_balance": 305250.0,
+          "cause": "cutoff_error"
+        },
+        {
+          "ref": "K-1",
+          "account": "Accounts Payable",
+          "book_balance": 88200.0,
+          "audited_balance": 142200.0,
+          "cause": "unrecorded_item"
+        },
+        {
+          "ref": "G-4",
+          "account": "Prepaid Insurance",
+          "book_balance": 9800.0,
+          "audited_balance": 8300.0,
+          "cause": "valuation_error"
+        }
+      ]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "client",
+      "period_end",
+      "findings",
+      "finding_count",
+      "material_count",
+      "net_misstatement",
+      "total_absolute_misstatement",
+      "conclusion"
+    ],
+    "properties": {
+      "client": {
+        "type": "string",
+        "x-from-fact": "client"
+      },
+      "period_end": {
+        "type": "string",
+        "x-from-fact": "period_end"
+      },
+      "findings": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "ref",
+            "account",
+            "cause",
+            "difference",
+            "direction",
+            "severity",
+            "recommendation"
+          ],
+          "properties": {
+            "ref": {
+              "type": "string",
+              "x-from-fact": "accounts[].ref"
+            },
+            "account": {
+              "type": "string",
+              "x-from-fact": "accounts[].account"
+            },
+            "cause": {
+              "type": "string",
+              "enum": [
+                "cutoff_error",
+                "unrecorded_item",
+                "misclassification",
+                "valuation_error",
+                "no_cause_noted"
+              ]
+            },
+            "difference": {
+              "type": "number"
+            },
+            "direction": {
+              "type": "string",
+              "enum": [
+                "overstated",
+                "understated",
+                "none"
+              ]
+            },
+            "severity": {
+              "type": "string",
+              "enum": [
+                "none",
+                "trivial",
+                "below_materiality",
+                "material"
+              ]
+            },
+            "recommendation": {
+              "type": "string",
+              "enum": [
+                "no_action",
+                "log_only",
+                "propose_adjustment",
+                "require_adjustment"
+              ]
+            }
+          }
+        }
+      },
+      "finding_count": {
+        "type": "integer"
+      },
+      "material_count": {
+        "type": "integer"
+      },
+      "net_misstatement": {
+        "type": "number"
+      },
+      "total_absolute_misstatement": {
+        "type": "number"
+      },
+      "conclusion": {
+        "type": "string",
+        "enum": [
+          "no_exceptions",
+          "exceptions_noted",
+          "adjustment_required"
+        ]
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "21505"
+  ]
+}
