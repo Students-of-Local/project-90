@@ -1,0 +1,267 @@
+{
+  "id": "s1273",
+  "title": "Payroll tax return preparation and filing packet (s1273)",
+  "domain": "Office and Administrative Support Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s1273"
+  ],
+  "scope": "Given a payroll register summary, employer tax parameters and a filing calendar extract, produce the payroll tax return figures (federal withholding, FICA employee and employer shares, FUTA and state unemployment liability, deposit and filing due dates) and the filing status for each return, exactly as the answer script computes them.",
+  "tags": [
+    "payroll",
+    "tax",
+    "filing",
+    "return",
+    "deposit"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Prepare and file the payroll tax returns for this quarter from the payroll register and tax parameters below, and report the figures for each return and its filing status.",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "employer": {
+        "type": "string",
+        "x-from-fact": "employer.legal_name"
+      },
+      "quarter": {
+        "type": "string",
+        "enum": [
+          "Q1",
+          "Q2",
+          "Q3",
+          "Q4"
+        ]
+      },
+      "federal_withholding": {
+        "type": "number"
+      },
+      "fica_employee": {
+        "type": "number"
+      },
+      "fica_employer": {
+        "type": "number"
+      },
+      "total_federal_deposit": {
+        "type": "number"
+      },
+      "futa_liability": {
+        "type": "number"
+      },
+      "state_unemployment_liability": {
+        "type": "number"
+      },
+      "state_return_status": {
+        "type": "string",
+        "enum": [
+          "filed on time",
+          "due soon",
+          "late"
+        ]
+      },
+      "federal_return_status": {
+        "type": "string",
+        "enum": [
+          "filed on time",
+          "due soon",
+          "late"
+        ]
+      },
+      "federal_due_date": {
+        "type": "string",
+        "format": "date"
+      },
+      "state_due_date": {
+        "type": "string",
+        "format": "date"
+      }
+    },
+    "required": [
+      "employer",
+      "quarter",
+      "federal_withholding",
+      "fica_employee",
+      "fica_employer",
+      "total_federal_deposit",
+      "futa_liability",
+      "state_unemployment_liability",
+      "state_return_status",
+      "federal_return_status",
+      "federal_due_date",
+      "state_due_date"
+    ],
+    "additionalProperties": false
+  },
+  "facts_schema": {
+    "type": "object",
+    "properties": {
+      "employer": {
+        "type": "object",
+        "properties": {
+          "legal_name": {
+            "type": "string",
+            "description": "employer legal name as printed on the register header, without suffix changes"
+          }
+        },
+        "required": [
+          "legal_name"
+        ],
+        "additionalProperties": false
+      },
+      "quarter": {
+        "type": "string",
+        "enum": [
+          "Q1",
+          "Q2",
+          "Q3",
+          "Q4"
+        ],
+        "x-cues": {
+          "Q1": [
+            "first quarter",
+            "Q1",
+            "Jan-Mar"
+          ],
+          "Q2": [
+            "second quarter",
+            "Q2",
+            "Apr-Jun"
+          ],
+          "Q3": [
+            "third quarter",
+            "Q3",
+            "Jul-Sep"
+          ],
+          "Q4": [
+            "fourth quarter",
+            "Q4",
+            "Oct-Dec"
+          ]
+        }
+      },
+      "wages_subject_to_withholding": {
+        "type": "number",
+        "description": "total taxable wages paid in the quarter from the register, in dollars"
+      },
+      "fica_wages": {
+        "type": "number",
+        "description": "wages subject to FICA in the quarter, in dollars"
+      },
+      "federal_income_tax_withheld": {
+        "type": "number",
+        "description": "federal income tax withheld from employees per the register, in dollars"
+      },
+      "social_security_rate": {
+        "type": "number",
+        "x-percent": true,
+        "description": "employee and employer Social Security rate each, as a percent"
+      },
+      "medicare_rate": {
+        "type": "number",
+        "x-percent": true,
+        "description": "employee and employer Medicare rate each, as a percent"
+      },
+      "futa_wage_base": {
+        "type": "number",
+        "description": "FUTA taxable wage base per employee in dollars"
+      },
+      "futa_taxable_wages": {
+        "type": "number",
+        "description": "FUTA-taxable wages for the quarter in dollars"
+      },
+      "futa_rate": {
+        "type": "number",
+        "x-percent": true,
+        "description": "net FUTA rate as a percent"
+      },
+      "state_unemployment_rate": {
+        "type": "number",
+        "x-percent": true,
+        "description": "state unemployment rate as a percent"
+      },
+      "state_taxable_wages": {
+        "type": "number",
+        "description": "state unemployment taxable wages for the quarter in dollars"
+      },
+      "deposit_schedule": {
+        "type": "string",
+        "enum": [
+          "monthly",
+          "semiweekly"
+        ],
+        "x-cues": {
+          "monthly": [
+            "monthly depositor",
+            "monthly schedule"
+          ],
+          "semiweekly": [
+            "semiweekly depositor",
+            "semiweekly schedule"
+          ]
+        }
+      },
+      "quarter_end_date": {
+        "type": "string",
+        "description": "last day of the quarter as YYYY-MM-DD"
+      },
+      "federal_return_filed_date": {
+        "type": "string",
+        "description": "date the federal return was filed as YYYY-MM-DD, or none"
+      },
+      "state_return_filed_date": {
+        "type": "string",
+        "description": "date the state return was filed as YYYY-MM-DD, or none"
+      }
+    },
+    "required": [
+      "employer",
+      "quarter",
+      "wages_subject_to_withholding",
+      "fica_wages",
+      "federal_income_tax_withheld",
+      "social_security_rate",
+      "medicare_rate",
+      "futa_wage_base",
+      "futa_taxable_wages",
+      "futa_rate",
+      "state_unemployment_rate",
+      "state_taxable_wages",
+      "deposit_schedule",
+      "quarter_end_date",
+      "federal_return_filed_date",
+      "state_return_filed_date"
+    ],
+    "additionalProperties": false
+  },
+  "facts_examples": [
+    {
+      "employer": {
+        "legal_name": "Harbor Supply Co"
+      },
+      "quarter": "Q2",
+      "wages_subject_to_withholding": 184500,
+      "fica_wages": 184500,
+      "federal_income_tax_withheld": 21830,
+      "social_security_rate": 6.2,
+      "medicare_rate": 1.45,
+      "futa_wage_base": 7000,
+      "futa_taxable_wages": 42000,
+      "futa_rate": 0.6,
+      "state_unemployment_rate": 2.7,
+      "state_taxable_wages": 61000,
+      "deposit_schedule": "monthly",
+      "quarter_end_date": "2026-06-30",
+      "federal_return_filed_date": "none",
+      "state_return_filed_date": "2026-07-20"
+    }
+  ],
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "23954"
+  ]
+}
