@@ -1,0 +1,302 @@
+{
+  "id": "s1372",
+  "title": "Plating Machine Setters, Operators, and Tenders, Metal and Plastic: Read production schedules to determine setups",
+  "domain": "Production Occupations",
+  "version": "0.2.0",
+  "fulfills": [
+    "s1372"
+  ],
+  "scope": "Read a plating-department production schedule (one row per job: finish, base material, quantity, part length, thickness) and determine the setup for each job: plating line, pretreatment, rack or barrel, number of loads, minutes per load, and whether the line must be changed from the previous job.",
+  "tags": [
+    "plating",
+    "production schedule",
+    "machine setup",
+    "line assignment"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is today's plating production schedule. For every job tell me which plating line, pretreatment, rack or barrel, how many loads, minutes per load, and whether the line changes from the previous job.",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "schedule_no": {
+        "type": "string",
+        "x-from-fact": "schedule_no",
+        "description": "Schedule number copied exactly from the schedule header."
+      },
+      "jobs": {
+        "type": "array",
+        "description": "One entry per scheduled job, in the same order as the schedule.",
+        "minItems": 1,
+        "maxItems": 12,
+        "items": {
+          "type": "object",
+          "properties": {
+            "job_no": {
+              "type": "string",
+              "x-from-fact": "jobs[].job_no",
+              "description": "Job number copied exactly."
+            },
+            "line": {
+              "type": "string",
+              "enum": [
+                "line_1",
+                "line_2",
+                "line_3"
+              ],
+              "description": "Plating line for the finish."
+            },
+            "pretreatment": {
+              "type": "string",
+              "enum": [
+                "acid_pickle",
+                "alkaline_clean",
+                "zincate",
+                "etch_catalyze"
+              ],
+              "description": "Pretreatment for the base material."
+            },
+            "rack_type": {
+              "type": "string",
+              "enum": [
+                "barrel",
+                "rack"
+              ],
+              "description": "Work-holding method."
+            },
+            "loads": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Number of loads: quantity divided by load capacity, rounded up."
+            },
+            "minutes_per_load": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Plating minutes per load: thickness times finish factor."
+            },
+            "setup_change": {
+              "type": "string",
+              "enum": [
+                "initial_setup",
+                "same_line",
+                "line_change"
+              ],
+              "description": "Change from the previous job in the schedule."
+            }
+          },
+          "required": [
+            "job_no",
+            "line",
+            "pretreatment",
+            "rack_type",
+            "loads",
+            "minutes_per_load",
+            "setup_change"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": [
+      "schedule_no",
+      "jobs"
+    ],
+    "additionalProperties": false
+  },
+  "facts_schema": {
+    "type": "object",
+    "properties": {
+      "schedule_no": {
+        "type": "string",
+        "description": "The schedule number from the schedule header, exactly as printed, with its `PS-` prefix (`PS-2231`)."
+      },
+      "jobs": {
+        "type": "array",
+        "minItems": 1,
+        "maxItems": 12,
+        "description": "The rows of the production schedule table, top to bottom.",
+        "items": {
+          "type": "object",
+          "properties": {
+            "job_no": {
+              "type": "string",
+              "description": "The job number cell of the row, exactly as printed, with its `J-` prefix (`J-4412`)."
+            },
+            "part_name": {
+              "type": "string",
+              "description": "The part description cell, exactly as printed (`Hinge bracket`). Not used for the setup."
+            },
+            "customer": {
+              "type": "string",
+              "description": "The customer cell, exactly as printed (`Harbor Supply Co`). Not used for the setup."
+            },
+            "due_date": {
+              "type": "string",
+              "description": "The due cell, exactly as printed (`Tue 14 Oct`). Not used for the setup."
+            },
+            "finish": {
+              "type": "string",
+              "enum": [
+                "zinc",
+                "nickel",
+                "chrome",
+                "tin"
+              ],
+              "description": "The plating finish called for in the row's finish cell.",
+              "x-cues": {
+                "zinc": [
+                  "zinc",
+                  "Zn"
+                ],
+                "nickel": [
+                  "nickel",
+                  "Ni"
+                ],
+                "chrome": [
+                  "chrome",
+                  "Cr"
+                ],
+                "tin": [
+                  "tin",
+                  "Sn"
+                ]
+              }
+            },
+            "material": {
+              "type": "string",
+              "enum": [
+                "steel",
+                "brass",
+                "aluminum",
+                "plastic_abs"
+              ],
+              "description": "The base material of the part from the row's base cell.",
+              "x-cues": {
+                "steel": [
+                  "steel",
+                  "low-carbon steel"
+                ],
+                "brass": [
+                  "brass"
+                ],
+                "aluminum": [
+                  "aluminum",
+                  "Al"
+                ],
+                "plastic_abs": [
+                  "ABS plastic",
+                  "ABS"
+                ]
+              }
+            },
+            "qty": {
+              "type": "integer",
+              "description": "The piece quantity cell as a whole number, thousands separators removed (`1,200` is 1200)."
+            },
+            "length_mm": {
+              "type": "integer",
+              "description": "The longest part dimension in millimetres, number only."
+            },
+            "thickness_um": {
+              "type": "integer",
+              "description": "The required plating thickness in microns, number only."
+            }
+          },
+          "required": [
+            "job_no",
+            "part_name",
+            "customer",
+            "due_date",
+            "finish",
+            "material",
+            "qty",
+            "length_mm",
+            "thickness_um"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": [
+      "schedule_no",
+      "jobs"
+    ],
+    "additionalProperties": false
+  },
+  "facts_examples": [
+    {
+      "schedule_no": "PS-2231",
+      "jobs": [
+        {
+          "job_no": "J-4412",
+          "part_name": "Hinge bracket",
+          "customer": "Harbor Supply Co",
+          "due_date": "Tue 14 Oct",
+          "finish": "zinc",
+          "material": "steel",
+          "qty": 1200,
+          "length_mm": 35,
+          "thickness_um": 8
+        },
+        {
+          "job_no": "J-4413",
+          "part_name": "Door handle",
+          "customer": "Larkin Hardware",
+          "due_date": "Tue 14 Oct",
+          "finish": "nickel",
+          "material": "brass",
+          "qty": 90,
+          "length_mm": 120,
+          "thickness_um": 12
+        }
+      ]
+    },
+    {
+      "schedule_no": "PS-0877",
+      "jobs": [
+        {
+          "job_no": "J-9001",
+          "part_name": "Knob cap",
+          "customer": "Delmar Fixtures",
+          "due_date": "Fri 3 Nov",
+          "finish": "chrome",
+          "material": "plastic_abs",
+          "qty": 40,
+          "length_mm": 30,
+          "thickness_um": 2
+        },
+        {
+          "job_no": "J-9002",
+          "part_name": "Terminal lug",
+          "customer": "Orrin Electric",
+          "due_date": "Fri 3 Nov",
+          "finish": "tin",
+          "material": "aluminum",
+          "qty": 2500,
+          "length_mm": 22,
+          "thickness_um": 5
+        },
+        {
+          "job_no": "J-9003",
+          "part_name": "Clip",
+          "customer": "Orrin Electric",
+          "due_date": "Mon 6 Nov",
+          "finish": "tin",
+          "material": "brass",
+          "qty": 501,
+          "length_mm": 40,
+          "thickness_um": 3
+        }
+      ]
+    }
+  ],
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "10335"
+  ]
+}
