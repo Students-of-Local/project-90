@@ -1,0 +1,226 @@
+{
+  "id": "s1343",
+  "title": "Record timepieces repaired, serial and model numbers, work performed, and repair charges",
+  "domain": "Installation, Maintenance, and Repair Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s1343"
+  ],
+  "scope": "Given a repair-shop work log of timepiece repairs, produce a record of quantities and types of timepieces repaired, serial and model numbers, work performed, and charges for each repair.",
+  "tags": [
+    "watch repair",
+    "clock repair",
+    "repair log",
+    "billing",
+    "serial number"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "From this watch and clock repair shop log, record the quantities and types of timepieces repaired, the serial and model numbers, the work performed, and the charge for each repair.",
+  "facts_schema": {
+    "type": "object",
+    "required": [
+      "shop",
+      "repairs"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "shop": {
+        "type": "string",
+        "description": "The shop name as printed in the log header, without the trailing 'Log' word (e.g. `Harbor Timepiece Works`)."
+      },
+      "repairs": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "item_type",
+            "serial_number",
+            "model_number",
+            "work_performed",
+            "charge_dollars"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "item_type": {
+              "type": "string",
+              "enum": [
+                "wristwatch",
+                "pocket watch",
+                "wall clock",
+                "mantel clock",
+                "alarm clock"
+              ],
+              "x-cues": {
+                "wristwatch": [
+                  "wristwatch",
+                  "wrist watch",
+                  "watch"
+                ],
+                "pocket watch": [
+                  "pocket watch",
+                  "pocketwatch"
+                ],
+                "wall clock": [
+                  "wall clock"
+                ],
+                "mantel clock": [
+                  "mantel clock",
+                  "mantle clock"
+                ],
+                "alarm clock": [
+                  "alarm clock"
+                ]
+              }
+            },
+            "serial_number": {
+              "type": "string",
+              "description": "The serial number exactly as printed, keeping its original capitalization and hyphens (e.g. `SN-44817-QX`)."
+            },
+            "model_number": {
+              "type": "string",
+              "description": "The model number exactly as printed, keeping its original capitalization (e.g. `MK-220`)."
+            },
+            "work_performed": {
+              "type": "string",
+              "enum": [
+                "movement cleaning",
+                "mainspring replacement",
+                "crystal replacement",
+                "battery replacement",
+                "regulation",
+                "gasket replacement"
+              ],
+              "x-cues": {
+                "movement cleaning": [
+                  "movement cleaning",
+                  "cleaned movement",
+                  "clean movement"
+                ],
+                "mainspring replacement": [
+                  "mainspring replacement",
+                  "replaced mainspring",
+                  "new mainspring"
+                ],
+                "crystal replacement": [
+                  "crystal replacement",
+                  "replaced crystal",
+                  "new crystal"
+                ],
+                "battery replacement": [
+                  "battery replacement",
+                  "replaced battery",
+                  "new battery"
+                ],
+                "regulation": [
+                  "regulation",
+                  "regulated"
+                ],
+                "gasket replacement": [
+                  "gasket replacement",
+                  "replaced gasket",
+                  "new gasket"
+                ]
+              }
+            },
+            "charge_dollars": {
+              "type": "number",
+              "description": "The charge for this repair in dollars, as a plain number (e.g. `45.00`)."
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "shop": "Harbor Timepiece Works",
+      "repairs": [
+        {
+          "item_type": "wristwatch",
+          "serial_number": "SN-44817-QX",
+          "model_number": "MK-220",
+          "work_performed": "battery replacement",
+          "charge_dollars": 22.5
+        },
+        {
+          "item_type": "mantel clock",
+          "serial_number": "SN-90231-AB",
+          "model_number": "HR-17",
+          "work_performed": "movement cleaning",
+          "charge_dollars": 85
+        }
+      ]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "total_repairs",
+      "repairs"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "total_repairs": {
+        "type": "integer"
+      },
+      "repairs": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "item_type",
+            "serial_number",
+            "model_number",
+            "work_performed",
+            "charge_dollars"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "item_type": {
+              "type": "string",
+              "enum": [
+                "wristwatch",
+                "pocket watch",
+                "wall clock",
+                "mantel clock",
+                "alarm clock"
+              ]
+            },
+            "serial_number": {
+              "type": "string",
+              "x-from-fact": "repairs[].serial_number"
+            },
+            "model_number": {
+              "type": "string",
+              "x-from-fact": "repairs[].model_number"
+            },
+            "work_performed": {
+              "type": "string",
+              "enum": [
+                "movement cleaning",
+                "mainspring replacement",
+                "crystal replacement",
+                "battery replacement",
+                "regulation",
+                "gasket replacement"
+              ]
+            },
+            "charge_dollars": {
+              "type": "number"
+            }
+          }
+        }
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "14985"
+  ]
+}
