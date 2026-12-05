@@ -1,0 +1,363 @@
+{
+  "id": "s0872",
+  "title": "Document clients' progress toward treatment objectives from a therapy data sheet",
+  "domain": "Healthcare Support Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0872"
+  ],
+  "scope": "Input is a speech-language therapy data sheet for one client with several treatment objectives (criterion, baseline, per-session correct/trials, some sessions cancelled); output is a JSON progress record giving per-objective latest percent, run at criterion, status and next step, plus an overall status.",
+  "tags": [
+    "speech-language",
+    "progress note",
+    "treatment objectives",
+    "data sheet"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is a client's therapy data sheet with treatment objectives, criteria, baselines and session-by-session trial counts. Document the client's progress toward each objective and say whether it is met.",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "client_id": {
+        "type": "string",
+        "x-from-fact": "client_id",
+        "description": "Client identifier copied from the sheet."
+      },
+      "objectives_met": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Number of objectives with status met."
+      },
+      "overall_status": {
+        "type": "string",
+        "enum": [
+          "all_met",
+          "some_met",
+          "none_met"
+        ],
+        "description": "all_met if every objective is met, none_met if none is, else some_met."
+      },
+      "objectives": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "label": {
+              "type": "string",
+              "x-from-fact": "objectives[].label",
+              "description": "Objective label copied from the sheet."
+            },
+            "sessions_with_data": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Sessions where data was taken."
+            },
+            "latest_percent": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100,
+              "description": "Whole-number percent correct of the latest data session, 0 if none."
+            },
+            "consecutive_at_criterion": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Latest consecutive data sessions at or above the target percent."
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "met",
+                "progressing",
+                "no_change",
+                "regressed",
+                "not_assessed"
+              ],
+              "description": "Progress status by the skill rules."
+            },
+            "next_step": {
+              "type": "string",
+              "enum": [
+                "close_objective",
+                "continue_plan",
+                "flag_for_slp"
+              ],
+              "description": "Follow-up action implied by the status."
+            }
+          },
+          "required": [
+            "label",
+            "sessions_with_data",
+            "latest_percent",
+            "consecutive_at_criterion",
+            "status",
+            "next_step"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": [
+      "client_id",
+      "objectives_met",
+      "overall_status",
+      "objectives"
+    ],
+    "additionalProperties": false
+  },
+  "facts_schema": {
+    "type": "object",
+    "properties": {
+      "client_id": {
+        "type": "string",
+        "description": "Client identifier exactly as on the data sheet header, including its Client prefix (Client MR-2041). No clinic name."
+      },
+      "objectives": {
+        "type": "array",
+        "description": "Treatment objectives in the order listed on the sheet.",
+        "items": {
+          "type": "object",
+          "properties": {
+            "label": {
+              "type": "string",
+              "description": "Objective wording exactly as written after the objective number, with no trailing period (Produce /s/ in word-initial position)."
+            },
+            "target_percent": {
+              "type": "number",
+              "x-percent": true,
+              "description": "Criterion accuracy percent the client must reach, written as N%."
+            },
+            "required_sessions": {
+              "type": "integer",
+              "description": "Number of consecutive sessions the criterion must be reached in."
+            },
+            "baseline_percent": {
+              "type": "number",
+              "x-percent": true,
+              "description": "Baseline accuracy percent recorded before treatment, written as N%."
+            },
+            "sessions": {
+              "type": "array",
+              "description": "Session rows for this objective in date order, oldest first.",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "session_date": {
+                    "type": "string",
+                    "description": "Session date as written, YYYY-MM-DD (2025-02-10)."
+                  },
+                  "session_status": {
+                    "type": "string",
+                    "enum": [
+                      "data_taken",
+                      "no_data"
+                    ],
+                    "x-cues": {
+                      "data_taken": [
+                        "attended",
+                        "data collected",
+                        "seen"
+                      ],
+                      "no_data": [
+                        "cancelled",
+                        "no show",
+                        "client absent",
+                        "not targeted"
+                      ]
+                    },
+                    "description": "data_taken when the session was held and objective data recorded; no_data when cancelled, no show, client absent or objective not targeted."
+                  },
+                  "trials_correct": {
+                    "type": "integer",
+                    "description": "Correct responses in the session; 0 when no data."
+                  },
+                  "trials_total": {
+                    "type": "integer",
+                    "description": "Total trials presented in the session; 0 when no data."
+                  }
+                },
+                "required": [
+                  "session_date",
+                  "session_status",
+                  "trials_correct",
+                  "trials_total"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": [
+            "label",
+            "target_percent",
+            "required_sessions",
+            "baseline_percent",
+            "sessions"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": [
+      "client_id",
+      "objectives"
+    ],
+    "additionalProperties": false
+  },
+  "facts_examples": [
+    {
+      "client_id": "Client MR-2041",
+      "objectives": [
+        {
+          "label": "Produce /s/ in word-initial position",
+          "target_percent": 80,
+          "required_sessions": 3,
+          "baseline_percent": 40,
+          "sessions": [
+            {
+              "session_date": "2025-02-03",
+              "session_status": "data_taken",
+              "trials_correct": 14,
+              "trials_total": 20
+            },
+            {
+              "session_date": "2025-02-10",
+              "session_status": "data_taken",
+              "trials_correct": 17,
+              "trials_total": 20
+            },
+            {
+              "session_date": "2025-02-12",
+              "session_status": "no_data",
+              "trials_correct": 0,
+              "trials_total": 0
+            },
+            {
+              "session_date": "2025-02-17",
+              "session_status": "data_taken",
+              "trials_correct": 17,
+              "trials_total": 20
+            },
+            {
+              "session_date": "2025-02-24",
+              "session_status": "data_taken",
+              "trials_correct": 18,
+              "trials_total": 20
+            }
+          ]
+        },
+        {
+          "label": "Follow two-step directions",
+          "target_percent": 90,
+          "required_sessions": 2,
+          "baseline_percent": 50,
+          "sessions": [
+            {
+              "session_date": "2025-02-03",
+              "session_status": "data_taken",
+              "trials_correct": 6,
+              "trials_total": 12
+            },
+            {
+              "session_date": "2025-02-10",
+              "session_status": "data_taken",
+              "trials_correct": 8,
+              "trials_total": 12
+            },
+            {
+              "session_date": "2025-02-17",
+              "session_status": "data_taken",
+              "trials_correct": 9,
+              "trials_total": 12
+            },
+            {
+              "session_date": "2025-02-24",
+              "session_status": "data_taken",
+              "trials_correct": 8,
+              "trials_total": 12
+            }
+          ]
+        },
+        {
+          "label": "Use three-word phrases",
+          "target_percent": 75,
+          "required_sessions": 3,
+          "baseline_percent": 30,
+          "sessions": [
+            {
+              "session_date": "2025-02-03",
+              "session_status": "data_taken",
+              "trials_correct": 6,
+              "trials_total": 20
+            },
+            {
+              "session_date": "2025-02-10",
+              "session_status": "data_taken",
+              "trials_correct": 7,
+              "trials_total": 20
+            },
+            {
+              "session_date": "2025-02-17",
+              "session_status": "no_data",
+              "trials_correct": 0,
+              "trials_total": 0
+            },
+            {
+              "session_date": "2025-02-24",
+              "session_status": "data_taken",
+              "trials_correct": 5,
+              "trials_total": 20
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "client_id": "Client TB-7710",
+      "objectives": [
+        {
+          "label": "Name 10 common objects",
+          "target_percent": 70,
+          "required_sessions": 2,
+          "baseline_percent": 60,
+          "sessions": [
+            {
+              "session_date": "2025-03-04",
+              "session_status": "no_data",
+              "trials_correct": 0,
+              "trials_total": 0
+            }
+          ]
+        },
+        {
+          "label": "Maintain fluent speech in conversation",
+          "target_percent": 85,
+          "required_sessions": 1,
+          "baseline_percent": 70,
+          "sessions": [
+            {
+              "session_date": "2025-03-04",
+              "session_status": "data_taken",
+              "trials_correct": 11,
+              "trials_total": 20
+            },
+            {
+              "session_date": "2025-03-11",
+              "session_status": "data_taken",
+              "trials_correct": 17,
+              "trials_total": 20
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "17535"
+  ]
+}
