@@ -1,0 +1,193 @@
+{
+  "id": "s1485",
+  "title": "Examine carrier operating rules, employee qualification guidelines, or carrier training and testing programs for compliance",
+  "domain": "Transportation and Material Moving Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s1485"
+  ],
+  "scope": "Given a carrier's operating rules, employee qualification guidelines, or training/testing program excerpt plus the applicable regulation or safety standard, judge each requirement as compliant or non-compliant and report the findings.",
+  "tags": [
+    "compliance",
+    "inspection",
+    "transportation",
+    "safety-standards"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Examine the carrier's operating rules, employee qualification guidelines, or training and testing program against the regulation and tell me which requirements are compliant and which are not.",
+  "facts_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "carrier",
+      "document_type",
+      "regulation",
+      "requirements"
+    ],
+    "properties": {
+      "carrier": {
+        "type": "string",
+        "description": "The carrier name exactly as written, without any trailing punctuation (e.g. `Harbor Supply Co`)."
+      },
+      "document_type": {
+        "type": "string",
+        "enum": [
+          "operating_rules",
+          "qualification_guidelines",
+          "training_testing_program"
+        ],
+        "x-cues": {
+          "operating_rules": [
+            "operating rules",
+            "operating procedures"
+          ],
+          "qualification_guidelines": [
+            "qualification guidelines",
+            "qualification standards"
+          ],
+          "training_testing_program": [
+            "training program",
+            "testing program",
+            "training and testing"
+          ]
+        }
+      },
+      "regulation": {
+        "type": "string",
+        "description": "The regulation or standard identifier exactly as written (e.g. `49 CFR 242.101`)."
+      },
+      "requirements": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "item_id",
+            "requirement",
+            "carrier_practice",
+            "meets_standard"
+          ],
+          "properties": {
+            "item_id": {
+              "type": "string",
+              "description": "The item identifier exactly as written in the document (e.g. `OR-04`)."
+            },
+            "requirement": {
+              "type": "string",
+              "description": "The requirement text the regulation mandates, as written."
+            },
+            "carrier_practice": {
+              "type": "string",
+              "description": "What the carrier's document actually states, as written."
+            },
+            "meets_standard": {
+              "type": "string",
+              "enum": [
+                "yes",
+                "no"
+              ],
+              "x-cues": {
+                "yes": [
+                  "meets",
+                  "complies",
+                  "compliant",
+                  "satisfies"
+                ],
+                "no": [
+                  "does not meet",
+                  "fails",
+                  "non-compliant",
+                  "omits",
+                  "missing"
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "carrier": "Harbor Supply Co",
+      "document_type": "training_testing_program",
+      "regulation": "49 CFR 242.101",
+      "requirements": [
+        {
+          "item_id": "TT-01",
+          "requirement": "Annual written test on operating rules",
+          "carrier_practice": "Annual written test on operating rules is administered each calendar year",
+          "meets_standard": "yes"
+        },
+        {
+          "item_id": "TT-02",
+          "requirement": "Refresher training after any rule violation",
+          "carrier_practice": "Refresher training is scheduled only at the supervisor's discretion",
+          "meets_standard": "no"
+        }
+      ]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "carrier",
+      "document_type",
+      "regulation",
+      "findings"
+    ],
+    "properties": {
+      "carrier": {
+        "type": "string",
+        "x-from-fact": "carrier"
+      },
+      "document_type": {
+        "type": "string",
+        "enum": [
+          "operating_rules",
+          "qualification_guidelines",
+          "training_testing_program"
+        ]
+      },
+      "regulation": {
+        "type": "string",
+        "x-from-fact": "regulation"
+      },
+      "findings": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "item_id",
+            "status"
+          ],
+          "properties": {
+            "item_id": {
+              "type": "string",
+              "x-from-fact": "requirements[].item_id"
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "compliant",
+                "non_compliant"
+              ]
+            }
+          }
+        }
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "14577"
+  ]
+}
