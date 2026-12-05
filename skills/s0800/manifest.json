@@ -1,0 +1,277 @@
+{
+  "id": "s0800",
+  "title": "Neurodiagnostic Technologists: Submit reports to physicians summarizing test results.",
+  "domain": "Healthcare Practitioners and Technical Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0800"
+  ],
+  "scope": "Input: a neurodiagnostic study worksheet (EEG, nerve conduction/EMG, evoked potential or sleep study) with patient ID, referring physician, delivery preference, critical-finding flag and measured values with reference ranges. Output: a JSON report summary for the physician: report type, recipient, delivery route, per-result status, abnormal count and overall result.",
+  "tags": [
+    "neurodiagnostic",
+    "EEG",
+    "report",
+    "physician",
+    "test results"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is my neurodiagnostic study worksheet. Summarize the test results for the referring physician and say how the report should be submitted.",
+  "facts_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "study_type",
+      "patient_id",
+      "physician",
+      "delivery_preference",
+      "critical_finding",
+      "findings"
+    ],
+    "properties": {
+      "study_type": {
+        "type": "string",
+        "description": "Kind of study named on the worksheet.",
+        "enum": [
+          "eeg",
+          "nerve_conduction",
+          "evoked_potential",
+          "sleep_study"
+        ],
+        "x-cues": {
+          "eeg": [
+            "EEG",
+            "electroencephalogram"
+          ],
+          "nerve_conduction": [
+            "nerve conduction",
+            "NCS/EMG",
+            "EMG"
+          ],
+          "evoked_potential": [
+            "evoked potential",
+            "SSEP",
+            "BAEP",
+            "VEP"
+          ],
+          "sleep_study": [
+            "polysomnography",
+            "PSG",
+            "sleep study"
+          ]
+        }
+      },
+      "patient_id": {
+        "type": "string",
+        "description": "Patient ID exactly as written, with its prefix and hyphen (`P-20418`). No label text."
+      },
+      "physician": {
+        "type": "string",
+        "description": "Referring physician name with its title as written (`Dr. Alvarez`). No label text."
+      },
+      "delivery_preference": {
+        "type": "string",
+        "description": "How the physician wants routine reports sent.",
+        "enum": [
+          "portal",
+          "fax"
+        ],
+        "x-cues": {
+          "portal": [
+            "Send report by: portal",
+            "EHR inbox"
+          ],
+          "fax": [
+            "Send report by: fax",
+            "fax to office"
+          ]
+        }
+      },
+      "critical_finding": {
+        "type": "string",
+        "description": "Whether the technologist flagged a critical finding on the worksheet.",
+        "enum": [
+          "yes",
+          "no"
+        ],
+        "x-cues": {
+          "yes": [
+            "Critical finding: yes",
+            "critical finding present"
+          ],
+          "no": [
+            "Critical finding: no",
+            "no critical finding"
+          ]
+        }
+      },
+      "findings": {
+        "type": "array",
+        "description": "Measured results in worksheet order.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "parameter",
+            "value",
+            "low",
+            "high"
+          ],
+          "properties": {
+            "parameter": {
+              "type": "string",
+              "description": "Measurement name with its unit in parentheses as written (`Median motor distal latency (ms)`). No value or range."
+            },
+            "value": {
+              "type": "number",
+              "description": "Measured value as written."
+            },
+            "low": {
+              "type": "number",
+              "description": "Lower reference limit as written."
+            },
+            "high": {
+              "type": "number",
+              "description": "Upper reference limit as written."
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "study_type": "nerve_conduction",
+      "patient_id": "P-20418",
+      "physician": "Dr. Alvarez",
+      "delivery_preference": "fax",
+      "critical_finding": "no",
+      "findings": [
+        {
+          "parameter": "Median motor distal latency (ms)",
+          "value": 4.9,
+          "low": 3.0,
+          "high": 4.5
+        },
+        {
+          "parameter": "Median motor amplitude (mV)",
+          "value": 6.2,
+          "low": 4.0,
+          "high": 15.0
+        },
+        {
+          "parameter": "Ulnar F-wave latency (ms)",
+          "value": 32.0,
+          "low": 24.0,
+          "high": 32.0
+        }
+      ]
+    },
+    {
+      "study_type": "eeg",
+      "patient_id": "P-77310",
+      "physician": "Dr. Okafor Reyes",
+      "delivery_preference": "portal",
+      "critical_finding": "yes",
+      "findings": [
+        {
+          "parameter": "Posterior dominant rhythm (Hz)",
+          "value": 7.5,
+          "low": 8.0,
+          "high": 12.0
+        },
+        {
+          "parameter": "Beta activity (uV)",
+          "value": 18.0,
+          "low": 5.0,
+          "high": 25.0
+        }
+      ]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "report_type",
+      "patient_id",
+      "physician",
+      "delivery",
+      "findings",
+      "abnormal_count",
+      "overall"
+    ],
+    "properties": {
+      "report_type": {
+        "type": "string",
+        "enum": [
+          "eeg",
+          "nerve_conduction",
+          "evoked_potential",
+          "sleep_study"
+        ]
+      },
+      "patient_id": {
+        "type": "string",
+        "x-from-fact": "patient_id"
+      },
+      "physician": {
+        "type": "string",
+        "x-from-fact": "physician"
+      },
+      "delivery": {
+        "type": "string",
+        "enum": [
+          "portal",
+          "fax",
+          "phone"
+        ]
+      },
+      "findings": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "parameter",
+            "status"
+          ],
+          "properties": {
+            "parameter": {
+              "type": "string",
+              "x-from-fact": "findings[].parameter"
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "below_range",
+                "within_range",
+                "above_range"
+              ]
+            }
+          }
+        }
+      },
+      "abnormal_count": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "overall": {
+        "type": "string",
+        "enum": [
+          "normal",
+          "abnormal"
+        ]
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "17435"
+  ]
+}
