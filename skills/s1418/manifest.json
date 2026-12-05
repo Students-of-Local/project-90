@@ -1,0 +1,234 @@
+{
+  "id": "s1418",
+  "title": "Extruding and Forming Machine Setters, Operators, and Tenders, Synthetic and Glass Fibers: Record details of machine",
+  "domain": "Production Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s1418"
+  ],
+  "scope": "Convert each row of a synthetic/glass-fiber maintenance shift log into one structured malfunction record with copied text, classified cause category, integer downtime, and exact status.",
+  "tags": [
+    "maintenance",
+    "malfunction",
+    "record",
+    "synthetic fibers",
+    "glass fibers"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Read the maintenance shift log and record each machine malfunction in the required JSON format.",
+  "facts_schema": {
+    "type": "object",
+    "required": [
+      "entries"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "entries": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "work_order",
+            "machine_id",
+            "line",
+            "reported_at",
+            "symptom",
+            "cause_code",
+            "downtime_min",
+            "action_taken",
+            "status"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "work_order": {
+              "type": "string",
+              "description": "the work order number exactly as written, without the WO prefix and without punctuation"
+            },
+            "machine_id": {
+              "type": "string",
+              "description": "the machine identifier exactly as written, including any hyphen and capitalization"
+            },
+            "line": {
+              "type": "string",
+              "description": "the production line label exactly as written, such as L4 or Line 4"
+            },
+            "reported_at": {
+              "type": "string",
+              "description": "the reported date and time exactly as written in ISO date-time form with seconds and UTC Z"
+            },
+            "symptom": {
+              "type": "string",
+              "description": "the operator-reported symptom text exactly as written, without surrounding quotation marks"
+            },
+            "cause_code": {
+              "type": "string",
+              "description": "the maintenance cause code exactly as written, including its hyphen and capitalization"
+            },
+            "downtime_min": {
+              "type": "integer",
+              "description": "the downtime in whole minutes as written, without commas or units"
+            },
+            "action_taken": {
+              "type": "string",
+              "description": "the corrective action text exactly as written, without a trailing period"
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "open",
+                "monitoring",
+                "closed"
+              ],
+              "x-cues": {
+                "open": [
+                  "open",
+                  "awaiting repair"
+                ],
+                "monitoring": [
+                  "monitoring",
+                  "watch"
+                ],
+                "closed": [
+                  "closed",
+                  "repaired"
+                ]
+              },
+              "x-task-values": {
+                "14212": [
+                  "open",
+                  "monitoring",
+                  "closed"
+                ]
+              },
+              "description": "the malfunction status; use the exact enum value selected by the cue in the input"
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "entries": [
+        {
+          "work_order": "4471",
+          "machine_id": "M-12",
+          "line": "L4",
+          "reported_at": "2026-03-14T09:30:00Z",
+          "symptom": "heater band slipping",
+          "cause_code": "MECH-12",
+          "downtime_min": 47,
+          "action_taken": "adjusted tension",
+          "status": "open"
+        },
+        {
+          "work_order": "4472",
+          "machine_id": "M-08",
+          "line": "L2",
+          "reported_at": "2026-03-14T10:05:00Z",
+          "symptom": "sensor flicker",
+          "cause_code": "SENS-03",
+          "downtime_min": 12,
+          "action_taken": "cleaned sensor",
+          "status": "monitoring"
+        },
+        {
+          "work_order": "4473",
+          "machine_id": "M-21",
+          "line": "L7",
+          "reported_at": "2026-03-14T11:20:00Z",
+          "symptom": "feed jam",
+          "cause_code": "FEED-21",
+          "downtime_min": 1200,
+          "action_taken": "cleared jam",
+          "status": "closed"
+        }
+      ]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "records"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "records": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "work_order",
+            "machine_id",
+            "line",
+            "reported_at",
+            "symptom",
+            "cause_category",
+            "downtime_min",
+            "action_taken",
+            "status"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "work_order": {
+              "type": "string",
+              "x-from-fact": "entries[].work_order"
+            },
+            "machine_id": {
+              "type": "string",
+              "x-from-fact": "entries[].machine_id"
+            },
+            "line": {
+              "type": "string",
+              "x-from-fact": "entries[].line"
+            },
+            "reported_at": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "symptom": {
+              "type": "string",
+              "x-from-fact": "entries[].symptom"
+            },
+            "cause_category": {
+              "type": "string",
+              "enum": [
+                "mechanical",
+                "electrical",
+                "sensor",
+                "material_feed",
+                "operator",
+                "unknown"
+              ]
+            },
+            "downtime_min": {
+              "type": "integer"
+            },
+            "action_taken": {
+              "type": "string",
+              "x-from-fact": "entries[].action_taken"
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "open",
+                "monitoring",
+                "closed"
+              ]
+            }
+          }
+        }
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "14212"
+  ]
+}
