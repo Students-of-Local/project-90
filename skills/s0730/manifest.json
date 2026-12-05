@@ -1,0 +1,294 @@
+{
+  "id": "s0730",
+  "title": "Film and Video Editors: Verify key numbers and time codes on materials.",
+  "domain": "Arts, Design, Entertainment, Sports, and Media Occupations",
+  "version": "0.2.0",
+  "fulfills": [
+    "s0730"
+  ],
+  "scope": "Given a conform check sheet for one film reel or transfer tape (reel label, film format, frame rate, and one row per clip with the log key number, the key number read on the negative, the timecode in and out, and the logged frame count), verify every key number and every timecode pair and return a JSON verdict per clip plus a reel release or hold.",
+  "tags": [
+    "film editing",
+    "key numbers",
+    "edge code",
+    "timecode",
+    "conform",
+    "verification"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1500,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is a conform check sheet for a film reel. For each clip, verify the key number read on the negative against the log, and verify the timecodes in and out against the logged frame count. Tell me which clips pass and which need fixing, and whether the reel can be released.",
+  "facts_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "reel",
+      "film_format",
+      "frame_rate",
+      "items"
+    ],
+    "properties": {
+      "reel": {
+        "type": "string",
+        "description": "The reel or roll label exactly as written on the sheet, with its words and capitalization (for example `Reel R07` or `Quillon Lab Roll 12`)."
+      },
+      "film_format": {
+        "type": "string",
+        "enum": [
+          "35mm",
+          "16mm"
+        ],
+        "x-cues": {
+          "35mm": [
+            "35mm",
+            "35 mm 4-perf",
+            "4-perf"
+          ],
+          "16mm": [
+            "16mm",
+            "16 mm"
+          ]
+        },
+        "description": "The film gauge of the negative the key numbers are read from. 35mm means 16 frames per foot; 16mm means 40 frames per foot (rule used by the answer)."
+      },
+      "frame_rate": {
+        "type": "string",
+        "enum": [
+          "24",
+          "25",
+          "30"
+        ],
+        "x-cues": {
+          "24": [
+            "24 fps",
+            "24 fps non-drop"
+          ],
+          "25": [
+            "25 fps",
+            "25 fps PAL"
+          ],
+          "30": [
+            "30 fps",
+            "30 fps non-drop"
+          ]
+        },
+        "description": "The non-drop timecode frame rate of the transfer or tape, in frames per second."
+      },
+      "items": {
+        "type": "array",
+        "minItems": 1,
+        "description": "One entry per clip row of the check sheet, in sheet order.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "clip",
+            "key_log",
+            "key_mat",
+            "tc_in",
+            "tc_out",
+            "logged_frames"
+          ],
+          "properties": {
+            "clip": {
+              "type": "string",
+              "description": "The clip or shot name exactly as written in the clip column, with capitalization and spacing (`Harbor Rd 12A`)."
+            },
+            "key_log": {
+              "type": "string",
+              "description": "The head key number from the log or cut list column, written as two capital letters, a space, two digits, a space, a four-digit foot count, a plus sign and a two-digit frame count (`KJ 23 4410+07`). No other text."
+            },
+            "key_mat": {
+              "type": "string",
+              "description": "The head key number actually read on the negative or material, in the same written form as the log key (`KJ 23 4410+07`). No other text."
+            },
+            "tc_in": {
+              "type": "string",
+              "description": "The timecode in read from the tape or burn-in as HH:MM:SS:FF with colons (`01:02:10:05`). It may contain impossible digits as written."
+            },
+            "tc_out": {
+              "type": "string",
+              "description": "The timecode out read from the tape or burn-in as HH:MM:SS:FF with colons (`01:02:12:05`). It may contain impossible digits as written."
+            },
+            "logged_frames": {
+              "type": "integer",
+              "description": "The clip length in frames as listed in the log's duration or frames column, a whole number."
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "reel": "Reel R07",
+      "film_format": "35mm",
+      "frame_rate": "24",
+      "items": [
+        {
+          "clip": "Harbor Rd 12A",
+          "key_log": "KJ 23 4410+07",
+          "key_mat": "KJ 23 4410+07",
+          "tc_in": "01:02:10:05",
+          "tc_out": "01:02:12:05",
+          "logged_frames": 48
+        },
+        {
+          "clip": "Dock Pan 14",
+          "key_log": "KJ 23 4415+02",
+          "key_mat": "KJ 23 4415+05",
+          "tc_in": "01:05:00:00",
+          "tc_out": "01:05:03:12",
+          "logged_frames": 84
+        },
+        {
+          "clip": "Alley Wide 3",
+          "key_log": "KJ 23 4420+12",
+          "key_mat": "KJ 24 4420+12",
+          "tc_in": "01:07:00:10",
+          "tc_out": "01:07:01:30",
+          "logged_frames": 44
+        },
+        {
+          "clip": "Roof Tilt 9",
+          "key_log": "KJ 23 4430+03",
+          "key_mat": "KJ 23 4430+18",
+          "tc_in": "01:09:05:00",
+          "tc_out": "01:09:04:10",
+          "logged_frames": 20
+        },
+        {
+          "clip": "Gate Close 2",
+          "key_log": "KJ 23 4440+00",
+          "key_mat": "KJ 23 4440+00",
+          "tc_in": "01:10:00:00",
+          "tc_out": "01:10:01:06",
+          "logged_frames": 32
+        }
+      ]
+    },
+    {
+      "reel": "Quillon Lab Roll 12",
+      "film_format": "16mm",
+      "frame_rate": "25",
+      "items": [
+        {
+          "clip": "Pier Walk 5",
+          "key_log": "EN 07 0312+39",
+          "key_mat": "EN 07 0312+39",
+          "tc_in": "00:14:20:10",
+          "tc_out": "00:14:22:10",
+          "logged_frames": 50
+        },
+        {
+          "clip": "Porch Cu 8",
+          "key_log": "EN 07 0318+10",
+          "key_mat": "EN 07 0317+30",
+          "tc_in": "00:15:00:00",
+          "tc_out": "00:15:04:00",
+          "logged_frames": 100
+        }
+      ]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "reel",
+      "items",
+      "items_to_fix",
+      "release"
+    ],
+    "properties": {
+      "reel": {
+        "type": "string",
+        "x-from-fact": "reel",
+        "description": "The reel label copied unchanged from the sheet."
+      },
+      "items": {
+        "type": "array",
+        "minItems": 1,
+        "description": "One result per clip row, in sheet order.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "clip",
+            "key_status",
+            "key_offset_frames",
+            "tc_status",
+            "duration_frames",
+            "verdict"
+          ],
+          "properties": {
+            "clip": {
+              "type": "string",
+              "x-from-fact": "items[].clip",
+              "description": "The clip name copied unchanged."
+            },
+            "key_status": {
+              "type": "string",
+              "enum": [
+                "match",
+                "prefix_differs",
+                "count_differs",
+                "bad_frame_count"
+              ],
+              "description": "match = both key strings identical and valid; prefix_differs = the first five characters (two letters, space, two digits) differ; count_differs = same prefix but foot or frame count differs; bad_frame_count = a frame count is at or above the frames per foot, or a key is not in the written form."
+            },
+            "key_offset_frames": {
+              "type": "integer",
+              "description": "Frames from the log key to the key read on the negative (negative minus log), only when key_status is count_differs; otherwise 0."
+            },
+            "tc_status": {
+              "type": "string",
+              "enum": [
+                "ok",
+                "duration_mismatch",
+                "invalid_code",
+                "out_before_in"
+              ],
+              "description": "invalid_code = a timecode has hours 24 or more, minutes or seconds 60 or more, or frames at or above the frame rate; out_before_in = out is not after in; duration_mismatch = computed frames differ from logged frames; ok = computed frames equal logged frames."
+            },
+            "duration_frames": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Timecode out minus timecode in, in frames; 0 when tc_status is invalid_code or out_before_in."
+            },
+            "verdict": {
+              "type": "string",
+              "enum": [
+                "pass",
+                "fix"
+              ],
+              "description": "pass only when key_status is match and tc_status is ok; otherwise fix."
+            }
+          }
+        }
+      },
+      "items_to_fix": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "How many clips have verdict fix."
+      },
+      "release": {
+        "type": "string",
+        "enum": [
+          "release",
+          "hold"
+        ],
+        "description": "release only when items_to_fix is 0; otherwise hold."
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "4056"
+  ]
+}
