@@ -1,0 +1,156 @@
+{
+  "id": "s1468",
+  "title": "Maintain logs of working hours or of vehicle service or repair status",
+  "domain": "Transportation and Material Moving Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s1468"
+  ],
+  "scope": "Given a driver's duty status records, service/repair records, and applicable regulatory limits, produce a log summary of working hours and vehicle service or repair status, applying the stated rules.",
+  "tags": [
+    "logs",
+    "hours",
+    "service",
+    "repair",
+    "compliance"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Maintain a log of a truck driver's working hours and the vehicle's service or repair status from the records below, following the applicable state and federal rules.",
+  "facts_schema": {
+    "type": "object",
+    "required": [
+      "driver",
+      "vehicle",
+      "period",
+      "duty_hours",
+      "service"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "driver": {
+        "type": "string",
+        "description": "The driver's full name as written in the record."
+      },
+      "vehicle": {
+        "type": "string",
+        "description": "The vehicle unit identifier as written (e.g. `Unit 14`)."
+      },
+      "period": {
+        "type": "string",
+        "description": "The log period label as written (e.g. `Week of March 9`)."
+      },
+      "duty_hours": {
+        "type": "number",
+        "description": "Total on-duty hours stated for the period."
+      },
+      "service": {
+        "type": "object",
+        "required": [
+          "status",
+          "last_service_date"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "current",
+              "due",
+              "overdue"
+            ],
+            "x-cues": {
+              "current": [
+                "up to date",
+                "current"
+              ],
+              "due": [
+                "due soon",
+                "due"
+              ],
+              "overdue": [
+                "overdue",
+                "past due"
+              ]
+            },
+            "description": "Service status category."
+          },
+          "last_service_date": {
+            "type": "string",
+            "description": "The last service date as written (YYYY-MM-DD)."
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "driver": "Alvin Corrow",
+      "vehicle": "Unit 14",
+      "period": "Week of March 9",
+      "duty_hours": 58.5,
+      "service": {
+        "status": "due",
+        "last_service_date": "2026-01-20"
+      }
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "driver",
+      "vehicle",
+      "period",
+      "total_hours",
+      "hours_status",
+      "service_status",
+      "last_service_date"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "driver": {
+        "type": "string",
+        "x-from-fact": "driver"
+      },
+      "vehicle": {
+        "type": "string",
+        "x-from-fact": "vehicle"
+      },
+      "period": {
+        "type": "string",
+        "x-from-fact": "period"
+      },
+      "total_hours": {
+        "type": "number"
+      },
+      "hours_status": {
+        "type": "string",
+        "enum": [
+          "within",
+          "exceeds"
+        ]
+      },
+      "service_status": {
+        "type": "string",
+        "enum": [
+          "current",
+          "due",
+          "overdue"
+        ]
+      },
+      "last_service_date": {
+        "type": "string",
+        "format": "date"
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "10637"
+  ]
+}
