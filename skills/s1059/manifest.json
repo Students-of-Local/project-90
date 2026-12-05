@@ -1,0 +1,112 @@
+{
+  "id": "s1059",
+  "title": "Bookkeeping, Accounting, and Auditing Clerks: Calculate and prepare checks for utilities, taxes, and other payments.",
+  "domain": "office-admin",
+  "version": "0.1.0",
+  "fulfills": [
+    "s1059"
+  ],
+  "scope": "Given a payment ledger excerpt (utility bills, tax amounts, vendor payments with rates, bases and due dates), compute each payment amount and output the check preparation record: payee, amount, memo and due date.",
+  "tags": [
+    "bookkeeping",
+    "checks",
+    "payments",
+    "utilities",
+    "taxes"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Calculate the amounts and prepare the check records for these utility, tax and vendor payments.",
+  "facts_schema": {
+    "type": "object",
+    "required": [
+      "payee",
+      "usage_units",
+      "rate_per_unit",
+      "fixed_charge",
+      "tax_rate_percent",
+      "due_date",
+      "memo_label"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "payee": {
+        "type": "string",
+        "description": "the payee name exactly as written, including any suffix such as Co or Utility"
+      },
+      "usage_units": {
+        "type": "number",
+        "description": "metered units consumed in the billing period"
+      },
+      "rate_per_unit": {
+        "type": "number",
+        "description": "dollars per unit as stated"
+      },
+      "fixed_charge": {
+        "type": "number",
+        "description": "flat service charge in dollars"
+      },
+      "tax_rate_percent": {
+        "type": "number",
+        "x-percent": true,
+        "description": "sales tax rate stated as a percent"
+      },
+      "due_date": {
+        "type": "string",
+        "description": "payment due date as written, YYYY-MM-DD"
+      },
+      "memo_label": {
+        "type": "string",
+        "description": "account label for the memo line, exactly as written"
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "payee": "Harbor Supply Co",
+      "usage_units": 1240,
+      "rate_per_unit": 0.85,
+      "fixed_charge": 12.5,
+      "tax_rate_percent": 6.0,
+      "due_date": "2026-03-14",
+      "memo_label": "Acct 4471 water"
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "payee",
+      "amount",
+      "memo",
+      "due_date"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "payee": {
+        "type": "string",
+        "x-from-fact": "payee"
+      },
+      "amount": {
+        "type": "number",
+        "description": "total payment in dollars rounded to 2 decimals"
+      },
+      "memo": {
+        "type": "string",
+        "x-from-fact": "memo_label"
+      },
+      "due_date": {
+        "type": "string",
+        "format": "date"
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "2501"
+  ]
+}
