@@ -1,0 +1,346 @@
+{
+  "id": "s1074",
+  "title": "Procurement Clerks: Monitor in-house inventory movement and complete inventory transfer forms for bookkeeping purposes.",
+  "domain": "Office and Administrative Support Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s1074"
+  ],
+  "scope": "Read an in-house stock movement log with a transfer form header (form number, date, issuing and receiving locations with GL accounts, sign-off limit), classify each log row, and complete the inventory transfer form as JSON: quantities to post, line values, totals, debit and credit accounts and sign-off need.",
+  "tags": [
+    "procurement",
+    "inventory",
+    "transfer form",
+    "bookkeeping",
+    "stock movement"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 2048,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is our stock movement log and the transfer form header. Go through the log, work out which rows are real transfers between locations, and complete the inventory transfer form for the bookkeepers (quantities, values, totals, debit and credit accounts, sign-off).",
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "form_no",
+      "form_date",
+      "from_location",
+      "to_location",
+      "debit_account",
+      "credit_account",
+      "lines",
+      "lines_posted",
+      "total_units",
+      "total_value",
+      "supervisor_signoff"
+    ],
+    "properties": {
+      "form_no": {
+        "type": "string",
+        "x-from-fact": "form_no",
+        "description": "Transfer form number copied from the input."
+      },
+      "form_date": {
+        "type": "string",
+        "x-from-fact": "form_date",
+        "description": "Form date copied from the input."
+      },
+      "from_location": {
+        "type": "string",
+        "x-from-fact": "from_location",
+        "description": "Issuing location."
+      },
+      "to_location": {
+        "type": "string",
+        "x-from-fact": "to_location",
+        "description": "Receiving location."
+      },
+      "debit_account": {
+        "type": "string",
+        "x-from-fact": "to_account",
+        "description": "GL account of the receiving location (debited)."
+      },
+      "credit_account": {
+        "type": "string",
+        "x-from-fact": "from_account",
+        "description": "GL account of the issuing location (credited)."
+      },
+      "lines": {
+        "type": "array",
+        "description": "One entry per log row, in input order.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "item_code",
+            "status",
+            "qty_to_post",
+            "line_value"
+          ],
+          "properties": {
+            "item_code": {
+              "type": "string",
+              "x-from-fact": "lines[].item_code",
+              "description": "Item code copied from the log row."
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "ok",
+                "reorder_needed",
+                "short_stock",
+                "not_a_transfer"
+              ],
+              "description": "Row status."
+            },
+            "qty_to_post": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Units posted on the form."
+            },
+            "line_value": {
+              "type": "number",
+              "minimum": 0,
+              "description": "qty_to_post times unit cost, 2 decimals."
+            }
+          }
+        }
+      },
+      "lines_posted": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Number of rows with qty_to_post above 0."
+      },
+      "total_units": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Sum of qty_to_post."
+      },
+      "total_value": {
+        "type": "number",
+        "minimum": 0,
+        "description": "Sum of line_value."
+      },
+      "supervisor_signoff": {
+        "type": "string",
+        "enum": [
+          "required",
+          "not_required"
+        ],
+        "description": "required only when total_value is greater than the sign-off limit."
+      }
+    }
+  },
+  "facts_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "form_no",
+      "form_date",
+      "from_location",
+      "to_location",
+      "from_account",
+      "to_account",
+      "approval_limit",
+      "lines"
+    ],
+    "properties": {
+      "form_no": {
+        "type": "string",
+        "description": "The transfer form number exactly as printed, with its prefix and dash (`TF-20417`)."
+      },
+      "form_date": {
+        "type": "string",
+        "description": "The form date exactly as printed, written YYYY-MM-DD (`2025-03-14`)."
+      },
+      "from_location": {
+        "type": "string",
+        "description": "Name of the issuing location exactly as printed, without its GL code or parentheses (`Main Store`)."
+      },
+      "to_location": {
+        "type": "string",
+        "description": "Name of the receiving location exactly as printed, without its GL code or parentheses (`Assembly Line 2`)."
+      },
+      "from_account": {
+        "type": "string",
+        "description": "GL inventory account code of the issuing location exactly as printed, without any `GL` label (`1310-02`)."
+      },
+      "to_account": {
+        "type": "string",
+        "description": "GL inventory account code of the receiving location exactly as printed, without any `GL` label (`1320-05`)."
+      },
+      "approval_limit": {
+        "type": "number",
+        "description": "Dollar amount above which the form total needs supervisor sign-off, a plain number without the dollar sign (`500.00`)."
+      },
+      "lines": {
+        "type": "array",
+        "description": "The rows of the stock movement log, in the order printed.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "item_code",
+            "description",
+            "movement",
+            "qty",
+            "unit_cost",
+            "on_hand",
+            "reorder_point"
+          ],
+          "properties": {
+            "item_code": {
+              "type": "string",
+              "description": "Stock item code exactly as printed (`BK-1001`)."
+            },
+            "description": {
+              "type": "string",
+              "description": "Item description exactly as printed (`Hex bolt M8`)."
+            },
+            "movement": {
+              "type": "string",
+              "enum": [
+                "transfer",
+                "scrap",
+                "vendor_return",
+                "count_adjustment"
+              ],
+              "description": "Movement type of the log row. Only `transfer` belongs on a transfer form.",
+              "x-cues": {
+                "transfer": [
+                  "XFER",
+                  "transfer",
+                  "moved to"
+                ],
+                "scrap": [
+                  "SCRAP",
+                  "scrapped",
+                  "write-off"
+                ],
+                "vendor_return": [
+                  "RTV",
+                  "returned to vendor"
+                ],
+                "count_adjustment": [
+                  "CNT-ADJ",
+                  "cycle count adjustment"
+                ]
+              }
+            },
+            "qty": {
+              "type": "integer",
+              "description": "Units moved per the log, as a plain integer without separators."
+            },
+            "unit_cost": {
+              "type": "number",
+              "description": "Cost per unit in dollars, without the dollar sign (`6.50`)."
+            },
+            "on_hand": {
+              "type": "integer",
+              "description": "Units on hand at the issuing location before the move."
+            },
+            "reorder_point": {
+              "type": "integer",
+              "description": "Reorder point of the item at the issuing location, in units."
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "form_no": "TF-20417",
+      "form_date": "2025-03-14",
+      "from_location": "Main Store",
+      "to_location": "Assembly Line 2",
+      "from_account": "1310-02",
+      "to_account": "1320-05",
+      "approval_limit": 500.0,
+      "lines": [
+        {
+          "item_code": "BK-1001",
+          "description": "Hex bolt M8",
+          "movement": "transfer",
+          "qty": 200,
+          "unit_cost": 0.35,
+          "on_hand": 900,
+          "reorder_point": 300
+        },
+        {
+          "item_code": "PL-2040",
+          "description": "Pallet wrap",
+          "movement": "transfer",
+          "qty": 40,
+          "unit_cost": 6.5,
+          "on_hand": 50,
+          "reorder_point": 20
+        },
+        {
+          "item_code": "GS-3302",
+          "description": "Safety gloves",
+          "movement": "scrap",
+          "qty": 12,
+          "unit_cost": 2.1,
+          "on_hand": 80,
+          "reorder_point": 30
+        },
+        {
+          "item_code": "LB-7710",
+          "description": "Label roll",
+          "movement": "transfer",
+          "qty": 90,
+          "unit_cost": 4.0,
+          "on_hand": 60,
+          "reorder_point": 10
+        }
+      ]
+    },
+    {
+      "form_no": "TF-3305",
+      "form_date": "2025-07-02",
+      "from_location": "Harbor Supply Co Annex",
+      "to_location": "Packing Floor",
+      "from_account": "1315-01",
+      "to_account": "1325-03",
+      "approval_limit": 1200.0,
+      "lines": [
+        {
+          "item_code": "cb-220",
+          "description": "Corrugated box 12x12",
+          "movement": "transfer",
+          "qty": 1500,
+          "unit_cost": 0.42,
+          "on_hand": 2000,
+          "reorder_point": 500
+        },
+        {
+          "item_code": "TP-88",
+          "description": "Packing tape",
+          "movement": "vendor_return",
+          "qty": 24,
+          "unit_cost": 1.75,
+          "on_hand": 100,
+          "reorder_point": 40
+        },
+        {
+          "item_code": "ST-19",
+          "description": "Shipping label",
+          "movement": "count_adjustment",
+          "qty": 5,
+          "unit_cost": 9.99,
+          "on_hand": 15,
+          "reorder_point": 10
+        }
+      ]
+    }
+  ],
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "2546"
+  ]
+}
