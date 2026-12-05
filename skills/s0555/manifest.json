@@ -1,0 +1,212 @@
+{
+  "id": "s0555",
+  "title": "Identify spatial coordinates from remote sensing and GPS data",
+  "domain": "life-physical-social-science",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0555"
+  ],
+  "scope": "Given a field-survey packet (GPS fix log, remote-sensing scene metadata, and a site table), identify the spatial coordinates of each survey point: convert DMS to decimal degrees, pick the matching scene footprint, and report the coordinate and its reference datum.",
+  "tags": [
+    "gps",
+    "remote-sensing",
+    "coordinates",
+    "precision-agriculture"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "From this field survey packet (GPS log, scene metadata, site table), identify the spatial coordinates of each point using the GPS and remote-sensing data, and report decimal-degree latitude and longitude with the datum.",
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "points"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "points": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "point_id",
+            "latitude",
+            "longitude",
+            "datum",
+            "scene_id"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "point_id": {
+              "type": "string",
+              "x-from-fact": "points[].point_id"
+            },
+            "latitude": {
+              "type": "number",
+              "minimum": -90,
+              "maximum": 90
+            },
+            "longitude": {
+              "type": "number",
+              "minimum": -180,
+              "maximum": 180
+            },
+            "datum": {
+              "type": "string",
+              "enum": [
+                "WGS84",
+                "NAD83"
+              ]
+            },
+            "scene_id": {
+              "type": "string",
+              "x-from-fact": "points[].scene_id"
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_schema": {
+    "type": "object",
+    "required": [
+      "points"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "points": {
+        "type": "array",
+        "description": "Every survey point in the packet, in the order it appears in the site table.",
+        "items": {
+          "type": "object",
+          "required": [
+            "point_id",
+            "scene_id",
+            "lat_deg",
+            "lat_min",
+            "lat_sec",
+            "lat_hemisphere",
+            "lon_deg",
+            "lon_min",
+            "lon_sec",
+            "lon_hemisphere",
+            "datum"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "point_id": {
+              "type": "string",
+              "description": "The site point identifier exactly as written (e.g. `PT-07`)."
+            },
+            "scene_id": {
+              "type": "string",
+              "description": "The remote-sensing scene identifier whose footprint covers the point, exactly as written."
+            },
+            "lat_deg": {
+              "type": "integer",
+              "description": "Whole degrees of latitude from the GPS log."
+            },
+            "lat_min": {
+              "type": "integer",
+              "description": "Whole arc-minutes of latitude."
+            },
+            "lat_sec": {
+              "type": "number",
+              "description": "Arc-seconds of latitude, may have decimals."
+            },
+            "lat_hemisphere": {
+              "type": "string",
+              "enum": [
+                "N",
+                "S"
+              ],
+              "x-cues": {
+                "N": [
+                  "N",
+                  "north"
+                ],
+                "S": [
+                  "S",
+                  "south"
+                ]
+              }
+            },
+            "lon_deg": {
+              "type": "integer",
+              "description": "Whole degrees of longitude from the GPS log."
+            },
+            "lon_min": {
+              "type": "integer",
+              "description": "Whole arc-minutes of longitude."
+            },
+            "lon_sec": {
+              "type": "number",
+              "description": "Arc-seconds of longitude, may have decimals."
+            },
+            "lon_hemisphere": {
+              "type": "string",
+              "enum": [
+                "E",
+                "W"
+              ],
+              "x-cues": {
+                "E": [
+                  "E",
+                  "east"
+                ],
+                "W": [
+                  "W",
+                  "west"
+                ]
+              }
+            },
+            "datum": {
+              "type": "string",
+              "enum": [
+                "WGS84",
+                "NAD83"
+              ],
+              "x-cues": {
+                "WGS84": [
+                  "WGS84",
+                  "WGS 84"
+                ],
+                "NAD83": [
+                  "NAD83",
+                  "NAD 83"
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "points": [
+        {
+          "point_id": "PT-07",
+          "scene_id": "SCN-2291",
+          "lat_deg": 41,
+          "lat_min": 15,
+          "lat_sec": 22.5,
+          "lat_hemisphere": "N",
+          "lon_deg": 96,
+          "lon_min": 2,
+          "lon_sec": 10.8,
+          "lon_hemisphere": "W",
+          "datum": "WGS84"
+        }
+      ]
+    }
+  ],
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "18282"
+  ]
+}
