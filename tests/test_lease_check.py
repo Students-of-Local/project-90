@@ -364,6 +364,17 @@ class LeaseCheckCases(unittest.TestCase):
         self.assertNotIn(secret, out)
         self.assertNotIn("feat: x", out)
 
+    def test_bot_app_author_matches_bot_lease_login(self) -> None:
+        with FakeHub((200, lease_view("l-bot1", login="p90-helper[bot]"))) as hub:
+            rc, msg = lease_check.check(
+                "p90-helper[bot]",
+                commit("feat: s0900", trailers="Lease: l-bot1"),
+                OPENED_AT,
+                hub.url,
+                **FAST,
+            )
+        self.assertEqual(rc, lease_check.OK, msg)
+
 
 def _job_block(text: str, job: str) -> str:
     m = re.search(rf"^  {re.escape(job)}:\n((?:    .*\n|\s*\n)+)", text, re.M)
