@@ -1,0 +1,277 @@
+{
+  "id": "s0317",
+  "title": "Video Game Designers: Provide test specifications to quality assurance staff.",
+  "domain": "Computer and Mathematical Occupations",
+  "version": "0.2.0",
+  "fulfills": [
+    "s0317"
+  ],
+  "scope": "Read a game designer's build handoff note or feature table (feature id, area, change type, platform count, open crash bugs) and return a JSON test specification handoff for QA staff: priority, test type, QA team and test passes per feature, plus totals.",
+  "tags": [
+    "game design",
+    "quality assurance",
+    "test specification",
+    "handoff"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is a build handoff note from the design team listing the features going into a game build. Write the test specifications for the QA staff: for each feature give its test priority, test type, QA team and number of test passes.",
+  "facts_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "build_label",
+      "qa_lead",
+      "features"
+    ],
+    "properties": {
+      "build_label": {
+        "type": "string",
+        "description": "The build name exactly as written in the handoff, including any prefix word and version suffix (for example `Build 0.9.4-rc2`). No trailing punctuation."
+      },
+      "qa_lead": {
+        "type": "string",
+        "description": "Full name of the QA staff member the specifications are addressed to, exactly as written (for example `Priya Raman`). No job title, no email address."
+      },
+      "features": {
+        "type": "array",
+        "description": "The features in the handoff, in the order they appear in the document.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "feature_id",
+            "area",
+            "change_type",
+            "platform_count",
+            "open_crash_bugs"
+          ],
+          "properties": {
+            "feature_id": {
+              "type": "string",
+              "description": "The feature ticket id exactly as written, with its prefix and hyphen (for example `FT-204`). No feature title."
+            },
+            "area": {
+              "type": "string",
+              "enum": [
+                "combat",
+                "multiplayer",
+                "menus",
+                "audio",
+                "rendering"
+              ],
+              "description": "The game area the feature belongs to. combat = combat, weapons or damage systems; multiplayer = online play or matchmaking; menus = menus, UI or HUD; audio = sound or music; rendering = graphics or lighting.",
+              "x-cues": {
+                "combat": [
+                  "combat",
+                  "weapons",
+                  "damage"
+                ],
+                "multiplayer": [
+                  "multiplayer",
+                  "matchmaking",
+                  "online co-op"
+                ],
+                "menus": [
+                  "menus",
+                  "UI",
+                  "HUD"
+                ],
+                "audio": [
+                  "audio",
+                  "sound",
+                  "music"
+                ],
+                "rendering": [
+                  "rendering",
+                  "graphics",
+                  "lighting"
+                ]
+              }
+            },
+            "change_type": {
+              "type": "string",
+              "enum": [
+                "new",
+                "modified",
+                "bugfix"
+              ],
+              "description": "What kind of change the feature is. new = a brand new feature; modified = an existing feature that was reworked or tuned; bugfix = a fix to a reported defect.",
+              "x-cues": {
+                "new": [
+                  "new feature",
+                  "brand new"
+                ],
+                "modified": [
+                  "modified",
+                  "reworked",
+                  "tuned"
+                ],
+                "bugfix": [
+                  "bugfix",
+                  "bug fix"
+                ]
+              }
+            },
+            "platform_count": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "How many target platforms the feature must run on, as the whole number written in the document."
+            },
+            "open_crash_bugs": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "How many open crash bugs are linked to the feature, as the whole number written in the document. Closed, minor and visual bugs are not counted."
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "build_label": "Build 0.9.4-rc2",
+      "qa_lead": "Priya Raman",
+      "features": [
+        {
+          "feature_id": "FT-204",
+          "area": "combat",
+          "change_type": "new",
+          "platform_count": 3,
+          "open_crash_bugs": 0
+        },
+        {
+          "feature_id": "FT-211",
+          "area": "multiplayer",
+          "change_type": "modified",
+          "platform_count": 2,
+          "open_crash_bugs": 2
+        },
+        {
+          "feature_id": "FT-219",
+          "area": "menus",
+          "change_type": "bugfix",
+          "platform_count": 3,
+          "open_crash_bugs": 0
+        }
+      ]
+    },
+    {
+      "build_label": "Nightly 2291",
+      "qa_lead": "Tomas Aldric",
+      "features": [
+        {
+          "feature_id": "GD-77",
+          "area": "audio",
+          "change_type": "modified",
+          "platform_count": 4,
+          "open_crash_bugs": 0
+        },
+        {
+          "feature_id": "GD-81",
+          "area": "rendering",
+          "change_type": "bugfix",
+          "platform_count": 1,
+          "open_crash_bugs": 1
+        }
+      ]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "build_label",
+      "qa_lead",
+      "specs",
+      "total_test_passes",
+      "p1_count"
+    ],
+    "properties": {
+      "build_label": {
+        "type": "string",
+        "x-from-fact": "build_label",
+        "description": "The build label copied exactly."
+      },
+      "qa_lead": {
+        "type": "string",
+        "x-from-fact": "qa_lead",
+        "description": "The QA staff member the specifications go to, copied exactly."
+      },
+      "specs": {
+        "type": "array",
+        "description": "One test specification per feature, in input order.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "feature_id",
+            "priority",
+            "test_type",
+            "qa_team",
+            "test_passes"
+          ],
+          "properties": {
+            "feature_id": {
+              "type": "string",
+              "x-from-fact": "features[].feature_id",
+              "description": "Feature id copied exactly."
+            },
+            "priority": {
+              "type": "string",
+              "enum": [
+                "P1",
+                "P2",
+                "P3"
+              ],
+              "description": "P1 if the feature has 1 or more open crash bugs; else P2 if change is new or modified; else P3."
+            },
+            "test_type": {
+              "type": "string",
+              "enum": [
+                "full_functional",
+                "regression",
+                "fix_verification"
+              ],
+              "description": "new -> full_functional; modified -> regression; bugfix -> fix_verification."
+            },
+            "qa_team": {
+              "type": "string",
+              "enum": [
+                "gameplay_qa",
+                "network_qa",
+                "ui_qa",
+                "media_qa"
+              ],
+              "description": "combat -> gameplay_qa; multiplayer -> network_qa; menus -> ui_qa; audio and rendering -> media_qa."
+            },
+            "test_passes": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "platform_count, doubled when priority is P1."
+            }
+          }
+        }
+      },
+      "total_test_passes": {
+        "type": "integer",
+        "minimum": 1,
+        "description": "Sum of test_passes over all specs."
+      },
+      "p1_count": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Number of specs whose priority is P1."
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "16195"
+  ]
+}
