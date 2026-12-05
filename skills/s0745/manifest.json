@@ -1,0 +1,273 @@
+{
+  "id": "s0745",
+  "title": "Graphic Designers: Maintain archive of images, photos, or previous work products",
+  "domain": "Arts, Design, Entertainment, Sports, and Media Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0745"
+  ],
+  "scope": "Read a design studio asset log (one row per image, photo or work-product file) and decide for every file its asset class and its archive action (keep, archive, archive restricted, purge, remove duplicate), then give the totals.",
+  "tags": [
+    "graphic design",
+    "archive",
+    "asset log",
+    "retention",
+    "classification"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is our design studio's asset log. For each file, say whether it is a photo, image or work product, and whether we should keep it in the working folder, archive it, purge it or remove it as a duplicate. Then give the totals.",
+  "facts_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "studio",
+      "purge_before",
+      "items"
+    ],
+    "properties": {
+      "studio": {
+        "type": "string",
+        "description": "The studio or company name that owns the archive, exactly as written in the log heading, with no extra words (`Harbor Supply Co`)."
+      },
+      "purge_before": {
+        "type": "string",
+        "description": "The purge-before cutoff date written as YYYY-MM-DD (`2022-01-01`). No other text."
+      },
+      "items": {
+        "type": "array",
+        "description": "One entry per log row, in the order the rows appear in the log.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "file_name",
+            "checksum",
+            "last_modified",
+            "project_status",
+            "usage_rights"
+          ],
+          "properties": {
+            "file_name": {
+              "type": "string",
+              "description": "The file name exactly as written, with its original capitalization and its extension, no folder path (`Dock_Photo_07.JPG`)."
+            },
+            "checksum": {
+              "type": "string",
+              "description": "The short checksum code of the file exactly as written (`9f2c41`). Two rows with the same code hold the same file content."
+            },
+            "last_modified": {
+              "type": "string",
+              "description": "The last-modified date of the file written as YYYY-MM-DD (`2023-05-02`). No time."
+            },
+            "project_status": {
+              "type": "string",
+              "description": "Status of the project the file belongs to.",
+              "enum": [
+                "active",
+                "delivered",
+                "cancelled"
+              ],
+              "x-cues": {
+                "active": [
+                  "active",
+                  "in progress",
+                  "still open"
+                ],
+                "delivered": [
+                  "delivered",
+                  "final approved",
+                  "closed out"
+                ],
+                "cancelled": [
+                  "cancelled",
+                  "dropped",
+                  "killed"
+                ]
+              }
+            },
+            "usage_rights": {
+              "type": "string",
+              "description": "Reuse rights recorded for the file.",
+              "enum": [
+                "cleared",
+                "restricted"
+              ],
+              "x-cues": {
+                "cleared": [
+                  "cleared",
+                  "licensed for reuse",
+                  "studio-owned"
+                ],
+                "restricted": [
+                  "restricted",
+                  "client-owned, no reuse",
+                  "license limited"
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "studio": "Harbor Supply Co",
+      "purge_before": "2022-01-01",
+      "items": [
+        {
+          "file_name": "Spring_Flyer.AI",
+          "checksum": "9f2c41",
+          "last_modified": "2023-05-02",
+          "project_status": "delivered",
+          "usage_rights": "cleared"
+        },
+        {
+          "file_name": "Dock_Photo_07.JPG",
+          "checksum": "41be77",
+          "last_modified": "2020-11-19",
+          "project_status": "cancelled",
+          "usage_rights": "cleared"
+        },
+        {
+          "file_name": "Spring_Flyer_copy.ai",
+          "checksum": "9f2c41",
+          "last_modified": "2023-05-03",
+          "project_status": "delivered",
+          "usage_rights": "cleared"
+        },
+        {
+          "file_name": "Logo.final.v2.png",
+          "checksum": "c07d19",
+          "last_modified": "2024-02-10",
+          "project_status": "active",
+          "usage_rights": "restricted"
+        },
+        {
+          "file_name": "Client_Mark.svg",
+          "checksum": "d55a02",
+          "last_modified": "2021-03-08",
+          "project_status": "delivered",
+          "usage_rights": "restricted"
+        }
+      ]
+    },
+    {
+      "studio": "Lantern Row Studio",
+      "purge_before": "2023-06-30",
+      "items": [
+        {
+          "file_name": "brochure_layout.INDD",
+          "checksum": "77ab10",
+          "last_modified": "2022-09-14",
+          "project_status": "cancelled",
+          "usage_rights": "cleared"
+        },
+        {
+          "file_name": "notes.txt",
+          "checksum": "0c11de",
+          "last_modified": "2024-01-05",
+          "project_status": "delivered",
+          "usage_rights": "cleared"
+        },
+        {
+          "file_name": "Team Portrait 3.heic",
+          "checksum": "e4e4e4",
+          "last_modified": "2023-06-30",
+          "project_status": "cancelled",
+          "usage_rights": "cleared"
+        }
+      ]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "studio",
+      "items",
+      "archived_count",
+      "purged_count",
+      "duplicate_count",
+      "active_count"
+    ],
+    "properties": {
+      "studio": {
+        "type": "string",
+        "x-from-fact": "studio",
+        "description": "Studio name copied unchanged from the log."
+      },
+      "items": {
+        "type": "array",
+        "description": "One entry for every log row, in the same order as the log.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "file_name",
+            "asset_class",
+            "action"
+          ],
+          "properties": {
+            "file_name": {
+              "type": "string",
+              "x-from-fact": "items[].file_name",
+              "description": "File name copied unchanged from the log row."
+            },
+            "asset_class": {
+              "type": "string",
+              "enum": [
+                "photo",
+                "image",
+                "work_product",
+                "other"
+              ],
+              "description": "Class from the last extension of the file name, case ignored."
+            },
+            "action": {
+              "type": "string",
+              "enum": [
+                "remove_duplicate",
+                "keep_active",
+                "archive_restricted",
+                "purge",
+                "archive"
+              ],
+              "description": "Archive action chosen by the first matching rule."
+            }
+          }
+        }
+      },
+      "archived_count": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Number of rows whose action is archive or archive_restricted."
+      },
+      "purged_count": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Number of rows whose action is purge."
+      },
+      "duplicate_count": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Number of rows whose action is remove_duplicate."
+      },
+      "active_count": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Number of rows whose action is keep_active."
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "15228"
+  ]
+}
