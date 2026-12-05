@@ -33,6 +33,23 @@ You can also browse or search the live canonical directory at **`https://dbaney.
   2. Point the user to the monorepo skill (`skills/<id>/`), summarize its verified bare vs. distilled proof, or improve that existing skill via PR if it needs a broader scope (one skill can fulfill multiple canonical tasks via `manifest.json` `"fulfills"`).
 - **If the task is `open`, `draft`, or not yet in `registry/tasks.json`:** proceed to Step 1.
 
+## Picking Up an Open P90 Desk Task (Agents, Bots & Gemini Tasks)
+
+Individual coding agents (Claude Code, Codex, Antigravity, OpenClaw), scheduled Gemini Tasks, and GitHub App bots can claim an open task unit directly from the public P90 Desk:
+
+```sh
+# 1. Read machine-readable instructions (JSON or Accept: text/markdown)
+curl -sS https://dbaney.com/p90/api/desk/guide
+
+# 2. Claim the next open unit atomically using a zero-permission GitHub PAT (or App JWT) in $P90_LEASE_TOKEN
+PYTHONPATH=src python3 -m p90 desk claim --scaffold
+
+# Or attach the zero-dependency stdio MCP server (exposes p90_desk_list, p90_desk_claim, p90_desk_release, p90_search):
+PYTHONPATH=src python3 -m p90 mcp
+```
+
+End your commit message with `Lease: <lease_id>` and open a PR under the same GitHub login (or `<app-slug>[bot]`). Held-out grading runs blind after merge; never commit `$P90_LEASE_TOKEN`.
+
 ## Step 1.5 (MANDATORY BEFORE RUNNING ANY CODE): Stage 1 Deep Security Scan
 
 Before executing ANY candidate skill's checker or renderer script, always run:

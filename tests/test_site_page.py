@@ -149,6 +149,18 @@ class StampingTest(unittest.TestCase):
         self.assertIsNotNone(pad, "html must set scroll-padding-top for the sticky header")
         self.assertGreaterEqual(int(pad.group(1)), 72)
 
+    def test_connect_section_exposes_multi_client_pickup_modes(self) -> None:
+        page = (SITE / "index.html").read_text(encoding="utf-8")
+        for token in (
+            'data-client="agent"',
+            'data-client="gemini"',
+            'data-client="mcp"',
+            'data-client="bot"',
+            "https://dbaney.com/p90/api/desk/guide",
+            "/desk/claim",
+        ):
+            self.assertIn(token, page)
+
 
 if __name__ == "__main__":
     unittest.main()
