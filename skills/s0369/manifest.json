@@ -1,0 +1,227 @@
+{
+  "id": "s0369",
+  "title": "Information Security Engineers: Assess the quality of security controls, using performance indicators.",
+  "domain": "Computer and Mathematical Occupations",
+  "version": "0.2.0",
+  "fulfills": [
+    "s0369"
+  ],
+  "scope": "Read a security control performance-indicator report (one indicator per control with measured result, target and red line), rate each control effective / needs_improvement / ineffective by comparing result to target and red line, and give rating counts and an overall quality grade as JSON.",
+  "tags": [
+    "security controls",
+    "KPI",
+    "performance indicators",
+    "control effectiveness"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is our security control performance report. Using the performance indicators, assess the quality of each security control and tell me which are effective, which need improvement and which are ineffective.",
+  "facts_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "controls"
+    ],
+    "properties": {
+      "controls": {
+        "type": "array",
+        "description": "One entry per control row of the report, in the order the rows appear.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "control_id",
+            "control_name",
+            "indicator",
+            "unit",
+            "direction",
+            "measured",
+            "target",
+            "red_line"
+          ],
+          "properties": {
+            "control_id": {
+              "type": "string",
+              "description": "The control identifier exactly as printed, with its letters, dash and digits and nothing else (for example `AC-02`)."
+            },
+            "control_name": {
+              "type": "string",
+              "description": "The control name exactly as printed, without the identifier (for example `Privileged Access Review`)."
+            },
+            "indicator": {
+              "type": "string",
+              "description": "The performance indicator name exactly as printed, without the measured value, target or unit (for example `Accounts reviewed on time`)."
+            },
+            "unit": {
+              "type": "string",
+              "enum": [
+                "percent",
+                "hours",
+                "days",
+                "count"
+              ],
+              "description": "The unit the indicator is measured in.",
+              "x-cues": {
+                "percent": [
+                  "%",
+                  "percent"
+                ],
+                "hours": [
+                  "hours",
+                  "hrs"
+                ],
+                "days": [
+                  "days"
+                ],
+                "count": [
+                  "count",
+                  "incidents",
+                  "events",
+                  "items"
+                ]
+              }
+            },
+            "direction": {
+              "type": "string",
+              "enum": [
+                "higher_better",
+                "lower_better"
+              ],
+              "description": "Which way is good for the indicator: higher_better when the target is a floor the result must reach or exceed, lower_better when the target is a ceiling the result must not exceed.",
+              "x-cues": {
+                "higher_better": [
+                  "at least",
+                  ">=",
+                  "minimum",
+                  "higher is better"
+                ],
+                "lower_better": [
+                  "at most",
+                  "<=",
+                  "maximum",
+                  "lower is better",
+                  "no more than"
+                ]
+              }
+            },
+            "measured": {
+              "type": "number",
+              "description": "The measured result for the period as a plain number, without unit or thousands separators."
+            },
+            "target": {
+              "type": "number",
+              "description": "The target value of the indicator as a plain number, without unit, comparison sign or thousands separators."
+            },
+            "red_line": {
+              "type": "number",
+              "description": "The red line (critical or escalation limit, the worse-than-target boundary) as a plain number, without unit, comparison sign or thousands separators."
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "controls": [
+        {
+          "control_id": "AC-02",
+          "control_name": "Privileged Access Review",
+          "indicator": "Accounts reviewed on time",
+          "unit": "percent",
+          "direction": "higher_better",
+          "measured": 96.5,
+          "target": 95,
+          "red_line": 85
+        },
+        {
+          "control_id": "PM-07",
+          "control_name": "Patch Deployment",
+          "indicator": "Critical patch time",
+          "unit": "hours",
+          "direction": "lower_better",
+          "measured": 60,
+          "target": 48,
+          "red_line": 72
+        },
+        {
+          "control_id": "IR-04",
+          "control_name": "Incident Response Drill",
+          "indicator": "Drills passed this year",
+          "unit": "count",
+          "direction": "higher_better",
+          "measured": 1,
+          "target": 4,
+          "red_line": 2
+        }
+      ]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "controls",
+      "effective_count",
+      "needs_improvement_count",
+      "ineffective_count",
+      "overall_quality"
+    ],
+    "properties": {
+      "controls": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "control_id",
+            "rating"
+          ],
+          "properties": {
+            "control_id": {
+              "type": "string",
+              "x-from-fact": "controls[].control_id"
+            },
+            "rating": {
+              "type": "string",
+              "enum": [
+                "effective",
+                "needs_improvement",
+                "ineffective"
+              ]
+            }
+          }
+        }
+      },
+      "effective_count": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "needs_improvement_count": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "ineffective_count": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "overall_quality": {
+        "type": "string",
+        "enum": [
+          "strong",
+          "adequate",
+          "weak"
+        ]
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "21766"
+  ]
+}
