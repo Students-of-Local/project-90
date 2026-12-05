@@ -1,0 +1,304 @@
+{
+  "id": "s0772",
+  "title": "Pharmacy Technicians: Establish or maintain patient profiles, including lists of medications taken by individual patients",
+  "domain": "Healthcare Practitioners and Technical Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0772"
+  ],
+  "scope": "Read a pharmacy profile worksheet (profile lookup result, medications already on the patient profile, and today's incoming prescription events) and return the profile action (create or update), a per-line list action for each incoming event, the outcome for each medication already listed, and the final medication count.",
+  "tags": [
+    "pharmacy",
+    "patient profile",
+    "medication list",
+    "pharmacy technician"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is a pharmacy profile worksheet with the patient's current medication list and today's incoming prescription events. Set up or update the patient's profile and medication list.",
+  "facts_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "patient_name",
+      "profile_status",
+      "current_meds",
+      "transactions"
+    ],
+    "properties": {
+      "patient_name": {
+        "type": "string",
+        "description": "The patient's full name exactly as written on the worksheet, with no title and no date of birth (`Marisol Vandergrift`)."
+      },
+      "profile_status": {
+        "type": "string",
+        "description": "Result of the profile lookup: whether the pharmacy already has a profile for this patient.",
+        "enum": [
+          "no_profile",
+          "profile_on_file"
+        ],
+        "x-cues": {
+          "no_profile": [
+            "new patient",
+            "no profile found"
+          ],
+          "profile_on_file": [
+            "existing patient",
+            "profile located"
+          ]
+        },
+        "x-task-values": {
+          "1946": [
+            "no_profile",
+            "profile_on_file"
+          ]
+        }
+      },
+      "current_meds": {
+        "type": "array",
+        "description": "Medications already listed on the patient's profile, in the order printed. Empty when the patient is new and has no profile.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "drug",
+            "strength"
+          ],
+          "properties": {
+            "drug": {
+              "type": "string",
+              "description": "Drug name only, as written, with no strength and no unit (`Lisinopril`)."
+            },
+            "strength": {
+              "type": "string",
+              "description": "Strength with its unit exactly as written, with no drug name (`10 mg`)."
+            }
+          }
+        }
+      },
+      "transactions": {
+        "type": "array",
+        "description": "Incoming prescription events for today, in the order printed.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "drug",
+            "strength",
+            "event"
+          ],
+          "properties": {
+            "drug": {
+              "type": "string",
+              "description": "Drug name only, as written, with no strength and no unit (`Amoxicillin`)."
+            },
+            "strength": {
+              "type": "string",
+              "description": "Strength with its unit exactly as written, with no drug name (`500 mg`)."
+            },
+            "event": {
+              "type": "string",
+              "description": "What happened to this prescription today.",
+              "enum": [
+                "new_prescription",
+                "refill",
+                "dose_change",
+                "discontinued"
+              ],
+              "x-cues": {
+                "new_prescription": [
+                  "new Rx",
+                  "new prescription"
+                ],
+                "refill": [
+                  "refill",
+                  "refill request"
+                ],
+                "dose_change": [
+                  "dose change",
+                  "new strength"
+                ],
+                "discontinued": [
+                  "discontinued",
+                  "stopped by prescriber"
+                ]
+              },
+              "x-task-values": {
+                "1946": [
+                  "new_prescription",
+                  "refill",
+                  "dose_change",
+                  "discontinued"
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "patient_name": "Marisol Vandergrift",
+      "profile_status": "profile_on_file",
+      "current_meds": [
+        {
+          "drug": "Lisinopril",
+          "strength": "10 mg"
+        },
+        {
+          "drug": "Metformin",
+          "strength": "500 mg"
+        },
+        {
+          "drug": "Atorvastatin",
+          "strength": "20 mg"
+        }
+      ],
+      "transactions": [
+        {
+          "drug": "Metformin",
+          "strength": "500 mg",
+          "event": "refill"
+        },
+        {
+          "drug": "Lisinopril",
+          "strength": "20 mg",
+          "event": "dose_change"
+        },
+        {
+          "drug": "Amoxicillin",
+          "strength": "500 mg",
+          "event": "new_prescription"
+        },
+        {
+          "drug": "Atorvastatin",
+          "strength": "20 mg",
+          "event": "discontinued"
+        }
+      ]
+    },
+    {
+      "patient_name": "Tobias Quillon-Reyes",
+      "profile_status": "no_profile",
+      "current_meds": [],
+      "transactions": [
+        {
+          "drug": "Sertraline",
+          "strength": "50 mg",
+          "event": "new_prescription"
+        },
+        {
+          "drug": "Albuterol",
+          "strength": "90 mcg",
+          "event": "new_prescription"
+        },
+        {
+          "drug": "Cetirizine",
+          "strength": "10 mg",
+          "event": "discontinued"
+        }
+      ]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "patient_name",
+      "profile_action",
+      "transaction_actions",
+      "existing_review",
+      "final_list_count"
+    ],
+    "properties": {
+      "patient_name": {
+        "type": "string",
+        "x-from-fact": "patient_name",
+        "description": "Patient name copied exactly."
+      },
+      "profile_action": {
+        "type": "string",
+        "enum": [
+          "create_profile",
+          "update_profile",
+          "no_change"
+        ],
+        "description": "create_profile when no profile exists; update_profile when a profile exists and at least one incoming line is not no_change; otherwise no_change."
+      },
+      "transaction_actions": {
+        "type": "array",
+        "description": "One entry per incoming line, in input order.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "drug",
+            "strength",
+            "list_action"
+          ],
+          "properties": {
+            "drug": {
+              "type": "string",
+              "x-from-fact": "transactions[].drug"
+            },
+            "strength": {
+              "type": "string",
+              "x-from-fact": "transactions[].strength"
+            },
+            "list_action": {
+              "type": "string",
+              "enum": [
+                "add_to_list",
+                "no_change",
+                "change_strength",
+                "remove_from_list",
+                "review_with_pharmacist"
+              ]
+            }
+          }
+        }
+      },
+      "existing_review": {
+        "type": "array",
+        "description": "One entry per medication already on the profile, in listed order.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "drug",
+            "outcome"
+          ],
+          "properties": {
+            "drug": {
+              "type": "string",
+              "x-from-fact": "current_meds[].drug"
+            },
+            "outcome": {
+              "type": "string",
+              "enum": [
+                "keep",
+                "update_strength",
+                "remove"
+              ]
+            }
+          }
+        }
+      },
+      "final_list_count": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Number of medications on the profile after the updates."
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "1946"
+  ]
+}
