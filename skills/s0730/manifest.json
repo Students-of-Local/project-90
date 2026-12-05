@@ -1,0 +1,219 @@
+{
+  "id": "s0730",
+  "title": "Film and Video Editors: Verify key numbers and time codes on materials.",
+  "domain": "Arts, Design, Entertainment, Sports, and Media Occupations",
+  "version": "0.2.0",
+  "fulfills": [
+    "s0730"
+  ],
+  "scope": "Given a conform/negative cut list with a film gauge, a frame rate and one row per shot (clip name, timecode in/out, key number in/out), verify every timecode and key number and report per-shot frame counts and a verification status.",
+  "tags": [
+    "film editing",
+    "key numbers",
+    "timecode",
+    "conform",
+    "verification"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is a conform cut list with timecodes and key numbers for each shot. Verify the key numbers and time codes and tell me which shots are bad.",
+  "facts_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "gauge",
+      "fps",
+      "clips"
+    ],
+    "properties": {
+      "gauge": {
+        "type": "string",
+        "enum": [
+          "35mm",
+          "16mm"
+        ],
+        "description": "Film gauge of the negative stated in the cut list header. 35mm means 16 frames per foot; 16mm means 40 frames per foot.",
+        "x-cues": {
+          "35mm": [
+            "35mm",
+            "35 mm",
+            "4-perf"
+          ],
+          "16mm": [
+            "16mm",
+            "16 mm"
+          ]
+        }
+      },
+      "fps": {
+        "type": "integer",
+        "description": "Timecode frame rate in frames per second as written in the header (for example 24 or 25), without the unit."
+      },
+      "clips": {
+        "type": "array",
+        "description": "One entry per shot row of the cut list, in the order listed.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "clip",
+            "tc_in",
+            "tc_out",
+            "key_in",
+            "key_out"
+          ],
+          "properties": {
+            "clip": {
+              "type": "string",
+              "description": "Shot or clip name exactly as written in the row, with original capitalization (for example `Harbor Wide 03`)."
+            },
+            "tc_in": {
+              "type": "string",
+              "description": "Record/source timecode in point as written, format HH:MM:SS:FF (for example `01:00:10:12`)."
+            },
+            "tc_out": {
+              "type": "string",
+              "description": "Timecode out point as written, format HH:MM:SS:FF; the out frame is exclusive."
+            },
+            "key_in": {
+              "type": "string",
+              "description": "Key number at the first frame as written: two capital letters, space, two digits, space, four-digit foot count, plus sign, two-digit frame count (for example `KJ 23 0100+04`)."
+            },
+            "key_out": {
+              "type": "string",
+              "description": "Key number at the out point as written, same format as key_in."
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "gauge": "35mm",
+      "fps": 24,
+      "clips": [
+        {
+          "clip": "Harbor Wide 03",
+          "tc_in": "01:00:10:12",
+          "tc_out": "01:00:12:04",
+          "key_in": "KJ 23 0100+04",
+          "key_out": "KJ 23 0102+12"
+        },
+        {
+          "clip": "Dock Insert 7",
+          "tc_in": "01:02:00:00",
+          "tc_out": "01:02:05:00",
+          "key_in": "KJ 23 0200+00",
+          "key_out": "KJ 23 0207+09"
+        },
+        {
+          "clip": "Pier Cutaway",
+          "tc_in": "01:10:04:02",
+          "tc_out": "01:10:06:26",
+          "key_in": "KJ 23 0300+00",
+          "key_out": "KJ 23 0300+08"
+        },
+        {
+          "clip": "Rail Yard 2",
+          "tc_in": "01:05:00:00",
+          "tc_out": "01:05:01:00",
+          "key_in": "KJ 23 0400+00",
+          "key_out": "KL 23 0401+08"
+        }
+      ]
+    },
+    {
+      "gauge": "16mm",
+      "fps": 25,
+      "clips": [
+        {
+          "clip": "Mill Pond 01",
+          "tc_in": "10:00:00:10",
+          "tc_out": "10:00:02:00",
+          "key_in": "KS 08 0050+10",
+          "key_out": "KS 08 0051+10"
+        },
+        {
+          "clip": "Weir Gate",
+          "tc_in": "10:03:00:00",
+          "tc_out": "10:03:01:00",
+          "key_in": "KS 08 0070+45",
+          "key_out": "KS 08 0071+10"
+        }
+      ]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "frames_per_foot",
+      "clips",
+      "flagged_count"
+    ],
+    "properties": {
+      "frames_per_foot": {
+        "type": "integer",
+        "minimum": 16,
+        "maximum": 40,
+        "description": "16 for 35mm, 40 for 16mm."
+      },
+      "clips": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "clip",
+            "tc_frames",
+            "key_frames",
+            "status"
+          ],
+          "properties": {
+            "clip": {
+              "type": "string",
+              "x-from-fact": "clips[].clip",
+              "description": "Clip name copied unchanged."
+            },
+            "tc_frames": {
+              "type": "integer",
+              "minimum": -1,
+              "description": "Timecode out minus in, in frames; -1 if either timecode is invalid or out is not after in."
+            },
+            "key_frames": {
+              "type": "integer",
+              "minimum": -1,
+              "description": "Key number out minus in, in frames; -1 if either key number is invalid or out is not after in."
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "ok",
+                "invalid_timecode",
+                "invalid_key_number",
+                "key_prefix_mismatch",
+                "length_mismatch"
+              ],
+              "description": "First rule that applies, in this order: invalid_timecode, invalid_key_number, key_prefix_mismatch, length_mismatch, ok."
+            }
+          }
+        }
+      },
+      "flagged_count": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Number of clips whose status is not ok."
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "4056"
+  ]
+}
