@@ -1,0 +1,290 @@
+{
+  "id": "s0685",
+  "title": "Audit elementary student records for completeness and accuracy",
+  "domain": "Educational Instruction and Library Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0685"
+  ],
+  "scope": "Read a school student-records audit register (required documents plus attendance counts per student) and output, per student in input order, whether attendance totals match, how many required documents are not on file, and the record-maintenance action needed.",
+  "tags": [
+    "student records",
+    "records audit",
+    "attendance",
+    "FERPA",
+    "elementary school"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is our student records audit register. For each student, check whether the attendance numbers add up and whether the required documents are on file, then tell me what record-keeping action each student's file needs.",
+  "facts_schema": {
+    "type": "object",
+    "required": [
+      "school",
+      "records"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "school": {
+        "type": "string",
+        "description": "The school name exactly as written in the register heading, including the word Elementary if present (Willow Creek Elementary). No dates or punctuation added."
+      },
+      "records": {
+        "type": "array",
+        "minItems": 3,
+        "maxItems": 12,
+        "description": "One entry per student file in the register, in register order.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "student",
+            "birth_certificate",
+            "immunization",
+            "emergency_contact",
+            "days_enrolled",
+            "days_present",
+            "days_absent"
+          ],
+          "properties": {
+            "student": {
+              "type": "string",
+              "description": "The student's full name exactly as written in the register, first name then last name (Ana Petrova). No ID number, grade or punctuation added."
+            },
+            "birth_certificate": {
+              "type": "string",
+              "enum": [
+                "on_file",
+                "missing",
+                "expired"
+              ],
+              "description": "Status of the birth certificate or proof of age document in the student's file.",
+              "x-cues": {
+                "on_file": [
+                  "on file",
+                  "received",
+                  "verified"
+                ],
+                "missing": [
+                  "missing",
+                  "not received",
+                  "blank"
+                ],
+                "expired": [
+                  "expired",
+                  "lapsed",
+                  "out of date"
+                ]
+              }
+            },
+            "immunization": {
+              "type": "string",
+              "enum": [
+                "on_file",
+                "missing",
+                "expired"
+              ],
+              "description": "Status of the immunization record in the student's file.",
+              "x-cues": {
+                "on_file": [
+                  "on file",
+                  "received",
+                  "verified"
+                ],
+                "missing": [
+                  "missing",
+                  "not received",
+                  "blank"
+                ],
+                "expired": [
+                  "expired",
+                  "lapsed",
+                  "out of date"
+                ]
+              }
+            },
+            "emergency_contact": {
+              "type": "string",
+              "enum": [
+                "on_file",
+                "missing",
+                "expired"
+              ],
+              "description": "Status of the emergency contact form in the student's file.",
+              "x-cues": {
+                "on_file": [
+                  "on file",
+                  "received",
+                  "verified"
+                ],
+                "missing": [
+                  "missing",
+                  "not received",
+                  "blank"
+                ],
+                "expired": [
+                  "expired",
+                  "lapsed",
+                  "out of date"
+                ]
+              }
+            },
+            "days_enrolled": {
+              "type": "integer",
+              "description": "Total days the student was enrolled so far this year, as written in the register."
+            },
+            "days_present": {
+              "type": "integer",
+              "description": "Days the student was recorded present, as written in the register."
+            },
+            "days_absent": {
+              "type": "integer",
+              "description": "Days the student was recorded absent, as written in the register."
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "school": "Willow Creek Elementary",
+      "records": [
+        {
+          "student": "Ana Petrova",
+          "birth_certificate": "on_file",
+          "immunization": "on_file",
+          "emergency_contact": "on_file",
+          "days_enrolled": 120,
+          "days_present": 114,
+          "days_absent": 6
+        },
+        {
+          "student": "Ben Okafor",
+          "birth_certificate": "on_file",
+          "immunization": "expired",
+          "emergency_contact": "on_file",
+          "days_enrolled": 120,
+          "days_present": 110,
+          "days_absent": 12
+        },
+        {
+          "student": "Li Wei Chen",
+          "birth_certificate": "missing",
+          "immunization": "expired",
+          "emergency_contact": "missing",
+          "days_enrolled": 90,
+          "days_present": 88,
+          "days_absent": 2
+        }
+      ]
+    },
+    {
+      "school": "Cedar Hill Elementary",
+      "records": [
+        {
+          "student": "Maya Okonkwo-Reyes",
+          "birth_certificate": "on_file",
+          "immunization": "on_file",
+          "emergency_contact": "on_file",
+          "days_enrolled": 75,
+          "days_present": 70,
+          "days_absent": 4
+        },
+        {
+          "student": "Tom Hadley",
+          "birth_certificate": "on_file",
+          "immunization": "on_file",
+          "emergency_contact": "missing",
+          "days_enrolled": 75,
+          "days_present": 60,
+          "days_absent": 15
+        },
+        {
+          "student": "Sofia Marin",
+          "birth_certificate": "on_file",
+          "immunization": "on_file",
+          "emergency_contact": "on_file",
+          "days_enrolled": 75,
+          "days_present": 75,
+          "days_absent": 0
+        }
+      ]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "school",
+      "records",
+      "flagged_count"
+    ],
+    "properties": {
+      "school": {
+        "type": "string",
+        "x-from-fact": "school",
+        "description": "School name copied from the register heading."
+      },
+      "records": {
+        "type": "array",
+        "description": "One entry per student, in register order.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "student",
+            "attendance_check",
+            "problem_count",
+            "action"
+          ],
+          "properties": {
+            "student": {
+              "type": "string",
+              "x-from-fact": "records[].student",
+              "description": "Student name copied exactly."
+            },
+            "attendance_check": {
+              "type": "string",
+              "enum": [
+                "matches",
+                "mismatch"
+              ],
+              "description": "matches only when days present + days absent equals days enrolled; otherwise mismatch."
+            },
+            "problem_count": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 3,
+              "description": "How many of the three documents (birth certificate, immunization, emergency contact) are missing or expired."
+            },
+            "action": {
+              "type": "string",
+              "enum": [
+                "no_action",
+                "request_documents",
+                "correct_attendance",
+                "correct_and_request"
+              ],
+              "description": "Record-maintenance action needed for this student's file."
+            }
+          }
+        }
+      },
+      "flagged_count": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Number of students whose action is not no_action."
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "6547"
+  ]
+}
