@@ -1,0 +1,136 @@
+{
+  "id": "s0750",
+  "title": "Proofread transcripts for correct spelling of words",
+  "domain": "Arts, Design, Entertainment, Sports, and Media Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0750"
+  ],
+  "scope": "Input is a court or captioning transcript excerpt (speaker-labelled lines of spoken testimony, with a glossary of names and terms). Output is a proofreading report listing each misspelled word found in the transcript with its line number, the spelling the context requires, and a count of corrections; words that are correctly spelled, including proper names and legal terms present in the glossary, are not reported.",
+  "tags": [
+    "transcript",
+    "proofreading",
+    "spelling",
+    "court-reporting",
+    "captioning"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Proofread this transcript excerpt and list every misspelled word with its line number and the correct spelling.",
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "transcript_id",
+      "corrections",
+      "correction_count"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "transcript_id": {
+        "type": "string",
+        "x-from-fact": "transcript_id"
+      },
+      "correction_count": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "corrections": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "line",
+            "found",
+            "correct"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "line": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "found": {
+              "type": "string",
+              "x-from-fact": "corrections[].found"
+            },
+            "correct": {
+              "type": "string",
+              "x-from-fact": "corrections[].correct"
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_schema": {
+    "type": "object",
+    "required": [
+      "transcript_id",
+      "corrections"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "transcript_id": {
+        "type": "string",
+        "description": "The transcript identifier from the header, exactly as written (e.g. `CR-2041-B`)."
+      },
+      "corrections": {
+        "type": "array",
+        "description": "Every misspelled word planted in the transcript, in order of appearance.",
+        "items": {
+          "type": "object",
+          "required": [
+            "line",
+            "found",
+            "correct"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "line": {
+              "type": "integer",
+              "description": "The 1-based line number of the transcript line containing the misspelling."
+            },
+            "found": {
+              "type": "string",
+              "description": "The misspelled word exactly as it appears in the transcript, with its original capitalization and no surrounding punctuation."
+            },
+            "correct": {
+              "type": "string",
+              "description": "The correctly spelled form of that same word, in the case that the sentence requires."
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "transcript_id": "CR-2041-B",
+      "corrections": [
+        {
+          "line": 3,
+          "found": "recieved",
+          "correct": "received"
+        },
+        {
+          "line": 7,
+          "found": "Harbourside",
+          "correct": "Harborside"
+        }
+      ]
+    },
+    {
+      "transcript_id": "DEP-118-A",
+      "corrections": []
+    }
+  ],
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "21183"
+  ]
+}
