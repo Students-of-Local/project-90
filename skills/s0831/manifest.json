@@ -1,0 +1,210 @@
+{
+  "id": "s0831",
+  "title": "Cardiologists: Compare echocardiogram wall thickness and chamber size measurements to reference standards",
+  "domain": "Healthcare Practitioners and Technical Occupations",
+  "version": "0.2.0",
+  "fulfills": [
+    "s0831"
+  ],
+  "scope": "Given an echocardiogram report with heart wall thickness and chamber size measurements plus their reference standards (low and high limits), classify every measurement as below_range, within_range or above_range, count the abnormal ones and give an overall finding.",
+  "tags": [
+    "echocardiogram",
+    "cardiology",
+    "reference range",
+    "wall thickness",
+    "chamber size"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is an echocardiogram report with heart wall thickness and chamber size measurements and the reference standards. Compare each measurement to its standard and tell me which ones are abnormal.",
+  "facts_schema": {
+    "type": "object",
+    "required": [
+      "measurements"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "measurements": {
+        "type": "array",
+        "minItems": 1,
+        "description": "Every measured echo parameter that has a reference range, in the order the report lists the measurements.",
+        "items": {
+          "type": "object",
+          "required": [
+            "label",
+            "kind",
+            "value",
+            "ref_low",
+            "ref_high"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "label": {
+              "type": "string",
+              "description": "The parameter name exactly as written in the measurement row of the report, with original capitalization and no units (for example `IVSd` or `Left Atrium Diameter`)."
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "wall_thickness",
+                "chamber_size"
+              ],
+              "description": "Whether the parameter is a heart wall thickness (septum, posterior wall) or a chamber or root size (ventricle, atrium, aortic root diameter).",
+              "x-cues": {
+                "wall_thickness": [
+                  "Wall thickness",
+                  "wall thickness",
+                  "septal",
+                  "posterior wall"
+                ],
+                "chamber_size": [
+                  "Chamber dimensions",
+                  "Chamber size",
+                  "chamber",
+                  "atrium",
+                  "ventricle"
+                ]
+              }
+            },
+            "value": {
+              "type": "number",
+              "description": "The current-study measured value as written, without its unit."
+            },
+            "ref_low": {
+              "type": "number",
+              "description": "The lower limit of the reference standard for this parameter, as written, without unit."
+            },
+            "ref_high": {
+              "type": "number",
+              "description": "The upper limit of the reference standard for this parameter, as written, without unit."
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "measurements": [
+        {
+          "label": "IVSd",
+          "kind": "wall_thickness",
+          "value": 13,
+          "ref_low": 6,
+          "ref_high": 10
+        },
+        {
+          "label": "LVPWd",
+          "kind": "wall_thickness",
+          "value": 9,
+          "ref_low": 6,
+          "ref_high": 10
+        },
+        {
+          "label": "LVIDd",
+          "kind": "chamber_size",
+          "value": 52,
+          "ref_low": 39,
+          "ref_high": 59
+        },
+        {
+          "label": "Left Atrium Diameter",
+          "kind": "chamber_size",
+          "value": 45,
+          "ref_low": 27,
+          "ref_high": 38
+        }
+      ]
+    },
+    {
+      "measurements": [
+        {
+          "label": "Septum",
+          "kind": "wall_thickness",
+          "value": 1.0,
+          "ref_low": 0.6,
+          "ref_high": 1.0
+        },
+        {
+          "label": "LVIDs",
+          "kind": "chamber_size",
+          "value": 1.9,
+          "ref_low": 2.2,
+          "ref_high": 4.0
+        },
+        {
+          "label": "Aortic Root",
+          "kind": "chamber_size",
+          "value": 3.1,
+          "ref_low": 2.0,
+          "ref_high": 3.7
+        }
+      ]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "findings",
+      "abnormal_count",
+      "overall"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "findings": {
+        "type": "array",
+        "minItems": 1,
+        "items": {
+          "type": "object",
+          "required": [
+            "label",
+            "kind",
+            "status"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "label": {
+              "type": "string",
+              "x-from-fact": "measurements[].label"
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "wall_thickness",
+                "chamber_size"
+              ]
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "below_range",
+                "within_range",
+                "above_range"
+              ]
+            }
+          }
+        }
+      },
+      "abnormal_count": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "overall": {
+        "type": "string",
+        "enum": [
+          "all_within_range",
+          "abnormal_found"
+        ]
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "22693"
+  ]
+}
