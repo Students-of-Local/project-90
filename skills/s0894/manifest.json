@@ -1,0 +1,289 @@
+{
+  "id": "s0894",
+  "title": "Validate known intelligence against independent source data",
+  "domain": "Protective Service Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0894"
+  ],
+  "scope": "Given a known intelligence report and a set of independent source records (sensor logs, open-source reports, registry extracts), decide whether each claim in the report is corroborated, contradicted, or unverifiable by the independent sources, and output a validation summary.",
+  "tags": [
+    "intelligence",
+    "validation",
+    "corroboration",
+    "analysis"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Here is an intelligence report and several independent source records. Check each claim in the report against the other sources and say whether it is corroborated, contradicted, or unverifiable.",
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "report_id",
+      "claims",
+      "overall_status"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "report_id": {
+        "type": "string",
+        "x-from-fact": "report_id"
+      },
+      "overall_status": {
+        "type": "string",
+        "enum": [
+          "validated",
+          "partially_validated",
+          "not_validated"
+        ]
+      },
+      "claims": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "claim_id",
+            "status",
+            "supporting_source_count",
+            "contradicting_source_count"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "claim_id": {
+              "type": "string",
+              "x-from-fact": "claims[].claim_id"
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "corroborated",
+                "contradicted",
+                "unverifiable"
+              ]
+            },
+            "supporting_source_count": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "contradicting_source_count": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_schema": {
+    "type": "object",
+    "required": [
+      "report_id",
+      "claims",
+      "sources",
+      "rating_cue"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "report_id": {
+        "type": "string",
+        "description": "The report identifier exactly as printed (e.g. `IR-2291`)."
+      },
+      "rating_cue": {
+        "type": "string",
+        "enum": [
+          "reliable",
+          "probably_reliable",
+          "doubtful"
+        ],
+        "x-cues": {
+          "reliable": [
+            "source rated reliable"
+          ],
+          "probably_reliable": [
+            "probably reliable"
+          ],
+          "doubtful": [
+            "doubtful",
+            "questionable"
+          ]
+        },
+        "description": "Reliability rating of the reporting source as stated in the report."
+      },
+      "claims": {
+        "type": "array",
+        "description": "Each factual claim in the report, in report order.",
+        "items": {
+          "type": "object",
+          "required": [
+            "claim_id",
+            "subject",
+            "assertion",
+            "stated_value"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "claim_id": {
+              "type": "string",
+              "description": "Claim label as written (e.g. `C1`)."
+            },
+            "subject": {
+              "type": "string",
+              "description": "Named entity the claim is about, exactly as written."
+            },
+            "assertion": {
+              "type": "string",
+              "enum": [
+                "location",
+                "quantity",
+                "date",
+                "affiliation"
+              ],
+              "x-cues": {
+                "location": [
+                  "located at",
+                  "observed at"
+                ],
+                "quantity": [
+                  "count of",
+                  "holding"
+                ],
+                "date": [
+                  "occurred on",
+                  "dated"
+                ],
+                "affiliation": [
+                  "linked to",
+                  "operated by"
+                ]
+              },
+              "description": "Kind of assertion the claim makes."
+            },
+            "stated_value": {
+              "type": "string",
+              "description": "The value the report asserts, exactly as written."
+            }
+          }
+        }
+      },
+      "sources": {
+        "type": "array",
+        "description": "Independent source records, in input order.",
+        "items": {
+          "type": "object",
+          "required": [
+            "source_name",
+            "observations"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "source_name": {
+              "type": "string",
+              "description": "Source name as written (e.g. `Harbor Camera 4`)."
+            },
+            "observations": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "subject",
+                  "assertion",
+                  "observed_value"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "subject": {
+                    "type": "string",
+                    "description": "Entity observed, exactly as written."
+                  },
+                  "assertion": {
+                    "type": "string",
+                    "enum": [
+                      "location",
+                      "quantity",
+                      "date",
+                      "affiliation"
+                    ],
+                    "x-cues": {
+                      "location": [
+                        "located at",
+                        "observed at"
+                      ],
+                      "quantity": [
+                        "count of",
+                        "holding"
+                      ],
+                      "date": [
+                        "occurred on",
+                        "dated"
+                      ],
+                      "affiliation": [
+                        "linked to",
+                        "operated by"
+                      ]
+                    },
+                    "description": "Kind of observation."
+                  },
+                  "observed_value": {
+                    "type": "string",
+                    "description": "The value the source records, exactly as written."
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "report_id": "IR-2291",
+      "rating_cue": "probably_reliable",
+      "claims": [
+        {
+          "claim_id": "C1",
+          "subject": "Harbor Supply Co",
+          "assertion": "location",
+          "stated_value": "Pier 9"
+        },
+        {
+          "claim_id": "C2",
+          "subject": "Harbor Supply Co",
+          "assertion": "quantity",
+          "stated_value": "14 containers"
+        }
+      ],
+      "sources": [
+        {
+          "source_name": "Harbor Camera 4",
+          "observations": [
+            {
+              "subject": "Harbor Supply Co",
+              "assertion": "location",
+              "observed_value": "Pier 9"
+            }
+          ]
+        },
+        {
+          "source_name": "Port Manifest Extract",
+          "observations": [
+            {
+              "subject": "Harbor Supply Co",
+              "assertion": "quantity",
+              "observed_value": "11 containers"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "17555"
+  ]
+}
