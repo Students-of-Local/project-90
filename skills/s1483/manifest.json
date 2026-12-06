@@ -1,0 +1,180 @@
+{
+  "id": "s1483",
+  "title": "Aircraft Cargo Handling Supervisors: Calculate load weights for different aircraft compartments, using charts",
+  "domain": "Transportation and Material Moving Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s1483"
+  ],
+  "scope": "Read an aircraft load planning worksheet with a compartment chart and cargo lines, calculate each compartment load weight, and report status against the chart limit.",
+  "tags": [
+    "aircraft",
+    "cargo",
+    "load weight",
+    "compartment",
+    "chart"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Calculate the load weight for each aircraft compartment from the chart and cargo lines, and say whether each is within, at, or over its limit.",
+  "facts_schema": {
+    "type": "object",
+    "properties": {
+      "aircraft_registration": {
+        "type": "string",
+        "description": "the aircraft registration exactly as printed, including letters, numbers, and punctuation, with no quotes or units"
+      },
+      "chart": {
+        "type": "array",
+        "description": "the compartment chart rows in printed order",
+        "items": {
+          "type": "object",
+          "properties": {
+            "compartment_code": {
+              "type": "string",
+              "description": "the compartment name exactly as printed in the chart, including capitalization and spaces, with no suffix or unit"
+            },
+            "max_load_lb": {
+              "type": "number",
+              "description": "the chart maximum load for the compartment in pounds, as a number with no unit or comma"
+            }
+          },
+          "required": [
+            "compartment_code",
+            "max_load_lb"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "cargo_lines": {
+        "type": "array",
+        "description": "the cargo manifest lines in printed order",
+        "items": {
+          "type": "object",
+          "properties": {
+            "line_id": {
+              "type": "string",
+              "description": "the cargo line identifier exactly as printed, including prefix and punctuation, with no quotes"
+            },
+            "compartment_code": {
+              "type": "string",
+              "description": "the compartment name exactly as printed on the cargo line, including capitalization and spaces, with no suffix or unit"
+            },
+            "quantity": {
+              "type": "integer",
+              "description": "the number of pieces on the line as a whole number with no unit"
+            },
+            "unit_weight_lb": {
+              "type": "number",
+              "description": "the weight of one piece in pounds as a number with no unit or comma"
+            }
+          },
+          "required": [
+            "line_id",
+            "compartment_code",
+            "quantity",
+            "unit_weight_lb"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": [
+      "aircraft_registration",
+      "chart",
+      "cargo_lines"
+    ],
+    "additionalProperties": false
+  },
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "aircraft_registration": {
+        "type": "string",
+        "x-from-fact": "aircraft_registration"
+      },
+      "compartments": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "compartment_code": {
+              "type": "string",
+              "x-from-fact": "chart[].compartment_code"
+            },
+            "total_load_lb": {
+              "type": "number"
+            },
+            "max_load_lb": {
+              "type": "number"
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "within_limit",
+                "at_limit",
+                "over_limit"
+              ]
+            }
+          },
+          "required": [
+            "compartment_code",
+            "total_load_lb",
+            "max_load_lb",
+            "status"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": [
+      "aircraft_registration",
+      "compartments"
+    ],
+    "additionalProperties": false
+  },
+  "facts_examples": [
+    {
+      "aircraft_registration": "N7421X",
+      "chart": [
+        {
+          "compartment_code": "Forward Cabin One",
+          "max_load_lb": 1200.0
+        },
+        {
+          "compartment_code": "Aft Hold Two",
+          "max_load_lb": 950.0
+        }
+      ],
+      "cargo_lines": [
+        {
+          "line_id": "L-101",
+          "compartment_code": "Forward Cabin One",
+          "quantity": 12,
+          "unit_weight_lb": 45.5
+        },
+        {
+          "line_id": "L-102",
+          "compartment_code": "Forward Cabin One",
+          "quantity": 8,
+          "unit_weight_lb": 30.0
+        },
+        {
+          "line_id": "L-103",
+          "compartment_code": "Aft Hold Two",
+          "quantity": 20,
+          "unit_weight_lb": 47.5
+        }
+      ]
+    }
+  ],
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "14433"
+  ]
+}
