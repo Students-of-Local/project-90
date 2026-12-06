@@ -1,0 +1,329 @@
+{
+  "id": "s0841",
+  "title": "Medical Records Specialists: Compile and maintain patients' medical records to document condition and treatment",
+  "domain": "Healthcare Practitioners and Technical Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0841"
+  ],
+  "scope": "Compiles patient diagnoses, procedures, charge reconciliations, and quality/research indicators from clinical encounters into standardized audit records.",
+  "tags": [
+    "medical-records",
+    "coding",
+    "cost-control",
+    "research",
+    "quality-improvement"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Compile and maintain the patient's medical record for the encounter, calculating total billed and approved costs, cost control variance status, research registry eligibility, and care improvement quality compliance.",
+  "facts_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "patient_id",
+      "encounter_id",
+      "primary_diagnosis_code",
+      "secondary_diagnosis_codes",
+      "procedure_codes",
+      "line_items",
+      "cost_variance_threshold",
+      "study_inclusion_criteria_met",
+      "informed_consent_signed",
+      "vital_signs_recorded",
+      "treatment_plan_documented",
+      "follow_up_scheduled"
+    ],
+    "properties": {
+      "patient_id": {
+        "type": "string",
+        "description": "The identifier of the patient, e.g. PT-10029"
+      },
+      "encounter_id": {
+        "type": "string",
+        "description": "The identifier of the encounter or admission, e.g. ENC-8902"
+      },
+      "primary_diagnosis_code": {
+        "type": "string",
+        "description": "The primary diagnosis ICD-10 code"
+      },
+      "secondary_diagnosis_codes": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "description": "Secondary diagnosis ICD-10 code"
+        },
+        "description": "List of secondary diagnosis codes"
+      },
+      "procedure_codes": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "description": "Procedure CPT/HCPCS code"
+        },
+        "description": "List of performed procedure codes"
+      },
+      "line_items": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "item_description",
+            "billed_amount",
+            "approved_amount"
+          ],
+          "properties": {
+            "item_description": {
+              "type": "string",
+              "description": "Description of the service or supply line item"
+            },
+            "billed_amount": {
+              "type": "number",
+              "description": "Amount billed by provider for this line item in USD"
+            },
+            "approved_amount": {
+              "type": "number",
+              "description": "Allowable/approved amount for this line item in USD"
+            }
+          }
+        },
+        "description": "Itemized charges and approved amounts for cost audit"
+      },
+      "cost_variance_threshold": {
+        "type": "number",
+        "description": "Variance threshold dollar amount for cost control review"
+      },
+      "study_inclusion_criteria_met": {
+        "type": "string",
+        "enum": [
+          "yes",
+          "no"
+        ],
+        "x-cues": {
+          "yes": [
+            "meets clinical research criteria",
+            "criteria met: yes",
+            "study criteria met"
+          ],
+          "no": [
+            "does not meet research criteria",
+            "criteria met: no",
+            "study criteria not met"
+          ]
+        },
+        "description": "Whether the encounter qualifies for the clinical research registry study"
+      },
+      "informed_consent_signed": {
+        "type": "string",
+        "enum": [
+          "yes",
+          "no"
+        ],
+        "x-cues": {
+          "yes": [
+            "research consent signed",
+            "informed consent on file: yes",
+            "signed consent obtained"
+          ],
+          "no": [
+            "consent declined",
+            "informed consent on file: no",
+            "no consent"
+          ]
+        },
+        "description": "Whether signed patient consent is documented in the chart"
+      },
+      "vital_signs_recorded": {
+        "type": "string",
+        "enum": [
+          "yes",
+          "no"
+        ],
+        "x-cues": {
+          "yes": [
+            "vitals recorded",
+            "vital signs complete",
+            "vital signs: yes"
+          ],
+          "no": [
+            "vitals missing",
+            "vital signs incomplete",
+            "vital signs: no"
+          ]
+        },
+        "description": "Quality measure: vital signs recorded"
+      },
+      "treatment_plan_documented": {
+        "type": "string",
+        "enum": [
+          "yes",
+          "no"
+        ],
+        "x-cues": {
+          "yes": [
+            "treatment plan documented",
+            "plan of care complete",
+            "care plan: yes"
+          ],
+          "no": [
+            "treatment plan missing",
+            "no care plan",
+            "care plan: no"
+          ]
+        },
+        "description": "Quality measure: treatment plan documented"
+      },
+      "follow_up_scheduled": {
+        "type": "string",
+        "enum": [
+          "yes",
+          "no"
+        ],
+        "x-cues": {
+          "yes": [
+            "follow-up scheduled",
+            "recall booked",
+            "follow-up: yes"
+          ],
+          "no": [
+            "no follow-up scheduled",
+            "follow-up pending",
+            "follow-up: no"
+          ]
+        },
+        "description": "Quality measure: follow-up appointment scheduled"
+      }
+    }
+  },
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "patient_id",
+      "encounter_id",
+      "primary_diagnosis_code",
+      "secondary_diagnosis_codes",
+      "procedure_codes",
+      "total_billed_amount",
+      "approved_cost_amount",
+      "cost_variance_amount",
+      "cost_control_status",
+      "research_registry_eligible",
+      "care_quality_measure_met"
+    ],
+    "properties": {
+      "patient_id": {
+        "type": "string",
+        "x-from-fact": "patient_id",
+        "description": "Patient identifier"
+      },
+      "encounter_id": {
+        "type": "string",
+        "x-from-fact": "encounter_id",
+        "description": "Encounter identifier"
+      },
+      "primary_diagnosis_code": {
+        "type": "string",
+        "x-from-fact": "primary_diagnosis_code",
+        "description": "Primary diagnosis ICD code"
+      },
+      "secondary_diagnosis_codes": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "x-from-fact": "secondary_diagnosis_codes[]",
+          "description": "Secondary diagnosis ICD code"
+        },
+        "description": "List of secondary diagnosis codes"
+      },
+      "procedure_codes": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "x-from-fact": "procedure_codes[]",
+          "description": "Procedure CPT/HCPCS code"
+        },
+        "description": "List of procedure codes"
+      },
+      "total_billed_amount": {
+        "type": "number",
+        "description": "Sum of item billed amounts in USD"
+      },
+      "approved_cost_amount": {
+        "type": "number",
+        "description": "Sum of item approved amounts in USD"
+      },
+      "cost_variance_amount": {
+        "type": "number",
+        "description": "Billed amount minus approved amount in USD"
+      },
+      "cost_control_status": {
+        "type": "string",
+        "enum": [
+          "under_threshold",
+          "exceeds_threshold"
+        ],
+        "description": "Whether cost variance exceeds variance threshold"
+      },
+      "research_registry_eligible": {
+        "type": "string",
+        "enum": [
+          "yes",
+          "no"
+        ],
+        "description": "Whether encounter meets research registry inclusion and consent criteria"
+      },
+      "care_quality_measure_met": {
+        "type": "string",
+        "enum": [
+          "yes",
+          "no"
+        ],
+        "description": "Whether all care improvement documentation metrics were fulfilled"
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "patient_id": "PT-4401",
+      "encounter_id": "ENC-10928",
+      "primary_diagnosis_code": "I25.10",
+      "secondary_diagnosis_codes": [
+        "E78.5",
+        "Z87.891"
+      ],
+      "procedure_codes": [
+        "93000",
+        "99214"
+      ],
+      "line_items": [
+        {
+          "item_description": "Electrocardiogram routine",
+          "billed_amount": 150.0,
+          "approved_amount": 95.0
+        },
+        {
+          "item_description": "Level 4 office visit",
+          "billed_amount": 285.5,
+          "approved_amount": 190.5
+        }
+      ],
+      "cost_variance_threshold": 200.0,
+      "study_inclusion_criteria_met": "yes",
+      "informed_consent_signed": "yes",
+      "vital_signs_recorded": "yes",
+      "treatment_plan_documented": "yes",
+      "follow_up_scheduled": "yes"
+    }
+  ],
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "22878"
+  ]
+}
