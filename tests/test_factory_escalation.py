@@ -11,8 +11,8 @@ from unittest import mock
 from p90.cli import main
 from p90.factory.ledger import STATE_ENV, LedgerError
 from p90.factory.outcomes import outcomes, record_outcome, report
-from p90.factory.router import NoOpenLane, RouteError, load_cascade
-from tests.test_factory_router import CFG, FAKE, HAIKU, LITE, RouterHarness
+from p90.factory.router import NoOpenLane, RouteError
+from tests.test_factory_router import CREDIT_A, CREDIT_B, CREDIT_CASCADE, FAKE, HAIKU, LITE, RouterHarness
 
 D = Decimal
 SONNET = "claude-sonnet-5-5"
@@ -38,12 +38,12 @@ class EscalationCase(RouterHarness):
     def test_closed_lanes_never_escalate(self) -> None:
         """A2-r1 #41 LOW 14: one real failure plus repeated refusals must not add up to an escalation."""
         self.gate_fail(HAIKU)
-        for candidate in load_cascade(CFG)["draft"][0]:
+        for candidate in CREDIT_CASCADE["draft"][0]:
             self.ledger.mark_exhausted(candidate.lane, "test")
         for _ in range(3):
             with self.assertRaises(NoOpenLane) as caught:
                 self.draft()
-            self.assertEqual(len(caught.exception.refused), len(load_cascade(CFG)["draft"][0]))
+            self.assertEqual(len(caught.exception.refused), len(CREDIT_CASCADE["draft"][0]))
         self.assertEqual((self.calls, len(outcomes(self.ledger))), ([], 1))
 
     def test_report_takes_spend_from_the_ledger_per_family(self) -> None:
@@ -51,7 +51,7 @@ class EscalationCase(RouterHarness):
         router = self.router()
         for n, (family, stage) in enumerate((("f1", "spec"), ("f1", "spec"), ("f1", "generator"), ("f2", "spec"))):
             router.route("draft", f"hello {n}", 10, family_id=family, stage=stage)
-        router.smoke("gemini-1")
+        router.smoke(CREDIT_B)
         self.gate_fail(HAIKU)
         record_outcome(self.ledger, "f1", "spec", HAIKU, True)
         record_outcome(self.ledger, "f1", "spec", HAIKU, True)
@@ -77,7 +77,7 @@ class EscalationCase(RouterHarness):
         self.assertEqual(self.calls, [])
 
     def test_smoke_uses_the_cheapest_model_and_sixteen_tokens(self) -> None:
-        for lane, model in (("claude-2", HAIKU), ("gemini-1", "gemini-3.1-flash-lite")):
+        for lane, model in ((CREDIT_A, HAIKU), (CREDIT_B, LITE)):
             self.assertEqual(self.router().smoke(lane).model, model)
         self.assertEqual([call[2] for call in self.calls], [16, 16])
         self.assertEqual([row["stage"] for row in self.ledger.records()], ["smoke", "smoke"])
@@ -87,7 +87,7 @@ class EscalationCase(RouterHarness):
             self.router().smoke("cursor-cli")
 
     def test_status_table_shows_a_smoke_sized_spend(self) -> None:
-        self.spend("claude-2", "0.0000036")
+        self.spend("openrouter", "0.0000036")
         with mock.patch.dict(os.environ, {STATE_ENV: str(self.dir)}):
             out = io.StringIO()
             with contextlib.redirect_stdout(out):

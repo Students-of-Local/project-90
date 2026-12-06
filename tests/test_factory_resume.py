@@ -20,11 +20,11 @@ from p90.factory.providers import ProviderError, classify
 from p90.factory.queue import MAX_ATTEMPTS, REPLY_LOST_RECHECK_SECONDS, STAGES, Queue, QueueError, WebhookProgress
 from p90.factory.router import Candidate, NoOpenLane, Router
 from tests.test_factory_queue import KEY, QueueHarness, grade, no_auto_rewinds, stage_file, write_cases
-from tests.test_factory_router import CFG, FAKE, HAIKU, NOW, OK
+from tests.test_factory_router import CFG, CREDIT_A, CREDIT_B, CREDIT_CASCADE, FAKE, HAIKU, NOW, OK
 from tests.test_webhook import _RecordingServer, _SlowServer
 
 PATH = os.pathsep.join((str(Path(p90.__file__).resolve().parents[1]), str(Path(__file__).resolve().parents[1])))
-ONE_LANE = {"draft": ((Candidate("claude-2", HAIKU),),)}
+ONE_LANE = {"draft": ((Candidate(CREDIT_A, HAIKU),),)}
 AUTHOR_STAGES = ("spec", "generator", "dev_eval")  # the queue grades, certifies and opens the PR itself
 KILLED_RUNNER = """
 import os, signal, sys
@@ -87,17 +87,17 @@ class ResumeCase(QueueHarness):
         # A2-r1 #46 F10: every stage says it started before its runner runs.
         statuses = [(e["stage"], e["status"]) for e in self.events if e["stage"] != "claimed"]
         self.assertEqual(statuses, [(stage, status) for stage in STAGES[1:] for status in ("started", "advanced")])
-        claude = self.events[-1]["lanes"][0]
-        self.assertEqual((claude["lane"], claude["spent"], claude["remaining"]), ("claude-2", "0", "190.00"))
+        credit_a = self.events[-1]["lanes"][0]
+        self.assertEqual((credit_a["lane"], credit_a["spent"], credit_a["remaining"]), (CREDIT_A, "0", "190.00"))
 
     def test_exhausted_lane_parks_the_family_and_resume_uses_the_next(self) -> None:
         def submit(lane, model, prompt, **kwargs):
-            if lane.id == "claude-2":
+            if lane.id == CREDIT_A:
                 raise classify(lane, 400, "Your credit balance is too low")
             return "batch"
 
         router = Router(
-            CFG, ledger=self.queue.ledger, env=FAKE, caller=lambda *a, **k: OK, now=lambda: NOW,
+            CFG, CREDIT_CASCADE, ledger=self.queue.ledger, env=FAKE, caller=lambda *a, **k: OK, now=lambda: NOW,
             batch=(submit, lambda *a, **k: OK), batch_wait=0,
         )
 
@@ -111,16 +111,16 @@ class ResumeCase(QueueHarness):
         self.queue.resume(runner)
         # A closed lane is not the stage's fault, so the try is given back.
         self.assertEqual((self.family()["stage"], self.family()["attempts"]), ("claimed", 0))
-        self.assertIn("lane claude-2 exhausted", self.family()["parked_reason"])
+        self.assertIn(f"lane {CREDIT_A} exhausted", self.family()["parked_reason"])
         self.assertEqual(self.events[-1]["status"], "parked")
         self.queue.resume(runner)
-        self.assertEqual((self.family()["stage"], self.family()["lane_last_used"]), ("pr", "gemini-1"))
+        self.assertEqual((self.family()["stage"], self.family()["lane_last_used"]), ("pr", CREDIT_B))
         self.assertEqual(self.ran[:2], [("spec", (0, 1, 2))] * 2)
 
     def test_killed_during_dev_eval_reruns_it_from_the_last_commit(self) -> None:
         """A2-r1 #44 F4 and F7: the killed run paid for a call; the rerun gets that reply back."""
         self.queue.add("f1", seeds=(5,))
-        self.queue.ledger.append(lane="claude-2", model="m", mode="standard", cost_usd=Decimal("1.25"), family_id="f1")
+        self.queue.ledger.append(lane=CREDIT_A, model="m", mode="standard", cost_usd=Decimal("1.25"), family_id="f1")
         log = str(self.root / "provider-calls.log")
         done = subprocess.run(
             [sys.executable, "-c", KILLED_RUNNER, str(self.repo), str(self.state), log, self.start],
@@ -134,7 +134,7 @@ class ResumeCase(QueueHarness):
         index_lock = worktree / self.git(worktree, "rev-parse", "--git-path", "index.lock")
         index_lock.touch()
 
-        paid = Ledger(self.state).spent("claude-2")
+        paid = Ledger(self.state).spent(CREDIT_A)
         self.assertGreater(paid, Decimal("1.25"))
 
         def runner(ctx) -> None:
@@ -148,13 +148,13 @@ class ResumeCase(QueueHarness):
         self.assertEqual(self.family()["stage"], "pr", self.family()["parked_reason"])
         self.assertEqual(self.ran[0], ("dev_eval", (5,)))
         self.assertEqual(Path(log).read_text().count("call"), 1)
-        self.assertEqual(Ledger(self.state).spent("claude-2"), paid)
+        self.assertEqual(Ledger(self.state).spent(CREDIT_A), paid)
 
     def test_a_hold_left_by_a_dead_process_is_charged_at_its_worst_case(self) -> None:
         """A2-r1 #44 F4: the call may have been billed before the kill, so it is never just dropped."""
         child = subprocess.Popen([sys.executable, "-c", "pass"])
         child.wait()
-        ledger, lane = self.queue.ledger, CFG.lanes["claude-2"]
+        ledger, lane = self.queue.ledger, CFG.lanes[CREDIT_A]
         holds = {}
         for name, meta in (("orphan", {}), ("live", {}), ("batch", {"request_key": "k"})):
             holds[name], _ = ledger.reserve(lane, HAIKU, Decimal("0.40"), now=NOW, family_id="f1", stage="spec", **meta)
@@ -203,14 +203,14 @@ class ResumeCase(QueueHarness):
             slept.append(seconds)
             clock[0] += timedelta(seconds=seconds)
 
-        self.queue.ledger.park("claude-2", NOW + timedelta(hours=2), "usage limit")
+        self.queue.ledger.park(CREDIT_A, NOW + timedelta(hours=2), "usage limit")
         self.queue.add("f1")
         rows = self.queue.run(runner, sleep=sleep)
         self.assertEqual((rows[0]["status"], slept), ("done", [7200.0]))
         parked = [e for e in self.events if e["event"] == "factory.queue"]
         self.assertEqual([(e["status"], e["until"]) for e in parked], [("parked", (NOW + timedelta(hours=2)).isoformat())])
         self.queue.add("f2")
-        self.queue.ledger.mark_exhausted("claude-2", "credit balance too low")
+        self.queue.ledger.mark_exhausted(CREDIT_A, "credit balance too low")
         rows = self.queue.run(runner, sleep=sleep)
         self.assertEqual(([r["status"] for r in rows], slept, self.events[-1]["until"]), (["done", "queued"], [7200.0], None))
 
@@ -218,7 +218,7 @@ class ResumeCase(QueueHarness):
         """A2-r2 M1: the hold stays for reconcile, and the stage waits before it pays again."""
         clock, slept, calls = [NOW], [], []
         self.queue.now = lambda: clock[0]
-        two_lanes = {"draft": ((Candidate("claude-2", HAIKU), Candidate("gemini-1", "gemini-3.8-flash")),)}
+        two_lanes = {"draft": ((Candidate(CREDIT_A, HAIKU), Candidate(CREDIT_B, "gemini-3.8-flash")),)}
 
         def caller(lane, *args, **kwargs):
             calls.append((lane.id, clock[0]))
@@ -242,11 +242,11 @@ class ResumeCase(QueueHarness):
         self.assertEqual((rows[0]["stage"], rows[0]["attempts"]), ("claimed", 1))
         self.assertIn("reply lost", rows[0]["parked_reason"])
         self.queue.resume(runner)  # straight away: nothing is sent
-        self.assertEqual(calls, [("claude-2", NOW)])
+        self.assertEqual(calls, [(CREDIT_A, NOW)])
         self.assertEqual(len(self.queue.ledger.state()["holds"]), 1)
         rows = self.queue.run(runner, sleep=sleep)
         self.assertEqual((rows[0]["status"], slept), ("done", [float(REPLY_LOST_RECHECK_SECONDS)]))
-        self.assertEqual([lane for lane, _ in calls], ["claude-2", "claude-2"])
+        self.assertEqual([lane for lane, _ in calls], [CREDIT_A, CREDIT_A])
         self.assertEqual(calls[1][1], NOW + timedelta(seconds=REPLY_LOST_RECHECK_SECONDS))
 
     def test_stop_after_the_commit_does_not_rerun_the_stage(self) -> None:
@@ -268,12 +268,12 @@ class ResumeCase(QueueHarness):
 
     def test_stage_changes_reach_the_webhook_with_lane_amounts(self) -> None:
         queue = Queue(self.repo, self.state, cfg=CFG, env=FAKE, grader=grade)
-        queue.ledger.append(lane="claude-2", model="m", mode="standard", cost_usd=Decimal("1.5"))
+        queue.ledger.append(lane=CREDIT_A, model="m", mode="standard", cost_usd=Decimal("1.5"))
 
         def parks_once(ctx) -> None:
             if ctx.stage == "spec" and not self.ran:
                 self.ran.append(ctx.stage)
-                raise QueueError("lane claude-2 exhausted: credit")
+                raise QueueError(f"lane {CREDIT_A} exhausted: credit")
             self.runner(ctx)
 
         with _RecordingServer() as hub:
@@ -287,8 +287,8 @@ class ResumeCase(QueueHarness):
             "claimed", "blocked", "authoring", "authoring", "dev_eval", "heldout_eval", "certified", "pr_open",
         ])
         self.assertEqual({body["group_id"] for body in bodies}, {"f1"})
-        self.assertIn("f1 spec refused: lane claude-2 exhausted: credit; trying again (try 1 of 3)", bodies[1]["note"])
-        self.assertIn("claude-2 spent 1.5 left 188.50", bodies[1]["note"])
+        self.assertIn(f"f1 spec refused: lane {CREDIT_A} exhausted: credit; trying again (try 1 of 3)", bodies[1]["note"])
+        self.assertIn(f"{CREDIT_A} spent 1.5 left 188.50", bodies[1]["note"])
         self.assertIn("cerebras spent 0 left no cap", bodies[1]["note"])
         for value in FAKE.values():
             self.assertNotIn(value, json.dumps(bodies))

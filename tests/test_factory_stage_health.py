@@ -13,7 +13,7 @@ from p90.factory.router import (
     STAGE_HEALTH_THRESHOLD,
     STAGE_HEALTH_WINDOW,
 )
-from tests.test_factory_router import HAIKU, RouterHarness
+from tests.test_factory_router import CREDIT_A, CREDIT_B, HAIKU, RouterHarness
 
 NEMOTRON = "nvidia/nemotron-3-ultra-550b-a55b:free"
 ERNIE = "baidu/ernie-5.5-flash-preview:free"
@@ -98,7 +98,7 @@ class StageHealthRoutingCase(RouterHarness):
     def test_model_family_exclusion_holds_with_demotion(self) -> None:
         self.seed_outcomes("validation_gen", NEMOTRON, passed=1, failed=STAGE_HEALTH_MIN_SAMPLES, prefix="fam")
         router = self.router(
-            ("claude-2", HAIKU),
+            (CREDIT_A, HAIKU),
             ("openrouter", NEMOTRON),
             ("openrouter", ERNIE),
         )
@@ -145,7 +145,7 @@ class StageHealthRoutingCase(RouterHarness):
         # never escalating to Tier 1 Sonnet until that family itself fails twice.
         self.seed_outcomes("spec", HAIKU, passed=0, failed=STAGE_HEALTH_MIN_SAMPLES, prefix="other")
         first = self.router().route("draft", "spec fresh", 100, family_id="f-fresh", stage="spec")
-        self.assertEqual((first.lane, first.model), ("gemini-1", GEMINI))
+        self.assertEqual((first.lane, first.model), (CREDIT_B, GEMINI))
 
         # Even if every Tier 0 model is demoted across other families, f-fresh still stays in Tier 0.
         seen_models = {HAIKU}
@@ -162,7 +162,7 @@ class StageHealthRoutingCase(RouterHarness):
         record_outcome(self.ledger, "f-fresh", "spec", HAIKU, False)
         record_outcome(self.ledger, "f-fresh", "spec", GEMINI, False)
         escalated = self.router().route("draft", "spec escalated", 100, family_id="f-fresh", stage="spec")
-        self.assertEqual((escalated.lane, escalated.model), ("claude-2", SONNET))
+        self.assertEqual((escalated.lane, escalated.model), (CREDIT_A, SONNET))
 
     def test_outcomes_cache_reuses_file_until_appended_and_format_unchanged(self) -> None:
         self.seed_outcomes("validation_gen", NEMOTRON, passed=4, failed=8, prefix="cache")
