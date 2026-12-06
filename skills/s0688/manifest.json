@@ -1,0 +1,337 @@
+{
+  "id": "s0688",
+  "title": "Career/Technical Education Teachers, Secondary School: Maintain accurate and complete student records",
+  "domain": "Educational Instruction and Library Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0688"
+  ],
+  "scope": "Audits and compiles secondary Career and Technical Education student attendance, competency mastery, and documentation records under district policy and state retention regulations.",
+  "tags": [
+    "cte",
+    "student records",
+    "compliance",
+    "education",
+    "records retention"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Review the provided CTE course log and student records. Calculate attendance percentages, earned training hours, competency ratings, compliance standing, and determine record retention schedule and overall audit outcome.",
+  "facts_schema": {
+    "type": "object",
+    "required": [
+      "course_id",
+      "program_type",
+      "required_hours",
+      "skills_required",
+      "students"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "course_id": {
+        "type": "string",
+        "description": "The identifier of the CTE course section including prefix and code (e.g. CTE-WELD-101)"
+      },
+      "program_type": {
+        "type": "string",
+        "enum": [
+          "health_science",
+          "industrial_trades",
+          "agricultural_tech"
+        ],
+        "x-cues": {
+          "health_science": [
+            "Health Science",
+            "health science",
+            "nursing",
+            "clinical"
+          ],
+          "industrial_trades": [
+            "Industrial Trades",
+            "industrial trades",
+            "welding",
+            "manufacturing"
+          ],
+          "agricultural_tech": [
+            "Agricultural Technology",
+            "agricultural tech",
+            "agriscience",
+            "horticulture"
+          ]
+        },
+        "x-task-values": {
+          "6672": [
+            "health_science",
+            "industrial_trades",
+            "agricultural_tech"
+          ]
+        },
+        "description": "The CTE cluster/program category governing retention schedules"
+      },
+      "required_hours": {
+        "type": "number",
+        "description": "Minimum clock hours of contact/lab instruction mandated by district regulations"
+      },
+      "skills_required": {
+        "type": "integer",
+        "description": "Total required industry competency standards to be demonstrated"
+      },
+      "students": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "student_id",
+            "student_name",
+            "attended_hours",
+            "make_up_hours",
+            "make_up_approved",
+            "skills_assessed",
+            "competency_score_pct",
+            "safety_agreement_on_file",
+            "parent_consent_on_file"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "student_id": {
+              "type": "string",
+              "description": "The unique district student ID string"
+            },
+            "student_name": {
+              "type": "string",
+              "description": "The full legal name of the student"
+            },
+            "attended_hours": {
+              "type": "number",
+              "description": "Direct contact hours attended in class/lab"
+            },
+            "make_up_hours": {
+              "type": "number",
+              "description": "Completed supervised make-up lab hours"
+            },
+            "make_up_approved": {
+              "type": "string",
+              "enum": [
+                "yes",
+                "no"
+              ],
+              "x-cues": {
+                "yes": [
+                  "make-up approved",
+                  "approved: yes",
+                  "authorized make-up"
+                ],
+                "no": [
+                  "unapproved make-up",
+                  "approved: no",
+                  "make-up denied"
+                ]
+              },
+              "description": "Whether make up hours received administrative approval"
+            },
+            "skills_assessed": {
+              "type": "integer",
+              "description": "Count of individual competency skills evaluated and certified"
+            },
+            "competency_score_pct": {
+              "type": "number",
+              "x-percent": true,
+              "description": "Cumulative percentage score on verified CTE practical assessments"
+            },
+            "safety_agreement_on_file": {
+              "type": "string",
+              "enum": [
+                "yes",
+                "no"
+              ],
+              "x-cues": {
+                "yes": [
+                  "safety agreement on file",
+                  "safety contract signed",
+                  "safety: yes"
+                ],
+                "no": [
+                  "missing safety agreement",
+                  "safety: no"
+                ]
+              },
+              "description": "Whether the signed laboratory safety protocol agreement is present"
+            },
+            "parent_consent_on_file": {
+              "type": "string",
+              "enum": [
+                "yes",
+                "no"
+              ],
+              "x-cues": {
+                "yes": [
+                  "parent consent on file",
+                  "guardian release signed",
+                  "consent: yes"
+                ],
+                "no": [
+                  "missing consent",
+                  "consent: no"
+                ]
+              },
+              "description": "Whether legal guardian work-based learning consent is on file"
+            }
+          }
+        }
+      }
+    }
+  },
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "course_id",
+      "audited_roster",
+      "summary"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "course_id": {
+        "type": "string",
+        "x-from-fact": "course_id",
+        "description": "The course identifier copied exactly from input"
+      },
+      "audited_roster": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "student_id",
+            "student_name",
+            "attendance_rate_pct",
+            "hours_earned",
+            "attendance_status",
+            "competency_status",
+            "record_compliance"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "student_id": {
+              "type": "string",
+              "x-from-fact": "students[].student_id"
+            },
+            "student_name": {
+              "type": "string",
+              "x-from-fact": "students[].student_name"
+            },
+            "attendance_rate_pct": {
+              "type": "number"
+            },
+            "hours_earned": {
+              "type": "number"
+            },
+            "attendance_status": {
+              "type": "string",
+              "enum": [
+                "satisfactory",
+                "chronic_absenteeism",
+                "truancy_warning"
+              ]
+            },
+            "competency_status": {
+              "type": "string",
+              "enum": [
+                "mastered",
+                "in_progress",
+                "not_proficient"
+              ]
+            },
+            "record_compliance": {
+              "type": "string",
+              "enum": [
+                "compliant",
+                "action_required"
+              ]
+            }
+          }
+        }
+      },
+      "summary": {
+        "type": "object",
+        "required": [
+          "total_enrolled",
+          "fully_compliant_count",
+          "industry_cert_eligible_count",
+          "retention_disposition",
+          "audit_outcome"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "total_enrolled": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "fully_compliant_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "industry_cert_eligible_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "retention_disposition": {
+            "type": "string",
+            "enum": [
+              "archive_5_years",
+              "archive_7_years",
+              "permanent_transcript_archive"
+            ]
+          },
+          "audit_outcome": {
+            "type": "string",
+            "enum": [
+              "certified",
+              "conditional",
+              "non_compliant"
+            ]
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "course_id": "CTE-WELD-201",
+      "program_type": "industrial_trades",
+      "required_hours": 150.0,
+      "skills_required": 12,
+      "students": [
+        {
+          "student_id": "STU-9021",
+          "student_name": "Marcus Vance",
+          "attended_hours": 145.0,
+          "make_up_hours": 10.0,
+          "make_up_approved": "yes",
+          "skills_assessed": 12,
+          "competency_score_pct": 88.5,
+          "safety_agreement_on_file": "yes",
+          "parent_consent_on_file": "yes"
+        },
+        {
+          "student_id": "STU-9022",
+          "student_name": "Elena Rostova",
+          "attended_hours": 120.0,
+          "make_up_hours": 5.0,
+          "make_up_approved": "no",
+          "skills_assessed": 10,
+          "competency_score_pct": 74.0,
+          "safety_agreement_on_file": "yes",
+          "parent_consent_on_file": "no"
+        }
+      ]
+    }
+  ],
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "6672"
+  ]
+}
