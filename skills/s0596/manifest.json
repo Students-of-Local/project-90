@@ -1,0 +1,384 @@
+{
+  "id": "s0596",
+  "title": "Title Examiners, Abstractors, and Searchers: Read search requests to ascertain types of title evidence required",
+  "domain": "Legal Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0596"
+  ],
+  "scope": "Reads title search requests, ascertains required title evidence types, and extracts property descriptions and involved parties.",
+  "tags": [
+    "title search",
+    "real estate",
+    "legal",
+    "abstractor"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Read the title search request order, identify the required title evidence types, and extract the property description and involved parties as JSON.",
+  "facts_schema": {
+    "type": "object",
+    "required": [
+      "order_number",
+      "search_type",
+      "check_taxes",
+      "check_judgments",
+      "check_easements",
+      "parcel_id",
+      "street_address",
+      "legal_description",
+      "parties"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "order_number": {
+        "type": "string",
+        "description": "The tracking or order number of the search request (e.g. `TS-2026-0814`)."
+      },
+      "search_type": {
+        "type": "string",
+        "enum": [
+          "full_search",
+          "two_owner_search",
+          "current_owner_search",
+          "update_search"
+        ],
+        "description": "The scope of title investigation requested.",
+        "x-cues": {
+          "full_search": [
+            "Full 40-Year Search",
+            "Full 50-Year Search",
+            "Full Title Search",
+            "comprehensive chain of title"
+          ],
+          "two_owner_search": [
+            "Two-Owner Search",
+            "Two Owner Title Search",
+            "prior two grantors"
+          ],
+          "current_owner_search": [
+            "Current Owner Search",
+            "Single Owner Search",
+            "present deed holder only"
+          ],
+          "update_search": [
+            "Date-Down Search",
+            "Bring-Down Search",
+            "Title Update Search",
+            "policy update"
+          ]
+        },
+        "x-task-values": {
+          "9232": [
+            "full_search",
+            "two_owner_search",
+            "current_owner_search",
+            "update_search"
+          ]
+        }
+      },
+      "check_taxes": {
+        "type": "string",
+        "enum": [
+          "yes",
+          "no"
+        ],
+        "description": "Whether property tax and assessment verification is requested (`yes` or `no`).",
+        "x-cues": {
+          "yes": [
+            "verify property taxes",
+            "include tax certificate",
+            "tax status check required",
+            "county tax verification: yes"
+          ],
+          "no": [
+            "exclude tax status",
+            "no tax verification needed",
+            "county tax verification: no"
+          ]
+        },
+        "x-task-values": {
+          "9232": [
+            "yes",
+            "no"
+          ]
+        }
+      },
+      "check_judgments": {
+        "type": "string",
+        "enum": [
+          "yes",
+          "no"
+        ],
+        "description": "Whether court judgment docket and lien records check is required (`yes` or `no`).",
+        "x-cues": {
+          "yes": [
+            "search judgment dockets",
+            "run judgment and lien search",
+            "check municipal/court judgments",
+            "judgment docket check: yes"
+          ],
+          "no": [
+            "skip judgment search",
+            "no court docket review",
+            "judgment docket check: no"
+          ]
+        },
+        "x-task-values": {
+          "9232": [
+            "yes",
+            "no"
+          ]
+        }
+      },
+      "check_easements": {
+        "type": "string",
+        "enum": [
+          "yes",
+          "no"
+        ],
+        "description": "Whether subdivision plat, easement, and restriction review is requested (`yes` or `no`).",
+        "x-cues": {
+          "yes": [
+            "plat and easement search required",
+            "review covenants and easements",
+            "examine recorded plats",
+            "easement review: yes"
+          ],
+          "no": [
+            "easement check not required",
+            "omit plat/easement review",
+            "easement review: no"
+          ]
+        },
+        "x-task-values": {
+          "9232": [
+            "yes",
+            "no"
+          ]
+        }
+      },
+      "parcel_id": {
+        "type": "string",
+        "description": "The assessor's tax parcel identification number (`041-890-12-00`)."
+      },
+      "street_address": {
+        "type": "string",
+        "description": "The physical street address of the subject property."
+      },
+      "legal_description": {
+        "type": "string",
+        "description": "The formal metes-and-bounds or lot/block legal description of the property."
+      },
+      "parties": {
+        "type": "array",
+        "description": "List of parties named in the search request along with their legal roles.",
+        "items": {
+          "type": "object",
+          "required": [
+            "name",
+            "role"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "name": {
+              "type": "string",
+              "description": "Full legal name of the individual or entity."
+            },
+            "role": {
+              "type": "string",
+              "enum": [
+                "grantor",
+                "grantee",
+                "borrower",
+                "buyer",
+                "seller",
+                "lender"
+              ],
+              "description": "The role of the party in the transaction or title record.",
+              "x-cues": {
+                "grantor": [
+                  "grantor",
+                  "deeding party"
+                ],
+                "grantee": [
+                  "grantee",
+                  "vesting party"
+                ],
+                "borrower": [
+                  "borrower",
+                  "mortgagor"
+                ],
+                "buyer": [
+                  "buyer",
+                  "purchaser"
+                ],
+                "seller": [
+                  "seller",
+                  "vendor"
+                ],
+                "lender": [
+                  "lender",
+                  "mortgagee",
+                  "financial institution"
+                ]
+              },
+              "x-task-values": {
+                "9232": [
+                  "grantor",
+                  "grantee",
+                  "borrower",
+                  "buyer",
+                  "seller",
+                  "lender"
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "order_number",
+      "search_type_requested",
+      "evidence_types_required",
+      "property_description",
+      "parties"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "order_number": {
+        "type": "string",
+        "x-from-fact": "order_number"
+      },
+      "search_type_requested": {
+        "type": "string",
+        "enum": [
+          "full_search",
+          "two_owner_search",
+          "current_owner_search",
+          "update_search"
+        ]
+      },
+      "evidence_types_required": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "enum": [
+            "deed_records",
+            "open_mortgages_and_liens",
+            "property_tax_status",
+            "judgment_and_lien_docket",
+            "plat_and_easement_records",
+            "date_down_endorsement"
+          ]
+        }
+      },
+      "property_description": {
+        "type": "object",
+        "required": [
+          "parcel_id",
+          "street_address",
+          "legal_description"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "parcel_id": {
+            "type": "string",
+            "x-from-fact": "parcel_id"
+          },
+          "street_address": {
+            "type": "string",
+            "x-from-fact": "street_address"
+          },
+          "legal_description": {
+            "type": "string",
+            "x-from-fact": "legal_description"
+          }
+        }
+      },
+      "parties": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "name",
+            "role"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "name": {
+              "type": "string",
+              "x-from-fact": "parties[].name"
+            },
+            "role": {
+              "type": "string",
+              "enum": [
+                "grantor",
+                "grantee",
+                "borrower",
+                "buyer",
+                "seller",
+                "lender"
+              ]
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "order_number": "TS-2026-0814",
+      "search_type": "full_search",
+      "check_taxes": "yes",
+      "check_judgments": "yes",
+      "check_easements": "no",
+      "parcel_id": "041-890-12-00",
+      "street_address": "1044 Crescent Ridge Road, Lakewood, CO 80214",
+      "legal_description": "Lot 12, Block 4, Meadow Vista Estates Filing No. 2, County of Jefferson, State of Colorado",
+      "parties": [
+        {
+          "name": "Eleanor Vance",
+          "role": "seller"
+        },
+        {
+          "name": "Thomas Sterling",
+          "role": "buyer"
+        },
+        {
+          "name": "Apex Mutual Mortgage LLC",
+          "role": "lender"
+        }
+      ]
+    },
+    {
+      "order_number": "UPD-9941",
+      "search_type": "update_search",
+      "check_taxes": "no",
+      "check_judgments": "no",
+      "check_easements": "no",
+      "parcel_id": "98-102-33A",
+      "street_address": "450 Commercial Boulevard, Tampa, FL 33602",
+      "legal_description": "South 100 feet of Lot 7, Block 14, Bayview Subdivision, Hillsborough County, Florida",
+      "parties": [
+        {
+          "name": "Harbor Point Logistics LLC",
+          "role": "borrower"
+        }
+      ]
+    }
+  ],
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "9232"
+  ]
+}
