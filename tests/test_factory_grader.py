@@ -533,6 +533,27 @@ class CertifiedStage(Harness):
             self.grade("certified")
         self.assertEqual(len(self.router.calls), 2)
 
+    def test_pre_cutover_gemini_and_sonnet_verdicts_remain_valid_per_rubric_9b(self) -> None:
+        """RUBRIC.md 9b: persisted verdicts from the prior gemini-3.8-flash / claude-sonnet-5-5 pair stay valid."""
+        block = COVERAGE_BLOCK.search((self.worktree / "research/frame/COVERAGE.md").read_text()).group(1).strip()
+        sha = attempts.skill_sha256(self.worktree / SKILL)
+        prompt_sha = hashlib.sha256(block.encode()).hexdigest()
+        private = Grader(router=self.router, state=self.state).folder(FAMILY_ID) / "coverage.jsonl"
+        # Harness spec author is claude-haiku-5-5 (anthropic), so prior checker was gemini-3.8-flash.
+        prior_rows = [
+            {"task_id": t["task_id"], "sample_no": t["sample_no"], "skill": FAMILY_ID, "verdict": "represents",
+             "skill_sha256": sha, "prompt_sha256": prompt_sha, "model": "gemini-3.8-flash", "reason": "pre-cutover"}
+            for t in self.fam["tasks"]
+        ]
+        write_jsonl(private, prior_rows)
+        self.grade("certified")
+        self.assertEqual(self.certified, [FAMILY_ID])
+        self.assertEqual(self.router.calls, [])
+        # A same-family claude-sonnet-5-5 row on an anthropic-authored skill is still rejected.
+        write_jsonl(private, [{**r, "model": "claude-sonnet-5-5"} for r in prior_rows])
+        with self.assertRaisesRegex(HeldoutFailed, "samples 10, 11 not represented"):
+            self.grade("certified")
+
     def test_a_rewind_keeps_the_earlier_verdicts_in_the_worktree_log(self) -> None:
         """A coverage rebuild resets the worktree to its claim, dropping the log; the private copy restores it, so
         the rebuilt family's PR still shows the earlier failed verdict. The old row, for another skill hash, binds

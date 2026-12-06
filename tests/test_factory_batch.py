@@ -232,10 +232,7 @@ class BatchCase(RouterHarness):
             ("openrouter", "baidu/ernie-5.5-flash-preview:free", "standard"),
             ("huggingface", "meta-llama/Llama-3.2-3B-Instruct", "standard"),
         ]
-        self.assertEqual([[(c.lane, c.model, c.mode) for c in tier] for tier in cascade["draft"]], [
-            tail,
-            [("cursor-cli", "grok-4.7-medium", "standard")],
-        ])
+        self.assertEqual([[(c.lane, c.model, c.mode) for c in tier] for tier in cascade["draft"]], [tail])
         self.assertEqual([[(c.lane, c.model, c.mode) for c in tier] for tier in cascade["bulk_label"]], [tail])
         self.assertEqual([[(c.lane, c.model, c.mode) for c in tier] for tier in cascade["coverage_grok"]], [
             [("cursor-cli", "grok-4.7-medium", "standard")],

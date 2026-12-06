@@ -184,9 +184,8 @@ class AllowedLanes(unittest.TestCase):
             ("cerebras", "gpt-oss-120b"),
             ("cloudflare", "@cf/openai/gpt-oss-20b"),
         ])
-        self.assertEqual([(c.lane, c.model) for c in cascade["draft"][1]], [
-            ("cursor-cli", "grok-4.7-medium"),
-        ])
+        for kind in ("draft", "bulk_label", "heldout_gen_not_anthropic", "heldout_gen_not_google", "validation_gen"):
+            self.assertEqual(len(cascade[kind]), 1, kind)
         # cursor-cli is always a candidate in every multi-lane kind, including heldout_gen_not_google.
         for kind in ("draft", "bulk_label", "heldout_gen_not_anthropic", "heldout_gen_not_google", "validation_gen"):
             lanes_in_kind = {c.lane for tier in cascade[kind] for c in tier}
