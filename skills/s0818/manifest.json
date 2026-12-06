@@ -1,0 +1,456 @@
+{
+  "id": "s0818",
+  "title": "Veterinarians: Perform administrative or business management tasks, such as scheduling appointments, accepting payments",
+  "domain": "Healthcare Practitioners and Technical Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0818"
+  ],
+  "scope": "Processes veterinary administrative operations: verifies appointment scheduling availability, calculates invoice balances and payment statuses, calculates budget totals and variance, and applies record archiving rules.",
+  "tags": [
+    "veterinary",
+    "administration",
+    "appointments",
+    "invoicing",
+    "budgeting",
+    "records"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Perform veterinary administrative and business management tasks including scheduling appointments, reconciling payments, computing budget variance, and auditing business records.",
+  "facts_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "clinic_name",
+      "booked_slots",
+      "appointment_requests",
+      "client_invoices",
+      "budget_period",
+      "budget_line_items",
+      "records"
+    ],
+    "properties": {
+      "clinic_name": {
+        "type": "string",
+        "description": "the full legal clinic or practice name"
+      },
+      "booked_slots": {
+        "type": "array",
+        "description": "list of existing appointment slot date-times that are already booked",
+        "items": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "appointment_requests": {
+        "type": "array",
+        "description": "incoming client appointment booking requests",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "appointment_id",
+            "patient_name",
+            "requested_slot"
+          ],
+          "properties": {
+            "appointment_id": {
+              "type": "string",
+              "description": "unique appointment identifier with APT prefix"
+            },
+            "patient_name": {
+              "type": "string",
+              "description": "name of the animal patient"
+            },
+            "requested_slot": {
+              "type": "string",
+              "format": "date-time",
+              "description": "requested date and time in UTC format"
+            }
+          }
+        }
+      },
+      "client_invoices": {
+        "type": "array",
+        "description": "client billing invoices and payments received",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "invoice_id",
+            "client_name",
+            "billed_amount",
+            "amount_paid"
+          ],
+          "properties": {
+            "invoice_id": {
+              "type": "string",
+              "description": "unique invoice identifier with INV prefix"
+            },
+            "client_name": {
+              "type": "string",
+              "description": "full client owner name"
+            },
+            "billed_amount": {
+              "type": "number",
+              "description": "total billed amount in dollars"
+            },
+            "amount_paid": {
+              "type": "number",
+              "description": "total payment amount received in dollars"
+            }
+          }
+        }
+      },
+      "budget_period": {
+        "type": "string",
+        "description": "budget accounting period string such as fiscal quarter or year"
+      },
+      "budget_line_items": {
+        "type": "array",
+        "description": "clinic operating expense budget lines",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "category",
+            "budgeted_amount",
+            "actual_amount"
+          ],
+          "properties": {
+            "category": {
+              "type": "string",
+              "enum": [
+                "pharmaceuticals",
+                "surgical_supplies",
+                "facility_lease",
+                "staff_payroll"
+              ],
+              "x-cues": {
+                "pharmaceuticals": [
+                  "pharmaceuticals",
+                  "medications",
+                  "drugs"
+                ],
+                "surgical_supplies": [
+                  "surgical supplies",
+                  "instruments",
+                  "consumables"
+                ],
+                "facility_lease": [
+                  "facility lease",
+                  "rent",
+                  "building occupancy"
+                ],
+                "staff_payroll": [
+                  "staff payroll",
+                  "technician wages",
+                  "payroll"
+                ]
+              },
+              "x-task-values": {
+                "18534": [
+                  "pharmaceuticals",
+                  "surgical_supplies",
+                  "facility_lease",
+                  "staff_payroll"
+                ]
+              },
+              "description": "budget line expense category"
+            },
+            "budgeted_amount": {
+              "type": "number",
+              "description": "planned budget appropriation in dollars"
+            },
+            "actual_amount": {
+              "type": "number",
+              "description": "actual disbursed expenditure in dollars"
+            }
+          }
+        }
+      },
+      "records": {
+        "type": "array",
+        "description": "veterinary business and medical record files being audited",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "record_id",
+            "document_type",
+            "age_in_years",
+            "minimum_retention_years"
+          ],
+          "properties": {
+            "record_id": {
+              "type": "string",
+              "description": "unique record code with REC prefix"
+            },
+            "document_type": {
+              "type": "string",
+              "enum": [
+                "medical_history",
+                "narcotics_log",
+                "tax_receipt"
+              ],
+              "x-cues": {
+                "medical_history": [
+                  "patient medical history",
+                  "clinical encounter record",
+                  "medical record"
+                ],
+                "narcotics_log": [
+                  "controlled substance log",
+                  "DEA narcotics log",
+                  "drug registry"
+                ],
+                "tax_receipt": [
+                  "sales tax register",
+                  "tax receipt",
+                  "tax audit filing"
+                ]
+              },
+              "x-task-values": {
+                "18534": [
+                  "medical_history",
+                  "narcotics_log",
+                  "tax_receipt"
+                ]
+              },
+              "description": "classification of veterinary practice document"
+            },
+            "age_in_years": {
+              "type": "integer",
+              "description": "number of full years elapsed since record creation"
+            },
+            "minimum_retention_years": {
+              "type": "integer",
+              "description": "statutory or clinic retention requirement in years"
+            }
+          }
+        }
+      }
+    }
+  },
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "clinic_name",
+      "scheduled_appointments",
+      "payment_reconciliation",
+      "budget_analysis",
+      "records_management"
+    ],
+    "properties": {
+      "clinic_name": {
+        "type": "string",
+        "x-from-fact": "clinic_name",
+        "description": "the clinic name copied unchanged"
+      },
+      "scheduled_appointments": {
+        "type": "array",
+        "description": "scheduled outcome for each requested appointment in order",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "appointment_id",
+            "patient_name",
+            "booking_status"
+          ],
+          "properties": {
+            "appointment_id": {
+              "type": "string",
+              "x-from-fact": "appointment_requests[].appointment_id",
+              "description": "appointment identifier"
+            },
+            "patient_name": {
+              "type": "string",
+              "x-from-fact": "appointment_requests[].patient_name",
+              "description": "patient name"
+            },
+            "booking_status": {
+              "type": "string",
+              "enum": [
+                "scheduled",
+                "conflict_declined"
+              ],
+              "description": "booking decision status"
+            }
+          }
+        }
+      },
+      "payment_reconciliation": {
+        "type": "array",
+        "description": "reconciliation result for each invoice in order",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "invoice_id",
+            "client_name",
+            "balance_due",
+            "reconciliation_status"
+          ],
+          "properties": {
+            "invoice_id": {
+              "type": "string",
+              "x-from-fact": "client_invoices[].invoice_id",
+              "description": "invoice identifier"
+            },
+            "client_name": {
+              "type": "string",
+              "x-from-fact": "client_invoices[].client_name",
+              "description": "client name"
+            },
+            "balance_due": {
+              "type": "number",
+              "description": "remaining balance due in dollars"
+            },
+            "reconciliation_status": {
+              "type": "string",
+              "enum": [
+                "settled",
+                "partial_pending",
+                "overpaid"
+              ],
+              "description": "payment reconciliation status"
+            }
+          }
+        }
+      },
+      "budget_analysis": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "budget_period",
+          "total_actual",
+          "total_budgeted",
+          "net_variance",
+          "variance_classification"
+        ],
+        "properties": {
+          "budget_period": {
+            "type": "string",
+            "x-from-fact": "budget_period",
+            "description": "budget accounting period string"
+          },
+          "total_actual": {
+            "type": "number",
+            "description": "sum of actual expenses in dollars"
+          },
+          "total_budgeted": {
+            "type": "number",
+            "description": "sum of budgeted amounts in dollars"
+          },
+          "net_variance": {
+            "type": "number",
+            "description": "actual minus budgeted in dollars"
+          },
+          "variance_classification": {
+            "type": "string",
+            "enum": [
+              "under_budget",
+              "on_budget",
+              "over_budget"
+            ],
+            "description": "variance result classification"
+          }
+        }
+      },
+      "records_management": {
+        "type": "array",
+        "description": "retention determination for audited records in order",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "record_id",
+            "document_type",
+            "retention_action"
+          ],
+          "properties": {
+            "record_id": {
+              "type": "string",
+              "x-from-fact": "records[].record_id",
+              "description": "record identifier"
+            },
+            "document_type": {
+              "type": "string",
+              "enum": [
+                "medical_history",
+                "narcotics_log",
+                "tax_receipt"
+              ],
+              "x-from-fact": "records[].document_type",
+              "description": "type of veterinary business document"
+            },
+            "retention_action": {
+              "type": "string",
+              "enum": [
+                "retain",
+                "archive"
+              ],
+              "description": "business record action"
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "clinic_name": "Oakridge Veterinary Hospital",
+      "booked_slots": [
+        "2026-05-10T09:00:00Z"
+      ],
+      "appointment_requests": [
+        {
+          "appointment_id": "APT-101",
+          "patient_name": "Barnaby",
+          "requested_slot": "2026-05-10T09:00:00Z"
+        },
+        {
+          "appointment_id": "APT-102",
+          "patient_name": "Luna",
+          "requested_slot": "2026-05-10T10:00:00Z"
+        }
+      ],
+      "client_invoices": [
+        {
+          "invoice_id": "INV-501",
+          "client_name": "Arthur Pendelton",
+          "billed_amount": 150.0,
+          "amount_paid": 150.0
+        }
+      ],
+      "budget_period": "2026-Q1",
+      "budget_line_items": [
+        {
+          "category": "surgical_supplies",
+          "budgeted_amount": 1200.0,
+          "actual_amount": 1150.0
+        }
+      ],
+      "records": [
+        {
+          "record_id": "REC-901",
+          "document_type": "narcotics_log",
+          "age_in_years": 4,
+          "minimum_retention_years": 3
+        }
+      ]
+    }
+  ],
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "18534"
+  ]
+}
