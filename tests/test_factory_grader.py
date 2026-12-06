@@ -534,23 +534,35 @@ class CertifiedStage(Harness):
         self.assertEqual(len(self.router.calls), 2)
 
     def test_pre_cutover_gemini_and_sonnet_verdicts_remain_valid_per_rubric_9b(self) -> None:
-        """RUBRIC.md 9b: persisted verdicts from the prior gemini-3.8-flash / claude-sonnet-5-5 pair stay valid."""
+        """RUBRIC.md 9b + AMENDMENTS.md: persisted verdicts from the prior gemini-3.8-flash / claude-sonnet-5-5 pair stay valid."""
         block = COVERAGE_BLOCK.search((self.worktree / "research/frame/COVERAGE.md").read_text()).group(1).strip()
         sha = attempts.skill_sha256(self.worktree / SKILL)
         prompt_sha = hashlib.sha256(block.encode()).hexdigest()
         private = Grader(router=self.router, state=self.state).folder(FAMILY_ID) / "coverage.jsonl"
-        # Harness spec author is claude-haiku-5-5 (anthropic), so prior checker was gemini-3.8-flash.
-        prior_rows = [
-            {"task_id": t["task_id"], "sample_no": t["sample_no"], "skill": FAMILY_ID, "verdict": "represents",
-             "skill_sha256": sha, "prompt_sha256": prompt_sha, "model": "gemini-3.8-flash", "reason": "pre-cutover"}
-            for t in self.fam["tasks"]
-        ]
-        write_jsonl(private, prior_rows)
+
+        def make_rows(model: str) -> list[dict]:
+            return [
+                {"task_id": t["task_id"], "sample_no": t["sample_no"], "skill": FAMILY_ID, "verdict": "represents",
+                 "skill_sha256": sha, "prompt_sha256": prompt_sha, "model": model, "reason": "pre-cutover"}
+                for t in self.fam["tasks"]
+            ]
+
+        # Anthropic spec author (claude-haiku-5-5): prior checker was gemini-3.8-flash; claude-sonnet-5-5 rejected.
+        write_jsonl(private, make_rows("gemini-3.8-flash"))
         self.grade("certified")
-        self.assertEqual(self.certified, [FAMILY_ID])
-        self.assertEqual(self.router.calls, [])
-        # A same-family claude-sonnet-5-5 row on an anthropic-authored skill is still rejected.
-        write_jsonl(private, [{**r, "model": "claude-sonnet-5-5"} for r in prior_rows])
+        self.assertEqual((self.certified, self.router.calls), ([FAMILY_ID], []))
+        write_jsonl(private, make_rows("claude-sonnet-5-5"))
+        with self.assertRaisesRegex(HeldoutFailed, "samples 10, 11 not represented"):
+            self.grade("certified")
+
+        # Non-anthropic spec author (gpt-oss-120b): prior checker was claude-sonnet-5-5; gemini-3.8-flash rejected.
+        self.router = FakeRouter(self.root / "ledger-non-anthropic", [])
+        record_outcome(self.router.ledger, FAMILY_ID, "spec", "gpt-oss-120b", True)
+        self.certified = []
+        write_jsonl(private, make_rows("claude-sonnet-5-5"))
+        self.grade("certified")
+        self.assertEqual((self.certified, self.router.calls), ([FAMILY_ID], []))
+        write_jsonl(private, make_rows("gemini-3.8-flash"))
         with self.assertRaisesRegex(HeldoutFailed, "samples 10, 11 not represented"):
             self.grade("certified")
 
