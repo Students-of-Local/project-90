@@ -20,11 +20,12 @@ KINDS = ("free", "credit", "subscription")
 CLI_PROVIDERS = ("cursor-cli",)
 # The Claude CLI may not be used by the factory (owner, 2026-12-01).
 # claude-1 (P90_CLAUDE_1_KEY) and synthetic (P90_SYNTHETIC_KEY) were removed from the factory (owner, 2026-12-02).
-# Anthropic API lanes are restricted to existing prepaid credit lanes with an explicit positive budget_usd;
+# claude-2 (P90_CLAUDE_2_KEY) and gemini-1 (P90_GEMINI_1_KEY) were removed from the factory (owner, 2026-12-05).
+# Anthropic API lanes are restricted to prepaid credit lanes with an explicit positive budget_usd;
 # paid Anthropic plans/subscriptions stay refused (owner, 2026-12-01).
 FORBIDDEN_PROVIDERS = ("claude-cli",)
-FORBIDDEN_LANES = ("claude-1", "synthetic")
-FORBIDDEN_KEY_ENVS = ("P90_CLAUDE_1_KEY", "P90_SYNTHETIC_KEY")
+FORBIDDEN_LANES = ("claude-1", "claude-2", "gemini-1", "synthetic")
+FORBIDDEN_KEY_ENVS = ("P90_CLAUDE_1_KEY", "P90_CLAUDE_2_KEY", "P90_GEMINI_1_KEY", "P90_SYNTHETIC_KEY")
 CREDIT_ONLY_PROVIDERS = ("anthropic",)
 PROVIDERS = ("anthropic", "gemini", "openai", *CLI_PROVIDERS)
 MILLION = Decimal(1_000_000)
@@ -205,7 +206,7 @@ def _lane(lane_id: str, row: dict) -> Lane:
     except (KeyError, TypeError) as exc:
         raise ConfigError(f"Bad lane {lane_id!r}: {exc}") from None
     if removed := removed_reason(lane):
-        raise ConfigError(f"{removed[0].upper()}{removed[1:]} (owner, 2026-12-02).")
+        raise ConfigError(f"{removed[0].upper()}{removed[1:]} (owner, 2026-12-05).")
     if lane.provider in FORBIDDEN_PROVIDERS:
         raise ConfigError(f"Lane {lane_id!r}: the Claude CLI may not be used by the factory (owner, 2026-12-01).")
     if lane.provider in CREDIT_ONLY_PROVIDERS and (lane.kind != "credit" or lane.budget_usd <= 0):

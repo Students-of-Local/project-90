@@ -547,7 +547,7 @@ def heldout_values(lines: Iterable[str]) -> tuple[set[str], set[str]]:
 STEP_WORDS = {
     "draft": "do this step", "bulk_label": "label its cases", "validation_gen": "write its validation cases",
     "heldout_gen_not_anthropic": "write its blind test cases", "heldout_gen_not_google": "write its blind test cases",
-    "coverage_sonnet": "check its coverage", "coverage_gemini": "check its coverage",
+    "coverage_grok": "check its coverage", "coverage_ernie": "check its coverage",
 }
 # Refusals that never clear by themselves: a person has to add a key, open or fund a lane, or change its models.
 PERSON_CODES = frozenset({"disabled", "expired", "model", "budget", "no_key", "not_free", "exhausted"})

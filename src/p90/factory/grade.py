@@ -63,17 +63,29 @@ COVERAGE_RESPONSE_SCHEMA = {
     },
     "required": ["task_id", "verdict", "reason"],
 }
-# RUBRIC.md item 9b: gemini-3.8-flash when a Claude model wrote skill text, else claude-sonnet-5-5. (family, kind, model)
-CHECKERS = (("anthropic", "coverage_sonnet", "claude-sonnet-5-5"), ("google", "coverage_gemini", "gemini-3.8-flash"))
+# RUBRIC.md item 9b: baidu/ernie-5.5-flash-preview:free when an xAI model wrote skill text, else grok-4.7-medium. (family, kind, model)
+CHECKERS = (
+    ("xai", "coverage_grok", "grok-4.7-medium"),
+    ("baidu", "coverage_ernie", "baidu/ernie-5.5-flash-preview:free"),
+)
 
 
 def coverage_checker(authors: Iterable[str]) -> tuple[str, str]:
-    """RUBRIC.md item 9b: gemini-3.8-flash when any Claude model wrote skill text, else claude-sonnet-5-5."""
+    """RUBRIC.md item 9b: baidu/ernie-5.5-flash-preview:free when any xAI model wrote skill text, else grok-4.7-medium."""
     families = {model_family(model) for model in authors}
     if "unknown" in families:
         raise QueueError("unknown author family")
     by_family = {family: (kind, model) for family, kind, model in CHECKERS}
-    return by_family["google"] if "anthropic" in families else by_family["anthropic"]
+    return by_family["baidu"] if "xai" in families else by_family["xai"]
+
+
+def accepted_coverage_models(authors: Iterable[str]) -> frozenset[str]:
+    """Models whose persisted `represents` verdict satisfies RUBRIC.md item 9b, including the pre-2026-12-05 pair."""
+    author_list = list(authors)
+    _, current = coverage_checker(author_list)
+    families = {model_family(model) for model in author_list}
+    legacy = "gemini-3.8-flash" if "anthropic" in families else "claude-sonnet-5-5"
+    return frozenset({current, legacy})
 
 
 def coverage_user_text(system: str, task_id: str, title: str, onet_soc: str, statement: str,
@@ -352,7 +364,9 @@ class Grader:
 
     def coverage(self, root: Path, sid: str, family: dict) -> list[str]:
         """RUBRIC.md item 9b: one verdict per (task, skill hash, prompt); the first one binds."""
-        kind, checker = coverage_checker(Author(router=self.router).skill_text_authors(sid))
+        authors = Author(router=self.router).skill_text_authors(sid)
+        kind, checker = coverage_checker(authors)
+        accepted = accepted_coverage_models(authors)
         base, here = base_file(root, COVERAGE_PROMPT.as_posix(), family["id"]), root / COVERAGE_PROMPT
         block = COVERAGE_BLOCK.search(base.decode("utf-8")) if base is not None else None
         if block is None or here.is_symlink() or not here.is_file() or here.read_bytes() != base:
@@ -393,9 +407,9 @@ class Grader:
             append_jsonl(log, row)
             bound[tid] = row
         # The first logged verdict binds whatever model gave it (RUBRIC.md 9b), but only a "represents" from the
-        # checker 9b names counts: a verdict from another checker (as #169 briefly ran) spends the pair, not done.
+        # checker 9b names (or the pre-2026-12-05 Claude/Gemini pair for prior verdicts) counts.
         return [str(t["sample_no"]) for t in family["tasks"]
-                if (bound[t["task_id"]]["verdict"], bound[t["task_id"]].get("model")) != ("represents", checker)]
+                if bound[t["task_id"]]["verdict"] != "represents" or bound[t["task_id"]].get("model") not in accepted]
 
     def sh(self, argv: list[str], cwd: Path, stdin: str | None = None) -> str:
         full = ["git", *GIT_SAFE, *argv[1:]] if argv[0] == "git" else argv

@@ -67,28 +67,23 @@ CFG = replace(_REAL_CFG, lanes={
     },
 })
 _REAL_CASCADE = load_cascade(CFG)
-
-
-def _tail(tier: tuple[Candidate, ...]) -> tuple[Candidate, ...]:
-    return tuple(c for c in tier if c.lane not in {"claude-2", "gemini-1"})
-
-
+_GROK_TIER = (Candidate("cursor-cli", "grok-4.7-medium"),)
 CREDIT_CASCADE = {
     **_REAL_CASCADE,
     "draft": (
-        (Candidate(CREDIT_A, HAIKU, mode="batch"), Candidate(CREDIT_B, "gemini-3.8-flash", mode="batch"), *_tail(_REAL_CASCADE["draft"][0])),
-        (Candidate(CREDIT_A, "claude-sonnet-5-5", thinking=2048, mode="batch"), Candidate(CREDIT_B, "gemini-3.8-flash", thinking=2048, mode="batch"), *_tail(_REAL_CASCADE["draft"][1])),
+        (Candidate(CREDIT_A, HAIKU, mode="batch"), Candidate(CREDIT_B, "gemini-3.8-flash", mode="batch"), *_REAL_CASCADE["draft"][0]),
+        (Candidate(CREDIT_A, "claude-sonnet-5-5", thinking=2048, mode="batch"), Candidate(CREDIT_B, "gemini-3.8-flash", thinking=2048, mode="batch"), *_GROK_TIER),
     ),
     "bulk_label": (
-        (Candidate(CREDIT_A, HAIKU, mode="batch"), Candidate(CREDIT_B, LITE, mode="batch"), *_tail(_REAL_CASCADE["bulk_label"][0])),
+        (Candidate(CREDIT_A, HAIKU, mode="batch"), Candidate(CREDIT_B, LITE, mode="batch"), *_REAL_CASCADE["bulk_label"][0]),
     ),
     "heldout_gen_not_anthropic": (
-        (Candidate(CREDIT_B, "gemini-3.8-flash", mode="batch"), *_tail(_REAL_CASCADE["heldout_gen_not_anthropic"][0])),
-        (Candidate(CREDIT_B, "gemini-3.8-flash", thinking=2048, mode="batch"), *_tail(_REAL_CASCADE["heldout_gen_not_anthropic"][1])),
+        (Candidate(CREDIT_B, "gemini-3.8-flash", mode="batch"), *_REAL_CASCADE["heldout_gen_not_anthropic"][0]),
+        (Candidate(CREDIT_B, "gemini-3.8-flash", thinking=2048, mode="batch"), *_GROK_TIER),
     ),
     "heldout_gen_not_google": (
-        (Candidate(CREDIT_A, HAIKU, mode="batch"), *_tail(_REAL_CASCADE["heldout_gen_not_google"][0])),
-        (Candidate(CREDIT_A, "claude-sonnet-5-5", thinking=2048, mode="batch"), *_tail(_REAL_CASCADE["heldout_gen_not_google"][1])),
+        (Candidate(CREDIT_A, HAIKU, mode="batch"), *_REAL_CASCADE["heldout_gen_not_google"][0]),
+        (Candidate(CREDIT_A, "claude-sonnet-5-5", thinking=2048, mode="batch"), *_GROK_TIER),
     ),
 }
 NOW = datetime(2026, 12, 1, tzinfo=timezone.utc)
@@ -143,6 +138,30 @@ class RouterHarness(unittest.TestCase):
         return caught.exception.refused[0][2]
 
 class RouterCase(RouterHarness):
+    def test_real_default_cascade_routes_without_removed_credit_lanes(self) -> None:
+        real_cfg = load_lanes()
+        real_router = Router(
+            real_cfg, None, self.ledger, env=FAKE, caller=self.caller, now=lambda: self.clock,
+            sleep=self.waits.append, jitter=lambda: 0.5, batch=(self.submit, self.poll), batch_wait=0,
+        )
+        result = real_router.route("draft", "hello", 500, family_id="f1", stage="spec")
+        self.assertEqual((result.lane, result.model, result.cost_usd), ("cursor-cli", "grok-4.7-medium", D(0)))
+        self.assertEqual(load_cascade(real_cfg)["bulk_label"][0][0].lane, "cursor-cli")
+        # After two gate failures, heldout_gen_not_* with avoid={'xai'} and draft with cursor-cli parked
+        # stay on the single tier and fall back to cerebras instead of stranding on an xai-only tier 1.
+        for kind in ("heldout_gen_not_anthropic", "heldout_gen_not_google"):
+            record_outcome(self.ledger, f"fam-{kind}", "heldout_gen", "gpt-oss-120b", False)
+            record_outcome(self.ledger, f"fam-{kind}", "heldout_gen", "gpt-oss-120b", False)
+            fallback = real_router.route(
+                kind, "write cases", 500, family_id=f"fam-{kind}", stage="heldout_gen", avoid=frozenset({"xai"}),
+            )
+            self.assertEqual((fallback.lane, fallback.model), ("cerebras", "gpt-oss-120b"), kind)
+        self.ledger.park("cursor-cli", NOW + timedelta(hours=1), "usage limit")
+        record_outcome(self.ledger, "fam-draft", "spec", "grok-4.7-medium", False)
+        record_outcome(self.ledger, "fam-draft", "spec", "grok-4.7-medium", False)
+        draft_fallback = real_router.route("draft", "spec", 500, family_id="fam-draft", stage="spec")
+        self.assertEqual((draft_fallback.lane, draft_fallback.model), ("cerebras", "gpt-oss-120b"))
+
     def test_default_cascade_picks_cheapest_and_records_real_cost(self) -> None:
         result = self.router().route("draft", "hello", 500, family_id="f1", stage="spec")
         self.assertEqual((result.lane, result.model, result.text), (CREDIT_A, HAIKU, "fine"))

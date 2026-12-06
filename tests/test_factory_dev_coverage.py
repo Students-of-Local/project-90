@@ -16,7 +16,7 @@ from p90.factory.queue import DeterministicGate, QueueError
 from tests.factory_family_fixtures import FAMILY_ID, ROOT, context
 from tests.test_factory_grader import SKILL, Harness
 
-CHECKER = "gemini-3.8-flash"  # the harness spec author is a Claude model
+CHECKER = "grok-4.7-medium"  # the harness spec author is non-xAI (Claude)
 SYSTEM = (ROOT / "research/frame/COVERAGE.md").read_text().split("<!-- coverage:begin -->\n")[1] \
     .split("<!-- coverage:end -->")[0].strip()
 
@@ -68,7 +68,7 @@ class OneTask(DevCoverage):
         self.assertEqual((self.evaluations, len(self.router.calls)), (2, 1))
         [call] = self.router.calls
         self.assertEqual((call["kind"], call["stage"], call["max_tokens"], call["response_schema"]),
-                         ("coverage_gemini", "dev_coverage", COVERAGE_MAX_TOKENS, COVERAGE_RESPONSE_SCHEMA))
+                         ("coverage_grok", "dev_coverage", COVERAGE_MAX_TOKENS, COVERAGE_RESPONSE_SCHEMA))
         prompt = call["prompt"]
         self.assertTrue(prompt.startswith(SYSTEM + "\n"))
         self.assertIn(self.fam["tasks"][0]["statement"], prompt)
@@ -98,9 +98,9 @@ class OneTask(DevCoverage):
 
     def test_case_6_a_reply_from_another_model_skips_the_check(self) -> None:
         with mock.patch("p90.factory.author.record_outcome") as recorded, self.assertLogs("p90.factory", "WARNING") as logs:
-            self.run_dev(verdict(self.tasks()[0], "narrower", model="claude-sonnet-5-5"))
+            self.run_dev(verdict(self.tasks()[0], "narrower", model="baidu/ernie-5.5-flash-preview:free"))
         self.assertEqual(self.evaluations, 2)  # a narrower verdict from the wrong model gates nothing
-        recorded.assert_any_call(mock.ANY, FAMILY_ID, "dev_coverage", "claude-sonnet-5-5", False)
+        recorded.assert_any_call(mock.ANY, FAMILY_ID, "dev_coverage", "baidu/ernie-5.5-flash-preview:free", False)
         self.assertTrue(any(f"coverage checker must be {CHECKER}" in line for line in logs.output))
 
     def test_a_failed_outcome_makes_the_router_ask_again(self) -> None:

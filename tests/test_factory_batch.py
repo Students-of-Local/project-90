@@ -222,7 +222,7 @@ class BatchCase(RouterHarness):
         self.assertEqual((self.holds(), len(self.ledger.records())), ([], 1))
 
     def test_settled_lane_order(self) -> None:
-        """Expiring Claude credit batches first, then Gemini credit batches, cursor-cli, then free lanes."""
+        """Real cascade order: cursor-cli first, then free lanes; no removed credit lanes."""
         cascade = load_cascade(load_lanes())
         tail = [
             ("cursor-cli", "grok-4.7-medium", "standard"),
@@ -232,16 +232,13 @@ class BatchCase(RouterHarness):
             ("openrouter", "baidu/ernie-5.5-flash-preview:free", "standard"),
             ("huggingface", "meta-llama/Llama-3.2-3B-Instruct", "standard"),
         ]
-        self.assertEqual([[(c.lane, c.model, c.mode) for c in tier] for tier in cascade["draft"]], [
-            [("claude-2", "claude-haiku-5-5", "batch"),
-             ("gemini-1", "gemini-3.8-flash", "batch"), *tail],
-            [("claude-2", "claude-sonnet-5-5", "batch"),
-             ("gemini-1", "gemini-3.8-flash", "batch"), ("cursor-cli", "grok-4.7-medium", "standard")],
+        self.assertEqual([[(c.lane, c.model, c.mode) for c in tier] for tier in cascade["draft"]], [tail])
+        self.assertEqual([[(c.lane, c.model, c.mode) for c in tier] for tier in cascade["bulk_label"]], [tail])
+        self.assertEqual([[(c.lane, c.model, c.mode) for c in tier] for tier in cascade["coverage_grok"]], [
+            [("cursor-cli", "grok-4.7-medium", "standard")],
         ])
-        self.assertEqual([c.thinking for c in cascade["draft"][1][:2]], [2048, 2048])
-        self.assertEqual([[(c.lane, c.model, c.mode) for c in tier] for tier in cascade["bulk_label"]], [
-            [("claude-2", "claude-haiku-5-5", "batch"),
-             ("gemini-1", LITE, "batch"), *tail],
+        self.assertEqual([[(c.lane, c.model, c.mode) for c in tier] for tier in cascade["coverage_ernie"]], [
+            [("openrouter", "baidu/ernie-5.5-flash-preview:free", "standard")],
         ])
 
     def test_only_claude_and_gemini_take_batch_mode(self) -> None:

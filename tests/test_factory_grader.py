@@ -28,7 +28,7 @@ from tests.factory_family_fixtures import (
 )
 from tests.test_factory_queue import GIT_ENV, QueueHarness, write_cases
 from tests.test_registry_quality import BAD_CHECKER_RE, CENT_RECON_CHECKER_RE, ID_RE
-from tests.test_factory_router import FAKE
+from tests.test_factory_router import CREDIT_A_KEY, FAKE
 
 SKILL = f"skills/{FAMILY_ID}"
 SKILL_MD_PATH, CHECK_PATH = f"{SKILL}/SKILL.md", f"{SKILL}/scripts/check.py"
@@ -466,7 +466,7 @@ class CertifiedStage(Harness):
         super().setUp()
         shutil.copy(self.heldout, self.worktree / SKILL / "evals" / "heldout.jsonl")
 
-    def verdicts(self, *verdicts: str, model: str = "gemini-3.8-flash") -> None:
+    def verdicts(self, *verdicts: str, model: str = "grok-4.7-medium") -> None:
         self.router.replies = [
             (json.dumps({"task_id": t["task_id"], "verdict": v, "reason": "one sentence"}), model)
             for t, v in zip(self.fam["tasks"], verdicts)
@@ -480,14 +480,14 @@ class CertifiedStage(Harness):
         self.assertTrue(cert["certified"])
         logged = [json.loads(line) for line in (self.worktree / "research/frame/coverage" / f"{FAMILY_ID}.jsonl").read_text().splitlines()]
         self.assertEqual([(r["sample_no"], r["verdict"], r["model"]) for r in logged],
-                         [(10, "represents", "gemini-3.8-flash"), (11, "represents", "gemini-3.8-flash")])
+                         [(10, "represents", "grok-4.7-medium"), (11, "represents", "grok-4.7-medium")])
         self.assertEqual([r["command"] for r in attempts.read_log(self.worktree)], ["certify", "certify"])
 
     def test_the_checker_sees_the_task_and_its_cases_never_the_skill(self) -> None:
         self.verdicts("represents", "represents")
         self.grade("certified")
         first = self.router.calls[0]
-        self.assertEqual((first["kind"], first["stage"]), ("coverage_gemini", "coverage"))
+        self.assertEqual((first["kind"], first["stage"]), ("coverage_grok", "coverage"))
         block = (ROOT / "research/frame/COVERAGE.md").read_text().split("<!-- coverage:begin -->\n")[1].split("<!-- coverage:end -->")[0]
         self.assertTrue(first["prompt"].startswith(block.strip()))
         self.assertIn(self.fam["tasks"][0]["statement"], first["prompt"])
@@ -526,19 +526,52 @@ class CertifiedStage(Harness):
         shutil.rmtree(self.worktree / "research/frame/coverage")
         private = Grader(router=self.router, state=self.state).folder(FAMILY_ID) / "coverage.jsonl"
         rows = [json.loads(line) for line in private.read_text().splitlines()]
-        self.assertEqual({r["model"] for r in rows}, {"gemini-3.8-flash"})
+        self.assertEqual({r["model"] for r in rows}, {"grok-4.7-medium"})
         write_jsonl(private, [{**r, "model": "nvidia/nemotron-3-ultra-550b-a55b:free"} for r in rows])
         self.verdicts("represents", "represents")
         with self.assertRaisesRegex(HeldoutFailed, "samples 10, 11 not represented"):
             self.grade("certified")
         self.assertEqual(len(self.router.calls), 2)
 
+    def test_pre_cutover_gemini_and_sonnet_verdicts_remain_valid_per_rubric_9b(self) -> None:
+        """RUBRIC.md 9b + AMENDMENTS.md: persisted verdicts from the prior gemini-3.8-flash / claude-sonnet-5-5 pair stay valid."""
+        block = COVERAGE_BLOCK.search((self.worktree / "research/frame/COVERAGE.md").read_text()).group(1).strip()
+        sha = attempts.skill_sha256(self.worktree / SKILL)
+        prompt_sha = hashlib.sha256(block.encode()).hexdigest()
+        private = Grader(router=self.router, state=self.state).folder(FAMILY_ID) / "coverage.jsonl"
+
+        def make_rows(model: str) -> list[dict]:
+            return [
+                {"task_id": t["task_id"], "sample_no": t["sample_no"], "skill": FAMILY_ID, "verdict": "represents",
+                 "skill_sha256": sha, "prompt_sha256": prompt_sha, "model": model, "reason": "pre-cutover"}
+                for t in self.fam["tasks"]
+            ]
+
+        # Anthropic spec author (claude-haiku-5-5): prior checker was gemini-3.8-flash; claude-sonnet-5-5 rejected.
+        write_jsonl(private, make_rows("gemini-3.8-flash"))
+        self.grade("certified")
+        self.assertEqual((self.certified, self.router.calls), ([FAMILY_ID], []))
+        write_jsonl(private, make_rows("claude-sonnet-5-5"))
+        with self.assertRaisesRegex(HeldoutFailed, "samples 10, 11 not represented"):
+            self.grade("certified")
+
+        # Non-anthropic spec author (gpt-oss-120b): prior checker was claude-sonnet-5-5; gemini-3.8-flash rejected.
+        self.router = FakeRouter(self.root / "ledger-non-anthropic", [])
+        record_outcome(self.router.ledger, FAMILY_ID, "spec", "gpt-oss-120b", True)
+        self.certified = []
+        write_jsonl(private, make_rows("claude-sonnet-5-5"))
+        self.grade("certified")
+        self.assertEqual((self.certified, self.router.calls), ([FAMILY_ID], []))
+        write_jsonl(private, make_rows("gemini-3.8-flash"))
+        with self.assertRaisesRegex(HeldoutFailed, "samples 10, 11 not represented"):
+            self.grade("certified")
+
     def test_a_rewind_keeps_the_earlier_verdicts_in_the_worktree_log(self) -> None:
         """A coverage rebuild resets the worktree to its claim, dropping the log; the private copy restores it, so
         the rebuilt family's PR still shows the earlier failed verdict. The old row, for another skill hash, binds
         nothing."""
         old = {"task_id": self.fam["tasks"][0]["task_id"], "sample_no": 10, "skill": FAMILY_ID, "verdict": "narrower",
-               "skill_sha256": "0" * 64, "prompt_sha256": "0" * 64, "model": "gemini-3.8-flash", "reason": "earlier"}
+               "skill_sha256": "0" * 64, "prompt_sha256": "0" * 64, "model": "grok-4.7-medium", "reason": "earlier"}
         write_jsonl(Grader(router=self.router, state=self.state).folder(FAMILY_ID) / "coverage.jsonl", [old])
         self.verdicts("represents", "represents")
         self.grade("certified")
@@ -585,7 +618,7 @@ class CertifiedStage(Harness):
     def test_a_verdict_log_planted_in_the_worktree_binds_nothing(self) -> None:
         block = COVERAGE_BLOCK.search((self.worktree / "research/frame/COVERAGE.md").read_text()).group(1).strip()
         planted = [{"task_id": t["task_id"], "sample_no": t["sample_no"], "skill": FAMILY_ID, "verdict": "represents",
-                    "skill_sha256": attempts.skill_sha256(self.worktree / SKILL), "reason": "planted", "model": "gemini-3.8-flash",
+                    "skill_sha256": attempts.skill_sha256(self.worktree / SKILL), "reason": "planted", "model": "grok-4.7-medium",
                     "prompt_sha256": hashlib.sha256(block.encode()).hexdigest()} for t in self.fam["tasks"]]
         write_jsonl(self.worktree / "research/frame/coverage" / f"{FAMILY_ID}.jsonl", planted)
         self.verdicts("represents", "narrower")
@@ -593,35 +626,36 @@ class CertifiedStage(Harness):
             self.grade("certified")
         self.assertEqual(len(self.router.calls), 2)
 
-    def test_a_gemini_author_gets_a_sonnet_checker_and_no_other(self) -> None:
-        record_outcome(self.router.ledger, FAMILY_ID, "spec", "gemini-3.1-flash-lite", True)
-        self.verdicts("represents", "represents", model="claude-haiku-5-5")
-        with self.assertRaisesRegex(QueueError, "coverage checker must be claude-sonnet-5-5"):
+    def test_an_xai_author_gets_an_ernie_checker_and_no_other(self) -> None:
+        record_outcome(self.router.ledger, FAMILY_ID, "spec", "grok-4.7-medium", True)
+        self.verdicts("represents", "represents", model="grok-4.7-medium")
+        with self.assertRaisesRegex(QueueError, "coverage checker must be baidu/ernie-5.5-flash-preview:free"):
             self.grade("certified")
-        self.assertEqual(self.router.calls[0]["kind"], "coverage_sonnet")
+        self.assertEqual(self.router.calls[0]["kind"], "coverage_ernie")
 
     def test_a_dev_fixer_counts_as_a_skill_text_author(self) -> None:
-        """RUBRIC.md 9b: a Claude dev fixer on a Gemini spec switches coverage to gemini-3.8-flash."""
-        record_outcome(self.router.ledger, FAMILY_ID, "spec", "gemini-3.1-flash-lite", True)
-        record_outcome(self.router.ledger, FAMILY_ID, "dev_eval", "claude-haiku-5-5", False)
-        self.verdicts("represents", "represents")
+        """RUBRIC.md 9b: an xAI dev fixer on a non-xAI spec switches coverage to baidu/ernie-5.5-flash-preview:free."""
+        record_outcome(self.router.ledger, FAMILY_ID, "spec", "gpt-oss-120b", True)
+        record_outcome(self.router.ledger, FAMILY_ID, "dev_eval", "grok-4.7-medium", False)
+        self.verdicts("represents", "represents", model="baidu/ernie-5.5-flash-preview:free")
         self.grade("certified")
-        self.assertEqual([c["kind"] for c in self.router.calls], ["coverage_gemini", "coverage_gemini"])
+        self.assertEqual([c["kind"] for c in self.router.calls], ["coverage_ernie", "coverage_ernie"])
         self.assertEqual(self.certified, [FAMILY_ID])
 
-    def test_mixed_claude_and_gemini_authors_use_gemini_checker_per_rubric_9b(self) -> None:
-        """s0052 regression: Claude spec plus Gemini dev fixer gets coverage_gemini, not QueueError."""
-        record_outcome(self.router.ledger, FAMILY_ID, "dev_eval", "gemini-3.8-flash", True)
-        self.verdicts("represents", "represents")
+    def test_mixed_xai_and_baidu_authors_use_ernie_checker_per_rubric_9b(self) -> None:
+        """RUBRIC.md 9b: xAI spec plus Baidu dev fixer gets coverage_ernie, not QueueError."""
+        record_outcome(self.router.ledger, FAMILY_ID, "spec", "grok-4.7-medium", True)
+        record_outcome(self.router.ledger, FAMILY_ID, "dev_eval", "baidu/ernie-5.5-flash-preview:free", True)
+        self.verdicts("represents", "represents", model="baidu/ernie-5.5-flash-preview:free")
         self.grade("certified")
-        self.assertEqual([c["kind"] for c in self.router.calls], ["coverage_gemini", "coverage_gemini"])
+        self.assertEqual([c["kind"] for c in self.router.calls], ["coverage_ernie", "coverage_ernie"])
         self.assertEqual(self.certified, [FAMILY_ID])
 
     def test_an_unparseable_or_mismatched_verdict(self) -> None:
-        self.router.replies = [("no json here", "gemini-3.8-flash")]
+        self.router.replies = [("no json here", "grok-4.7-medium")]
         with self.assertRaisesRegex(QueueError, "coverage reply not parseable"):
             self.grade("certified")
-        self.router.replies = [(json.dumps({"task_id": "999", "verdict": "represents", "reason": "x"}), "gemini-3.8-flash")]
+        self.router.replies = [(json.dumps({"task_id": "999", "verdict": "represents", "reason": "x"}), "grok-4.7-medium")]
         with self.assertRaisesRegex(QueueError, "coverage reply not parseable"):
             self.grade("certified")
 
@@ -671,7 +705,7 @@ class PrStage(Harness):
 
     # Round 2 (r2-L1): the grader's git and gh calls carry no lane key, and git carries GIT_SAFE.
     def test_case_11_grader_git_and_push_have_no_lane_key_and_carry_git_safe(self) -> None:
-        envs = {**FAKE, "GH_TOKEN": "gh-own-token-value", "WRAPPED": "Bearer " + FAKE["P90_CLAUDE_2_KEY"]}
+        envs = {**FAKE, "GH_TOKEN": "gh-own-token-value", "WRAPPED": "Bearer " + FAKE[CREDIT_A_KEY]}
         seen = []
 
         def capture(argv, **kw):

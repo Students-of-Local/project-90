@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 import subprocess
 import sys
@@ -52,6 +53,18 @@ class TestRubricText(unittest.TestCase):
                      "temperature 0", "`research/frame/COVERAGE.md`", "`research/frame/coverage/<skill>.jsonl`", "one check per (task ID, skill content hash)",
                      "the first logged verdict binds", "a new attempt under item 10", "`onet_task_ids`"):
             self.assertIn(fact, item)
+
+    def test_post_label_rubric_blob_is_unchanged_and_amendment_records_cutover(self) -> None:
+        manifest = json.loads((FRAME_DIR / "labels" / "manifest.json").read_text(encoding="utf-8"))
+        rubric_sha = hashlib.sha256((FRAME_DIR / "RUBRIC.md").read_bytes()).hexdigest()
+        self.assertEqual(set(manifest["rubric_sha256"].values()), {rubric_sha})
+        amendments = (FRAME_DIR / "AMENDMENTS.md").read_text(encoding="utf-8")
+        for fact in (
+            "2026-12-05",
+            "`baidu/ernie-5.5-flash-preview:free` when any xAI model wrote skill text, else `grok-4.7-medium`",
+            "`gemini-3.8-flash` / `claude-sonnet-5-5`",
+        ):
+            self.assertIn(fact, amendments)
 
     def test_attempts_are_defined_and_logged(self) -> None:
         item = rubric_item(10)

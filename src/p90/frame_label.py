@@ -29,10 +29,10 @@ from pathlib import Path
 from p90 import frame
 from p90.frame import MAX_ATTEMPTS
 
-# Pre-registered models never change lane family: Claude labelers use claude-2.
-LANES = {
-    "haiku": ("claude-2",), "flashlite": ("gemini-1",),
-    "adjudicator": ("claude-2",), "recheck": ("claude-2",),
+# claude-2 and gemini-1 were removed from the factory (owner, 2026-12-05); no labeler lane is enabled.
+LANES: dict[str, tuple[str, ...]] = {
+    "haiku": (), "flashlite": (),
+    "adjudicator": (), "recheck": (),
 }
 CHUNK = 2000
 POLL_SECONDS, POLL_JITTER = 60, 15
@@ -111,7 +111,10 @@ class LabelRun:
         if chunk < 1:
             raise frame.FrameError("FIX: --chunk must be 1 or more")
         if lane is not None and lane not in LANES[labeler]:
-            raise frame.FrameError(f"FIX: {labeler} may use only {', '.join(LANES[labeler])}")
+            allowed = ", ".join(LANES[labeler])
+            raise frame.FrameError(
+                f"FIX: {labeler} may use only {allowed}" if allowed else f"FIX: {labeler} has no enabled lane"
+            )
         self.labeler, self.rows, self.order = labeler, {r["custom_id"]: r for r in rows}, [r["custom_id"] for r in rows]
         self.rubric_sha256 = rubric_sha256  # the committed RUBRIC.md blob; a state made under another is void
         self.lanes = (lane,) if lane else LANES[labeler]
@@ -232,6 +235,8 @@ class LabelRun:
 
     def dry_run(self) -> int:
         chunks = self.plan(self.load(write=False))
+        if not self.lanes or self.lanes[0] not in self.cfg.lanes:
+            raise frame.FrameError(f"FIX: {self.labeler} has no enabled lane")
         lane = self.cfg.lanes[self.lanes[0]]
         self.say(f"{self.labeler}: {sum(map(len, chunks))} of {len(self.order)} requests in {len(chunks)} chunks "
                  f"of up to {self.chunk}, model {self.model}, lanes {' then '.join(self.lanes)}")
@@ -254,8 +259,13 @@ class LabelRun:
                 f"provider console shows no batch for them, run `p90 lanes reconcile {pending} --reason "
                 f"'no batch landed' --cost 0`, then rerun.")
             raise Stop()
+        if not self.lanes:
+            refused.append(f"parked: {self.labeler} has no enabled lane")
         for lane_id in self.lanes:
-            lane = self.cfg.lanes[lane_id]
+            lane = self.cfg.lanes.get(lane_id)
+            if lane is None:
+                refused.append(f"parked: {lane_id} lane was removed from the factory")
+                continue
             missing = [n for n in (lane.key_env, lane.account_env) if n and not self.env.get(n)]
             if missing:
                 refused.append(f"parked: {lane_id} {', '.join(missing)} is not set")
