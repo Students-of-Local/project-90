@@ -1,0 +1,180 @@
+{
+  "id": "s1084",
+  "title": "Tellers: Compose, type, and mail customer statements and other correspondence related to issues such as discrepancies",
+  "domain": "Office and Administrative Support Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s1084"
+  ],
+  "scope": "Compose customer statements and notice correspondence regarding ledger discrepancies or outstanding unpaid items, computing adjusted balances and dispatch method.",
+  "tags": [
+    "teller",
+    "customer statements",
+    "correspondence",
+    "discrepancies",
+    "unpaid items"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Read the teller customer statement issue record, classify the correspondence and mailing method, and compute the adjusted balance and response deadline.",
+  "facts_schema": {
+    "type": "object",
+    "required": [
+      "customer_name",
+      "account_number",
+      "statement_date",
+      "issue_category",
+      "statement_balance",
+      "unpaid_or_discrepant_amount",
+      "notice_period_days"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "customer_name": {
+        "type": "string",
+        "description": "the full legal customer name exactly as stated on the statement"
+      },
+      "account_number": {
+        "type": "string",
+        "description": "the customer depository or checking account identifier"
+      },
+      "statement_date": {
+        "type": "string",
+        "format": "date",
+        "description": "the statement closing date in YYYY-MM-DD format"
+      },
+      "issue_category": {
+        "type": "string",
+        "enum": [
+          "discrepancy",
+          "outstanding_unpaid"
+        ],
+        "x-cues": {
+          "discrepancy": [
+            "discrepancy",
+            "ledger mismatch",
+            "deposit difference",
+            "posting variance"
+          ],
+          "outstanding_unpaid": [
+            "unpaid item",
+            "outstanding unpaid",
+            "unpaid fee",
+            "returned check charge",
+            "overdraft balance"
+          ]
+        },
+        "description": "category of the statement issue: discrepancy or outstanding_unpaid"
+      },
+      "statement_balance": {
+        "type": "number",
+        "description": "current statement balance in US dollars"
+      },
+      "unpaid_or_discrepant_amount": {
+        "type": "number",
+        "description": "discrepant amount or unpaid item total in US dollars"
+      },
+      "notice_period_days": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 90,
+        "description": "number of calendar days allowed for response or settlement"
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "customer_name": "Harbor Crest Maritime LLC",
+      "account_number": "CHK-883019",
+      "statement_date": "2026-05-12",
+      "issue_category": "outstanding_unpaid",
+      "statement_balance": 1420.5,
+      "unpaid_or_discrepant_amount": 650.0,
+      "notice_period_days": 14
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "customer_name",
+      "account_number",
+      "statement_date",
+      "issue_type",
+      "correspondence_type",
+      "mailing_method",
+      "statement_balance",
+      "unpaid_or_discrepant_amount",
+      "adjusted_balance",
+      "action_deadline"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "customer_name": {
+        "type": "string",
+        "x-from-fact": "customer_name",
+        "description": "Exact customer name copied from input"
+      },
+      "account_number": {
+        "type": "string",
+        "x-from-fact": "account_number",
+        "description": "Exact account number copied from input"
+      },
+      "statement_date": {
+        "type": "string",
+        "format": "date",
+        "description": "Statement date in YYYY-MM-DD format"
+      },
+      "issue_type": {
+        "type": "string",
+        "enum": [
+          "discrepancy",
+          "outstanding_unpaid"
+        ],
+        "description": "Classified issue category"
+      },
+      "correspondence_type": {
+        "type": "string",
+        "enum": [
+          "reconciliation_letter",
+          "statement_notice",
+          "formal_demand"
+        ],
+        "description": "Type of correspondence to compose"
+      },
+      "mailing_method": {
+        "type": "string",
+        "enum": [
+          "standard_first_class",
+          "certified_mail"
+        ],
+        "description": "Mail dispatch method"
+      },
+      "statement_balance": {
+        "type": "number",
+        "description": "Original statement balance in dollars"
+      },
+      "unpaid_or_discrepant_amount": {
+        "type": "number",
+        "description": "Amount in dispute or outstanding unpaid"
+      },
+      "adjusted_balance": {
+        "type": "number",
+        "description": "Adjusted balance after reconciling or appending unpaid items"
+      },
+      "action_deadline": {
+        "type": "string",
+        "format": "date",
+        "description": "Response or resolution deadline date in YYYY-MM-DD format"
+      }
+    }
+  },
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "2572"
+  ]
+}
