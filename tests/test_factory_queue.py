@@ -10,9 +10,9 @@ from unittest import mock
 
 import p90.factory.queue as queue_module
 from p90.factory.queue import LeakedCredential, Queue, QueueError, stage_paths
-from tests.test_factory_router import CFG, FAKE
+from tests.test_factory_router import CFG, CREDIT_A_KEY, FAKE
 
-KEY = FAKE["P90_CLAUDE_2_KEY"]
+KEY = FAKE[CREDIT_A_KEY]
 GIT_ENV = {
     "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid",
     "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.invalid",

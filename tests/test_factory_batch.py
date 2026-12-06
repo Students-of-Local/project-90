@@ -9,12 +9,12 @@ from datetime import timedelta
 from decimal import Decimal
 from pathlib import Path
 
-from p90.factory.lanes import ConfigError
+from p90.factory.lanes import ConfigError, load_lanes
 from p90.factory.ledger import Ledger
 from p90.factory.providers import ProviderError
 from p90.factory import sdk_providers
 from p90.factory.router import BatchCollected, BatchPending, LaneExhausted, RouteError, Router, load_cascade
-from tests.test_factory_router import CFG, FAKE, OK, RouterHarness
+from tests.test_factory_router import CFG, CREDIT_A, CREDIT_A_KEY, CREDIT_B, FAKE, OK, RouterHarness
 
 HAIKU, SONNET, LITE = "claude-haiku-5-5", "claude-sonnet-5-5", "gemini-3.1-flash-lite"
 
@@ -53,29 +53,29 @@ class BatchCase(RouterHarness):
         self.assertEqual(self.route(wait=60).cost_usd, Decimal("0.000125"))
         row = self.ledger.records()[0]
         self.assertEqual((row["mode"], row["batch_id"]), ("batch", "batch_1"))
-        self.assertEqual((self.submitted, self.ledger.held("claude-2")), (["claude-2"], 0))
+        self.assertEqual((self.submitted, self.ledger.held(CREDIT_A)), ([CREDIT_A], 0))
 
     def test_pending_batch_is_collected_later_not_resubmitted(self) -> None:
         with self.assertRaises(BatchPending) as pending:
-            self.route(prefer="gemini-1")
+            self.route(prefer=CREDIT_B)
         self.assertEqual(pending.exception.batch_id, "batch_1")
-        self.assertGreater(self.ledger.held("gemini-1"), 0)
+        self.assertGreater(self.ledger.held(CREDIT_B), 0)
         self.polls = [OK]
         result = self.route()  # no preference: the lane holding the batch still goes first
-        self.assertEqual((result.lane, self.submitted), ("gemini-1", ["gemini-1"]))
-        self.assertEqual((self.ledger.held("gemini-1"), len(self.ledger.records())), (0, 1))
+        self.assertEqual((result.lane, self.submitted), (CREDIT_B, [CREDIT_B]))
+        self.assertEqual((self.ledger.held(CREDIT_B), len(self.ledger.records())), (0, 1))
 
     def test_poll_failures_keep_the_hold_and_the_batch(self) -> None:
         self.polls = [ProviderError("network", "connection failed")] * 4
         with self.assertRaises(BatchPending):
             self.route()
-        self.assertEqual((self.submitted, self.polls), (["claude-2"], []))  # one submit, four polls
-        self.assertGreater(self.ledger.held("claude-2"), 0)
+        self.assertEqual((self.submitted, self.polls), ([CREDIT_A], []))  # one submit, four polls
+        self.assertGreater(self.ledger.held(CREDIT_A), 0)
 
     def test_failed_item_frees_the_hold_and_moves_on(self) -> None:
         self.polls = [ProviderError("client", "batch item errored"), OK]
-        self.assertEqual(self.route().lane, "gemini-1")
-        self.assertEqual((self.ledger.held("claude-2"), self.ledger.spent("claude-2")), (0, 0))
+        self.assertEqual(self.route().lane, CREDIT_B)
+        self.assertEqual((self.ledger.held(CREDIT_A), self.ledger.spent(CREDIT_A)), (0, 0))
 
     def test_submit_that_may_have_landed_is_never_retried_or_released(self) -> None:
         """A2-r1 #42 BLOCK 1 and 5: network, server and timeout failures on submit all stay pending."""
@@ -89,17 +89,17 @@ class BatchCase(RouterHarness):
                 self.submit_errors = [error]
                 with self.assertRaises(BatchPending) as pending:
                     self.route()
-                self.assertEqual((pending.exception.batch_id, self.submitted), ("", ["claude-2"]))
-                self.assertEqual(self.holds(), [("claude-2", None)])
+                self.assertEqual((pending.exception.batch_id, self.submitted), ("", [CREDIT_A]))
+                self.assertEqual(self.holds(), [(CREDIT_A, None)])
                 with self.assertRaises(BatchPending):
-                    self.route()  # a rerun neither resubmits nor moves to gemini-1
-                self.assertEqual((self.submitted, self.holds()), (["claude-2"], [("claude-2", None)]))
+                    self.route()  # a rerun neither resubmits nor moves to credit-b
+                self.assertEqual((self.submitted, self.holds()), ([CREDIT_A], [(CREDIT_A, None)]))
 
     def test_submit_the_provider_refused_is_released_and_moves_on(self) -> None:
         self.submit_errors = [ProviderError("client", "request refused (400)", status=400)]
         self.polls = [OK]
-        self.assertEqual(self.route().lane, "gemini-1")
-        self.assertEqual((self.submitted, self.ledger.held("claude-2")), (["claude-2", "gemini-1"], 0))
+        self.assertEqual(self.route().lane, CREDIT_B)
+        self.assertEqual((self.submitted, self.ledger.held(CREDIT_A)), ([CREDIT_A, CREDIT_B], 0))
         self.setUp()
         self.submit_errors = [ProviderError("exhausted", "credit balance too low")]
         with self.assertRaises(LaneExhausted):
@@ -115,26 +115,26 @@ class BatchCase(RouterHarness):
         def collect_inside(lane, batch_id, custom_id, **kwargs):
             if not self.polls:
                 self.polls.append("done")
-                self.assertEqual(self.route(ledger=other).lane, "claude-2")  # the other worker
+                self.assertEqual(self.route(ledger=other).lane, CREDIT_A)  # the other worker
             return OK
 
         self.poll = collect_inside
-        self.assertEqual(self.route().lane, "claude-2")
+        self.assertEqual(self.route().lane, CREDIT_A)
         rows = self.ledger.records()
-        self.assertEqual((len(rows), rows[0]["batch_id"], self.submitted), (1, "batch_1", ["claude-2"]))
+        self.assertEqual((len(rows), rows[0]["batch_id"], self.submitted), (1, "batch_1", [CREDIT_A]))
 
     def test_pending_batch_is_collected_even_when_its_lane_is_now_refused(self) -> None:
         """A2-r1 #42 BLOCK 7: no key, expiry or an exhausted mark never sends the request elsewhere."""
         with self.assertRaises(BatchPending):
             self.route()
-        no_key = {k: v for k, v in FAKE.items() if k != "P90_CLAUDE_2_KEY"}
+        no_key = {k: v for k, v in FAKE.items() if k != CREDIT_A_KEY}
         with self.assertRaises(BatchPending):
             self.route(env=no_key)
-        self.ledger.mark_exhausted("claude-2", "credit balance too low")
-        self.clock = self.clock + timedelta(days=40)  # past the claude lane's expiry
+        self.ledger.mark_exhausted(CREDIT_A, "credit balance too low")
+        self.clock = self.clock + timedelta(days=40)  # past credit-a's expiry
         self.polls = [OK]
         result = self.route()
-        self.assertEqual((result.lane, self.submitted, self.ledger.held("claude-2")), ("claude-2", ["claude-2"], 0))
+        self.assertEqual((result.lane, self.submitted, self.ledger.held(CREDIT_A)), (CREDIT_A, [CREDIT_A], 0))
 
     def test_poll_404_releases_and_401_is_its_own_error(self) -> None:
         """A2-r1 #42 LOW 9."""
@@ -145,10 +145,10 @@ class BatchCase(RouterHarness):
             self.route()
         self.assertNotIsInstance(refused.exception, BatchPending)
         self.assertIn("refused the key", str(refused.exception))
-        self.assertGreater(self.ledger.held("claude-2"), 0)
+        self.assertGreater(self.ledger.held(CREDIT_A), 0)
         self.polls = [ProviderError("client", "request refused (404)", status=404), OK]
-        self.assertEqual(self.route().lane, "gemini-1")
-        self.assertEqual(self.ledger.held("claude-2"), 0)
+        self.assertEqual(self.route().lane, CREDIT_B)
+        self.assertEqual(self.ledger.held(CREDIT_A), 0)
 
     def test_two_concurrent_routes_of_one_request_submit_once(self) -> None:
         """A2-r2 HIGH 2: both workers miss each other's hold on the lock-free lookup; reserve still
@@ -176,8 +176,8 @@ class BatchCase(RouterHarness):
                 thread.start()
             for thread in threads:
                 thread.join(30)
-        self.assertEqual(self.submitted, ["claude-2"])
-        self.assertEqual(self.holds(), [("claude-2", "batch_1")])
+        self.assertEqual(self.submitted, [CREDIT_A])
+        self.assertEqual(self.holds(), [(CREDIT_A, "batch_1")])
         self.assertEqual([type(o) for o in outcomes], [BatchPending, BatchPending])
 
     def test_a_batch_settled_by_another_worker_is_not_a_key_error(self) -> None:
@@ -206,7 +206,7 @@ class BatchCase(RouterHarness):
         with unittest.mock.patch.object(Router, "_pending_hold", lookup_then_lose_the_race):
             result = self.route()
         self.assertEqual((result.text, result.cost_usd), (OK.text, Decimal(0)))
-        self.assertEqual((self.submitted, len(self.ledger.records()), self.holds()), (["claude-2"], 1, []))
+        self.assertEqual((self.submitted, len(self.ledger.records()), self.holds()), ([CREDIT_A], 1, []))
 
     def test_a_billing_stop_while_polling_keeps_the_hold(self) -> None:
         """A2-r2 LOW 6: the batch may still bill, so it is neither released nor sent elsewhere."""
@@ -215,15 +215,15 @@ class BatchCase(RouterHarness):
         self.polls = [ProviderError("exhausted", "billing account disabled", status=403)]
         with self.assertRaises(BatchPending):
             self.route()
-        self.assertEqual((self.submitted, self.holds()), (["claude-2"], [("claude-2", "batch_1")]))
-        self.assertNotIn("claude-2", self.ledger.state()["exhausted"])
+        self.assertEqual((self.submitted, self.holds()), ([CREDIT_A], [(CREDIT_A, "batch_1")]))
+        self.assertNotIn(CREDIT_A, self.ledger.state()["exhausted"])
         self.polls = [OK]
-        self.assertEqual(self.route().lane, "claude-2")
+        self.assertEqual(self.route().lane, CREDIT_A)
         self.assertEqual((self.holds(), len(self.ledger.records())), ([], 1))
 
     def test_settled_lane_order(self) -> None:
         """Expiring Claude credit batches first, then Gemini credit batches, cursor-cli, then free lanes."""
-        cascade = load_cascade(CFG)
+        cascade = load_cascade(load_lanes())
         tail = [
             ("cursor-cli", "grok-4.7-medium", "standard"),
             ("cerebras", "gpt-oss-120b", "standard"), ("cloudflare", "@cf/openai/gpt-oss-20b", "standard"),
@@ -247,7 +247,7 @@ class BatchCase(RouterHarness):
     def test_only_claude_and_gemini_take_batch_mode(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "cascade.toml"
-            path.write_text('[kinds.t]\ntiers = [[{ lane = "gemini-1", model = "m", mode = "batch" }]]\n')
+            path.write_text(f'[kinds.t]\ntiers = [[{{ lane = "{CREDIT_B}", model = "m", mode = "batch" }}]]\n')
             self.assertEqual(load_cascade(CFG, path)["t"][0][0].mode, "batch")
             path.write_text('[kinds.t]\ntiers = [[{ lane = "cerebras", model = "m", mode = "batch" }]]\n')
             with self.assertRaises(ConfigError):
