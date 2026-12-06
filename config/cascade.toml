@@ -1,18 +1,14 @@
 # Which lanes and models each task kind may use. The order inside a tier is the preference
-# order: expiring prepaid Claude credit batches first, then Gemini credit batches, then the
-# Cursor CLI subscription (always an allowed candidate), then free lanes. Paid Anthropic plans
-# and the Claude CLI are never allowed (owner, 2026-12-01); Synthetic was removed (owner,
-# 2026-12-02). The Cloudflare and Hugging Face entries stay listed but their lanes are disabled
-# in lanes.toml, so the router skips them. Only the first tier is used for ordinary routing; a later tier is used only after
-# the earlier tier's models failed a family stage's gates twice (see router.FAILURES_BEFORE_ESCALATING).
+# order: Cursor CLI subscription first, then free lanes. Paid Anthropic plans and the Claude CLI
+# are never allowed (owner, 2026-12-01); claude-1 and Synthetic were removed (owner, 2026-12-02);
+# claude-2 and gemini-1 were removed (owner, 2026-12-05). The Cloudflare and Hugging Face entries
+# stay listed but their lanes are disabled in lanes.toml, so the router skips them. Only the first
+# tier is used for ordinary routing; a later tier is used only after the earlier tier's models
+# failed a family stage's gates twice (see router.FAILURES_BEFORE_ESCALATING).
 
 [kinds.draft]
 tiers = [
   [
-    { lane = "claude-2", model = "claude-haiku-5-5", mode = "batch" },
-    # Live post-switch runs showed gemini-3.1-flash-lite failed 5/5 multi-file spec/dev_eval calls (3x reply not parseable);
-    # use full gemini-3.8-flash for draft authoring while keeping flash-lite for bulk_label.
-    { lane = "gemini-1", model = "gemini-3.8-flash", mode = "batch" },
     { lane = "cursor-cli", model = "grok-4.7-medium" },
     { lane = "cerebras", model = "gpt-oss-120b" },
     { lane = "cloudflare", model = "@cf/openai/gpt-oss-20b" },
@@ -22,8 +18,6 @@ tiers = [
     { lane = "huggingface", model = "meta-llama/Llama-3.2-3B-Instruct" },
   ],
   [
-    { lane = "claude-2", model = "claude-sonnet-5-5", thinking = 2048, mode = "batch" },
-    { lane = "gemini-1", model = "gemini-3.8-flash", thinking = 2048, mode = "batch" },
     { lane = "cursor-cli", model = "grok-4.7-medium" },
   ],
 ]
@@ -31,8 +25,6 @@ tiers = [
 [kinds.bulk_label]
 tiers = [
   [
-    { lane = "claude-2", model = "claude-haiku-5-5", mode = "batch" },
-    { lane = "gemini-1", model = "gemini-3.1-flash-lite", mode = "batch" },
     { lane = "cursor-cli", model = "grok-4.7-medium" },
     { lane = "cerebras", model = "gpt-oss-120b" },
     { lane = "cloudflare", model = "@cf/openai/gpt-oss-20b" },
@@ -45,11 +37,10 @@ tiers = [
 
 # Held-out case generators: the `draft` order without the spec author's model family.
 # Author.generator_b also passes `avoid={author_family, validation_family}` so cursor-cli (xai)
-# is automatically skipped whenever generator C already used xai.
+# is automatically skipped whenever the spec author or generator C already used xai.
 [kinds.heldout_gen_not_anthropic]
 tiers = [
   [
-    { lane = "gemini-1", model = "gemini-3.8-flash", mode = "batch" },
     { lane = "cursor-cli", model = "grok-4.7-medium" },
     { lane = "cerebras", model = "gpt-oss-120b" },
     { lane = "cloudflare", model = "@cf/openai/gpt-oss-20b" },
@@ -59,7 +50,6 @@ tiers = [
     { lane = "huggingface", model = "meta-llama/Llama-3.2-3B-Instruct" },
   ],
   [
-    { lane = "gemini-1", model = "gemini-3.8-flash", thinking = 2048, mode = "batch" },
     { lane = "cursor-cli", model = "grok-4.7-medium" },
   ],
 ]
@@ -67,7 +57,6 @@ tiers = [
 [kinds.heldout_gen_not_google]
 tiers = [
   [
-    { lane = "claude-2", model = "claude-haiku-5-5", mode = "batch" },
     { lane = "cursor-cli", model = "grok-4.7-medium" },
     { lane = "cerebras", model = "gpt-oss-120b" },
     { lane = "cloudflare", model = "@cf/openai/gpt-oss-20b" },
@@ -76,17 +65,16 @@ tiers = [
     { lane = "huggingface", model = "meta-llama/Llama-3.2-3B-Instruct" },
   ],
   [
-    { lane = "claude-2", model = "claude-sonnet-5-5", thinking = 2048, mode = "batch" },
     { lane = "cursor-cli", model = "grok-4.7-medium" },
   ],
 ]
 
 # Validation case generator (generator C): outside both the Anthropic and the Google families, so it never
-# shares a family with the spec author or with generator B, whose kinds above draw on those two families
-# first. Every entry is also a `draft` entry; one tier, never escalated past it. Grok 4.7 (xAI) through the
-# Cursor CLI goes first. Nemotron is not used here: from 2026-12-02 12:00 UTC it wrote 10 passing validation sets
-# of 55, against Grok's 7 of 7 and Ernie's 43 of 85, and it shares OpenRouter's one daily cap with Ernie, so it never
-# kept the stage open when that cap ran out.
+# shares a family with the spec author or with generator B. Every entry is also a `draft` entry; one tier,
+# never escalated past it. Grok 4.7 (xAI) through the Cursor CLI goes first. Nemotron is not used here:
+# from 2026-12-02 12:00 UTC it wrote 10 passing validation sets of 55, against Grok's 7 of 7 and Ernie's
+# 43 of 85, and it shares OpenRouter's one daily cap with Ernie, so it never kept the stage open when that
+# cap ran out.
 [kinds.validation_gen]
 tiers = [
   [
@@ -99,16 +87,16 @@ tiers = [
 ]
 
 # RUBRIC.md item 9b coverage checkers: pinned to one model each, never escalated.
-[kinds.coverage_gemini]
+[kinds.coverage_grok]
 tiers = [
   [
-    { lane = "gemini-1", model = "gemini-3.8-flash", mode = "batch" },
+    { lane = "cursor-cli", model = "grok-4.7-medium" },
   ],
 ]
 
-[kinds.coverage_sonnet]
+[kinds.coverage_ernie]
 tiers = [
   [
-    { lane = "claude-2", model = "claude-sonnet-5-5", mode = "batch" },
+    { lane = "openrouter", model = "baidu/ernie-5.5-flash-preview:free" },
   ],
 ]

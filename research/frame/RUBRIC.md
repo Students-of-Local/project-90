@@ -125,9 +125,11 @@ label changed this file.
    b. an independent blind check confirms that the skill's held-out cases
       represent the task statement as written, not a narrower or easier task.
       The checker model comes from a different family than the model that
-      wrote the skill: `gemini-3.8-flash` when the skill's author model is a
-      Claude model, else `claude-sonnet-5-5`. It runs at temperature 0 (a
-      Claude checker as item 2 sets out) with the
+      wrote the skill: `baidu/ernie-5.5-flash-preview:free` when the skill's
+      author model is an xAI model, else `grok-4.7-medium` (prior skills
+      checked under the earlier `gemini-3.8-flash` / `claude-sonnet-5-5` pair
+      before the 2026-12-05 removal of Claude and Gemini credit lanes remain
+      valid). It runs at temperature 0 (when the lane exposes temperature) with the
       committed prompt in `research/frame/COVERAGE.md` (the text between its
       `coverage:begin` and `coverage:end` markers), and sees the task statement
       and the held-out cases, never the skill or its results. Every check is

@@ -114,17 +114,17 @@ class UnknownFamily(unittest.TestCase):
 
     def test_the_coverage_checker_follows_rubric_9b_and_refuses_unknown_families(self) -> None:
         table = [
-            (["claude-haiku-5-5"], ("coverage_gemini", "gemini-3.8-flash")),
-            (["gemini-3.1-flash-lite"], ("coverage_sonnet", "claude-sonnet-5-5")),
-            (["gpt-oss-120b"], ("coverage_sonnet", "claude-sonnet-5-5")),
-            (["gpt-oss-120b", "claude-haiku-5-5"], ("coverage_gemini", "gemini-3.8-flash")),
-            (["gemini-3.1-flash-lite", "claude-haiku-5-5"], ("coverage_gemini", "gemini-3.8-flash")),
-            (["claude-haiku-5-5", "gemini-3.8-flash"], ("coverage_gemini", "gemini-3.8-flash")),
+            (["grok-4.7-medium"], ("coverage_ernie", "baidu/ernie-5.5-flash-preview:free")),
+            (["baidu/ernie-5.5-flash-preview:free"], ("coverage_grok", "grok-4.7-medium")),
+            (["gpt-oss-120b"], ("coverage_grok", "grok-4.7-medium")),
+            (["claude-haiku-5-5"], ("coverage_grok", "grok-4.7-medium")),
+            (["gpt-oss-120b", "grok-4.7-medium"], ("coverage_ernie", "baidu/ernie-5.5-flash-preview:free")),
+            (["baidu/ernie-5.5-flash-preview:free", "grok-4.7-medium"], ("coverage_ernie", "baidu/ernie-5.5-flash-preview:free")),
         ]
         for authors, checker in table:
             self.assertEqual(coverage_checker(authors), checker, authors)
         with self.assertRaisesRegex(QueueError, "^unknown author family$"):
-            coverage_checker(["claude-haiku-5-5", "auto"])
+            coverage_checker(["grok-4.7-medium", "auto"])
         with self.assertRaisesRegex(QueueError, "^unknown author family$"):
             coverage_checker(["auto"])
 

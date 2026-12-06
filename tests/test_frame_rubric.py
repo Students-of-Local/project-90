@@ -48,7 +48,8 @@ class TestRubricText(unittest.TestCase):
 
     def test_coverage_check_binds_once_per_skill_hash(self) -> None:
         item = rubric_item(9)
-        for fact in ("`gemini-3.8-flash` when the skill's author model is a Claude model, else `claude-sonnet-5-5`",
+        for fact in ("`baidu/ernie-5.5-flash-preview:free` when the skill's author model is an xAI model, else `grok-4.7-medium`",
+                     "2026-12-05 removal of Claude and Gemini credit lanes remain valid",
                      "temperature 0", "`research/frame/COVERAGE.md`", "`research/frame/coverage/<skill>.jsonl`", "one check per (task ID, skill content hash)",
                      "the first logged verdict binds", "a new attempt under item 10", "`onet_task_ids`"):
             self.assertIn(fact, item)

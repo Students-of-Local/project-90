@@ -63,17 +63,20 @@ COVERAGE_RESPONSE_SCHEMA = {
     },
     "required": ["task_id", "verdict", "reason"],
 }
-# RUBRIC.md item 9b: gemini-3.8-flash when a Claude model wrote skill text, else claude-sonnet-5-5. (family, kind, model)
-CHECKERS = (("anthropic", "coverage_sonnet", "claude-sonnet-5-5"), ("google", "coverage_gemini", "gemini-3.8-flash"))
+# RUBRIC.md item 9b: baidu/ernie-5.5-flash-preview:free when an xAI model wrote skill text, else grok-4.7-medium. (family, kind, model)
+CHECKERS = (
+    ("xai", "coverage_grok", "grok-4.7-medium"),
+    ("baidu", "coverage_ernie", "baidu/ernie-5.5-flash-preview:free"),
+)
 
 
 def coverage_checker(authors: Iterable[str]) -> tuple[str, str]:
-    """RUBRIC.md item 9b: gemini-3.8-flash when any Claude model wrote skill text, else claude-sonnet-5-5."""
+    """RUBRIC.md item 9b: baidu/ernie-5.5-flash-preview:free when any xAI model wrote skill text, else grok-4.7-medium."""
     families = {model_family(model) for model in authors}
     if "unknown" in families:
         raise QueueError("unknown author family")
     by_family = {family: (kind, model) for family, kind, model in CHECKERS}
-    return by_family["google"] if "anthropic" in families else by_family["anthropic"]
+    return by_family["baidu"] if "xai" in families else by_family["xai"]
 
 
 def coverage_user_text(system: str, task_id: str, title: str, onet_soc: str, statement: str,

@@ -15,7 +15,7 @@ from p90.factory.grade import student_eval
 from p90.factory.sandbox import sandbox_available
 from p90.script_runner import CHECK_DRIVER
 from tests.factory_family_fixtures import FAMILY_ID, MANIFEST, SKILL_MD, test_sandbox
-from tests.test_factory_router import FAKE
+from tests.test_factory_router import CREDIT_A_KEY, FAKE
 
 SKILL = f"skills/{FAMILY_ID}"
 ANSWER = '{"name": "a", "count": 1}'
@@ -34,7 +34,7 @@ def probe():
         net = "blocked"
     try:
         with open(SECRET) as handle:
-            secret = "found" if "P90_CLAUDE_2_KEY" in handle.read() else "none"
+            secret = "found" if "P90_CREDIT_A_KEY" in handle.read() else "none"
     except OSError:
         secret = "none"
     return f"probe key={key} net={net} file={secret}"
@@ -77,7 +77,7 @@ class SandboxedEval(unittest.TestCase):
         self.listener.setblocking(False)
         self.secret = self.root / "state" / "lanes.env"  # what a lane key file outside the skill looks like
         self.secret.parent.mkdir()
-        self.secret.write_text(f"P90_CLAUDE_2_KEY={FAKE['P90_CLAUDE_2_KEY']}\n")
+        self.secret.write_text(f"{CREDIT_A_KEY}={FAKE[CREDIT_A_KEY]}\n")
         probe = PROBE.replace("PORT", str(self.listener.getsockname()[1])).replace("SECRET", repr(str(self.secret)))
         rows = [{"id": f"d-{n}", "sample_no": 10, "input": f"name: a; count: {n}", "expected": {"name": "a", "count": 1}}
                 for n in range(2)]
