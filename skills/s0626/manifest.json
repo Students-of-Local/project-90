@@ -1,0 +1,300 @@
+{
+  "id": "s0626",
+  "title": "Architecture Teachers, Postsecondary: Compile bibliographies of specialized materials for outside reading assignments.",
+  "domain": "Educational Instruction and Library Occupations",
+  "version": "0.1.0",
+  "fulfills": [
+    "s0626"
+  ],
+  "scope": "Compiles specialized outside reading bibliographies for architecture courses, evaluating topic relevance and access to assign materials and reading load.",
+  "tags": [
+    "architecture",
+    "education",
+    "bibliography",
+    "reading-assignments",
+    "curriculum"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "bare_prompt": "Compile a bibliography of specialized materials for the outside reading assignment from the given architecture course packet.",
+  "facts_schema": {
+    "type": "object",
+    "required": [
+      "course_code",
+      "assignment_title",
+      "materials"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "course_code": {
+        "type": "string",
+        "description": "the course identifier code (e.g. `ARCH-4102`)"
+      },
+      "assignment_title": {
+        "type": "string",
+        "description": "the full title of the outside reading assignment (e.g. `Parametric Envelopes and Thermal Envelope Mechanics`)"
+      },
+      "materials": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "item_id",
+            "title",
+            "material_type",
+            "pages",
+            "topic_match",
+            "availability"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "item_id": {
+              "type": "string",
+              "description": "identifier of the specialized source material (e.g. `SRC-101`)"
+            },
+            "title": {
+              "type": "string",
+              "description": "the full title of the specialized publication or document"
+            },
+            "material_type": {
+              "type": "string",
+              "enum": [
+                "monograph",
+                "journal_article",
+                "archival_spec",
+                "field_report"
+              ],
+              "x-cues": {
+                "monograph": [
+                  "monograph",
+                  "scholarly book"
+                ],
+                "journal_article": [
+                  "journal article",
+                  "peer-reviewed journal",
+                  "periodical"
+                ],
+                "archival_spec": [
+                  "archival spec",
+                  "historic specification",
+                  "archival document"
+                ],
+                "field_report": [
+                  "field report",
+                  "site inspection report",
+                  "technical report"
+                ]
+              },
+              "x-task-values": {
+                "5744": [
+                  "monograph",
+                  "journal_article",
+                  "archival_spec",
+                  "field_report"
+                ]
+              },
+              "description": "the classification of the material medium"
+            },
+            "pages": {
+              "type": "integer",
+              "description": "number of assigned pages for the material"
+            },
+            "topic_match": {
+              "type": "string",
+              "enum": [
+                "yes",
+                "no"
+              ],
+              "x-cues": {
+                "yes": [
+                  "yes",
+                  "matches specialized syllabus scope",
+                  "relevant"
+                ],
+                "no": [
+                  "no",
+                  "out of scope",
+                  "irrelevant"
+                ]
+              },
+              "x-task-values": {
+                "5744": [
+                  "yes",
+                  "no"
+                ]
+              },
+              "description": "whether the material addresses the specialized assignment focus"
+            },
+            "availability": {
+              "type": "string",
+              "enum": [
+                "library_reserve",
+                "digital_open",
+                "interlibrary_loan",
+                "restricted_archive"
+              ],
+              "x-cues": {
+                "library_reserve": [
+                  "library reserve",
+                  "course reserve desk"
+                ],
+                "digital_open": [
+                  "digital open-access",
+                  "open web download",
+                  "digital open"
+                ],
+                "interlibrary_loan": [
+                  "interlibrary loan",
+                  "ILL document delivery",
+                  "consortium request"
+                ],
+                "restricted_archive": [
+                  "restricted special collection",
+                  "non-circulating vault",
+                  "restricted archive"
+                ]
+              },
+              "x-task-values": {
+                "5744": [
+                  "library_reserve",
+                  "digital_open",
+                  "interlibrary_loan",
+                  "restricted_archive"
+                ]
+              },
+              "description": "circulation and access status of the material for students"
+            }
+          }
+        }
+      }
+    }
+  },
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "course_code",
+      "assignment_title",
+      "total_items",
+      "assigned_items_count",
+      "total_assigned_pages",
+      "estimated_reading_minutes",
+      "items"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "course_code": {
+        "type": "string",
+        "x-from-fact": "course_code"
+      },
+      "assignment_title": {
+        "type": "string",
+        "x-from-fact": "assignment_title"
+      },
+      "total_items": {
+        "type": "integer"
+      },
+      "assigned_items_count": {
+        "type": "integer"
+      },
+      "total_assigned_pages": {
+        "type": "integer"
+      },
+      "estimated_reading_minutes": {
+        "type": "integer"
+      },
+      "items": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "item_id",
+            "title",
+            "material_type",
+            "page_count",
+            "relevance_status",
+            "assignment_decision"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "item_id": {
+              "type": "string",
+              "x-from-fact": "materials[].item_id"
+            },
+            "title": {
+              "type": "string",
+              "x-from-fact": "materials[].title"
+            },
+            "material_type": {
+              "type": "string",
+              "enum": [
+                "monograph",
+                "journal_article",
+                "archival_spec",
+                "field_report"
+              ]
+            },
+            "page_count": {
+              "type": "integer"
+            },
+            "relevance_status": {
+              "type": "string",
+              "enum": [
+                "core_required",
+                "supplementary",
+                "excluded"
+              ]
+            },
+            "assignment_decision": {
+              "type": "string",
+              "enum": [
+                "include",
+                "omit"
+              ]
+            }
+          }
+        }
+      }
+    }
+  },
+  "facts_examples": [
+    {
+      "course_code": "ARCH-5310",
+      "assignment_title": "Comparative Analysis of High-Performance Glazing Systems",
+      "materials": [
+        {
+          "item_id": "SRC-01",
+          "title": "Aerogel Double-Skin Cavities in Boreal Climates",
+          "material_type": "journal_article",
+          "pages": 22,
+          "topic_match": "yes",
+          "availability": "digital_open"
+        },
+        {
+          "item_id": "SRC-02",
+          "title": "1920s Bauhaus Steel-Framed Window Assemblies",
+          "material_type": "archival_spec",
+          "pages": 14,
+          "topic_match": "yes",
+          "availability": "interlibrary_loan"
+        },
+        {
+          "item_id": "SRC-03",
+          "title": "Handbook of Hydraulic Cements and Admixtures",
+          "material_type": "monograph",
+          "pages": 50,
+          "topic_match": "no",
+          "availability": "library_reserve"
+        }
+      ]
+    }
+  ],
+  "runtime_reads_input": true,
+  "onet_task_ids": [
+    "5744"
+  ]
+}
