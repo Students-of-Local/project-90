@@ -24,7 +24,7 @@ and the frozen plan comes from the environment (`P90_COLAB_PLAN_B64`) or is rebu
 ## Step 1: freeze the plan here
 
 ```sh
-cd /Users/baney/Projects/project-90
+cd /path/to/project-90
 PYTHONPATH=src python3 scripts/p90_colab_certify.py --prepare colab-plan.json \
   --repo-ref wave/engines-2026-12-13 --all-ready
 ```
@@ -127,7 +127,7 @@ compare the downloaded bytes against what the VM reported before you trust them.
 ## Step 4: install and verify locally
 
 ```sh
-cd /Users/baney/Projects/project-90
+cd /path/to/project-90
 PYTHONPATH=src python3 scripts/p90_colab_certify.py --import colab-evidence/p90-evidence-<stamp>.tar.gz \
   --sha256-file colab-evidence/p90-evidence-<stamp>.tar.gz.sha256 \
   --plan colab-plan.json --post-verify
@@ -190,7 +190,7 @@ After a clean import, `p90 scoreboard --write` and `p90 build-site` regenerate t
   `colab download` line for it; pull it before stopping the session if you want the budget recorded
   in git (`RUBRIC.md` item 10).
 - **Not yet run live.** This runner was built and tested without a signed-in `colab` session. Every
-  mode except the actual VM call is covered by unit tests; the first live run is Donovan's.
+  mode except the actual VM call is covered by unit tests; the first live run requires a signed-in colab session.
 - **Costs.** A T4 session bills while it exists, including `--keep` time after the script exits.
 - **Same-model determinism.** If the VM reproduces byte-identical evidence for a skill, nothing is
   packed for it and the status reads `certified-unchanged` with exit 1. The local repo already holds
@@ -201,7 +201,7 @@ After a clean import, `p90 scoreboard --write` and `p90 build-site` regenerate t
 ## Local test command
 
 ```sh
-cd /Users/baney/Projects/project-90
+cd /path/to/project-90
 PYTHONPATH=src python3 -m unittest tests.test_p90_colab_certify
 ```
 

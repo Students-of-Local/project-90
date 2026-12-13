@@ -63,7 +63,7 @@ as JSON. `--offline` skips every network check; `--require-server` makes a dead 
 ## Run the hybrid dev eval
 
 ```sh
-cd /Users/baney/Projects/project-90
+cd /path/to/project-90
 PYTHONPATH=src python3 -m p90 eval omni-filter-triage \
   --mode hybrid --split dev --seeds 1 \
   --decision-url http://127.0.0.1:8092
@@ -72,7 +72,7 @@ PYTHONPATH=src python3 -m p90 eval omni-filter-triage \
 On a busy host, serialize evals so a shared Ollama with `-np 1` does not time out:
 
 ```sh
-python3 /Users/baney/Projects/_work/p90-wave-2026-12-13/eval_locked.py \
+python3 -m p90 eval \
   omni-filter-triage --mode hybrid --split dev --seeds 1 \
   --decision-url http://127.0.0.1:8092
 ```
@@ -82,7 +82,7 @@ If the student runs on a non-default Ollama port, pass it through. On this machi
 
 ```sh
 OLLAMA_HOST=127.0.0.1:11871 /usr/local/bin/ollama serve
-python3 /Users/baney/Projects/_work/p90-wave-2026-12-13/eval_locked.py \
+python3 -m p90 eval \
   omni-filter-triage --mode distilled --split dev --seeds 1 --base-url http://127.0.0.1:11871
 ```
 

@@ -22,7 +22,7 @@ Read `docs/POST-COMPACTION.md` for the reasoning and the reliability of each mec
 - **Keep the `|| true`.** The card exits 0 by design; the guard only protects a session if
   Python itself is missing or the skill was not copied.
 - **Absolute paths for OpenCode plugins.** Relative plugin paths resolve from the config
-  file, not the repo, so use `/Users/baney/Projects/project-90/deploy/hooks/opencode-p90`
+  file, not the repo, so use `/path/to/project-90/deploy/hooks/opencode-p90`
   unless the config lives in the checkout.
 - **Reverse it by removing the entry.** No state is written by the card, so there is
   nothing else to clean up.

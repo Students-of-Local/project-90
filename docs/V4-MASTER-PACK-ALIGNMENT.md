@@ -366,7 +366,7 @@ The cert sweep is the cheaper lever. Certifying 11 Dev-Ready skills adds about 1
 ## 9. Verification commands
 
 ```sh
-cd /Users/baney/Projects/project-90
+cd /path/to/project-90
 
 # Inventory and certification evidence
 python3 - <<'PY'

@@ -88,7 +88,7 @@ ln -s "$PWD/skill" ~/.config/opencode/skills/P90
 
 The P90 reminder also lives in the workspace [`AGENTS.md`](../AGENTS.md), which the harnesses read
 when they enter the checkout: search P90 before distilling a new skill. T3 Code's
-`showSkillsInSlashMenu` setting in `~/.t3/userdata/client-settings.json` controls whether the
+`showSkillsInSlashMenu` setting in `the host client-settings.json file` controls whether the
 loaded skills appear in its slash menu; the skill still loads when that setting is off.
 
 ## Verification

@@ -21,7 +21,7 @@ python3 skill/scripts/resume.py "conventional commit message from a git diff"
 ```
 
 ```json
-{"tool":"p90-resume","rule":"Run `p90 search` before writing a repetitive answer; never re-derive a certified skill from memory.","repo_root":"/Users/baney/Projects/project-90","repo_found":true,"query":"conventional commit message from a git diff","registry_tasks":10988,"certified_skills":18,"hits":[{"id":"conventional-commit","title":"Conventional Commit message from git diff","domain":"dev-git","score":192.0,"certified":true,"skill":"skills/conventional-commit/SKILL.md"}],"next_command":"cd \"/Users/baney/Projects/project-90\" && cat skills/conventional-commit/SKILL.md","search_command":"PYTHONPATH=src python3 -m p90 search \"conventional commit message from a git diff\""}
+{"tool":"p90-resume","rule":"Run `p90 search` before writing a repetitive answer; never re-derive a certified skill from memory.","repo_root":"/path/to/project-90","repo_found":true,"query":"conventional commit message from a git diff","registry_tasks":10988,"certified_skills":18,"hits":[{"id":"conventional-commit","title":"Conventional Commit message from git diff","domain":"dev-git","score":192.0,"certified":true,"skill":"skills/conventional-commit/SKILL.md"}],"next_command":"cd \"/path/to/project-90\" && cat skills/conventional-commit/SKILL.md","search_command":"PYTHONPATH=src python3 -m p90 search \"conventional commit message from a git diff\""}
 ```
 
 `--json` is the default machine card; `--text` prints a short human card; `--pretty` indents
@@ -134,7 +134,7 @@ checkout outside the config directory):
 ```jsonc
 {
   "$schema": "https://opencode.ai/config.json",
-  "plugins": ["/Users/baney/Projects/project-90/deploy/hooks/opencode-p90"]
+  "plugins": ["/path/to/project-90/deploy/hooks/opencode-p90"]
 }
 ```
 
@@ -187,7 +187,7 @@ lines: locate, run the card, follow the certified skill, never re-derive from me
 ## Check it after installing
 
 ```sh
-cd /Users/baney/Projects/project-90
+cd /path/to/project-90
 python3 skill/scripts/resume.py "invoice text to JSON"   # valid JSON, exit 0
 python3 skill/scripts/resume.py --text "invoice text to JSON"
 python3 -m unittest tests.test_resume_card
