@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import time
 import urllib.error
@@ -199,6 +200,9 @@ class LocalBackend:
                     "seed": seed,
                     "temperature": temperature,
                     "num_predict": max_tokens,
+                    # A 1.7B task card never needs the machine-wide 262k context; a small per-request
+                    # context keeps concurrent evals from thrashing model reloads.
+                    "num_ctx": int(os.environ.get("P90_NUM_CTX", "16384")),
                 },
             }
             if think is not None:
