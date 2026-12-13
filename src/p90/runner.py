@@ -293,7 +293,7 @@ def run_trial(
         latency_ms=round(total_latency_ms, 1),
         tokens_out=total_tokens_out,
         tok_per_sec=avg_tps,
-        final_output=final_output[:2000],
+        final_output=final_output[:65536],
     )
     if uses_decision:
         return HybridTrialRecord(**common, decisions=decision_record(fields, answers))
