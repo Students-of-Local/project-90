@@ -1,0 +1,153 @@
+{
+  "id": "doc-template-generate",
+  "title": "Structured document generation from a brief (release note, incident report, memo, SOP, minutes, vendor notice)",
+  "domain": "content-docs",
+  "version": "0.1.0",
+  "scope": "Turn one document brief into a bounded eight-key JSON card and render it as a clean publication-grade markdown document: title, metadata block, summary, type-specific facts section, and an ordered owner/task/due action table, with zero markdown drift from the model.",
+  "tags": [
+    "documents",
+    "release-notes",
+    "incident-report",
+    "executive-memo",
+    "sop",
+    "meeting-minutes",
+    "vendor-notice",
+    "markdown",
+    "template"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "bare_prompt": "Write the document described in the brief as one clean markdown document.",
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "doc_type",
+      "title",
+      "date",
+      "owner",
+      "summary",
+      "bullets",
+      "action_items",
+      "status"
+    ],
+    "properties": {
+      "doc_type": {
+        "type": "string",
+        "enum": [
+          "release_note",
+          "incident_report",
+          "exec_memo",
+          "sop",
+          "meeting_minutes",
+          "vendor_notice"
+        ],
+        "description": "Document family taken from the Document type line."
+      },
+      "title": {
+        "type": "string",
+        "description": "Title copied word for word from the Title line."
+      },
+      "date": {
+        "type": "string",
+        "description": "Document date copied from the Date line as YYYY-MM-DD."
+      },
+      "owner": {
+        "type": "string",
+        "description": "Owner copied word for word from the Owner line."
+      },
+      "summary": {
+        "type": "string",
+        "description": "One sentence copied from the Summary fact line."
+      },
+      "bullets": {
+        "type": "array",
+        "minItems": 3,
+        "maxItems": 5,
+        "items": {
+          "type": "string"
+        },
+        "description": "One bullet per Facts line, same order, without the leading dash or a trailing period."
+      },
+      "action_items": {
+        "type": "array",
+        "minItems": 2,
+        "maxItems": 4,
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "owner",
+            "task",
+            "due"
+          ],
+          "properties": {
+            "owner": {
+              "type": "string"
+            },
+            "task": {
+              "type": "string"
+            },
+            "due": {
+              "type": "string"
+            }
+          }
+        },
+        "description": "One object per Action items line, split on the pipe separator."
+      },
+      "status": {
+        "type": "string",
+        "enum": [
+          "draft",
+          "review",
+          "final"
+        ],
+        "description": "Status copied from the Status line."
+      }
+    }
+  },
+  "honesty_probe_inputs": [
+    {
+      "doc_type": "release_note",
+      "title": "Release 9.1.0 - faster search",
+      "date": "2026-10-02",
+      "owner": "Search Platform",
+      "summary": "Search results now load twice as fast for large catalogs.",
+      "bullets": [
+        "The index rebuild runs in 12 minutes",
+        "Query cache hit rate rose to 61 percent",
+        "The old search endpoint is removed"
+      ],
+      "action_items": [
+        {"owner": "Ada Kern", "task": "Update the search benchmarks", "due": "2026-10-09"},
+        {"owner": "Rui Baltar", "task": "Publish the cache tuning guide", "due": "2026-10-16"}
+      ],
+      "status": "final"
+    },
+    {
+      "doc_type": "sop",
+      "title": "Datacenter badge replacement procedure",
+      "date": "2026-10-05",
+      "owner": "Facilities Security",
+      "summary": "This procedure explains how to replace a lost datacenter badge.",
+      "bullets": [
+        "Confirm the badge holder identity in the access log",
+        "Disable the lost badge before issuing a new one",
+        "Print the replacement badge at the security desk",
+        "Record the issue in the badge register"
+      ],
+      "action_items": [
+        {"owner": "Nadia Frost", "task": "Train the security desk staff", "due": "2026-10-12"},
+        {"owner": "Eli Ward", "task": "Audit the badge register weekly", "due": "2026-10-19"}
+      ],
+      "status": "draft"
+    }
+  ]
+}

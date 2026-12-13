@@ -1249,18 +1249,18 @@ def search_catalog(
         other_tokens = _tokenize(f"{domain_text} {checker_text}")
 
         for tok in q_tokens:
-            if tok in id_tokens:
+            stem = tok[:-1] if len(tok) >= 4 and tok.endswith("s") else tok
+            if tok in id_tokens or stem in id_tokens:
                 score += 14.0
-            if tok in tag_tokens:
+            if tok in tag_tokens or stem in tag_tokens:
                 score += 12.0
-            if tok in title_tokens:
+            if tok in title_tokens or stem in title_tokens:
                 score += 9.0
-            if tok in scope_tokens:
+            if tok in scope_tokens or stem in scope_tokens:
                 score += 7.0
-            if tok in other_tokens:
+            if tok in other_tokens or stem in other_tokens:
                 score += 4.0
             if len(tok) >= 4:
-                stem = tok[:-1] if tok.endswith("s") else tok
                 if any(
                     t.startswith(stem) or stem.startswith(t)
                     for t in (id_tokens | tag_tokens | title_tokens | scope_tokens)

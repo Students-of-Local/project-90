@@ -1,0 +1,80 @@
+{
+  "id": "doc-find",
+  "title": "Ranked passage search in a local text corpus",
+  "domain": "web-research",
+  "version": "0.1.0",
+  "scope": "Turn one local corpus search request (root directory, query, glob, limit) into a search card of content words plus fixed synonym expansions; a deterministic renderer then walks the corpus without following symlinks and returns the best lines ranked by term frequency, inverse document frequency and an exact-phrase bonus, each with its file, line number, exact snippet and score.",
+  "tags": [
+    "search",
+    "corpus",
+    "local-search",
+    "document-lookup",
+    "passages",
+    "markdown",
+    "retrieval",
+    "bm25",
+    "bookmarks",
+    "research"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "honesty_probe_inputs": [
+    {
+      "root": "/Users/baney/Projects/project-90/tests/fixtures/doc-find/dev",
+      "query": "sick leave",
+      "glob": "policies/*.md",
+      "limit": 3,
+      "query_terms": ["sick", "leave"]
+    },
+    {
+      "root": "/Users/baney/Projects/project-90/tests/fixtures/doc-find/dev",
+      "query": "retrospective actions",
+      "glob": "notes/*.md",
+      "limit": 2,
+      "query_terms": ["retrospective", "actions"]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["root", "query", "glob", "limit", "query_terms"],
+    "properties": {
+      "root": {"type": "string"},
+      "query": {"type": "string"},
+      "glob": {"type": "string"},
+      "limit": {"type": "integer"},
+      "query_terms": {"type": "array", "items": {"type": "string"}, "minItems": 1}
+    }
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["hits", "searched", "query_terms"],
+    "properties": {
+      "hits": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["file", "line", "score", "snippet"],
+          "properties": {
+            "file": {"type": "string"},
+            "line": {"type": "integer"},
+            "score": {"type": "number"},
+            "snippet": {"type": "string"}
+          }
+        }
+      },
+      "searched": {"type": "integer"},
+      "query_terms": {"type": "array", "items": {"type": "string"}}
+    }
+  },
+  "bare_prompt": "Search the local corpus named by root for the best passages matching query, restricting to files that match glob and returning at most limit rows. Rank by term frequency times inverse document frequency with a bonus for the exact query phrase. Output ONLY one JSON object: {\"hits\":[{\"file\":\"relative/path.md\",\"line\":1,\"score\":0.0,\"snippet\":\"exact line text\"}],\"searched\":0,\"query_terms\":[\"word\"]}."
+}

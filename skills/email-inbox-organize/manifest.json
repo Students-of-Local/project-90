@@ -1,0 +1,106 @@
+{
+  "id": "email-inbox-organize",
+  "title": "One raw email to inbox folder, priority, spam, newsletter, action, reply, and deadline card",
+  "domain": "email-ops",
+  "version": "0.1.0",
+  "scope": "Classify one realistic raw email into a strict inbox organization card: target folder, priority, spam/phishing flag, newsletter flag, actionable flag, reply-needed flag, ISO deadline, exact action item, and the grounded sender and subject.",
+  "tags": [
+    "email",
+    "inbox",
+    "triage",
+    "folder",
+    "priority",
+    "spam",
+    "newsletter",
+    "action-item",
+    "deadline",
+    "followup",
+    "d1"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "renderer": "scripts/render.py",
+  "runtime_reads_input": true,
+  "bare_prompt": "Triage this raw email. Output one raw JSON object with keys sender, subject, folder, priority, is_spam, is_newsletter, is_actionable, needs_reply, has_deadline, deadline, action_item. Output only the JSON object.",
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "sender",
+      "subject",
+      "folder",
+      "priority",
+      "is_spam",
+      "is_newsletter",
+      "is_actionable",
+      "needs_reply",
+      "has_deadline",
+      "deadline",
+      "action_item"
+    ],
+    "properties": {
+      "sender": {
+        "type": "string",
+        "description": "The email address inside the From header, lowercased, with no display name and no angle brackets."
+      },
+      "subject": {
+        "type": "string",
+        "description": "The Subject header text copied character for character."
+      },
+      "folder": {
+        "type": "string",
+        "enum": [
+          "billing",
+          "customers",
+          "newsletters",
+          "vendors",
+          "spam",
+          "inbox"
+        ],
+        "description": "The target mailbox, first matching rule wins: spam when is_spam is true, newsletters when is_newsletter is true, customers for customer, escalation, complaint, ticket, refund, or order mail, billing for invoice, statement, payment, receipt, renewal, or subscription mail, vendors for supplier, quote, purchase order, lead time, or freight mail, else inbox."
+      },
+      "priority": {
+        "type": "string",
+        "enum": [
+          "urgent",
+          "normal",
+          "low"
+        ],
+        "description": "urgent when the message is not spam and not a newsletter and says urgent, asap, past due, final notice, escalate, escalation, outage, sev1, overdue, immediately, or p1. low when it is spam, a newsletter, or says fyi, for your information, no action needed, or low priority. normal otherwise."
+      },
+      "is_spam": {
+        "type": "boolean",
+        "description": "True when the Authentication-Results header contains spf=fail or dmarc=fail, or the body says verify your account, confirm your password, you have won, claim your prize, or gift card code."
+      },
+      "is_newsletter": {
+        "type": "boolean",
+        "description": "True when the message has a List-Unsubscribe header or the body contains unsubscribe, and the message is not spam."
+      },
+      "is_actionable": {
+        "type": "boolean",
+        "description": "True when the body has a sentence containing please, could you, can you, would you, kindly, need you to, or we need you to, and the message is neither spam nor a newsletter."
+      },
+      "needs_reply": {
+        "type": "boolean",
+        "description": "True when is_actionable is true and the action asks for a confirmation, reply, approval, signature, RSVP, call, or files sent back."
+      },
+      "has_deadline": {
+        "type": "boolean",
+        "description": "True when the body states a date after by, due, before, no later than, deadline is, or deadline on, and the message is neither spam nor a newsletter."
+      },
+      "deadline": {
+        "type": "string",
+        "description": "The due date written as YYYY-MM-DD, with a written month turned into its number, or an empty string when has_deadline is false."
+      },
+      "action_item": {
+        "type": "string",
+        "description": "The first ask sentence copied exactly, with a leading Please or Kindly removed and the final period removed, or an empty string when is_actionable is false."
+      }
+    }
+  }
+}

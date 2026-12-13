@@ -1,0 +1,2149 @@
+{
+  "meta": {
+    "pack_name": "p90_universal_1_7b_to_3b_master_pack_v5",
+    "schema_version": "5.0.0",
+    "generated_date": "2026-12-13",
+    "target_model_tier": "1.7B-3B text router/extractor + LiquidAI/d1-2B single-pass decision gate + <=3B specialist fleet (OCR, SVG, Voice Local+CDN, Embeddings) + P90 sandboxed skills",
+    "hypothesis": "A local 1.7B to 3B text model paired with LiquidAI/d1-2B decision gating, <=3B open specialist models (PaddleOCR-VL-1.8/GLM-OCR, baidu/Unlimited-SVG, LFM3-Audio-2B/kokoro-js CDN, EmbeddingGemma 2), deterministic security/finance/lint scripts, and 4 constant P90 meta-tools can automate >=90% of ALL repetitive tasks.",
+    "major_v5_upgrades": [
+      "Added LiquidAI/d1-2B & d1-Omni-2B single-forward-pass calibrated Decision Models (5.7ms/decision, exact spans/boxes, zero token generation) as the edit-decision, visual-QA, and triage backbone alongside LFM3-1.7B and LFM3-Audio-2B.",
+      "Added complete 3-Tier Natural Voice stack: Tier 1 Browser/CDN zero-server (`kokoro-js` 92MB WASM / 326MB WebGPU, 24kHz, 28 voices, offline after cache), Tier 2 Local <=3B commercial-safe (`LFM3-Audio-2B`, `Kokoro-82M`, `Step Audio EditX`, `VoxCPM2`, `Qwen3-TTS`, `Chatterbox`), Tier 3 Cloud CDN/Streaming APIs (`Cartesia Sonic 3.6`, `ElevenLabs Eleven v4 / v4 Turbo`, `Inworld TTS-2 Flash`, `Deepgram Aura-2`, `Google Chirp 3 HD`) with Jan 6, 2027 OpenAI legacy TTS deprecation warning.",
+      "Upgraded OCR fleet to Dec 2026 SOTA: `PaddleOCR-VL-1.8` (0.9B, Dec 2 2026), `TeleOCR` (96.91), `OvisOCR2` (96.47), `PaddleOCR-VL-1.6` (96.34), `MinerU2.5-Pro` (95.75), `GLM-OCR` (95.22), and `PP-OCRv6` (1.5M-34.5M CPU fallback) + cross-page table merger skill.",
+      "Upgraded `baidu/Unlimited-SVG` + `VTracer 1.0` pipeline with `resvg` SSIM + `LiquidAI/d1-2B` single-pass visual QA judge.",
+      "Added NEW Domain 13 (Security, Malware/Virus Scanning, Phone/Email/QR Verification): ClamAV, YARA-X (Rust), Mandiant CAPA, oletools, pdfid, hash-only MalwareBazaar/URLhaus/VT v3, Google libphonenumber + Twilio Lookup v2 (VoIP/CNAM/SIM swap), checkdmarc v6.0.4 (SPF/DMARC/RFC 9989), disposable/homoglyph detection, and pyzbar QR phishing scanner.",
+      "Added NEW Domain 14 (Automated AI-Slop Detection, Prose Linting & Liquid d1 Edit-Decision Engine): Vale v3 + Harper + custom slop rulebook + Fast-DetectGPT/Binoculars diagnostics + LiquidAI/d1-2B edit-decision router + surgical voice-preserving diff editor + numeric/citation consistency auditor.",
+      "Added Home-Lab TLS/ZFS/SMART auditor and 3D-Printing STL/3MF watertight mesh preflight skills into Domain 5, reaching 75 P90 Agent Skills across 14 domains (ALL <=6 skills/domain), 225 curated Toollery utterances, 6 composed pipelines, and a 750-task benchmark harness."
+    ],
+    "universal_engineering_invariants": [
+      "Rule 1 (Zero Model Arithmetic): All currency, tax, date-math, statistics, unit conversion, and hash operations run in deterministic scripts (Decimal, polars, duckdb, zoneinfo, pint, hashlib).",
+      "Rule 2 (Zero Stale Facts in Weights): All tax brackets, laws, FX rates, package CVEs, malware hashes, DNS records, and API specs come from pinned local datasets or live primary APIs with URL + timestamp + SHA-256.",
+      "Rule 3 (Constrained Decoding + Single-Pass d1 Decisions): Use LiquidAI/d1-2B or d1-Omni-2B (5.7ms single forward pass, calibrated confidence, exact spans/boxes) for routing, edit-decisions, moderation, and verification; use JSON Schema / XGrammar / llguidance at temperature 0.0 for generative extraction.",
+      "Rule 4 (Constant-Budget Meta-Tool Discovery): Never expose 75+ tools to a 1.7B-3B model at once. Expose only 4 constant meta-tools (p90_search_skills, p90_pull_skill, p90_run_skill, p90_escalate) backed by Toollery hybrid BM25 + sqlite-vec RRF search returning <=5 candidate cards (or 2-stage routing across 14 domains with <=6 skills per domain).",
+      "Rule 5 (Progressive Disclosure via SKILL.md + PEP 723): Keep startup discovery <=100 tokens per skill; execute self-contained PEP 723 scripts via `uv run` inside an OS sandbox (srt / bubblewrap / Landlock / Seatbelt) so script code never pollutes model context.",
+      "Rule 6 (Bounded Previews & Security Pre-Scan): Never dump raw multi-MB CSVs, logs, or PDFs into context (first 15 rows or error tail only). Run ClamAV/YARA-X/oletools/pdfid static triage on untrusted inbound attachments BEFORE opening or parsing them.",
+      "Rule 7 (Deterministic Verification + Fail-Closed Escalation): Every skill ships `scripts/check.py` asserting domain invariants (accounting zero-sum, live Excel formulas, SVG resvg SSIM + d1-2B visual gate, Sieve compile, Vale lint clean, zero raw PII). Never upload private files to third-party malware clouds (hash-only lookups) and never silently rewrite graded/personal prose unless explicit edit mode is requested."
+    ]
+  },
+  "p90_skill_discovery_search_pull_and_execution_engine": {
+    "purpose": "Enable ANY agent (especially 1.7B-3B local models) to accurately search all P90 skills, pull and vet the right skill package, execute its self-contained PEP 723 scripts inside a local OS sandbox, and verify invariants without flooding the context window.",
+    "research_foundation_2026": [
+      {
+        "source": "Toollery (EMNLP 2026 Industry Track, Oct 2026)",
+        "url": "https://aclanthology.org/2026.emnlp-industry.20.pdf",
+        "key_takeaway": "Retrieving on raw skill specs alone misses user phrasing. Indexing an offline Intent Manual (natural-language example utterances + negative triggers + spec) with BM25 or hybrid search keeps the model's candidate set fixed at top-k while boosting retrieval/selection accuracy up to 0.920-0.948 (and up to 1.000 recall)."
+      },
+      {
+        "source": "Agent Skills Discovery Index v0.2.0 (.well-known/agent-skills/index.json, Aug 2026)",
+        "url": "https://evilmartians.com/chronicles/publishing-agent-skills-discovery-index",
+        "key_takeaway": "Serve a versioned discovery index listing name, description, type, url, and sha256 digest per skill; validate every directory with `skills-ref`."
+      },
+      {
+        "source": "Single-File SQLite Hybrid Search (scrydb arXiv:2608.24060 & fastref Nov 2026)",
+        "urls": [
+          "https://arxiv.org/html/2608.24060v1",
+          "https://pypi.org/project/fastref/"
+        ],
+        "key_takeaway": "One portable SQLite file combining FTS5 (BM25) + sqlite-vec (EmbeddingGemma 2 Text-270M 256d Matryoshka or Qwen3-Embedding-0.6B) + Reciprocal Rank Fusion (k=60) + optional Qwen3-Reranker-0.6B runs locally with ~180ms zero-daemon startup and zero external DB servers."
+      },
+      {
+        "source": "PEP 723 Inline Script Metadata + uv run / uv lock --script",
+        "url": "https://docs.astral.sh/uv/guides/scripts/",
+        "key_takeaway": "Every P90 skill script declares its exact Python version and pinned dependencies inline with an adjacent .lock file so any agent can run pulled scripts immediately in isolated ephemeral environments."
+      },
+      {
+        "source": "Anthropic Sandbox Runtime (srt), Linux bubblewrap/Landlock, macOS sandbox-exec",
+        "url": "https://gist.github.com/wincent/2752d8d97727577050c043e4ff9e386e",
+        "key_takeaway": "Sub-10ms OS-level sandboxing confines pulled P90 scripts to read-only skill dirs, writable scratch workspace, and deny-by-default network egress without Docker/VM cold-start overhead."
+      }
+    ],
+    "four_meta_tools_exposed_to_1_7b_to_3b_agent": {
+      "why_only_4_tools": "Exposing 60-600 skills directly destroys 1.7B-3B accuracy and burns thousands of prompt tokens. Exposing exactly 4 constant meta-tools scales P90 to thousands of skills at constant O(1) context cost.",
+      "tools": [
+        {
+          "name": "p90_search_skills",
+          "input_schema": {
+            "type": "object",
+            "required": [
+              "query"
+            ],
+            "properties": {
+              "query": {
+                "type": "string",
+                "description": "Short task intent phrase + key nouns/file types."
+              },
+              "file_exts": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Optional detected input extensions, e.g. ['csv', 'pdf']."
+              },
+              "domain": {
+                "type": "string",
+                "description": "Optional domain filter slug."
+              },
+              "top_k": {
+                "type": "integer",
+                "default": 5,
+                "maximum": 6
+              }
+            }
+          },
+          "returns": "Compact JSON array of <=5 candidate cards (unit_id, title, short description, negative_triggers, risk_tier, specialist_model, rrf_score) plus explicit `no_matching_skill` option (~450 tokens total)."
+        },
+        {
+          "name": "p90_pull_skill",
+          "input_schema": {
+            "type": "object",
+            "required": [
+              "unit_id"
+            ],
+            "properties": {
+              "unit_id": {
+                "type": "string",
+                "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+              },
+              "version_or_sha256": {
+                "type": "string",
+                "description": "Optional pinned digest or git ref."
+              }
+            }
+          },
+          "returns": "Verifies SHA-256 + runs security vetting + caches locally under ~/.cache/p90/skills/<unit_id>@<sha>/, then returns concise SKILL.md steps, `references/input.schema.json`, and escalation rules."
+        },
+        {
+          "name": "p90_run_skill",
+          "input_schema": {
+            "type": "object",
+            "required": [
+              "unit_id",
+              "input_json"
+            ],
+            "properties": {
+              "unit_id": {
+                "type": "string"
+              },
+              "input_json": {
+                "type": "object",
+                "description": "Strictly schema-validated JSON payload extracted by the 1.7B-3B model."
+              },
+              "dry_run": {
+                "type": "boolean",
+                "default": true
+              },
+              "workspace_dir": {
+                "type": "string"
+              }
+            }
+          },
+          "returns": "Executes `uv run skills/<unit_id>/scripts/run.py` inside OS sandbox, automatically runs `scripts/check.py` invariant verifier, and returns structured JSON stdout + output artifact paths + provenance."
+        },
+        {
+          "name": "p90_escalate",
+          "input_schema": {
+            "type": "object",
+            "required": [
+              "reason",
+              "category"
+            ],
+            "properties": {
+              "category": {
+                "type": "string",
+                "enum": [
+                  "ambiguous_or_negated_request",
+                  "missing_required_input",
+                  "out_of_scope_10_pct",
+                  "invariant_check_failed",
+                  "requires_human_confirmation",
+                  "security_or_spoofing_alert"
+                ]
+              },
+              "reason": {
+                "type": "string"
+              },
+              "recommended_next_action": {
+                "type": "string"
+              }
+            }
+          },
+          "returns": "Clean fail-closed handoff payload to a 14B-70B model or human operator."
+        }
+      ]
+    },
+    "sqlite_hybrid_search_index_spec": {
+      "database_file": "~/.cache/p90/p90_skills_index.db",
+      "pragmas": [
+        "PRAGMA journal_mode=WAL;",
+        "PRAGMA foreign_keys=ON;"
+      ],
+      "embedding_models": {
+        "cpu_edge_zero_daemon": "EmbeddingGemma 2 Text-270M (256d normalized Matryoshka, ~157MB quantized)",
+        "gpu_multilingual_high_recall": "Qwen3-Embedding-0.6B (L2-normalized) + Qwen3-Reranker-0.6B"
+      },
+      "ddl_sql": [
+        "CREATE TABLE skills_meta (rowid INTEGER PRIMARY KEY, unit_id TEXT UNIQUE NOT NULL, domain TEXT NOT NULL, title TEXT NOT NULL, description TEXT NOT NULL, risk_tier TEXT NOT NULL, specialist_model TEXT NOT NULL, input_types_json TEXT NOT NULL, negative_triggers_json TEXT NOT NULL, sha256 TEXT NOT NULL, source_url TEXT NOT NULL, search_doc TEXT NOT NULL);",
+        "CREATE VIRTUAL TABLE skills_fts USING fts5(unit_id UNINDEXED, title, trigger_keywords, example_utterances, description, content='skills_meta', content_rowid='rowid', tokenize='porter unicode61');",
+        "CREATE VIRTUAL TABLE skills_vec USING vec0(rowid INTEGER PRIMARY KEY, embedding float[256] distance_metric=cosine);"
+      ],
+      "indexed_search_document_recipe_toollery": "Concatenate: title + ' ' + unit_id + ' ' + join(trigger_keywords) + ' ' + join(example_utterances) + ' ' + join(input_types) + ' ' + model_role. Store negative_triggers separately (NEVER put negative_triggers into positive BM25/vector index or queries mentioning excluded words will false-match!). Display negative_triggers ONLY on the returned top-5 candidate cards so the 1.7B-3B selector can reject mismatches.",
+      "query_sanitization_and_rrf_python": "def sanitize_fts5(q: str) -> str:\n    tokens = re.findall(r'[A-Za-z0-9_\\.\\+\\-]+', q)\n    return ' OR '.join(f'\"{t}\"' for t in tokens[:16]) if tokens else '\"\"'\n\ndef rrf_fuse(fts_ids: list[str], vec_ids: list[str], k: int = 60, w_fts: float = 1.0, w_vec: float = 1.0) -> list[tuple[str, float]]:\n    scores: dict[str, float] = {}\n    for rank, uid in enumerate(fts_ids, start=1):\n        scores[uid] = scores.get(uid, 0.0) + w_fts / (k + rank)\n    for rank, uid in enumerate(vec_ids, start=1):\n        scores[uid] = scores.get(uid, 0.0) + w_vec / (k + rank)\n    return sorted(scores.items(), key=lambda x: x[1], reverse=True)",
+      "retrieval_pipeline_steps": [
+        "1. Pre-filter by optional `domain` or `risk_tier` in SQL.",
+        "2. Run sanitized FTS5 BM25 (top 30) AND sqlite-vec cosine KNN (top 30) in parallel.",
+        "3. Boost exact file-extension overlap (+0.005 RRF tie-breaker when user passes a .pdf/.csv/.ics/.svg file).",
+        "4. Fuse via RRF (k=60) -> keep top 15.",
+        "5. Optional cross-encoder rerank (`Qwen3-Reranker-0.6B`) -> return top 5 compact candidate cards (with explicit `negative_triggers`) to the 1.7B-3B selector."
+      ]
+    },
+    "p90_package_registry_and_pull_spec": {
+      "discovery_endpoints": [
+        "Repo-local index: `registry/p90_index.json` (in Students-of-Local/project-90)",
+        "Web standard index: `https://<host>/.well-known/agent-skills/index.json` (schema v0.2.0)"
+      ],
+      "canonical_p90_skill_directory_layout": {
+        "SKILL.md": "YAML frontmatter (name == unit_id, description, license, compatibility, metadata.domain, metadata.risk_tier, metadata.specialist_model) + concise <1500-token procedure.",
+        "manifest.json": "Machine-readable search metadata (trigger_keywords, negative_triggers, example_utterances, input_types, output_artifacts, network_allowlist, sha256_tree).",
+        "references/input.schema.json": "Strict JSON Schema used directly by XGrammar/llguidance/GBNF for Stage-3 extraction.",
+        "references/output.schema.json": "Strict JSON Schema validated after script execution.",
+        "scripts/run.py": "Self-contained PEP 723 script (`# /// script`) accepting `--input-json` (or stdin) and `--dry-run`, emitting deterministic JSON on stdout.",
+        "scripts/run.py.lock": "Pinned lockfile created via `uv lock --script scripts/run.py` for offline reproducible execution.",
+        "scripts/check.py": "Deterministic verifier + `--selftest` golden-case runner (exits 0 only when all invariants and golden fixtures pass).",
+        "assets/": "Templates (Typst, Jinja2, Excel), regex dictionaries, and golden test fixtures."
+      },
+      "pep723_script_header_template": "#!/usr/bin/env -S uv run --script\n# /// script\n# requires-python = \">=3.11\"\n# dependencies = [\n#   \"polars>=1.14,<2\",\n#   \"openpyxl>=3.1,<4\",\n# ]\n# ///",
+      "standard_script_exit_codes": {
+        "0": "SUCCESS: outputs created and all invariants passed.",
+        "2": "INVALID_INPUT: input JSON failed schema validation (return exact field error for 1 retry).",
+        "3": "INVARIANT_FAILED: computation ran but failed accounting/checksum/SSIM/formula check (trigger escalation).",
+        "4": "ESCALATE_REQUIRED: deterministic rule detected an out-of-scope edge case.",
+        "5": "MISSING_DEPENDENCY: required local specialist service or binary (e.g. GLM-OCR, FFmpeg, ExifTool) unavailable."
+      },
+      "pull_vetting_and_security_gates": [
+        "Verify every file SHA-256 against signed/pinned `p90_index.json` digest before caching.",
+        "Validate `SKILL.md` frontmatter with `skills-ref` schema rules.",
+        "Strip invisible Unicode control chars and HTML comments from `SKILL.md` to block hidden prompt injection.",
+        "Static-scan `scripts/` for undeclared outbound HTTP calls, credential env-var exfiltration (`os.environ`), `eval`/`exec`, or destructive shell deletes outside workspace.",
+        "Wrap pulled `SKILL.md` text inside explicit untrusted/skill-procedure delimiters when presenting to the model."
+      ],
+      "local_sandbox_execution_matrix": {
+        "linux_primary": "Anthropic Sandbox Runtime (`srt`) or `bubblewrap` (`bwrap`) + Linux Landlock: bind skill dir `--ro-bind`, bind workspace `--bind`, `--unshare-net` unless `network_allowlist` is declared.",
+        "macos_primary": "Anthropic Sandbox Runtime (`srt`) or macOS `sandbox-exec` (Seatbelt profile denying ~/.ssh, ~/.aws, Keychain, and network by default).",
+        "untrusted_third_party_skills": "Ephemeral rootless Podman/Docker or Firecracker/Kata microVM with deny-by-default egress."
+      }
+    },
+    "well_known_index_v0_2_0_example": {
+      "schema_version": "0.2.0",
+      "registry": "Students-of-Local/project-90",
+      "skills_count": 75,
+      "sample_entries": [
+        {
+          "name": "us-federal-tax-estimator",
+          "description": "US Federal Income & FICA Tax Estimator: Extract filing_status, tax_year, W-2/SE/LTCG/dividends/pre-tax deferrals. Triggers: federal tax, 1040, W-2, 1099-NEC, FICA.",
+          "type": "agent-skill",
+          "domain": "domain_1_finance_tax_law_accounting",
+          "url": "https://raw.githubusercontent.com/Students-of-Local/project-90/main/skills/us-federal-tax-estimator/SKILL.md",
+          "manifest_url": "https://raw.githubusercontent.com/Students-of-Local/project-90/main/skills/us-federal-tax-estimator/manifest.json",
+          "risk_tier": "read_only",
+          "sha256": "sha256:<computed_on_ci_build>"
+        },
+        {
+          "name": "us-state-and-local-tax-router",
+          "description": "US State & Local Income Tax Router: Extract state code, residency, ZIP/municipality; call PolicyEngine or return official DOR/statute URL. Triggers: state income tax, PA EIT, PSD code, OH RITA, NYC tax.",
+          "type": "agent-skill",
+          "domain": "domain_1_finance_tax_law_accounting",
+          "url": "https://raw.githubusercontent.com/Students-of-Local/project-90/main/skills/us-state-and-local-tax-router/SKILL.md",
+          "manifest_url": "https://raw.githubusercontent.com/Students-of-Local/project-90/main/skills/us-state-and-local-tax-router/manifest.json",
+          "risk_tier": "read_only",
+          "sha256": "sha256:<computed_on_ci_build>"
+        },
+        {
+          "name": "sales-tax-and-nexus-checker",
+          "description": "US Sales Tax Rate & Economic Nexus Checker: Extract state, ZIP+4, revenue/txn counts, product type. Triggers: sales tax, economic nexus, ZIP+4, SST, SSTGB.",
+          "type": "agent-skill",
+          "domain": "domain_1_finance_tax_law_accounting",
+          "url": "https://raw.githubusercontent.com/Students-of-Local/project-90/main/skills/sales-tax-and-nexus-checker/SKILL.md",
+          "manifest_url": "https://raw.githubusercontent.com/Students-of-Local/project-90/main/skills/sales-tax-and-nexus-checker/manifest.json",
+          "risk_tier": "read_only",
+          "sha256": "sha256:<computed_on_ci_build>"
+        },
+        {
+          "name": "quarterly-estimated-tax-scheduler",
+          "description": "Quarterly Estimated Tax Safe-Harbor Scheduler: Extract prior AGI, prior tax, projected tax, YTD withholding. Triggers: quarterly taxes, 1040-ES, estimated tax, safe harbor, IRC 6654.",
+          "type": "agent-skill",
+          "domain": "domain_1_finance_tax_law_accounting",
+          "url": "https://raw.githubusercontent.com/Students-of-Local/project-90/main/skills/quarterly-estimated-tax-scheduler/SKILL.md",
+          "manifest_url": "https://raw.githubusercontent.com/Students-of-Local/project-90/main/skills/quarterly-estimated-tax-scheduler/manifest.json",
+          "risk_tier": "local_write_reversible",
+          "sha256": "sha256:<computed_on_ci_build>"
+        },
+        {
+          "name": "loan-debt-and-retirement-modeler",
+          "description": "Loan Amortization, Debt Payoff & Retirement Modeler: Extract loan/debt/portfolio parameters and goal type (amortization, avalanche/snowball, FIRE). Triggers: mortgage, amortization, PMT, debt avalanche, debt snowball.",
+          "type": "agent-skill",
+          "domain": "domain_1_finance_tax_law_accounting",
+          "url": "https://raw.githubusercontent.com/Students-of-Local/project-90/main/skills/loan-debt-and-retirement-modeler/SKILL.md",
+          "manifest_url": "https://raw.githubusercontent.com/Students-of-Local/project-90/main/skills/loan-debt-and-retirement-modeler/manifest.json",
+          "risk_tier": "local_write_reversible",
+          "sha256": "sha256:<computed_on_ci_build>"
+        }
+      ]
+    },
+    "repo_bootstrapper_recipe": {
+      "purpose": "Single-command Python build script pattern that reads this JSON pack and generates the entire P90 repo: 75 skills/<unit_id>/{SKILL.md, manifest.json, references/input.schema.json, scripts/run.py, scripts/check.py}, registry/p90_index.json with SHA-256 digests, and ~/.cache/p90/p90_skills_index.db (SQLite FTS5 + sqlite-vec).",
+      "execution_command": "uv run scripts/bootstrap_p90_from_pack.py --pack p90_universal_1_7b_to_3b_master_pack_v5.json --out-dir ./project-90",
+      "generated_artifacts": [
+        "skills/<unit_id>/SKILL.md (agentskills.io compliant, <1500 tokens)",
+        "skills/<unit_id>/manifest.json (Toollery trigger_keywords + example_utterances + negative_triggers + risk_tier)",
+        "registry/p90_index.json & .well-known/agent-skills/index.json (v0.2.0 with SHA-256)",
+        "registry/p90_skills_index.db (SQLite FTS5 BM25 + sqlite-vec 256d hybrid search index)"
+      ]
+    }
+  },
+  "sub_3b_specialist_model_fleet": {
+    "philosophy": "Combine a 1.7B-3B text Router/Extractor, a millisecond single-forward-pass Decision Model (`LiquidAI/d1-2B` / `d1-Omni-2B`), specialized <=3B models (OCR, SVG, Voice, Embeddings), and deterministic scripts. Every local model fits cleanly on a single 12GB GPU (e.g. RTX 4080) or Apple Silicon unified memory via lazy load/unload, with zero-install browser CDN (`kokoro-js`) and low-latency API tiers when requested.",
+    "decision_and_edit_gate_models_liquid_d1": [
+      {
+        "model": "LiquidAI/d1-2B",
+        "params": "2B (built on LFM3-VL-2B)",
+        "license": "LFM Open License v1.0",
+        "release_date": "2026-11-30",
+        "url": "https://huggingface.co/LiquidAI/d1-2B",
+        "mechanism": "Returns calibrated decisions in ONE forward pass without autoregressive token generation (no sampling parameters; ~5.7ms/decision on H100, ~3.8ms on MI325X).",
+        "native_tasks": [
+          "Routing, triage, and multi-label topic classification with calibrated probabilities",
+          "Read exact text/number/date values with character spans (returns 'not found' instead of hallucinating)",
+          "Span localization (locate every PII passage, slop phrase, or broken claim with exact char offsets)",
+          "Bounding-box visual localization in images (up to 16 boxes: signatures, stamps, tables, SVG visual defects)",
+          "Quantity estimation with confidence interval and candidate reranking/judging"
+        ],
+        "why_game_changer_for_p90_edits": "Instead of letting a small chat model hallucinate full rewrites, d1-2B classifies each paragraph/diff/image in milliseconds into typed edit actions (`KEEP`, `APPLY_DETERMINISTIC_FIX`, `SURGICAL_EDIT`, `RE_TRACE_VTRACER`, `ESCALATE`) with exact span coordinates."
+      },
+      {
+        "model": "LiquidAI/d1-Omni-2B",
+        "params": "~2B (vision + audio + text decision)",
+        "license": "LFM Open License v1.0",
+        "mechanism": "Extends single-forward-pass calibrated decisions to spoken audio input, sound classification, and 43-language identification."
+      },
+      {
+        "model": "Liquid AI d1.2 / d1.2-ultra (Cloud API option)",
+        "pricing": "$0.02/1M input tokens (d1.2) | $0.042/1M input tokens (d1.2-ultra)",
+        "benchmarks": "d1.2-ultra ranks #1 on Artificial Analysis Decision Index v2.1 (score 75, calibration error 0.8 points vs 7.2 for GPT-6 Luna Decisions API).",
+        "url": "https://www.liquid.ai/blog/d1-2"
+      }
+    ],
+    "text_routers_and_extractors_1_2b_to_3b": [
+      {
+        "model": "Qwen3-1.7B",
+        "params": "1.7B",
+        "license": "Apache-2.0",
+        "strengths": "Top sub-4B tool-calling and restraint accuracy (0.960 on 20-run agent benchmark), built-in thinking toggle, 119 languages.",
+        "watchouts": "Disable or cap thinking tokens on trivial routing calls to keep latency under 1s."
+      },
+      {
+        "model": "LFM3-1.7B (Liquid Foundation Model 3)",
+        "params": "1.7B",
+        "license": "Open weights (check Liquid license per commercial use)",
+        "strengths": "Very strong on agent tool-use and instruction following; tiny KV cache (14.1 KiB/token), fast CPU/edge decoding, low guessing rate.",
+        "watchouts": "Weak on complex multi-file agentic coding and deep long-context retrieval."
+      },
+      {
+        "model": "LFM2.5-1.2B",
+        "params": "1.2B",
+        "license": "Open weights",
+        "strengths": "Ultra-fast speed/quality ratio (~7x faster CPU decode than Qwen3-1.7B for router-only tasks).",
+        "watchouts": "Use strictly as Stage-1 intent router or simple classifier."
+      },
+      {
+        "model": "SmolLM3-3B",
+        "params": "3B",
+        "license": "Apache-2.0 (fully open training recipe)",
+        "strengths": "64K native context (128K YARN), dual reasoning/non-reasoning modes, ideal base for LoRA/DPO skill distillation.",
+        "watchouts": "Official language focus is EN/FR/ES/DE/IT/PT; weaker outside those 6 languages."
+      },
+      {
+        "model": "Gemma 4 E2B (Effective 2B)",
+        "params": "~2B effective",
+        "license": "Gemma License",
+        "strengths": "Built for local agentic and multimodal workflows; strong edge efficiency.",
+        "watchouts": "Verify template token formatting in llama.cpp/Ollama for tool calls."
+      },
+      {
+        "model": "IBM Granite 4.1 3B",
+        "params": "3B",
+        "license": "Apache-2.0",
+        "strengths": "Predictable enterprise structured extraction, JSON adherence, and low hallucination on grounded RAG/table tasks.",
+        "watchouts": "Less creative prose; pair with strict extraction prompts."
+      },
+      {
+        "model": "Ministral-3 3B",
+        "params": "3B",
+        "license": "Apache-2.0",
+        "strengths": "Strong European multilingual edge model with solid function calling.",
+        "watchouts": "Test restraint on negative/no-action prompts."
+      },
+      {
+        "model": "Phi-4-mini",
+        "params": "3.8B",
+        "license": "MIT",
+        "strengths": "Strong compact reasoning and code syntax comprehension.",
+        "watchouts": "Lower restraint score than Qwen3-1.7B on ambiguous tool-trigger prompts; always pair with explicit no_tool enum option."
+      }
+    ],
+    "ocr_and_document_parsers_0_9b_to_3b": [
+      {
+        "rank": 1,
+        "model": "PaddleOCR-VL-1.8",
+        "params": "0.9B (ERNIE-4.5-0.3B decoder + 3D-RoPE + PP-DocLayoutV3)",
+        "license": "Apache-2.0",
+        "release_date": "2026-12-02",
+        "outputs": "OTSL tables, LaTeX formulas, reading-order Markdown, seal/stamp spotting",
+        "best_for": "Latest Dec 2026 release attacking photographed pages, skewed/warped scans, non-Latin scripts, and multi-page table merging.",
+        "paper": "https://arxiv.org/html/2612.04209v1"
+      },
+      {
+        "rank": 2,
+        "model": "TeleOCR & OvisOCR2",
+        "params": "<=1.2B",
+        "license": "Apache-2.0",
+        "omnidocbench_v1_6_scores": {
+          "TeleOCR": 96.91,
+          "OvisOCR2": 96.47
+        },
+        "best_for": "Top OmniDocBench v1.6 accuracy with deformation-aware page geometry perception (TeleOCR)."
+      },
+      {
+        "rank": 3,
+        "model": "PaddleOCR-VL-1.6",
+        "params": "0.9B (+ PP-DocLayoutV3)",
+        "license": "Apache-2.0",
+        "omnidocbench_v1_6_score": 96.34,
+        "languages": 111,
+        "best_for": "Battle-tested 111-language parsing with cross-page table merging."
+      },
+      {
+        "rank": 4,
+        "model": "MinerU2.5-Pro",
+        "params": "1.2B",
+        "omnidocbench_v1_6_score": 95.75,
+        "best_for": "Dense academic papers, equations, and multi-column scientific PDFs."
+      },
+      {
+        "rank": 5,
+        "model": "GLM-OCR",
+        "params": "0.9B (+ PP-DocLayout-V3)",
+        "omnidocbench_v1_6_score": 95.22,
+        "throughput": "1.86 PDF pages/sec; 0.67 images/sec",
+        "serving": "vLLM / SGLang native",
+        "best_for": "Fastest high-throughput JSON Key Information Extraction (receipts, invoices, W-2/1099s, stamps) and HTML table parsing (93.96 TEDS).",
+        "url": "https://docs.z.ai/guides/vlm/glm-ocr"
+      },
+      {
+        "rank": 6,
+        "model": "PP-OCRv6 (Classic Ultra-Light CPU Fallback)",
+        "params": "1.5M / 7.7M / 34.5M",
+        "license": "Apache-2.0",
+        "best_for": "50-language zero-GPU CPU text line spotting with bounding boxes when no GPU is present."
+      },
+      {
+        "rank": 7,
+        "model": "DeepSeek-OCR 2 (3B) & LightOnOCR-2-1B (1B)",
+        "license": "Apache-2.0",
+        "best_for": "Optical token compression (DeepSeek-OCR 2, base of baidu/Unlimited-SVG) and bounding-box multilingual PDFs (LightOnOCR-2)."
+      }
+    ],
+    "svg_and_vector_generators": [
+      {
+        "model": "baidu/Unlimited-SVG",
+        "params": "3B total / 0.5B active MoE (DeepSeek-OCR vision encoder)",
+        "license": "MIT",
+        "release_date": "2026-12-01",
+        "url": "https://huggingface.co/baidu/Unlimited-SVG",
+        "role": "Redraws 2048x2048 CAD drawings, diagrams, floor plans, and charts into editable SVG with real `<text>` past 10,000 tokens.",
+        "decision_loop": "Run Unlimited-SVG -> rasterize via resvg -> verify SSIM + LiquidAI/d1-2B visual defect check -> if failed on flat logos, auto-switch to VTracer 1.0."
+      },
+      {
+        "tool": "VTracer 1.0 (visioncortex/vtracer)",
+        "params": "0 (Rust algorithm)",
+        "license": "MIT",
+        "url": "https://github.com/visioncortex/vtracer",
+        "role": "Deterministic linear-time pixel-faithful color vector tracing (zero hallucination)."
+      }
+    ],
+    "voice_models_local_browser_cdn_and_cloud_api": {
+      "routing_policy": "Tier 1 (Zero-install web/edge privacy) -> kokoro-js via CDN/WebGPU/WASM. Tier 2 (Local GPU/CPU native, zero per-char cost) -> Kokoro-82M, LFM3-Audio-2B, VoxCPM2, Qwen3-TTS, Step Audio EditX, Chatterbox. Tier 3 (Studio polish, ultra-low-latency voice agents, or telephony u-law via Cloud CDN/API) -> Cartesia Sonic 3.6, ElevenLabs Eleven v4 / v4 Turbo, Inworld TTS-2 Flash, Deepgram Aura-2, Google Chirp 3 HD.",
+      "tier_1_browser_and_cdn_zero_server": [
+        {
+          "name": "kokoro-js (Kokoro-82M-v1.0-ONNX via HuggingFace / jsDelivr CDN)",
+          "params": "82M",
+          "license": "Apache-2.0",
+          "download_size": "92 MB quantized (WASM CPU) or 326 MB (WebGPU GPU), cached locally in browser after first load",
+          "sample_rate": "24 kHz",
+          "voices": "28 American & British English voices + speed control (0.5x-2x) + Web Worker streaming",
+          "privacy": "100% client-side execution; user text never leaves the browser; works offline after CDN cache.",
+          "repo": "https://github.com/rhulha/StreamingKokoroJS"
+        },
+        {
+          "name": "Piper ONNX Web (WebAssembly / CDN)",
+          "license": "MIT",
+          "best_for": "Ultra-tiny multi-language VITS voices (<20-60MB) for low-RAM devices and offline web apps."
+        }
+      ],
+      "tier_2_local_native_sub_3b_commercial_safe": [
+        {
+          "model": "LFM3-Audio-2B (Liquid AI)",
+          "params": "2B",
+          "release_date": "2026-11",
+          "capabilities": "Single interleaved speech-to-speech model replacing separate ASR + LLM + TTS; 18 languages, audio understanding, general audio reasoning, and spoken tool calling (replaces deprecated LFM2.5-Audio-1.5B).",
+          "url": "https://docs.liquid.ai/lfm/models/audio-models"
+        },
+        {
+          "model": "Kokoro-82M",
+          "params": "82M",
+          "license": "Apache-2.0",
+          "best_for": "Fastest natural-sounding local CPU/GPU narration and notification voice."
+        },
+        {
+          "model": "Step Audio EditX",
+          "params": "~3B",
+          "license": "Apache-2.0",
+          "elo": 1102,
+          "best_for": "Highest-ranked commercially shippable open TTS with token-space emotion/style editing (chunk <=30s)."
+        },
+        {
+          "model": "VoxCPM2",
+          "params": "2B",
+          "license": "Apache-2.0",
+          "best_for": "30 languages, 48 kHz studio output, runs on CPU via llama.cpp-omni."
+        },
+        {
+          "model": "Qwen3-TTS",
+          "params": "<=1.7B",
+          "license": "Apache-2.0",
+          "best_for": "Multilingual narration and voice cloning."
+        },
+        {
+          "model": "Chatterbox",
+          "params": "0.5B",
+          "license": "MIT",
+          "best_for": "Compact MIT-licensed expressive voice synthesis."
+        }
+      ],
+      "tier_3_cloud_cdn_and_streaming_apis_late_2026": [
+        {
+          "provider_model": "Cartesia Sonic 3.6",
+          "best_for": "Highest human-likeness (#1 Voice Arena) and lowest TTS WER (1.5%), 44 languages, 10s instant voice clone, WebSocket/REST.",
+          "price_and_latency": "~$38/1M chars on Scale; 292ms avg TTFA"
+        },
+        {
+          "provider_model": "ElevenLabs Eleven v4 Turbo / Eleven v4",
+          "best_for": "Best all-round real-time voice agent (v4 Turbo: 194ms avg TTFA, 90+ languages, $40/1M chars) and studio narration (Eleven v4, $80/1M chars). Upgrade from older Flash v2.5."
+        },
+        {
+          "provider_model": "Inworld TTS-2 Flash / TTS-2",
+          "best_for": "Fastest measured latency (81ms TTFA, 5ms leading silence, 1.7% WER, $7-$15/1M chars); TTS-2 covers ~500 languages/dialects."
+        },
+        {
+          "provider_model": "Deepgram Aura-2",
+          "best_for": "Phone/contact-center voice agents with native u-law telephony audio, on-prem HIPAA/SOC2/PCI option ($27-$30/1M chars)."
+        },
+        {
+          "provider_model": "Google Cloud Chirp 3: HD & Amazon Polly",
+          "best_for": "Generous monthly free tiers (Google Chirp 3 HD: 1M free chars/mo; WaveNet: 4M free/mo; AWS Polly Standard: 5M free/mo)."
+        }
+      ],
+      "speech_to_text_asr_local": [
+        {
+          "model": "Moonshine streaming-medium",
+          "params": "0.245B",
+          "wer_english": "6.66%",
+          "best_for": "Ultra-fast local streaming transcription and voice commands on CPU/edge."
+        },
+        {
+          "model": "NVIDIA Parakeet TDT",
+          "params": "0.6B-1.1B",
+          "license": "CC-BY-4.0 / Apache-2.0 (check variant)",
+          "best_for": "Fastest batch transcription (up to 3,000x real-time factor) and ZERO hallucination during silence/music (transducer architecture)."
+        },
+        {
+          "model": "Whisper large-v3-turbo (+ WhisperX diarization)",
+          "params": "0.8B",
+          "license": "MIT",
+          "wer_english": "7.83%",
+          "best_for": "Broadest 99-language coverage; pair with VAD (Silero VAD) to prevent Whisper silence hallucinations."
+        },
+        {
+          "model": "Mistral Voxtral Mini Transcribe Realtime",
+          "params": "~3B",
+          "license": "Apache-2.0",
+          "best_for": "Real-time multilingual streaming speech understanding."
+        }
+      ],
+      "deprecations_and_license_warnings": [
+        "OpenAI legacy TTS models (`tts-1`, `tts-1-hd`) shut down January 6, 2027; do not target them for new builds.",
+        "Avoid Breeze TTS 2, Fish Audio S2 Pro, and Voxtral TTS for commercial shipping (non-commercial/research-only licenses)."
+      ]
+    },
+    "embeddings_encoders_and_rerankers_under_1b": [
+      {
+        "model": "EmbeddingGemma 2 (Text-270M 256d Matryoshka / 740M)",
+        "role": "Zero-daemon CPU/edge SQLite sqlite-vec hybrid search (~157MB quantized)."
+      },
+      {
+        "model": "Qwen3-Embedding-0.6B & Qwen3-Reranker-0.6B",
+        "license": "Apache-2.0",
+        "role": "High-accuracy multilingual retrieval and top-15 -> top-5 cross-encoder reranking."
+      },
+      {
+        "model": "LFM2.5-Encoder-350M-PII-Detector & LFM2.5-ColBERT-350M",
+        "role": "Ultra-fast local PII span tagging and late-interaction ColBERT retrieval."
+      },
+      {
+        "model": "IBM Granite Embedding Multilingual R2",
+        "params": "97M+",
+        "license": "Apache-2.0",
+        "role": "200+ language local indexing on CPU."
+      }
+    ]
+  },
+  "small_model_runtime_and_skill_architecture": {
+    "constrained_decoding_and_serving_stack": [
+      {
+        "engine": "XGrammar",
+        "repo": "https://github.com/mlc-ai/xgrammar",
+        "overhead": "<40 microseconds/token; default grammar backend in vLLM and SGLang",
+        "best_for": "High-throughput local GPU servers serving batches of structured skill calls."
+      },
+      {
+        "engine": "llguidance",
+        "repo": "https://github.com/guidance-ai/llguidance",
+        "overhead": "~50 microseconds CPU/token, ~2ms cold start (Rust); supported in llama.cpp, SGLang, and Guidance",
+        "best_for": "Complex interleaved grammars (e.g., short thought + strict JSON block) and high-concurrency CPU/GPU batching."
+      },
+      {
+        "engine": "llama.cpp GBNF (llama-server response_format)",
+        "repo": "https://github.com/ggml-org/llama.cpp",
+        "overhead": "Near-instant for JSON Schema subsets; native local CPU/Metal/CUDA",
+        "best_for": "Lightweight single-machine local deployments (Mac mini, Linux laptop, Raspberry Pi)."
+      },
+      {
+        "engine": "Outlines",
+        "repo": "https://github.com/dottxt-ai/outlines",
+        "overhead": "FSM-based token masking with explicit regex, Pydantic, and JSON Schema support",
+        "best_for": "Python-native pipelines needing regex-constrained outputs (dates, ISO codes, SQL clauses)."
+      },
+      {
+        "engine": "SGLang + RadixAttention",
+        "repo": "https://github.com/sgl-project/sglang",
+        "overhead": "KV-cache prefix sharing across repeated skill prompts (2x latency reduction, 2.5x throughput)",
+        "best_for": "Batch-processing thousands of rows (CSV categorization, ticket triage, log classification) with identical system prompts."
+      }
+    ],
+    "agent_skills_open_standard_spec": {
+      "standard_repo": "https://github.com/agentskills/agentskills",
+      "folder_layout": {
+        "SKILL.md": "Required. YAML frontmatter (name <=64 chars lowercase-hyphen, description 1-1024 chars trigger spec, optional license/compatibility/metadata/allowed-tools) + concise procedural Markdown (<500 lines).",
+        "scripts/": "Executable Python/Bash/Node deterministic scripts. Code stays off-context; only stdout/stderr JSON result returns to the model.",
+        "references/": "Pinned lookup tables (JSON/YAML/SQLite), schemas, statutory excerpts loaded only on demand.",
+        "assets/": "Excel/DOCX/Typst/Jinja2 templates, regex rulebooks, golden test fixtures."
+      },
+      "progressive_disclosure_stages": [
+        {
+          "stage": "1_discovery",
+          "loaded": "name + description only",
+          "budget_tokens": "~80-100 tokens per skill"
+        },
+        {
+          "stage": "2_activation",
+          "loaded": "full SKILL.md body for the 1 selected skill",
+          "budget_tokens": "<=1500 tokens recommended for 1.7B-3B (spec max 5000)"
+        },
+        {
+          "stage": "3_execution",
+          "loaded": "script stdout JSON + targeted reference snippet only",
+          "budget_tokens": "<=1000 tokens"
+        }
+      ],
+      "mcp_vs_skills_rule": "Use Skills (SKILL.md + scripts/) for repeatable local procedures and deterministic transforms. Use MCP servers solely as authenticated bridges to live external state (Gmail, Calendar, Notion, GitHub, databases, hardware).",
+      "minimal_skill_md_template_for_small_models": "---\nname: <skill-slug>\ndescription: Use when <exact action verbs + file types>. Do NOT use when <explicit negative triggers>.\ncompatibility: python>=3.11\n---\n# Procedure\n1. Check escalation triggers: if <edge_case>, return {\"action\":\"escalate\",\"reason\":\"...\"}.\n2. Extract JSON matching `references/input.schema.json`.\n3. Run `python scripts/run.py --input-json '<json>'`.\n4. Check `status == \"ok\"` and `invariants_passed == true` in stdout.\n5. Summarize verified fields only. Cite `provenance.source_url` and `provenance.sha256`."
+    },
+    "two_stage_execution_pipeline": [
+      {
+        "stage": 1,
+        "name": "p90_hybrid_search_or_domain_router",
+        "executor": "SQLite_FTS5_vec_RRF_and_or_d1_2b",
+        "decoding": "top-5 candidate cards (or 1 of 14 domains + no_action + escalate)",
+        "max_tokens": 64
+      },
+      {
+        "stage": 2,
+        "name": "skill_selector_and_restraint_gate",
+        "executor": "LiquidAI/d1-2B_or_1.7B-3B_model",
+        "decoding": "enum_json (<=6 skills + clarify + escalate + no_tool) showing negative_triggers",
+        "max_tokens": 96
+      },
+      {
+        "stage": 3,
+        "name": "typed_parameter_extractor",
+        "executor": "1.7B-3B_model (Qwen3-1.7B / LFM3-1.7B / SmolLM3-3B)",
+        "decoding": "strict JSON Schema from references/input.schema.json via XGrammar/llguidance",
+        "max_tokens": 512
+      },
+      {
+        "stage": 4,
+        "name": "sandboxed_script_and_specialist_fleet",
+        "executor": "uv_run_PEP723_in_srt_bwrap_plus_sub3b_specialists",
+        "responsibility": "Execute deterministic script + specialist (PaddleOCR-VL-1.8, GLM-OCR, baidu/Unlimited-SVG, LFM3-Audio-2B/kokoro-js, ClamAV/YARA-X/CAPA/oletools, Vale/Harper/d1-2B, PolicyEngine, Polars, OpenPyXL, Playwright MCP)."
+      },
+      {
+        "stage": 5,
+        "name": "invariant_verifier_d1_judge_and_reporter",
+        "executor": "scripts/check.py_plus_d1_2b_then_1.7B-3B",
+        "responsibility": "Verify accounting sums, live Excel formulas, SVG resvg SSIM + d1-2B visual judge, malware-clean status, and Vale slop reduction; output concise provenanced summary."
+      }
+    ],
+    "universal_escalation_triggers_the_remaining_10_pct": [
+      "Ambiguous or contradictory user instructions containing negations or missing mandatory parameters that cannot be defaulted safely.",
+      "Multi-hop legal, tax, medical, or architectural judgment where no deterministic rule or statute directly resolves the case.",
+      "Irreversible destructive actions (deleting files, sending external emails, pushing force-commits, executing live trades/payments) without explicit human confirmation.",
+      "Corrupted scans, handwritten forms, or dense multi-column visual layouts where OCR confidence drops below 0.85.",
+      "Novel creative direction, open-ended strategy, or multi-file software architecture redesign requiring deep cross-repo reasoning."
+    ]
+  },
+  "domain_1_finance_tax_law_accounting": {
+    "repetitive_task_share_estimate": "15% of total repetitive personal/business workload",
+    "legal_and_statutory_sources": {
+      "us_federal_primary_apis_and_bulk": [
+        {
+          "id": "olrc_uscode",
+          "name": "Office of the Law Revision Counsel (US Code)",
+          "scope": "Title 26 (Internal Revenue Code) and all 54 US Code titles",
+          "url": "https://uscode.house.gov/download/download.shtml",
+          "format": "USLM XML, XHTML, PDF (bulk ZIP by title)",
+          "auth": "none",
+          "update_cadence": "Continuous per Public Law enactment",
+          "script_use": "Download Title 26 USLM XML locally, index sections into SQLite FTS5 for zero-hallucination statutory lookup."
+        },
+        {
+          "id": "ecfr_api",
+          "name": "Electronic Code of Federal Regulations (eCFR) API",
+          "scope": "Title 26 CFR (Treasury Regulations interpreting IRC) and all 50 CFR titles",
+          "url": "https://www.ecfr.gov/developers/documentation/api/v1",
+          "sample_endpoint": "https://www.ecfr.gov/api/versioner/v1/titles.json",
+          "format": "JSON, XML",
+          "auth": "none",
+          "update_cadence": "Daily business days",
+          "script_use": "Fetch exact current Treasury Regulation section XML/JSON by title, date, and section number."
+        },
+        {
+          "id": "federal_register_api",
+          "name": "Federal Register API",
+          "scope": "Proposed rules, final rules, IRS Treasury Decisions (TDs), agency notices",
+          "url": "https://www.federalregister.gov/developers/documentation/api/v1",
+          "sample_endpoint": "https://www.federalregister.gov/api/v1/documents.json?conditions[agencies][]=internal-revenue-service",
+          "format": "JSON, CSV",
+          "auth": "none",
+          "update_cadence": "Daily",
+          "script_use": "Poll new IRS regulations and effective dates automatically."
+        },
+        {
+          "id": "govinfo_api",
+          "name": "GPO GovInfo API & Bulk Data",
+          "scope": "Public Laws, Statutes at Large, US Code, CFR, Federal Register",
+          "url": "https://api.govinfo.gov/docs/",
+          "bulk_url": "https://www.govinfo.gov/bulkdata",
+          "format": "JSON, XML, PDF",
+          "auth": "free api.data.gov key",
+          "update_cadence": "Continuous",
+          "script_use": "Fetch authoritative signed PDFs and XML packages for newly signed tax statutes (e.g., Pub. L. 119-21)."
+        },
+        {
+          "id": "congress_gov_api",
+          "name": "Library of Congress Congress.gov API v3",
+          "scope": "Pending federal tax bills, summaries, roll calls, enactment status",
+          "url": "https://api.congress.gov/",
+          "format": "JSON, XML",
+          "auth": "free api.data.gov key",
+          "update_cadence": "Daily when Congress is in session",
+          "script_use": "Check whether a referenced tax proposal is enacted law or merely an introduced bill."
+        },
+        {
+          "id": "irs_drop_and_irb",
+          "name": "IRS Revenue Procedures, Notices, and Internal Revenue Bulletin",
+          "scope": "Annual inflation adjustments (Rev. Proc. 2025-32, Rev. Proc. 2026-35), mileage rates, HSA/401(k) notices",
+          "url": "https://www.irs.gov/irb",
+          "drop_directory_pattern": "https://www.irs.gov/pub/irs-drop/rp-26-35.pdf",
+          "newsroom_url": "https://www.irs.gov/newsroom",
+          "format": "PDF, HTML",
+          "auth": "none",
+          "update_cadence": "Weekly (IRB) and annual October/November inflation releases",
+          "script_use": "Primary source for annual parameter table refreshes."
+        },
+        {
+          "id": "ssa_cola_cbb",
+          "name": "Social Security Administration Contribution and Benefit Base",
+          "scope": "Annual OASDI wage base limit, Quarter of Coverage, COLA, earnings test",
+          "url": "https://www.ssa.gov/oact/cola/cbb.html",
+          "factsheet_url": "https://www.ssa.gov/news/en/cola/factsheets/2027.html",
+          "format": "HTML tables",
+          "auth": "none",
+          "update_cadence": "Annual (October)",
+          "script_use": "Scrape/verify annual Social Security OASDI taxable maximum."
+        },
+        {
+          "id": "courtlistener_api",
+          "name": "Free Law Project CourtListener API",
+          "scope": "US Tax Court, Federal Circuit, SCOTUS, and state appellate tax opinions",
+          "url": "https://www.courtlistener.com/help/api/",
+          "format": "JSON",
+          "auth": "free API token",
+          "update_cadence": "Daily",
+          "script_use": "Verify case law citations and confirm opinions exist."
+        },
+        {
+          "id": "treasury_fiscal_data_api",
+          "name": "US Treasury Fiscal Data API",
+          "scope": "Official Treasury Reporting Rates of Exchange (quarterly/year-end FX for IRS reporting), interest rates, federal debt",
+          "url": "https://fiscaldata.treasury.gov/api-documentation/",
+          "sample_endpoint": "https://api.fiscaldata.treasury.gov/services/api/fiscal_service/v1/accounting/od/rates_of_exchange",
+          "format": "JSON, CSV, XML",
+          "auth": "none",
+          "update_cadence": "Quarterly / Daily depending on table",
+          "script_use": "Fetch official IRS-accepted foreign currency conversion rates without an API key."
+        },
+        {
+          "id": "sec_edgar_api",
+          "name": "SEC EDGAR Data API",
+          "scope": "Public company XBRL financial facts (10-K, 10-Q, balance sheets, income statements)",
+          "url": "https://www.sec.gov/edgar/sec-api-documentation",
+          "format": "JSON",
+          "auth": "none (requires descriptive User-Agent header)",
+          "update_cadence": "Real-time on filing",
+          "script_use": "Pull structured company financials into Excel models."
+        },
+        {
+          "id": "fred_and_bls_apis",
+          "name": "FRED (Federal Reserve) and BLS Public Data APIs",
+          "scope": "CPI-U inflation series, 30-year mortgage rates, Treasury yields, wage indices",
+          "fred_url": "https://fred.stlouisfed.org/docs/api/fred/",
+          "bls_url": "https://www.bls.gov/developers/",
+          "format": "JSON",
+          "auth": "free API key",
+          "update_cadence": "Daily / Monthly",
+          "script_use": "Feed real-time inflation and benchmark interest rates into personal finance models."
+        }
+      ],
+      "us_state_aggregators_and_trackers": [
+        {
+          "id": "sst_rate_boundary_files",
+          "name": "Streamlined Sales Tax Governing Board (SSTGB) Rate & Boundary Files",
+          "scope": "Official quarterly CSV rate and ZIP+4/address boundary files for all 24 SST member states",
+          "url": "https://www.streamlinedsalestax.org/Shared-Pages/rate-and-boundary-files",
+          "format": "CSV (quarterly)",
+          "auth": "none",
+          "update_cadence": "Quarterly (posted 1st of month prior to quarter)"
+        },
+        {
+          "id": "cbox_us_tax_dataset",
+          "name": "cboxdk/us-tax-dataset (GitHub)",
+          "scope": "US sales tax rates, economic nexus thresholds, SaaS taxability, ZIP+4 spans across all 50 states + DC with SHA-256 provenance",
+          "url": "https://github.com/cboxdk/us-tax-dataset",
+          "format": "JSON + JSON Schema + SHA-256",
+          "auth": "none",
+          "critical_rules": [
+            "Component states (SST, TX, AL): sum applicable jurisdiction records.",
+            "Combined states (CA, IL): single record is all-in total; summing double-counts state share.",
+            "Never substitute 0000 for missing ZIP+4 add-on."
+          ]
+        },
+        {
+          "id": "tax_foundation_state_data",
+          "name": "Tax Foundation State Tax Data & Facts & Figures",
+          "scope": "Annual 50-state comparison tables for individual income, corporate, sales, property, and excise taxes",
+          "url": "https://taxfoundation.org/data/state-tax/",
+          "2026_income_url": "https://taxfoundation.org/data/all/state/state-income-tax-rates-2026/",
+          "2026_facts_url": "https://taxfoundation.org/data/all/state/2026-state-tax-data/",
+          "format": "HTML tables, CSV/Excel downloads"
+        },
+        {
+          "id": "census_stc",
+          "name": "US Census Bureau Annual Survey of State Government Tax Collections",
+          "scope": "Downloadable state tax collection datasets and item codes",
+          "url": "https://www.census.gov/data/datasets/2025/econ/stc/2025-annual.html",
+          "format": "CSV, Excel"
+        },
+        {
+          "id": "openstates_and_legiscan",
+          "name": "OpenStates API v3 & LegiScan API",
+          "scope": "Live state legislative bills across all 50 states, DC, and Puerto Rico",
+          "openstates_url": "https://docs.openstates.org/api-v3/",
+          "legiscan_url": "https://legiscan.com/legiscan",
+          "ncsl_url": "https://www.ncsl.org/fiscal/state-tax-toolkit",
+          "format": "JSON"
+        },
+        {
+          "id": "api_ninjas_salestax",
+          "name": "API Ninjas Sales Tax, Nexus, Holidays, Filing API",
+          "scope": "Commercial/freemium JSON API for ZIP sales tax, economic nexus determinations, and sales tax holidays",
+          "url": "https://api-ninjas.com/api/salestax",
+          "format": "JSON",
+          "auth": "API key"
+        }
+      ],
+      "us_states_registry": [
+        {
+          "code": "AL",
+          "name": "Alabama",
+          "income_tax_structure": "graduated",
+          "sst_member": false,
+          "local_tax_notes": "Local occupational taxes in some cities; self-administered local sales taxes.",
+          "dor_url": "https://www.revenue.alabama.gov/",
+          "statutes_url": "https://alison.legislature.state.al.us/code-of-alabama"
+        },
+        {
+          "code": "AK",
+          "name": "Alaska",
+          "income_tax_structure": "none",
+          "sst_member": false,
+          "local_tax_notes": "No state sales tax, but municipalities levy local sales taxes (ARSSTC).",
+          "dor_url": "https://tax.alaska.gov/",
+          "statutes_url": "https://www.akleg.gov/basis/statutes.asp"
+        },
+        {
+          "code": "AZ",
+          "name": "Arizona",
+          "income_tax_structure": "flat",
+          "sst_member": false,
+          "local_tax_notes": "Transaction Privilege Tax (TPT) with city/county rates.",
+          "dor_url": "https://azdor.gov/",
+          "statutes_url": "https://www.azleg.gov/arstitle/"
+        },
+        {
+          "code": "AR",
+          "name": "Arkansas",
+          "income_tax_structure": "graduated",
+          "sst_member": true,
+          "local_tax_notes": "SST member; quarterly rate and boundary files available.",
+          "dor_url": "https://www.dfa.arkansas.gov/",
+          "statutes_url": "https://www.arkleg.state.ar.us/"
+        },
+        {
+          "code": "CA",
+          "name": "California",
+          "income_tax_structure": "graduated",
+          "sst_member": false,
+          "local_tax_notes": "Combined district sales taxes via CDTFA; SDI payroll tax uncapped; Mental Health Services surcharge.",
+          "dor_url": "https://www.ftb.ca.gov/",
+          "sales_tax_url": "https://www.cdtfa.ca.gov/",
+          "statutes_url": "https://leginfo.legislature.ca.gov/"
+        },
+        {
+          "code": "CO",
+          "name": "Colorado",
+          "income_tax_structure": "flat",
+          "sst_member": false,
+          "local_tax_notes": "Home-rule cities self-collect sales taxes; SUTS portal tracks local rates; FAMLI payroll tax.",
+          "dor_url": "https://tax.colorado.gov/",
+          "statutes_url": "https://leg.colorado.gov/colorado-revised-statutes"
+        },
+        {
+          "code": "CT",
+          "name": "Connecticut",
+          "income_tax_structure": "graduated",
+          "sst_member": false,
+          "local_tax_notes": "No local sales tax; nexus requires BOTH revenue and transaction thresholds.",
+          "dor_url": "https://portal.ct.gov/drs",
+          "statutes_url": "https://www.cga.ct.gov/current/pub/titles.htm"
+        },
+        {
+          "code": "DE",
+          "name": "Delaware",
+          "income_tax_structure": "graduated",
+          "sst_member": false,
+          "local_tax_notes": "No general sales tax; gross receipts tax on businesses; Wilmington city wage tax.",
+          "dor_url": "https://revenue.delaware.gov/",
+          "statutes_url": "https://delcode.delaware.gov/"
+        },
+        {
+          "code": "DC",
+          "name": "District of Columbia",
+          "income_tax_structure": "graduated",
+          "sst_member": false,
+          "local_tax_notes": "Single jurisdiction; unincorporated business franchise tax.",
+          "dor_url": "https://otr.cfo.dc.gov/",
+          "statutes_url": "https://code.dccouncil.gov/"
+        },
+        {
+          "code": "FL",
+          "name": "Florida",
+          "income_tax_structure": "none",
+          "sst_member": false,
+          "local_tax_notes": "County discretionary sales surtaxes (often capped on first $5,000 of single item).",
+          "dor_url": "https://floridarevenue.com/",
+          "statutes_url": "https://www.leg.state.fl.us/statutes/"
+        },
+        {
+          "code": "GA",
+          "name": "Georgia",
+          "income_tax_structure": "flat",
+          "sst_member": true,
+          "local_tax_notes": "SST member; phased flat income tax reductions; county LOST/SPLOST sales taxes.",
+          "dor_url": "https://dor.georgia.gov/",
+          "statutes_url": "https://www.legis.ga.gov/"
+        },
+        {
+          "code": "HI",
+          "name": "Hawaii",
+          "income_tax_structure": "graduated",
+          "sst_member": false,
+          "local_tax_notes": "General Excise Tax (GET) applies broadly to services and business activity, plus county surcharges.",
+          "dor_url": "https://tax.hawaii.gov/",
+          "statutes_url": "https://www.capitol.hawaii.gov/hrscurrent/"
+        },
+        {
+          "code": "ID",
+          "name": "Idaho",
+          "income_tax_structure": "flat",
+          "sst_member": false,
+          "local_tax_notes": "Resort city local option sales taxes exist in select municipalities.",
+          "dor_url": "https://tax.idaho.gov/",
+          "statutes_url": "https://legislature.idaho.gov/statutesrules/idstat/"
+        },
+        {
+          "code": "IL",
+          "name": "Illinois",
+          "income_tax_structure": "flat",
+          "sst_member": false,
+          "local_tax_notes": "Combined state and local Retailers Occupation Tax; origin vs destination rules differ for remote sellers.",
+          "dor_url": "https://tax.illinois.gov/",
+          "statutes_url": "https://www.ilga.gov/legislation/ilcs/ilcs.asp"
+        },
+        {
+          "code": "IN",
+          "name": "Indiana",
+          "income_tax_structure": "flat",
+          "sst_member": true,
+          "local_tax_notes": "SST member; no local sales tax; mandatory county income taxes.",
+          "dor_url": "https://www.in.gov/dor/",
+          "statutes_url": "https://iga.in.gov/laws/"
+        },
+        {
+          "code": "IA",
+          "name": "Iowa",
+          "income_tax_structure": "flat",
+          "sst_member": true,
+          "local_tax_notes": "SST member; transitioned to single flat income tax rate; local option sales tax.",
+          "dor_url": "https://revenue.iowa.gov/",
+          "statutes_url": "https://www.legis.iowa.gov/law/iowaCode"
+        },
+        {
+          "code": "KS",
+          "name": "Kansas",
+          "income_tax_structure": "graduated",
+          "sst_member": true,
+          "local_tax_notes": "SST member; separate food sales tax rate rules.",
+          "dor_url": "https://www.ksrevenue.gov/",
+          "statutes_url": "https://www.ksrevisor.org/statutes/"
+        },
+        {
+          "code": "KY",
+          "name": "Kentucky",
+          "income_tax_structure": "flat",
+          "sst_member": true,
+          "local_tax_notes": "SST member; no local sales tax; widespread local occupational license (payroll) taxes.",
+          "dor_url": "https://revenue.ky.gov/",
+          "statutes_url": "https://apps.legislature.ky.gov/law/statutes/"
+        },
+        {
+          "code": "LA",
+          "name": "Louisiana",
+          "income_tax_structure": "flat",
+          "sst_member": false,
+          "local_tax_notes": "Parish-level local sales tax administration; remote seller commission portal.",
+          "dor_url": "https://revenue.louisiana.gov/",
+          "statutes_url": "https://www.legis.la.gov/legis/Laws_Toc.aspx"
+        },
+        {
+          "code": "ME",
+          "name": "Maine",
+          "income_tax_structure": "graduated",
+          "sst_member": false,
+          "local_tax_notes": "No local sales tax; distinct lodging and prepared food rates.",
+          "dor_url": "https://www.maine.gov/revenue/",
+          "statutes_url": "https://legislature.maine.gov/statutes/"
+        },
+        {
+          "code": "MD",
+          "name": "Maryland",
+          "income_tax_structure": "graduated",
+          "sst_member": false,
+          "local_tax_notes": "No local sales tax; mandatory county and Baltimore City piggyback income taxes.",
+          "dor_url": "https://www.marylandtaxes.gov/",
+          "statutes_url": "https://mgaleg.maryland.gov/"
+        },
+        {
+          "code": "MA",
+          "name": "Massachusetts",
+          "income_tax_structure": "graduated",
+          "sst_member": false,
+          "local_tax_notes": "Base flat rate plus 4% surtax above millionaires threshold (indexed annually); no local sales tax.",
+          "dor_url": "https://www.mass.gov/orgs/massachusetts-department-of-revenue",
+          "statutes_url": "https://malegislature.gov/Laws/GeneralLaws"
+        },
+        {
+          "code": "MI",
+          "name": "Michigan",
+          "income_tax_structure": "flat",
+          "sst_member": true,
+          "local_tax_notes": "SST member; no local sales tax; 24 cities levy local income taxes (e.g., Detroit).",
+          "dor_url": "https://www.michigan.gov/taxes",
+          "statutes_url": "https://www.legislature.mi.gov/"
+        },
+        {
+          "code": "MN",
+          "name": "Minnesota",
+          "income_tax_structure": "graduated",
+          "sst_member": true,
+          "local_tax_notes": "SST member; retail delivery fee; metro transit sales taxes.",
+          "dor_url": "https://www.revenue.state.mn.us/",
+          "statutes_url": "https://www.revisor.mn.gov/statutes/"
+        },
+        {
+          "code": "MS",
+          "name": "Mississippi",
+          "income_tax_structure": "flat",
+          "sst_member": false,
+          "local_tax_notes": "Zero bracket on first $10,000 then flat rate; select city tourism/special sales taxes.",
+          "dor_url": "https://www.dor.ms.gov/",
+          "statutes_url": "https://www.legislature.ms.gov/"
+        },
+        {
+          "code": "MO",
+          "name": "Missouri",
+          "income_tax_structure": "graduated",
+          "sst_member": false,
+          "local_tax_notes": "Kansas City and St. Louis 1% earnings tax; numerous special taxing districts for sales tax.",
+          "dor_url": "https://dor.mo.gov/",
+          "statutes_url": "https://revisor.mo.gov/main/Home.aspx"
+        },
+        {
+          "code": "MT",
+          "name": "Montana",
+          "income_tax_structure": "graduated",
+          "sst_member": false,
+          "local_tax_notes": "No general state sales tax; select resort areas levy local resort tax.",
+          "dor_url": "https://mtrevenue.gov/",
+          "statutes_url": "https://leg.mt.gov/bills/mca/index.html"
+        },
+        {
+          "code": "NE",
+          "name": "Nebraska",
+          "income_tax_structure": "graduated",
+          "sst_member": true,
+          "local_tax_notes": "SST member; scheduled multi-year top marginal rate reductions (5.65% in 2026 to 5.4% in 2027).",
+          "dor_url": "https://revenue.nebraska.gov/",
+          "statutes_url": "https://nebraskalegislature.gov/laws/browse-statutes.php"
+        },
+        {
+          "code": "NV",
+          "name": "Nevada",
+          "income_tax_structure": "none",
+          "sst_member": true,
+          "local_tax_notes": "SST member; Modified Business Tax (payroll) and Commerce Tax (gross revenue > $4M).",
+          "dor_url": "https://tax.nv.gov/",
+          "statutes_url": "https://www.leg.state.nv.us/NRS/"
+        },
+        {
+          "code": "NH",
+          "name": "New Hampshire",
+          "income_tax_structure": "none",
+          "sst_member": false,
+          "local_tax_notes": "No individual income tax (Interest & Dividends tax repealed) and no general sales tax; BPT/BET on businesses.",
+          "dor_url": "https://www.revenue.nh.gov/",
+          "statutes_url": "https://www.gencourt.state.nh.us/rsa/html/nhtoc.htm"
+        },
+        {
+          "code": "NJ",
+          "name": "New Jersey",
+          "income_tax_structure": "graduated",
+          "sst_member": true,
+          "local_tax_notes": "SST member; Urban Enterprise Zones (UEZ) have reduced sales tax; no general local sales tax.",
+          "dor_url": "https://www.nj.gov/treasury/taxation/",
+          "statutes_url": "https://www.njleg.state.nj.us/"
+        },
+        {
+          "code": "NM",
+          "name": "New Mexico",
+          "income_tax_structure": "graduated",
+          "sst_member": false,
+          "local_tax_notes": "Gross Receipts Tax (GRT) applies broadly to services and goods with municipal/county increments.",
+          "dor_url": "https://www.tax.newmexico.gov/",
+          "statutes_url": "https://nmonesource.com/"
+        },
+        {
+          "code": "NY",
+          "name": "New York",
+          "income_tax_structure": "graduated",
+          "sst_member": false,
+          "local_tax_notes": "NYC and Yonkers local income taxes; MCTD sales tax surcharge; economic nexus requires BOTH revenue and transactions.",
+          "dor_url": "https://www.tax.ny.gov/",
+          "statutes_url": "https://www.nysenate.gov/legislation/laws/CONSOLIDATED"
+        },
+        {
+          "code": "NC",
+          "name": "North Carolina",
+          "income_tax_structure": "flat",
+          "sst_member": true,
+          "local_tax_notes": "SST member; flat individual income tax phased down to 3.99% on Jan 1, 2026.",
+          "dor_url": "https://www.ncdor.gov/",
+          "statutes_url": "https://www.ncleg.gov/Laws/GeneralStatutes"
+        },
+        {
+          "code": "ND",
+          "name": "North Dakota",
+          "income_tax_structure": "graduated",
+          "sst_member": true,
+          "local_tax_notes": "SST member; zero-rate first bracket with low top marginal rates.",
+          "dor_url": "https://www.tax.nd.gov/",
+          "statutes_url": "https://ndlegis.gov/general-information/north-dakota-century-code"
+        },
+        {
+          "code": "OH",
+          "name": "Ohio",
+          "income_tax_structure": "flat",
+          "sst_member": true,
+          "local_tax_notes": "SST member; HB96 moved nonbusiness income >$26,050 to flat 2.75% in 2026; municipal income taxes (RITA/CCA) and school district taxes.",
+          "dor_url": "https://tax.ohio.gov/",
+          "statutes_url": "https://codes.ohio.gov/"
+        },
+        {
+          "code": "OK",
+          "name": "Oklahoma",
+          "income_tax_structure": "graduated",
+          "sst_member": true,
+          "local_tax_notes": "SST member; state grocery sales tax repealed while local grocery sales taxes may remain.",
+          "dor_url": "https://oklahoma.gov/tax.html",
+          "statutes_url": "https://www.oscn.net/applications/oscn/index.asp"
+        },
+        {
+          "code": "OR",
+          "name": "Oregon",
+          "income_tax_structure": "graduated",
+          "sst_member": false,
+          "local_tax_notes": "No general sales tax; Corporate Activity Tax (CAT); Portland Metro SHS and Multnomah County PFA local income taxes.",
+          "dor_url": "https://www.oregon.gov/dor/",
+          "statutes_url": "https://www.oregonlegislature.gov/bills_laws/Pages/ORS.aspx"
+        },
+        {
+          "code": "PA",
+          "name": "Pennsylvania",
+          "income_tax_structure": "flat",
+          "sst_member": false,
+          "local_tax_notes": "Flat 3.07% state PIT; mandatory local Earned Income Tax (EIT) and Local Services Tax (LST) via PSD codes (DCED); Allegheny County +1% and Philadelphia +2% sales tax.",
+          "dor_url": "https://www.pa.gov/agencies/revenue.html",
+          "local_tax_url": "https://munstats.pa.gov/Public/FindLocalTax.aspx",
+          "statutes_url": "https://www.legis.state.pa.us/"
+        },
+        {
+          "code": "RI",
+          "name": "Rhode Island",
+          "income_tax_structure": "graduated",
+          "sst_member": true,
+          "local_tax_notes": "SST member; no local general sales tax.",
+          "dor_url": "https://tax.ri.gov/",
+          "statutes_url": "https://webserver.rilegislature.gov/Statutes/"
+        },
+        {
+          "code": "SC",
+          "name": "South Carolina",
+          "income_tax_structure": "graduated",
+          "sst_member": false,
+          "local_tax_notes": "County local option sales taxes; caps on maximum sales tax for motor vehicles/boats.",
+          "dor_url": "https://dor.sc.gov/",
+          "statutes_url": "https://www.scstatehouse.gov/code/statmast.php"
+        },
+        {
+          "code": "SD",
+          "name": "South Dakota",
+          "income_tax_structure": "none",
+          "sst_member": true,
+          "local_tax_notes": "SST member; broad sales tax base including many professional services.",
+          "dor_url": "https://dor.sd.gov/",
+          "statutes_url": "https://sdlegislature.gov/Statutes"
+        },
+        {
+          "code": "TN",
+          "name": "Tennessee",
+          "income_tax_structure": "none",
+          "sst_member": true,
+          "local_tax_notes": "SST member (associate); local option sales tax single-article cap; franchise and excise taxes on businesses.",
+          "dor_url": "https://www.tn.gov/revenue.html",
+          "statutes_url": "https://www.capitol.tn.gov/"
+        },
+        {
+          "code": "TX",
+          "name": "Texas",
+          "income_tax_structure": "none",
+          "sst_member": false,
+          "local_tax_notes": "Combined state (6.25%) + local sales tax capped at 8.25%; Texas Franchise Tax (margin tax) on entities above no-tax-due threshold.",
+          "dor_url": "https://comptroller.texas.gov/taxes/",
+          "statutes_url": "https://statutes.capitol.texas.gov/"
+        },
+        {
+          "code": "UT",
+          "name": "Utah",
+          "income_tax_structure": "flat",
+          "sst_member": true,
+          "local_tax_notes": "SST member; reduced state rate on grocery food.",
+          "dor_url": "https://tax.utah.gov/",
+          "statutes_url": "https://le.utah.gov/xcode/code.html"
+        },
+        {
+          "code": "VT",
+          "name": "Vermont",
+          "income_tax_structure": "graduated",
+          "sst_member": true,
+          "local_tax_notes": "SST member; select municipalities levy 1% local option sales tax.",
+          "dor_url": "https://tax.vermont.gov/",
+          "statutes_url": "https://legislature.vermont.gov/statutes/"
+        },
+        {
+          "code": "VA",
+          "name": "Virginia",
+          "income_tax_structure": "graduated",
+          "sst_member": false,
+          "local_tax_notes": "Regional sales tax tiers (Northern VA, Hampton Roads, Central VA, Historic Triangle); local BPOL business license taxes.",
+          "dor_url": "https://www.tax.virginia.gov/",
+          "statutes_url": "https://law.lis.virginia.gov/vacode/"
+        },
+        {
+          "code": "WA",
+          "name": "Washington",
+          "income_tax_structure": "capital_gains_only",
+          "sst_member": true,
+          "local_tax_notes": "SST member; no wage income tax, but capital gains excise tax applies above statutory exemption; Business & Occupation (B&O) gross receipts tax; WA Cares payroll tax.",
+          "dor_url": "https://dor.wa.gov/",
+          "statutes_url": "https://app.leg.wa.gov/rcw/"
+        },
+        {
+          "code": "WV",
+          "name": "West Virginia",
+          "income_tax_structure": "graduated",
+          "sst_member": true,
+          "local_tax_notes": "SST member; municipal sales and use taxes.",
+          "dor_url": "https://tax.wv.gov/",
+          "statutes_url": "https://code.wvlegislature.gov/"
+        },
+        {
+          "code": "WI",
+          "name": "Wisconsin",
+          "income_tax_structure": "graduated",
+          "sst_member": true,
+          "local_tax_notes": "SST member; county sales tax plus City of Milwaukee sales tax.",
+          "dor_url": "https://www.revenue.wi.gov/",
+          "statutes_url": "https://docs.legis.wisconsin.gov/statutes"
+        },
+        {
+          "code": "WY",
+          "name": "Wyoming",
+          "income_tax_structure": "none",
+          "sst_member": true,
+          "local_tax_notes": "SST member; county specific-purpose and general-purpose sales taxes.",
+          "dor_url": "https://revenue.wyo.gov/",
+          "statutes_url": "https://wyoleg.gov/StateStatutes/StatutesConstitution"
+        }
+      ],
+      "international_aggregators": [
+        {
+          "id": "oecd_tax_database",
+          "name": "OECD Tax Database & SDMX REST API",
+          "scope": "Personal income tax, corporate statutory rates (Table II.1), social security contributions, VAT/GST rates across OECD and inclusive framework countries",
+          "url": "https://www.oecd.org/en/topics/sub-issues/tax-policy-analysis/tax-database.html",
+          "api_docs": "https://data-explorer.oecd.org/",
+          "format": "SDMX-JSON, CSV, Excel",
+          "auth": "none"
+        },
+        {
+          "id": "pwc_worldwide_tax_summaries",
+          "name": "PwC Worldwide Tax Summaries",
+          "scope": "Detailed corporate and individual tax rules, brackets, residency, withholding, and VAT across 150+ territories",
+          "url": "https://taxsummaries.pwc.com/",
+          "format": "Structured web pages (check last-reviewed date per country)"
+        },
+        {
+          "id": "tax_foundation_global_github",
+          "name": "Tax Foundation Worldwide Corporate Tax Rates (GitHub)",
+          "scope": "Time-series CSV datasets (1980-present) for 200+ jurisdictions with ISO codes",
+          "url": "https://github.com/TaxFoundation/worldwide-corporate-tax-rates",
+          "2025_report_url": "https://taxfoundation.org/data/all/global/corporate-tax-rates-by-country-2025/",
+          "format": "CSV, R scripts"
+        },
+        {
+          "id": "eu_tedb_and_eurlex",
+          "name": "European Commission TEDB (Taxes in Europe Database) & EUR-Lex",
+          "scope": "EU VAT rates, directives, and member-state tax profiles",
+          "tedb_url": "https://ec.europa.eu/taxation_customs/tedb/",
+          "eurlex_url": "https://eur-lex.europa.eu/",
+          "eurlex_sparql_info": "https://op.europa.eu/en/web/eu-vocabularies/sparql-endpoint",
+          "format": "Web, SOAP/XML, SPARQL/RDF"
+        }
+      ],
+      "international_countries_registry": [
+        {
+          "iso2": "US",
+          "country": "United States",
+          "tax_year": "Jan 1 - Dec 31",
+          "tax_authority_url": "https://www.irs.gov/",
+          "legislation_url": "https://uscode.house.gov/",
+          "tax_types": [
+            "PIT",
+            "CIT",
+            "FICA",
+            "State/Local Sales Tax",
+            "Estate/Gift"
+          ]
+        },
+        {
+          "iso2": "GB",
+          "country": "United Kingdom",
+          "tax_year": "Apr 6 - Apr 5",
+          "tax_authority_url": "https://www.gov.uk/government/organisations/hm-revenue-customs",
+          "legislation_url": "https://www.legislation.gov.uk/",
+          "api_note": "legislation.gov.uk serves native Atom/XML/RDF endpoints by appending /data.xml to statute URLs.",
+          "tax_types": [
+            "Income Tax (England/Wales/NI vs Scotland)",
+            "National Insurance",
+            "Corporation Tax",
+            "VAT",
+            "CGT"
+          ]
+        },
+        {
+          "iso2": "CA",
+          "country": "Canada",
+          "tax_year": "Jan 1 - Dec 31",
+          "tax_authority_url": "https://www.canada.ca/en/revenue-agency.html",
+          "legislation_url": "https://laws-lois.justice.gc.ca/",
+          "api_note": "Justice Laws provides bulk XML downloads on GitHub (justicecanada/laws-lois-xml).",
+          "tax_types": [
+            "Federal & Provincial PIT",
+            "CIT",
+            "GST/HST/PST/QST",
+            "CPP/QPP/EI"
+          ]
+        },
+        {
+          "iso2": "DE",
+          "country": "Germany",
+          "tax_year": "Jan 1 - Dec 31",
+          "tax_authority_url": "https://www.bzst.de/",
+          "legislation_url": "https://www.gesetze-im-internet.de/",
+          "api_note": "Bundesamt fur Justiz publishes XML feeds for federal statutes (EStG, KStG, UStG).",
+          "tax_types": [
+            "Einkommensteuer (formula-based progressive)",
+            "Solidaritatszuschlag",
+            "Kirchensteuer",
+            "Korperschaftsteuer",
+            "Gewerbesteuer",
+            "USt (VAT)"
+          ]
+        },
+        {
+          "iso2": "FR",
+          "country": "France",
+          "tax_year": "Jan 1 - Dec 31",
+          "tax_authority_url": "https://www.impots.gouv.fr/",
+          "legislation_url": "https://www.legifrance.gouv.fr/",
+          "api_note": "PISTE Legifrance API + official OpenFisca-France Python rules package.",
+          "tax_types": [
+            "Impot sur le revenu (quotient familial)",
+            "CSG/CRDS",
+            "Impot sur les societes",
+            "TVA (VAT)"
+          ]
+        },
+        {
+          "iso2": "IT",
+          "country": "Italy",
+          "tax_year": "Jan 1 - Dec 31",
+          "tax_authority_url": "https://www.agenziaentrate.gov.it/",
+          "legislation_url": "https://www.normattiva.it/",
+          "tax_types": [
+            "IRPEF (plus regional/municipal add-ons)",
+            "IRES",
+            "IRAP",
+            "IVA (VAT)"
+          ]
+        },
+        {
+          "iso2": "ES",
+          "country": "Spain",
+          "tax_year": "Jan 1 - Dec 31",
+          "tax_authority_url": "https://sede.agenciatributaria.gob.es/",
+          "legislation_url": "https://www.boe.es/",
+          "api_note": "BOE (Boletin Oficial del Estado) provides open data XML/JSON API.",
+          "tax_types": [
+            "IRPF (state + autonomous community)",
+            "IS",
+            "IVA (VAT)",
+            "Wealth Tax"
+          ]
+        },
+        {
+          "iso2": "NL",
+          "country": "Netherlands",
+          "tax_year": "Jan 1 - Dec 31",
+          "tax_authority_url": "https://www.belastingdienst.nl/",
+          "legislation_url": "https://wetten.overheid.nl/",
+          "api_note": "Overheid.nl provides SRU/BWB XML API for Dutch legislation.",
+          "tax_types": [
+            "Box 1/2/3 Income Tax",
+            "Vennootschapsbelasting (CIT)",
+            "BTW (VAT)"
+          ]
+        },
+        {
+          "iso2": "IE",
+          "country": "Ireland",
+          "tax_year": "Jan 1 - Dec 31",
+          "tax_authority_url": "https://www.revenue.ie/",
+          "legislation_url": "https://www.irishstatutebook.ie/",
+          "tax_types": [
+            "Income Tax",
+            "USC",
+            "PRSI",
+            "Corporation Tax (12.5% trading / 15% Pillar Two)",
+            "VAT"
+          ]
+        },
+        {
+          "iso2": "CH",
+          "country": "Switzerland",
+          "tax_year": "Jan 1 - Dec 31",
+          "tax_authority_url": "https://www.estv.admin.ch/",
+          "legislation_url": "https://www.fedlex.admin.ch/",
+          "api_note": "Fedlex provides SPARQL endpoint for Swiss federal law; cantonal and communal multipliers apply.",
+          "tax_types": [
+            "Federal + Cantonal + Communal PIT/CIT",
+            "Wealth Tax",
+            "MWST (VAT)"
+          ]
+        },
+        {
+          "iso2": "SE",
+          "country": "Sweden",
+          "tax_year": "Jan 1 - Dec 31",
+          "tax_authority_url": "https://www.skatteverket.se/",
+          "legislation_url": "https://www.riksdagen.se/sv/dokument-och-lagar/",
+          "api_note": "Skatteverket provides open APIs for municipal tax tables.",
+          "tax_types": [
+            "Municipal + State PIT",
+            "Capital Income Tax",
+            "CIT",
+            "Moms (VAT)"
+          ]
+        },
+        {
+          "iso2": "PL",
+          "country": "Poland",
+          "tax_year": "Jan 1 - Dec 31",
+          "tax_authority_url": "https://www.podatki.gov.pl/",
+          "legislation_url": "https://isap.sejm.gov.pl/",
+          "api_note": "Sejm ELI API (api.sejm.gov.pl/eli) serves Polish acts in structured JSON/PDF.",
+          "tax_types": [
+            "PIT (progressive or 19% flat business)",
+            "ZUS/NFZ",
+            "CIT",
+            "VAT"
+          ]
+        },
+        {
+          "iso2": "NO",
+          "country": "Norway",
+          "tax_year": "Jan 1 - Dec 31",
+          "tax_authority_url": "https://www.skatteetaten.no/",
+          "legislation_url": "https://lovdata.no/",
+          "tax_types": [
+            "Alminnelig inntekt + Trinnskatt (bracket tax)",
+            "Wealth Tax",
+            "CIT",
+            "MVA (VAT)"
+          ]
+        },
+        {
+          "iso2": "JP",
+          "country": "Japan",
+          "tax_year": "Jan 1 - Dec 31 (individuals)",
+          "tax_authority_url": "https://www.nta.go.jp/english/",
+          "legislation_url": "https://laws.e-gov.go.jp/",
+          "api_note": "e-Gov Law API v2 provides machine-readable XML/JSON of Japanese statutes.",
+          "tax_types": [
+            "National Income Tax + Reconstruction Surtax",
+            "Local Inhabitant Tax",
+            "Corporate Tax",
+            "Consumption Tax"
+          ]
+        },
+        {
+          "iso2": "KR",
+          "country": "South Korea",
+          "tax_year": "Jan 1 - Dec 31",
+          "tax_authority_url": "https://www.nts.go.kr/english/main.do",
+          "legislation_url": "https://www.law.go.kr/",
+          "tax_types": [
+            "Global Income Tax + Local Income Tax",
+            "CIT",
+            "VAT"
+          ]
+        },
+        {
+          "iso2": "AU",
+          "country": "Australia",
+          "tax_year": "Jul 1 - Jun 30",
+          "tax_authority_url": "https://www.ato.gov.au/",
+          "legislation_url": "https://www.legislation.gov.au/",
+          "tax_types": [
+            "Individual Income Tax + Medicare Levy",
+            "Company Tax",
+            "GST",
+            "Superannuation Guarantee"
+          ]
+        },
+        {
+          "iso2": "NZ",
+          "country": "New Zealand",
+          "tax_year": "Apr 1 - Mar 31",
+          "tax_authority_url": "https://www.ird.govt.nz/",
+          "legislation_url": "https://www.legislation.govt.nz/",
+          "api_note": "OpenFisca-Aotearoa models NZ tax and benefit rules.",
+          "tax_types": [
+            "Income Tax",
+            "ACC Earner Levy",
+            "Company Tax",
+            "GST"
+          ]
+        },
+        {
+          "iso2": "SG",
+          "country": "Singapore",
+          "tax_year": "Jan 1 - Dec 31 (Year of Assessment)",
+          "tax_authority_url": "https://www.iras.gov.sg/",
+          "legislation_url": "https://sso.agc.gov.sg/",
+          "tax_types": [
+            "Progressive PIT (no CGT)",
+            "CIT",
+            "GST",
+            "CPF"
+          ]
+        },
+        {
+          "iso2": "IN",
+          "country": "India",
+          "tax_year": "Apr 1 - Mar 31",
+          "tax_authority_url": "https://www.incometax.gov.in/",
+          "legislation_url": "https://www.indiacode.nic.in/",
+          "tax_types": [
+            "Income Tax (Old vs New Regime + Surcharge + Cess)",
+            "CIT",
+            "CGST/SGST/IGST"
+          ]
+        },
+        {
+          "iso2": "CN",
+          "country": "China",
+          "tax_year": "Jan 1 - Dec 31",
+          "tax_authority_url": "https://www.chinatax.gov.cn/",
+          "legislation_url": "https://flk.npc.gov.cn/",
+          "tax_types": [
+            "Individual Income Tax (comprehensive + schedular)",
+            "Enterprise Income Tax",
+            "VAT"
+          ]
+        },
+        {
+          "iso2": "BR",
+          "country": "Brazil",
+          "tax_year": "Jan 1 - Dec 31",
+          "tax_authority_url": "https://www.gov.br/receitafederal/",
+          "legislation_url": "https://www.planalto.gov.br/ccivil_03/leis/",
+          "tax_types": [
+            "IRPF",
+            "IRPJ + CSLL",
+            "IBS/CBS (VAT reform transition)"
+          ]
+        },
+        {
+          "iso2": "MX",
+          "country": "Mexico",
+          "tax_year": "Jan 1 - Dec 31",
+          "tax_authority_url": "https://www.sat.gob.mx/",
+          "legislation_url": "https://www.diputados.gob.mx/LeyesBiblio/",
+          "tax_types": [
+            "ISR (PIT & CIT)",
+            "IVA (VAT)",
+            "IEPS",
+            "CFDI e-invoicing"
+          ]
+        },
+        {
+          "iso2": "IL",
+          "country": "Israel",
+          "tax_year": "Jan 1 - Dec 31",
+          "tax_authority_url": "https://www.gov.il/en/departments/israel_tax_authority",
+          "legislation_url": "https://www.nevo.co.il/",
+          "tax_types": [
+            "PIT + Surtax",
+            "Bituach Leumi",
+            "CIT",
+            "VAT"
+          ]
+        },
+        {
+          "iso2": "AE",
+          "country": "United Arab Emirates",
+          "tax_year": "Jan 1 - Dec 31",
+          "tax_authority_url": "https://tax.gov.ae/",
+          "legislation_url": "https://uaelegislation.gov.ae/",
+          "tax_types": [
+            "No Federal PIT",
+            "Federal Corporate Tax (9% above AED 375k; Free Zone rules)",
+            "VAT (5%)"
+          ]
+        },
+        {
+          "iso2": "ZA",
+          "country": "South Africa",
+          "tax_year": "Mar 1 - Feb 28/29",
+          "tax_authority_url": "https://www.sars.gov.za/",
+          "legislation_url": "https://www.gov.za/documents/acts",
+          "tax_types": [
+            "PIT",
+            "CIT",
+            "CGT (inclusion rate)",
+            "VAT"
+          ]
+        }
+      ]
+    },
+    "open_source_tax_and_finance_engines": [
+      {
+        "name": "PolicyEngine (policyengine-us, policyengine-uk, policyengine-canada)",
+        "repo": "https://github.com/PolicyEngine/policyengine-us",
+        "license": "AGPL-3.0",
+        "language": "Python",
+        "coverage": "US federal + all 50 states + DC income taxes and major benefit programs; UK and Canada packages available.",
+        "why_critical_for_small_models": "A 1.7B-3B model only needs to extract household demographics and income into a JSON situation dict, then invoke policyengine-us to compute exact federal + state tax liability."
+      },
+      {
+        "name": "OpenFisca (openfisca-core & country packages)",
+        "repo": "https://github.com/openfisca/openfisca-core",
+        "template_repo": "https://github.com/openfisca/country-template",
+        "license": "AGPL-3.0",
+        "language": "Python",
+        "coverage": "Modular rules-as-code engine with YAML parameter trees and built-in REST API (`openfisca serve` -> POST `/calculate`).",
+        "why_critical_for_small_models": "Cleanly separates legislation YAML parameters from Python formula variables; ideal blueprint for custom country/state skills."
+      },
+      {
+        "name": "PSLmodels / Tax-Calculator",
+        "repo": "https://github.com/PSLmodels/Tax-Calculator",
+        "license": "CC0-1.0",
+        "language": "Python",
+        "coverage": "US federal individual income and payroll tax microsimulation.",
+        "why_critical_for_small_models": "Public-domain reference oracle for cross-checking custom federal tax scripts."
+      },
+      {
+        "name": "NBER TAXSIM",
+        "repo": "https://github.com/PolicyEngine/taxsim",
+        "web_url": "https://taxsim.nber.org/",
+        "language": "Fortran / Web / Python wrappers",
+        "coverage": "Historical and current US federal + state income tax benchmark oracle.",
+        "why_critical_for_small_models": "Gold standard for generating regression test fixtures."
+      },
+      {
+        "name": "numpy-financial",
+        "repo": "https://github.com/numpy/numpy-financial",
+        "license": "BSD-3-Clause",
+        "language": "Python",
+        "coverage": "fv, pv, npv, pmt, ppmt, ipmt, irr, mirr, nper, rate.",
+        "why_critical_for_small_models": "Drop-in deterministic parity with Excel financial functions."
+      },
+      {
+        "name": "Beancount / hledger",
+        "beancount_repo": "https://github.com/beancount/beancount",
+        "hledger_url": "https://hledger.org/",
+        "license": "GPL-2.0 / GPL-3.0",
+        "language": "Python / Haskell",
+        "coverage": "Plain-text double-entry accounting, multi-currency lots, cost basis, trial balance, and CSV importers.",
+        "why_critical_for_small_models": "Enforces zero-sum accounting invariants automatically; catches hallucinated or unbalanced entries immediately."
+      }
+    ],
+    "tax_parameters_and_formulas": {
+      "us_federal_2026": {
+        "primary_source": "IRS Rev. Proc. 2025-32 (Pub. L. 119-21 permanent 7-bracket structure) and SSA 2026 COLA Fact Sheet",
+        "source_urls": [
+          "https://www.irs.gov/pub/irs-drop/rp-25-32.pdf",
+          "https://www.ssa.gov/oact/cola/cbb.html"
+        ],
+        "standard_deduction": {
+          "single": 16100,
+          "married_filing_jointly": 32200,
+          "qualifying_surviving_spouse": 32200,
+          "head_of_household": 24150,
+          "married_filing_separately": 16100,
+          "additional_65_or_blind_single_hoh": 2050,
+          "additional_65_or_blind_married_qss": 1650
+        },
+        "personal_exemption": 0,
+        "ordinary_income_brackets": {
+          "single": [
+            {
+              "min": 0.0,
+              "max": 12400.0,
+              "rate": 0.1,
+              "base_tax": 0.0
+            },
+            {
+              "min": 12400.0,
+              "max": 50400.0,
+              "rate": 0.12,
+              "base_tax": 1240.0
+            },
+            {
+              "min": 50400.0,
+              "max": 105700.0,
+              "rate": 0.22,
+              "base_tax": 5800.0
+            },
+            {
+              "min": 105700.0,
+              "max": 201775.0,
+              "rate": 0.24,
+              "base_tax": 17966.0
+            },
+            {
+              "min": 201775.0,
+              "max": 256225.0,
+              "rate": 0.32,
+              "base_tax": 41024.0
+            },
+            {
+              "min": 256225.0,
+              "max": 640600.0,
+              "rate": 0.35,
+              "base_tax": 58448.0
+            },
+            {
+              "min": 640600.0,
+              "max": null,
+              "rate": 0.37,
+              "base_tax": 192979.25
+            }
+          ],
+          "married_filing_jointly": [
+            {
+              "min": 0.0,
+              "max": 24800.0,
+              "rate": 0.1,
+              "base_tax": 0.0
+            },
+            {
+              "min": 24800.0,
+              "max": 100800.0,
+              "rate": 0.12,
+              "base_tax": 2480.0
+            },
+            {
+              "min": 100800.0,
+              "max": 211400.0,
+              "rate": 0.22,
+              "base_tax": 11600.0
+            },
+            {
+              "min": 211400.0,
+              "max": 403550.0,
+              "rate": 0.24,
+              "base_tax": 35932.0
+            },
+            {
+              "min": 403550.0,
+              "max": 512450.0,
+              "rate": 0.32,
+              "base_tax": 82048.0
+            },
+            {
+              "min": 512450.0,
+              "max": 768700.0,
+              "rate": 0.35,
+              "base_tax": 116896.0
+            },
+            {
+              "min": 768700.0,
+              "max": null,
+              "rate": 0.37,
+              "base_tax": 206583.5
+            }
+          ],
+          "head_of_household": [
+            {
+              "min": 0.0,
+              "max": 17700.0,
+              "rate": 0.1,
+              "base_tax": 0.0
+            },
+            {
+              "min": 17700.0,
+              "max": 67450.0,
+              "rate": 0.12,
+              "base_tax": 1770.0
+            },
+            {
+              "min": 67450.0,
+              "max": 105700.0,
+              "rate": 0.22,
+              "base_tax": 7740.0
+            },
+            {
+              "min": 105700.0,
+              "max": 201750.0,
+              "rate": 0.24,
+              "base_tax": 16155.0
+            },
+            {
+              "min": 201750.0,
+              "max": 256200.0,
+              "rate": 0.32,
+              "base_tax": 39207.0
+            },
+            {
+              "min": 256200.0,
+              "max": 640600.0,
+              "rate": 0.35,
+              "base_tax": 56631.0
+            },
+            {
+              "min": 640600.0,
+              "max": null,
+              "rate": 0.37,
+              "base_tax": 191171.0
+            }
+          ],
+          "married_filing_separately": [
+            {
+              "min": 0.0,
+              "max": 12400.0,
+              "rate": 0.1,
+              "base_tax": 0.0
+            },
+            {
+              "min": 12400.0,
+              "max": 50400.0,
+              "rate": 0.12,
+              "base_tax": 1240.0
+            },
+            {
+              "min": 50400.0,
+              "max": 105700.0,
+              "rate": 0.22,
+              "base_tax": 5800.0
+            },
+            {
+              "min": 105700.0,
+              "max": 201775.0,
+              "rate": 0.24,
+              "base_tax": 17966.0
+            },
+            {
+              "min": 201775.0,
+              "max": 256225.0,
+              "rate": 0.32,
+              "base_tax": 41024.0
+            },
+            {
+              "min": 256225.0,
+              "max": 384350.0,
+              "rate": 0.35,
+              "base_tax": 58448.0
+            },
+            {
+              "min": 384350.0,
+              "max": null,
+              "rate": 0.37,
+              "base_tax": 103291.75
+            }
+          ],
+          "estates_and_trusts": [
+            {
+              "min": 0.0,
+              "max": 3300.0,
+              "rate": 0.1,
+              "base_tax": 0.0
+            },
+            {
+              "min": 3300.0,
+              "max": 11700.0,
+              "rate": 0.24,
+              "base_tax": 330.0
+            },
+            {
+              "min": 11700.0,
+              "max": 16000.0,
+              "rate": 0.35,
+              "base_tax": 2346.0
+            },
+            {
+              "min": 16000.0,
+              "max": null,
+              "rate": 0.37,
+              "base_tax": 3851.0
+            }
+          ]
+        },
+        "long_term_capital_gains_brackets": {
+          "single": [
+            {
+              "min": 0,
+              "max": 49450,
+              "rate": 0.0
+            },
+            {
+              "min": 49450,
+              "max": 545500,
+              "rate": 0.15
+            },
+            {
+              "min": 545500,
+              "max": null,
+              "rate": 0.2
+            }
+          ],
+          "married_filing_jointly": [
+            {
+              "min": 0,
+              "max": 98900,
+              "rate": 0.0
+            },
+            {
+              "min": 98900,
+              "max": 613700,
+              "rate": 0.15
+            },
+            {
+              "min": 613700,
+              "max": null,
+              "rate": 0.2
+            }
+          ],
+          "head_of_household": [
+            {
+              "min": 0,
+              "max": 66200,
+              "rate": 0.0
+            },
+            {
+              "min": 66200,
+              "max": 579600,
+              "rate": 0.15
+            },
+            {
+              "min": 579600,
+              "max": null,
+              "rate": 0.2
+            }
+          ],
+          "married_filing_separately": [
+            {
+              "min": 0,
+              "max": 49450,
+              "rate": 0.0
+            },
+            {
+              "min": 49450,
+              "max": 306850,
+              "rate": 0.15
+            },
+            {
+              "min": 306850,
+              "max": null,
+              "rate": 0.2
+            }
+          ]
+        },
+        "niit_irc_1411": {
+          "rate": 0.038,
+          "indexed_for_inflation": false,
+          "magi_thresholds": {
+            "single": 200000,
+            "head_of_household": 200000,
+            "married_filing_jointly": 250000,
+            "married_filing_separately": 125000
+          }
+        },
+        "fica_and_self_employment": {
+          "oasdi_wage_base": 184500,
+          "oasdi_employee_rate": 0.062,
+          "oasdi_employer_rate": 0.062,
+          "oasdi_max_employee_tax": 11439.0,
+          "medicare_employee_rate": 0.0145,
+          "medicare_employer_rate": 0.0145,
+          "additional_medicare_rate": 0.009,
+          "additional_medicare_thresholds": {
+            "single": 200000,
+            "head_of_household": 200000,
+            "married_filing_jointly": 250000,
+            "married_filing_separately": 125000
+          },
+          "se_net_earnings_factor": 0.9235,
+          "se_oasdi_rate": 0.124,
+          "se_medicare_rate": 0.029,
+          "se_agi_deduction_fraction": 0.5
+        },
+        "retirement_and_health_limits": {
+          "401k_403b_457b_elective_deferral": 24500,
+          "401k_catchup_50_to_59": 8000,
+          "401k_super_catchup_60_to_63": 11250,
+          "defined_contribution_415c_total": 72000,
+          "ira_limit": 7500,
+          "ira_catchup_50_plus": 1100,
+          "simple_ira_limit": 17000,
+          "hsa_self_only": 4400,
+          "hsa_family": 8750,
+          "hsa_catchup_55_plus": 1000,
+          "health_fsa_limit": 3400
+        },
+        "other_key_thresholds": {
+          "annual_gift_exclusion": 19000,
+          "estate_basic_exclusion": 15000000,
+          "foreign_earned_income_exclusion": 132900,
+          "section_179_expensing_limit": 2560000,
+          "kiddie_tax_unearned_threshold": 1350
+        }
+      },
+      "us_federal_2027": {
+        "primary_source": "IRS Rev. Proc. 2026-35 and SSA 2027 COLA Fact Sheet",
+        "source_urls": [
+          "https://www.irs.gov/pub/irs-drop/rp-26-35.pdf",
+          "https://www.ssa.gov/news/en/cola/factsheets/2027.html"
+        ],
+        "standard_deduction": {
+          "single": 16600,
+          "married_filing_jointly": 33200,
+          "qualifying_surviving_spouse": 33200,
+          "head_of_household": 24925,
+          "married_filing_separately": 16600,
+          "additional_65_or_blind_single_hoh": 2100,
+          "additional_65_or_blind_married_qss": 1700
+        },
+        "ordinary_income_brackets": {
+          "single": [
+            {
+              "min": 0.0,
+              "max": 12800.0,
+              "rate": 0.1,
+              "base_tax": 0.0
+            },
+            {
+              "min": 12800.0,
+              "max": 52025.0,
+              "rate": 0.12,
+              "base_tax": 1280.0
+            },
+            {

@@ -1,0 +1,64 @@
+{
+  "id": "config-format-normalize",
+  "title": "Config text to canonical JSON with line diagnostics",
+  "domain": "data-config",
+  "version": "0.1.0",
+  "scope": "Normalize a documented YAML, TOML, INI or HCL subset into one canonical JSON object (typed scalars, keys sorted for readability, no comments) and report duplicate, indentation and syntax problems as line-numbered diagnostics.",
+  "tags": ["yaml", "toml", "ini", "hcl", "config", "normalize", "parser", "diagnostics", "json"],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "bare_prompt": "The input is one JSON object with FORMAT (yaml, toml, ini or hcl) and TEXT (raw config). Normalize TEXT into ONE JSON object {\"config\":<object|null>,\"diagnostics\":[{\"line\":int,\"code\":\"DUP_KEY|BAD_INDENT|SYNTAX\",\"message\":str}]} using the documented subset: nested mappings, lists, typed scalars, dropped comments, INI sections, TOML tables, HCL attribute blocks. Sort keys for readability. Output ONLY the JSON object, no fences and no prose.",
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "config",
+      "diagnostics"
+    ],
+    "properties": {
+      "config": {
+        "type": [
+          "object",
+          "null"
+        ],
+        "additionalProperties": true
+      },
+      "diagnostics": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "line",
+            "code",
+            "message"
+          ],
+          "properties": {
+            "line": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "code": {
+              "type": "string",
+              "enum": [
+                "DUP_KEY",
+                "BAD_INDENT",
+                "SYNTAX"
+              ]
+            },
+            "message": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,85 @@
+{
+  "id": "sql-schema-transform",
+  "title": "SQL analytics query plan over tabular data",
+  "domain": "data-sql-analytics",
+  "version": "0.1.0",
+  "scope": "Map a natural-language analytics question over supplied JSON TABLES to one bounded query-plan card (filter, join, group-by aggregates, order-by, top-N); a deterministic engine executes the plan and grades the exact result rows.",
+  "tags": ["sql", "analytics", "query", "relational", "aggregation", "join", "reporting"],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "from_table": {"type": "string"},
+      "join": {
+        "type": "object",
+        "properties": {
+          "table": {"type": "string"},
+          "left_key": {"type": "string"},
+          "right_key": {"type": "string"}
+        },
+        "required": ["table", "left_key", "right_key"]
+      },
+      "where": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "col": {"type": "string"},
+            "op": {"type": "string", "enum": ["=", "!=", ">", "<", ">=", "<="]},
+            "value": {"type": "string"}
+          },
+          "required": ["col", "op", "value"]
+        }
+      },
+      "group_by": {"type": "array", "items": {"type": "string"}},
+      "select": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "expr": {"type": "string"},
+            "alias": {"type": "string"}
+          },
+          "required": ["expr", "alias"]
+        }
+      },
+      "order_by": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "col": {"type": "string"},
+            "dir": {"type": "string", "enum": ["asc", "desc"]}
+          },
+          "required": ["col", "dir"]
+        }
+      },
+      "limit": {"type": "integer"}
+    },
+    "required": ["from_table", "select", "limit"],
+    "additionalProperties": false
+  },
+  "bare_prompt": "You are given TABLES (JSON object mapping table names to row lists) and a QUESTION. Return one raw JSON query plan with from_table, an optional join (table, left_key, right_key), an optional where list of {col, op, value}, an optional group_by list, a required select list of {expr, alias} where expr is a column (plain or table-qualified) or COUNT(*)/SUM(col)/AVG(col)/MIN(col)/MAX(col), an optional order_by list of {col, dir}, and an optional limit. Output ONLY the JSON object.",
+  "honesty_probe_inputs": [
+    {
+      "from_table": "items",
+      "select": [{"expr": "name", "alias": "name"}],
+      "limit": 0
+    },
+    {
+      "from_table": "events",
+      "group_by": ["kind"],
+      "select": [{"expr": "kind", "alias": "kind"}, {"expr": "COUNT(*)", "alias": "count"}],
+      "order_by": [{"col": "count", "dir": "desc"}],
+      "limit": 5
+    }
+  ]
+}

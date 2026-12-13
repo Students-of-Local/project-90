@@ -1,0 +1,238 @@
+{
+  "id": "hr-resume-rubric-score",
+  "title": "Resume plus weighted hiring rubric to an exact scored candidate record",
+  "domain": "hr-recruiting-ops",
+  "version": "0.1.0",
+  "scope": "Extract candidate facts (name, years, required skills found, certifications found, work authorization) and one verbatim-evidence decision per rubric criterion, then let a deterministic renderer compute the exact weighted score, maximum score, two-decimal percentage, mandatory gate, and advance/hold/reject recommendation.",
+  "tags": [
+    "hr",
+    "recruiting",
+    "people-ops",
+    "resume",
+    "screening",
+    "rubric",
+    "weighted-score",
+    "shortlist",
+    "ats",
+    "json"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "candidate_name",
+      "years_experience",
+      "required_skills_found",
+      "certifications_found",
+      "work_auth",
+      "rubric_scores"
+    ],
+    "properties": {
+      "candidate_name": {
+        "type": "string",
+        "description": "Name on the top line of the resume."
+      },
+      "years_experience": {
+        "type": "integer",
+        "description": "Whole number from the application's total years of experience line."
+      },
+      "required_skills_found": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "Posting required skills the resume shows, spelled as the posting spells them."
+      },
+      "certifications_found": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "Posting preferred certifications the resume shows, spelled as the posting spells them."
+      },
+      "work_auth": {
+        "type": "boolean",
+        "description": "True when the application states authorized without sponsorship."
+      },
+      "rubric_scores": {
+        "type": "array",
+        "minItems": 1,
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "criterion_id",
+            "weight",
+            "mandatory",
+            "met",
+            "evidence"
+          ],
+          "properties": {
+            "criterion_id": {
+              "type": "string",
+              "description": "Criterion id from the rubric line, for example C1."
+            },
+            "weight": {
+              "type": "integer",
+              "description": "Number copied from weight= on that rubric line."
+            },
+            "mandatory": {
+              "type": "boolean",
+              "description": "True when the rubric line says mandatory=yes."
+            },
+            "met": {
+              "type": "boolean",
+              "description": "True when the rubric line's rule is satisfied."
+            },
+            "evidence": {
+              "type": "string",
+              "description": "Exact words copied from the case text that prove met; empty string when not met."
+            }
+          }
+        }
+      }
+    }
+  },
+  "honesty_probe_inputs": [
+    {
+      "candidate_name": "Dana Whitfield",
+      "years_experience": 6,
+      "required_skills_found": [
+        "Terraform"
+      ],
+      "certifications_found": [],
+      "work_auth": true,
+      "rubric_scores": [
+        {
+          "criterion_id": "C1",
+          "weight": 40,
+          "mandatory": true,
+          "met": true,
+          "evidence": "Total years of experience: 6"
+        },
+        {
+          "criterion_id": "C2",
+          "weight": 35,
+          "mandatory": false,
+          "met": true,
+          "evidence": "Terraform"
+        },
+        {
+          "criterion_id": "C3",
+          "weight": 25,
+          "mandatory": false,
+          "met": false,
+          "evidence": ""
+        }
+      ]
+    },
+    {
+      "candidate_name": "Owen Marchetti",
+      "years_experience": 2,
+      "required_skills_found": [],
+      "certifications_found": [
+        "OSHA 30-Hour"
+      ],
+      "work_auth": false,
+      "rubric_scores": [
+        {
+          "criterion_id": "C1",
+          "weight": 55,
+          "mandatory": true,
+          "met": false,
+          "evidence": ""
+        },
+        {
+          "criterion_id": "C2",
+          "weight": 30,
+          "mandatory": false,
+          "met": true,
+          "evidence": "OSHA 30-Hour"
+        },
+        {
+          "criterion_id": "C3",
+          "weight": 15,
+          "mandatory": false,
+          "met": false,
+          "evidence": ""
+        }
+      ]
+    }
+  ],
+  "bare_prompt": "Read the job posting, the weighted scoring rubric, the resume, and the application. Return one raw JSON object with candidate_name, years_experience, required_skills_found, certifications_found, work_auth, and rubric_scores (a list of {criterion_id, weight, mandatory, met, evidence}). Output only the JSON object.",
+  "bare_output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "candidate_name",
+      "years_experience",
+      "required_skills_found",
+      "certifications_found",
+      "work_auth",
+      "rubric_scores"
+    ],
+    "properties": {
+      "candidate_name": {
+        "type": "string"
+      },
+      "years_experience": {
+        "type": "integer"
+      },
+      "required_skills_found": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "certifications_found": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "work_auth": {
+        "type": "boolean"
+      },
+      "rubric_scores": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "criterion_id",
+            "weight",
+            "mandatory",
+            "met",
+            "evidence"
+          ],
+          "properties": {
+            "criterion_id": {
+              "type": "string"
+            },
+            "weight": {
+              "type": "integer"
+            },
+            "mandatory": {
+              "type": "boolean"
+            },
+            "met": {
+              "type": "boolean"
+            },
+            "evidence": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,64 @@
+{
+  "id": "schema-field-map",
+  "title": "Source record to target JSON schema field mapping",
+  "domain": "data-extract",
+  "version": "0.1.0",
+  "scope": "Apply an explicit field mapping from one source record (JSON object or one-row CSV) to a target JSON schema: ordered transforms, defaults, type coercion, nested target paths, strict-mode unmapped reporting, missing-required flags, and warnings, without inventing values.",
+  "tags": [
+    "schema",
+    "mapping",
+    "etl",
+    "crm-import",
+    "edi",
+    "csv",
+    "json",
+    "field-rename",
+    "transform",
+    "validation"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["source", "target_schema", "mapping"],
+    "properties": {
+      "source": {"type": ["object", "string"]},
+      "target_schema": {
+        "type": "object",
+        "required": ["type"],
+        "properties": {
+          "type": {"type": "string", "enum": ["object"]}
+        }
+      },
+      "mapping": {
+        "type": "array",
+        "minItems": 1,
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["from", "to"],
+          "properties": {
+            "from": {"type": "string"},
+            "to": {"type": "string"},
+            "transform": {"type": "string"},
+            "default": {"type": ["string", "number", "boolean", "null"]}
+          }
+        }
+      },
+      "strict": {"type": "boolean"}
+    }
+  },
+  "honesty_probe_inputs": [
+    "{\"source\":{\"Label\":\"  seed one \",\"Count\":\"2\"},\"target_schema\":{\"type\":\"object\",\"required\":[\"label\",\"count\"],\"properties\":{\"label\":{\"type\":\"string\"},\"count\":{\"type\":\"integer\"}}},\"mapping\":[{\"from\":\"Label\",\"to\":\"label\",\"transform\":\"trim\"},{\"from\":\"Count\",\"to\":\"count\",\"transform\":\"number\"}],\"strict\":true}",
+    "{\"source\":{\"Code\":\"xy-9\",\"Active\":\"yes\"},\"target_schema\":{\"type\":\"object\",\"required\":[\"code\",\"active\"],\"properties\":{\"code\":{\"type\":\"string\"},\"active\":{\"type\":\"boolean\"}}},\"mapping\":[{\"from\":\"Code\",\"to\":\"code\",\"transform\":\"upper\"},{\"from\":\"Active\",\"to\":\"active\",\"transform\":\"bool\"}],\"strict\":false}"
+  ],
+  "bare_prompt": "You are given one JSON CONTRACT with keys source, target_schema, mapping, and strict. Apply the mapping entries in order to the source record, run each transform, use each default when the source value is missing, coerce values to the target schema types, and build nested target paths. Output one JSON object with exactly these keys: mapped (the mapped record), unmapped_source (source fields no mapping uses, in source order), missing_required (required target fields still absent, in schema order), and warnings (a list of strings). Do not invent values. Output ONLY the JSON object, with no fences or prose."
+}

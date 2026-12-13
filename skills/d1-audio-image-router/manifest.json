@@ -1,0 +1,118 @@
+{
+  "id": "d1-audio-image-router",
+  "title": "Multimodal audio and image intake router card",
+  "domain": "data-extract",
+  "version": "0.1.0",
+  "scope": "Route one intake record (voicemail, voice memo, call or meeting audio, receipt photo, scanned invoice, chart screenshot, shipping label, whiteboard photo, email, spreadsheet, or text note) against one filter query: pick modality, specialist head, doc_type, filter match, target extract skill, priority, and the literal cue.",
+  "tags": [
+    "multimodal",
+    "audio",
+    "image",
+    "routing",
+    "intake",
+    "search",
+    "filter",
+    "triage",
+    "voicemail",
+    "receipt",
+    "invoice",
+    "ocr",
+    "asr"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 512,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "bare_prompt": "Route this intake record against the filter query. Output one JSON object with keys: modality (audio, image, document), head (LFM3-Omni-2B, LFM3-VL-2B, d1-2B, LFM3-1.7B), doc_type (voicemail, voice_memo, call_recording, meeting_snippet, receipt_photo, scanned_invoice, chart_screenshot, shipping_label, whiteboard_photo, email, spreadsheet, text_document), matches_filter (boolean), extract_skill (voicemail-triage-json, voice-memo-actions, voice-crm-call-log, meeting-clip-decisions, receipt-photo-extract, invoice-extract, chart-screenshot-csv, shipping-tracking-extract, whiteboard-to-mermaid, text-field-extract, csv-table-normalize, none), priority (urgent, normal, low), and reason (the verbatim filter term when it matches, else the verbatim source label). Output ONLY the JSON object.",
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "modality",
+      "head",
+      "doc_type",
+      "matches_filter",
+      "extract_skill",
+      "priority",
+      "reason"
+    ],
+    "properties": {
+      "modality": {
+        "type": "string",
+        "enum": [
+          "audio",
+          "image",
+          "document"
+        ],
+        "description": "The raw carrier from the file extension: audio for wav, mp3, m4a, ogg, flac, aac, amr, opus, or wma; image for jpg, jpeg, png, heic, heif, webp, gif, bmp, tif, tiff, or avif; document for every other extension, and for a missing file name fall back to the source label group."
+      },
+      "head": {
+        "type": "string",
+        "enum": [
+          "LFM3-Omni-2B",
+          "LFM3-VL-2B",
+          "d1-2B",
+          "LFM3-1.7B"
+        ],
+        "description": "The specialist head to run: LFM3-Omni-2B for audio doc types, LFM3-VL-2B for image doc types, d1-2B for a document whose text line is empty or none, and LFM3-1.7B for any other document."
+      },
+      "doc_type": {
+        "type": "string",
+        "enum": [
+          "voicemail",
+          "voice_memo",
+          "call_recording",
+          "meeting_snippet",
+          "receipt_photo",
+          "scanned_invoice",
+          "chart_screenshot",
+          "shipping_label",
+          "whiteboard_photo",
+          "email",
+          "spreadsheet",
+          "text_document"
+        ],
+        "description": "The document type named by the source line: voicemail, voice memo, call recording, meeting clip, receipt, invoice, chart, shipping label, whiteboard, spreadsheet, email, else text note for text_document."
+      },
+      "matches_filter": {
+        "type": "boolean",
+        "description": "True when the filter is a tag filter whose tag is one of the comma separated tags, or a phrase filter whose phrase appears in the text, from, subject, or tags lines. False otherwise."
+      },
+      "extract_skill": {
+        "type": "string",
+        "enum": [
+          "voicemail-triage-json",
+          "voice-memo-actions",
+          "voice-crm-call-log",
+          "meeting-clip-decisions",
+          "receipt-photo-extract",
+          "invoice-extract",
+          "chart-screenshot-csv",
+          "shipping-tracking-extract",
+          "whiteboard-to-mermaid",
+          "text-field-extract",
+          "csv-table-normalize",
+          "none"
+        ],
+        "description": "The downstream P90 skill for the doc_type, or none when matches_filter is false: voicemail-triage-json for voicemail, voice-memo-actions for voice memo, voice-crm-call-log for call recording, meeting-clip-decisions for meeting clip, receipt-photo-extract for receipt, invoice-extract for invoice, chart-screenshot-csv for chart, shipping-tracking-extract for shipping label, whiteboard-to-mermaid for whiteboard, text-field-extract for email or text note, and csv-table-normalize for spreadsheet."
+      },
+      "priority": {
+        "type": "string",
+        "enum": [
+          "urgent",
+          "normal",
+          "low"
+        ],
+        "description": "Urgent when any line contains urgent, asap, overdue, past due, final notice, escalate, due today, expires today, immediately, emergency, or p1. Low when any line contains low priority, fyi, newsletter, digest, promo, marketing, telemetry, or no rush. Normal otherwise, and urgent wins over low."
+      },
+      "reason": {
+        "type": "string",
+        "description": "The exact literal cue copied from the input: the filter term without tag: and without quotes when matches_filter is true, otherwise the exact source line value. Never paraphrase or change case."
+      }
+    }
+  }
+}

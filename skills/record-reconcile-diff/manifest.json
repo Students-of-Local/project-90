@@ -1,0 +1,70 @@
+{
+  "id": "record-reconcile-diff",
+  "title": "Two-source record reconciliation to an exact diff ledger",
+  "domain": "finance-ops",
+  "version": "0.1.0",
+  "scope": "Reconcile two keyed record sources (invoice vs purchase order, bank statement vs ledger, shipment vs packing list, physical count vs ERP, before vs after price list) by joining on id and reporting matched ids, records only in one source, amount mismatches with deltas, status mismatches, both totals, net variance, and a reconciled flag.",
+  "tags": ["reconciliation", "diff", "finance", "logistics", "inventory", "audit", "json"],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "honesty_probe_inputs": [
+    {
+      "source_a": [
+        {"id": "PRB-1", "amount": "100.00", "status": "open"}
+      ],
+      "source_b": [
+        {"id": "PRB-1", "amount": "100.00", "status": "open"}
+      ]
+    },
+    {
+      "source_a": [
+        {"id": "PRB-2", "amount": "250.00", "status": "open"},
+        {"id": "PRB-3", "amount": "75.50", "status": "paid"}
+      ],
+      "source_b": [
+        {"id": "PRB-2", "amount": "240.00", "status": "paid"}
+      ]
+    }
+  ],
+  "bare_prompt": "Reconcile these two keyed record sources. Report the matched ids, the ids only in each source, every amount difference with its delta, every status difference, both source totals, the net variance, and whether the two sources reconcile.",
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["source_a", "source_b"],
+    "properties": {
+      "source_a": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["id", "amount", "status"],
+          "properties": {
+            "id": {"type": "string"},
+            "amount": {"type": "string"},
+            "status": {"type": "string"}
+          }
+        }
+      },
+      "source_b": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["id", "amount", "status"],
+          "properties": {
+            "id": {"type": "string"},
+            "amount": {"type": "string"},
+            "status": {"type": "string"}
+          }
+        }
+      }
+    }
+  }
+}

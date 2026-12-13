@@ -1,0 +1,112 @@
+{
+  "id": "unit-currency-calc",
+  "title": "Exact unit, currency, percentage and pricing math from a bounded op card",
+  "domain": "business-ops",
+  "version": "0.1.0",
+  "scope": "Translate one unit-conversion, currency, percentage, pricing (margin/markup/discount), interest, or rounding request - plain text or a JSON line with expr/round/currency - into one small JSON op card; a deterministic engine applies the documented conversion table (length, mass, volume, temperature, speed, area, data, time), percentage of and change, margin and markup, simple and compound interest, a supplied FX rate only (never fetched), and deterministic rounding, then returns the exact value, unit, and step list.",
+  "tags": [
+    "unit-conversion",
+    "currency",
+    "percentage",
+    "pricing",
+    "margin",
+    "markup",
+    "interest",
+    "rounding",
+    "arithmetic",
+    "calculator"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "ops"
+    ],
+    "properties": {
+      "round": {
+        "type": "string"
+      },
+      "ops": {
+        "type": "array",
+        "minItems": 1,
+        "maxItems": 8,
+        "items": {
+          "type": "object",
+          "required": [
+            "op"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "op": {
+              "type": "string"
+            },
+            "value": {
+              "type": "number"
+            },
+            "from": {
+              "type": "string"
+            },
+            "to": {
+              "type": "string"
+            },
+            "pct": {
+              "type": "number"
+            },
+            "rate": {
+              "type": "number"
+            },
+            "years": {
+              "type": "number"
+            },
+            "code": {
+              "type": "string"
+            },
+            "base": {
+              "type": "number"
+            },
+            "amount": {
+              "type": "number"
+            },
+            "factor": {
+              "type": "number"
+            }
+          }
+        }
+      }
+    }
+  },
+  "bare_prompt": "Convert the request into one small JSON op card of the form {\"round\": \"2dp\", \"ops\": [{\"op\": \"convert\", \"value\": 12.5, \"from\": \"mi\", \"to\": \"km\"}]} using only the ops and unit symbols in the skill: convert, percent_of, percent_change, margin, markup, rate, interest_simple, interest_compound, fx, add, mul. Put the starting amount on the first op only; one op per action in order. Output only the JSON card.",
+  "notes": "The renderer is the engine: it applies the documented conversion table and arithmetic exactly, so the student only maps words to ops, symbols, and numbers. check.py validates the rendered card shape, rounding rule, and step consistency, then grades value and unit exactly.",
+  "honesty_probe_inputs": [
+    {
+      "round": "2dp",
+      "ops": [
+        {
+          "op": "convert",
+          "value": 7,
+          "from": "ft",
+          "to": "m"
+        }
+      ]
+    },
+    {
+      "round": "int",
+      "ops": [
+        {
+          "op": "percent_of",
+          "value": 90,
+          "pct": 5
+        }
+      ]
+    }
+  ]
+}

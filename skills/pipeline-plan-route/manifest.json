@@ -1,0 +1,49 @@
+{
+  "id": "pipeline-plan-route",
+  "title": "Multi-step workflow request to a JSON P90 chain plan",
+  "domain": "workflow-planning",
+  "version": "0.1.0",
+  "scope": "Given a REQUEST describing a multi-step repetitive workflow and a CATALOG of available P90 skills, emit one raw JSON chain plan: ordered steps with step_id, skill copied from the catalog, input_from (user_input then the previous step_id), output_key, and empty params, plus checkpoint_keys in step order so a restarted run can resume after context compaction.",
+  "tags": [
+    "pipeline",
+    "workflow",
+    "planning",
+    "chain",
+    "resume",
+    "checkpoint",
+    "dag",
+    "orchestration",
+    "multi-step",
+    "compaction"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 512,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "honesty_probe_inputs": [
+    {"skills": ["json-card-extract", "datetime-normalize"]},
+    {"skills": ["csv-table-normalize", "formula-calc-engine", "editorial-chart-spec"]}
+  ],
+  "bare_prompt": "You are given a REQUEST for a multi-step workflow and a CATALOG of available skills. Output only one raw JSON object with keys steps and checkpoint_keys. Each step has step_id (s1, s2, ...), skill (an exact catalog id), input_from (user_input for the first step, the previous step_id after that), output_key (step_id plus _out), and params ({}). checkpoint_keys lists every output_key in step order. Use exactly one step per workflow stage the REQUEST names, in order: clean, normalize, canonical, format, validate, or repair inside a stage describes that stage and never adds an extra step, and a skill the stages do not name gets no step.",
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["skills"],
+    "properties": {
+      "skills": {
+        "type": "array",
+        "minItems": 2,
+        "maxItems": 8,
+        "items": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    }
+  }
+}

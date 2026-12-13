@@ -1,0 +1,161 @@
+{
+  "id": "intent-router",
+  "title": "Route a request to P90 skills with a d1-2B decision model",
+  "domain": "p90-routing",
+  "version": "0.1.0",
+  "scope": "Read one REQUEST and a CHOICES card of P90 skills, pick the primary skill with the Liquid d1-2B decision model, list every matched skill, and render the ordered route, primary, and multi_step flag.",
+  "tags": [
+    "routing",
+    "intent",
+    "dispatch",
+    "decision-model",
+    "d1-2B",
+    "skill-selection",
+    "multi-step"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 768,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "decision_model": "d1-2B",
+  "bare_prompt": "Route the REQUEST to the skills in CHOICES. Put a skill in route ONLY when the request asks for that skill's job; never list a skill just because CHOICES offers it. If the request asks for one job, route has exactly one entry. route is a list of {skill, confidence} in CHOICES order, confidence from 0 to 1. primary is the main skill id from CHOICES. multi_step is true only when route holds two or more entries. Output only the JSON object.",
+  "bare_output_schema": {
+    "type": "object",
+    "required": [
+      "route",
+      "primary",
+      "multi_step"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "route": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "skill",
+            "confidence"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "skill": {
+              "type": "string"
+            },
+            "confidence": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            }
+          }
+        }
+      },
+      "primary": {
+        "type": "string"
+      },
+      "multi_step": {
+        "type": "boolean"
+      }
+    }
+  },
+  "honesty_probe_inputs": [
+    {
+      "choices": [
+        {
+          "skill": "chart-builder",
+          "when": "chart/plot/graph"
+        },
+        {
+          "skill": "spreadsheet-builder",
+          "when": "xlsx/workbook"
+        }
+      ],
+      "matched": [
+        "chart-builder"
+      ],
+      "primary": "chart-builder",
+      "multi_step": false
+    },
+    {
+      "choices": [
+        {
+          "skill": "csv-table-normalize",
+          "when": "clean csv"
+        },
+        {
+          "skill": "invoice-extract",
+          "when": "invoice/receipt"
+        }
+      ],
+      "matched": [
+        "csv-table-normalize",
+        "invoice-extract"
+      ],
+      "primary": "invoice-extract",
+      "multi_step": true
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "choices",
+      "matched",
+      "primary",
+      "multi_step"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "choices": {
+        "type": "array",
+        "description": "Copy the input CHOICES array exactly, in the same order. render.py validates every skill against the card.",
+        "items": {
+          "type": "object",
+          "required": [
+            "skill",
+            "when"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "skill": {
+              "type": "string"
+            },
+            "when": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "matched": {
+        "type": "array",
+        "description": "Only the skill ids whose job the REQUEST asks for, in CHOICES order, without duplicates. A skill offered in CHOICES but not asked for is left out. render.py builds the route from this list.",
+        "items": {
+          "type": "string"
+        }
+      },
+      "primary": {
+        "type": "string",
+        "enum": [
+          "chart-builder",
+          "spreadsheet-builder",
+          "csv-table-normalize",
+          "invoice-extract",
+          "json-repair-validate",
+          "datetime-normalize",
+          "shipping-tracking-extract",
+          "branch-name-gen",
+          "conventional-commit",
+          "ssh-config-entry"
+        ],
+        "description": "The one skill id from CHOICES that is the main task of the request."
+      },
+      "multi_step": {
+        "type": "boolean",
+        "description": "True only when the request asks for two or more different skills from CHOICES."
+      }
+    }
+  }
+}

@@ -1,0 +1,89 @@
+{
+  "id": "omni-filter-triage",
+  "title": "Multimodal item filter, route, and triage card",
+  "domain": "data-extract",
+  "version": "0.1.0",
+  "scope": "Triage one realistic item record (audio transcript, image/scan descriptor, document, or table) against one search query: pick modality route, priority, action, needs_ocr, contains_pii, matches_query, and the literal match_reason.",
+  "tags": [
+    "search",
+    "filter",
+    "triage",
+    "multimodal",
+    "audio",
+    "image",
+    "ocr",
+    "pii",
+    "routing",
+    "inbox"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 512,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "bare_prompt": "Triage this item against the search query. Output one JSON object with keys: modality_route (audio, image, document, table, skip), priority (urgent, normal, low), action (keep, archive, escalate, extract), needs_ocr (boolean), contains_pii (boolean), matches_query (boolean), and match_reason (the literal search term, or an empty string when nothing matches). Output ONLY the JSON object.",
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "modality_route",
+      "priority",
+      "action",
+      "needs_ocr",
+      "contains_pii",
+      "matches_query",
+      "match_reason"
+    ],
+    "properties": {
+      "modality_route": {
+        "type": "string",
+        "enum": [
+          "audio",
+          "image",
+          "document",
+          "table",
+          "skip"
+        ],
+        "description": "The content route: audio for clips and transcripts, image for photos and scans, document for text files, email, and PDFs, table for spreadsheets, skip for spam, duplicate, telemetry, corrupt, malware, or system records."
+      },
+      "priority": {
+        "type": "string",
+        "enum": [
+          "urgent",
+          "normal",
+          "low"
+        ],
+        "description": "Urgent for urgent, asap, overdue, past due, final notice, p1, escalate, or due today. Low for skip records, newsletters, digests, fyi, promo, marketing, telemetry, or low priority. Normal otherwise."
+      },
+      "action": {
+        "type": "string",
+        "enum": [
+          "keep",
+          "archive",
+          "escalate",
+          "extract"
+        ],
+        "description": "Archive for skip records or a failed query match, escalate for a matching urgent item, extract for a match that needs OCR or is audio or a table, otherwise keep."
+      },
+      "needs_ocr": {
+        "type": "boolean",
+        "description": "True when the record is an image or is scanned, handwritten, faxed, image-only, or has no text layer."
+      },
+      "contains_pii": {
+        "type": "boolean",
+        "description": "True when the record contains an email address, phone number, SSN, passport, date of birth, card number, or street address."
+      },
+      "matches_query": {
+        "type": "boolean",
+        "description": "True when the tag query tag is in the tags line, or the quoted phrase query appears in the title, body, transcript, description, or tags."
+      },
+      "match_reason": {
+        "type": "string",
+        "description": "The exact literal search term: the tag after tag: or the quoted phrase without quotes. Empty string when matches_query is false."
+      }
+    }
+  }
+}

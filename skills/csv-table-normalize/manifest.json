@@ -1,0 +1,42 @@
+{
+  "id": "csv-table-normalize",
+  "title": "Dirty CSV cleanup and canonical table normalization",
+  "domain": "data-extract",
+  "version": "0.1.0",
+  "scope": "Clean a dirty delimited table (names, emails, dates, money amounts, blank rows, quoted commas) into one canonical CSV with exactly the requested columns, order, and value formats.",
+  "tags": ["csv", "table", "etl", "cleanup", "normalize", "dates", "currency"],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "honesty_probe_inputs": [
+    "{\"columns\": [\"name\", \"email\"], \"rows\": [[\"Ann Lee\", \"ANN@Example.com\"]]}",
+    "{\"columns\": [\"item\", \"amount\"], \"rows\": [[\"Bolt pack\", \"$1,200.5\"]]}"
+  ],
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "columns": {
+        "type": "array",
+        "items": {"type": "string"},
+        "description": "Column names copied from the COLUMNS line, in order."
+      },
+      "rows": {
+        "type": "array",
+        "items": {
+          "type": "array",
+          "items": {"type": "string"}
+        },
+        "description": "One inner array per kept data row, in input order, one string per column."
+      }
+    },
+    "required": ["columns", "rows"],
+    "additionalProperties": false
+  },
+  "bare_prompt": "Clean the dirty CSV below. Output one canonical CSV: a header row with exactly the requested columns in order, then one row per non-blank input row in the same order. Trim whitespace, lowercase emails, format dates as YYYY-MM-DD, format amounts as plain decimals with exactly two decimal places (no currency symbols or thousands commas), title-case names, and drop fully blank rows. Output ONLY the CSV, with no fences or prose."
+}

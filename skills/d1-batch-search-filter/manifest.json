@@ -1,0 +1,83 @@
+{
+  "id": "d1-batch-search-filter",
+  "title": "Batch search, filter, and route card with a d1-2B decision model",
+  "domain": "data-extract",
+  "version": "0.1.0",
+  "scope": "Filter and route one realistic record (email, support ticket, call transcript, image caption, local file, or legal or finance document) against one search query: decide relevant, route, priority, needs_followup, and category so a batch pipeline drops non-matches before a larger model reads them.",
+  "tags": [
+    "search",
+    "filter",
+    "triage",
+    "routing",
+    "batch",
+    "decision-model",
+    "d1-2B",
+    "inbox",
+    "tickets",
+    "transcripts"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 512,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "decision_model": "d1-2B",
+  "runtime_reads_input": true,
+  "bare_prompt": "Filter this record against the search query. Output one JSON object with keys: relevant (boolean), route (support, billing, sales, legal, hr, general), priority (urgent, normal, low), needs_followup (boolean), and category (email, ticket, call, image, file, doc). Output ONLY the JSON object.",
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "relevant",
+      "route",
+      "priority",
+      "needs_followup",
+      "category"
+    ],
+    "properties": {
+      "relevant": {
+        "type": "boolean",
+        "description": "True when the QUERY term, without its quotes, appears in the record subject, title, body, transcript, caption, description, filename, or tags, ignoring case; a multi-word query must appear as that whole phrase in a row, and a single word still matches inside a longer word such as invoice inside invoices. False when the query term is not in the record text."
+      },
+      "route": {
+        "type": "string",
+        "enum": [
+          "support",
+          "billing",
+          "sales",
+          "legal",
+          "hr",
+          "general"
+        ],
+        "description": "The team that owns the record: support for bugs, errors, logins, and outages; billing for invoices, payments, refunds, and receipts; sales for quotes, pricing, demos, and purchase orders; legal for contracts, agreements, leases, and compliance; hr for candidates, interviews, payroll, and benefits; general when no family cue appears."
+      },
+      "priority": {
+        "type": "string",
+        "enum": [
+          "urgent",
+          "normal",
+          "low"
+        ],
+        "description": "Low whenever the text says no action needed, no action required, for your records, informational, notice only, newsletter, digest, fyi, unsubscribe, marketing, or promo. Urgent for deadline today, due today, expires today, urgent, asap, immediately, final notice, overdue, past due, outage, production down, p1, escalate, or breach. Normal for routine requests (including future dates) with neither low nor urgent cues."
+      },
+      "needs_followup": {
+        "type": "boolean",
+        "description": "True when the record contains a direct request from the sender to the reader, such as please confirm, please reply, please approve, please sign, please send, please schedule, let us know, or call me back. A record is still true when it also describes an error, incident, or ticket detail next to that request. False when the record only informs and carries no request, such as a receipt, newsletter, digest, automated notification, no action needed, for your records, or notice only."
+      },
+      "category": {
+        "type": "string",
+        "enum": [
+          "email",
+          "ticket",
+          "call",
+          "image",
+          "file",
+          "doc"
+        ],
+        "description": "The record kind from the kind line, then the source and filename: email for mail messages, ticket for help desk cases, call for voice transcripts and voicemail, image for photos, scans, and screenshots, file for local text, log, and note files, doc for PDF, DOCX, contract, invoice, and statement documents."
+      }
+    }
+  }
+}

@@ -1,0 +1,102 @@
+{
+  "id": "editorial-chart-spec",
+  "title": "Editorial data brief to publication-grade chart card and SVG",
+  "domain": "data-viz",
+  "version": "0.1.0",
+  "scope": "Convert one structured editorial brief (chart request, headline, subtitle, axis titles, source, accent, categories, data rows) into one bounded JSON chart card for line, bar, grouped bar, stacked bar, area, scatter, histogram, waterfall and heatmap charts, rendered deterministically as an editorial SVG with one accent, warm neutrals, horizontal gridlines only, direct series labels and a source footnote.",
+  "tags": ["charts", "data-viz", "editorial", "svg", "reporting", "design"],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "honesty_probe_inputs": [
+    {
+      "chart_type": "bar",
+      "title": "Probe A shows a steady climb",
+      "subtitle": "Audit pin, two steps",
+      "x_label": "Step",
+      "y_label": "Units",
+      "source_note": "Source: Audit probe A, 1 Jan 2026",
+      "accent_color": "#1F6F5C",
+      "categories": ["A", "B"],
+      "series": [{ "name": "Probe", "values": [1, 2] }]
+    },
+    {
+      "chart_type": "line",
+      "title": "Probe B dips then recovers",
+      "subtitle": "Audit pin, three steps",
+      "x_label": "Step",
+      "y_label": "Units",
+      "source_note": "Source: Audit probe B, 2 Jan 2026",
+      "accent_color": "#2B6E8C",
+      "categories": ["A", "B", "C"],
+      "series": [{ "name": "Probe", "values": [5, 3, 4] }]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "chart_type",
+      "title",
+      "subtitle",
+      "x_label",
+      "y_label",
+      "source_note",
+      "accent_color",
+      "categories",
+      "series"
+    ],
+    "properties": {
+      "chart_type": {
+        "type": "string",
+        "enum": [
+          "line",
+          "bar",
+          "grouped_bar",
+          "stacked_bar",
+          "scatter",
+          "area",
+          "histogram",
+          "waterfall",
+          "heatmap"
+        ]
+      },
+      "title": { "type": "string" },
+      "subtitle": { "type": "string" },
+      "x_label": { "type": "string" },
+      "y_label": { "type": "string" },
+      "source_note": { "type": "string" },
+      "accent_color": { "type": "string" },
+      "categories": {
+        "type": "array",
+        "minItems": 2,
+        "maxItems": 10,
+        "items": { "type": "string" }
+      },
+      "series": {
+        "type": "array",
+        "minItems": 1,
+        "maxItems": 4,
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["name", "values"],
+          "properties": {
+            "name": { "type": "string" },
+            "values": {
+              "type": "array",
+              "items": { "type": "number" }
+            }
+          }
+        }
+      }
+    }
+  },
+  "bare_prompt": "Read the editorial chart brief below and produce the chart as a single SVG document. State the finding in the title, label both axes with units, and include the source."
+}

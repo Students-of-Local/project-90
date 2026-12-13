@@ -1,0 +1,52 @@
+{
+  "id": "datetime-normalize",
+  "title": "Natural-language date and time to RFC 3339 in a target timezone",
+  "domain": "data-extract",
+  "version": "0.1.0",
+  "scope": "Normalize one natural-language date/time phrase (12h or 24h clock, month names, ISO dates, DD/MM/YYYY with FORMAT, weekday words relative to NOW, explicit EST/PDT/UTC style suffixes) into exactly one RFC 3339 timestamp with a numeric UTC offset in the IANA zone named on the TZ line, resolving DST gaps to the post-transition offset and folds to the first (DST) occurrence.",
+  "tags": ["datetime", "timezone", "rfc3339", "iso8601", "dst", "scheduling", "deadlines", "ics", "extraction"],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 512,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "honesty_probe_inputs": [
+    {"date": "2037-04-19", "now_date": "", "relative": "", "time": "07:21:00", "tz": "Europe/Berlin", "abbr": ""},
+    {"date": "", "now_date": "2041-11-01", "relative": "next Friday", "time": "23:59:00", "tz": "America/New_York", "abbr": "EST"}
+  ],
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "date": {
+        "type": "string",
+        "description": "Explicit calendar date from TEXT in ISO YYYY-MM-DD, or empty string when TEXT uses a relative word like today, tomorrow, or next Friday."
+      },
+      "now_date": {
+        "type": "string",
+        "description": "ISO YYYY-MM-DD copied from the NOW line when TEXT uses a relative word, or empty string otherwise."
+      },
+      "relative": {
+        "type": "string",
+        "description": "Relative date phrase from TEXT (today, tomorrow, next Friday, this Monday, Friday), or empty string when TEXT has an explicit calendar date."
+      },
+      "time": {
+        "type": "string",
+        "description": "24-hour local clock time in HH:MM:SS format (seconds are 00 unless explicitly printed)."
+      },
+      "tz": {
+        "type": "string",
+        "description": "Exact IANA timezone copied verbatim from the TZ line."
+      },
+      "abbr": {
+        "type": "string",
+        "description": "Explicit timezone abbreviation printed inside TEXT (such as EST, EDT, CST, CDT, MST, MDT, PST, PDT, UTC, GMT, Z), or empty string if TEXT prints none."
+      }
+    },
+    "required": ["date", "now_date", "relative", "time", "tz", "abbr"],
+    "additionalProperties": false
+  },
+  "bare_prompt": "Normalize the date and time described in the TEXT line into exactly one RFC 3339 timestamp with a numeric UTC offset in the timezone named on the TZ line. Output only the timestamp, for example 2026-01-09T15:30:00-05:00."
+}

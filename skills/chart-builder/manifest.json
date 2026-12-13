@@ -1,0 +1,147 @@
+{
+  "id": "chart-builder",
+  "title": "Editorial SVG chart from a bounded JSON chart card",
+  "domain": "data-viz",
+  "version": "0.1.0",
+  "scope": "Turn a request that carries an OUT path and one JSON chart card (bar, line, area, scatter, pie, histogram, stacked_bar, grouped_bar) into a polished 1200x720 editorial SVG: one accent plus neutrals, left/bottom axes only, faint horizontal gridlines, direct labels, thousands separators, units in the axis title, source footnote. The model copies the card exactly; scripts/render.py draws it and scripts/check.py verifies the card and every rendered point.",
+  "tags": [
+    "chart",
+    "data-visualization",
+    "svg",
+    "bar-chart",
+    "line-chart",
+    "area-chart",
+    "scatter",
+    "pie",
+    "histogram",
+    "stacked-bar",
+    "grouped-bar",
+    "reporting"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "runtime_deps": [],
+  "honesty_probe_inputs": [
+    {
+      "chart": "bar",
+      "title": "Probe A shows a steady rise",
+      "subtitle": null,
+      "x_label": "Step",
+      "y_label": "Units",
+      "unit": null,
+      "source": null,
+      "series": [
+        {
+          "name": "Probe",
+          "color": null,
+          "points": [
+            { "x": "A", "y": 1 },
+            { "x": "B", "y": 2 }
+          ]
+        }
+      ],
+      "annotations": []
+    },
+    {
+      "chart": "line",
+      "title": "Probe B falls then recovers",
+      "subtitle": "Audit pin",
+      "x_label": "Step",
+      "y_label": "Units",
+      "unit": "u",
+      "source": "Audit, 1 Jan 2026",
+      "series": [
+        {
+          "name": "Probe",
+          "color": "#123456",
+          "points": [
+            { "x": "A", "y": 5 },
+            { "x": "B", "y": 3 },
+            { "x": "C", "y": 4 }
+          ]
+        }
+      ],
+      "annotations": []
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "chart",
+      "title",
+      "subtitle",
+      "x_label",
+      "y_label",
+      "unit",
+      "source",
+      "series",
+      "annotations"
+    ],
+    "properties": {
+      "chart": {
+        "type": "string",
+        "enum": [
+          "bar",
+          "line",
+          "area",
+          "scatter",
+          "pie",
+          "histogram",
+          "stacked_bar",
+          "grouped_bar"
+        ]
+      },
+      "title": { "type": "string" },
+      "subtitle": { "anyOf": [{ "type": "string" }, { "type": "null" }] },
+      "x_label": { "type": "string" },
+      "y_label": { "type": "string" },
+      "unit": { "anyOf": [{ "type": "string" }, { "type": "null" }] },
+      "source": { "anyOf": [{ "type": "string" }, { "type": "null" }] },
+      "series": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["name", "color", "points"],
+          "properties": {
+            "name": { "type": "string" },
+            "color": { "anyOf": [{ "type": "string" }, { "type": "null" }] },
+            "points": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["x", "y"],
+                "properties": {
+                  "x": { "type": "string" },
+                  "y": { "type": "number" }
+                }
+              }
+            }
+          }
+        }
+      },
+      "annotations": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["x", "text"],
+          "properties": {
+            "x": { "type": "string" },
+            "text": { "type": "string" }
+          }
+        }
+      }
+    }
+  },
+  "bare_prompt": "You get a request with an OUT line and one JSON chart card. Output that chart card unchanged as ONE raw JSON object with the same keys, values, and order: copy every string exactly, keep numbers as unquoted JSON numbers without thousands separators, keep null as null, and copy every series point. Open your chart type from: bar, line, area, scatter, pie, histogram, stacked_bar, grouped_bar. Output ONLY the JSON object, with no code fences, prose, or OUT line."
+}

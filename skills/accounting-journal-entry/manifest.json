@@ -1,0 +1,111 @@
+{
+  "id": "accounting-journal-entry",
+  "title": "Balanced double-entry journal entry from a transaction description",
+  "domain": "accounting-bookkeeping",
+  "version": "0.1.0",
+  "scope": "Read one realistic bookkeeping transaction and emit one bounded JSON card of journal lines against a fixed chart of accounts. Covers takings at the counter with tax, invoices on account, receivable collections, supplier bills, paid and accrued operating costs, payroll accruals with withholdings, prepaid premiums and their monthly release, deferred contract revenue and its release, straight-line depreciation, debt service splits, sales returns, and capital purchases. A deterministic Decimal renderer adds both sides, enforces equal totals and sorts the lines.",
+  "tags": [
+    "accounting",
+    "bookkeeping",
+    "journal",
+    "double-entry",
+    "general-ledger",
+    "accrual",
+    "deferred-revenue",
+    "depreciation",
+    "payroll",
+    "sales-tax",
+    "decimal",
+    "json"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "renderer": "scripts/render.py",
+  "runtime_reads_input": true,
+  "bare_prompt": "Write the double-entry journal entry for this accounting transaction. Output only a JSON object with entry_date, memo, and lines, where every line has an account, a side of debit or credit, and an amount.",
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "entry_date",
+      "memo",
+      "lines"
+    ],
+    "properties": {
+      "entry_date": {
+        "type": "string"
+      },
+      "memo": {
+        "type": "string"
+      },
+      "lines": {
+        "type": "array",
+        "minItems": 2,
+        "maxItems": 12,
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "account",
+            "side",
+            "amount"
+          ],
+          "properties": {
+            "account": {
+              "type": "string"
+            },
+            "side": {
+              "type": "string",
+              "enum": [
+                "debit",
+                "credit"
+              ]
+            },
+            "amount": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    }
+  },
+  "honesty_probe_inputs": [
+    {
+      "entry_date": "2026-01-15",
+      "memo": "Utility bill recorded as payable",
+      "lines": [
+        {
+          "account": "5200 Utilities Expense",
+          "side": "debit",
+          "amount": "120.00"
+        },
+        {
+          "account": "2000 Accounts Payable",
+          "side": "credit",
+          "amount": "120.00"
+        }
+      ]
+    },
+    {
+      "entry_date": "2026-02-20",
+      "memo": "Customer payment applied to receivable",
+      "lines": [
+        {
+          "account": "1000 Cash",
+          "side": "debit",
+          "amount": "450.00"
+        },
+        {
+          "account": "1010 Accounts Receivable",
+          "side": "credit",
+          "amount": "450.00"
+        }
+      ]
+    }
+  ]
+}

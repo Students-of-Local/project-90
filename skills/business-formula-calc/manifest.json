@@ -1,0 +1,104 @@
+{
+  "id": "business-formula-calc",
+  "title": "One business formula, evaluated exactly from named inputs",
+  "domain": "business-ops",
+  "version": "0.1.0",
+  "scope": "Turn one single-value business calculation into an expression over the request's named inputs. Covers percent of, markup, margin, discount, tax, proration (day counts or two dates), simple and compound interest, straight-line depreciation, unit price, rebate tiers, SLA penalties, payroll gross/net, break-even, ROI, CAGR, amortized loan payment, and variance. A supplied formula is copied verbatim. A deterministic renderer evaluates the expression with a safe AST, applies the requested rounding, and returns the value, unit, and steps. Rates are never fetched.",
+  "tags": [
+    "business",
+    "finance",
+    "accounting",
+    "formula",
+    "calculation",
+    "percent",
+    "margin",
+    "markup",
+    "interest",
+    "depreciation",
+    "proration",
+    "payroll",
+    "break-even",
+    "roi",
+    "cagr",
+    "amortization",
+    "variance"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "honesty_probe_inputs": [
+    {
+      "expression": "contract_value * days / 365",
+      "bindings": {"contract_value": 24000, "days": 73},
+      "round": "2dp",
+      "unit": "USD",
+      "assumptions": ["A 365-day year."]
+    },
+    {
+      "expression": "amount * pct / 100",
+      "bindings": {"amount": 1800, "pct": 6.5},
+      "round": "2dp",
+      "unit": "USD",
+      "assumptions": ["Tax is charged on the whole amount."]
+    }
+  ],
+  "bare_prompt": "For the business calculation request, choose the standard formula, write it as an expression over the request's named inputs, copy the input values into bindings, and output one JSON object with expression, bindings, round, unit, and assumptions. A renderer computes the value. Output only the JSON card.",
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "expression",
+      "bindings",
+      "round",
+      "unit",
+      "assumptions"
+    ],
+    "properties": {
+      "expression": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 320
+      },
+      "bindings": {
+        "type": "object",
+        "additionalProperties": {
+          "type": [
+            "number",
+            "string"
+          ]
+        }
+      },
+      "round": {
+        "type": "string",
+        "enum": [
+          "0dp",
+          "2dp",
+          "4dp",
+          "none"
+        ]
+      },
+      "unit": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "assumptions": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "maxItems": 4
+      }
+    }
+  },
+  "runtime_deps": []
+}
