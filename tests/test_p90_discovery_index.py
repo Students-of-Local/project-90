@@ -219,9 +219,6 @@ class DiscoveryIndexTests(unittest.TestCase):
         self.assertEqual(document["schema_version"], "0.2.0")
         self.assertEqual(document["skills_count"], len(document["skills"]))
         self.assertGreaterEqual(len(document["skills"]), 20)
-        generated = datetime.fromisoformat(
-            document["generated_utc"].replace("Z", "+00:00")
-        ).timestamp()
         verified = 0
         for entry in document["skills"]:
             directory = ROOT / "skills" / entry["name"]
@@ -229,11 +226,6 @@ class DiscoveryIndexTests(unittest.TestCase):
                 directory.is_dir(),
                 f"{entry['name']} was removed after the index was published",
             )
-            # A skill edited after the artifact was generated cannot be judged by it; the fix is to
-            # regenerate (the artifact is a checked-in build product, like site/catalog.json).
-            newest = max(path.stat().st_mtime for path in pdi.bundle_files(directory))
-            if newest > generated:
-                continue
             self.assertEqual(
                 entry["sha256"],
                 f"sha256:{pdi.bundle_digest(directory)}",
