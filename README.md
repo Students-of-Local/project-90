@@ -7,7 +7,7 @@
   <a href="CERTIFICATION.md"><img src="https://img.shields.io/badge/Bar-0%20Failures%20%E2%89%A43B-2DD4BF?style=flat-square" alt="0 Failures <=3B"></a>
   <a href="SECURITY.md"><img src="https://img.shields.io/badge/Security-AST%20%2B%20ClamAV%20First-A9431F?style=flat-square" alt="Security First"></a>
   <!-- p90:scope-badge:start -->
-  <a href="registry/tasks.json"><img src="https://img.shields.io/badge/P90%20Scope-P90%20Certified%3A%2020%20tasks%20%2819%20skills%29%20%C2%B7%2010%2C968%20awaiting%20tests-243142?style=flat-square" alt="P90 Certified: 20 tasks (19 skills) · 10,968 awaiting tests"></a>
+  <a href="registry/tasks.json"><img src="https://img.shields.io/badge/P90%20Scope-P90%20Certified%3A%2019%20tasks%20%2818%20skills%29%20%C2%B7%2010%2C969%20awaiting%20tests-243142?style=flat-square" alt="P90 Certified: 19 tasks (18 skills) · 10,969 awaiting tests"></a>
   <!-- p90:scope-badge:end -->
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-F4C76E?style=flat-square" alt="MIT License"></a>
 </p>
@@ -29,11 +29,11 @@ Full auto-generated scoreboard: [`docs/SCOREBOARD.md`](docs/SCOREBOARD.md) · Se
 
 | Skill (Monorepo) | Fulfills Tasks | Student Model | Size | Bare (Held-out) | Distilled (Held-out) | Delta | Failures | Latency | Gate |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| [`conventional-commit`](skills/conventional-commit) | `conventional-commit` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/30 (0.0%) | **30/30 (100.0%)** | **+100.0 pp** | **0** | 844 ms | **P90 CERTIFIED** |
-| [`invoice-extract`](skills/invoice-extract) | `invoice-extract`, `receipt-extract` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 12/30 (40.0%) | **30/30 (100.0%)** | **+60.0 pp** | **0** | 3,671 ms | **P90 CERTIFIED** |
+| [`conventional-commit`](skills/conventional-commit) | `conventional-commit` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/30 (0.0%) | **30/30 (100.0%)** | **+100.0 pp** | **0** | 972 ms | **P90 CERTIFIED** |
+| [`invoice-extract`](skills/invoice-extract) | `invoice-extract`, `receipt-extract` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 12/30 (40.0%) | **30/30 (100.0%)** | **+60.0 pp** | **0** | 3,872 ms | **P90 CERTIFIED** |
 
 <!-- p90:status-summary:start -->
-**606/606 blind held-out trials passed (0 failures)** — P90 Certified: 20 tasks (19 skills) · 10,968 awaiting tests across 67 domains on a 1.1 GB model at ~85–93 tok/s.
+**570/570 blind held-out trials passed (0 failures)** — P90 Certified: 19 tasks (18 skills) · 10,969 awaiting tests across 67 domains on a 1.1 GB model.
 <!-- p90:status-summary:end -->
 
 ### Live Site Updates (`dbaney.com/p90`)
@@ -98,7 +98,7 @@ PYTHONPATH=src python3 -m p90 build-site
 
 ## Why Small Models Fail Bare — And How P90 Hits 0 Failures
 
-1. **Scripts beat prose (P vs NP).** Bare `LFM3-1.7B` went **0/30** freehand-formatting Conventional Commits. Having it emit a bounded 5-key JSON card rendered by a 50-line deterministic `render.py` + verified by `check.py` lifted it to **30/30 (0 failures)** in **844 ms**.
+1. **Scripts beat prose (P vs NP).** Bare `LFM3-1.7B` went **0/30** freehand-formatting Conventional Commits. Having it emit a bounded 5-key JSON card rendered by a 50-line deterministic `render.py` + verified by `check.py` lifted it to **30/30 (0 failures)** in **972 ms**.
 2. **Strict two-layer verification (zero leakage).** Layer 1 (`runtime`) sees only `input` + candidate output during the student's retry loop and in production. Layer 2 (`grade`) checks hidden `expected` ground truth once after the student stops.
 3. **Toaster prompt hygiene.** Stripping YAML frontmatter stopped `LFM3-1.7B` from echoing `name: conventional-commit` as a commit type; removing triple-backtick fences inside `SKILL.md` eliminated fence imitation.
 4. **Controlled thinking budgets.** Unbounded `think: true` burned 2048+ reasoning tokens (~25–30s), while `think: false` + distilled skill + deterministic checker hit **100%** in **0.8–3.7s**.
