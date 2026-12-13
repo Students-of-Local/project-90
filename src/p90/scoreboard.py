@@ -43,8 +43,8 @@ def render_scoreboard(root: Path | None = None) -> str:
     grouped = _load_results(base)
 
     verified_count = 0
-    total_distilled_trials = 0
-    total_distilled_failures = 0
+    certified_trials = 0
+    below_bar: list[str] = []
     rows: list[str] = []
 
     for skill_id, modes in sorted(grouped.items()):
@@ -67,11 +67,12 @@ def render_scoreboard(root: Path | None = None) -> str:
 
         if dist:
             ds = dist["summary"]
-            total_distilled_trials += ds["total"]
-            total_distilled_failures += ds["failures"]
             gate = "P90 CERTIFIED (0 failures)" if ds["zero_failures"] else f"FAIL ({ds['failures']} fail)"
             if ds["zero_failures"]:
                 verified_count += 1
+                certified_trials += ds["total"]
+            else:
+                below_bar.append(f"`{skill_id}` ({ds['failures']} of {ds['total']})")
             attempts_str = f"{ds['avg_attempts']:.2f}"
             tps_str = f"{ds['median_tok_per_sec']:.1f} tok/s" if ds["median_tok_per_sec"] else "—"
             fail_str = str(ds["failures"])
@@ -111,7 +112,8 @@ def render_scoreboard(root: Path | None = None) -> str:
         f"- **Status:** {format_headline(stats)}",
         f"- **Cataloged repetitive tasks:** {len(tasks):,} across {domains_count} {domain_word} ({registry_ref})",
         f"- **Verified 0-failure skills (held-out):** {verified_count}",
-        f"- **Total blind distilled trials run:** {total_distilled_trials} ({total_distilled_failures} failures)",
+        f"- **Total blind distilled trials run (certified skills):** {certified_trials} (0 failures)",
+        *([f"- **Committed evidence below the bar:** {', '.join(below_bar)}"] if below_bar else []),
         "- **Promotion bar:** `<= 3B` parameters, blind `heldout.jsonl`, **0 failures** across all seeds.",
         "",
         "## Held-Out A/B Results (Bare vs. Distilled)",

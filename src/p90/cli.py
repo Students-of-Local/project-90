@@ -336,7 +336,16 @@ def _cmd_verify(_args: argparse.Namespace) -> int:
             print(f"  - {err}")
         return 1
     skills = discover_skills(root)
-    certified = [s for s in skills if evaluate_certification(s, root, official=True).certified]
+    reports = {skill: evaluate_certification(skill, root, official=True) for skill in skills}
+    certified = [skill for skill in skills if reports[skill].certified]
+    stale = [skill for skill in skills if not reports[skill].certified and (root / "results" / skill / "p90-cert.json").is_file()]
+    if stale:
+        print("VERIFY FAILED: a committed P90 certificate no longer verifies (regenerate its blind evidence or remove the certificate):")
+        for skill in stale:
+            print(f"  - {skill}:")
+            for reason in reports[skill].reasons:
+                print(f"      {reason}")
+        return 1
     print(
         f"VERIFY OK: security scan clean, {len(skills)} monorepo skill(s) validated ({', '.join(skills)}), "
         f"{len(certified)} P90 Certified, toaster ceiling <= {MAX_TOASTER_PARAMS_B}B."

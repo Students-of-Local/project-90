@@ -16,7 +16,7 @@ from pathlib import Path
 from unittest import mock
 
 from p90 import cli
-from p90.catalog import build_catalog, evaluate_certification, report_to_dict
+from p90.catalog import build_catalog, evaluate_certification, report_to_dict, skill_evidence_hashes
 from p90.decision import DECISION_MODELS, DecisionBackend, DecisionError, DecisionUnavailable
 from p90.factory.queue import DECISION_RECHECK_SECONDS, MAX_ATTEMPTS, DecisionServerDown, QueueError, StageContext, board_event
 from p90.runner import evaluate_skill, run_trial
@@ -330,13 +330,26 @@ class Certification(TempRoot):
     def evidence(self, decision: dict | None, student_disk: float = 1.1) -> None:
         rdir = self.root / "results" / "demo"
         rdir.mkdir(parents=True, exist_ok=True)
+        spec = load_skill("demo", self.root)
+        heldout_ids = [case["id"] for case in load_jsonl(spec.heldout_path)]
         model = {"model": "LFM3-1.7B", "parameter_count_b": 1.7, "disk_size_gb": student_disk}
-        summary = {"passed": 30, "total": 30, "failures": 0, "pass_rate": 100.0, "zero_failures": True}
-        dist = {"split": "heldout", "mode": "distilled", "seeds": 3, "model": model, "summary": summary}
-        if decision is not None:
-            dist = {**dist, "decision_model": decision}
-        bare = {"split": "heldout", "mode": "bare", "seeds": 3, "model": model,
-                "summary": {**summary, "passed": 12, "failures": 18, "pass_rate": 40.0, "zero_failures": False}}
+        sampling = {"temperature": 0.1, "max_tokens": 128, "think": False}
+
+        def run(mode: str, passed: int, decision_model: dict | None = None) -> dict:
+            pairs = [(case_id, seed) for case_id in heldout_ids for seed in (1, 2, 3)]
+            trials = [{"case_id": case_id, "seed": seed, "mode": mode, "grade_passed": index < passed,
+                       "final_output": f"{mode}-{case_id}-{seed}"} for index, (case_id, seed) in enumerate(pairs)]
+            summary = {"passed": passed, "total": len(trials), "failures": len(trials) - passed,
+                       "pass_rate": round(passed / len(trials) * 100.0, 2), "zero_failures": passed == len(trials)}
+            data = {"skill_id": "demo", "split": "heldout", "mode": mode, "seeds": 3, "cases_count": len(heldout_ids),
+                    "model": model, "sampling": sampling, "provenance": skill_evidence_hashes(spec),
+                    "summary": summary, "trials": trials}
+            if decision_model is not None:
+                data["decision_model"] = decision_model
+            return data
+
+        dist = run("distilled", len(heldout_ids) * 3, decision)
+        bare = run("bare", 12)
         (rdir / "heldout_distilled.json").write_text(json.dumps(dist), encoding="utf-8")
         (rdir / "heldout_bare.json").write_text(json.dumps(bare), encoding="utf-8")
 
