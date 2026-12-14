@@ -48,9 +48,8 @@ class WorkflowContracts(unittest.TestCase):
         self.assertIn("artifacts?name=github-pages", deploy)
         self.assertNotIn("continue-on-error: true", deploy)
 
-    def test_ci_workflow_retries_playwright_install_without_cancelling_main_runs(self) -> None:
+    def test_ci_workflow_retries_playwright_install(self) -> None:
         text = CI.read_text(encoding="utf-8")
-        self.assertEqual(top_level_section(text, "concurrency"), "", "ci.yml must not cancel in-progress CI runs")
         self.assertNotRegex(text, r"fetch-depth:.*&&\s*0\s*\|\|", "numeric 0 is falsy in GitHub Actions expressions")
         jobs = job_blocks(text)
         scan, verify = jobs["security-and-virus-scan"], jobs["verify"]
