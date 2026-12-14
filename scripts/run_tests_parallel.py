@@ -46,6 +46,9 @@ def partition_tests(
     test_ids: list[str],
     workers: int,
     excludes: list[str] | None = None,
+    *,
+    shard_index: int = 0,
+    shard_count: int = 1,
 ) -> tuple[list[list[str]], list[str]]:
     patterns = [p for p in (excludes or []) if p]
     excluded: list[str] = []
@@ -55,6 +58,8 @@ def partition_tests(
             excluded.append(tid)
         else:
             kept.append(tid)
+    if shard_count > 1:
+        kept = sorted(kept)[shard_index::shard_count]
     n_workers = max(1, min(workers, len(kept))) if kept else 1
     buckets: list[list[str]] = [[] for _ in range(n_workers)]
     for idx, tid in enumerate(kept):
@@ -146,8 +151,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--pattern", default="test_*.py")
     parser.add_argument("--workers", type=int, default=os.cpu_count() or 4)
     parser.add_argument("--exclude", action="append", default=[], help="Exclude test IDs containing this substring")
+    parser.add_argument("--shard-index", type=int, default=0, help="Zero-based shard index")
+    parser.add_argument("--shard-count", type=int, default=1, help="Number of shards")
     parser.add_argument("--worker", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
+
+    if args.shard_count < 1 or not 0 <= args.shard_index < args.shard_count:
+        parser.error("require --shard-count >= 1 and 0 <= --shard-index < --shard-count")
 
     if args.worker:
         return _run_worker(args.start_dir, args.top_level_dir)
@@ -157,9 +167,14 @@ def main(argv: list[str] | None = None) -> int:
     if not test_ids:
         print("No tests discovered.", file=sys.stderr)
         return 1
-    buckets, excluded = partition_tests(test_ids, args.workers, args.exclude)
+    buckets, excluded = partition_tests(
+        test_ids, args.workers, args.exclude, shard_index=args.shard_index, shard_count=args.shard_count
+    )
     expected = sum(len(b) for b in buckets)
     if expected == 0:
+        if len(excluded) < len(test_ids):
+            print(f"No tests assigned to shard {args.shard_index}/{args.shard_count}.")
+            return 0
         print("All discovered tests were excluded.", file=sys.stderr)
         return 1
 

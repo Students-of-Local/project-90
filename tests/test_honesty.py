@@ -381,7 +381,11 @@ class CertifyHonestyGateTests(unittest.TestCase):
 
     def test_ci_runs_audit_honesty(self) -> None:
         ci = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
-        self.assertRegex(ci, r"\n\s+run: PYTHONPATH=src python3 -m p90 audit-honesty(?: --workers [1-9]\d*)?\n")
+        self.assertIn(
+            "\n        run: PYTHONPATH=src python3 -m p90 audit-honesty --workers 4"
+            " --shard-index ${{ matrix.shard }} --shard-count 8\n",
+            ci,
+        )
 
 
 
