@@ -871,6 +871,18 @@ class AuditHonestyCheckerTests(unittest.TestCase):
         rep = json.loads(out1)["reports"][0]
         self.assertEqual((rep["passed"], rep["mode"], rep["cases_checked"], rep["seed"]), (True, "sampled", 4, 7))
 
+    def test_parallel_workers_match_serial_order_and_reject_invalid_workers(self) -> None:
+        _make_skill(self.root, "par-a")
+        _make_skill(self.root, "par-b")
+        _make_skill(self.root, "par-c")
+        self.assertEqual(_cli_in(self.root, "par-a", "--workers", "0")[0], 2)
+        c1, out1 = _cli_in(self.root, "par-c", "par-a", "par-b", "--workers", "1", "--seed", "7", "--json")
+        c4, out4 = _cli_in(self.root, "par-c", "par-a", "par-b", "--workers", "4", "--seed", "7", "--json")
+        self.assertEqual((c1, c4), (0, 0))
+        self.assertEqual(out1, out4)
+        ids = [r["skill_id"] for r in json.loads(out4)["reports"]]
+        self.assertEqual(ids, ["par-c", "par-a", "par-b"])
+
 
 if __name__ == "__main__":
     unittest.main()
