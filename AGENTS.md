@@ -42,3 +42,19 @@ PYTHONPATH=src python3 -m p90 certify conventional-commit --write-cert
 PYTHONPATH=src python3 -m p90 scoreboard --write
 PYTHONPATH=src python3 -m p90 build-site
 ```
+
+## Portable P90 skill in every harness
+
+`skill/` is the portable P90 meta-skill. Link it as `P90` where each harness looks for skills:
+
+```sh
+# Report only; exit 1 if any link is missing or wrong
+PYTHONPATH=src python3 scripts/install_p90_skill.py --check
+
+# Create the six links; never deletes or replaces an existing path
+PYTHONPATH=src python3 scripts/install_p90_skill.py --apply
+```
+
+Targets and manual commands are in [`docs/HARNESSES.md`](docs/HARNESSES.md). Agents entering this
+workspace (Claude Code, Codex, Pi, OMP, OpenCode, and T3 Code sessions that spawn those harnesses)
+must search P90 before distilling a new skill: `PYTHONPATH=src python3 -m p90 search "<task>"`.

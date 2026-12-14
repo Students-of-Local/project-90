@@ -7,6 +7,25 @@ description: Check whether a repetitive task is already P90 Certified under scop
 
 The **P90** skill turns repetitive tasks into self-contained skills that run with **0 failures** on small local models (**<= 3B parameters**, reference: `LFM3-1.7B` Q4_K_M, `1.1 GB`).
 
+## Resume After Compaction
+
+If the conversation was compacted, or you are a fresh agent in another harness, re-orient before writing anything:
+
+```sh
+# From the project-90 checkout (or use the absolute path to this skill's scripts/)
+python3 skill/scripts/resume.py "<the repetitive task you are about to do>"
+```
+
+The card prints the repo root, registry task count, certified skill count, the top 5 registry hits, and the exact `next_command` to run. It is stdlib-only, read-only, and finds the checkout from its own path, so it works from any working directory. If it cannot find a checkout it prints the remote search command instead.
+
+1. **Locate P90 first**: this file (`skill/SKILL.md`) is the installed P90 skill; its scripts live beside it in `scripts/`.
+2. **Run the card** with your task. Read `hits` and `next_command`.
+   Then route it: `python3 skill/scripts/dispatch.py "<task>"` returns the engine `skill`, its
+   `skill_path`, and whether it is available. Open that SKILL.md and follow it literally.
+3. **If the top hit is certified**, open the `skill` path it names and follow that SKILL.md literally; run `next_command` as printed.
+4. **Never re-derive a certified skill from memory.** Run `p90 search "<task>"` (or `p90 search --remote "<task>"` outside the checkout) before writing a repetitive answer.
+5. **Only if no certified hit covers the task**, continue with Step 1 (distill). Do not hand-write a one-off answer that a certified skill already guarantees.
+
 ## Trust & Certification Boundary (Always Communicate Clearly)
 
 - **P90 Certified** means a skill passed the strenuous P90 reliability bar: **0 failures across >= 30 blind held-out trials (>= 10 unseen cases x >= 3 seeds)** on a **<= 3B model**, with an honest bare vs. distilled A/B comparison and an un-foolable deterministic checker.
