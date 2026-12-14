@@ -1,0 +1,72 @@
+{
+  "id": "csv-table-normalize",
+  "title": "Dirty CSV cleanup and canonical table normalization",
+  "domain": "data-extract",
+  "version": "0.2.0",
+  "scope": "Clean a dirty delimited table (names, emails, dates, money amounts, blank rows, quoted commas) into one canonical CSV with exactly the requested columns, order, and value formats.",
+  "tags": ["csv", "table", "etl", "cleanup", "normalize", "dates", "currency"],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "honesty_probe_inputs": [
+    {
+      "source_lines": [
+        "COLUMNS: item,qty,price",
+        "CSV:",
+        "Bolt pack,12,$4.5",
+        "Nut pack,7,USD 12"
+      ],
+      "flags": {
+        "snake_case_headers": true,
+        "trim": true,
+        "lowercase_emails": true,
+        "title_case_names": true,
+        "iso_dates": true,
+        "two_decimal_amounts": true,
+        "dedupe_rows": true
+      }
+    },
+    {
+      "source_lines": [
+        "COLUMNS: city,seen",
+        "CSV:",
+        "Quillon,3/14/2026",
+        "Amber Bay,2026-02-01"
+      ]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["source_lines"],
+    "properties": {
+      "source_lines": {
+        "type": "array",
+        "minItems": 1,
+        "items": {"type": "string"},
+        "description": "Every input line, copied verbatim, including the COLUMNS and CSV lines."
+      },
+      "flags": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "snake_case_headers": {"type": "boolean"},
+          "trim": {"type": "boolean"},
+          "lowercase_emails": {"type": "boolean"},
+          "title_case_names": {"type": "boolean"},
+          "iso_dates": {"type": "boolean"},
+          "two_decimal_amounts": {"type": "boolean"},
+          "dedupe_rows": {"type": "boolean"}
+        },
+        "description": "Normalization switches. Omit to use all true; copy the defaults shown in the skill."
+      }
+    }
+  },
+  "bare_prompt": "Clean the dirty CSV below. Start your reply immediately with the canonical CSV header row (never an empty reply): a header row with exactly the requested columns in order, then one row per non-blank input row in the same order. Trim whitespace, lowercase emails, format dates as YYYY-MM-DD, format amounts as plain decimals with exactly two decimal places (no currency symbols or thousands commas), title-case names, and drop fully blank rows. Output ONLY the CSV, with no fences or prose."
+}
