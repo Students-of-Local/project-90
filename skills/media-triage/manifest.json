@@ -1,0 +1,103 @@
+{
+  "id": "media-triage",
+  "title": "Classify and filter image/audio evidence into a grounded JSON card",
+  "domain": "media-video-audio-pub",
+  "version": "0.2.0",
+  "scope": "Given a request of files, an intent, an allowed label list and a minimum confidence, plus adapter evidence (caption, label, confidence) per file, emit one bounded JSON card with one item per file, the allowed label, the evidence confidence, a caption-grounded reason, and an intent/confidence/amount match flag. A deterministic renderer enforces the exact card shape and recomputes count.",
+  "tags": [
+    "media",
+    "triage",
+    "classify",
+    "filter",
+    "search",
+    "image",
+    "audio",
+    "transcript",
+    "json",
+    "vision"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "checker": "scripts/check.py",
+  "renderer": "scripts/render.py",
+  "runtime_reads_input": true,
+  "runtime_deps": [
+    "Pillow (repo adapter scripts/omni.py only; never imported by the skill checker or renderer)"
+  ],
+  "bare_prompt": "You are given a JSON request with files, an intent, allowed labels, a minimum confidence, and evidence for each file (caption, label, confidence). Return one JSON object with an items array (one item per file, in order) containing file, label, confidence, reason (copy the caption verbatim), and match (true only when the intent asks for that label, confidence is at least min_confidence, and any amount filter passes), plus count. Output ONLY the JSON object.",
+  "honesty_probe_inputs": [
+    {
+      "items": [
+        {
+          "file": "/tmp/probe-a.png",
+          "label": "receipt",
+          "confidence": 0.98,
+          "reason": "Harbor Hardware receipt total $86.40 paid by card",
+          "match": true
+        }
+      ],
+      "count": 1
+    },
+    {
+      "items": [
+        {
+          "file": "/tmp/probe-b.png",
+          "label": "chart",
+          "confidence": 0.99,
+          "reason": "bar chart of monthly sales with five blue bars",
+          "match": false
+        }
+      ],
+      "count": 1
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "items": {
+        "type": "array",
+        "minItems": 1,
+        "items": {
+          "type": "object",
+          "properties": {
+            "file": {
+              "type": "string"
+            },
+            "label": {
+              "type": "string"
+            },
+            "confidence": {
+              "type": "number"
+            },
+            "reason": {
+              "type": "string"
+            },
+            "match": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "file",
+            "label",
+            "confidence",
+            "reason",
+            "match"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "count": {
+        "type": "integer"
+      }
+    },
+    "required": [
+      "items",
+      "count"
+    ],
+    "additionalProperties": false
+  }
+}
