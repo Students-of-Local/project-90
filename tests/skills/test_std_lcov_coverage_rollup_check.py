@@ -87,6 +87,68 @@ class TestStdInteropSuite01(unittest.TestCase):
             tampered["status"] = "tampered_status"
             self.assertTrue(CHECK.check_runtime(case["input"], json.dumps(tampered)))
 
+    def test_adversarial_domain_regressions(self):
+        # 1. LCOV impossible branch coverage (>100%) and unclosed SF section
+        lcov_imp = "SF:a.py\nDA:1,0\nDA:2,4\nLF:2\nLH:1\nBRF:3\nBRH:4\nend_of_record"
+        out = json.loads(RENDER.render(f"TASK: std-lcov-coverage-rollup\nBEGIN_DOC\n{lcov_imp}\nEND_DOC"))
+        self.assertEqual(out["status"], "mismatch")
+        self.assertEqual(CHECK.check_runtime(lcov_imp, json.dumps(out)), [])
+
+        lcov_unclosed = "SF:lost.py\nDA:1,0\nSF:a.py\nDA:1,1\nLF:1\nLH:1\nend_of_record"
+        out = json.loads(RENDER.render(f"TASK: std-lcov-coverage-rollup\nBEGIN_DOC\n{lcov_unclosed}\nEND_DOC"))
+        self.assertEqual(out["status"], "mismatch")
+        self.assertEqual(len(out["files"]), 2)
+        self.assertEqual(CHECK.check_runtime(lcov_unclosed, json.dumps(out)), [])
+
+        # 2. Logfmt blank-line bijection & strict bool vs int rejection in runtime
+        lf_doc = 'n=1\n\nmsg="oops'
+        out = json.loads(RENDER.render(f"TASK: std-logfmt-kv-parse\nBEGIN_DOC\n{lf_doc}\nEND_DOC"))
+        self.assertEqual(out["line_count"], 3)
+        self.assertEqual(out["errors"], [{"line": 3, "code": "UNTERMINATED_QUOTE"}])
+        lf_bool = 'event=save n=1 dry_run msg="a \\"quote\\""'
+        out_b = json.loads(RENDER.render(f"TASK: std-logfmt-kv-parse\nBEGIN_DOC\n{lf_bool}\nEND_DOC"))
+        mut_b = copy.deepcopy(out_b)
+        mut_b["records"][0].update(n=True, dry_run=1)
+        self.assertTrue(CHECK.check_runtime(lf_bool, json.dumps(mut_b)))
+
+        # 3. SPDX disallowed conjunct & duplicate conflicting tags
+        for hdr in (
+            "ALLOWED_SPDX: MIT\n=== foo.c ===\n// Copyright 2021-2025 Example\n// SPDX-License-Identifier: MIT AND GPL-3.0-only",
+            "ALLOWED_SPDX: MIT\n=== foo.c ===\n// Copyright 2021-2025 Example\n// SPDX-License-Identifier: MIT\n// SPDX-License-Identifier: Apache-2.0",
+        ):
+            out = json.loads(RENDER.render(f"TASK: std-license-header-copyright-audit\nBEGIN_DOC\n{hdr}\nEND_DOC"))
+            self.assertEqual(out["compliant"], 0)
+            self.assertEqual(CHECK.check_runtime(hdr, json.dumps(out)), [])
+
+        # 4. Logrotate negative retention & bounded sequence expansion
+        for rot in (
+            "AS_OF: 2026-12-14\nRETENTION_DAYS: -1\napp-2026-12-08.log.gz",
+            "AS_OF: 2026-12-14\nRETENTION_DAYS: 5\napp.log.9999999.gz",
+        ):
+            out = json.loads(RENDER.render(f"TASK: std-log-rotation-archive-manifest\nBEGIN_DOC\n{rot}\nEND_DOC"))
+            self.assertEqual(out["status"], "invalid")
+            self.assertEqual(out["prune"], [])
+            self.assertEqual(CHECK.check_runtime(rot, json.dumps(out)), [])
+
+        # 5. LaTeX commented cites ignored
+        tex = "% TEX\n% \\cite{ghost}\nSee \\parencite[7]{oak}.\n% BIB\n@book{oak, title={Trees}}"
+        out = json.loads(RENDER.render(f"TASK: std-latex-aux-bbl-cite-extract\nBEGIN_DOC\n{tex}\nEND_DOC"))
+        self.assertEqual(out["cited"], ["oak"])
+        self.assertEqual(out["status"], "clean")
+
+        # 6. Statute bare CFR, trailing sentence period, and comma Fed. Reg. pages
+        body = "See 12 CFR 1026.2, 12 C.F.R. § 1026.2., and 88 Fed. Reg. 12,345."
+        out = json.loads(RENDER.render(f"TASK: std-legislation-statute-cite-extract\nBEGIN_DOC\nMEMO\n{body}\nEND_DOC"))
+        self.assertEqual([c["raw"] for c in out["citations"]], ["12 CFR 1026.2", "12 C.F.R. § 1026.2", "88 Fed. Reg. 12,345"])
+        for c in out["citations"]:
+            self.assertEqual(body[c["start"]:c["end"]], c["raw"])
+
+        # 7. MT700 conflicting duplicate :32B:
+        mt = ":20:LC127\n:31D:281231PARIS\n:32B:EUR350,50\n:32B:EUR820,50"
+        out = json.loads(RENDER.render(f"TASK: std-letter-of-credit-mt700-extract\nBEGIN_DOC\n{mt}\nEND_DOC"))
+        self.assertEqual(out["status"], "invalid")
+        self.assertIn("DUPLICATE_TAG", out["errors"])
+
 
 if __name__ == "__main__":
     unittest.main()

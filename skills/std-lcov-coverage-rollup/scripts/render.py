@@ -116,9 +116,13 @@ def _extract_envelope(raw: str) -> tuple[str, str]:
 def solve_lcov(doc: str) -> dict:
     lines = [ln.strip() for ln in doc.splitlines() if ln.strip()]
     files = []
+    pre_mismatches = []
     cur = None
     for ln in lines:
         if ln.startswith("SF:"):
+            if cur is not None:
+                files.append(cur)
+                pre_mismatches.append({"file": cur["sf"], "field": "EOR", "reported": 0, "actual": 1})
             cur = {"sf": ln[3:].strip(), "da": {}, "lf": None, "lh": None, "brf": 0, "brh": 0}
         elif ln.startswith("DA:") and cur is not None:
             parts = ln[3:].split(",")
@@ -142,11 +146,12 @@ def solve_lcov(doc: str) -> dict:
             cur = None
     if cur is not None:
         files.append(cur)
+        pre_mismatches.append({"file": cur["sf"], "field": "EOR", "reported": 0, "actual": 1})
     if not files:
         return {"task_id": "std-lcov-coverage-rollup", "status": "needs_more_data", "files": [], "mismatches": [], "total_lf": 0, "total_lh": 0, "line_pct": "0.00", "total_brf": 0, "total_brh": 0, "branch_pct": "0.00"}
 
     out_files = []
-    mismatches = []
+    mismatches = list(pre_mismatches)
     tot_lf = tot_lh = tot_brf = tot_brh = 0
     for f in files:
         da_lf = len(f["da"])
@@ -155,6 +160,8 @@ def solve_lcov(doc: str) -> dict:
             mismatches.append({"file": f["sf"], "field": "LF", "reported": f["lf"], "actual": da_lf})
         if f["lh"] is not None and f["lh"] != da_lh:
             mismatches.append({"file": f["sf"], "field": "LH", "reported": f["lh"], "actual": da_lh})
+        if f["brf"] < 0 or f["brh"] < 0 or f["brh"] > f["brf"]:
+            mismatches.append({"file": f["sf"], "field": "BRH", "reported": f["brh"], "actual": f["brf"]})
         tot_lf += da_lf
         tot_lh += da_lh
         tot_brf += f["brf"]
@@ -257,12 +264,14 @@ def _parse_logfmt_line(line: str) -> tuple[dict | None, str | None]:
 
 
 def solve_logfmt(doc: str) -> dict:
-    raw_lines = [ln for ln in doc.splitlines() if ln.strip()]
-    if not raw_lines:
+    raw_lines = doc.splitlines()
+    if not any(ln.strip() for ln in raw_lines):
         return {"task_id": "std-logfmt-kv-parse", "status": "needs_more_data", "line_count": 0, "records": [], "errors": []}
     records = []
     errors = []
     for idx, ln in enumerate(raw_lines, start=1):
+        if not ln.strip():
+            continue
         rec, err = _parse_logfmt_line(ln)
         if err:
             errors.append({"line": idx, "code": err})
@@ -439,21 +448,30 @@ def solve_spdx(doc: str) -> dict:
     compliant = 0
     for path, header_lines in files:
         text = "\n".join(header_lines)
-        errs = []
-        m_spdx = re.search(r"SPDX-License-Identifier:\s*([A-Za-z0-9.+-]+)", text)
-        spdx_id = m_spdx.group(1) if m_spdx else None
-        if spdx_id is None:
-            errs.append("MISSING_SPDX")
-        elif spdx_id not in allowed:
-            errs.append("DISALLOWED_SPDX")
+        errs = set()
+        raw_tags = [
+            re.sub(r"\s*\*/\s*$", "", m.group(1).strip()).strip()
+            for m in re.finditer(r"SPDX-License-Identifier:\s*([^\r\n]+)", text)
+        ]
+        spdx_id = raw_tags[0] if raw_tags else None
+        if not raw_tags:
+            errs.add("MISSING_SPDX")
+        else:
+            if len(raw_tags) > 1:
+                errs.add("DUPLICATE_SPDX")
+            for expr in raw_tags:
+                cleaned = expr.replace("(", " ").replace(")", " ").strip()
+                tokens = [t.strip() for t in re.split(r"\s+(?:AND|OR|WITH)\s+", cleaned, flags=re.IGNORECASE) if t.strip()]
+                if not tokens or any(tok not in allowed for tok in tokens):
+                    errs.add("DISALLOWED_SPDX")
         m_copy = re.search(r"Copyright\s+(?:\(c\)\s+)?(\d{4})(?:\s*-\s*(\d{4}))?", text, re.IGNORECASE)
         if not m_copy:
-            errs.append("MISSING_COPYRIGHT")
+            errs.add("MISSING_COPYRIGHT")
         else:
             y1 = int(m_copy.group(1))
             y2 = int(m_copy.group(2)) if m_copy.group(2) else y1
             if y1 < 1970 or y2 > 2100 or y2 < y1:
-                errs.append("INVALID_YEAR_RANGE")
+                errs.add("INVALID_YEAR_RANGE")
         if not errs:
             compliant += 1
         out.append({"path": path, "spdx": spdx_id, "errors": sorted(errs)})
@@ -486,6 +504,8 @@ def solve_logrotate(doc: str) -> dict:
             filenames.append(s)
     if as_of is None or retention_days is None or not filenames:
         return {"task_id": "std-log-rotation-archive-manifest", "status": "needs_more_data", "missing_sequences": [], "uncompressed_rotated": [], "prune": [], "keep": []}
+    if retention_days < 0:
+        return {"task_id": "std-log-rotation-archive-manifest", "status": "invalid", "missing_sequences": [], "uncompressed_rotated": [], "prune": [], "keep": []}
 
     seq_by_base: dict[str, set[int]] = {}
     uncompressed = []
@@ -497,6 +517,8 @@ def solve_logrotate(doc: str) -> dict:
         m_date = re.fullmatch(r"(.+)-(\d{4}-\d{2}-\d{2})\.log(\.gz)?", fn)
         if m_num:
             base, num, gz = m_num.group(1), int(m_num.group(2)), m_num.group(3)
+            if num <= 0 or num > 10000:
+                return {"task_id": "std-log-rotation-archive-manifest", "status": "invalid", "missing_sequences": [], "uncompressed_rotated": [], "prune": [], "keep": []}
             seq_by_base.setdefault(base, set()).add(num)
             if not gz:
                 uncompressed.append(fn)
@@ -551,7 +573,7 @@ def solve_latex(doc: str) -> dict:
             tex_lines.append(ln)
         elif section == "bib":
             bib_lines.append(ln)
-    tex_text = "\n".join(tex_lines).strip()
+    tex_text = "\n".join(re.sub(r"(?<!\\)%.*$", "", ln) for ln in tex_lines).strip()
     bib_text = "\n".join(bib_lines).strip()
     if not tex_text or not bib_text:
         return {"task_id": "std-latex-aux-bbl-cite-extract", "status": "needs_more_data", "cited": [], "missing": [], "uncited": [], "duplicates": []}
@@ -588,10 +610,10 @@ def solve_latex(doc: str) -> dict:
 # 9. std-legislation-statute-cite-extract
 # ---------------------------------------------------------------------------
 _CITE_PATTERNS = (
-    ("USC", re.compile(r"\b(\d+)\s+U\.?\s*S\.?\s*C\.?\s*(?:§+|Sec\.?)\s*([0-9A-Za-z-]+(?:\([0-9A-Za-z]+\))*)")),
-    ("CFR", re.compile(r"\b(\d+)\s+C\.?\s*F\.?\s*R\.?\s*(?:§+|Part)\s*([0-9A-Za-z.-]+(?:\([0-9A-Za-z]+\))*)")),
+    ("USC", re.compile(r"\b(\d+)\s+U\.?\s*S\.?\s*C\.?\s*(?:§+|Sec\.?)\s*([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*(?:\([0-9A-Za-z]+\))*)")),
+    ("CFR", re.compile(r"\b(\d+)\s+C\.?\s*F\.?\s*R\.?\s*(?:(?:§+|Part)\s*)?([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*(?:\([0-9A-Za-z]+\))*)")),
     ("PUB_L", re.compile(r"\bPub\.?\s*L\.?\s*(?:No\.?\s*)?(\d+-\d+)\b")),
-    ("FED_REG", re.compile(r"\b(\d+)\s+Fed\.?\s*Reg\.?\s*(\d+)\b")),
+    ("FED_REG", re.compile(r"\b(\d+)\s+Fed\.?\s*Reg\.?\s*(\d+(?:,\d{3})*)\b")),
 )
 
 
@@ -636,11 +658,15 @@ def solve_statute_cite(doc: str) -> dict:
 # ---------------------------------------------------------------------------
 def solve_mt700(doc: str) -> dict:
     fields: dict[str, list[str]] = {}
+    dup_tags: set[str] = set()
+    single_tags = {"20", "31D", "32B", "39A", "43P", "43T", "44E", "44F"}
     cur_tag = None
     for raw in doc.splitlines():
         m = re.match(r"^:(\d{2}[A-Z]?):(.*)$", raw.strip())
         if m:
             cur_tag = m.group(1)
+            if cur_tag in fields and cur_tag in single_tags:
+                dup_tags.add(cur_tag)
             fields[cur_tag] = [m.group(2).strip()]
         elif cur_tag is not None and raw.strip():
             fields[cur_tag].append(raw.strip())
@@ -649,6 +675,8 @@ def solve_mt700(doc: str) -> dict:
         return {"task_id": "std-letter-of-credit-mt700-extract", "status": "needs_more_data", "missing_fields": missing_req}
 
     errors = []
+    if dup_tags:
+        errors.append("DUPLICATE_TAG")
     lc_ref = fields["20"][0]
     m31 = re.fullmatch(r"(\d{2})(\d{2})(\d{2})(.+)", fields["31D"][0])
     expiry_date = None
