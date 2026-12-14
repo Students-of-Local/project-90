@@ -20,10 +20,10 @@ Set `input` to the complete original JSON object verbatim. Keep scalar strings/n
 ## Examples
 
 Input
-{"anti_join":{"parent_table":"customers","child_table":"orders","parent_key":"id","child_key":"customer_id","select_cols":["id","name"]}}
+{"keyset_page":{"table":"posts","sort_col":"created_ms","id_col":"pid","direction":"ASC","page_size":20}}
 
 Output
-{"task_id":"std-sql-anti-join-not-exists","input":{"anti_join":{"parent_table":"customers","child_table":"orders","parent_key":"id","child_key":"customer_id","select_cols":["id","name"]}}}
+{"task_id":"std-sql-keyset-cursor-pagination","input":{"keyset_page":{"table":"posts","sort_col":"created_ms","id_col":"pid","direction":"ASC","page_size":20}}}
 
 Input
 {"ntile_spec":{"table":"accounts","id_col":"id","metric_col":"spend","buckets":4}}
