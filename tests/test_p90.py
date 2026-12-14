@@ -27,6 +27,26 @@ class TestP90Core(unittest.TestCase):
         self.assertIn("conventional-commit", skills)
         self.assertIn("invoice-extract", skills)
 
+    def test_verify_fails_when_a_committed_certificate_no_longer_verifies(self) -> None:
+        from types import SimpleNamespace
+
+        from p90 import cli
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "results" / "demo").mkdir(parents=True)
+            (root / "results" / "demo" / "p90-cert.json").write_text("{}", encoding="utf-8")
+            failed = SimpleNamespace(certified=False, reasons=["demo: evidence has no trials array"])
+            clean = SimpleNamespace(passed=True, findings=[])
+            with mock.patch("p90.cli.repo_root", return_value=root), \
+                    mock.patch("p90.cli.scan_skills_dir", return_value=clean), \
+                    mock.patch("p90.cli.scan_path", return_value=clean), \
+                    mock.patch("p90.cli.validate_repo", return_value=[]), \
+                    mock.patch("p90.cli.attempts.budget_errors", return_value=[]), \
+                    mock.patch("p90.cli.discover_skills", return_value=["demo"]), \
+                    mock.patch("p90.cli.evaluate_certification", return_value=failed):
+                self.assertEqual(cli._cmd_verify(SimpleNamespace()), 1)
+
     def test_portable_p90_meta_skill_exists(self) -> None:
         p90_skill = ROOT / "skill" / "SKILL.md"
         self.assertTrue(p90_skill.is_file())

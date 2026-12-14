@@ -127,6 +127,152 @@ def decision_model_reasons(skill_id: str, recorded: Any, student_disk_gb: Any) -
     return reasons
 
 
+EVIDENCE_SAMPLING_KEYS = ("temperature", "max_tokens", "think")
+EVIDENCE_PROVENANCE_KEYS = (
+    "manifest_sha256",
+    "skill_md_sha256",
+    "renderer_sha256",
+    "checker_sha256",
+    "split_sha256",
+    "skill_bundle_sha256",
+)
+
+
+def _sha256_or_none(path: Path | None) -> str | None:
+    return hashlib.sha256(path.read_bytes()).hexdigest() if path is not None and path.is_file() else None
+
+
+def skill_evidence_hashes(spec: Any) -> dict[str, str | None]:
+    """The SHA-256 values `evaluate_skill` records, recomputed from the current skill files."""
+    from p90.runner import _sha256_json
+
+    hashes = {
+        "manifest_sha256": _sha256_or_none(spec.skill_dir / "manifest.json"),
+        "skill_md_sha256": _sha256_or_none(spec.skill_md_path),
+        "renderer_sha256": _sha256_or_none(spec.renderer_path),
+        "checker_sha256": _sha256_or_none(spec.checker_path),
+        "split_sha256": _sha256_or_none(spec.heldout_path),
+    }
+    bundle = sorted(h for h in (hashes["manifest_sha256"], hashes["skill_md_sha256"], hashes["renderer_sha256"], hashes["checker_sha256"]) if h)
+    hashes["skill_bundle_sha256"] = _sha256_json(bundle)
+    return hashes
+
+
+def provenance_reasons(skill_id: str, evidence: dict[str, Any], spec: Any) -> list[str]:
+    """Why the evidence cannot be tied to the skill files it certifies (empty when every hash matches)."""
+    recorded = evidence.get("provenance")
+    if not isinstance(recorded, dict):
+        return [f"{skill_id}: evidence has no provenance block, so it cannot be tied to the skill it certifies"]
+    expected = skill_evidence_hashes(spec)
+    return [
+        f"{skill_id}: evidence provenance {key} does not match the current skill (regenerate the held-out evidence on this content)"
+        for key in EVIDENCE_PROVENANCE_KEYS
+        if recorded.get(key) != expected[key]
+    ]
+
+
+def evidence_reasons(skill_id: str, evidence: dict[str, Any], *, mode: str, heldout_ids: list[str], spec: Any) -> list[str]:
+    """Why an evidence file is not a real, self-consistent blind held-out run of this skill.
+
+    A summary is a claim; only the trials are evidence. Every number the gate reports is recomputed from the
+    trials, each held-out case must appear once per seed, and the provenance hashes must still match the skill
+    content the certificate is shown next to.
+    """
+    if not isinstance(evidence, dict):
+        return [f"{skill_id}: {mode} evidence is not an object"]
+    reasons: list[str] = []
+    if evidence.get("skill_id") != skill_id:
+        reasons.append(f"{skill_id}: {mode} evidence skill_id is {evidence.get('skill_id')!r}")
+    if evidence.get("mode") != mode:
+        reasons.append(f"{skill_id}: {mode} evidence mode is {evidence.get('mode')!r}")
+    if evidence.get("split") != "heldout":
+        reasons.append(f"{skill_id}: {mode} evidence split must be 'heldout'")
+    seeds = evidence.get("seeds")
+    if not isinstance(seeds, int) or isinstance(seeds, bool) or seeds < MIN_CERT_SEEDS:
+        reasons.append(f"{skill_id}: {mode} evidence needs >= {MIN_CERT_SEEDS} seeds (got {seeds!r})")
+        seeds = 0
+    trials = evidence.get("trials")
+    if not isinstance(trials, list) or not trials:
+        return reasons + [f"{skill_id}: {mode} evidence has no trials array; the summary cannot be checked"]
+    summary = evidence.get("summary")
+    if not isinstance(summary, dict):
+        return reasons + [f"{skill_id}: {mode} evidence has no summary object"]
+
+    seen: dict[tuple[str, int], int] = {}
+    passed_from_trials = 0
+    for index, trial in enumerate(trials):
+        where = f"{skill_id}: {mode} trial {index}"
+        if not isinstance(trial, dict):
+            reasons.append(f"{where} is not an object")
+            continue
+        case_id, seed, trial_mode = trial.get("case_id"), trial.get("seed"), trial.get("mode")
+        if not isinstance(case_id, str) or case_id not in heldout_ids:
+            reasons.append(f"{where} case_id {case_id!r} is not a held-out case")
+        if not isinstance(seed, int) or isinstance(seed, bool) or not 1 <= seed <= seeds:
+            reasons.append(f"{where} seed {seed!r} is outside 1..{seeds}")
+        elif isinstance(case_id, str):
+            seen[(case_id, seed)] = seen.get((case_id, seed), 0) + 1
+        if trial_mode != mode:
+            reasons.append(f"{where} mode is {trial_mode!r}")
+        grade_passed = trial.get("grade_passed")
+        if not isinstance(grade_passed, bool):
+            reasons.append(f"{where} grade_passed is not a boolean")
+        elif grade_passed:
+            passed_from_trials += 1
+        output = trial.get("final_output")
+        if not isinstance(output, str) or not output.strip():
+            reasons.append(f"{where} has an empty final_output")
+
+    if len(trials) != len(heldout_ids) * seeds:
+        reasons.append(f"{skill_id}: {mode} evidence has {len(trials)} trials, not {len(heldout_ids)} held-out cases x {seeds} seeds")
+    duplicates = sorted(f"{case}@{seed}" for (case, seed), count in seen.items() if count > 1)
+    if duplicates:
+        reasons.append(f"{skill_id}: {mode} evidence repeats trials: {', '.join(duplicates[:5])}")
+    counts: dict[str, int] = {}
+    for (case, _seed), count in seen.items():
+        counts[case] = counts.get(case, 0) + count
+    missing = [case for case in heldout_ids if counts.get(case, 0) != seeds]
+    if missing:
+        reasons.append(f"{skill_id}: {mode} evidence does not cover each held-out case once per seed: {', '.join(missing[:5])}")
+    if evidence.get("cases_count") != len(heldout_ids):
+        reasons.append(f"{skill_id}: {mode} evidence cases_count {evidence.get('cases_count')!r} != {len(heldout_ids)} held-out cases")
+
+    total = summary.get("total")
+    passed = summary.get("passed")
+    failures = summary.get("failures")
+    if total != len(trials):
+        reasons.append(f"{skill_id}: {mode} summary total {total!r} != {len(trials)} trials")
+    if passed != passed_from_trials:
+        reasons.append(f"{skill_id}: {mode} summary passed {passed!r} != {passed_from_trials} passing trials")
+    if not isinstance(total, int) or not isinstance(passed, int) or failures != total - passed:
+        reasons.append(f"{skill_id}: {mode} summary failures {failures!r} != total {total!r} - passed {passed!r}")
+    if isinstance(total, int) and total > 0 and isinstance(passed, int):
+        rate = round((passed / total) * 100.0, 2)
+        if summary.get("pass_rate") != rate:
+            reasons.append(f"{skill_id}: {mode} summary pass_rate {summary.get('pass_rate')!r} != {rate}")
+        if summary.get("zero_failures") is not (passed == total):
+            reasons.append(f"{skill_id}: {mode} summary zero_failures is not (passed == total)")
+    outputs = [t.get("final_output") for t in trials if isinstance(t, dict)]
+    if len(outputs) > 1 and len({o for o in outputs if isinstance(o, str)}) == 1:
+        reasons.append(f"{skill_id}: {mode} evidence has one identical output for every trial")
+    return reasons + provenance_reasons(skill_id, evidence, spec)
+
+
+def _sampling_reasons(skill_id: str, bare: dict[str, Any], distilled: dict[str, Any]) -> list[str]:
+    """Gate 3: the A/B pair must share the sampling settings that decide what the model emits."""
+    bare_sampling = bare.get("sampling") if isinstance(bare.get("sampling"), dict) else {}
+    dist_sampling = distilled.get("sampling") if isinstance(distilled.get("sampling"), dict) else {}
+    return [
+        f"{skill_id}: bare sampling {key}={bare_sampling.get(key)!r} != distilled {dist_sampling.get(key)!r}"
+        for key in EVIDENCE_SAMPLING_KEYS
+        if bare_sampling.get(key) != dist_sampling.get(key)
+    ]
+
+
+def _evidence_case_ids(evidence: dict[str, Any]) -> list[str]:
+    return sorted({str(t.get("case_id")) for t in evidence.get("trials", []) if isinstance(t, dict)})
+
+
 def evaluate_certification(skill_id: str, root: Path | None = None, *, official: bool = True) -> CertificationReport:
     """Strictly verify Stage 1 (deep security scan) + Stage 2 (0-failure <=3B P vs NP bar)."""
     base = root or repo_root()
@@ -144,6 +290,7 @@ def evaluate_certification(skill_id: str, root: Path | None = None, *, official:
 
     fulfills: list[str] = [skill_id]
     manifest: dict[str, Any] = {}
+    spec = None
     try:
         spec = load_skill(skill_id, base)
         manifest = spec.manifest
@@ -161,6 +308,18 @@ def evaluate_certification(skill_id: str, root: Path | None = None, *, official:
         reasons.append(f"{skill_id}: missing blind bare baseline results/{skill_id}/heldout_bare.json")
     if dist is None:
         reasons.append(f"{skill_id}: missing blind distilled results/{skill_id}/heldout_distilled.json")
+
+    heldout_ids: list[str] = []
+    if spec is None:
+        reasons.append(f"{skill_id}: cannot load the skill, so its evidence cannot be verified")
+    elif spec.heldout_path.is_file():
+        heldout_ids = [str(case.get("id")) for case in load_jsonl(spec.heldout_path)]
+    if spec is not None and heldout_ids:
+        for evidence_mode, evidence in (("bare", bare), ("bare_schema", bare_schema), ("distilled", dist)):
+            if evidence is not None:
+                reasons.extend(
+                    evidence_reasons(skill_id, evidence, mode=evidence_mode, heldout_ids=heldout_ids, spec=spec)
+                )
 
     model_name: str | None = None
     params_b: float | None = None
@@ -232,6 +391,9 @@ def evaluate_certification(skill_id: str, root: Path | None = None, *, official:
             reasons.append(f"{skill_id}: bare model ({bare_model}) does not match distilled model ({model_name})")
         if bare_total != dist_total:
             reasons.append(f"{skill_id}: bare trial count ({bare_total}) != distilled trial count ({dist_total})")
+        if _evidence_case_ids(bare) != _evidence_case_ids(dist):
+            reasons.append(f"{skill_id}: bare and distilled evidence cover different held-out cases")
+        reasons.extend(_sampling_reasons(skill_id, bare, dist))
         if isinstance(bare_rate, (int, float)) and isinstance(dist_rate, (int, float)):
             delta_pp = round(dist_rate - bare_rate, 2)
 
@@ -244,6 +406,7 @@ def evaluate_certification(skill_id: str, root: Path | None = None, *, official:
                 f"{skill_id}: bare_schema trial count ({bare_schema_total}) != distilled trial count ({dist_total})"
             )
 
+    reasons = list(dict.fromkeys(reasons))
     certified = len(reasons) == 0
     safety_note = (
         "Monorepo skill in Students-of-Local/project-90: passed Stage 1 deep security + virus scan and Stage 2 P vs NP 0-failure verification."
@@ -717,7 +880,7 @@ def format_readme_summary_line(stats: dict[str, Any]) -> str:
     domain_word = "domain" if domains == 1 else "domains"
     return (
         f"**{passed:,}/{trials:,} blind held-out trials passed ({failures} failures)** — "
-        f"{headline} across {domains:,} {domain_word} on a 1.1 GB model at ~85–93 tok/s."
+        f"{headline} across {domains:,} {domain_word} on a 1.1 GB model."
     )
 
 

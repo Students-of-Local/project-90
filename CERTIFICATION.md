@@ -19,6 +19,25 @@ A skill earns **P90 Certified** status (verified by `p90 certify <skill>`) only 
 
 ---
 
+## Evidence Integrity (enforced by `p90 certify`)
+
+A certificate is only as good as its raw evidence, so the gate recomputes every published number from
+`results/<skill>/heldout_distilled.json` and `results/<skill>/heldout_bare.json` instead of trusting their
+summaries:
+
+- `total` must equal both `len(trials)` and `cases_count x seeds`, and `passed`, `failures`, `pass_rate` and
+  `zero_failures` are recomputed from the trials array.
+- Every held-out case ID must appear exactly once per seed; seeds are `1..N`; each trial's `mode` and `split`
+  must match the file it lives in.
+- Each trial must carry a non-empty `final_output`; one identical output repeated across every trial is rejected.
+- The bare and distilled runs must share the model, the exact held-out case set, and the sampling settings
+  (`temperature`, `max_tokens`, `think`).
+- The evidence must carry a `provenance` block, and every SHA-256 (manifest, `SKILL.md`, checker, renderer,
+  held-out split, skill bundle) must still match the files it certifies. Editing a skill after its blind run
+  decertifies it until the A/B pair is re-run on the new content.
+- Every certified skill's checker must pass its own reference answer and reject an empty answer and a different
+  case's answer (`tests/test_checkers.py::TestEveryCheckerCanFail`).
+
 ## What P90 Certified Does NOT Mean (Safety & Trust Boundary)
 
 > **IMPORTANT:** **P90 Certified is a zero-failure `<= 3B` capability bar — it is NOT a security or safety audit.**

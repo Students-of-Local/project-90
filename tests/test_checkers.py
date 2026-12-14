@@ -208,5 +208,40 @@ class TestInvoiceExtractChecker(unittest.TestCase):
         self.assertIn("date, not an invoice ID", res.output)
 
 
+class TestEveryCheckerCanFail(unittest.TestCase):
+    """Gate 5 across the monorepo: no checker may be a rubber stamp.
+
+    Each certified skill's deterministic checker must pass its own reference answer, reject an empty
+    answer, and reject a different case's reference answer. This is the P side of P vs NP: the
+    verifier has to be able to say no.
+    """
+
+    @staticmethod
+    def reference(case: dict) -> str | None:
+        reference_output = case.get("reference_output")
+        if isinstance(reference_output, str) and reference_output.strip():
+            return reference_output
+        expected = case.get("expected")
+        if isinstance(expected, str):
+            return expected
+        return json.dumps(expected) if expected is not None else None
+
+    def test_reference_passes_empty_and_cross_case_answers_fail(self) -> None:
+        skills = sorted(path for path in (ROOT / "skills").iterdir() if path.name != "_template" and (path / "manifest.json").is_file())
+        self.assertGreaterEqual(len(skills), 19)
+        for skill in skills:
+            with self.subTest(skill=skill.name):
+                cases = load_jsonl(skill / "evals" / "dev.jsonl")
+                checker = skill / "scripts" / "check.py"
+                good = self.reference(cases[0])
+                self.assertIsNotNone(good, f"{skill.name}: case {cases[0]['id']} has no reference answer")
+                passed = run_checker(checker, "grade", cases[0], good)
+                self.assertTrue(passed.passed, f"{skill.name}: reference answer failed: {passed.output}")
+                empty = run_checker(checker, "grade", cases[0], "")
+                self.assertFalse(empty.passed, f"{skill.name}: empty answer passed")
+                cross = run_checker(checker, "grade", cases[0], self.reference(cases[1]))
+                self.assertFalse(cross.passed, f"{skill.name}: another case's answer passed")
+
+
 if __name__ == "__main__":
     unittest.main()
