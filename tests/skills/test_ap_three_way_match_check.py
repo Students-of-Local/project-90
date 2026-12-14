@@ -244,6 +244,46 @@ class GroundingTest(unittest.TestCase):
         issues = check_runtime(case["input"], json.dumps(output))
         self.assertIn("FIX: total_cents must equal the sum of the five bucket rows.", issues)
 
+    def test_po_over_receipt_and_over_billing_hold_and_cap_accepted(self):
+        for order, received, billed, exp_verdict, exp_accepted in (
+            (12, 12, 12, "RELEASE", 12270),
+            (12, 10, 12, "HOLD", 10270),
+            (10, 12, 12, "HOLD", 10270),
+            (10, 12, 10, "HOLD", 10270),
+        ):
+            raw = json.dumps({
+                "task_id": "ap-three-way-match",
+                "lines": [
+                    "Task: ap-three-way-match",
+                    "Entity: AP3W-9527",
+                    "Date: 2026-12-14",
+                    "Params: tolerance_cents=0",
+                    f"Lines: L-9527|BOX-8|{order}|1000|{received}|{billed}|1000;L-9528|PEN-9|1|150|1|1|150;L-9529|PEN-8|1|120|1|1|120",
+                ],
+            })
+            rendered = render(raw)
+            lines = json.loads(rendered)["lines"]
+            self.assertIn(f"verdict: {exp_verdict}", lines)
+            self.assertIn(f"accepted_cents: {exp_accepted}", lines)
+            self.assertEqual(check_runtime(raw, rendered), [])
+
+    def test_runtime_rejects_every_numeric_result_mutation(self):
+        import re
+        for case in DEV:
+            exp = case["expected"]
+            for idx, line in enumerate(exp["lines"][6:], start=6):
+                key, val = line.split(": ", 1)
+                if re.fullmatch(r"-?\d+", val):
+                    mutated = copy.deepcopy(exp)
+                    mutated["lines"][idx] = f"{key}: {int(val) + 1}"
+                    with self.subTest(task=case["task_id"], field=key):
+                        self.assertTrue(check_runtime(case["input"], json.dumps(mutated)))
+                elif re.fullmatch(r"\d+\.\d+", val):
+                    mutated = copy.deepcopy(exp)
+                    mutated["lines"][idx] = f"{key}: {float(val) + 1.0:.2f}"
+                    with self.subTest(task=case["task_id"], field=key):
+                        self.assertTrue(check_runtime(case["input"], json.dumps(mutated)))
+
 
 class GradeTest(unittest.TestCase):
     def test_grade_accepts_every_expected_card(self):

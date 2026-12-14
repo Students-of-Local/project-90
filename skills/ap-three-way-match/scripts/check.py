@@ -421,6 +421,34 @@ def _tie_ap(ctx: dict, result: dict[str, str]) -> list[str]:
         errors.append("FIX: verdict must follow the exception count.")
     if _int_row(result, "accepted_cents") < 0:
         errors.append("FIX: accepted_cents cannot be negative.")
+    tolerance = _to_int(ctx["params"]["tolerance_cents"])
+    exceptions = 0
+    qty_variance = 0
+    price_variance = 0
+    accepted = 0
+    for row in ctx["records"]:
+        po_qty = _to_int(row[2])
+        po_unit = _to_int(row[3])
+        received = _to_int(row[4])
+        invoiced = _to_int(row[5])
+        inv_unit = _to_int(row[6])
+        authorized = min(po_qty, received)
+        qty_gap = invoiced - authorized
+        qty_variance += qty_gap
+        price_variance += (inv_unit - po_unit) * invoiced
+        accepted += min(po_qty, received, invoiced) * po_unit
+        if received > po_qty or qty_gap > 0 or abs(inv_unit - po_unit) > tolerance:
+            exceptions += 1
+    if _int_row(result, "exceptions") != exceptions:
+        errors.append("FIX: exceptions must count every line with PO over-receipt, quantity variance, or unit price variance beyond tolerance.")
+    if _int_row(result, "qty_variance_units") != qty_variance:
+        errors.append("FIX: qty_variance_units must sum invoiced minus min(PO, received) quantity across lines.")
+    if _int_row(result, "price_variance_cents") != price_variance:
+        errors.append("FIX: price_variance_cents must sum (invoice unit price minus PO unit price) times invoiced quantity.")
+    if _int_row(result, "accepted_cents") != accepted:
+        errors.append("FIX: accepted_cents must sum min(PO, received, invoiced) quantity times PO unit price.")
+    if result["verdict"] != ("HOLD" if exceptions else "RELEASE"):
+        errors.append("FIX: verdict must be HOLD when any PO, receipt, quantity, or price exception exists.")
     return errors
 
 
@@ -434,56 +462,153 @@ def _tie_aging(ctx: dict, result: dict[str, str]) -> list[str]:
 def _tie_feed(ctx: dict, result: dict[str, str]) -> list[str]:
     errors = []
     count = len(ctx["records"])
-    posted = _int_row(result, "posted_count")
-    if not 0 <= posted <= count:
+    posted_out = _int_row(result, "posted_count")
+    if not 0 <= posted_out <= count:
         errors.append("FIX: posted_count must fall between zero and the record count.")
-    if not 0 <= _int_row(result, "dropped_pending") <= count - posted:
+    if not 0 <= _int_row(result, "dropped_pending") <= count - posted_out:
         errors.append("FIX: dropped_pending cannot exceed the pending records.")
     if _int_row(result, "chk_cents") + _int_row(result, "sav_cents") != _int_row(result, "net_cents"):
         errors.append("FIX: net_cents must equal the CHK and SAV balances.")
+    balances = {
+        "CHK": _to_int(ctx["params"]["opening_chk_cents"]),
+        "SAV": _to_int(ctx["params"]["opening_sav_cents"]),
+    }
+    window = _to_int(ctx["params"]["window_days"])
+    pending, posted = [], []
+    for row in ctx["records"]:
+        item = {"account": row[1], "date": _day(row[2]), "amount": _to_int(row[4]), "merchant": row[5].casefold()}
+        (posted if row[3] == "posted" else pending).append(item)
+    used = [False] * len(posted)
+    dropped = 0
+    for item in pending:
+        for idx, target in enumerate(posted):
+            if not used[idx] and target["account"] == item["account"] and target["amount"] == item["amount"] and target["merchant"] == item["merchant"] and abs((target["date"] - item["date"]).days) <= window:
+                used[idx] = True
+                dropped += 1
+                break
+    pairs = 0
+    taken = [False] * len(posted)
+    for i, left in enumerate(posted):
+        if taken[i]:
+            continue
+        for j in range(i + 1, len(posted)):
+            right = posted[j]
+            if not taken[j] and left["account"] != right["account"] and left["amount"] == -right["amount"] and abs((left["date"] - right["date"]).days) <= window:
+                taken[i] = taken[j] = True
+                pairs += 1
+                break
+    for item in posted:
+        balances[item["account"]] += item["amount"]
+    if posted_out != len(posted) or _int_row(result, "dropped_pending") != dropped or _int_row(result, "transfer_pairs") != pairs:
+        errors.append("FIX: posted_count, dropped_pending, and transfer_pairs must match the posted and pending feed rules.")
+    if _int_row(result, "chk_cents") != balances["CHK"] or _int_row(result, "sav_cents") != balances["SAV"]:
+        errors.append("FIX: chk_cents and sav_cents must equal opening balances plus posted transactions.")
     return errors
 
 
 def _tie_ledger(ctx: dict, result: dict[str, str]) -> list[str]:
     errors = []
     count = len(ctx["records"])
-    matched = _int_row(result, "matched")
-    used = 2 * matched + _int_row(result, "bank_only") + _int_row(result, "book_only")
-    if used != count:
+    matched_out = _int_row(result, "matched")
+    used_out = 2 * matched_out + _int_row(result, "bank_only") + _int_row(result, "book_only")
+    if used_out != count:
         errors.append("FIX: matched pairs and unmatched items must account for every record.")
     tied = _int_row(result, "adjusted_bank_cents") == _int_row(result, "adjusted_book_cents")
     if result["tie"] not in {"YES", "NO"} or (result["tie"] == "YES") != tied:
         errors.append("FIX: tie must follow the two adjusted balances.")
+    bank_balance = _to_int(ctx["params"]["bank_balance_cents"])
+    book_balance = _to_int(ctx["params"]["book_balance_cents"])
+    window = _to_int(ctx["params"]["window_days"])
+    bank = []
+    book = []
+    for row in ctx["records"]:
+        item = {"date": _day(row[2]), "amount": _to_int(row[3])}
+        (bank if row[1] == "bank" else book).append(item)
+    book_used = [False] * len(book)
+    bank_used = [False] * len(bank)
+    matched = 0
+    for b_idx, item in enumerate(bank):
+        for k_idx, target in enumerate(book):
+            if book_used[k_idx]:
+                continue
+            if target["amount"] != item["amount"]:
+                continue
+            if abs((target["date"] - item["date"]).days) > window:
+                continue
+            book_used[k_idx] = True
+            bank_used[b_idx] = True
+            matched += 1
+            break
+    bank_unmatched = [item for idx, item in enumerate(bank) if not bank_used[idx]]
+    book_unmatched = [item for idx, item in enumerate(book) if not book_used[idx]]
+    adj_bank = bank_balance + sum(item["amount"] for item in book_unmatched)
+    adj_book = book_balance + sum(item["amount"] for item in bank_unmatched)
+    if matched_out != matched or _int_row(result, "bank_only") != len(bank_unmatched) or _int_row(result, "book_only") != len(book_unmatched):
+        errors.append("FIX: matched, bank_only, and book_only must match bank and book entries within the date window.")
+    if _int_row(result, "adjusted_bank_cents") != adj_bank:
+        errors.append("FIX: adjusted_bank_cents must add unmatched book items to bank_balance_cents.")
+    if _int_row(result, "adjusted_book_cents") != adj_book:
+        errors.append("FIX: adjusted_book_cents must add unmatched bank items to book_balance_cents.")
     return errors
 
 
 def _tie_1099(ctx: dict, result: dict[str, str]) -> list[str]:
     errors = []
-    eligible = _int_row(result, "eligible")
-    if not 0 <= eligible <= len(ctx["records"]):
+    eligible_out = _int_row(result, "eligible")
+    if not 0 <= eligible_out <= len(ctx["records"]):
         errors.append("FIX: eligible must fall between zero and the payee count.")
-    if not 0 <= _int_row(result, "missing_w9") <= eligible:
+    if not 0 <= _int_row(result, "missing_w9") <= eligible_out:
         errors.append("FIX: missing_w9 cannot exceed the eligible payees.")
+    threshold = _to_int(ctx["params"]["threshold_cents"])
+    excluded_card = 0
+    totals: dict[str, int] = {}
+    missing: dict[str, bool] = {}
+    for row in ctx["records"]:
+        amount = _to_int(row[2])
+        if row[3] == "CARD":
+            excluded_card += amount
+            continue
+        totals[row[1]] = totals.get(row[1], 0) + amount
+        if row[1] not in missing or row[4] == "-":
+            missing[row[1]] = row[4] == "-"
+    eligible = [vendor for vendor, total in totals.items() if total >= threshold]
+    eligible_total = sum(totals[vendor] for vendor in eligible)
+    top = sorted(eligible, key=lambda v: (-totals[v], v))[0] if eligible else "-"
+    if eligible_out != len(eligible):
+        errors.append("FIX: eligible must count non-CARD payees at or above threshold_cents.")
+    if _int_row(result, "total_1099_cents") != eligible_total:
+        errors.append("FIX: total_1099_cents must sum non-CARD payments for eligible payees.")
+    if _int_row(result, "excluded_card_cents") != excluded_card:
+        errors.append("FIX: excluded_card_cents must sum all CARD method payments.")
+    if _int_row(result, "missing_w9") != sum(1 for v in eligible if missing.get(v)):
+        errors.append("FIX: missing_w9 must count eligible payees with a missing TIN.")
+    if result["top_vendor"] != top:
+        errors.append("FIX: top_vendor must name the highest-paid eligible payee.")
     return errors
 
 
 def _tie_cards(ctx: dict, result: dict[str, str]) -> list[str]:
     errors = []
+    as_of = _day(ctx["date"])
+    alert = _to_int(ctx["params"]["alert_pct"])
     balances = sum(_to_int(row[1]) for row in ctx["records"])
     limits = sum(_to_int(row[2]) for row in ctx["records"])
+    over = sum(1 for row in ctx["records"] if Decimal(_to_int(row[1])) * Decimal(100) > Decimal(_to_int(row[2])) * Decimal(alert))
+    dues = [_day(row[4]) for row in ctx["records"]]
+    earliest = min(dues)
+    util = _fmt(Decimal(balances) * Decimal(100) / Decimal(limits), 2) if limits > 0 else "0.00"
     if _int_row(result, "total_balance_cents") != balances:
         errors.append("FIX: total_balance_cents must sum the card balances.")
     if _int_row(result, "total_limit_cents") != limits:
         errors.append("FIX: total_limit_cents must sum the card limits.")
-    if _int_row(result, "over_alert") > len(ctx["records"]):
-        errors.append("FIX: over_alert cannot exceed the card count.")
-    dues = {row[4] for row in ctx["records"]}
-    if result["earliest_due"] not in dues:
-        errors.append("FIX: earliest_due must copy a card due date.")
-    if _int_row(result, "days_to_due") < 0:
-        errors.append("FIX: days_to_due cannot be negative.")
-    if not _PCT_RE.fullmatch(result["util_pct"]):
-        errors.append("FIX: util_pct must be a two-place decimal string.")
+    if _int_row(result, "over_alert") != over:
+        errors.append("FIX: over_alert must count cards exceeding alert_pct utilization.")
+    if result["earliest_due"] != earliest.isoformat():
+        errors.append("FIX: earliest_due must be the earliest card due date.")
+    if _int_row(result, "days_to_due") != (earliest - as_of).days:
+        errors.append("FIX: days_to_due must equal earliest_due minus the report date in days.")
+    if not _PCT_RE.fullmatch(result["util_pct"]) or result["util_pct"] != util:
+        errors.append("FIX: util_pct must equal total_balance_cents divided by total_limit_cents as a two-place percentage.")
     return errors
 
 
@@ -497,7 +622,72 @@ def _tie_crypto(ctx: dict, result: dict[str, str]) -> list[str]:
         errors.append("FIX: remaining and disposed units must equal the bought quantity.")
     if _int_row(result, "short_gain_cents") + _int_row(result, "long_gain_cents") != _int_row(result, "gain_cents"):
         errors.append("FIX: gain_cents must equal the short and long gains.")
+    method = str(ctx["params"]["method"]).upper()
+    long_days = _to_int(ctx["params"]["long_days"])
+    lots: list[dict] = []
+    basis_total = 0
+    short_gain = 0
+    long_gain = 0
+    for row in ctx["records"]:
+        trade_date = _day(row[2])
+        qty = _to_int(row[3])
+        amount = _to_int(row[4])
+        if row[1] == "buy":
+            lots.append({"date": trade_date, "qty": qty, "cost": amount})
+            continue
+        order = range(len(lots)) if method == "FIFO" else range(len(lots) - 1, -1, -1)
+        remaining = qty
+        taken = []
+        for idx in order:
+            lot = lots[idx]
+            if remaining == 0:
+                break
+            if lot["qty"] == 0:
+                continue
+            take = min(lot["qty"], remaining)
+            cost = lot["cost"] if take == lot["qty"] else _cents(Decimal(lot["cost"]) * Decimal(take) / Decimal(lot["qty"]))
+            lot["qty"] -= take
+            lot["cost"] -= cost
+            remaining -= take
+            taken.append((take, cost, (trade_date - lot["date"]).days))
+        allocated = 0
+        for pos, (take, cost, held) in enumerate(taken):
+            proceeds = (amount - allocated) if pos == len(taken) - 1 else _cents(Decimal(amount) * Decimal(take) / Decimal(qty))
+            allocated += proceeds
+            gain = proceeds - cost
+            if held <= long_days:
+                short_gain += gain
+            else:
+                long_gain += gain
+            basis_total += cost
+    if _int_row(result, "basis_cents") != basis_total or _int_row(result, "short_gain_cents") != short_gain or _int_row(result, "long_gain_cents") != long_gain:
+        errors.append("FIX: basis_cents, short_gain_cents, and long_gain_cents must follow the configured lot cost-basis method.")
     return errors
+
+
+def _sim_payoff(debts: list[dict], budget: int, key) -> tuple[int, int]:
+    active = [dict(debt) for debt in debts]
+    months = 0
+    interest_total = 0
+    while active and months < 600:
+        months += 1
+        for debt in active:
+            interest = _cents(Decimal(debt["balance"]) * Decimal(debt["apr_bp"]) / Decimal(10000) / Decimal(12))
+            debt["balance"] += interest
+            interest_total += interest
+        pool = budget
+        for debt in active:
+            pay = min(debt["min_cents"], debt["balance"])
+            debt["balance"] -= pay
+            pool -= pay
+        for debt in sorted(active, key=key):
+            if pool <= 0:
+                break
+            pay = min(pool, debt["balance"])
+            debt["balance"] -= pay
+            pool -= pay
+        active = [debt for debt in active if debt["balance"] > 0]
+    return months, interest_total
 
 
 def _tie_debt(ctx: dict, result: dict[str, str]) -> list[str]:
@@ -509,15 +699,45 @@ def _tie_debt(ctx: dict, result: dict[str, str]) -> list[str]:
         errors.append("FIX: interest_saved_cents must equal snowball minus avalanche interest.")
     if _int_row(result, "debts") != len(ctx["records"]):
         errors.append("FIX: debts must equal the debt record count.")
+    budget = _to_int(ctx["params"]["budget_cents"])
+    debts = [{"id": row[0], "balance": _to_int(row[1]), "apr_bp": _to_int(row[2]), "min_cents": _to_int(row[3])} for row in ctx["records"]]
+    av_m, av_i = _sim_payoff(debts, budget, key=lambda d: (-d["apr_bp"], d["id"]))
+    sn_m, sn_i = _sim_payoff(debts, budget, key=lambda d: (d["balance"], d["id"]))
+    if _int_row(result, "avalanche_months") != av_m or _int_row(result, "snowball_months") != sn_m or _int_row(result, "avalanche_interest_cents") != av_i or _int_row(result, "snowball_interest_cents") != sn_i:
+        errors.append("FIX: avalanche and snowball payoff months and interest must match the monthly debt simulation.")
     return errors
 
 
 def _tie_deferred(ctx: dict, result: dict[str, str]) -> list[str]:
+    errors = []
     if _int_row(result, "recognized_cents") + _int_row(result, "deferred_cents") != _int_row(result, "billed_cents"):
-        return ["FIX: recognized and deferred revenue must sum to the billed amount."]
-    if _int_row(result, "months") < len(ctx["records"]):
-        return ["FIX: months must cover every subscription service month."]
-    return []
+        errors.append("FIX: recognized and deferred revenue must sum to the billed amount.")
+    as_of_idx = _day(ctx["date"]).year * 12 + _day(ctx["date"]).month
+    billed = 0
+    recognized = 0
+    monthly_total = 0
+    month_total = 0
+    for row in ctx["records"]:
+        start = _day(row[1])
+        end = _day(row[2])
+        amount = _to_int(row[3])
+        months = (end.year * 12 + end.month) - (start.year * 12 + start.month) + 1
+        monthly = amount // months if months >= 1 else 0
+        elapsed = max(0, min(months, as_of_idx - (start.year * 12 + start.month) + 1))
+        earned = 0 if elapsed == 0 else (amount if elapsed >= months else monthly * elapsed)
+        billed += amount
+        recognized += earned
+        monthly_total += monthly
+        month_total += months
+    if _int_row(result, "billed_cents") != billed:
+        errors.append("FIX: billed_cents must sum the subscription amounts.")
+    if _int_row(result, "recognized_cents") != recognized or _int_row(result, "deferred_cents") != billed - recognized:
+        errors.append("FIX: recognized_cents and deferred_cents must match monthly proration through the report date.")
+    if _int_row(result, "monthly_cents") != monthly_total:
+        errors.append("FIX: monthly_cents must sum per-subscription monthly recognition amounts.")
+    if _int_row(result, "months") != month_total:
+        errors.append("FIX: months must sum the inclusive service months across subscriptions.")
+    return errors
 
 
 def _tie_depreciation(ctx: dict, result: dict[str, str]) -> list[str]:
@@ -527,6 +747,22 @@ def _tie_depreciation(ctx: dict, result: dict[str, str]) -> list[str]:
         errors.append("FIX: cumulative and remaining depreciation must sum to the depreciable basis.")
     if _int_row(result, "assets") != len(ctx["records"]):
         errors.append("FIX: assets must equal the asset record count.")
+    elapsed = _to_int(ctx["params"]["months_elapsed"])
+    monthly_total = 0
+    cumulative_total = 0
+    nbv_total = 0
+    for row in ctx["records"]:
+        cost = _to_int(row[1])
+        salvage = _to_int(row[2])
+        life = _to_int(row[3])
+        dep = cost - salvage
+        monthly = _cents(Decimal(dep) / Decimal(life))
+        cum = min(elapsed * monthly, dep)
+        monthly_total += monthly
+        cumulative_total += cum
+        nbv_total += cost - cum
+    if _int_row(result, "monthly_cents") != monthly_total or _int_row(result, "cumulative_cents") != cumulative_total or _int_row(result, "nbv_cents") != nbv_total:
+        errors.append("FIX: monthly_cents, cumulative_cents, and nbv_cents must match straight-line depreciation across assets.")
     return errors
 
 
@@ -539,6 +775,11 @@ def _tie_journal(ctx: dict, result: dict[str, str]) -> list[str]:
         errors.append("FIX: balanced must follow the debit-credit tie and the CoA check.")
     if _int_row(result, "coa_violations") > len(ctx["records"]):
         errors.append("FIX: coa_violations cannot exceed the entry count.")
+    codes = {part.split(":", 1)[0].strip() for part in str(ctx["params"]["coa"]).split(",") if ":" in part}
+    debits = sum(_to_int(row[3]) for row in ctx["records"])
+    violations = sum(1 for row in ctx["records"] if row[1] not in codes or row[2] not in codes)
+    if _int_row(result, "entries") != len(ctx["records"]) or _int_row(result, "debits_cents") != debits or _int_row(result, "coa_violations") != violations:
+        errors.append("FIX: entries, debits_cents, credits_cents, and coa_violations must match the journal lines and CoA.")
     return errors
 
 
@@ -552,6 +793,13 @@ def _tie_tax(ctx: dict, result: dict[str, str]) -> list[str]:
         errors.append("FIX: paid_cents must sum the quarter payments.")
     if _int_row(result, "balance_due_cents") != max(0, required - paid):
         errors.append("FIX: balance_due_cents must follow the required amount less payments.")
+    prior_tax = _to_int(ctx["params"]["prior_tax_cents"])
+    prior_agi = _to_int(ctx["params"]["prior_agi_cents"])
+    pct = 110 if prior_agi > 15000000 else 100
+    exp_req = _cents(Decimal(prior_tax) * Decimal(pct) / Decimal(100))
+    exp_inst = _cents(Decimal(exp_req) / Decimal(4))
+    if _int_row(result, "safe_harbor_pct") != pct or required != exp_req or _int_row(result, "installment_cents") != exp_inst:
+        errors.append("FIX: safe_harbor_pct, required_cents, and installment_cents must follow the prior-year safe harbor rule.")
     return errors
 
 
@@ -561,6 +809,13 @@ def _tie_register(ctx: dict, result: dict[str, str]) -> list[str]:
         errors.append("FIX: closing_cents must follow the roll-forward of the four movement rows.")
     if _int_row(result, "classes") != len(ctx["records"]):
         errors.append("FIX: classes must equal the class record count.")
+    if (
+        _int_row(result, "opening_cents") != sum(_to_int(r[1]) for r in ctx["records"])
+        or _int_row(result, "additions_cents") != sum(_to_int(r[2]) for r in ctx["records"])
+        or _int_row(result, "disposals_cents") != sum(_to_int(r[3]) for r in ctx["records"])
+        or _int_row(result, "depreciation_cents") != sum(_to_int(r[4]) for r in ctx["records"])
+    ):
+        errors.append("FIX: movement totals must sum the asset class rows.")
     return errors
 
 
@@ -573,6 +828,23 @@ def _tie_fx(ctx: dict, result: dict[str, str]) -> list[str]:
     ids = {row[0] for row in ctx["records"]}
     if result["largest"] not in ids:
         errors.append("FIX: largest must copy an expense row ID.")
+    total = 0
+    exact = Decimal(0)
+    currencies = set()
+    largest = "-"
+    largest_val = None
+    for row in ctx["records"]:
+        amount = _to_int(row[2])
+        rate = Decimal(row[4])
+        line = _cents(Decimal(amount) * rate)
+        total += line
+        exact += Decimal(amount) * rate
+        currencies.add(row[3])
+        if largest_val is None or line > largest_val or (line == largest_val and row[0] < largest):
+            largest_val = line
+            largest = row[0]
+    if _int_row(result, "base_total_cents") != total or _int_row(result, "fx_variance_cents") != total - _cents(exact) or _int_row(result, "currencies") != len(currencies) or result["largest"] != largest:
+        errors.append("FIX: base_total_cents, fx_variance_cents, currencies, and largest must match converted expense lines.")
     return errors
 
 
@@ -584,6 +856,33 @@ def _tie_gl(ctx: dict, result: dict[str, str]) -> list[str]:
         errors.append("FIX: review must include every unmapped memo and no more than the memo count.")
     if result["top_code"] != "-" and not _CODE_RE.fullmatch(result["top_code"]):
         errors.append("FIX: top_code must be a four-digit code or a single hyphen.")
+    threshold = _to_int(ctx["params"]["review_below_bp"])
+    rules: dict[str, str] = {}
+    for part in str(ctx["params"]["rules"]).split(","):
+        piece = part.strip()
+        if ":" in piece:
+            token, code = (side.strip() for side in piece.split(":", 1))
+            rules[token.upper()] = code
+    classified = 0
+    unmapped = 0
+    review = 0
+    by_code: dict[str, int] = {}
+    for row in ctx["records"]:
+        amount = _to_int(row[2])
+        code = rules.get(row[1].upper())
+        if code is None:
+            unmapped += 1
+            review += 1
+            continue
+        classified += 1
+        by_code[code] = by_code.get(code, 0) + amount
+        if 10000 < threshold:
+            review += 1
+    top_code = sorted(by_code.items(), key=lambda item: (-item[1], item[0]))[0][0] if by_code else "-"
+    if _int_row(result, "memos") != len(ctx["records"]) or _int_row(result, "classified") != classified or _int_row(result, "unmapped") != unmapped or _int_row(result, "review") != review:
+        errors.append("FIX: memos, classified, unmapped, and review counts must match the GL classification rules.")
+    if result["top_code"] != top_code:
+        errors.append("FIX: top_code must be the highest-amount classified GL account code.")
     return errors
 
 
@@ -596,6 +895,20 @@ def _tie_late(ctx: dict, result: dict[str, str]) -> list[str]:
         errors.append("FIX: balance_due_cents must equal the fees plus the invoice amounts.")
     if _int_row(result, "max_days_late") < 0:
         errors.append("FIX: max_days_late cannot be negative.")
+    grace = _to_int(ctx["params"]["grace_days"])
+    rate = _to_int(ctx["params"]["daily_rate_bp"])
+    as_of = _day(ctx["date"])
+    overdue = 0
+    fee_total = 0
+    max_days = 0
+    for row in ctx["records"]:
+        days = max(0, (as_of - _day(row[1])).days - grace)
+        if days > 0:
+            overdue += 1
+        fee_total += _cents(Decimal(_to_int(row[2])) * Decimal(rate) * Decimal(days) / Decimal(10000))
+        max_days = max(max_days, days)
+    if _int_row(result, "invoices") != len(ctx["records"]) or _int_row(result, "overdue") != overdue or _int_row(result, "max_days_late") != max_days or _int_row(result, "fee_cents") != fee_total:
+        errors.append("FIX: invoices, overdue, max_days_late, and fee_cents must match the grace-period daily interest calculation.")
     return errors
 
 
@@ -609,6 +922,35 @@ def _tie_loan(ctx: dict, result: dict[str, str]) -> list[str]:
         errors.append("FIX: final_balance_cents must be zero after payoff.")
     if _int_row(result, "total_paid_cents") < _to_int(ctx["params"]["principal_cents"]):
         errors.append("FIX: total_paid_cents cannot be less than the principal.")
+    principal = _to_int(ctx["params"]["principal_cents"])
+    apr = _to_int(ctx["params"]["apr_bp"])
+    term = _to_int(ctx["params"]["term_months"])
+    extras: dict[int, int] = {}
+    for row in ctx["records"]:
+        extras[_to_int(row[1])] = extras.get(_to_int(row[1]), 0) + _to_int(row[2])
+    rate = Decimal(apr) / Decimal(10000) / Decimal(12)
+    with localcontext() as context:
+        context.prec = 40
+        payment_cents = _cents(Decimal(principal) * rate / (1 - (1 + rate) ** (-term)))
+    balance = principal
+    months = 0
+    interest_total = 0
+    paid_total = 0
+    while balance > 0 and months < 600:
+        months += 1
+        interest = _cents(Decimal(balance) * rate)
+        due = payment_cents + extras.get(months, 0)
+        pay = balance + interest if balance + interest <= due else due
+        paid_total += pay
+        interest_total += interest
+        balance = balance + interest - pay
+    if (
+        _int_row(result, "payment_cents") != payment_cents
+        or _int_row(result, "payoff_months") != months
+        or _int_row(result, "total_interest_cents") != interest_total
+        or _int_row(result, "total_paid_cents") != paid_total
+    ):
+        errors.append("FIX: payment_cents, payoff_months, total_interest_cents, and total_paid_cents must match the loan amortization schedule.")
     return errors
 
 
@@ -620,6 +962,11 @@ def _tie_eit(ctx: dict, result: dict[str, str]) -> list[str]:
         errors.append("FIX: municipality must copy the brief municipality in uppercase.")
     if result["collector"] != "CLGS-32-1":
         errors.append("FIX: collector must be the CLGS-32-1 collector code.")
+    wages = sum(_to_int(row[1]) for row in ctx["records"])
+    eit = _cents(Decimal(wages) * Decimal(_to_int(ctx["params"]["eit_rate_bp"])) / Decimal(10000))
+    lst_due = 0 if str(ctx["params"]["exempt"]) == "YES" else _to_int(ctx["params"]["lst_cents"])
+    if _int_row(result, "wages_cents") != wages or _int_row(result, "eit_cents") != eit or _int_row(result, "lst_cents") != lst_due:
+        errors.append("FIX: wages_cents, eit_cents, and lst_cents must match the EIT rate and LST exemption rules.")
     return errors
 
 
@@ -632,6 +979,29 @@ def _tie_medical(ctx: dict, result: dict[str, str]) -> list[str]:
     patient = sum(_to_int(row[4]) for row in ctx["records"] if row[1] == "eob")
     if _int_row(result, "patient_resp_cents") != patient:
         errors.append("FIX: patient_resp_cents must sum the EOB amounts.")
+    tolerance = _to_int(ctx["params"]["tolerance_cents"])
+    bill: dict[tuple[str, str], int] = {}
+    eob: dict[tuple[str, str], int] = {}
+    for row in ctx["records"]:
+        key = (row[2], row[3])
+        amt = _to_int(row[4])
+        if row[1] == "bill":
+            bill[key] = bill.get(key, 0) + amt
+        else:
+            eob[key] = eob.get(key, 0) + amt
+    keys = set(bill) | set(eob)
+    duplicates = sum(max(0, sum(1 for row in ctx["records"] if row[1] == "bill" and (row[2], row[3]) == key) - 1) for key in keys)
+    overcharge = 0
+    flagged = False
+    for key in sorted(keys):
+        diff = bill.get(key, 0) - eob.get(key, 0)
+        if diff > 0:
+            overcharge += diff
+            if diff > tolerance:
+                flagged = True
+    exp_status = "REVIEW" if duplicates > 0 or flagged else "CLEAN"
+    if _int_row(result, "duplicates") != duplicates or _int_row(result, "overcharge_cents") != overcharge or result["status"] != exp_status:
+        errors.append("FIX: duplicates, overcharge_cents, and status must match the itemized bill vs EOB audit.")
     return errors
 
 
