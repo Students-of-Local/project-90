@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Deterministic renderer for Suite 23 (16 ANSI/SQLite SQL synthesis standards)."""
+"""Deterministic renderer for Suite 23 (10 SQLite SQL synthesis standards)."""
 from __future__ import annotations
 
 import argparse
@@ -13,46 +13,33 @@ from typing import Any
 
 TASKS = (
     "std-sql-anti-join-not-exists",
-    "std-sql-batch-chunk-delete-sql",
     "std-sql-calendar-spine-left-join",
     "std-sql-cumulative-pareto-8020",
-    "std-sql-data-masking-view-gen",
-    "std-sql-dedup-latest-tiebreak",
     "std-sql-first-last-value-frame",
-    "std-sql-full-outer-reconcile",
-    "std-sql-funnel-ordered-steps",
     "std-sql-gaps-and-islands",
     "std-sql-interval-coalesce-merge",
     "std-sql-interval-overlap-detect",
     "std-sql-keyset-cursor-pagination",
     "std-sql-moving-weighted-vwap",
     "std-sql-ntile-quartile-buckets",
-    "std-sql-pivot-conditional-agg",
 )
 TASK_SET = frozenset(TASKS)
 
 KEY_TO_TASK = {
     "anti_join": "std-sql-anti-join-not-exists",
-    "batch_delete": "std-sql-batch-chunk-delete-sql",
     "calendar_spine": "std-sql-calendar-spine-left-join",
     "pareto_spec": "std-sql-cumulative-pareto-8020",
-    "masking_view": "std-sql-data-masking-view-gen",
-    "dedup_spec": "std-sql-dedup-latest-tiebreak",
     "first_last_frame": "std-sql-first-last-value-frame",
-    "reconcile_spec": "std-sql-full-outer-reconcile",
-    "funnel_spec": "std-sql-funnel-ordered-steps",
     "gaps_islands": "std-sql-gaps-and-islands",
     "interval_merge": "std-sql-interval-coalesce-merge",
     "interval_overlap": "std-sql-interval-overlap-detect",
     "keyset_page": "std-sql-keyset-cursor-pagination",
     "vwap_spec": "std-sql-moving-weighted-vwap",
     "ntile_spec": "std-sql-ntile-quartile-buckets",
-    "pivot_spec": "std-sql-pivot-conditional-agg",
 }
 
 _IDENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,63}$")
 _DATE_RE = re.compile(r"^([0-9]{4})-([0-9]{2})-([0-9]{2})$")
-_CUTOFF_RE = re.compile(r"^([0-9]{4})-([0-9]{2})-([0-9]{2})(?:T([0-9]{2}):([0-9]{2}):([0-9]{2})Z)?$")
 _RESERVED = frozenset({
     "ABORT", "ACTION", "ADD", "AFTER", "ALL", "ALTER", "ALWAYS", "ANALYZE", "AND",
     "AS", "ASC", "ATTACH", "AUTOINCREMENT", "BEFORE", "BEGIN", "BETWEEN", "BY",
@@ -136,28 +123,11 @@ def _iso_date(v: Any) -> date | None:
         return None
 
 
-def _valid_cutoff(v: Any) -> bool:
-    if not isinstance(v, str):
-        return False
-    m = _CUTOFF_RE.fullmatch(v)
-    if not m:
-        return False
-    try:
-        date(int(m.group(1)), int(m.group(2)), int(m.group(3)))
-    except ValueError:
-        return False
-    if m.group(4) is not None:
-        hh, mm, ss = int(m.group(4)), int(m.group(5)), int(m.group(6))
-        if not (0 <= hh <= 23 and 0 <= mm <= 59 and 0 <= ss <= 59):
-            return False
-    return True
-
-
 def _sql_str(s: str) -> str:
     return "'" + s.replace("'", "''") + "'"
 
 
-# --- 1. Correlated NOT EXISTS Anti-Join ---
+# --- Correlated NOT EXISTS Anti-Join ---
 def _t_anti_join(raw: str) -> dict[str, Any]:
     tid = "std-sql-anti-join-not-exists"
     sp = _sloads(raw).get("anti_join")
@@ -184,32 +154,7 @@ def _t_anti_join(raw: str) -> dict[str, Any]:
     return {"null_safe": True, "sql": sql, "status": "valid", "task_id": tid}
 
 
-# --- 2. Key-Range Chunked Batch DELETE ---
-def _t_batch_delete(raw: str) -> dict[str, Any]:
-    tid = "std-sql-batch-chunk-delete-sql"
-    sp = _sloads(raw).get("batch_delete")
-    if sp is None or sp == {}:
-        return _err(tid, "needs_more_data", "MISSING_SPEC")
-    if not isinstance(sp, dict):
-        return _err(tid, "invalid", "BAD_SPEC")
-    tbl = _ident(sp.get("table"))
-    pk = _ident(sp.get("pk_col"))
-    ts_col = _ident(sp.get("ts_col"))
-    cutoff = sp.get("cutoff_iso")
-    chunk = _pos_int(sp.get("chunk_size"), 1_000_000)
-    if cutoff is None:
-        return _err(tid, "needs_more_data", "MISSING_CUTOFF")
-    if not all((tbl, pk, ts_col, chunk)) or not _valid_cutoff(cutoff):
-        return _err(tid, "invalid", "BAD_DELETE_SPEC")
-    sql = (
-        f"DELETE FROM {tbl} WHERE {pk} IN ("
-        f"SELECT {pk} FROM {tbl} WHERE {ts_col} < {_sql_str(cutoff)} "
-        f"ORDER BY {pk} ASC LIMIT {chunk});"
-    )
-    return {"chunk_size": chunk, "idempotent": True, "sql": sql, "status": "valid", "task_id": tid}
-
-
-# --- 3. Calendar Spine LEFT JOIN ---
+# --- Calendar Spine LEFT JOIN ---
 def _t_calendar_spine(raw: str) -> dict[str, Any]:
     tid = "std-sql-calendar-spine-left-join"
     sp = _sloads(raw).get("calendar_spine")
@@ -248,7 +193,7 @@ def _t_calendar_spine(raw: str) -> dict[str, Any]:
     return {"day_count": days, "sql": sql, "status": "valid", "task_id": tid}
 
 
-# --- 4. Cumulative Pareto 80/20 A/B/C ---
+# --- Cumulative Pareto 80/20 A/B/C ---
 def _t_pareto(raw: str) -> dict[str, Any]:
     tid = "std-sql-cumulative-pareto-8020"
     sp = _sloads(raw).get("pareto_spec")
@@ -281,79 +226,7 @@ def _t_pareto(raw: str) -> dict[str, Any]:
     return {"sql": sql, "status": "valid", "task_id": tid, "thresholds_pct": [80, 95]}
 
 
-# --- 5. PII Data Masking View ---
-def _t_masking_view(raw: str) -> dict[str, Any]:
-    tid = "std-sql-data-masking-view-gen"
-    sp = _sloads(raw).get("masking_view")
-    if sp is None or sp == {}:
-        return _err(tid, "needs_more_data", "MISSING_SPEC")
-    if not isinstance(sp, dict):
-        return _err(tid, "invalid", "BAD_SPEC")
-    src = _ident(sp.get("source_table"))
-    vname = _ident(sp.get("view_name"))
-    pub = sp.get("public_cols", [])
-    pii = sp.get("pii_rules")
-    if not src or not vname or src.lower() == vname.lower() or not isinstance(pub, list) or not isinstance(pii, dict):
-        return _err(tid, "invalid", "BAD_MASKING_SPEC")
-    if not pii:
-        return _err(tid, "needs_more_data", "EMPTY_PII_RULES")
-    pub_clean = _ident_list(pub, min_len=0)
-    if pub_clean is None or len(pii) > MAX_LIST:
-        return _err(tid, "invalid", "BAD_COLUMN_LIST")
-    seen = {c.lower() for c in pub_clean}
-    exprs = [c for c in pub_clean]
-    masked_cols: list[str] = []
-    for col in sorted(pii):
-        cid = _ident(col)
-        rule = pii[col]
-        if cid is None or cid.lower() in seen or rule not in ("mask_email", "redact_token", "truncate_month"):
-            return _err(tid, "invalid", "BAD_PII_RULE")
-        seen.add(cid.lower())
-        masked_cols.append(cid)
-        if rule == "mask_email":
-            exprs.append(f"CASE WHEN {cid} IS NULL THEN NULL WHEN instr({cid}, '@') > 0 THEN '***' || substr({cid}, instr({cid}, '@')) ELSE '***' END AS {cid}")
-        elif rule == "redact_token":
-            exprs.append(f"CASE WHEN {cid} IS NULL THEN NULL ELSE 'REDACTED_' || length({cid}) END AS {cid}")
-        else:
-            exprs.append(f"CASE WHEN {cid} IS NULL THEN NULL ELSE substr({cid}, 1, 7) || '-01' END AS {cid}")
-    sql = f"CREATE VIEW {vname} AS SELECT {', '.join(exprs)} FROM {src};"
-    return {"masked_columns": masked_cols, "public_columns": pub_clean, "sql": sql, "status": "valid", "task_id": tid}
-
-
-# --- 6. Latest-Row Dedup with 3-Key Tiebreak ---
-def _t_dedup(raw: str) -> dict[str, Any]:
-    tid = "std-sql-dedup-latest-tiebreak"
-    sp = _sloads(raw).get("dedup_spec")
-    if sp is None or sp == {}:
-        return _err(tid, "needs_more_data", "MISSING_SPEC")
-    if not isinstance(sp, dict):
-        return _err(tid, "invalid", "BAD_SPEC")
-    tbl = _ident(sp.get("table"))
-    nks = sp.get("natural_keys")
-    if isinstance(nks, list) and len(nks) == 0:
-        return _err(tid, "needs_more_data", "EMPTY_NATURAL_KEYS")
-    keys = _ident_list(nks)
-    upd = _ident(sp.get("updated_col", "updated_at"))
-    seq = _ident(sp.get("seq_col", "seq_no"))
-    del_c = _ident(sp.get("deleted_col", "is_deleted"))
-    if (
-        not all((tbl, keys, upd, seq, del_c))
-        or tbl.lower() == "ranked"  # type: ignore[union-attr]
-        or len({upd.lower(), seq.lower(), del_c.lower()}) != 3  # type: ignore[union-attr]
-        or "rn" in {c.lower() for c in [*keys, upd, seq, del_c]}  # type: ignore[misc,union-attr]
-    ):
-        return _err(tid, "invalid", "BAD_DEDUP_SPEC")
-    part_by = ", ".join(keys)  # type: ignore[arg-type]
-    sql = (
-        f"WITH ranked AS ("
-        f"SELECT *, ROW_NUMBER() OVER (PARTITION BY {part_by} ORDER BY {upd} DESC, {seq} DESC, {del_c} ASC) AS rn "
-        f"FROM {tbl}"
-        f") SELECT * FROM ranked WHERE rn = 1 ORDER BY {part_by} ASC;"
-    )
-    return {"sql": sql, "status": "valid", "task_id": tid}
-
-
-# --- 7. FIRST_VALUE / LAST_VALUE Explicit Full Frame ---
+# --- FIRST_VALUE / LAST_VALUE Explicit Full Frame ---
 def _t_first_last(raw: str) -> dict[str, Any]:
     tid = "std-sql-first-last-value-frame"
     sp = _sloads(raw).get("first_last_frame")
@@ -381,86 +254,7 @@ def _t_first_last(raw: str) -> dict[str, Any]:
     return {"explicit_full_frame": True, "sql": sql, "status": "valid", "task_id": tid}
 
 
-# --- 8. Full Outer Reconciliation ---
-def _t_reconcile(raw: str) -> dict[str, Any]:
-    tid = "std-sql-full-outer-reconcile"
-    sp = _sloads(raw).get("reconcile_spec")
-    if sp is None or sp == {}:
-        return _err(tid, "needs_more_data", "MISSING_SPEC")
-    if not isinstance(sp, dict):
-        return _err(tid, "invalid", "BAD_SPEC")
-    lt = _ident(sp.get("left_table"))
-    rt = _ident(sp.get("right_table"))
-    key = _ident(sp.get("key_col"))
-    ccols = sp.get("compare_cols")
-    if isinstance(ccols, list) and len(ccols) == 0:
-        return _err(tid, "needs_more_data", "EMPTY_COMPARE_COLS")
-    cols = _ident_list(ccols)
-    if not all((lt, rt, key, cols)):
-        return _err(tid, "invalid", "BAD_RECONCILE_SPEC")
-    diff_pred = " OR ".join(f"l.{c} IS NOT r.{c}" for c in cols)  # type: ignore[union-attr]
-    sql = (
-        f"SELECT COALESCE(l.{key}, r.{key}) AS rec_key, "
-        f"CASE "
-        f"WHEN l.{key} IS NULL THEN 'right_only' "
-        f"WHEN r.{key} IS NULL THEN 'left_only' "
-        f"WHEN {diff_pred} THEN 'value_mismatch' "
-        f"ELSE 'matched' END AS recon_status "
-        f"FROM {lt} AS l FULL OUTER JOIN {rt} AS r ON l.{key} = r.{key} "
-        f"ORDER BY rec_key ASC;"
-    )
-    return {"compare_cols": cols, "sql": sql, "status": "valid", "task_id": tid}
-
-
-# --- 9. Ordered Multi-Step Funnel ---
-def _t_funnel(raw: str) -> dict[str, Any]:
-    tid = "std-sql-funnel-ordered-steps"
-    sp = _sloads(raw).get("funnel_spec")
-    if sp is None or sp == {}:
-        return _err(tid, "needs_more_data", "MISSING_SPEC")
-    if not isinstance(sp, dict):
-        return _err(tid, "invalid", "BAD_SPEC")
-    tbl = _ident(sp.get("table"))
-    ucol = _ident(sp.get("user_col"))
-    ecol = _ident(sp.get("event_col"))
-    tcol = _ident(sp.get("ts_col"))
-    steps = sp.get("steps")
-    win = _pos_int(sp.get("window_seconds"), 31_536_000)
-    if isinstance(steps, list) and len(steps) < 2:
-        return _err(tid, "needs_more_data", "NEED_2_STEPS")
-    cte_names = {f"s{i}" for i in range(1, 11)}
-    ts_names = {f"t{i}" for i in range(1, 11)}
-    if (
-        not all((tbl, ucol, ecol, tcol, win))
-        or tbl.lower() in cte_names  # type: ignore[union-attr]
-        or len({ucol.lower(), ecol.lower(), tcol.lower()}) != 3  # type: ignore[union-attr]
-        or ucol.lower() in ts_names  # type: ignore[union-attr]
-        or not isinstance(steps, list)
-        or len(steps) > 10
-    ):
-        return _err(tid, "invalid", "BAD_FUNNEL_SPEC")
-    if (
-        not all(isinstance(s, str) and s and s == s.strip() and all(ord(ch) >= 32 for ch in s) and len(s) <= 64 for s in steps)
-        or len(set(steps)) != len(steps)
-    ):
-        return _err(tid, "invalid", "BAD_FUNNEL_STEPS")
-
-    ctes = [f"s1 AS (SELECT {ucol}, MIN({tcol}) AS t1 FROM {tbl} WHERE {ecol} = {_sql_str(steps[0])} GROUP BY {ucol})"]
-    for idx in range(2, len(steps) + 1):
-        prev = idx - 1
-        ctes.append(
-            f"s{idx} AS (SELECT p.{ucol}, p.t1, MIN(e.{tcol}) AS t{idx} "
-            f"FROM s{prev} AS p JOIN {tbl} AS e ON e.{ucol} = p.{ucol} "
-            f"AND e.{ecol} = {_sql_str(steps[idx - 1])} "
-            f"AND e.{tcol} > p.t{prev} AND e.{tcol} <= p.t1 + {win} "
-            f"GROUP BY p.{ucol}, p.t1)"
-        )
-    selects = [f"(SELECT COUNT(*) FROM s{i}) AS step{i}_users" for i in range(1, len(steps) + 1)]
-    sql = f"WITH {', '.join(ctes)} SELECT {', '.join(selects)};"
-    return {"sql": sql, "status": "valid", "step_count": len(steps), "task_id": tid, "window_seconds": win}
-
-
-# --- 10. Gaps and Islands ---
+# --- Gaps and Islands ---
 def _t_gaps_islands(raw: str) -> dict[str, Any]:
     tid = "std-sql-gaps-and-islands"
     sp = _sloads(raw).get("gaps_islands")
@@ -494,7 +288,7 @@ def _t_gaps_islands(raw: str) -> dict[str, Any]:
     return {"seq_kind": kind, "sql": sql, "status": "valid", "task_id": tid}
 
 
-# --- 11. Interval Coalesce Merge ---
+# --- Interval Coalesce Merge ---
 def _t_interval_merge(raw: str) -> dict[str, Any]:
     tid = "std-sql-interval-coalesce-merge"
     sp = _sloads(raw).get("interval_merge")
@@ -532,7 +326,7 @@ def _t_interval_merge(raw: str) -> dict[str, Any]:
     return {"sql": sql, "status": "valid", "task_id": tid}
 
 
-# --- 12. Half-Open Interval Overlap Detection ---
+# --- Half-Open Interval Overlap Detection ---
 def _t_interval_overlap(raw: str) -> dict[str, Any]:
     tid = "std-sql-interval-overlap-detect"
     sp = _sloads(raw).get("interval_overlap")
@@ -547,6 +341,7 @@ def _t_interval_overlap(raw: str) -> dict[str, Any]:
     e_c = _ident(sp.get("end_col"))
     if (
         not all((tbl, id_c, res_c, s_c, e_c))
+        or res_c.lower() in ("left_id", "right_id")
         or len({id_c.lower(), res_c.lower(), s_c.lower(), e_c.lower()}) != 4  # type: ignore[union-attr]
     ):
         return _err(tid, "invalid", "BAD_OVERLAP_SPEC")
@@ -560,7 +355,7 @@ def _t_interval_overlap(raw: str) -> dict[str, Any]:
     return {"half_open": True, "sql": sql, "status": "valid", "task_id": tid}
 
 
-# --- 13. Keyset Cursor Pagination ---
+# --- Keyset Cursor Pagination ---
 def _t_keyset(raw: str) -> dict[str, Any]:
     tid = "std-sql-keyset-cursor-pagination"
     sp = _sloads(raw).get("keyset_page")
@@ -588,7 +383,7 @@ def _t_keyset(raw: str) -> dict[str, Any]:
     return {"direction": direction, "page_size": limit, "sql": sql, "status": "valid", "task_id": tid}
 
 
-# --- 14. Moving Weighted VWAP ---
+# --- Moving Weighted VWAP ---
 def _t_vwap(raw: str) -> dict[str, Any]:
     tid = "std-sql-moving-weighted-vwap"
     sp = _sloads(raw).get("vwap_spec")
@@ -618,7 +413,7 @@ def _t_vwap(raw: str) -> dict[str, Any]:
     return {"sql": sql, "status": "valid", "task_id": tid, "window_trades": win}
 
 
-# --- 15. NTILE Quartile / Quantile Buckets ---
+# --- NTILE Quartile / Quantile Buckets ---
 def _t_ntile(raw: str) -> dict[str, Any]:
     tid = "std-sql-ntile-quartile-buckets"
     sp = _sloads(raw).get("ntile_spec")
@@ -648,61 +443,17 @@ def _t_ntile(raw: str) -> dict[str, Any]:
     return {"buckets": buckets, "sql": sql, "status": "valid", "task_id": tid}
 
 
-# --- 16. Portable CASE Conditional Aggregation Pivot ---
-def _t_pivot(raw: str) -> dict[str, Any]:
-    tid = "std-sql-pivot-conditional-agg"
-    sp = _sloads(raw).get("pivot_spec")
-    if sp is None or sp == {}:
-        return _err(tid, "needs_more_data", "MISSING_SPEC")
-    if not isinstance(sp, dict):
-        return _err(tid, "invalid", "BAD_SPEC")
-    tbl = _ident(sp.get("table"))
-    gcol = _ident(sp.get("group_col"))
-    pcol = _ident(sp.get("pivot_col"))
-    mcol = _ident(sp.get("measure_col"))
-    vals = sp.get("values")
-    if isinstance(vals, list) and len(vals) == 0:
-        return _err(tid, "needs_more_data", "EMPTY_PIVOT_VALUES")
-    if (
-        not all((tbl, gcol, pcol, mcol))
-        or len({gcol.lower(), pcol.lower(), mcol.lower()}) != 3  # type: ignore[union-attr]
-        or not isinstance(vals, list)
-        or len(vals) > MAX_LIST
-    ):
-        return _err(tid, "invalid", "BAD_PIVOT_SPEC")
-    seen: set[str] = set()
-    agg_parts: list[str] = []
-    out_cols: list[str] = []
-    for v in vals:
-        if not isinstance(v, str) or not re.fullmatch(r"[A-Za-z0-9_]{1,32}", v) or v.lower() in seen:
-            return _err(tid, "invalid", "BAD_PIVOT_VALUE")
-        seen.add(v.lower())
-        alias = f"val_{v.lower()}"
-        if alias == gcol.lower():  # type: ignore[union-attr]
-            return _err(tid, "invalid", "BAD_PIVOT_VALUE")
-        out_cols.append(alias)
-        agg_parts.append(f"SUM(CASE WHEN {pcol} = {_sql_str(v)} THEN {mcol} ELSE 0 END) AS {alias}")
-    sql = f"SELECT {gcol}, {', '.join(agg_parts)} FROM {tbl} GROUP BY {gcol} ORDER BY {gcol} ASC;"
-    return {"pivot_columns": out_cols, "sql": sql, "status": "valid", "task_id": tid}
-
-
 DISPATCH = {
     "std-sql-anti-join-not-exists": _t_anti_join,
-    "std-sql-batch-chunk-delete-sql": _t_batch_delete,
     "std-sql-calendar-spine-left-join": _t_calendar_spine,
     "std-sql-cumulative-pareto-8020": _t_pareto,
-    "std-sql-data-masking-view-gen": _t_masking_view,
-    "std-sql-dedup-latest-tiebreak": _t_dedup,
     "std-sql-first-last-value-frame": _t_first_last,
-    "std-sql-full-outer-reconcile": _t_reconcile,
-    "std-sql-funnel-ordered-steps": _t_funnel,
     "std-sql-gaps-and-islands": _t_gaps_islands,
     "std-sql-interval-coalesce-merge": _t_interval_merge,
     "std-sql-interval-overlap-detect": _t_interval_overlap,
     "std-sql-keyset-cursor-pagination": _t_keyset,
     "std-sql-moving-weighted-vwap": _t_vwap,
     "std-sql-ntile-quartile-buckets": _t_ntile,
-    "std-sql-pivot-conditional-agg": _t_pivot,
 }
 
 
