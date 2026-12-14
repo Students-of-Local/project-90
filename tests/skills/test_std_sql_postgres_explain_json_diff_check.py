@@ -143,5 +143,98 @@ class TestSuite19SqlEngineeringStandards(unittest.TestCase):
         self.assertEqual({c["task_id"] for c in held}, set(mf["fulfills"]))
 
 
+    def _checked(self, index, payload, status="valid"):
+        import importlib.util
+
+        def load(script):
+            spec = importlib.util.spec_from_file_location("suite19_" + script.stem, script)
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+            return module
+
+        render, check = load(RENDER), load(CHECK)
+        raw = payload if isinstance(payload, str) else json.dumps(payload)
+        task = json.loads((SKILL_DIR / "manifest.json").read_text())["fulfills"][index]
+        prompt = f"TASK: {task}\nBEGIN_DOC\n{raw}\nEND_DOC"
+        if status == "unroutable":
+            with self.assertRaises(ValueError):
+                render.render(prompt)
+            self.assertTrue(check.check_runtime(raw, json.dumps(render.DISPATCH[task](raw))))
+            return
+        result = render.render(prompt)
+        obj = json.loads(result)
+        self.assertEqual(obj["status"], status)
+        self.assertEqual(check.check_runtime(raw, result), [])
+        target = next(k for k in obj if k not in {"task_id", "status"})
+        obj[target] = None
+        self.assertTrue(check.check_runtime(raw, json.dumps(obj)))
+        return json.loads(result)
+
+    def test_reject_missing_and_ambiguous_routes(self):
+        for raw in ("{}", '{"dep_ddl":"","dep_ddl":""}', '{"dep_ddl":"","tx_blocks":[]}'):
+            self._checked(1, raw, "unroutable")
+
+    def test_sqlite_rows_survive_expansion(self):
+        schema = "CREATE TABLE a(id INTEGER, x TEXT); CREATE TABLE b(id INTEGER, y TEXT);"
+        db = sqlite3.connect(":memory:")
+        self.addCleanup(db.close)
+        db.executescript(schema + "INSERT INTO a VALUES(1,'a'),(2,'b'); INSERT INTO b VALUES(2,'c'),(3,'d');")
+        for kind in ("LEFT", "RIGHT", "FULL"):
+            sql = f"SELECT DISTINCT * FROM a {kind} JOIN b USING(id) ORDER BY id"
+            rew = self._checked(4, {"schema_ddl": schema, "star_sql": sql})["expanded_sql"]
+            self.assertNotIn("*", rew)
+            if kind == "LEFT" or sqlite3.sqlite_version_info >= (3, 39, 0):
+                self.assertEqual(db.execute(rew).fetchall(), db.execute(sql).fetchall())
+        if sqlite3.sqlite_version_info >= (3, 39, 0):
+            sql = "SELECT a.*, b.* FROM a FULL JOIN b USING(id) ORDER BY id"
+            actual = self._checked(4, {"schema_ddl": schema, "star_sql": sql})["expanded_sql"]
+            self.assertEqual(db.execute(actual).fetchall(), db.execute(sql).fetchall())
+        ddl = "CREATE TABLE IF NOT EXISTS t(k TEXT PRIMARY KEY, v INTEGER\nNOT NULL) WITHOUT ROWID;"
+        strict = self._checked(7, {"sqlite_loose_ddl": ddl})["strict_ddl"]
+        db.execute(strict)
+        db.execute(strict)
+        self.assertEqual(db.execute("PRAGMA table_list('t')").fetchone()[4:6], (1, 1))
+        with self.assertRaises(sqlite3.IntegrityError):
+            db.execute("INSERT INTO t VALUES ('key', NULL)")
+
+    def test_sql_structure_ignores_text(self):
+        for i, key, literal in [(12, "null", "x=NULL"), (13, "money", "price FLOAT"),
+                                (14, "tz", "CURRENT_DATE"), (15, "div", "a/b")]:
+            sql = "SELECT $tag$" + literal + "$tag$ AS note /* outer /* inner */ " + literal + " */"
+            self.assertEqual(self._checked(i, {key + "_audit_sql": sql})["rewritten_sql"], sql)
+        d = self._checked(3, {"tx_blocks": ["SELECT 'UPDATE x SET a=1; UPDATE y SET a=2;';",
+                                           "UPDATE y SET a=2; UPDATE x SET a=1;"]})
+        self.assertFalse(d["deadlock_risk"])
+        ddl = "CREATE TABLE t(x TEXT DEFAULT 'NOT NULL');"
+        self.assertTrue(self._checked(5, {"arrow_ddl": ddl})["fields"][0]["nullable"])
+        self.assertIn("Option<", self._checked(6, {"rust_ddl": ddl})["fields"][0]["rust_type"])
+        self.assertEqual(self._checked(2, {"fk_audit_ddl": "CREATE TABLE t(x TEXT DEFAULT 'REFERENCES a(id)');"})["unindexed_fks"], [])
+
+    def test_range_precision_and_name_collisions(self):
+        raw = '{"check_rules":[{"kind":"range","column":"n","min":0.1000000000000000000001}]}'
+        self.assertIn("0.1000000000000000000001", self._checked(8, raw)["constraints"][0])
+        self._checked(8, raw.replace("}]}", ',"max":0.1}]}'), "invalid")
+        self._checked(11, {"index_predicates": [{"table": name, "column": "t", "op": "@>"} for name in ("a", "A")]}, "invalid")
+        self._checked(9, {"partition_spec": {"table": "t"*60, "pk": "id", "partition_key": "ts",
+                                               "start_month": "2026-01", "months": 2}}, "invalid")
+        policy = self._checked(10, {"rls_spec": {"ddl": "CREATE TABLE docs.t(tenant_id INT);", "tenant_column": "tenant_id"}})
+        self.assertIn("CREATE POLICY t_tenant_isolation ON docs.t", policy["statements"][2])
+
+    def test_rewrites_preserve_type_modifiers_and_guard_denominator(self):
+        ts = self._checked(14, {"tz_audit_sql": "CREATE TABLE t(ts TIMESTAMP(3) WITHOUT TIME ZONE);"})
+        self.assertIn("TIMESTAMPTZ(3)", ts["rewritten_sql"])
+        money = self._checked(13, {"money_audit_sql": "CREATE TABLE t(price FLOAT(24));"})
+        self.assertEqual(money["rewritten_sql"], "CREATE TABLE t(price DECIMAL(18,2));")
+        sql = "SELECT SUM(COALESCE(q,0))/COUNT(*) FROM vals"
+        query = self._checked(15, {"div_audit_sql": sql})["rewritten_sql"]
+        self.assertIn("NULLIF(COUNT(*)", query)
+        db = sqlite3.connect(":memory:")
+        self.addCleanup(db.close)
+        db.execute("CREATE TABLE vals(q INT)")
+        self.assertEqual(db.execute(query).fetchone(), (None,))
+        db.execute("INSERT INTO vals VALUES(3),(NULL)")
+        self.assertEqual(db.execute(query).fetchone(), (1.5,))
+
+
 if __name__ == "__main__":
     unittest.main()

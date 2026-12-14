@@ -87,7 +87,14 @@ def _tokenize_sql_segments(sql: str) -> list[tuple[str, str]]:
 
     while i < n:
         ch = sql[i]
-        if ch == "'":
+        if ch == "$" and (tag := re.compile(r"\$(?:[A-Za-z_]\w*)?\$", re.ASCII).match(sql, i)):
+            flush_code()
+            delim = tag.group()
+            close = sql.find(delim, tag.end())
+            j = n if close < 0 else close + len(delim)
+            segs.append(("sq", sql[i:j]))
+            i = j
+        elif ch == "'":
             flush_code()
             j = i + 1
             while j < n:
@@ -121,8 +128,16 @@ def _tokenize_sql_segments(sql: str) -> list[tuple[str, str]]:
             i = j
         elif ch == "/" and i + 1 < n and sql[i + 1] == "*":
             flush_code()
-            j = sql.find("*/", i + 2)
-            j = n if j == -1 else j + 2
+            depth, j = 1, i + 2
+            while j < n and depth:
+                if sql.startswith("/*", j):
+                    depth += 1
+                    j += 2
+                elif sql.startswith("*/", j):
+                    depth -= 1
+                    j += 2
+                else:
+                    j += 1
             segs.append(("comment", sql[i:j]))
             i = j
         else:
@@ -130,6 +145,10 @@ def _tokenize_sql_segments(sql: str) -> list[tuple[str, str]]:
             i += 1
     flush_code()
     return segs
+
+
+def _sql_structure(sql: str) -> str:
+    return "".join(txt if kind == "code" else " " * len(txt) for kind, txt in _tokenize_sql_segments(sql))
 
 
 def _strip_sql_comments(sql: str) -> str:
@@ -185,9 +204,10 @@ def _parse_create_tables(ddl_raw: str) -> list[dict[str, Any]] | None:
     ddl = _strip_sql_comments(ddl_raw)
     tables: list[dict[str, Any]] = []
     pat = re.compile(r"CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?([A-Za-z_][A-Za-z0-9_.]*)\s*\(", re.I)
+    masked = _sql_structure(ddl)
     pos = 0
     while True:
-        m = pat.search(ddl, pos)
+        m = pat.search(masked, pos)
         if not m:
             break
         tname = m.group(1).lower()
@@ -231,17 +251,20 @@ def _parse_create_tables(ddl_raw: str) -> list[dict[str, Any]] | None:
             mc = re.match(
                 r"([A-Za-z_][A-Za-z0-9_]*)\s+([A-Za-z0-9_]+(?:\s*\([^)]*\))?(?:\s*\[\])?(?:\s+PRECISION|\s+WITH\s+TIME\s+ZONE|\s+WITHOUT\s+TIME\s+ZONE)?)(.*)",
                 item,
-                re.I,
+                re.I | re.S,
             )
             if not mc:
                 return None
             cname = mc.group(1).lower()
             ctype = re.sub(r"\s+", " ", mc.group(2).strip()).upper()
             rest = mc.group(3) or ""
-            not_null = bool(re.search(r"\bNOT\s+NULL\b|\bPRIMARY\s+KEY\b", rest, re.I))
-            if re.search(r"\bPRIMARY\s+KEY\b", rest, re.I):
+            if any(col["name"] == cname for col in cols):
+                return None
+            structural = _sql_structure(rest)
+            not_null = bool(re.search(r"\bNOT\s+NULL\b|\bPRIMARY\s+KEY\b", structural, re.I))
+            if re.search(r"\bPRIMARY\s+KEY\b", structural, re.I):
                 pks.append(cname)
-            mref = re.search(r"\bREFERENCES\s+([A-Za-z_][A-Za-z0-9_.]*)(?:\s*\(([^)]+)\))?(.*)", rest, re.I)
+            mref = re.search(r"\bREFERENCES\s+([A-Za-z_][A-Za-z0-9_.]*)(?:\s*\(([^)]+)\))?(.*)", structural, re.I)
             if mref:
                 fks.append({"columns": [cname], "ref_table": mref.group(1).lower(), "on_delete_cascade": bool(re.search(r"ON\s+DELETE\s+CASCADE", mref.group(3) or "", re.I))})
             cols.append({"name": cname, "type": ctype, "not_null": not_null, "rest": rest.strip()})
@@ -265,38 +288,41 @@ def _detect(raw: str) -> str | None:
     if not isinstance(d, dict):
         return None
     ks = set(d.keys())
+    matches = []
     if "plan_before" in ks or "plan_after" in ks:
-        return "std-sql-postgres-explain-json-diff"
+        matches.append("std-sql-postgres-explain-json-diff")
     if "dep_ddl" in ks:
-        return "std-sql-table-dependency-order"
+        matches.append("std-sql-table-dependency-order")
     if "fk_audit_ddl" in ks:
-        return "std-sql-foreign-key-cascade-audit"
+        matches.append("std-sql-foreign-key-cascade-audit")
     if "tx_blocks" in ks:
-        return "std-sql-deadlock-lock-order-audit"
+        matches.append("std-sql-deadlock-lock-order-audit")
     if "star_sql" in ks or "schema_ddl" in ks:
-        return "std-sql-select-star-expand"
+        matches.append("std-sql-select-star-expand")
     if "arrow_ddl" in ks:
-        return "std-sql-ddl-to-arrow-schema"
+        matches.append("std-sql-ddl-to-arrow-schema")
     if "rust_ddl" in ks:
-        return "std-sql-ddl-to-rust-serde-struct"
+        matches.append("std-sql-ddl-to-rust-serde-struct")
     if "sqlite_loose_ddl" in ks:
-        return "std-sql-sqlite-strict-table-ddl"
+        matches.append("std-sql-sqlite-strict-table-ddl")
     if "check_rules" in ks:
-        return "std-sql-check-constraint-synth"
+        matches.append("std-sql-check-constraint-synth")
     if "partition_spec" in ks:
-        return "std-sql-postgres-partition-ddl"
+        matches.append("std-sql-postgres-partition-ddl")
     if "rls_spec" in ks:
-        return "std-sql-postgres-rls-policy-gen"
+        matches.append("std-sql-postgres-rls-policy-gen")
     if "index_predicates" in ks:
-        return "std-sql-postgres-gin-gist-index"
+        matches.append("std-sql-postgres-gin-gist-index")
     if "null_audit_sql" in ks:
-        return "std-sql-null-three-valued-audit"
+        matches.append("std-sql-null-three-valued-audit")
     if "money_audit_sql" in ks:
-        return "std-sql-float-money-decimal-fix"
+        matches.append("std-sql-float-money-decimal-fix")
     if "tz_audit_sql" in ks:
-        return "std-sql-timestamp-tz-audit"
+        matches.append("std-sql-timestamp-tz-audit")
     if "div_audit_sql" in ks:
-        return "std-sql-weighted-avg-zero-div-safe"
+        matches.append("std-sql-weighted-avg-zero-div-safe")
+    if len(matches) == 1:
+        return matches[0]
     return None
 
 
@@ -306,7 +332,11 @@ def _validate_and_collect_scans(node: Any, scans: list[dict[str, str]]) -> bool:
     if not isinstance(node, dict) or not isinstance(node.get("Node Type"), str):
         return False
     ntype = node["Node Type"]
+    if not ntype.strip():
+        return False
     if "Scan" in ntype:
+        if any(scan["relation"] == str(node.get("Relation Name", "")) for scan in scans):
+            return False
         scans.append({"relation": str(node.get("Relation Name", "")), "node_type": ntype})
     for field in ("Shared Hit Blocks", "Shared Read Blocks", "Temp Read Blocks", "Temp Written Blocks"):
         if field in node:
@@ -395,7 +425,7 @@ def _t_dep_order(raw: str) -> dict[str, Any]:
     ddl_raw = d["dep_ddl"]
     if not isinstance(ddl_raw, str):
         return {"task_id": tid, "status": "invalid", "error": "NON_STRING_DDL"}
-    ddl = _strip_sql_comments(ddl_raw)
+    ddl = _sql_structure(ddl_raw)
     tables = _parse_create_tables(ddl)
     if tables is None:
         return {"task_id": tid, "status": "invalid", "error": "UNBALANCED_DDL"}
@@ -408,6 +438,8 @@ def _t_dep_order(raw: str) -> dict[str, Any]:
             if fk["ref_table"] != t["name"]:
                 nodes[t["name"]].add(fk["ref_table"])
     for mv in re.finditer(r"CREATE\s+(?:OR\s+REPLACE\s+)?VIEW\s+([A-Za-z_][A-Za-z0-9_.]*)\s+AS\s+([^;]+)", ddl, re.I):
+        if re.search(r"\bFROM\b[^;]*,", mv.group(2), re.I):
+            return {"task_id": tid, "status": "invalid", "error": "UNSUPPORTED_VIEW_SOURCE"}
         vname = mv.group(1).lower()
         if vname in nodes:
             return {"task_id": tid, "status": "invalid", "error": "DUPLICATE_DECLARATION"}
@@ -450,12 +482,14 @@ def _t_fk_audit(raw: str) -> dict[str, Any]:
     ddl_raw = d["fk_audit_ddl"]
     if not isinstance(ddl_raw, str):
         return {"task_id": tid, "status": "invalid", "error": "NON_STRING_DDL"}
-    ddl = _strip_sql_comments(ddl_raw)
+    ddl = _sql_structure(ddl_raw)
     tables = _parse_create_tables(ddl)
     if tables is None or not tables:
         return {"task_id": tid, "status": "invalid", "error": "MALFORMED_DDL"}
     idx_prefixes: dict[str, list[list[str]]] = {t["name"]: ([t["pks"]] if t["pks"] else []) for t in tables}
     for mi in re.finditer(r"CREATE\s+(?:UNIQUE\s+)?INDEX\s+(?:IF\s+NOT\s+EXISTS\s+)?[A-Za-z_][A-Za-z0-9_]*\s+ON\s+([A-Za-z_][A-Za-z0-9_.]*)\s*\(([^)]+)\)", ddl, re.I):
+        if re.match(r"\s*WHERE\b", ddl[mi.end():], re.I):
+            continue
         tbl = mi.group(1).lower()
         cols = [c.strip().split()[0].lower() for c in mi.group(2).split(",") if c.strip()]
         idx_prefixes.setdefault(tbl, []).append(cols)
@@ -516,7 +550,7 @@ def _t_deadlock(raw: str) -> dict[str, Any]:
     edges: dict[tuple[str, str], set[int]] = {}
     adj: dict[str, set[str]] = {}
     for idx, blk in enumerate(txs):
-        clean = _strip_sql_comments(blk)
+        clean = _sql_structure(blk)
         seq: list[str] = []
         for m in lock_pat.finditer(clean):
             tbl = (m.group(1) or m.group(2)).lower()
@@ -631,12 +665,29 @@ def _t_star_expand(raw: str) -> dict[str, Any]:
     if not ms:
         return {"task_id": tid, "status": "invalid", "error": "INVALID_SELECT_SQL"}
     proj_str, rest = ms.group(1), ms.group(2)
+    modifier = ""
+    prefix = re.match(r"(DISTINCT|ALL)\s+", proj_str, re.I)
+    if prefix:
+        modifier = prefix.group(1).upper() + " "
+        proj_str = proj_str[prefix.end():]
+        if re.match(r"ON\b", proj_str, re.I):
+            return {"task_id": tid, "status": "invalid", "error": "UNSUPPORTED_PROJECTION"}
     refs = _parse_from_clause(rest)
     if refs is None:
         return {"task_id": tid, "status": "invalid", "error": "UNSUPPORTED_FROM_CLAUSE"}
     for _, tn, _ in refs:
         if tn not in tmap:
             return {"task_id": tid, "status": "invalid", "error": "UNKNOWN_TABLE_IN_QUERY"}
+    if len({a for a, _, _ in refs}) != len(refs):
+        return {"task_id": tid, "status": "invalid", "error": "DUPLICATE_ALIAS"}
+    merged = set()
+    if any(keys for _, _, keys in refs):
+        if len(refs) != 2:
+            return {"task_id": tid, "status": "invalid", "error": "UNSUPPORTED_FROM_CLAUSE"}
+        merged = refs[1][2]
+        if not all(merged.issubset(tmap[t]) for _, t, _ in refs):
+            return {"task_id": tid, "status": "invalid", "error": "UNKNOWN_USING_COLUMN"}
+    # Unqualified USING columns retain the value from the unmatched side.
     alias_to_tbl = {al: tn for al, tn, _ in refs}
     expanded_items: list[str] = []
     for item in _split_top_level(proj_str, ","):
@@ -645,16 +696,17 @@ def _t_star_expand(raw: str) -> dict[str, Any]:
                 for col in tmap[tn]:
                     if col in skip_using:
                         continue
-                    expanded_items.append(f"{al}.{col}" if len(refs) > 1 else col)
+                    expanded_items.append(f"{al}.{col}" if len(refs) > 1 and col not in merged else col)
         elif re.fullmatch(r"([A-Za-z_][A-Za-z0-9_]*)\.\*", item):
             al = item[:-2].lower()
             if al not in alias_to_tbl:
                 return {"task_id": tid, "status": "invalid", "error": "UNKNOWN_ALIAS_STAR"}
             for col in tmap[alias_to_tbl[al]]:
-                expanded_items.append(f"{al}.{col}")
+                # SQLite expands the first source's USING key as the merged value.
+                expanded_items.append(col if col in merged and al == refs[0][0] else f"{al}.{col}")
         else:
             expanded_items.append(item)
-    expanded_sql = f"SELECT {', '.join(expanded_items)} FROM {rest}"
+    expanded_sql = f"SELECT {modifier}{', '.join(expanded_items)} FROM {rest}"
     return {"task_id": tid, "status": "valid", "expanded_columns": expanded_items, "expanded_sql": expanded_sql}
 
 
@@ -801,6 +853,9 @@ def _t_sqlite_strict(raw: str) -> dict[str, Any]:
         "TEXT": "TEXT", "VARCHAR": "TEXT", "CHAR": "TEXT", "DATETIME": "TEXT", "TIMESTAMP": "TEXT", "DATE": "TEXT",
         "BLOB": "BLOB", "BYTEA": "BLOB",
     }
+    layout = _sql_structure(d["sqlite_loose_ddl"])
+    prefix = "IF NOT EXISTS " if re.search(r"\bIF\s+NOT\s+EXISTS\b", layout, re.I) else ""
+    suffix = ", WITHOUT ROWID" if re.search(r"\bWITHOUT\s+ROWID\s*;?\s*$", layout, re.I) else ""
     col_defs = []
     for c in t["columns"]:
         base = re.sub(r"\s*\([^)]*\)", "", c["type"]).strip().upper()
@@ -813,14 +868,14 @@ def _t_sqlite_strict(raw: str) -> dict[str, Any]:
         col_defs.append(piece)
     for tc in t["table_constraints"]:
         col_defs.append(tc)
-    strict_ddl = f"CREATE TABLE {t['name']} ({', '.join(col_defs)}) STRICT;"
+    strict_ddl = f"CREATE TABLE {prefix}{t['name']} ({', '.join(col_defs)}) STRICT{suffix};"
     return {"task_id": tid, "status": "valid", "table": t["name"], "strict_ddl": strict_ddl}
 
 
 def _t_check_synth(raw: str) -> dict[str, Any]:
     tid = "std-sql-check-constraint-synth"
     try:
-        d = _sloads(raw)
+        d = json.loads(raw, parse_float=Decimal, parse_constant=_deny, object_pairs_hook=_nd)
     except Exception:
         return {"task_id": tid, "status": "invalid", "error": "INVALID_JSON"}
     if not isinstance(d, dict) or d.get("check_rules") is None:
@@ -831,6 +886,10 @@ def _t_check_synth(raw: str) -> dict[str, Any]:
     if not isinstance(rules, list):
         return {"task_id": tid, "status": "invalid", "error": "INVALID_RULES_LIST"}
     clauses = []
+    def numeric(value):
+        return (type(value) in (int, Decimal) and Decimal(value).is_finite()
+                and abs(Decimal(value).adjusted()) <= 1000)
+
     for r in rules:
         if not isinstance(r, dict) or "kind" not in r:
             return {"task_id": tid, "status": "invalid", "error": "MALFORMED_RULE"}
@@ -845,7 +904,7 @@ def _t_check_synth(raw: str) -> dict[str, Any]:
             col, lo, hi = r.get("column"), r.get("min"), r.get("max")
             if not isinstance(col, str) or not IDENT_RE.match(col) or (lo is None and hi is None):
                 return {"task_id": tid, "status": "invalid", "error": "INVALID_RANGE_RULE"}
-            if (lo is not None and not _is_num(lo)) or (hi is not None and not _is_num(hi)):
+            if (lo is not None and not numeric(lo)) or (hi is not None and not numeric(hi)):
                 return {"task_id": tid, "status": "invalid", "error": "NON_NUMERIC_BOUND"}
             if lo is not None and hi is not None and Decimal(str(lo)) > Decimal(str(hi)):
                 return {"task_id": tid, "status": "invalid", "error": "INVERTED_RANGE_BOUNDS"}
@@ -890,6 +949,8 @@ def _t_partition(raw: str) -> dict[str, Any]:
         return {"task_id": tid, "status": "needs_more_data", "error": "INCOMPLETE_PARTITION_SPEC"}
     if not (isinstance(tbl, str) and IDENT_RE.match(tbl) and isinstance(pk, str) and IDENT_RE.match(pk) and isinstance(pkey, str) and IDENT_RE.match(pkey)):
         return {"task_id": tid, "status": "invalid", "error": "INVALID_IDENTIFIER"}
+    if len(tbl) + 8 > 63 or max(len(pk), len(pkey)) > 63:
+        return {"task_id": tid, "status": "invalid", "error": "IDENTIFIER_TOO_LONG"}
     if pk.lower() == pkey.lower():
         return {"task_id": tid, "status": "invalid", "error": "OVERLAPPING_PK_AND_PARTITION_KEY"}
     if not _is_int(months) or not (1 <= months <= 24):
@@ -954,7 +1015,7 @@ def _t_rls(raw: str) -> dict[str, Any]:
     stmts = [
         f"ALTER TABLE {t['name']} ENABLE ROW LEVEL SECURITY;",
         f"ALTER TABLE {t['name']} FORCE ROW LEVEL SECURITY;",
-        f"CREATE POLICY {t['name']}_tenant_isolation ON {t['name']} USING ({expr}) WITH CHECK ({expr});",
+        f"CREATE POLICY {t['name'].split('.')[-1]}_tenant_isolation ON {t['name']} USING ({expr}) WITH CHECK ({expr});",
     ]
     return {"task_id": tid, "status": "valid", "table": t["name"], "tenant_column": tcol.lower(), "statements": stmts}
 
@@ -989,9 +1050,11 @@ def _t_pg_index(raw: str) -> dict[str, Any]:
         else:
             return {"task_id": tid, "status": "invalid", "error": "UNSUPPORTED_OPERATOR"}
         iname = f"idx_{tbl}_{col}_{method.lower()}"
-        if iname in seen_names:
+        if len(iname) > 63:
+            return {"task_id": tid, "status": "invalid", "error": "IDENTIFIER_TOO_LONG"}
+        if iname.lower() in seen_names:
             return {"task_id": tid, "status": "invalid", "error": "DUPLICATE_INDEX_NAME"}
-        seen_names.add(iname)
+        seen_names.add(iname.lower())
         ddls.append({"method": method, "ddl": f"CREATE INDEX {iname} ON {tbl} USING {method} ({col});"})
     return {"task_id": tid, "status": "valid", "indexes": ddls}
 
@@ -1011,9 +1074,9 @@ def _t_null_audit(raw: str) -> dict[str, Any]:
 
     def _rw(seg: str) -> str:
         out = seg
-        if re.search(r"(?<![!<>])\s*=\s*NULL\b", out, re.I):
+        if re.search(r"(?<![!<>=])\s*={1,2}\s*NULL\b", out, re.I):
             findings.add("EQ_NULL")
-            out = re.sub(r"(?<![!<>])\s*=\s*NULL\b", " IS NULL", out, flags=re.I)
+            out = re.sub(r"(?<![!<>=])\s*={1,2}\s*NULL\b", " IS NULL", out, flags=re.I)
         if re.search(r"\s*(?:!=|<>)\s*NULL\b", out, re.I):
             findings.add("NEQ_NULL")
             out = re.sub(r"\s*(?:!=|<>)\s*NULL\b", " IS NOT NULL", out, flags=re.I)
@@ -1055,7 +1118,7 @@ def _t_money_fix(raw: str) -> dict[str, Any]:
                 return f"{cname} DECIMAL(18,2)"
             return m.group(0)
 
-        return re.sub(r"\b([A-Za-z_][A-Za-z0-9_]*)\s+(?:DOUBLE\s+PRECISION|FLOAT8|FLOAT4|FLOAT|REAL)\b", _rep_col, seg, flags=re.I)
+        return re.sub(r"\b([A-Za-z_][A-Za-z0-9_]*)\s+(?:DOUBLE\s+PRECISION|FLOAT8|FLOAT4|FLOAT|REAL)\b(?:\s*\(\s*\d+\s*\))?", _rep_col, seg, flags=re.I)
 
     rewritten = _transform_sql_code(sql, _rw)
     return {"task_id": tid, "status": "valid", "flagged_columns": sorted(flagged), "has_float_money": bool(flagged), "rewritten_sql": rewritten}
@@ -1073,13 +1136,13 @@ def _t_tz_audit(raw: str) -> dict[str, Any]:
     if not isinstance(sql, str) or not re.search(r"\b(CREATE\s+TABLE|SELECT|ALTER\s+TABLE)\b", _strip_sql_comments(sql), re.I):
         return {"task_id": tid, "status": "invalid", "error": "UNRECOGNIZED_SQL"}
     findings: set[str] = set()
-    naive_ts_re = re.compile(r"\bTIMESTAMP\b(?!\s*(?:\(\s*\d+\s*\)\s*)?WITH\s+TIME\s+ZONE)(?:\s*\(\s*\d+\s*\))?(?:\s+WITHOUT\s+TIME\s+ZONE)?", re.I)
+    naive_ts_re = re.compile(r"\bTIMESTAMP\b(?!\s*(?:\(\s*\d+\s*\)\s*)?WITH\s+TIME\s+ZONE)(?:\s*(\(\s*\d+\s*\)))?(?:\s+WITHOUT\s+TIME\s+ZONE)?", re.I)
 
     def _rw(seg: str) -> str:
         out = seg
         if naive_ts_re.search(out):
             findings.add("NAIVE_TIMESTAMP")
-            out = naive_ts_re.sub("TIMESTAMPTZ", out)
+            out = naive_ts_re.sub(lambda m: "TIMESTAMPTZ" + (m.group(1) or ""), out)
         if re.search(r"\bNOW\s*\(\s*\)", out, re.I):
             findings.add("LOCAL_NOW")
             out = re.sub(r"\bNOW\s*\(\s*\)", "CURRENT_TIMESTAMP", out, flags=re.I)
@@ -1103,14 +1166,19 @@ def _t_div_safe(raw: str) -> dict[str, Any]:
     sql = d["div_audit_sql"]
     if not isinstance(sql, str) or not re.search(r"\bSELECT\b", _strip_sql_comments(sql), re.I):
         return {"task_id": tid, "status": "invalid", "error": "NOT_A_SELECT_QUERY"}
+    # Operands are identifiers or calls with at most one level of inner calls.
     rewrites = 0
-    expr_pat = re.compile(r"([A-Za-z_][A-Za-z0-9_.]*(?:\([^)]*\))?)\s*/\s*([A-Za-z_][A-Za-z0-9_.]*(?:\([^)]*\))?)")
+    operand = r"[A-Za-z_][A-Za-z0-9_.]*(?:\((?:[^()/]|\([^()/]*\))*\))?"
+    expr_pat = re.compile(rf"(?<![\w.])({operand})\s*/\s*({operand})(?![\w.(])")
+    for code in (text for kind, text in _tokenize_sql_segments(sql) if kind == "code"):
+        if sum(1 for _ in expr_pat.finditer(code)) != code.count("/"):
+            return {"task_id": tid, "status": "invalid", "error": "UNSUPPORTED_DIVISION"}
 
     def _rw(seg: str) -> str:
         def _rep_div(m: re.Match[str]) -> str:
             nonlocal rewrites
             num, den = m.group(1).strip(), m.group(2).strip()
-            if "NULLIF" in den.upper():
+            if den.upper().startswith("NULLIF("):
                 return m.group(0)
             rewrites += 1
             return f"CAST({num} AS DOUBLE PRECISION) / NULLIF({den}, 0)"
@@ -1162,6 +1230,8 @@ def _parse_envelope(text: str) -> tuple[str | None, str | None, str | None]:
         return None, None, "FIX: missing closing 'END_DOC' line."
     if len(end_positions) > 1 or end_positions[0] != len(lines) - 1:
         return None, None, "FIX: stop immediately after the first and only 'END_DOC' line."
+    if any(ln.strip() == "BEGIN_DOC" or ln.startswith("TASK:") for ln in lines[2:-1]):
+        return None, None, "FIX: return a single envelope."
     return tid, "\n".join(lines[2 : end_positions[0]]), None
 
 
@@ -1170,7 +1240,9 @@ def render(text: str) -> str:
     if err is not None or tid is None or body is None:
         raise ValueError(err or "FIX: invalid envelope")
     det = _detect(body)
-    if det is not None and det != tid:
+    if det is None:
+        raise ValueError("FIX: expected one JSON object with one unambiguous SQL task.")
+    if det != tid:
         raise ValueError(f"FIX: input matches task {det!r}, not {tid!r}. Update line 1 to 'TASK: {det}'.")
     return json.dumps(DISPATCH[tid](body), sort_keys=True, ensure_ascii=False)
 
