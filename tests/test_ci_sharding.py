@@ -119,7 +119,10 @@ class CIShardingTests(unittest.TestCase):
         rollup = self.workflow()["jobs"]["check"]
         self.assertEqual(rollup["if"], "always()")
         step, = rollup["steps"]
-        passing = dict(SCAN_RESULT="success", VERIFY_RESULT="success", LEASE_RESULT="success")
+        sources = {"SCAN_RESULT": "security-and-virus-scan", "VERIFY_RESULT": "verify", "LEASE_RESULT": "lease-check"}
+        self.assertCountEqual(rollup["needs"], sources.values())
+        self.assertEqual(step["env"], {key: "${{ needs." + name + ".result }}" for key, name in sources.items()})
+        passing = dict.fromkeys(sources, "success")
         for key in (None, *passing):
             with self.subTest(cancelled=key):
                 env = {**passing, key: "cancelled"} if key else passing
