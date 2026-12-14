@@ -19,12 +19,6 @@ Copy the complete original JSON object into `input` verbatim without editing, fi
 ## Examples
 
 Input
-{"manning_flow":{"shape":"rectangular","width_m":3,"depth_m":1.2,"slope":0.002,"n":0.015}}
-
-Output
-{"task_id":"std-hydrology-manning-open-channel","input":{"manning_flow":{"shape":"rectangular","width_m":3,"depth_m":1.2,"slope":0.002,"n":0.015}}}
-
-Input
 {"gum_uncert":{"type_a_samples":[11,12,9,14]}}
 
 Output
