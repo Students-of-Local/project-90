@@ -152,5 +152,15 @@ class TestWaveChmodSymbolicCalc(unittest.TestCase):
         self.assertFalse(run_checker(CHECKER, "grade", unparseable, "644 rw-r--r--").passed)
 
 
+    def test_grade_requires_the_exact_single_line(self) -> None:
+        case = self.dev[0]
+        good = case["expected"]
+        self.assertTrue(run_checker(CHECKER, "grade", case, good).passed)
+        for bad in (f"{good} done.", f"{good}\nTODO", " ".join(reversed(good.split())), f"Answer: {good}"):
+            result = run_checker(CHECKER, "grade", case, bad)
+            self.assertFalse(result.passed, f"grade should reject {bad!r}")
+            self.assertIn("exactly", result.output)
+
+
 if __name__ == "__main__":
     unittest.main()

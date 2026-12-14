@@ -128,8 +128,11 @@ def check_grade(case: dict[str, Any], output: str) -> list[str]:
             f"FAIL: rules compute {gt_octal} {gt_rwx}, but got {cand['octal']} {cand['rwx']}"
         )
     expected = str(case.get("expected", "")).strip()
-    if expected and expected != " ".join(gt):
-        errors.append(f"FAIL: expected {expected!r} but the rules compute {' '.join(gt)!r}")
+    rendered = " ".join(gt)
+    if expected and expected != rendered:
+        errors.append(f"FAIL: expected {expected!r} but the rules compute {rendered!r}")
+    if cand["ok"] and output.strip() != rendered:
+        errors.append(f"FAIL: output must be exactly {rendered!r}, one line, with no extra text (got {output.strip()!r})")
     return errors
 
 
