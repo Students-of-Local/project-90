@@ -43,3 +43,15 @@ Input
 
 Output
 {"task_id":"std-sql-postgres-gin-gist-index","input":{"schema":"catalog","index_predicates":null}}
+
+Input
+{"fk_audit_ddl":"CREATE TABLE venues (id INT PRIMARY KEY); CREATE TABLE booths (id INT PRIMARY KEY, venue_id INT REFERENCES venues(id));"}
+
+Output
+{"task_id":"std-sql-foreign-key-cascade-audit","input":{"fk_audit_ddl":"CREATE TABLE venues (id INT PRIMARY KEY); CREATE TABLE booths (id INT PRIMARY KEY, venue_id INT REFERENCES venues(id));"}}
+
+Input
+{"tx_blocks":["BEGIN; UPDATE racks SET qty=5; COMMIT;"]}
+
+Output
+{"task_id":"std-sql-deadlock-lock-order-audit","input":{"tx_blocks":["BEGIN; UPDATE racks SET qty=5; COMMIT;"]}}
