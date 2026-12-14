@@ -65,8 +65,12 @@ jobs:
         if: steps.clamav-scope.outputs.run_clamav == 'true'
         run: clamscan --recursive --infected --no-summary skills/ skill/
 
-  verify:
-    name: "Stage 2: Unit Tests, P90 Certification & Catalog Integrity"
+  unit-tests:
+    name: "Stage 2a: Unit Tests (shard ${{ matrix.shard }}/8)"
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -81,13 +85,42 @@ jobs:
       - name: Run unit tests in parallel (checkers, adversarial security tests, search & cert gates)
         env:
           P90_REQUIRE_SDK: "1"
-        # test_every_certified_skill_passes_and_cli_exits_zero invokes `p90 audit-honesty` on every certified skill,
-        # which the immediately following `p90 audit-honesty` step runs over all skills (certified and draft alike).
-        run: python3 scripts/run_tests_parallel.py --exclude test_every_certified_skill_passes_and_cli_exits_zero
+        # The honesty matrix covers every certified and draft skill.
+        run: python3 scripts/run_tests_parallel.py --exclude test_every_certified_skill_passes_and_cli_exits_zero --shard-index ${{ matrix.shard }} --shard-count 8
+
+  honesty-audit:
+    name: "Stage 2b: Honesty Audit (shard ${{ matrix.shard }}/8)"
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Audit every skill's scripts and files for honesty faults
+        run: PYTHONPATH=src python3 -m p90 audit-honesty --workers 4 --shard-index ${{ matrix.shard }} --shard-count 8
+
+  verify:
+    name: "Stage 2: Unit Tests, P90 Certification & Catalog Integrity"
+    needs: [unit-tests, honesty-audit]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+      - name: Install the factory SDKs so their adapter tests run instead of skipping
+        run: python3 -m pip install -e '.[factory]'
       - name: Validate Project 90 manifests, toaster budgets, fulfills links, and splits
         run: PYTHONPATH=src python3 -m p90 verify
-      - name: Audit every skill's scripts and files for honesty faults
-        run: PYTHONPATH=src python3 -m p90 audit-honesty --workers 4
       - name: Verify all certified monorepo skills pass Stage 1 + Stage 2 p90 certify
         run: |
           PYTHONPATH=src python3 -m p90 certify conventional-commit

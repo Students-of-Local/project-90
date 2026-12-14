@@ -134,8 +134,18 @@ def _cmd_audit_honesty(args: argparse.Namespace) -> int:
     if workers < 1:
         print("Error: --workers must be >= 1", file=sys.stderr)
         return 2
+    if args.shard_count < 1 or not 0 <= args.shard_index < args.shard_count:
+        print("Error: require --shard-count >= 1 and 0 <= --shard-index < --shard-count", file=sys.stderr)
+        return 2
     root = repo_root()
     targets = args.skills or discover_skills(root)
+    label = "audit-honesty"
+    if args.shard_count > 1:
+        targets = sorted(targets)[args.shard_index::args.shard_count]
+        label += f" [shard {args.shard_index}/{args.shard_count}]"
+    elif not targets:
+        print("Error: no skills discovered", file=sys.stderr)
+        return 1
     max_workers = min(workers, max(1, os.cpu_count() or 1), max(1, len(targets)))
     if max_workers <= 1 or len(targets) <= 1:
         reports = [audit_skill_honesty(sid, root, max_cases=args.max_cases, seed=args.seed) for sid in targets]
@@ -158,7 +168,7 @@ def _cmd_audit_honesty(args: argparse.Namespace) -> int:
             loc = f"{f.file}:{f.line}" if f.line else f.file
             print(f"  - [{f.severity} {f.code}] {loc}: {f.message}")
             print(f"    FIX: {f.fix}")
-    print(f"audit-honesty: {sum(r.passed for r in reports)}/{len(reports)} skills honest")
+    print(f"{label}: {sum(r.passed for r in reports)}/{len(reports)} skills honest")
     return 0 if all_passed else 1
 
 
@@ -767,6 +777,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_hon.add_argument("--max-cases", type=int, default=None, help="Audit a seeded sample of this many cases (>= 2)")
     p_hon.add_argument("--seed", type=int, default=None, help="Seed for deterministic sampling and probe tokens")
     p_hon.add_argument("--workers", type=int, default=4, help="Max concurrent skill workers (default: 4, order preserved)")
+    p_hon.add_argument("--shard-index", type=int, default=0, help="Zero-based shard index")
+    p_hon.add_argument("--shard-count", type=int, default=1, help="Number of shards")
     p_hon.set_defaults(func=_cmd_audit_honesty)
 
     sub.add_parser("verify", help="Run Stage 1 security scan + validate manifests, toaster budgets, and splits").set_defaults(func=_cmd_verify)
