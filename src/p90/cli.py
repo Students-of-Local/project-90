@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import concurrent.futures
 import dataclasses
 import json
 import os
@@ -129,9 +130,23 @@ def _cmd_audit_honesty(args: argparse.Namespace) -> int:
     if args.max_cases is not None and args.max_cases < 2:
         print("Error: --max-cases must be >= 2", file=sys.stderr)
         return 2
+    workers = getattr(args, "workers", 4)
+    if workers < 1:
+        print("Error: --workers must be >= 1", file=sys.stderr)
+        return 2
     root = repo_root()
     targets = args.skills or discover_skills(root)
-    reports = [audit_skill_honesty(sid, root, max_cases=args.max_cases, seed=args.seed) for sid in targets]
+    max_workers = min(workers, max(1, os.cpu_count() or 1), max(1, len(targets)))
+    if max_workers <= 1 or len(targets) <= 1:
+        reports = [audit_skill_honesty(sid, root, max_cases=args.max_cases, seed=args.seed) for sid in targets]
+    else:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as pool:
+            reports = list(
+                pool.map(
+                    lambda sid: audit_skill_honesty(sid, root, max_cases=args.max_cases, seed=args.seed),
+                    targets,
+                )
+            )
     all_passed = all(r.passed for r in reports)
     if args.json:
         print(json.dumps({"passed": all_passed, "reports": [r.to_dict() for r in reports]}, ensure_ascii=False, indent=2))
@@ -751,6 +766,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_hon.add_argument("--json", action="store_true")
     p_hon.add_argument("--max-cases", type=int, default=None, help="Audit a seeded sample of this many cases (>= 2)")
     p_hon.add_argument("--seed", type=int, default=None, help="Seed for deterministic sampling and probe tokens")
+    p_hon.add_argument("--workers", type=int, default=4, help="Max concurrent skill workers (default: 4, order preserved)")
     p_hon.set_defaults(func=_cmd_audit_honesty)
 
     sub.add_parser("verify", help="Run Stage 1 security scan + validate manifests, toaster budgets, and splits").set_defaults(func=_cmd_verify)
