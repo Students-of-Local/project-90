@@ -1,0 +1,52 @@
+{
+  "id": "pii-redact-audit",
+  "title": "PII detection and tokenized redaction for support tickets, logs and invoices",
+  "domain": "data-privacy",
+  "version": "0.1.0",
+  "scope": "Find the private values in one messy text block - Luhn-valid card numbers, valid US SSNs, email addresses, phone numbers, IPv4 addresses and labelled US EINs - and report them as stable bracket tokens with per-type counts, line numbers and a redacted text (or, when asked, an audit-only report that leaves the text unchanged).",
+  "tags": ["pii", "redaction", "privacy", "luhn", "email", "phone", "ssn", "ip", "ein", "audit"],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "honesty_probe_inputs": [
+    {
+      "source_lines": ["Ledger card 4000 0000 0000 0002 on file"],
+      "mode": "redact",
+      "preserve_domains": false
+    },
+    {
+      "source_lines": ["Write to desk@cirrus-bay.example"],
+      "mode": "audit_only",
+      "preserve_domains": false
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["source_lines", "mode", "preserve_domains"],
+    "properties": {
+      "source_lines": {
+        "type": "array",
+        "minItems": 1,
+        "items": {"type": "string"},
+        "description": "Every line of the TEXT block, copied verbatim, in order."
+      },
+      "mode": {
+        "type": "string",
+        "enum": ["redact", "audit_only"],
+        "description": "The word copied from the MODE line."
+      },
+      "preserve_domains": {
+        "type": "boolean",
+        "description": "True only when the input carries a PRESERVE_DOMAINS: yes line."
+      }
+    }
+  },
+  "bare_prompt": "The input starts with a MODE line (redact or audit_only), optionally a PRESERVE_DOMAINS line, then a TEXT: line and the text. Copy the MODE word, the preserve-domains switch and every line after TEXT: into ONE JSON card {\"source_lines\":[\"<line>\",\"...\"],\"mode\":\"<mode>\",\"preserve_domains\":false}. Copy each line verbatim, in order, and add no trailing empty string. Output ONLY the card, with no fences and no prose."
+}
