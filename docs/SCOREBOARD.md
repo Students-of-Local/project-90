@@ -4,10 +4,10 @@
 
 ## Progress Toward the 90%
 
-- **Status:** P90 Certified: 37 tasks (36 skills) · 10,968 awaiting tests
-- **Cataloged repetitive tasks:** 11,005 across 72 domains ([`registry/tasks.json`](../registry/tasks.json) + [`registry/domains/`](../registry/domains))
-- **Verified 0-failure skills (held-out):** 36
-- **Total blind distilled trials run (certified skills):** 1485 (0 failures)
+- **Status:** P90 Certified: 42 tasks (41 skills) · 10,968 awaiting tests
+- **Cataloged repetitive tasks:** 11,010 across 73 domains ([`registry/tasks.json`](../registry/tasks.json) + [`registry/domains/`](../registry/domains))
+- **Verified 0-failure skills (held-out):** 41
+- **Total blind distilled trials run (certified skills):** 1755 (0 failures)
 - **Promotion bar:** `<= 3B` parameters, blind `heldout.jsonl`, **0 failures** across all seeds.
 
 ## Held-Out A/B Results (Bare vs. Distilled)
@@ -24,6 +24,7 @@
 | `datetime-normalize` | `data-extract` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 17/51 (33.3%) | 51/51 (100.0%) | +66.7 pp | 0 | 1.65 | 30.4 tok/s | **P90 CERTIFIED (0 failures)** |
 | `doc-template-generate` | `content-docs` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/54 (0.0%) | 54/54 (100.0%) | +100.0 pp | 0 | 1.00 | 55.7 tok/s | **P90 CERTIFIED (0 failures)** |
 | `editorial-chart-spec` | `data-viz` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/54 (0.0%) | 54/54 (100.0%) | +100.0 pp | 0 | 1.00 | 111.7 tok/s | **P90 CERTIFIED (0 failures)** |
+| `ics-calendar-event-build` | `office-admin` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/54 (0.0%) | 54/54 (100.0%) | +100.0 pp | 0 | 1.00 | 99.7 tok/s | **P90 CERTIFIED (0 failures)** |
 | `inventory-rop-eoq-calc` | `business-ops` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/54 (0.0%) | 54/54 (100.0%) | +100.0 pp | 0 | 1.00 | 55.5 tok/s | **P90 CERTIFIED (0 failures)** |
 | `invoice-extract` | `data-extract` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 12/30 (40.0%) | 30/30 (100.0%) | +60.0 pp | 0 | 1.20 | 72.0 tok/s | **P90 CERTIFIED (0 failures)** |
 | `json-card-extract` | `data-extract` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 39/42 (92.9%) | 42/42 (100.0%) | +7.1 pp | 0 | 1.00 | 34.4 tok/s | **P90 CERTIFIED (0 failures)** |
@@ -33,6 +34,7 @@
 | `multi-step-runner` | `data-extract` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 3/48 (6.2%) | 48/48 (100.0%) | +93.8 pp | 0 | 1.12 | 33.0 tok/s | **P90 CERTIFIED (0 failures)** |
 | `pii-redact-audit` | `data-privacy` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/54 (0.0%) | 54/54 (100.0%) | +100.0 pp | 0 | 1.00 | 122.7 tok/s | **P90 CERTIFIED (0 failures)** |
 | `quarterly-estimated-tax-calc` | `tax-accounting` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/54 (0.0%) | 54/54 (100.0%) | +100.0 pp | 0 | 1.00 | 92.6 tok/s | **P90 CERTIFIED (0 failures)** |
+| `recipe-macro-scale` | `personal-admin` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/54 (0.0%) | 54/54 (100.0%) | +100.0 pp | 0 | 1.00 | 58.8 tok/s | **P90 CERTIFIED (0 failures)** |
 | `record-match-reconcile` | `finance-ops` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/54 (0.0%) | 54/54 (100.0%) | +100.0 pp | 0 | 1.00 | 96.2 tok/s | **P90 CERTIFIED (0 failures)** |
 | `s0116` | `Business and Financial Operations Occupations` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 0/30 (0.0%) | 30/30 (100.0%) | +100.0 pp | 0 | 1.00 | 223.3 tok/s | **P90 CERTIFIED (0 failures)** |
 | `s0432` | `Architecture and Engineering Occupations` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 0/30 (0.0%) | 30/30 (100.0%) | +100.0 pp | 0 | 1.00 | 225.4 tok/s | **P90 CERTIFIED (0 failures)** |
@@ -47,9 +49,12 @@
 | `s1498` | `transportation-inspection` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 0/30 (0.0%) | 30/30 (100.0%) | +100.0 pp | 0 | 1.00 | 80.2 tok/s | **P90 CERTIFIED (0 failures)** |
 | `shipping-tracking-extract` | `data-extract` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 0/36 (0.0%) | 36/36 (100.0%) | +100.0 pp | 0 | 1.00 | 225.2 tok/s | **P90 CERTIFIED (0 failures)** |
 | `ssh-config-entry` | `devops-sysadmin` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/36 (0.0%) | 36/36 (100.0%) | +100.0 pp | 0 | 1.08 | 27.6 tok/s | **P90 CERTIFIED (0 failures)** |
+| `support-ticket-route` | `comms-ops` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/54 (0.0%) | 54/54 (100.0%) | +100.0 pp | 0 | 1.00 | 95.2 tok/s | **P90 CERTIFIED (0 failures)** |
 | `tax-1099-extract` | `personal-finance` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 0/36 (0.0%) | 36/36 (100.0%) | +100.0 pp | 0 | 1.00 | 210.8 tok/s | **P90 CERTIFIED (0 failures)** |
 | `text-field-extract` | `data-extract` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/54 (0.0%) | 54/54 (100.0%) | +100.0 pp | 0 | 1.11 | 32.1 tok/s | **P90 CERTIFIED (0 failures)** |
+| `txn-rule-categorize` | `data-extract` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/54 (0.0%) | 54/54 (100.0%) | +100.0 pp | 0 | 1.00 | 108.2 tok/s | **P90 CERTIFIED (0 failures)** |
 | `us-federal-tax-estimator` | `personal-finance` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/54 (0.0%) | 54/54 (100.0%) | +100.0 pp | 0 | 1.06 | 106.7 tok/s | **P90 CERTIFIED (0 failures)** |
+| `us-state-tax-router` | `tax-accounting` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/54 (0.0%) | 54/54 (100.0%) | +100.0 pp | 0 | 1.00 | 47.3 tok/s | **P90 CERTIFIED (0 failures)** |
 
 ## Reproduce Any Row
 

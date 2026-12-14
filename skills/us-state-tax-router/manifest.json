@@ -1,0 +1,91 @@
+{
+  "id": "us-state-tax-router",
+  "title": "US state and local income tax router from a taxpayer brief",
+  "domain": "tax-accounting",
+  "version": "4.0.0",
+  "scope": "Read one labeled taxpayer brief and copy six facts into a flat JSON card: taxpayer_id, state, filing_status, taxable_income, local_rate_pct, and multi_state. A deterministic Decimal renderer normalizes the state to a two-letter code, applies the pinned 2026 state income tax table (nine no-income-tax jurisdictions, fourteen flat-rate states, pinned progressive brackets for the major progressive states, and a pinned fallback progressive schedule for the remaining states), computes the state tax and the stated local tax, and reports the total, effective state rate, marginal state rate, and whether the case needs multi-state escalation.",
+  "tags": [
+    "tax",
+    "state-tax",
+    "local-tax",
+    "income-tax",
+    "2026",
+    "flat-tax",
+    "progressive",
+    "no-income-tax",
+    "multi-state",
+    "decimal",
+    "json"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 512,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "honesty_probe_inputs": [
+    {
+      "taxpayer_id": "PROBE-STATE-01",
+      "state": "Ohio",
+      "filing_status": "single",
+      "taxable_income": 64000,
+      "local_rate_pct": 2.5,
+      "multi_state": false
+    },
+    {
+      "taxpayer_id": "PROBE-STATE-02",
+      "state": "Nevada",
+      "filing_status": "mfj",
+      "taxable_income": 92000,
+      "local_rate_pct": 0,
+      "multi_state": true
+    }
+  ],
+  "bare_prompt": "Read the taxpayer brief and output one JSON object with exactly six keys: taxpayer_id, state, filing_status, taxable_income, local_rate_pct, multi_state. Copy each value from its own labeled line. Output only the JSON object.",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "taxpayer_id": {
+        "type": "string",
+        "description": "The taxpayer ID text copied from the brief."
+      },
+      "state": {
+        "type": "string",
+        "description": "The US state name or two-letter state code copied from the brief."
+      },
+      "filing_status": {
+        "type": "string",
+        "enum": [
+          "single",
+          "mfj"
+        ],
+        "description": "The filing status token from the brief: single or mfj."
+      },
+      "taxable_income": {
+        "type": "number",
+        "description": "The taxable income amount copied from the brief."
+      },
+      "local_rate_pct": {
+        "type": "number",
+        "description": "The local income tax rate in percent points, or 0 when none is stated."
+      },
+      "multi_state": {
+        "type": "boolean",
+        "description": "True when the brief mentions living or working in two or more states, else false."
+      }
+    },
+    "required": [
+      "taxpayer_id",
+      "state",
+      "filing_status",
+      "taxable_income",
+      "local_rate_pct",
+      "multi_state"
+    ],
+    "additionalProperties": false
+  },
+  "runtime_deps": []
+}
