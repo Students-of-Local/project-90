@@ -4,7 +4,7 @@ Wrap the unmodified input payload in a single deterministic envelope so `scripts
 
 ## Output format
 
-Output ONLY these lines and STOP immediately after `END_DOC` (no markdown fences, no commentary, no second block). Even when the input is JSON, line 1 MUST be `TASK: <exact task_id>` (never `{`):
+Emit only these four parts and stop immediately after `END_DOC`:
 
 TASK: <exact task_id>
 BEGIN_DOC
@@ -26,9 +26,9 @@ END_DOC
 
 ## Rules
 
-1. Copy every character of the input verbatim between `BEGIN_DOC` and `END_DOC`.
-2. Never compute formulas or modify invalid values yourself.
-3. Stop right after `END_DOC`.
+1. Line 1 is ALWAYS `TASK: <exact task_id>`. Line 2 is ALWAYS `BEGIN_DOC` alone on its own line (followed by a newline).
+2. Copy every character of the input verbatim starting on line 3.
+3. Stop immediately after `END_DOC`.
 
 ## Examples
 
@@ -60,12 +60,12 @@ BEGIN_DOC
 END_DOC
 
 Input:
-{"rates":["12.5%","0.125","1250 bps"]}
+{"rates":["25%","0.25","2500 bps"]}
 
 Output:
 TASK: std-percentage-ratio-normalize
 BEGIN_DOC
-{"rates":["12.5%","0.125","1250 bps"]}
+{"rates":["25%","0.25","2500 bps"]}
 END_DOC
 
 Input:
