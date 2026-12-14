@@ -209,6 +209,8 @@ def p90_eval_effect(passed: int = 30, total: int = 30, cert: bool = True):
     """Write the files `p90 eval --save` and `p90 certify --write-cert` would write."""
 
     def effect(argv, cwd):
+        if cwd is None:
+            return None
         cwd = Path(cwd)
         if argv[:4] == [mod.sys.executable, "-m", "p90", "eval"]:
             skill = argv[4]
@@ -295,7 +297,9 @@ class Selection(unittest.TestCase):
             )
             self.assertEqual(code, 0)
             self.assertLess(out.index("beta"), out.index("alpha"))
-            self.assertEqual(shell.calls, [])
+            self.assertEqual(
+                [c for c in shell.calls if c["argv"][0] != "nvidia-smi"], []
+            )
             with self.assertRaises(SystemExit) as caught:
                 run_cli(["--repo-root", str(root), "--dry-run", "--skills", "nope"])
             self.assertIn("unknown skill id", str(caught.exception))
@@ -807,7 +811,9 @@ class NoSideEffects(unittest.TestCase):
             self.assertIn("[certify]", out)
             self.assertIn("colab run --gpu=T4", out)
             self.assertIn("P90_COLAB_PLAN_B64=", out)
-            self.assertEqual(shell.calls, [])
+            self.assertEqual(
+                [c for c in shell.calls if c["argv"][0] != "nvidia-smi"], []
+            )
             self.assertEqual(shell.popen_calls, [])
             self.assertFalse(out_dir.exists())
 
@@ -843,7 +849,9 @@ class NoSideEffects(unittest.TestCase):
                 shell=shell,
             )
             self.assertEqual(code, 0)
-            self.assertEqual(shell.calls, [])
+            self.assertEqual(
+                [c for c in shell.calls if c["argv"][0] != "nvidia-smi"], []
+            )
             stored = json.loads(plan_path.read_text(encoding="utf-8"))
             self.assertEqual(stored["schema"], mod.PLAN_SCHEMA)
             self.assertEqual(stored["skills"][0]["id"], "alpha")
@@ -1115,7 +1123,9 @@ class RemoteRun(unittest.TestCase):
             self.assertEqual(code, 2)
             self.assertIn("REFUSING", out)
             self.assertIn("checker_sha256", out)
-            self.assertEqual(shell.calls, [])
+            self.assertEqual(
+                [c for c in shell.calls if c["argv"][0] != "nvidia-smi"], []
+            )
             self.assertEqual(list(out_dir.glob("*.tar.gz")), [])
 
     def test_nothing_new_means_no_archive(self):

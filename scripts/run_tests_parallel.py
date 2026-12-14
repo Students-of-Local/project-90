@@ -144,12 +144,19 @@ def _spawn_worker(
     return payload
 
 
+def _default_workers() -> int:
+    raw = os.environ.get("TENTMAKER_JOBS", "").strip()
+    if raw.isdigit() and int(raw) >= 1:
+        return int(raw)
+    return os.cpu_count() or 4
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Run unittest discovery in parallel.")
     parser.add_argument("--start-dir", default="tests")
     parser.add_argument("--top-level-dir", default=".")
     parser.add_argument("--pattern", default="test_*.py")
-    parser.add_argument("--workers", type=int, default=os.cpu_count() or 4)
+    parser.add_argument("--workers", type=int, default=_default_workers())
     parser.add_argument("--exclude", action="append", default=[], help="Exclude test IDs containing this substring")
     parser.add_argument("--shard-index", type=int, default=0, help="Zero-based shard index")
     parser.add_argument("--shard-count", type=int, default=1, help="Number of shards")

@@ -21,14 +21,20 @@ sys.path.insert(0, str(ROOT / "src"))
 from p90.runner import run_checker  # noqa: E402
 from p90.schema import load_jsonl  # noqa: E402
 
+REPLAY_SHARDS = 8
+
+
+def _discover_skills() -> list[Path]:
+    return sorted(
+        path
+        for path in (ROOT / "skills").iterdir()
+        if path.name != "_template" and (path / "manifest.json").is_file()
+    )
+
 
 class EvidenceReplay(unittest.TestCase):
-    def test_every_recorded_verdict_replays_through_the_checker(self) -> None:
-        skills = sorted(
-            path
-            for path in (ROOT / "skills").iterdir()
-            if path.name != "_template" and (path / "manifest.json").is_file()
-        )
+    def _replay_shard(self, shard_index: int) -> None:
+        skills = _discover_skills()[shard_index::REPLAY_SHARDS]
         checked = 0
         # Only replay saved outputs concurrently. Each checker runs in its own
         # staged subprocess. Preserve trial order for assertions and diagnostics.
@@ -65,9 +71,43 @@ class EvidenceReplay(unittest.TestCase):
                             f"but the checker says {replay.passed}: {replay.output}",
                         )
                         checked += 1
-        self.assertGreaterEqual(
-            checked, 600, f"only {checked} committed trials were replayed"
-        )
+        self.assertGreater(checked, 0, f"shard {shard_index}/{REPLAY_SHARDS} replayed zero trials")
+
+    def test_shards_partition_every_skill(self) -> None:
+        skills = _discover_skills()
+        sharded = [s for i in range(REPLAY_SHARDS) for s in skills[i::REPLAY_SHARDS]]
+        self.assertEqual(sorted(sharded), skills)
+        total_trials = 0
+        for skill in skills:
+            for mode in ("bare", "bare_schema", "distilled"):
+                path = ROOT / "results" / skill.name / f"heldout_{mode}.json"
+                if path.is_file():
+                    total_trials += len(json.loads(path.read_text(encoding="utf-8")).get("trials", []))
+        self.assertGreaterEqual(total_trials, 600, f"only {total_trials} committed trials found")
+
+    def test_replay_shard_0_of_8(self) -> None:
+        self._replay_shard(0)
+
+    def test_replay_shard_1_of_8(self) -> None:
+        self._replay_shard(1)
+
+    def test_replay_shard_2_of_8(self) -> None:
+        self._replay_shard(2)
+
+    def test_replay_shard_3_of_8(self) -> None:
+        self._replay_shard(3)
+
+    def test_replay_shard_4_of_8(self) -> None:
+        self._replay_shard(4)
+
+    def test_replay_shard_5_of_8(self) -> None:
+        self._replay_shard(5)
+
+    def test_replay_shard_6_of_8(self) -> None:
+        self._replay_shard(6)
+
+    def test_replay_shard_7_of_8(self) -> None:
+        self._replay_shard(7)
 
 
 if __name__ == "__main__":

@@ -8,18 +8,19 @@ on:
 jobs:
   security-and-virus-scan:
     name: "Stage 1: Deep Security & Virus Scan (Zero Execution)"
-    runs-on: ubuntu-latest
+    runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) && 'ubuntu-latest' || fromJSON('["self-hosted","tentmaker","linux"]') }}
+    container:
+      image: python:3.12-bookworm
+      options: --init --env TENTMAKER_JOBS --stop-timeout 0
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
       - name: Run hardened zero-execution AST/Unicode/entropy security scan
         run: PYTHONPATH=src python3 -m p90 scan --strict skills/ skill/
       - id: clamav-scope
         name: Check whether PR touches skills or CI workflow
+        shell: bash
         env:
           EVENT_NAME: ${{ github.event_name }}
           BASE_REF: ${{ github.base_ref }}
@@ -57,10 +58,13 @@ jobs:
       - name: Install and update ClamAV virus scanner
         if: steps.clamav-scope.outputs.run_clamav == 'true'
         run: |
-          sudo apt-get update
-          sudo apt-get install -y clamav
-          sudo systemctl stop clamav-freshclam || true
-          sudo freshclam || true
+          SUDO="$(command -v sudo || true)"
+          $SUDO apt-get update
+          $SUDO apt-get install -y clamav
+          if command -v systemctl >/dev/null 2>&1; then
+            $SUDO systemctl stop clamav-freshclam || true
+          fi
+          $SUDO freshclam || true
       - name: Run ClamAV virus & malware scan over all skills
         if: steps.clamav-scope.outputs.run_clamav == 'true'
         run: clamscan --recursive --infected --no-summary skills/ skill/
@@ -71,20 +75,37 @@ jobs:
       fail-fast: false
       matrix:
         shard: [0, 1, 2, 3, 4, 5, 6, 7]
-    runs-on: ubuntu-latest
+    runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) && 'ubuntu-latest' || fromJSON('["self-hosted","tentmaker","linux","X64"]') }}
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
       - uses: actions/setup-python@v5
+        if: runner.environment == 'github-hosted'
         with:
           python-version: "3.12"
           cache: "pip"
       - name: Install the factory SDKs so their adapter tests run instead of skipping
-        run: python3 -m pip install -e '.[factory]'
+        run: |
+          if [ "${RUNNER_ENVIRONMENT:-}" != "github-hosted" ]; then
+            python3 -m venv "$RUNNER_TEMP/venv"
+            echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
+            "$RUNNER_TEMP/venv/bin/python" -m pip install -e '.[factory]' pyyaml
+            if command -v rustc >/dev/null 2>&1 && ! rustc --version >/dev/null 2>&1 && command -v rustup >/dev/null 2>&1; then
+              export RUSTUP_HOME="$RUNNER_TEMP/rustup"
+              export CARGO_HOME="$RUNNER_TEMP/cargo"
+              rustup toolchain install stable --profile minimal --no-self-update
+              rustup default stable
+              echo "RUSTUP_HOME=$RUSTUP_HOME" >> "$GITHUB_ENV"
+              echo "CARGO_HOME=$CARGO_HOME" >> "$GITHUB_ENV"
+            fi
+          else
+            python3 -m pip install -e '.[factory]' pyyaml
+          fi
       - name: Run unit tests in parallel (checkers, adversarial security tests, search & cert gates)
         env:
           P90_REQUIRE_SDK: "1"
+          TMPDIR: /tmp
         # The honesty matrix covers every certified and draft skill.
         run: python3 scripts/run_tests_parallel.py --exclude test_every_certified_skill_passes_and_cli_exits_zero --shard-index ${{ matrix.shard }} --shard-count 8
 
@@ -94,12 +115,13 @@ jobs:
       fail-fast: false
       matrix:
         shard: [0, 1, 2, 3, 4, 5, 6, 7]
-    runs-on: ubuntu-latest
+    runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) && 'ubuntu-latest' || fromJSON('["self-hosted","tentmaker","linux"]') }}
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
       - uses: actions/setup-python@v5
+        if: runner.environment == 'github-hosted'
         with:
           python-version: "3.12"
       - name: Audit every skill's scripts and files for honesty faults
@@ -108,15 +130,14 @@ jobs:
   verify:
     name: "Stage 2: Unit Tests, P90 Certification & Catalog Integrity"
     needs: [unit-tests, honesty-audit]
-    runs-on: ubuntu-latest
+    runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) && 'ubuntu-latest' || fromJSON('["self-hosted","tentmaker","linux","X64"]') }}
+    container:
+      image: python:3.12-bookworm
+      options: --init --env TENTMAKER_JOBS --stop-timeout 0
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-          cache: "pip"
       - name: Install the factory SDKs so their adapter tests run instead of skipping
         run: python3 -m pip install -e '.[factory]'
       - name: Validate Project 90 manifests, toaster budgets, fulfills links, and splits
@@ -133,6 +154,7 @@ jobs:
         run: PYTHONPATH=src python3 -m p90 build-site --out-dir /tmp/p90-site
       - id: site-scope
         name: Check whether PR touches site or site-generation paths
+        shell: bash
         env:
           EVENT_NAME: ${{ github.event_name }}
           BASE_REF: ${{ github.base_ref }}
@@ -201,7 +223,8 @@ jobs:
         name: Run site browser test (fixture hub, WebSocket, desk, JavaScript off, /next/ redirect)
         run: NODE_PATH=/tmp/p90-pw/node_modules node tests/test_site_browser.mjs --write-screenshots "$RUNNER_TEMP/site-shots"
       - name: Upload site screenshots
-        if: always() && steps.site-scope.outputs.run_browser == 'true'
+        if: always() && runner.environment == 'github-hosted' && steps.site-scope.outputs.run_browser == 'true'
+        timeout-minutes: 2
         uses: actions/upload-artifact@v4
         with:
           name: site-screenshots
@@ -211,7 +234,7 @@ jobs:
   lease-check:
     name: "Lease check"
     if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
+    runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) && 'ubuntu-latest' || fromJSON('["self-hosted","tentmaker","linux"]') }}
     permissions:
       contents: read
     steps:
@@ -220,6 +243,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-python@v5
+        if: runner.environment == 'github-hosted'
         with:
           python-version: "3.12"
       - name: Check the Lease trailer names a live lease held by the PR author
@@ -236,7 +260,7 @@ jobs:
   check:
     if: always()
     needs: [security-and-virus-scan, verify, lease-check]
-    runs-on: ubuntu-latest
+    runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) && 'ubuntu-latest' || fromJSON('["self-hosted","tentmaker","linux"]') }}
     permissions: {}
     steps:
       - name: Confirm Stage 1 and Stage 2 passed
