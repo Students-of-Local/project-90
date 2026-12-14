@@ -2,7 +2,7 @@
 
 Return one JSON object with exactly two keys.
 Choose `task_id` from the table using the original top-level key, even for empty or null values.
-Set `input` to the complete original JSON object. Preserve all nested keys, strings, numbers, and array order verbatim.
+Set `input` to the complete original JSON object. Preserve all nested keys, strings, numbers, out-of-range coordinates, and array elements verbatim.
 
 | Top-level JSON key | task_id |
 | --- | --- |
@@ -38,7 +38,7 @@ Output
 {"task_id":"std-si-ucum-dimensional-check","input":{"ucum_dim":{"lhs":"N","rhs":"kg.m/s2"}}}
 
 Input
-{"corridor_check":{"mode":"planar","buffer_m":10,"corridor":[[0,0],[100,0]],"waypoints":[{"ts":"t1","pt":[50,4]}]}}
+{"corridor_check":{"mode":"geodesic","buffer_m":10,"corridor":[[10,210],[10,20]],"waypoints":[{"ts":"w0","pt":[10,20]}]}}
 
 Output
-{"task_id":"std-geofence-buffer-corridor-check","input":{"corridor_check":{"mode":"planar","buffer_m":10,"corridor":[[0,0],[100,0]],"waypoints":[{"ts":"t1","pt":[50,4]}]}}}
+{"task_id":"std-geofence-buffer-corridor-check","input":{"corridor_check":{"mode":"geodesic","buffer_m":10,"corridor":[[10,210],[10,20]],"waypoints":[{"ts":"w0","pt":[10,20]}]}}}
