@@ -4,14 +4,12 @@ Wrap the unmodified input payload in a single deterministic envelope so `scripts
 
 ## Output format
 
-Output ONLY these lines and STOP immediately after `END_DOC` (no markdown fences, no commentary, no second block). Even when the input is JSON, line 1 MUST be `TASK: <exact task_id>` (never `{`):
+Emit only these four parts and stop immediately after `END_DOC`:
 
-```
 TASK: <exact task_id>
 BEGIN_DOC
 <exact unmodified input>
 END_DOC
-```
 
 ## Cue to task_id mapping
 
@@ -36,9 +34,9 @@ END_DOC
 
 ## Rules
 
-1. Copy every character of the input verbatim between `BEGIN_DOC` and `END_DOC`.
-2. Never rewrite SQL or compute outputs yourself.
-3. Stop right after `END_DOC`.
+1. Line 1 is ALWAYS `TASK: <exact task_id>`. Line 2 is ALWAYS `BEGIN_DOC` alone on its own line.
+2. Copy every key, quote, semicolon, and character of the input verbatim between `BEGIN_DOC` and `END_DOC`.
+3. Stop immediately after `END_DOC`.
 
 ## Examples
 
@@ -67,4 +65,22 @@ Output:
 TASK: std-sql-ddl-to-arrow-schema
 BEGIN_DOC
 {"arrow_ddl":"CREATE TABLE events (id BIGINT NOT NULL, ts TIMESTAMPTZ, amt NUMERIC(12,2));"}
+END_DOC
+
+Input:
+{"tx_blocks":["BEGIN; UPDATE t SET v=2; COMMIT;"]}
+
+Output:
+TASK: std-sql-deadlock-lock-order-audit
+BEGIN_DOC
+{"tx_blocks":["BEGIN; UPDATE t SET v=2; COMMIT;"]}
+END_DOC
+
+Input:
+{"schema":"app","index_predicates":null}
+
+Output:
+TASK: std-sql-postgres-gin-gist-index
+BEGIN_DOC
+{"schema":"app","index_predicates":null}
 END_DOC
