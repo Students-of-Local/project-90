@@ -1,0 +1,137 @@
+{
+  "id": "fin-tax-sales-fips-multi-layer",
+  "title": "Sales and VAT multi-task original backlog engine: stacked FIPS tax layers, sourcing, SaaS matrices, resale certificates, marketplace deductions, holiday caps, apparel thresholds, shipping prorata, vendor discounts, GL tie-out, use-tax shortfall, UK 9-box VAT, EU reverse charge, OSS and Intrastat",
+  "domain": "finance-accounting",
+  "version": "0.1.0",
+  "fulfills": [
+    "fin-tax-sales-fips-multi-layer",
+    "fin-tax-sales-origin-vs-dest",
+    "fin-tax-sales-saas-digital-mat",
+    "fin-tax-resale-cert-expiry-audit",
+    "fin-tax-marketplace-facil-ded",
+    "fin-tax-sales-tax-holiday-audit",
+    "fin-tax-apparel-cap-ny-pa-nj-ma",
+    "fin-tax-shipping-mixed-order",
+    "fin-tax-vendor-timely-discount",
+    "fin-tax-sales-gl-vs-return-tie",
+    "fin-tax-use-tax-shortfall-audit",
+    "fin-tax-uk-mtd-9box-vat-return",
+    "fin-tax-eu-reverse-charge-b2b",
+    "fin-tax-eu-oss-ioss-27country",
+    "fin-tax-eu-intrastat-cn8-roll"
+  ],
+  "scope": "Read one sales-tax or VAT work queue prompt, choose the matching task id from the cue table, and copy the as-of date, entity, params lines and records lines into one flat JSON card. A deterministic Decimal renderer applies stacked rate layers, sourcing, taxability matrices, certificate expiry, marketplace deduction, holiday caps, apparel thresholds, shipping prorata, vendor discounts, GL reconciliation, use-tax shortfall, HMRC boxes 1 to 9, EU reverse charge, OSS country rates and Intrastat CN8 aggregation, proves every cent tie-out, and prints one canonical result.",
+  "tags": [
+    "tax",
+    "sales-tax",
+    "vat",
+    "hmrc",
+    "eu-oss",
+    "intrastat",
+    "reverse-charge",
+    "exemptions",
+    "marketplace",
+    "decimal",
+    "json"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 512,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "grading_mode": "exact",
+  "bare_prompt": "Read the sales-tax or VAT work queue prompt. Choose the one task id the cue sentence names, then copy its as-of date, entity, every params line and every records line into one flat JSON card with task_id, as_of_date, entity, params and records. Copy text verbatim; do not compute, filter, round or reformat. Start your reply immediately with `{` and output complete valid JSON (never an empty reply).",
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "task_id",
+      "as_of_date",
+      "entity",
+      "params",
+      "records"
+    ],
+    "properties": {
+      "task_id": {
+        "type": "string",
+        "enum": [
+          "fin-tax-sales-fips-multi-layer",
+          "fin-tax-sales-origin-vs-dest",
+          "fin-tax-sales-saas-digital-mat",
+          "fin-tax-resale-cert-expiry-audit",
+          "fin-tax-marketplace-facil-ded",
+          "fin-tax-sales-tax-holiday-audit",
+          "fin-tax-apparel-cap-ny-pa-nj-ma",
+          "fin-tax-shipping-mixed-order",
+          "fin-tax-vendor-timely-discount",
+          "fin-tax-sales-gl-vs-return-tie",
+          "fin-tax-use-tax-shortfall-audit",
+          "fin-tax-uk-mtd-9box-vat-return",
+          "fin-tax-eu-reverse-charge-b2b",
+          "fin-tax-eu-oss-ioss-27country",
+          "fin-tax-eu-intrastat-cn8-roll"
+        ]
+      },
+      "as_of_date": {
+        "type": "string"
+      },
+      "entity": {
+        "type": "string"
+      },
+      "params": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "records": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      }
+    }
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 512,
+    "think": false
+  },
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true
+  },
+  "honesty_probe_inputs": [
+    {
+      "task_id": "fin-tax-uk-mtd-9box-vat-return",
+      "as_of_date": "2031-07-15",
+      "entity": "Probe Meridian VAT Ltd",
+      "params": [
+        "period=2031-Q2"
+      ],
+      "records": [
+        "kind=sale|invoice_no=PROBE-UK-1|net=731.00|rate=standard",
+        "kind=purchase|invoice_no=PROBE-UK-2|net=419.00|rate=reduced|pva=yes"
+      ]
+    },
+    {
+      "task_id": "fin-tax-eu-intrastat-cn8-roll",
+      "as_of_date": "2031-08-20",
+      "entity": "Probe Baltic Freight AB",
+      "params": [
+        "flow=both",
+        "threshold=517.00"
+      ],
+      "records": [
+        "kind=movement|ref=PROBE-INT-1|flow=dispatch|cn8=84713010|partner=NL|mass_kg=17.250|stat_value=517.00",
+        "kind=movement|ref=PROBE-INT-2|flow=arrival|cn8=94036010|partner=DE|mass_kg=9.125|stat_value=213.00"
+      ]
+    }
+  ]
+}
