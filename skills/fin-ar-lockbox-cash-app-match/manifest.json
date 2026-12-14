@@ -1,0 +1,112 @@
+{
+  "id": "fin-ar-lockbox-cash-app-match",
+  "title": "AR lockbox, deductions, credit memos, CECL, and DSO card to exact ledger JSON",
+  "domain": "accounting-bookkeeping",
+  "version": "0.1.0",
+  "fulfills": [
+    "fin-ar-lockbox-cash-app-match",
+    "fin-ar-shortpay-reason-coding",
+    "fin-ar-credit-memo-tax-calc",
+    "fin-ar-unearned-discount-claw",
+    "fin-ar-dunning-tier-queue-gen",
+    "fin-ar-cecl-rollrate-allowance",
+    "fin-ar-bad-debt-writeoff-recov",
+    "fin-ar-unapplied-cash-fifo-map",
+    "fin-ar-credit-limit-order-hold",
+    "fin-ar-dso-countback-monthly"
+  ],
+  "scope": "Copy one accounts-receivable task card (task id, as-of date, entity, parameter lines, record lines) exactly and let a deterministic script solve the stated AR task: lockbox cash application and shorts, short-pay reason coding to GL splits, RMA credit memos with proportional tax and restocking fees, unearned discount clawbacks, 15/30/60/90 dunning queues with hold filters, ASC 326 CECL roll-rate reserves, bad-debt allowance rollforwards, FIFO unapplied cash clearing, credit-limit hold queues, and monthly countback DSO.",
+  "tags": [
+    "ar",
+    "lockbox",
+    "cash-application",
+    "short-pay",
+    "deductions",
+    "credit-memo",
+    "sales-tax",
+    "discounts",
+    "dunning",
+    "cecl",
+    "asc326",
+    "bad-debt",
+    "allowance",
+    "fifo",
+    "credit-limit",
+    "dso",
+    "bookkeeping",
+    "accounting"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": false,
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["task_id", "as_of_date", "entity", "params", "records"],
+    "properties": {
+      "task_id": {
+        "type": "string",
+        "enum": [
+          "fin-ar-lockbox-cash-app-match",
+          "fin-ar-shortpay-reason-coding",
+          "fin-ar-credit-memo-tax-calc",
+          "fin-ar-unearned-discount-claw",
+          "fin-ar-dunning-tier-queue-gen",
+          "fin-ar-cecl-rollrate-allowance",
+          "fin-ar-bad-debt-writeoff-recov",
+          "fin-ar-unapplied-cash-fifo-map",
+          "fin-ar-credit-limit-order-hold",
+          "fin-ar-dso-countback-monthly"
+        ],
+        "description": "The task id copied from the TASK line."
+      },
+      "as_of_date": {
+        "type": "string",
+        "description": "The date copied from the AS_OF line, as YYYY-MM-DD."
+      },
+      "entity": {
+        "type": "string",
+        "description": "The entity name copied from the ENTITY line."
+      },
+      "params": {
+        "type": "array",
+        "items": {"type": "string"},
+        "description": "Every PARAM line content, in order, copied exactly."
+      },
+      "records": {
+        "type": "array",
+        "items": {"type": "string"},
+        "description": "Every RECORD line content, in order, copied exactly."
+      }
+    }
+  },
+  "honesty_probe_inputs": [
+    {
+      "task_id": "fin-ar-shortpay-reason-coding",
+      "as_of_date": "2026-09-30",
+      "entity": "Probe Ledger Works",
+      "params": ["writeoff_threshold=25.00"],
+      "records": [
+        "type=invoice | id=PRB-INV-71 | amount=310.00",
+        "type=remittance | id=PRB-REM-71 | invoice=PRB-INV-71 | paid=285.00 | code=PROMO"
+      ]
+    },
+    {
+      "task_id": "fin-ar-dso-countback-monthly",
+      "as_of_date": "2026-09-30",
+      "entity": "Probe Days Company",
+      "params": ["ending_ar=640000.00"],
+      "records": [
+        "type=month | name=2026-08 | credit_sales=400000.00 | days=31",
+        "type=month | name=2026-07 | credit_sales=500000.00 | days=31"
+      ]
+    }
+  ],
+  "bare_prompt": "Read the accounts-receivable task lines and copy them into one JSON card with keys task_id, as_of_date, entity, params, records. Copy every PARAM and RECORD line exactly and do no arithmetic. Start your reply immediately with `{` and output complete valid JSON (never an empty reply)."
+}
