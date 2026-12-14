@@ -1,8 +1,8 @@
 # Physics, aerospace, geodesy, chemistry, RF, reliability, forecasting and similarity routing
 
-Return one JSON object with exactly two keys.
+Return one compact single-line JSON object with exactly two keys: `task_id` and `input`.
 Choose `task_id` from the table using the original top-level key, even for empty or null values.
-Set `input` to the complete original JSON object. Preserve all nested keys, strings, numbers, out-of-range coordinates, and array elements verbatim.
+Set `input` to the complete original JSON object verbatim. Never filter, deduplicate, omit, or edit any nested key, string, zero, out-of-range coordinate, array pair, or waypoint.
 
 | Top-level JSON key | task_id |
 | --- | --- |
@@ -38,7 +38,7 @@ Output
 {"task_id":"std-si-ucum-dimensional-check","input":{"ucum_dim":{"lhs":"N","rhs":"kg.m/s2"}}}
 
 Input
-{"corridor_check":{"mode":"geodesic","buffer_m":10,"corridor":[[10,210],[10,20]],"waypoints":[{"ts":"w0","pt":[10,20]}]}}
+{"corridor_check":{"mode":"geodesic","buffer_m":25,"corridor":[[0,240],[0,15]],"waypoints":[{"ts":"p1","pt":[0,15]}]}}
 
 Output
-{"task_id":"std-geofence-buffer-corridor-check","input":{"corridor_check":{"mode":"geodesic","buffer_m":10,"corridor":[[10,210],[10,20]],"waypoints":[{"ts":"w0","pt":[10,20]}]}}}
+{"task_id":"std-geofence-buffer-corridor-check","input":{"corridor_check":{"mode":"geodesic","buffer_m":25,"corridor":[[0,240],[0,15]],"waypoints":[{"ts":"p1","pt":[0,15]}]}}}
