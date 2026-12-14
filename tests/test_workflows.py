@@ -32,14 +32,17 @@ class WorkflowContracts(unittest.TestCase):
         steps = re.split(r"^      - ", verify, flags=re.M)[1:]
 
         def condition(command):
-            matches = [s for s in steps if command in s]
+            matches = [s for s in steps if re.search(command, s, re.M)]
             self.assertEqual(len(matches), 1, command)
             return matches[0].splitlines()[0]
 
         site = "if: steps.site-scope.outputs.run_browser == 'true'"
         hosted = site + " && runner.environment == 'github-hosted'"
-        guards = [condition(s) for s in ("uses: actions/cache@", "playwright install --with-deps chromium",
-                                         "node tests/test_site_browser.mjs")]
+        guards = [condition(s) for s in (
+            r"^        uses: actions/cache@\S+$",
+            r"^            if /tmp/p90-pw/node_modules/\.bin/playwright install --with-deps chromium; then$",
+            r'^        run: NODE_PATH=/tmp/p90-pw/node_modules node tests/test_site_browser\.mjs --write-screenshots "\$RUNNER_TEMP/site-shots"$',
+        )]
         for runner in ("github-hosted", "self-hosted"):
             for changed in (True, False):
                 with self.subTest(runner=runner, changed=changed):
