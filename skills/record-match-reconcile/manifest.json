@@ -1,0 +1,92 @@
+{
+  "id": "record-match-reconcile",
+  "title": "Two-source record matching and reconciliation to an exact match ledger",
+  "domain": "finance-ops",
+  "version": "0.1.0",
+  "scope": "Match two record sets (bank vs general ledger, invoice vs payment, purchase order vs receipt, vendor duplicate lists) on an exact key, then amount/date tolerance, then fuzzy reference, with optional many-to-one grouping, and report every match rule, both remainders, exact cent totals, and notes.",
+  "tags": [
+    "reconciliation",
+    "matching",
+    "bank",
+    "ledger",
+    "invoice",
+    "payment",
+    "purchase-order",
+    "receipt",
+    "duplicate-vendor",
+    "finance",
+    "audit",
+    "json"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.1,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "honesty_probe_inputs": [
+    {
+      "left": ["id,date,amount,ref", "QA-1,2025-01-01,10.00,ALPHA"],
+      "right": ["id,date,amount,ref", "QB-1,2025-01-01,10.00,ALPHA"],
+      "key": "date+amount",
+      "tolerance": {"amount": 0.01, "date_days": 1},
+      "mode": "one_to_one",
+      "normalize": {"case": true, "trim": true}
+    },
+    {
+      "left": ["id,date,amount,ref", "QA-2,2025-01-02,20.00,BETA"],
+      "right": ["id,date,amount,ref", "QB-2,2025-01-03,20.00,BETA"],
+      "key": "date+amount",
+      "tolerance": {"amount": 0.01, "date_days": 1},
+      "mode": "one_to_one",
+      "normalize": {"case": true, "trim": true}
+    }
+  ],
+  "bare_prompt": "Match these two record sets and report the reconciled ledger as JSON: every match with its left ids, right ids, amount, delta, and rule; the unmatched ids on each side; exact cent totals; and notes. Use the stated key, amount/date tolerance, one-to-one or many-to-one mode, and normalization.",
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["left", "right", "key", "tolerance", "mode", "normalize"],
+    "properties": {
+      "left": {
+        "type": "array",
+        "items": {"type": "string"},
+        "description": "Copy the input left CSV row strings exactly, one string per row, including the header row."
+      },
+      "right": {
+        "type": "array",
+        "items": {"type": "string"},
+        "description": "Copy the input right CSV row strings exactly, one string per row, including the header row."
+      },
+      "key": {
+        "type": "string",
+        "enum": ["date+amount", "ref+amount", "amount"]
+      },
+      "tolerance": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["amount", "date_days"],
+        "properties": {
+          "amount": {"type": "number"},
+          "date_days": {"type": "integer"}
+        }
+      },
+      "mode": {
+        "type": "string",
+        "enum": ["one_to_one", "many_to_one"]
+      },
+      "normalize": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["case", "trim"],
+        "properties": {
+          "case": {"type": "boolean"},
+          "trim": {"type": "boolean"}
+        }
+      }
+    }
+  }
+}
