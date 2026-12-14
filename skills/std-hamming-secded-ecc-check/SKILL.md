@@ -26,8 +26,8 @@ END_DOC
 
 ## Rules
 
-1. Copy every character of the input verbatim between `BEGIN_DOC` and `END_DOC`.
-2. Never compute formulas or modify invalid values yourself.
+1. Copy every character of the input verbatim between `BEGIN_DOC` and `END_DOC`, including nested arrays like `[[-0.5,0.2]]` and negative numbers.
+2. Never compute formulas, never change `[` to `{`, and never modify invalid values yourself.
 3. Stop right after `END_DOC`.
 
 ## Examples
@@ -66,4 +66,13 @@ Output:
 TASK: std-percentage-ratio-normalize
 BEGIN_DOC
 {"rates":["12.5%","0.125","1250 bps"]}
+END_DOC
+
+Input:
+{"geometry":"planar","t_in_c":25,"t_out_c":5,"layers":[[0.08,0.4]]}
+
+Output:
+TASK: std-conduction-convection-rvalue
+BEGIN_DOC
+{"geometry":"planar","t_in_c":25,"t_out_c":5,"layers":[[0.08,0.4]]}
 END_DOC
