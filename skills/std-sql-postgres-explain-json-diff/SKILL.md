@@ -51,7 +51,7 @@ Output
 {"task_id":"std-sql-foreign-key-cascade-audit","input":{"fk_audit_ddl":"CREATE TABLE venues (id INT PRIMARY KEY); CREATE TABLE booths (id INT PRIMARY KEY, venue_id INT REFERENCES venues(id));"}}
 
 Input
-{"tx_blocks":["BEGIN; UPDATE racks SET qty=5; COMMIT;"]}
+{"tx_blocks":["BEGIN; UPDATE racks SET qty=5; COMMIT;",42]}
 
 Output
-{"task_id":"std-sql-deadlock-lock-order-audit","input":{"tx_blocks":["BEGIN; UPDATE racks SET qty=5; COMMIT;"]}}
+{"task_id":"std-sql-deadlock-lock-order-audit","input":{"tx_blocks":["BEGIN; UPDATE racks SET qty=5; COMMIT;",42]}}
