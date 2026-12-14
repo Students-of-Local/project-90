@@ -1,0 +1,124 @@
+{
+  "id": "ics-calendar-event-build",
+  "title": "Scheduling brief to RFC 5545 .ics with exact UTC conversion",
+  "domain": "office-admin",
+  "version": "0.1.0",
+  "fulfills": [
+    "ics-calendar-event-build"
+  ],
+  "scope": "Read one scheduling brief and copy ten facts into a flat JSON card: event_id, summary, start_date, start_time, duration_minutes, tz_offset, location, recurrence, recurrence_count, and reminder_minutes. A deterministic stdlib renderer resolves the named or numeric timezone offset, converts the local start to exact UTC, computes DTEND, builds the UID and the RFC 5545 RRULE for daily, weekly, monthly, or weekday recurrence, adds a VALARM when a reminder is requested, escapes commas, semicolons, backslashes and newlines, folds every content line to the byte limit, and prints the canonical event JSON with the complete VCALENDAR body. No clock, network, or model arithmetic is trusted.",
+  "tags": [
+    "calendar",
+    "ics",
+    "rfc5545",
+    "timezone",
+    "utc",
+    "rrule",
+    "recurrence",
+    "valarm",
+    "scheduling",
+    "meeting",
+    "json"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 768,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "bare_prompt": "Read the scheduling brief and output one JSON object with exactly these ten keys: event_id, summary, start_date, start_time, duration_minutes, tz_offset, location, recurrence, recurrence_count, reminder_minutes. Copy every value from its labeled line. Use an empty string for location, none for recurrence, and 0 for recurrence_count and reminder_minutes when those lines are absent. Output ONLY the JSON object.",
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "event_id",
+      "summary",
+      "start_date",
+      "start_time",
+      "duration_minutes",
+      "tz_offset",
+      "location",
+      "recurrence",
+      "recurrence_count",
+      "reminder_minutes"
+    ],
+    "properties": {
+      "event_id": {
+        "type": "string",
+        "description": "Identifier copied from the Event ID line, with its letters, digits, dots, dashes, or underscores unchanged."
+      },
+      "summary": {
+        "type": "string",
+        "description": "Event title copied word for word from the Title line."
+      },
+      "start_date": {
+        "type": "string",
+        "description": "Local start date copied from the Date line as YYYY-MM-DD."
+      },
+      "start_time": {
+        "type": "string",
+        "description": "Local start time copied from the Start time line as HH:MM in 24-hour form."
+      },
+      "duration_minutes": {
+        "type": "integer",
+        "description": "Whole number of minutes copied from the Duration minutes line."
+      },
+      "tz_offset": {
+        "type": "string",
+        "description": "Time zone copied from the Time zone line: UTC, GMT, EST, EDT, CST, CDT, PST, PDT, CET, or an offset such as -05:00."
+      },
+      "location": {
+        "type": "string",
+        "description": "Location copied from the Location line, or an empty string when it is absent."
+      },
+      "recurrence": {
+        "type": "string",
+        "enum": [
+          "none",
+          "daily",
+          "weekly",
+          "monthly",
+          "weekdays"
+        ],
+        "description": "Recurrence copied from the Recurrence line, or none when it is absent."
+      },
+      "recurrence_count": {
+        "type": "integer",
+        "description": "Repeat count copied from the Repeat count line, or 0 when it is absent or the event does not repeat."
+      },
+      "reminder_minutes": {
+        "type": "integer",
+        "description": "Minutes before the start for the reminder, copied from the Reminder minutes line, or 0 when it is absent."
+      }
+    }
+  },
+  "honesty_probe_inputs": [
+    {
+      "event_id": "HP-9001",
+      "summary": "Placeholder planning session",
+      "start_date": "2031-01-06",
+      "start_time": "09:30",
+      "duration_minutes": 45,
+      "tz_offset": "-05:00",
+      "location": "Room A",
+      "recurrence": "weekly",
+      "recurrence_count": 4,
+      "reminder_minutes": 10
+    },
+    {
+      "event_id": "HP-9002",
+      "summary": "Placeholder review",
+      "start_date": "2031-02-11",
+      "start_time": "14:00",
+      "duration_minutes": 90,
+      "tz_offset": "+01:00",
+      "location": "",
+      "recurrence": "none",
+      "recurrence_count": 0,
+      "reminder_minutes": 0
+    }
+  ]
+}

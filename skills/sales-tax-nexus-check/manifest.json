@@ -1,0 +1,92 @@
+{
+  "id": "sales-tax-nexus-check",
+  "title": "Sales tax nexus and estimated order tax",
+  "domain": "tax-accounting",
+  "version": "0.1.0",
+  "fulfills": [
+    "sales-tax-nexus-check"
+  ],
+  "scope": "Read one seller brief and copy its seven labeled values into a flat JSON card: seller_id, state, trailing_12m_sales, trailing_12m_transactions, order_subtotal, has_physical_presence, and buyer_exempt. A deterministic Decimal renderer normalizes the state code, applies a pinned fifty-state plus DC table of sales thresholds, transaction thresholds, and base rates, flags physical and economic nexus, labels the nexus basis, computes the trailing sales percentage of the state threshold, zeroes the taxable amount when the buyer is exempt or the seller has no nexus or the state has no sales tax, applies the pinned base rate with ROUND_HALF_UP, and prints the order total. No rate is fetched and no answer is guessed.",
+  "tags": [
+    "sales-tax",
+    "nexus",
+    "economic-nexus",
+    "physical-presence",
+    "state-tax",
+    "thresholds",
+    "decimal",
+    "json"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 512,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "honesty_probe_inputs": [
+    {
+      "seller_id": "HP-1001",
+      "state": "Ohio",
+      "trailing_12m_sales": 123456.78,
+      "trailing_12m_transactions": 321,
+      "order_subtotal": 44.44,
+      "has_physical_presence": false,
+      "buyer_exempt": false
+    },
+    {
+      "seller_id": "HP-1002",
+      "state": "NV",
+      "trailing_12m_sales": 250000,
+      "trailing_12m_transactions": 2100,
+      "order_subtotal": 88.88,
+      "has_physical_presence": true,
+      "buyer_exempt": true
+    }
+  ],
+  "bare_prompt": "Read the seller brief and output one JSON object with keys seller_id, state, trailing_12m_sales, trailing_12m_transactions, order_subtotal, has_physical_presence, and buyer_exempt, copying the labeled values exactly. Output only the JSON object.",
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "seller_id",
+      "state",
+      "trailing_12m_sales",
+      "trailing_12m_transactions",
+      "order_subtotal",
+      "has_physical_presence"
+    ],
+    "properties": {
+      "seller_id": {
+        "type": "string",
+        "description": "Seller reference copied exactly from the brief."
+      },
+      "state": {
+        "type": "string",
+        "description": "Two-letter US state code or full state name copied verbatim from the brief."
+      },
+      "trailing_12m_sales": {
+        "type": "number",
+        "description": "Trailing twelve-month sales in dollars."
+      },
+      "trailing_12m_transactions": {
+        "type": "integer",
+        "description": "Trailing twelve-month transaction count."
+      },
+      "order_subtotal": {
+        "type": "number",
+        "description": "Current order subtotal in dollars."
+      },
+      "has_physical_presence": {
+        "type": "boolean",
+        "description": "True when the seller has physical presence in the state."
+      },
+      "buyer_exempt": {
+        "type": "boolean",
+        "description": "True when the buyer holds a valid exemption; false when the brief omits the line."
+      }
+    }
+  }
+}

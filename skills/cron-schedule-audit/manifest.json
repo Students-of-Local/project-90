@@ -1,0 +1,91 @@
+{
+  "id": "cron-schedule-audit",
+  "title": "Backup and cron health audit from an ops brief",
+  "domain": "devops-sysadmin",
+  "version": "0.1.0",
+  "fulfills": [
+    "cron-schedule-audit"
+  ],
+  "scope": "Read one backup or cron operations brief and copy seven labeled values into a flat JSON card (job_id, cron_expr, now_utc, last_success_utc, max_age_hours, next_count, exit_code). A deterministic stdlib renderer parses standard 5-field cron, computes the exact next N UTC fire times, the hours since the last success, the RPO breach, the last-run failure flag, and the critical/warning/healthy status. No network, subprocess, snapshot, or clock access.",
+  "tags": [
+    "backup",
+    "cron",
+    "schedule",
+    "rpo",
+    "snapshot-age",
+    "health-audit",
+    "restic",
+    "rclone",
+    "sysadmin"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 512,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "honesty_probe_inputs": [
+    {
+      "job_id": "probe-cron-alpha",
+      "cron_expr": "*/10 2-4 * * 1-5",
+      "now_utc": "2031-06-09T08:00:00Z",
+      "last_success_utc": "2031-06-09T07:10:00Z",
+      "max_age_hours": 1.5,
+      "next_count": 2,
+      "exit_code": 0
+    },
+    {
+      "job_id": "probe-cron-beta",
+      "cron_expr": "37 5 23 9 *",
+      "now_utc": "2031-06-09T08:00:00Z",
+      "last_success_utc": "",
+      "max_age_hours": 72,
+      "next_count": 5,
+      "exit_code": 1
+    }
+  ],
+  "bare_prompt": "Read the backup or cron operations brief and output one JSON object with exactly these keys: job_id (string copied from the Job ID line), cron_expr (the 5-field cron expression copied exactly), now_utc (ISO YYYY-MM-DDTHH:MM:SSZ), last_success_utc (the ISO timestamp, or an empty string when it says never), max_age_hours (plain number), next_count (whole number 1 to 5, default 3 when absent), and exit_code (whole number, default 0 when absent). Do not compute any times, ages, or status. Output only the JSON object.",
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "job_id",
+      "cron_expr",
+      "now_utc",
+      "last_success_utc",
+      "max_age_hours",
+      "next_count",
+      "exit_code"
+    ],
+    "properties": {
+      "job_id": {
+        "type": "string"
+      },
+      "cron_expr": {
+        "type": "string"
+      },
+      "now_utc": {
+        "type": "string"
+      },
+      "last_success_utc": {
+        "type": "string"
+      },
+      "max_age_hours": {
+        "type": "number"
+      },
+      "next_count": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 5,
+        "default": 3
+      },
+      "exit_code": {
+        "type": "integer",
+        "default": 0
+      }
+    }
+  }
+}

@@ -1,0 +1,47 @@
+{
+  "id": "txn-rule-categorize",
+  "title": "Bank and card transaction lines to a closed-enum category and cashflow report",
+  "domain": "data-extract",
+  "version": "0.1.0",
+  "fulfills": ["txn-rule-categorize"],
+  "scope": "Read one bank or card batch of ID | Date | Merchant | Amount lines and emit the exact categorization report: one closed bookkeeping category per transaction, priority-ordered merchant rules, needs_review flags for unknown merchants and single outflows of 5000.00 or more, decimal-exact outflow, inflow, net cashflow, category totals, review ids and category counts.",
+  "tags": ["transactions", "categorize", "bookkeeping", "bank", "card", "enum", "rules", "cashflow", "decimal", "finance"],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 768,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "honesty_probe_inputs": [
+    {
+      "batch_id": "PROBE-BATCH-A",
+      "txn_lines": ["PR-1 | 2026-02-01 | Placeholder Vendor | -12.34"]
+    },
+    {
+      "batch_id": "PROBE-BATCH-B",
+      "txn_lines": ["PR-2 | 2026-02-02 | Placeholder Vendor | 56.78"]
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["batch_id", "txn_lines"],
+    "properties": {
+      "batch_id": {
+        "type": "string",
+        "minLength": 1,
+        "description": "The text copied from the BATCH line, without surrounding spaces."
+      },
+      "txn_lines": {
+        "type": "array",
+        "minItems": 1,
+        "items": {"type": "string"},
+        "description": "Every non-blank line after TRANSACTIONS:, copied verbatim, in order."
+      }
+    }
+  },
+  "bare_prompt": "Categorize every transaction in this bank or card batch into one closed bookkeeping category and report the cashflow totals as JSON. The input has a BATCH line, a TRANSACTIONS line, then lines of ID | Date | Merchant | Amount. Output only the JSON report."
+}
