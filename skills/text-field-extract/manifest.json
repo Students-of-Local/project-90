@@ -1,0 +1,141 @@
+{
+  "id": "text-field-extract",
+  "title": "Typed fields and exact evidence from messy text",
+  "domain": "data-extract",
+  "version": "0.2.0",
+  "scope": "Given a FIELDS map and a TEXT passage (signature block, invoice, receipt, address, letter, purchase order), copy the printed email, phone, amount, date, labelled ID, and regional postal code into one JSON card; a deterministic renderer normalizes them to E.164, ISO date, decimal amount, and canonical postal/email forms and copies each printed substring into evidence.",
+  "tags": [
+    "extraction",
+    "contact",
+    "email",
+    "phone",
+    "address",
+    "invoice",
+    "amount",
+    "date",
+    "postal",
+    "json",
+    "data-entry"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "bare_prompt": "You are given a JSON object with a FIELDS map and a TEXT passage. Output one JSON object with exactly two keys: region and values. Set region to the two-letter code on the REGION line, or US when absent. For every key in FIELDS, copy the shortest exact printed substring of TEXT that carries that value, with its punctuation and symbols and without normalizing it; use null when TEXT has no such value. Output ONLY the JSON object.",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "region": {
+        "type": "string"
+      },
+      "values": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "phone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "amount": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "postal": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "email",
+          "phone",
+          "amount",
+          "date",
+          "id",
+          "postal"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "required": [
+      "region",
+      "values"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    {
+      "region": "US",
+      "values": {
+        "email": "nora.lee@kestrelpaper.example",
+        "phone": "(608) 555-0188",
+        "amount": "$412.75",
+        "date": "3/9/26",
+        "id": "INV-9911",
+        "postal": "53703"
+      }
+    },
+    {
+      "region": "GB",
+      "values": {
+        "email": "teo.marchand@bleurivage.example",
+        "phone": "0161 555 0140",
+        "amount": "£1,204.50",
+        "date": "19/05/26",
+        "id": "EF-8842",
+        "postal": "M1 4BT"
+      }
+    }
+  ]
+}
