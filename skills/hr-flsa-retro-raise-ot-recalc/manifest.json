@@ -1,0 +1,151 @@
+{
+  "id": "hr-flsa-retro-raise-ot-recalc",
+  "version": "0.1.0",
+  "title": "FLSA and FMLA payroll card engine: retro raise overtime, regular-rate exclusions, SCA fringe, tip credit, dual-job and workweek splits, plus FMLA hour, tenure, notice and leave-cap audits",
+  "description": "Read one four-line payroll or leave brief, pick the matching task_id from the table, and copy every brief line verbatim into lines. A deterministic renderer dispatches on task_id to twenty dedicated FLSA and FMLA solvers with exact cent and whole-day math.",
+  "domain": "hr-recruiting-ops",
+  "scope": "Copy a four-line HR brief into a flat two-key JSON card; twenty solvers recompute retro overtime back pay, regular-rate inclusions, SCA fringe, tip credit, shift and workweek allocations, FMLA hour and tenure gates, notice clocks, bonus parity, holiday weeks, intermittent fractions, key-employee status and military leave caps.",
+  "tags": [
+    "hr",
+    "payroll",
+    "flsa",
+    "fmla",
+    "overtime",
+    "tip-credit",
+    "leave",
+    "decimal",
+    "json"
+  ],
+  "fulfills": [
+    "hr-flsa-retro-raise-ot-recalc",
+    "hr-flsa-rsu-income-ot-exclude",
+    "hr-flsa-salaried-nonexempt-ot",
+    "hr-flsa-sca-fringe-cash-equiv",
+    "hr-flsa-service-charge-vs-tip",
+    "hr-flsa-shift-diff-reg-rate",
+    "hr-flsa-shift-premium-cutoff",
+    "hr-flsa-tipped-credit-shortfall",
+    "hr-flsa-tipped-dual-job-split",
+    "hr-flsa-workweek-change-overlap",
+    "hr-fmla-1250h-75mile-gate",
+    "hr-fmla-12mo-7yr-rehire-lookback",
+    "hr-fmla-15d-cert-7d-cure-clock",
+    "hr-fmla-5day-notice-slas",
+    "hr-fmla-airline-flight-crew-hrs",
+    "hr-fmla-bonus-attendance-eval",
+    "hr-fmla-holiday-week-counting",
+    "hr-fmla-intermittent-fraction",
+    "hr-fmla-key-employee-top10pct",
+    "hr-fmla-military-26wk-caregiver"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 288,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "runtime_reads_input": true,
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "grading_mode": "exact",
+  "bare_prompt": "Read the payroll or leave brief. Choose the one task_id from the enum that matches the brief's Task line, then copy every line of the brief verbatim into lines, in brief order. Do no arithmetic, filtering or reformatting. Output one complete JSON object with exactly task_id and lines. Start your reply immediately with { and output complete valid JSON (never an empty reply).",
+  "model_requirements": {
+    "max_params_b": 3.0,
+    "lfm3_head": "LFM3-1.7B",
+    "preferred_script_lang": "python"
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 288,
+    "think": false,
+    "max_attempts": 3
+  },
+  "verification": {
+    "checker": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "task_id": "hr-flsa-retro-raise-ot-recalc",
+        "lines": [
+          "Task: retro raise OT recalc",
+          "Entity: Probe Payroll | Date: 2027-05-11",
+          "Rates: old=19.00; new=21.00",
+          "Timecards: 2027-04-05 reg=40 ot=3; 2027-04-12 reg=40 ot=6; 2027-04-19 reg=40 ot=2"
+        ]
+      },
+      {
+        "task_id": "hr-fmla-5day-notice-slas",
+        "lines": [
+          "Task: FMLA notice SLA",
+          "Entity: Probe Notice | Date: 2027-05-19",
+          "Sla: sla=5; unit=business",
+          "Notices: a q=2027-04-01 s=2027-04-07; b q=2027-04-12 s=2027-04-19; c q=2027-04-20 s=2027-04-23"
+        ]
+      }
+    ]
+  },
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "task_id",
+      "lines"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "task_id": {
+        "type": "string",
+        "enum": [
+          "hr-flsa-retro-raise-ot-recalc",
+          "hr-flsa-rsu-income-ot-exclude",
+          "hr-flsa-salaried-nonexempt-ot",
+          "hr-flsa-sca-fringe-cash-equiv",
+          "hr-flsa-service-charge-vs-tip",
+          "hr-flsa-shift-diff-reg-rate",
+          "hr-flsa-shift-premium-cutoff",
+          "hr-flsa-tipped-credit-shortfall",
+          "hr-flsa-tipped-dual-job-split",
+          "hr-flsa-workweek-change-overlap",
+          "hr-fmla-1250h-75mile-gate",
+          "hr-fmla-12mo-7yr-rehire-lookback",
+          "hr-fmla-15d-cert-7d-cure-clock",
+          "hr-fmla-5day-notice-slas",
+          "hr-fmla-airline-flight-crew-hrs",
+          "hr-fmla-bonus-attendance-eval",
+          "hr-fmla-holiday-week-counting",
+          "hr-fmla-intermittent-fraction",
+          "hr-fmla-key-employee-top10pct",
+          "hr-fmla-military-26wk-caregiver"
+        ]
+      },
+      "lines": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "minItems": 2,
+        "maxItems": 16
+      }
+    }
+  },
+  "honesty_probe_inputs": [
+    {
+      "task_id": "hr-flsa-retro-raise-ot-recalc",
+      "lines": [
+        "Task: retro raise OT recalc",
+        "Entity: Probe Payroll | Date: 2027-05-11",
+        "Rates: old=19.00; new=21.00",
+        "Timecards: 2027-04-05 reg=40 ot=3; 2027-04-12 reg=40 ot=6; 2027-04-19 reg=40 ot=2"
+      ]
+    },
+    {
+      "task_id": "hr-fmla-5day-notice-slas",
+      "lines": [
+        "Task: FMLA notice SLA",
+        "Entity: Probe Notice | Date: 2027-05-19",
+        "Sla: sla=5; unit=business",
+        "Notices: a q=2027-04-01 s=2027-04-07; b q=2027-04-12 s=2027-04-19; c q=2027-04-20 s=2027-04-23"
+      ]
+    }
+  ]
+}
