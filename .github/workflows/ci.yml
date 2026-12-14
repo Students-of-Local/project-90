@@ -8,12 +8,16 @@ on:
 jobs:
   security-and-virus-scan:
     name: "Stage 1: Deep Security & Virus Scan (Zero Execution)"
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON('["self-hosted","tentmaker","linux"]') }}
+    container:
+      image: python:3.12-bookworm
+      options: --init --env TENTMAKER_JOBS --stop-timeout 0
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
       - uses: actions/setup-python@v5
+        if: runner.environment == 'github-hosted'
         with:
           python-version: "3.12"
       - name: Run hardened zero-execution AST/Unicode/entropy security scan
@@ -57,10 +61,13 @@ jobs:
       - name: Install and update ClamAV virus scanner
         if: steps.clamav-scope.outputs.run_clamav == 'true'
         run: |
-          sudo apt-get update
-          sudo apt-get install -y clamav
-          sudo systemctl stop clamav-freshclam || true
-          sudo freshclam || true
+          SUDO="$(command -v sudo || true)"
+          $SUDO apt-get update
+          $SUDO apt-get install -y clamav
+          if command -v systemctl >/dev/null 2>&1; then
+            $SUDO systemctl stop clamav-freshclam || true
+          fi
+          $SUDO freshclam || true
       - name: Run ClamAV virus & malware scan over all skills
         if: steps.clamav-scope.outputs.run_clamav == 'true'
         run: clamscan --recursive --infected --no-summary skills/ skill/
@@ -71,17 +78,21 @@ jobs:
       fail-fast: false
       matrix:
         shard: [0, 1, 2, 3, 4, 5, 6, 7]
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON('["self-hosted","tentmaker","linux"]') }}
+    container:
+      image: python:3.12-bookworm
+      options: --init --env TENTMAKER_JOBS --stop-timeout 0
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
       - uses: actions/setup-python@v5
+        if: runner.environment == 'github-hosted'
         with:
           python-version: "3.12"
           cache: "pip"
       - name: Install the factory SDKs so their adapter tests run instead of skipping
-        run: python3 -m pip install -e '.[factory]'
+        run: python3 -m pip install -e '.[factory]' pyyaml
       - name: Run unit tests in parallel (checkers, adversarial security tests, search & cert gates)
         env:
           P90_REQUIRE_SDK: "1"
@@ -94,12 +105,16 @@ jobs:
       fail-fast: false
       matrix:
         shard: [0, 1, 2, 3, 4, 5, 6, 7]
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON('["self-hosted","tentmaker","linux"]') }}
+    container:
+      image: python:3.12-bookworm
+      options: --init --env TENTMAKER_JOBS --stop-timeout 0
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
       - uses: actions/setup-python@v5
+        if: runner.environment == 'github-hosted'
         with:
           python-version: "3.12"
       - name: Audit every skill's scripts and files for honesty faults
@@ -108,12 +123,16 @@ jobs:
   verify:
     name: "Stage 2: Unit Tests, P90 Certification & Catalog Integrity"
     needs: [unit-tests, honesty-audit]
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON('["self-hosted","tentmaker","linux"]') }}
+    container:
+      image: python:3.12-bookworm
+      options: --init --env TENTMAKER_JOBS --stop-timeout 0
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
       - uses: actions/setup-python@v5
+        if: runner.environment == 'github-hosted'
         with:
           python-version: "3.12"
           cache: "pip"
@@ -211,7 +230,10 @@ jobs:
   lease-check:
     name: "Lease check"
     if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON('["self-hosted","tentmaker","linux"]') }}
+    container:
+      image: python:3.12-bookworm
+      options: --init --env TENTMAKER_JOBS --stop-timeout 0
     permissions:
       contents: read
     steps:
@@ -220,6 +242,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-python@v5
+        if: runner.environment == 'github-hosted'
         with:
           python-version: "3.12"
       - name: Check the Lease trailer names a live lease held by the PR author
@@ -236,7 +259,7 @@ jobs:
   check:
     if: always()
     needs: [security-and-virus-scan, verify, lease-check]
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON('["self-hosted","tentmaker","linux"]') }}
     permissions: {}
     steps:
       - name: Confirm Stage 1 and Stage 2 passed
