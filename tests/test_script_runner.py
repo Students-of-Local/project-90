@@ -329,6 +329,7 @@ class TestP90ScriptRunnerHygiene(unittest.TestCase):
             # Symlink planted before FileExistsError must fail _verify_private_path before os.chmod runs
             victim = troot / "victim_dir"
             victim.mkdir(mode=0o755)
+            victim.chmod(0o755)
             race_link = troot / "race_cache"
 
             def race_mkdir(path, mode=0o777, *args, **kwargs):
