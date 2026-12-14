@@ -4,10 +4,10 @@
 
 ## Progress Toward the 90%
 
-- **Status:** P90 Certified: 410 tasks (64 skills) · 10,603 awaiting tests
+- **Status:** P90 Certified: 730 tasks (80 skills) · 10,283 awaiting tests
 - **Cataloged repetitive tasks:** 11,013 across 73 domains ([`registry/tasks.json`](../registry/tasks.json) + [`registry/domains/`](../registry/domains))
-- **Verified 0-failure skills (held-out):** 64
-- **Total blind distilled trials run (certified skills):** 5202 (0 failures)
+- **Verified 0-failure skills (held-out):** 80
+- **Total blind distilled trials run (certified skills):** 8082 (0 failures)
 - **Promotion bar:** `<= 3B` parameters, blind `heldout.jsonl`, **0 failures** across all seeds.
 
 ## Held-Out A/B Results (Bare vs. Distilled)
@@ -34,8 +34,16 @@
 | `cx-channel-conflict-ts-audit` | `sales-revops-crm` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/180 (0.0%) | 180/180 (100.0%) | +100.0 pp | 0 | 1.00 | 40.8 tok/s | **P90 CERTIFIED (0 failures)** |
 | `cx-comm-clawback-90d-calc` | `sales-revops-crm` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/180 (0.0%) | 180/180 (100.0%) | +100.0 pp | 0 | 1.00 | 42.0 tok/s | **P90 CERTIFIED (0 failures)** |
 | `cx-csat-driver-pareto-rollup` | `customer-support-cx` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/180 (0.0%) | 180/180 (100.0%) | +100.0 pp | 0 | 1.00 | 35.4 tok/s | **P90 CERTIFIED (0 failures)** |
+| `cx-demo-tenant-expiry-audit` | `sales-revops-crm` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/180 (0.0%) | 180/180 (100.0%) | +100.0 pp | 0 | 1.00 | 44.2 tok/s | **P90 CERTIFIED (0 failures)** |
 | `cx-eng-allocation-pct-sum-100` | `commerce-cx-crm-ops` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/180 (0.0%) | 180/180 (100.0%) | +100.0 pp | 0 | 1.00 | 35.7 tok/s | **P90 CERTIFIED (0 failures)** |
 | `cx-forecast-hierarchy-tieout` | `sales-revops-crm` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/180 (0.0%) | 180/180 (100.0%) | +100.0 pp | 0 | 1.00 | 35.6 tok/s | **P90 CERTIFIED (0 failures)** |
+| `cx-gmc-feed-taxonomy-lint` | `ecommerce-retail` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/180 (0.0%) | 180/180 (100.0%) | +100.0 pp | 0 | 1.02 | 52.2 tok/s | **P90 CERTIFIED (0 failures)** |
+| `cx-kb-orphan-link-graph-audit` | `customer-support-cx` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/180 (0.0%) | 180/180 (100.0%) | +100.0 pp | 0 | 1.00 | 33.8 tok/s | **P90 CERTIFIED (0 failures)** |
+| `cx-loyalty-points-liability-tie` | `ecommerce-retail` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/180 (0.0%) | 180/180 (100.0%) | +100.0 pp | 0 | 1.02 | 20.1 tok/s | **P90 CERTIFIED (0 failures)** |
+| `cx-mktg-budget-po-accrual-tie` | `marketing-seo-growth` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/180 (0.0%) | 180/180 (100.0%) | +100.0 pp | 0 | 1.00 | 57.0 tok/s | **P90 CERTIFIED (0 failures)** |
+| `cx-surge-overtime-hours-calc` | `customer-support-cx` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/180 (0.0%) | 180/180 (100.0%) | +100.0 pp | 0 | 1.00 | 34.5 tok/s | **P90 CERTIFIED (0 failures)** |
+| `cx-ticket-sev-priority-score` | `customer-support-cx` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/180 (0.0%) | 180/180 (100.0%) | +100.0 pp | 0 | 1.00 | 33.2 tok/s | **P90 CERTIFIED (0 failures)** |
+| `cx-walmart-item-spec-lint` | `ecommerce-retail` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/180 (0.0%) | 180/180 (100.0%) | +100.0 pp | 0 | 1.08 | 34.0 tok/s | **P90 CERTIFIED (0 failures)** |
 | `datetime-normalize` | `data-extract` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 17/51 (33.3%) | 51/51 (100.0%) | +66.7 pp | 0 | 1.65 | 30.4 tok/s | **P90 CERTIFIED (0 failures)** |
 | `doc-template-generate` | `content-docs` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/54 (0.0%) | 54/54 (100.0%) | +100.0 pp | 0 | 1.00 | 55.7 tok/s | **P90 CERTIFIED (0 failures)** |
 | `editorial-chart-spec` | `data-viz` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/54 (0.0%) | 54/54 (100.0%) | +100.0 pp | 0 | 1.00 | 111.7 tok/s | **P90 CERTIFIED (0 failures)** |
@@ -44,6 +52,14 @@
 | `fin-gl-cash-to-accrual-bridge` | `accounting-bookkeeping` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/135 (0.0%) | 135/135 (100.0%) | +100.0 pp | 0 | 1.00 | 128.4 tok/s | **P90 CERTIFIED (0 failures)** |
 | `fin-gl-treasury-stock-cost-retire` | `accounting-bookkeeping` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/135 (0.0%) | 135/135 (100.0%) | +100.0 pp | 0 | 1.00 | 59.1 tok/s | **P90 CERTIFIED (0 failures)** |
 | `fin-tax-sales-fips-multi-layer` | `finance-accounting` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/135 (0.0%) | 135/135 (100.0%) | +100.0 pp | 0 | 1.01 | 43.1 tok/s | **P90 CERTIFIED (0 failures)** |
+| `gov-ins-cancel-statutory-notice` | `insurance-actuarial-claims` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/180 (0.0%) | 180/180 (100.0%) | +100.0 pp | 0 | 1.00 | 18.7 tok/s | **P90 CERTIFIED (0 failures)** |
+| `gov-ins-life-mortality-nsp-calc` | `insurance-actuarial-claims` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/180 (0.0%) | 180/180 (100.0%) | +100.0 pp | 0 | 1.00 | 56.4 tok/s | **P90 CERTIFIED (0 failures)** |
+| `gov-np-crisis-hotline-247-cover` | `nonprofit-church-civic` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/180 (0.0%) | 180/180 (100.0%) | +100.0 pp | 0 | 1.08 | 21.1 tok/s | **P90 CERTIFIED (0 failures)** |
+| `gov-pub-311-pothole-sla-route` | `public-admin-gov` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/180 (0.0%) | 180/180 (100.0%) | +100.0 pp | 0 | 1.33 | 97.3 tok/s | **P90 CERTIFIED (0 failures)** |
+| `gov-re-closing-disclosure-tie` | `real-estate-property` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/180 (0.0%) | 180/180 (100.0%) | +100.0 pp | 0 | 1.00 | 77.8 tok/s | **P90 CERTIFIED (0 failures)** |
+| `gov-re-hoa-arc-sla-clock` | `real-estate-property` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/180 (0.0%) | 180/180 (100.0%) | +100.0 pp | 0 | 1.05 | 20.8 tok/s | **P90 CERTIFIED (0 failures)** |
+| `gov-re-mortgage-amort-extra-prin` | `real-estate-property` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/180 (0.0%) | 180/180 (100.0%) | +100.0 pp | 0 | 1.00 | 20.9 tok/s | **P90 CERTIFIED (0 failures)** |
+| `gov-trv-expense-3way-pnr-folio` | `travel-hospitality-events` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/180 (0.0%) | 180/180 (100.0%) | +100.0 pp | 0 | 1.07 | 48.4 tok/s | **P90 CERTIFIED (0 failures)** |
 | `ics-calendar-event-build` | `office-admin` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/54 (0.0%) | 54/54 (100.0%) | +100.0 pp | 0 | 1.00 | 99.7 tok/s | **P90 CERTIFIED (0 failures)** |
 | `inventory-rop-eoq-calc` | `business-ops` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/54 (0.0%) | 54/54 (100.0%) | +100.0 pp | 0 | 1.00 | 55.5 tok/s | **P90 CERTIFIED (0 failures)** |
 | `invoice-extract` | `data-extract` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 12/30 (40.0%) | 30/30 (100.0%) | +60.0 pp | 0 | 1.20 | 72.0 tok/s | **P90 CERTIFIED (0 failures)** |
