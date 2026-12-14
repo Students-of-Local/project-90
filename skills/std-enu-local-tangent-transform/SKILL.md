@@ -19,10 +19,10 @@ Copy the complete original JSON object into `input` verbatim without editing, fi
 ## Examples
 
 Input
-{"enu_transform":{"origin_lat":34,"origin_lon":18,"dx_m":14,"dy_m":26,"dz_m":3}}
+{"manning_flow":{"shape":"rectangular","width_m":3,"depth_m":1.2,"slope":0.002,"n":0.015}}
 
 Output
-{"task_id":"std-enu-local-tangent-transform","input":{"enu_transform":{"origin_lat":34,"origin_lon":18,"dx_m":14,"dy_m":26,"dz_m":3}}}
+{"task_id":"std-hydrology-manning-open-channel","input":{"manning_flow":{"shape":"rectangular","width_m":3,"depth_m":1.2,"slope":0.002,"n":0.015}}}
 
 Input
 {"gum_uncert":{"type_a_samples":[11,12,9,14]}}
