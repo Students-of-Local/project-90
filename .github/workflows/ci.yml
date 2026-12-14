@@ -8,7 +8,7 @@ on:
 jobs:
   security-and-virus-scan:
     name: "Stage 1: Deep Security & Virus Scan (Zero Execution)"
-    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON('["self-hosted","tentmaker","linux"]') }}
+    runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) && 'ubuntu-latest' || fromJSON('["self-hosted","tentmaker","linux"]') }}
     container:
       image: python:3.12-bookworm
       options: --init --env TENTMAKER_JOBS --stop-timeout 0
@@ -16,10 +16,6 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - uses: actions/setup-python@v5
-        if: runner.environment == 'github-hosted'
-        with:
-          python-version: "3.12"
       - name: Run hardened zero-execution AST/Unicode/entropy security scan
         run: PYTHONPATH=src python3 -m p90 scan --strict skills/ skill/
       - id: clamav-scope
@@ -78,7 +74,7 @@ jobs:
       fail-fast: false
       matrix:
         shard: [0, 1, 2, 3, 4, 5, 6, 7]
-    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON('["self-hosted","tentmaker","linux"]') }}
+    runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) && 'ubuntu-latest' || fromJSON('["self-hosted","tentmaker","linux"]') }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -109,7 +105,7 @@ jobs:
       fail-fast: false
       matrix:
         shard: [0, 1, 2, 3, 4, 5, 6, 7]
-    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON('["self-hosted","tentmaker","linux"]') }}
+    runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) && 'ubuntu-latest' || fromJSON('["self-hosted","tentmaker","linux"]') }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -124,7 +120,7 @@ jobs:
   verify:
     name: "Stage 2: Unit Tests, P90 Certification & Catalog Integrity"
     needs: [unit-tests, honesty-audit]
-    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON('["self-hosted","tentmaker","linux"]') }}
+    runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) && 'ubuntu-latest' || fromJSON('["self-hosted","tentmaker","linux"]') }}
     container:
       image: python:3.12-bookworm
       options: --init --env TENTMAKER_JOBS --stop-timeout 0
@@ -132,11 +128,6 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - uses: actions/setup-python@v5
-        if: runner.environment == 'github-hosted'
-        with:
-          python-version: "3.12"
-          cache: "pip"
       - name: Install the factory SDKs so their adapter tests run instead of skipping
         run: python3 -m pip install -e '.[factory]'
       - name: Validate Project 90 manifests, toaster budgets, fulfills links, and splits
@@ -231,7 +222,7 @@ jobs:
   lease-check:
     name: "Lease check"
     if: github.event_name == 'pull_request'
-    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON('["self-hosted","tentmaker","linux"]') }}
+    runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) && 'ubuntu-latest' || fromJSON('["self-hosted","tentmaker","linux"]') }}
     permissions:
       contents: read
     steps:
@@ -257,7 +248,7 @@ jobs:
   check:
     if: always()
     needs: [security-and-virus-scan, verify, lease-check]
-    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON('["self-hosted","tentmaker","linux"]') }}
+    runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) && 'ubuntu-latest' || fromJSON('["self-hosted","tentmaker","linux"]') }}
     permissions: {}
     steps:
       - name: Confirm Stage 1 and Stage 2 passed
