@@ -37,58 +37,60 @@ class TestSuite18EngineeringPhysicsStandards(unittest.TestCase):
                         self.assertEqual(c.returncode, 0, f"{case['id']} {mode}: {c.stdout}")
 
     def test_published_reference_vectors(self) -> None:
-        sys.path.insert(0, str(SKILL_DIR / "scripts"))
-        try:
-            import render  # type: ignore
+        import importlib.util
 
-            # 1. SECDED round-trip: encode, single-bit flip repair, double-bit detection
-            enc = render._t_hamming('{"hamming_mode":"encode","data_bits":"1011"}')
-            cw = enc["codeword"]
-            dec0 = render._t_hamming(json.dumps({"hamming_mode": "decode", "codeword": cw}))
-            self.assertEqual(dec0["error_class"], "no_error")
-            self.assertEqual(dec0["corrected_data"], "1011")
-            # flip bit 5
-            f1 = cw[:5] + ("1" if cw[5] == "0" else "0") + cw[6:]
-            dec1 = render._t_hamming(json.dumps({"hamming_mode": "decode", "codeword": f1}))
-            self.assertEqual(dec1["error_class"], "single_bit_corrected")
-            self.assertEqual(dec1["flipped_bit_index"], 5)
-            self.assertEqual(dec1["corrected_data"], "1011")
-            # flip bits 2 and 5
-            f2 = list(cw)
-            f2[2] = "1" if f2[2] == "0" else "0"
-            f2[5] = "1" if f2[5] == "0" else "0"
-            dec2 = render._t_hamming(json.dumps({"hamming_mode": "decode", "codeword": "".join(f2)}))
-            self.assertEqual(dec2["error_class"], "double_bit_error")
-            self.assertIsNone(dec2["corrected_data"])
+        spec = importlib.util.spec_from_file_location("suite18_renderer", RENDER)
+        self.assertIsNotNone(spec)
+        self.assertIsNotNone(spec.loader)
+        render = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(render)
 
-            # 2. SI/IEC prefix parsing
-            si = render._t_si_units('{"si_units":["4.5 kHz","16 MiB"]}')
-            self.assertEqual(si["status"], "valid")
-            self.assertEqual(si["items"][0]["base_value"], "4500")
-            self.assertEqual(si["items"][1]["base_value"], "16777216")
+        # 1. SECDED round-trip: encode, single-bit flip repair, double-bit detection
+        enc = render._t_hamming('{"hamming_mode":"encode","data_bits":"1011"}')
+        cw = enc["codeword"]
+        dec0 = render._t_hamming(json.dumps({"hamming_mode": "decode", "codeword": cw}))
+        self.assertEqual(dec0["error_class"], "no_error")
+        self.assertEqual(dec0["corrected_data"], "1011")
+        # flip bit 5
+        f1 = cw[:5] + ("1" if cw[5] == "0" else "0") + cw[6:]
+        dec1 = render._t_hamming(json.dumps({"hamming_mode": "decode", "codeword": f1}))
+        self.assertEqual(dec1["error_class"], "single_bit_corrected")
+        self.assertEqual(dec1["flipped_bit_index"], 5)
+        self.assertEqual(dec1["corrected_data"], "1011")
+        # flip bits 2 and 5
+        f2 = list(cw)
+        f2[2] = "1" if f2[2] == "0" else "0"
+        f2[5] = "1" if f2[5] == "0" else "0"
+        dec2 = render._t_hamming(json.dumps({"hamming_mode": "decode", "codeword": "".join(f2)}))
+        self.assertEqual(dec2["error_class"], "double_bit_error")
+        self.assertIsNone(dec2["corrected_data"])
 
-            # 3. Excel 1900 fictional leap day serial 60 & 1904 1462-day offset
-            e60 = render._t_excel_date('{"excel_epoch":1900,"serial":60}')
-            self.assertEqual(e60["iso"], "1900-02-29")
-            self.assertTrue(e60["fictional_1900_leap_day"])
-            e1900 = render._t_excel_date('{"excel_epoch":1900,"iso":"2023-01-01"}')
-            e1904 = render._t_excel_date('{"excel_epoch":1904,"iso":"2023-01-01"}')
-            self.assertEqual(e1900["serial"] - e1904["serial"], 1462.0)
+        # 2. SI/IEC prefix parsing
+        si = render._t_si_units('{"si_units":["4.5 kHz","16 MiB"]}')
+        self.assertEqual(si["status"], "valid")
+        self.assertEqual(si["items"][0]["base_value"], "4500")
+        self.assertEqual(si["items"][1]["base_value"], "16777216")
 
-            # 4. Exact percentage/ratio/bps conservation
-            pc = render._t_pct('{"rates":["12.5%","0.125","1250 bps"]}')
-            self.assertEqual(pc["status"], "valid")
-            for item in pc["rates"]:
-                self.assertEqual(item["ratio"], "0.125")
-                self.assertEqual(item["percent"], "12.5")
-                self.assertEqual(item["bps"], "1250")
+        # 3. Excel 1900 fictional leap day serial 60 & 1904 1462-day offset
+        e60 = render._t_excel_date('{"excel_epoch":1900,"serial":60}')
+        self.assertEqual(e60["iso"], "1900-02-29")
+        self.assertTrue(e60["fictional_1900_leap_day"])
+        e1900 = render._t_excel_date('{"excel_epoch":1900,"iso":"2023-01-01"}')
+        e1904 = render._t_excel_date('{"excel_epoch":1904,"iso":"2023-01-01"}')
+        self.assertEqual(e1900["serial"] - e1904["serial"], 1462.0)
 
-            # 6. Exact FFT Hann window coherent gain = 0.5, ENBW = 1.5
-            ff = render._t_fft('{"sample_rate_hz":48000,"fft_size":1024,"window":"hann","tones_hz":[1500]}')
-            self.assertAlmostEqual(ff["coherent_gain"], 0.5, places=6)
-            self.assertAlmostEqual(ff["enbw_bins"], 1.5, places=6)
-        finally:
-            sys.path.pop(0)
+        # 4. Exact percentage/ratio/bps conservation
+        pc = render._t_pct('{"rates":["12.5%","0.125","1250 bps"]}')
+        self.assertEqual(pc["status"], "valid")
+        for item in pc["rates"]:
+            self.assertEqual(item["ratio"], "0.125")
+            self.assertEqual(item["percent"], "12.5")
+            self.assertEqual(item["bps"], "1250")
+
+        # 6. Exact FFT Hann window coherent gain = 0.5, ENBW = 1.5
+        ff = render._t_fft('{"sample_rate_hz":48000,"fft_size":1024,"window":"hann","tones_hz":[1500]}')
+        self.assertAlmostEqual(ff["coherent_gain"], 0.5, places=6)
+        self.assertAlmostEqual(ff["enbw_bins"], 1.5, places=6)
 
     def test_runtime_rejects_tampering_and_bad_envelopes(self) -> None:
         with tempfile.TemporaryDirectory() as td:
