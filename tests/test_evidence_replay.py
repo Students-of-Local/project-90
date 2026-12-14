@@ -9,8 +9,10 @@ the actual P.
 from __future__ import annotations
 
 import json
+import os
 import sys
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -28,6 +30,9 @@ class EvidenceReplay(unittest.TestCase):
             if path.name != "_template" and (path / "manifest.json").is_file()
         )
         checked = 0
+        # Only replay saved outputs concurrently. Each checker runs in its own
+        # staged subprocess. Preserve trial order for assertions and diagnostics.
+        pool = self.enterContext(ThreadPoolExecutor(max_workers=min(4, os.cpu_count() or 1)))
         for skill in skills:
             with self.subTest(skill=skill.name):
                 cases = {
@@ -40,19 +45,23 @@ class EvidenceReplay(unittest.TestCase):
                     if not path.is_file():
                         continue
                     evidence = json.loads(path.read_text(encoding="utf-8"))
+                    jobs = []
                     for trial in evidence.get("trials", []):
                         case = cases.get(str(trial.get("case_id")))
                         self.assertIsNotNone(
                             case,
                             f"{skill.name}/{mode}: trial for an unknown case {trial.get('case_id')!r}",
                         )
-                        replay = run_checker(
-                            checker, "grade", case, trial.get("final_output") or ""
+                        job = pool.submit(
+                            run_checker, checker, "grade", case, trial.get("final_output") or ""
                         )
+                        jobs.append((trial, job))
+                    for trial, job in jobs:
+                        replay = job.result()
                         self.assertIs(
                             replay.passed,
-                            bool(trial.get("grade_passed")),
-                            f"{skill.name}/{mode}: recorded grade_passed={trial.get('grade_passed')} "
+                            trial.get("grade_passed"),
+                            f"{skill.name}/{mode}/{trial.get('case_id')}: recorded grade_passed={trial.get('grade_passed')} "
                             f"but the checker says {replay.passed}: {replay.output}",
                         )
                         checked += 1
