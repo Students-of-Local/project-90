@@ -64,7 +64,7 @@ def _load_strict(raw: str) -> tuple[Any, str | None]:
 
     try:
         return json.loads(raw, object_pairs_hook=_pairs, parse_constant=_bad_c), None
-    except ValueError as exc:
+    except (ValueError, RecursionError) as exc:
         return None, str(exc)
 
 
@@ -81,7 +81,7 @@ def _exact_eq(a: Any, b: Any) -> bool:
 
 
 def _num(x: Any) -> bool:
-    return type(x) in (int, float) and math.isfinite(float(x))
+    return type(x) in (int, float) and (x == 0 or 1e-50 <= abs(x) <= 1e50)
 
 
 def _pos(x: Any) -> float | None:
@@ -276,7 +276,9 @@ def _v_geohash(obj: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(sp, dict):
         return _fail(tid, "invalid", "BAD_SPEC")
 
-    if "geohash" in sp and sp["geohash"] is not None:
+    if sp.get("geohash") is not None:
+        if any(sp.get(k) is not None for k in ("lat", "lon", "precision")):
+            return _fail(tid, "invalid", "CONFLICTING_GEOHASH_FIELDS")
         gh = sp["geohash"]
         if not isinstance(gh, str) or not (1 <= len(gh) <= 12) or any(c not in _B32_MAP for c in gh):
             return _fail(tid, "invalid", "BAD_GEOHASH")
@@ -369,7 +371,7 @@ def _v_weather(obj: dict[str, Any]) -> dict[str, Any]:
             if t >= 80.0:
                 smp = 0.5 * (t + 61.0 + 1.2 * (t - 68.0) + 0.094 * h)
                 if 0.5 * (smp + t) < 80.0:
-                    hi, hir = round(smp, 3), "steadman_simple"
+                    hi, hir = round(0.5 * (smp + t), 3), "steadman_simple"
                 else:
                     v = (-42.379 + 2.04901523 * t + 10.14333127 * h - 0.22475541 * t * h
                          - 0.00683783 * t * t - 0.05481717 * h * h + 0.00122874 * t * t * h
@@ -384,7 +386,7 @@ def _v_weather(obj: dict[str, Any]) -> dict[str, Any]:
             w = _nneg(r["wind_mph"])
             if w is None or w > 300.0:
                 return _fail(tid, "invalid", "BAD_WIND_MPH")
-            if t <= 50.0 and w >= 3.0:
+            if t <= 50.0 and w > 3.0:
                 p = math.pow(w, 0.16)
                 wc, wcr = round(35.74 + 0.6215 * t + (0.4275 * t - 35.75) * p, 3), "nws_wind_chill"
         out.append({"heat_index_f": hi, "heat_index_regime": hir, "temp_f": t, "wind_chill_f": wc, "wind_chill_regime": wcr})
@@ -533,7 +535,7 @@ def _v_decay(obj: dict[str, Any]) -> dict[str, Any]:
             return _fail(tid, "invalid", "BAD_MOLAR_MASS")
         spa = _s8(lam * N_AVOG / mm)
     rat = er2 = None
-    if sp.get("r1_m") is not None or sp.get("r2_m") is not None:
+    if any(sp.get(k) is not None for k in ("r1_m", "r2_m", "exposure_rate_1")):
         r1, r2 = _pos(sp.get("r1_m")), _pos(sp.get("r2_m"))
         if r1 is None or r2 is None:
             return _fail(tid, "invalid", "BAD_DISTANCES")
@@ -572,7 +574,7 @@ def _v_rel(obj: dict[str, Any]) -> dict[str, Any]:
         vals = [_pos(x) for x in uh]
         if any(v is None for v in vals):
             return _fail(tid, "invalid", "BAD_HOUR_VALUE")
-        if type(fl) is not int or fl < 1:
+        if type(fl) is not int or not 1 <= fl <= 2**53 - 1:
             return _fail(tid, "invalid", "BAD_FAILURES")
         ttt = sum(v for v in vals if v is not None)
         mt = ttt / fl
@@ -580,6 +582,8 @@ def _v_rel(obj: dict[str, Any]) -> dict[str, Any]:
     if m == "system":
         sr = sp.get("series_reliabilities")
         if sr is not None:
+            if any(sp.get(k) is not None for k in ("k", "n", "component_r")):
+                return _fail(tid, "invalid", "CONFLICTING_SYSTEM_FIELDS")
             if not isinstance(sr, list) or not sr:
                 return _fail(tid, "invalid", "BAD_SERIES_LIST")
             p = 1.0
@@ -611,7 +615,7 @@ def _v_rel(obj: dict[str, Any]) -> dict[str, Any]:
             "beta": bt,
             "eta": et,
             "mode": "weibull",
-            "reliability_at_t": round(math.exp(-math.pow(t / et, bt)), 8),
+            "reliability_at_t": 0.0 if t > et and bt * math.log(t / et) > 7 else round(math.exp(-math.pow(t / et, bt)), 8),
             "status": "valid",
             "task_id": tid,
         }
@@ -694,7 +698,7 @@ def _ucum_vec(expr: str) -> list[int] | None:
         if idx % 2 == 1:
             sign = 1 if tok == "." else -1
             continue
-        m = re.fullmatch(r"([A-Za-z]+|1)([+-]?[0-9]+)?", tok)
+        m = re.fullmatch(r"([A-Za-z]+|1)([+-]?[0-9]{1,4})?", tok)
         if not m:
             return None
         sym, ex = m.group(1), int(m.group(2)) if m.group(2) else 1
@@ -852,9 +856,14 @@ def _v_corridor(obj: dict[str, Any]) -> dict[str, Any]:
         cpts.append((x, y))
     if m == "geodesic":
         l0 = sum(p[0] for p in cpts) / len(cpts)
-        g0 = sum(p[1] for p in cpts) / len(cpts)
+        g0 = cpts[0][1]
+        def delta(lon):
+            d = lon - g0
+            return d if abs(d) <= 180 else d - math.copysign(360, d)
+        if abs(l0) > 85 or any(max(abs(x - l0), abs(delta(y))) > 0.5 for x, y in cpts):
+            return _fail(tid, "invalid", "NOT_LOCAL_CORRIDOR")
         cl = math.cos(math.radians(l0))
-        proj = lambda pt: (math.radians(pt[1] - g0) * 6371000.0 * cl, math.radians(pt[0] - l0) * 6371000.0)
+        proj = lambda pt: (math.radians(delta(pt[1])) * 6371000.0 * cl, math.radians(pt[0] - l0) * 6371000.0)
         pc = [proj(p) for p in cpts]
     else:
         proj = lambda pt: pt
@@ -941,6 +950,8 @@ def _v_entity_sim(obj: dict[str, Any]) -> dict[str, Any]:
         return _fail(tid, "invalid", "BAD_SIMILARITY_SPEC")
     if not ps:
         return _fail(tid, "needs_more_data", "EMPTY_PAIRS")
+    if len(ps) > 32:
+        return _fail(tid, "invalid", "TOO_MANY_PAIRS")
     tf = float(thr)
 
     def jw(s1: str, s2: str) -> float:
@@ -994,10 +1005,12 @@ def _v_entity_sim(obj: dict[str, Any]) -> dict[str, Any]:
         if not isinstance(p, dict) or not isinstance(p.get("a"), str) or not isinstance(p.get("b"), str):
             return _fail(tid, "invalid", "BAD_PAIR_OBJ")
         a, b = p["a"], p["b"]
+        if not a.strip() or not b.strip() or max(len(a),len(b)) > 256:
+            return _fail(tid, "invalid", "BAD_NAME_LENGTH")
         j_val = jw(a.lower(), b.lower())
         l_val = lev_s(a.lower(), b.lower())
-        ta, tb = set(re.findall(r"[a-z0-9]+", a.lower())), set(re.findall(r"[a-z0-9]+", b.lower()))
-        jac = 1.0 if (not ta and not tb) else len(ta & tb) / len(ta | tb)
+        ta, tb = set(re.findall(r"[^\W_]+", a.lower())), set(re.findall(r"[^\W_]+", b.lower()))
+        jac = float(a == b) if (not ta and not tb) else len(ta & tb) / len(ta | tb)
         out.append({"a": a, "b": b, "jaro_winkler": round(j_val, 6), "match": j_val >= tf, "norm_levenshtein": round(l_val, 6), "token_jaccard": round(jac, 6)})
     return {"match_count": sum(1 for x in out if x["match"]), "pair_count": len(out), "pairs": out, "status": "valid", "task_id": tid, "threshold": tf}
 

@@ -77,7 +77,7 @@ def _is_int(v: Any) -> bool:
 
 
 def _is_num(v: Any) -> bool:
-    return type(v) in (int, float) and math.isfinite(float(v))
+    return type(v) in (int, float) and (v == 0 or 1e-50 <= abs(v) <= 1e50)
 
 
 def _pos_num(v: Any) -> float | None:
@@ -369,7 +369,9 @@ def _t_geohash(raw: str) -> dict[str, Any]:
         return _err(tid, "needs_more_data", "MISSING_SPEC")
     if not isinstance(spec, dict):
         return _err(tid, "invalid", "BAD_SPEC")
-    if "geohash" in spec and spec["geohash"] is not None:
+    if spec.get("geohash") is not None:
+        if any(spec.get(k) is not None for k in ("lat", "lon", "precision")):
+            return _err(tid, "invalid", "CONFLICTING_GEOHASH_FIELDS")
         gh = spec["geohash"]
         if not isinstance(gh, str) or not (1 <= len(gh) <= 12) or any(c not in _GH_DEC for c in gh):
             return _err(tid, "invalid", "BAD_GEOHASH")
@@ -436,7 +438,7 @@ def _t_weather_thermal(raw: str) -> dict[str, Any]:
             if t >= 80.0:
                 simple = 0.5 * (t + 61.0 + (t - 68.0) * 1.2 + h * 0.094)
                 if 0.5 * (simple + t) < 80.0:
-                    hi = round(simple, 3)
+                    hi = round((simple + t) / 2, 3)
                     hi_regime = "steadman_simple"
                 else:
                     val = (
@@ -463,7 +465,7 @@ def _t_weather_thermal(raw: str) -> dict[str, Any]:
             w = _nonneg_num(wind)
             if w is None or w > 300.0:
                 return _err(tid, "invalid", "BAD_WIND_MPH")
-            if t <= 50.0 and w >= 3.0:
+            if t <= 50.0 and w > 3.0:
                 v16 = w ** 0.16
                 wc = round(35.74 + 0.6215 * t - 35.75 * v16 + 0.4275 * t * v16, 3)
                 wc_regime = "nws_wind_chill"
@@ -635,7 +637,7 @@ def _t_buffer_ph(raw: str) -> dict[str, Any]:
         if conc is None:
             return _err(tid, "invalid", "BAD_CONCENTRATION")
         # Exact monoprotic quadratic: [H+]^2 + Ka*[H+] - Ka*C = 0
-        h_plus = 0.5 * (-ka + math.sqrt(ka * ka + 4.0 * ka * conc))
+        h_plus = 2 * conc / (1 + math.sqrt(1 + 4 * conc / ka))
         ph = -math.log10(h_plus)
         dissoc_pct = 100.0 * h_plus / conc
         return {
@@ -676,7 +678,7 @@ def _t_decay(raw: str) -> dict[str, Any]:
     ratio: float | None = None
     rate2: float | None = None
     r1_v, r2_v = spec.get("r1_m"), spec.get("r2_m")
-    if r1_v is not None or r2_v is not None:
+    if any(spec.get(k) is not None for k in ("r1_m", "r2_m", "exposure_rate_1")):
         r1 = _pos_num(r1_v)
         r2 = _pos_num(r2_v)
         if r1 is None or r2 is None:
@@ -723,7 +725,7 @@ def _t_reliability(raw: str) -> dict[str, Any]:
             if v is None:
                 return _err(tid, "invalid", "BAD_HOUR_VALUE")
             hrs.append(v)
-        if not _is_int(fails) or fails < 1:
+        if not _is_int(fails) or not 1 <= fails <= 2**53 - 1:
             return _err(tid, "invalid", "BAD_FAILURES")
         ttt = sum(hrs)
         mtbf = ttt / fails
@@ -742,6 +744,8 @@ def _t_reliability(raw: str) -> dict[str, Any]:
         n = spec.get("n")
         comp_r = spec.get("component_r")
         if series_r is not None:
+            if any(x is not None for x in (k, n, comp_r)):
+                return _err(tid, "invalid", "CONFLICTING_SYSTEM_FIELDS")
             if not isinstance(series_r, list) or not series_r:
                 return _err(tid, "invalid", "BAD_SERIES_LIST")
             prod = 1.0
@@ -765,7 +769,9 @@ def _t_reliability(raw: str) -> dict[str, Any]:
         t = _nonneg_num(spec.get("t"))
         if eta is None or beta is None or t is None:
             return _err(tid, "invalid", "BAD_WEIBULL_PARAMS")
-        rel = math.exp(-((t / eta) ** beta))
+        # The survival probability rounds to zero well before power overflow.
+        exponent = beta * math.log(t / eta) if t else -math.inf
+        rel = 0.0 if exponent > 7 else math.exp(-math.exp(exponent))
         b10 = eta * ((-math.log(0.9)) ** (1.0 / beta))
         return {
             "b10_life": round(b10, 6),
@@ -902,7 +908,7 @@ def _parse_ucum_dim(expr: str) -> list[int] | None:
         if expect_atom:
             if tok in (".", "/"):
                 return None
-            m = re.fullmatch(r"([A-Za-z]+|1)([+-]?[0-9]+)?", tok)
+            m = re.fullmatch(r"([A-Za-z]+|1)([+-]?[0-9]{1,4})?", tok)
             if not m:
                 return None
             sym, exp_s = m.group(1), m.group(2)
@@ -1123,13 +1129,15 @@ def _t_corridor(raw: str) -> dict[str, Any]:
     # For geodesic mode, local tangent-plane projection in meters around corridor mean lat
     if mode == "geodesic":
         lat0 = sum(p[0] for p in cpts) / len(cpts)
-        lon0 = sum(p[1] for p in cpts) / len(cpts)
+        lon0 = cpts[0][1]
+        if any(abs(p[0] - lat0) > 0.5 or abs(math.remainder(p[1] - lon0, 360.0)) > 0.5 for p in cpts) or abs(lat0) > 85:
+            return _err(tid, "invalid", "NOT_LOCAL_CORRIDOR")
         r_earth = 6371000.0
         cos_l0 = math.cos(math.radians(lat0))
 
         def _proj(pt: tuple[float, float]) -> tuple[float, float]:
             return (
-                math.radians(pt[1] - lon0) * r_earth * cos_l0,
+                math.radians(math.remainder(pt[1] - lon0, 360.0)) * r_earth * cos_l0,
                 math.radians(pt[0] - lat0) * r_earth,
             )
 
@@ -1291,10 +1299,10 @@ def _lev_sim(s1: str, s2: str) -> float:
 
 
 def _tok_jaccard(s1: str, s2: str) -> float:
-    t1 = set(re.findall(r"[a-z0-9]+", s1.lower()))
-    t2 = set(re.findall(r"[a-z0-9]+", s2.lower()))
+    t1 = set(re.findall(r"[^\W_]+", s1.lower()))
+    t2 = set(re.findall(r"[^\W_]+", s2.lower()))
     if not t1 and not t2:
-        return 1.0
+        return float(s1 == s2)
     union = t1 | t2
     return len(t1 & t2) / len(union) if union else 0.0
 
@@ -1313,12 +1321,16 @@ def _t_entity_sim(raw: str) -> dict[str, Any]:
         return _err(tid, "invalid", "BAD_SIMILARITY_SPEC")
     if not pairs:
         return _err(tid, "needs_more_data", "EMPTY_PAIRS")
+    if len(pairs) > 32:
+        return _err(tid, "invalid", "TOO_MANY_PAIRS")
     tf = float(thr)
     out_p: list[dict[str, Any]] = []
     for p in pairs:
         if not isinstance(p, dict) or not isinstance(p.get("a"), str) or not isinstance(p.get("b"), str):
             return _err(tid, "invalid", "BAD_PAIR_OBJ")
         a, b = p["a"], p["b"]
+        if not a.strip() or not b.strip() or max(len(a),len(b)) > 256:
+            return _err(tid, "invalid", "BAD_NAME_LENGTH")
         jw = _jaro_winkler(a.lower(), b.lower())
         lv = _lev_sim(a.lower(), b.lower())
         jc = _tok_jaccard(a, b)
@@ -1423,7 +1435,7 @@ def render(text: str) -> str:
         raise ValueError("FIX: expected one JSON object with one unambiguous task key.")
     if det != tid:
         raise ValueError(f"FIX: input matches task {det!r}, not {tid!r}. Set task_id to {det!r}.")
-    return json.dumps(DISPATCH[tid](body), sort_keys=True, ensure_ascii=True)
+    return json.dumps(DISPATCH[tid](body), sort_keys=True, ensure_ascii=True, allow_nan=False)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -1433,7 +1445,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         print(render(Path(args.input).read_text(encoding="utf-8")))
         return 0
-    except ValueError as exc:
+    except (ValueError, RecursionError) as exc:
         print(str(exc))
         return 1
     except Exception as exc:
