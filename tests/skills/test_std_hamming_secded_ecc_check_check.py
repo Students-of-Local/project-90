@@ -83,14 +83,6 @@ class TestSuite18EngineeringPhysicsStandards(unittest.TestCase):
                 self.assertEqual(item["percent"], "12.5")
                 self.assertEqual(item["bps"], "1250")
 
-            # 5. NWS Wind Chill (T=0 F, V=15 mph -> -19.40 F) and Heat Index (T=90 F, RH=70% -> 105.51 F)
-            wc = render._t_hi_wc('{"temp_f":0,"wind_mph":15}')
-            self.assertTrue(wc["wind_chill_applicable"])
-            self.assertAlmostEqual(wc["wind_chill_f"], -19.40, places=1)
-            hi = render._t_hi_wc('{"temp_f":90,"rh_pct":70}')
-            self.assertTrue(hi["heat_index_applicable"])
-            self.assertAlmostEqual(hi["heat_index_f"], 105.92, places=1)
-
             # 6. Exact FFT Hann window coherent gain = 0.5, ENBW = 1.5
             ff = render._t_fft('{"sample_rate_hz":48000,"fft_size":1024,"window":"hann","tones_hz":[1500]}')
             self.assertAlmostEqual(ff["coherent_gain"], 0.5, places=6)
@@ -122,7 +114,7 @@ class TestSuite18EngineeringPhysicsStandards(unittest.TestCase):
 
     def test_splits_disjoint_and_manifest_complete(self) -> None:
         mf = json.loads((SKILL_DIR / "manifest.json").read_text(encoding="utf-8"))
-        self.assertEqual(len(mf["fulfills"]), 16)
+        self.assertEqual(len(mf["fulfills"]), 8)
         dev = self._load("dev.jsonl")
         held = self._load("heldout.jsonl")
         dev_in = {c["input"].strip() for c in dev}
@@ -132,6 +124,73 @@ class TestSuite18EngineeringPhysicsStandards(unittest.TestCase):
         self.assertTrue(dev_in.isdisjoint(held_in))
         self.assertEqual({c["task_id"] for c in dev}, set(mf["fulfills"]))
         self.assertEqual({c["task_id"] for c in held}, set(mf["fulfills"]))
+
+    def _verify(self, task, raw, status):
+        if not isinstance(raw, str):
+            raw = json.dumps(raw)
+        with tempfile.TemporaryDirectory() as td:
+            source, case, answer = [Path(td) / f for f in ("source", "case", "answer")]
+            source.write_text(f"TASK: {task}\nBEGIN_DOC\n{raw}\nEND_DOC\n", encoding="utf-8")
+            case.write_text(json.dumps({"input": raw}), encoding="utf-8")
+            cmd = [sys.executable, str(CHECK), "runtime", "--case", str(case), "--output", str(answer)]
+            r = _run([sys.executable, str(RENDER), "--input", str(source)])
+            self.assertEqual(r.returncode, 0, r.stdout)
+            obj = json.loads(r.stdout)
+            self.assertEqual(obj["status"], status)
+            answer.write_text(r.stdout, encoding="utf-8")
+            self.assertEqual(_run(cmd).returncode, 0)
+            bad = dict(obj, status="valid" if status != "valid" else "invalid")
+            answer.write_text(json.dumps(bad), encoding="utf-8")
+            self.assertNotEqual(_run(cmd).returncode, 0)
+            return obj
+
+
+    def test_exact_decimals_and_invalid_grouping(self):
+        from fractions import Fraction
+        q = "std-fixed-point-qformat-convert"
+        data = self._verify(q, {"q_m": 1, "q_n": 63, "raw_int": 1}, "valid")
+        self.assertEqual(Fraction(data["real_value"]), Fraction(1, 2**63))
+        data = self._verify(q, '{"q_m":3,"q_n":0,"value":0.50000000000000000001}', "valid")
+        self.assertEqual(data["raw_int"], 1)
+        digits = "12345678901234567890123456789123456789"
+        for task, key, item, field, sub, expected in [
+            ("std-percentage-ratio-normalize", "rates", digits + " bp", "rates", "bps", digits),
+            ("std-scientific-eng-num-normalize", "num_strings", digits, "values", "canonical", digits),
+            ("std-si-prefix-unit-parse", "si_units", digits + " kHz", "items", "base_value", digits + "000"),
+        ]:
+            self.assertEqual(self._verify(task, {key: [item]}, "valid")[field][0][sub], expected)
+        for bad in ("1__2", "1 2", "1e10000"):
+            self._verify("std-scientific-eng-num-normalize", {"num_strings": [bad]}, "invalid")
+        for bad in ("1e309 Hz", "1e-400 Hz"):
+            self._verify("std-si-prefix-unit-parse", {"si_units": [bad]}, "invalid")
+
+    def test_last_excel_day_and_midnight_carry(self):
+        for epoch, last in [(1900, 2958465), (1904, 2957003)]:
+            for offset in [1, 0.99999999]:
+                self._verify("std-excel-serial-date-convert", {"excel_epoch": epoch, "serial": last + offset}, "invalid")
+            data = self._verify("std-excel-serial-date-convert", {"excel_epoch": epoch, "serial": last}, "valid")
+            self.assertEqual(data["iso"], "9999-12-31")
+
+    def test_boundaries(self):
+        task = "std-signal-fft-bin-nyquist-calc"
+        data = self._verify(task, {"sample_rate_hz": 700, "fft_size": 7, "tones_hz": [350]}, "valid")
+        self.assertEqual(data["tones"][0]["nearest_bin"], 3)
+        self._verify(task, {"sample_rate_hz": 5e-324, "fft_size": 4}, "invalid")
+        self._verify("std-hamming-secded-ecc-check", {"hamming_mode": "encode", "data_bits": "1", "codeword": "0000"}, "invalid")
+        self._verify("std-conduction-convection-rvalue", {"geometry": "planar", "t_in_c": 10, "t_out_c": 20,
+                                                          "layers": [[1e300, 1e-100]]}, "invalid")
+
+    def test_missing_duplicate_and_conflicting_task_cues(self):
+        with tempfile.TemporaryDirectory() as td:
+            source, case, answer = [Path(td) / f for f in ("source", "case", "answer")]
+            task = "std-percentage-ratio-normalize"
+            for raw in ("{}", '{"rates":[],"rates":[]}', '{"rates":[],"serial":1,"excel_epoch":1904}'):
+                source.write_text(f"TASK: {task}\nBEGIN_DOC\n{raw}\nEND_DOC\n", encoding="utf-8")
+                case.write_text(json.dumps({"input": raw}), encoding="utf-8")
+                answer.write_text(json.dumps({"task_id": task, "status": "needs_more_data", "error": "EMPTY_RATE_LIST"}), encoding="utf-8")
+                self.assertNotEqual(_run([sys.executable, str(RENDER), "--input", str(source)]).returncode, 0)
+                cmd = [sys.executable, str(CHECK), "runtime", "--case", str(case), "--output", str(answer)]
+                self.assertNotEqual(_run(cmd).returncode, 0)
 
 
 if __name__ == "__main__":

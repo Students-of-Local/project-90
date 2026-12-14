@@ -1,4 +1,4 @@
-# Engineering, Physics, Aerospace, DSP, Units, and Excel Date Suite
+# SECDED, fixed point, real FFT, thermal resistance, units, dates and rates
 
 Wrap the unmodified input payload in a single deterministic envelope so `scripts/render.py` computes the exact JSON report.
 
@@ -6,12 +6,10 @@ Wrap the unmodified input payload in a single deterministic envelope so `scripts
 
 Output ONLY these lines and STOP immediately after `END_DOC` (no markdown fences, no commentary, no second block). Even when the input is JSON, line 1 MUST be `TASK: <exact task_id>` (never `{`):
 
-```
 TASK: <exact task_id>
 BEGIN_DOC
 <exact unmodified input>
 END_DOC
-```
 
 ## Cue to task_id mapping
 
@@ -20,15 +18,7 @@ END_DOC
 | JSON key `"hamming_mode"` | `std-hamming-secded-ecc-check` |
 | JSON keys `"q_m"` and `"q_n"` | `std-fixed-point-qformat-convert` |
 | JSON keys `"sample_rate_hz"` and `"fft_size"` | `std-signal-fft-bin-nyquist-calc` |
-| JSON key `"pcb_type"` | `std-pcb-microstrip-impedance-calc` |
 | JSON key `"geometry"` (`"planar"`/`"cylindrical"`) | `std-conduction-convection-rvalue` |
-| JSON key `"altimeter_inhg"` | `std-elevation-pressure-baro-calc` |
-| JSON key `"temp_f"` | `std-heat-index-wind-chill-calc` |
-| JSON key `"mu_km3_s2"` | `std-orbital-kepler-vis-viva-calc` |
-| JSON key `"stages"` | `std-rocket-tsiolkovsky-isp-calc` |
-| JSON key `"half_life_s"` | `std-radioactive-decay-activity-calc` |
-| JSON key `"pka"` | `std-ph-henderson-hasselbalch-calc` |
-| JSON key `"total_time_h"` | `std-reliability-mtbf-weibull-calc` |
 | JSON key `"si_units"` | `std-si-prefix-unit-parse` |
 | JSON key `"num_strings"` | `std-scientific-eng-num-normalize` |
 | JSON key `"excel_epoch"` | `std-excel-serial-date-convert` |
