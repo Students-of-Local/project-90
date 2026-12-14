@@ -69,6 +69,7 @@ class CIShardingTests(unittest.TestCase):
         self.assertEqual(self.audit("a", *shard_args(7)), ([], "audit-honesty [shard 7/8]: 0/0 skills honest\n"))
         with patch.object(cli, "discover_skills", return_value=[]), redirect_stderr(io.StringIO()):
             self.assertEqual(cli.main(["audit-honesty"]), 1)
+            self.assertEqual(cli.main(["audit-honesty", *shard_args(0)]), 1)
 
     def test_invalid_shards(self):
         for index, count in [(-1, 8), (8, 8), (9, 8), (0, 0), (0, -1), (1, 1)]:

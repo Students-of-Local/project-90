@@ -139,13 +139,13 @@ def _cmd_audit_honesty(args: argparse.Namespace) -> int:
         return 2
     root = repo_root()
     targets = args.skills or discover_skills(root)
+    if not targets:
+        print("Error: no skills discovered", file=sys.stderr)
+        return 1
     label = "audit-honesty"
     if args.shard_count > 1:
         targets = sorted(targets)[args.shard_index::args.shard_count]
         label += f" [shard {args.shard_index}/{args.shard_count}]"
-    elif not targets:
-        print("Error: no skills discovered", file=sys.stderr)
-        return 1
     max_workers = min(workers, max(1, os.cpu_count() or 1), max(1, len(targets)))
     if max_workers <= 1 or len(targets) <= 1:
         reports = [audit_skill_honesty(sid, root, max_cases=args.max_cases, seed=args.seed) for sid in targets]
