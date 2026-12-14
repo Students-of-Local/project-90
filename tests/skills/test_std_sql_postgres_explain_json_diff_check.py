@@ -236,5 +236,34 @@ class TestSuite19SqlEngineeringStandards(unittest.TestCase):
         self.assertEqual(db.execute(query).fetchone(), (1.5,))
 
 
+    def test_structured_requests_are_lossless_and_fail_closed(self):
+        import runpy
+        render = runpy.run_path(str(RENDER))["render"]
+        check = runpy.run_path(str(CHECK))["check_runtime"]
+        manifest = json.loads((SKILL_DIR / "manifest.json").read_text())
+        schema = manifest["output_schema"]
+        self.assertEqual(schema["properties"]["task_id"]["enum"], manifest["fulfills"])
+        self.assertFalse(schema["additionalProperties"])
+        for case in self._load("dev.jsonl"):
+            tid, doc = case["task_id"], case["input"]
+            request = '{"task_id":' + json.dumps(tid) + ',"input":' + doc + '}'
+            answer = render(request)
+            self.assertEqual(json.loads(answer), case["expected"])
+            self.assertEqual(check(doc, answer), [])
+            self.assertEqual(answer, render('{"input":' + doc + ',"task_id":' + json.dumps(tid) + '}'))
+        value = "0.100000000000000000000001"
+        raw = '{"check_rules":[{"kind":"range","column":"size","min":' + value + '}]}'
+        msg = '{"task_id":"std-sql-check-constraint-synth","input":' + raw + '}'
+        self.assertIn(value, render(msg))
+        self.assertTrue(check(raw, render(msg.replace(value, "0.1"))))
+        for bad in (msg + msg, "note " + msg, msg + " done", msg[:-1] + ',"extra":1}',
+                    msg[:-1] + ',"input":{}}', msg.replace('"min":', '"min":1,"min":'),
+                    msg.replace(raw, json.dumps(raw)), msg.replace(raw, "{}"),
+                    msg.replace("std-sql-check-constraint-synth", "std-sql-select-star-expand"),
+                    msg.replace(value, "Infinity"), msg.replace(raw, "null")):
+            with self.assertRaises(ValueError):
+                render(bad)
+
+
 if __name__ == "__main__":
     unittest.main()

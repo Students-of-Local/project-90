@@ -1,17 +1,9 @@
-# SQL Engineering, Schema DDL, Execution Plan & Query Audit Suite
+# SQL request routing
 
-Wrap the unmodified input payload in a single deterministic envelope so `scripts/render.py` computes the exact JSON report.
-
-## Output format
-
-Emit only these four parts and stop immediately after `END_DOC`:
-
-TASK: <exact task_id>
-BEGIN_DOC
-<exact unmodified input>
-END_DOC
-
-## Cue to task_id mapping
+Return one JSON object with exactly two keys.
+Choose task_id from the table using the original top-level keys, even for empty or null values.
+Set input to the complete original JSON object. Preserve all nested fields, strings, numbers, and array order.
+Copy the SQL unchanged, including whitespace, quotes, comments and semicolons.
 
 | Input cue | task_id |
 | --- | --- |
@@ -32,55 +24,22 @@ END_DOC
 | JSON key `"tz_audit_sql"` | `std-sql-timestamp-tz-audit` |
 | JSON key `"div_audit_sql"` | `std-sql-weighted-avg-zero-div-safe` |
 
-## Rules
-
-1. Line 1 is ALWAYS `TASK: <exact task_id>`. Line 2 is ALWAYS `BEGIN_DOC` alone on its own line.
-2. Copy every key, quote, semicolon, and character of the input verbatim between `BEGIN_DOC` and `END_DOC`.
-3. Stop immediately after `END_DOC`.
-
 ## Examples
 
-Input:
-{"null_audit_sql":"SELECT id FROM users WHERE deleted_at = NULL"}
+Input
+{"null_audit_sql":"SELECT sku FROM stock WHERE sold_at = NULL"}
 
-Output:
-TASK: std-sql-null-three-valued-audit
-BEGIN_DOC
-{"null_audit_sql":"SELECT id FROM users WHERE deleted_at = NULL"}
-END_DOC
+Output
+{"task_id":"std-sql-null-three-valued-audit","input":{"null_audit_sql":"SELECT sku FROM stock WHERE sold_at = NULL"}}
 
-Input:
-{"div_audit_sql":"SELECT rev / orders AS aov FROM metrics"}
+Input
+{"check_rules":[{"kind":"range","column":"size","min":2,"max":8}]}
 
-Output:
-TASK: std-sql-weighted-avg-zero-div-safe
-BEGIN_DOC
-{"div_audit_sql":"SELECT rev / orders AS aov FROM metrics"}
-END_DOC
+Output
+{"task_id":"std-sql-check-constraint-synth","input":{"check_rules":[{"kind":"range","column":"size","min":2,"max":8}]}}
 
-Input:
-{"arrow_ddl":"CREATE TABLE events (id BIGINT NOT NULL, ts TIMESTAMPTZ, amt NUMERIC(12,2));"}
+Input
+{"schema":"catalog","index_predicates":null}
 
-Output:
-TASK: std-sql-ddl-to-arrow-schema
-BEGIN_DOC
-{"arrow_ddl":"CREATE TABLE events (id BIGINT NOT NULL, ts TIMESTAMPTZ, amt NUMERIC(12,2));"}
-END_DOC
-
-Input:
-{"tx_blocks":["BEGIN; UPDATE t SET v=2; COMMIT;"]}
-
-Output:
-TASK: std-sql-deadlock-lock-order-audit
-BEGIN_DOC
-{"tx_blocks":["BEGIN; UPDATE t SET v=2; COMMIT;"]}
-END_DOC
-
-Input:
-{"schema":"app","index_predicates":null}
-
-Output:
-TASK: std-sql-postgres-gin-gist-index
-BEGIN_DOC
-{"schema":"app","index_predicates":null}
-END_DOC
+Output
+{"task_id":"std-sql-postgres-gin-gist-index","input":{"schema":"catalog","index_predicates":null}}

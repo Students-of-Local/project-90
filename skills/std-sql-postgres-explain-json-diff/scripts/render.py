@@ -1209,7 +1209,36 @@ DISPATCH = {
 }
 
 
+def _parse_json_request(text: str) -> tuple[str | None, str | None, str | None]:
+    """Keep the payload's original numeric lexemes. Never round-trip through float."""
+    invalid = (None, None, "FIX: return only task_id and the complete input object.")
+    try:
+        obj = _sloads(text)
+        if not isinstance(obj, dict) or set(obj) != {"task_id", "input"}:
+            return invalid
+        task = obj["task_id"]
+        if not isinstance(task, str) or task not in TASK_SET or not isinstance(obj["input"], dict):
+            return invalid
+        # The strict parse above already rejected duplicate keys and extra text.
+        # Walk only the two outer pairs to retain the exact source slice.
+        decoder = json.JSONDecoder(parse_float=Decimal, parse_constant=_deny, object_pairs_hook=_nd)
+        pos = text.index("{") + 1
+        for _ in range(2):
+            key, end = decoder.raw_decode(text, text.index('"', pos))
+            start = text.index(":", end) + 1
+            while text[start].isspace():
+                start += 1
+            _, pos = decoder.raw_decode(text, start)
+            if key == "input":
+                return task, text[start:pos], None
+    except (ValueError, ArithmeticError, RecursionError):
+        return invalid
+    return invalid
+
+
 def _parse_envelope(text: str) -> tuple[str | None, str | None, str | None]:
+    if text.lstrip().startswith("{"):
+        return _parse_json_request(text)
     norm = text.replace("\r\n", "\n").replace("\r", "\n")
     lines = norm.split("\n")
     while lines and not lines[0].strip():
@@ -1243,7 +1272,7 @@ def render(text: str) -> str:
     if det is None:
         raise ValueError("FIX: expected one JSON object with one unambiguous SQL task.")
     if det != tid:
-        raise ValueError(f"FIX: input matches task {det!r}, not {tid!r}. Update line 1 to 'TASK: {det}'.")
+        raise ValueError(f"FIX: input matches task {det!r}, not {tid!r}. Set task_id to {det!r}.")
     return json.dumps(DISPATCH[tid](body), sort_keys=True, ensure_ascii=False)
 
 
