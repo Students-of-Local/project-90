@@ -1,8 +1,8 @@
 # SQLite query routing
 
-Return one JSON object with exactly two keys.
-Choose `task_id` from the table using the original top-level key, even for empty or null values.
-Set `input` to the complete original JSON object. Preserve all nested keys, strings, numbers, and array elements verbatim.
+Return one compact single-line JSON object with exact keys `task_id` and `input`.
+Choose `task_id` from the table using the original top-level key, even for empty, null, or scalar values.
+Set `input` to the complete original JSON object verbatim. Keep scalar strings/numbers/nulls unchanged; never substitute example tables or fields.
 
 | Top-level JSON key | task_id |
 | --- | --- |
@@ -30,3 +30,9 @@ Input
 
 Output
 {"task_id":"std-sql-ntile-quartile-buckets","input":{"ntile_spec":{"table":"accounts","id_col":"id","metric_col":"spend","buckets":4}}}
+
+Input
+{"ntile_spec":"text"}
+
+Output
+{"task_id":"std-sql-ntile-quartile-buckets","input":{"ntile_spec":"text"}}
