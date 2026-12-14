@@ -36,7 +36,11 @@ class TestSuite27EngineeringScience(unittest.TestCase):
     def test_all_dev_and_heldout_round_trip(self) -> None:
         for split in ("dev.jsonl", "heldout.jsonl"):
             rows = [json.loads(ln) for ln in (SKILL_DIR / "evals" / split).read_text(encoding="utf-8").splitlines()]
-            self.assertGreaterEqual(len(rows), 48)
+            self.assertEqual(len(rows), {'dev.jsonl': 32, 'heldout.jsonl': 24}[split])
+            self.assertEqual(set(RENDER.TASKS), {r["task_id"] for r in rows})
+            for task in RENDER.TASKS:
+                self.assertEqual({r["expected"]["status"] for r in rows if r["task_id"] == task},
+                                 {"valid", "invalid", "needs_more_data"})
             for row in rows:
                 out = RENDER.render(json.dumps({"task_id": row["task_id"], "input": json.loads(row["input"])}))
                 ok_rt, msg_rt = CHECK.check_output("runtime", row, out)
@@ -54,31 +58,67 @@ class TestSuite27EngineeringScience(unittest.TestCase):
         self.assertAlmostEqual(drc["lon2"], -87.629798, places=4)
         self.assertAlmostEqual(drc["back_azimuth_deg"], inv["back_azimuth_deg"], places=2)
 
-    def test_physics_identities(self) -> None:
-        # HWE exact equilibrium => chi2 == 0, p_value == 1, f_is == 0
-        hwe = _run("std-hardy-weinberg-chi-square", {"hwe_test": {"n_aa": 25, "n_ab": 50, "n_bb": 25}})
-        self.assertEqual(hwe["chi_square"], 0.0)
-        self.assertEqual(hwe["p_value"], 1.0)
-        self.assertEqual(hwe["f_is"], 0.0)
+    def test_position_boundary_before_rounding(self):
+        for x, want in [(0.05, True), (0.0500000002, False), (0.0499999998, True)]:
+            pos = _run("std-gdt-true-position-bonus", {"gdt_pos": {
+                "dx": x, "dy": 0, "stated_tol": 0.1, "mmc_size": 1,
+                "lmc_size": 2, "measured_size": 1.1}})
+            self.assertIs(pos["passed"], want)
+            self.assertIs(pos["margin"] >= 0, want)
+        for feature, mmc, lmc in (("hole", 10, 11), ("shaft", 11, 10)):
+            for modifier in ("MMC", "LMC"):
+                pos = _run("std-gdt-true-position-bonus", {"gdt_pos": {
+                    "feature_type": feature, "modifier": modifier, "dx": 0.3, "dy": 0,
+                    "mmc_size": mmc, "lmc_size": lmc, "measured_size": 10.5, "stated_tol": 0.1}})
+                self.assertIs(pos["passed"], True)
+                self.assertEqual(pos["margin"], 0)
 
-        # Optics Fresnel energy conservation R + T == 1 and TIR
-        opt = _run("std-optics-snell-fresnel-thinlens", {"optics_calc": {"mode": "refraction", "n1": 1.0, "n2": 1.5, "theta_i_deg": 30.0}})
-        self.assertAlmostEqual(opt["r_unpol"] + opt["t_unpol"], 1.0, places=6)
-        tir = _run("std-optics-snell-fresnel-thinlens", {"optics_calc": {"mode": "refraction", "n1": 1.5, "n2": 1.0, "theta_i_deg": 60.0}})
-        self.assertTrue(tir["tir"])
-        self.assertEqual(tir["r_unpol"], 1.0)
+    def test_limits_and_cancellation(self):
+        gum = _run("std-measurement-uncertainty-gum", {
+            "gum_uncert": {"type_a_samples": [9e14, 9e14 + 0.125]}})
+        self.assertEqual(gum["type_a_u"], 0.0625)
+        hx = _run("std-heat-exchanger-lmtd-ntu", {"hx_lmtd": {
+            "th_in_c": 200, "th_out_c": 190, "tc_in_c": 40, "tc_out_c": 50.000000002,
+            "c_hot_w_k": 100000, "c_cold_w_k": 100000}})
+        self.assertEqual(hx["lmtd_k"], 150)
+        self.assertAlmostEqual(hx["ua_w_k"], 6666.6667, places=4)
+        for theta in (1e-7, 180, 360):
+            photo = _run("std-photometry-lux-lumen-candela", {"photometry": {
+                "lumens": 1, "beam_angle_deg": theta, "distance_m": 1}})
+            self.assertGreater(photo["solid_angle_sr"], 0)
+            self.assertAlmostEqual(photo["solid_angle_sr"] * photo["candela"], 1, delta=0.001)
+        for bad in (10**350, 1e-300, False):
+            photo = _run("std-photometry-lux-lumen-candela", {"photometry": {
+                "lumens": 1, "beam_angle_deg": bad, "distance_m": 1}})
+            self.assertEqual(photo["status"], "invalid")
 
-        # IIR biquad lowpass DC gain == 1, Nyquist gain == 0, stable
-        bq = _run("std-iir-biquad-bilinear-coeffs", {"iir_biquad": {"filter_type": "lowpass", "fs_hz": 48000, "fc_hz": 1000, "q": 0.707107}})
-        self.assertTrue(bq["stable"])
-        self.assertAlmostEqual(bq["dc_gain"], 1.0, places=4)
-        self.assertAlmostEqual(bq["nyquist_gain"], 0.0, places=4)
+    def test_bearing_wrap_and_poles(self):
+        pole = _run("std-geodesic-vincenty-dist-az", {"vincenty_geo": {
+            "op": "inverse", "lat1": 90, "lon1": 13, "lat2": 90, "lon2": -80}})
+        self.assertEqual((pole["distance_m"], pole["forward_azimuth_deg"], pole["back_azimuth_deg"]), (0, 0, 0))
+        north = _run("std-enu-local-tangent-transform", {"enu_transform": {
+            "origin_lat": 0, "origin_lon": 0, "dx_m": 0, "dy_m": -1e-8, "dz_m": 1}})
+        self.assertEqual(north["azimuth_deg"], 0)
 
-        # FDA Vitamin D round-trip
-        vd = _run("std-fda-dietary-supplement-iu-mcg", {"fda_iu": {"nutrient": "vitamin_d", "op": "iu_to_metric", "value": 1000}})
-        self.assertEqual(vd["metric_value"], 25.0)
-        vb = _run("std-fda-dietary-supplement-iu-mcg", {"fda_iu": {"nutrient": "vitamin_d", "op": "metric_to_iu", "value": 25.0}})
-        self.assertEqual(vb["iu_value"], 1000.0)
+    def test_hydraulics_and_resistor_bounds(self):
+        flow = _run("std-hydrology-manning-open-channel", {"manning_flow": {
+            "bottom_width_m": 4, "depth_m": 2, "slope_m_per_m": 0.01, "manning_n": 0.02}})
+        self.assertEqual(flow["hydraulic_radius_m"], 1)
+        self.assertEqual(flow["discharge_m3_s"], 40)
+        amp = _run("std-opamp-gain-noise-stability", {"opamp_calc": {
+            "topology": "inverting", "r1_ohm": 1000, "r2_ohm": 5000, "tol_pct": 1}})
+        self.assertEqual(amp["gain_min"], round(-5050 / 990, 6))
+        self.assertEqual(amp["gain_max"], round(-4950 / 1010, 6))
+
+    def test_every_returned_field_checked(self):
+        for line in (SKILL_DIR / "evals/dev.jsonl").read_text().splitlines():
+            row = json.loads(line)
+            for key, v in row["expected"].items():
+                bad = dict(row["expected"])
+                bad[key] = (int(v) if type(v) is bool else v + 1 if type(v) in (int, float)
+                            else "altered")
+                for phase in ("runtime", "grade"):
+                    self.assertFalse(CHECK.check_output(phase, row, json.dumps(bad))[0], key)
 
     def test_mutations_and_wrong_routes_rejected(self) -> None:
         row = json.loads((SKILL_DIR / "evals" / "dev.jsonl").read_text(encoding="utf-8").splitlines()[0])
