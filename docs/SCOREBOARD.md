@@ -4,10 +4,10 @@
 
 ## Progress Toward the 90%
 
-- **Status:** P90 Certified: 1,230 tasks (105 skills) · 9,783 awaiting tests
+- **Status:** P90 Certified: 1,810 tasks (134 skills) · 9,203 awaiting tests
 - **Cataloged repetitive tasks:** 11,013 across 73 domains ([`registry/tasks.json`](../registry/tasks.json) + [`registry/domains/`](../registry/domains))
-- **Verified 0-failure skills (held-out):** 105
-- **Total blind distilled trials run (certified skills):** 12582 (0 failures)
+- **Verified 0-failure skills (held-out):** 134
+- **Total blind distilled trials run (certified skills):** 17802 (0 failures)
 - **Promotion bar:** `<= 3B` parameters, blind `heldout.jsonl`, **0 failures** across all seeds.
 
 ## Held-Out A/B Results (Bare vs. Distilled)
@@ -78,7 +78,9 @@
 | `hr-immig-itar-ear-deemed-export` | `business-ops` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/180 (0.0%) | 180/180 (100.0%) | +100.0 pp | 0 | 1.05 | 24.6 tok/s | **P90 CERTIFIED (0 failures)** |
 | `hr-jd-wa-epoa-benefits-lint` | `hr-recruiting-ops` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/180 (0.0%) | 180/180 (100.0%) | +100.0 pp | 0 | 1.18 | 21.0 tok/s | **P90 CERTIFIED (0 failures)** |
 | `hr-offer-zero-template-tokens` | `hr-recruiting-ops` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/180 (0.0%) | 180/180 (100.0%) | +100.0 pp | 0 | 1.05 | 84.5 tok/s | **P90 CERTIFIED (0 failures)** |
+| `hr-screen-osha-hazwoper-gate` | `hr-recruiting-ops` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/180 (0.0%) | 180/180 (100.0%) | +100.0 pp | 0 | 1.02 | 29.2 tok/s | **P90 CERTIFIED (0 failures)** |
 | `hr-timecard-24h-sleep-exclusion` | `social-services-admin` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/180 (0.0%) | 180/180 (100.0%) | +100.0 pp | 0 | 1.05 | 20.9 tok/s | **P90 CERTIFIED (0 failures)** |
+| `hr-wfm-9-80-flsa-workweek-split` | `hr-recruiting-ops` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/180 (0.0%) | 180/180 (100.0%) | +100.0 pp | 0 | 1.00 | 32.4 tok/s | **P90 CERTIFIED (0 failures)** |
 | `ics-calendar-event-build` | `office-admin` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/54 (0.0%) | 54/54 (100.0%) | +100.0 pp | 0 | 1.00 | 99.7 tok/s | **P90 CERTIFIED (0 failures)** |
 | `inventory-rop-eoq-calc` | `business-ops` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/54 (0.0%) | 54/54 (100.0%) | +100.0 pp | 0 | 1.00 | 55.5 tok/s | **P90 CERTIFIED (0 failures)** |
 | `invoice-extract` | `data-extract` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 12/30 (40.0%) | 30/30 (100.0%) | +60.0 pp | 0 | 1.20 | 72.0 tok/s | **P90 CERTIFIED (0 failures)** |
@@ -89,11 +91,38 @@
 | `leg-commercial-lease-abstract` | `legal-admin` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/180 (0.0%) | 180/180 (100.0%) | +100.0 pp | 0 | 1.00 | 21.4 tok/s | **P90 CERTIFIED (0 failures)** |
 | `leg-depo-qa-page-line-index` | `legal-compliance` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/180 (0.0%) | 180/180 (100.0%) | +100.0 pp | 0 | 1.00 | 24.6 tok/s | **P90 CERTIFIED (0 failures)** |
 | `leg-escrow-sha256-reconcile` | `legal-compliance` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/180 (0.0%) | 180/180 (100.0%) | +100.0 pp | 0 | 1.10 | 23.4 tok/s | **P90 CERTIFIED (0 failures)** |
+| `leg-gov-closeout-release-audit` | `legal-government-compliance` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/180 (0.0%) | 180/180 (100.0%) | +100.0 pp | 0 | 1.25 | 29.6 tok/s | **P90 CERTIFIED (0 failures)** |
 | `leg-ip-escrow-verification-fee` | `legal-compliance` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/180 (0.0%) | 180/180 (100.0%) | +100.0 pp | 0 | 1.00 | 32.9 tok/s | **P90 CERTIFIED (0 failures)** |
+| `leg-minute-book-gap-audit` | `legal-admin` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/180 (0.0%) | 180/180 (100.0%) | +100.0 pp | 0 | 1.12 | 29.4 tok/s | **P90 CERTIFIED (0 failures)** |
+| `leg-nara-grs-retention-map` | `public-admin-gov` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/180 (0.0%) | 180/180 (100.0%) | +100.0 pp | 0 | 1.06 | 32.5 tok/s | **P90 CERTIFIED (0 failures)** |
+| `leg-officer-director-slate-qa` | `legal-admin` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/180 (0.0%) | 180/180 (100.0%) | +100.0 pp | 0 | 1.00 | 22.1 tok/s | **P90 CERTIFIED (0 failures)** |
 | `leg-pci-asv-quarterly-scan` | `legal-compliance-security` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/180 (0.0%) | 180/180 (100.0%) | +100.0 pp | 0 | 1.00 | 24.0 tok/s | **P90 CERTIFIED (0 failures)** |
+| `leg-subaward-ffata-reporting` | `legal-compliance` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/180 (0.0%) | 180/180 (100.0%) | +100.0 pp | 0 | 1.00 | 31.1 tok/s | **P90 CERTIFIED (0 failures)** |
+| `leg-telemetry-pii-scrub-clause` | `security-compliance` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/180 (0.0%) | 180/180 (100.0%) | +100.0 pp | 0 | 1.00 | 29.1 tok/s | **P90 CERTIFIED (0 failures)** |
 | `loan-amortization-calc` | `personal-finance` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/54 (0.0%) | 54/54 (100.0%) | +100.0 pp | 0 | 1.00 | 81.5 tok/s | **P90 CERTIFIED (0 failures)** |
+| `med-elr-reportable-loinc-snomed-map` | `laboratory-clinical-data` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/180 (0.0%) | 180/180 (100.0%) | +100.0 pp | 0 | 1.05 | 11.3 tok/s | **P90 CERTIFIED (0 failures)** |
+| `med-fhir-auditevent-balp-atna-lint` | `laboratory-clinical-data` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/180 (0.0%) | 180/180 (100.0%) | +100.0 pp | 0 | 1.05 | 27.1 tok/s | **P90 CERTIFIED (0 failures)** |
+| `med-hipaa-minimum-necessary-rbac` | `laboratory-clinical-data` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/180 (0.0%) | 180/180 (100.0%) | +100.0 pp | 0 | 1.24 | 14.4 tok/s | **P90 CERTIFIED (0 failures)** |
+| `med-multiqc-ngs-acceptance-gate` | `laboratory-clinical-data` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/180 (0.0%) | 180/180 (100.0%) | +100.0 pp | 0 | 1.00 | 15.7 tok/s | **P90 CERTIFIED (0 failures)** |
+| `med-payer-charge-crosswalk-coverage` | `healthcare-bio-lab` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/180 (0.0%) | 180/180 (100.0%) | +100.0 pp | 0 | 1.22 | 11.2 tok/s | **P90 CERTIFIED (0 failures)** |
 | `media-triage` | `media-video-audio-pub` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/48 (0.0%) | 48/48 (100.0%) | +100.0 pp | 0 | 1.25 | 48.0 tok/s | **P90 CERTIFIED (0 failures)** |
+| `mfg-acoustic-stc-iic-wall-bom` | `construction-trades` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/180 (0.0%) | 180/180 (100.0%) | +100.0 pp | 0 | 1.12 | 15.3 tok/s | **P90 CERTIFIED (0 failures)** |
+| `mfg-ashrae621-multizone-vrp` | `architecture-engineering` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/180 (0.0%) | 180/180 (100.0%) | +100.0 pp | 0 | 1.05 | 14.9 tok/s | **P90 CERTIFIED (0 failures)** |
+| `mfg-bid-leveling-scope-normalize` | `manufacturing` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/180 (0.0%) | 180/180 (100.0%) | +100.0 pp | 0 | 1.00 | 11.0 tok/s | **P90 CERTIFIED (0 failures)** |
+| `mfg-ee-component-derating-qa` | `manufacturing-qa-cad` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/180 (0.0%) | 180/180 (100.0%) | +100.0 pp | 0 | 1.19 | 14.8 tok/s | **P90 CERTIFIED (0 failures)** |
+| `mfg-evm-cpi-spi-eac-forecast` | `construction-trades` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/180 (0.0%) | 180/180 (100.0%) | +100.0 pp | 0 | 1.06 | 11.0 tok/s | **P90 CERTIFIED (0 failures)** |
+| `mfg-gdd-crop-phenology-tracker` | `agriculture-env-ops` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/180 (0.0%) | 180/180 (100.0%) | +100.0 pp | 0 | 1.00 | 11.0 tok/s | **P90 CERTIFIED (0 failures)** |
+| `mfg-hatchery-incubator-fertility` | `manufacturing` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/180 (0.0%) | 180/180 (100.0%) | +100.0 pp | 0 | 1.04 | 14.3 tok/s | **P90 CERTIFIED (0 failures)** |
+| `mfg-iata-cargo-xml-uld-lint` | `supply-chain-logistics` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/180 (0.0%) | 180/180 (100.0%) | +100.0 pp | 0 | 1.15 | 11.0 tok/s | **P90 CERTIFIED (0 failures)** |
+| `mfg-leed-waste-diversion-log` | `manufacturing` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/180 (0.0%) | 180/180 (100.0%) | +100.0 pp | 0 | 1.00 | 10.9 tok/s | **P90 CERTIFIED (0 failures)** |
+| `mfg-mbl-hbl-consolidation-tie` | `supply-chain-logistics` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/180 (0.0%) | 180/180 (100.0%) | +100.0 pp | 0 | 1.00 | 11.0 tok/s | **P90 CERTIFIED (0 failures)** |
+| `mfg-pm-compliance-wrench-kpi` | `manufacturing` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/180 (0.0%) | 180/180 (100.0%) | +100.0 pp | 0 | 1.05 | 14.4 tok/s | **P90 CERTIFIED (0 failures)** |
+| `mfg-public-lands-grazing-aum-bill` | `manufacturing` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/180 (0.0%) | 180/180 (100.0%) | +100.0 pp | 0 | 1.10 | 14.6 tok/s | **P90 CERTIFIED (0 failures)** |
+| `mfg-supplier-scar-aging-gate` | `supply-chain-logistics` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/180 (0.0%) | 180/180 (100.0%) | +100.0 pp | 0 | 1.02 | 14.2 tok/s | **P90 CERTIFIED (0 failures)** |
 | `multi-step-runner` | `data-extract` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 3/48 (6.2%) | 48/48 (100.0%) | +93.8 pp | 0 | 1.12 | 33.0 tok/s | **P90 CERTIFIED (0 failures)** |
+| `onet-1000-prepare-personnel-forecast-project-employment` | `business-ops` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/180 (0.0%) | 180/180 (100.0%) | +100.0 pp | 0 | 1.00 | 10.9 tok/s | **P90 CERTIFIED (0 failures)** |
+| `onet-10063-record-production-data-weight-amount` | `manufacturing-qa-cad` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/180 (0.0%) | 180/180 (100.0%) | +100.0 pp | 0 | 1.00 | 14.3 tok/s | **P90 CERTIFIED (0 failures)** |
+| `onet-10829-nature-code-violations-actions-taken` | `security-compliance` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/180 (0.0%) | 180/180 (100.0%) | +100.0 pp | 0 | 1.05 | 10.9 tok/s | **P90 CERTIFIED (0 failures)** |
 | `pii-redact-audit` | `data-privacy` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/54 (0.0%) | 54/54 (100.0%) | +100.0 pp | 0 | 1.00 | 122.7 tok/s | **P90 CERTIFIED (0 failures)** |
 | `quarterly-estimated-tax-calc` | `tax-accounting` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/54 (0.0%) | 54/54 (100.0%) | +100.0 pp | 0 | 1.00 | 92.6 tok/s | **P90 CERTIFIED (0 failures)** |
 | `recipe-macro-scale` | `personal-admin` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/54 (0.0%) | 54/54 (100.0%) | +100.0 pp | 0 | 1.00 | 58.8 tok/s | **P90 CERTIFIED (0 failures)** |
