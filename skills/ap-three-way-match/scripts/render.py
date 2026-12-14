@@ -366,11 +366,12 @@ def _solve_ap_three_way(ctx: dict) -> dict[str, str]:
         received = _nonnegative(row[4], "received quantity")
         invoiced = _nonnegative(row[5], "invoiced quantity")
         inv_unit = _positive(row[6], "invoice unit price")
-        qty_gap = invoiced - received
+        authorized = min(po_qty, received)
+        qty_gap = invoiced - authorized
         qty_variance += qty_gap
         price_variance += (inv_unit - po_unit) * invoiced
-        accepted += min(received, invoiced) * po_unit
-        if qty_gap > 0 or abs(inv_unit - po_unit) > tolerance:
+        accepted += min(po_qty, received, invoiced) * po_unit
+        if received > po_qty or qty_gap > 0 or abs(inv_unit - po_unit) > tolerance:
             exceptions += 1
     return {
         "exceptions": str(exceptions),
