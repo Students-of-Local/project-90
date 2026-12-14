@@ -49,63 +49,65 @@ class TestSuite19SqlEngineeringStandards(unittest.TestCase):
                         con.close()
 
     def test_sql_lexer_constraints_and_edge_cases(self) -> None:
-        sys.path.insert(0, str(SKILL_DIR / "scripts"))
-        try:
-            import render  # type: ignore
+        import importlib.util
 
-            # Inclusive nested plan hits, reject null Plans and fractional blocks
-            p_ok = render._t_explain_diff(json.dumps({
-                "plan_before": {"Execution Time": 1.0, "Plan": {"Node Type": "Aggregate", "Shared Hit Blocks": 0, "Plans": []}},
-                "plan_after": {"Execution Time": 1.0, "Plan": {"Node Type": "Aggregate", "Shared Hit Blocks": 6, "Plans": [{"Node Type": "Seq Scan", "Relation Name": "t", "Shared Hit Blocks": 6}]}},
-            }))
-            self.assertEqual(p_ok["shared_hit_blocks_delta"], 6)
-            p_null = render._t_explain_diff(json.dumps({
-                "plan_before": {"Execution Time": 1.0, "Plan": {"Node Type": "Aggregate", "Plans": []}},
-                "plan_after": {"Execution Time": 1.0, "Plan": {"Node Type": "Aggregate", "Plans": None}},
-            }))
-            self.assertEqual(p_null["status"], "invalid")
+        spec = importlib.util.spec_from_file_location("suite19_renderer", RENDER)
+        self.assertIsNotNone(spec)
+        self.assertIsNotNone(spec.loader)
+        render = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(render)
 
-            # Comments stripped, duplicate declarations rejected, 3-tx deadlock cycle caught
-            dep_c = render._t_dep_order(json.dumps({"dep_ddl": "-- CREATE TABLE ghost (c INT);\nCREATE TABLE real_t (id INT);"}))
-            self.assertEqual(dep_c["create_order"], ["real_t"])
-            dep_dup = render._t_dep_order(json.dumps({"dep_ddl": "CREATE TABLE t (x INT); CREATE TABLE t (y INT);"}))
-            self.assertEqual(dep_dup["status"], "invalid")
-            dlk3 = render._t_deadlock(json.dumps({"tx_blocks": ["UPDATE a SET x=1; UPDATE b SET x=1;", "UPDATE b SET x=1; UPDATE c SET x=1;", "UPDATE c SET x=1; UPDATE a SET x=1;"]}))
-            self.assertTrue(dlk3["deadlock_risk"])
+        # Inclusive nested plan hits, reject null Plans and fractional blocks
+        p_ok = render._t_explain_diff(json.dumps({
+            "plan_before": {"Execution Time": 1.0, "Plan": {"Node Type": "Aggregate", "Shared Hit Blocks": 0, "Plans": []}},
+            "plan_after": {"Execution Time": 1.0, "Plan": {"Node Type": "Aggregate", "Shared Hit Blocks": 6, "Plans": [{"Node Type": "Seq Scan", "Relation Name": "t", "Shared Hit Blocks": 6}]}},
+        }))
+        self.assertEqual(p_ok["shared_hit_blocks_delta"], 6)
+        p_null = render._t_explain_diff(json.dumps({
+            "plan_before": {"Execution Time": 1.0, "Plan": {"Node Type": "Aggregate", "Plans": []}},
+            "plan_after": {"Execution Time": 1.0, "Plan": {"Node Type": "Aggregate", "Plans": None}},
+        }))
+        self.assertEqual(p_null["status"], "invalid")
 
-            # SELECT * with JOIN ON, USING, comma-join verified in live sqlite3
-            schema = "CREATE TABLE a(id INT, val TEXT); CREATE TABLE b(id INT, label TEXT);"
-            for q in ("SELECT * FROM a JOIN b ON a.id=b.id", "SELECT * FROM a LEFT JOIN b USING(id)", "SELECT * FROM a,b"):
-                res = render._t_star_expand(json.dumps({"schema_ddl": schema, "star_sql": q}))
-                self.assertEqual(res["status"], "valid")
-                con = sqlite3.connect(":memory:")
-                try:
-                    con.executescript(schema)
-                    self.assertEqual([d[0] for d in con.execute(q).description], [d[0] for d in con.execute(res["expanded_sql"]).description])
-                finally:
-                    con.close()
+        # Comments stripped, duplicate declarations rejected, 3-tx deadlock cycle caught
+        dep_c = render._t_dep_order(json.dumps({"dep_ddl": "-- CREATE TABLE ghost (c INT);\nCREATE TABLE real_t (id INT);"}))
+        self.assertEqual(dep_c["create_order"], ["real_t"])
+        dep_dup = render._t_dep_order(json.dumps({"dep_ddl": "CREATE TABLE t (x INT); CREATE TABLE t (y INT);"}))
+        self.assertEqual(dep_dup["status"], "invalid")
+        dlk3 = render._t_deadlock(json.dumps({"tx_blocks": ["UPDATE a SET x=1; UPDATE b SET x=1;", "UPDATE b SET x=1; UPDATE c SET x=1;", "UPDATE c SET x=1; UPDATE a SET x=1;"]}))
+        self.assertTrue(dlk3["deadlock_risk"])
 
-            # SQLite STRICT preserves FK, composite PK, CHECK, UNIQUE
-            for tc in ("FOREIGN KEY (qty) REFERENCES parent(id)", "PRIMARY KEY (id, qty)", "CHECK (qty >= 0)", "UNIQUE (id, qty)"):
-                res = render._t_sqlite_strict(json.dumps({"sqlite_loose_ddl": f"CREATE TABLE t(id INTEGER, qty INTEGER, {tc});"}))
-                self.assertEqual(res["status"], "valid")
-                con = sqlite3.connect(":memory:")
-                try:
-                    con.execute("CREATE TABLE parent(id INTEGER PRIMARY KEY)")
-                    con.execute(res["strict_ddl"])
-                finally:
-                    con.close()
+        # SELECT * with JOIN ON, USING, comma-join verified in live sqlite3
+        schema = "CREATE TABLE a(id INT, val TEXT); CREATE TABLE b(id INT, label TEXT);"
+        for q in ("SELECT * FROM a JOIN b ON a.id=b.id", "SELECT * FROM a LEFT JOIN b USING(id)", "SELECT * FROM a,b"):
+            res = render._t_star_expand(json.dumps({"schema_ddl": schema, "star_sql": q}))
+            self.assertEqual(res["status"], "valid")
+            con = sqlite3.connect(":memory:")
+            try:
+                con.executescript(schema)
+                self.assertEqual([d[0] for d in con.execute(q).description], [d[0] for d in con.execute(res["expanded_sql"]).description])
+            finally:
+                con.close()
 
-            # String literals untouched, compact a=NULL -> a IS NULL, TIMESTAMP(3) WITH TIME ZONE clean, reverse_angle clean
-            self.assertEqual(render._t_null_audit(json.dumps({"null_audit_sql": "SELECT 'x=NULL' AS s"}))["rewritten_sql"], "SELECT 'x=NULL' AS s")
-            self.assertIn("a IS NULL", render._t_null_audit(json.dumps({"null_audit_sql": "SELECT * FROM x WHERE a=NULL"}))["rewritten_sql"])
-            self.assertFalse(render._t_money_fix(json.dumps({"money_audit_sql": "CREATE TABLE t(reverse_angle REAL);"}))["flagged_columns"])
-            self.assertFalse(render._t_tz_audit(json.dumps({"tz_audit_sql": "CREATE TABLE t(c TIMESTAMP(3) WITH TIME ZONE);"}))["has_tz_issues"])
-            div_res = render._t_div_safe(json.dumps({"div_audit_sql": "SELECT qty/n AS avg, 'a/b' AS u FROM t"}))
-            self.assertEqual(div_res["rewrites"], 1)
-            self.assertIn("'a/b'", div_res["rewritten_sql"])
-        finally:
-            sys.path.pop(0)
+        # SQLite STRICT preserves FK, composite PK, CHECK, UNIQUE
+        for tc in ("FOREIGN KEY (qty) REFERENCES parent(id)", "PRIMARY KEY (id, qty)", "CHECK (qty >= 0)", "UNIQUE (id, qty)"):
+            res = render._t_sqlite_strict(json.dumps({"sqlite_loose_ddl": f"CREATE TABLE t(id INTEGER, qty INTEGER, {tc});"}))
+            self.assertEqual(res["status"], "valid")
+            con = sqlite3.connect(":memory:")
+            try:
+                con.execute("CREATE TABLE parent(id INTEGER PRIMARY KEY)")
+                con.execute(res["strict_ddl"])
+            finally:
+                con.close()
+
+        # String literals untouched, compact a=NULL -> a IS NULL, TIMESTAMP(3) WITH TIME ZONE clean, reverse_angle clean
+        self.assertEqual(render._t_null_audit(json.dumps({"null_audit_sql": "SELECT 'x=NULL' AS s"}))["rewritten_sql"], "SELECT 'x=NULL' AS s")
+        self.assertIn("a IS NULL", render._t_null_audit(json.dumps({"null_audit_sql": "SELECT * FROM x WHERE a=NULL"}))["rewritten_sql"])
+        self.assertFalse(render._t_money_fix(json.dumps({"money_audit_sql": "CREATE TABLE t(reverse_angle REAL);"}))["flagged_columns"])
+        self.assertFalse(render._t_tz_audit(json.dumps({"tz_audit_sql": "CREATE TABLE t(c TIMESTAMP(3) WITH TIME ZONE);"}))["has_tz_issues"])
+        div_res = render._t_div_safe(json.dumps({"div_audit_sql": "SELECT qty/n AS avg, 'a/b' AS u FROM t"}))
+        self.assertEqual(div_res["rewrites"], 1)
+        self.assertIn("'a/b'", div_res["rewritten_sql"])
 
     def test_runtime_rejects_tampering_and_bad_envelopes(self) -> None:
         with tempfile.TemporaryDirectory() as td:
