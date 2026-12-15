@@ -411,6 +411,11 @@ def _int_row(result: dict[str, str], name: str) -> int:
 
 
 def _tie_ap(ctx: dict, result: dict[str, str]) -> list[str]:
+    seen_ids: set[str] = set()
+    for row in ctx["records"]:
+        if row[0] in seen_ids:
+            return ["FIX: every PO line ID must be unique; repeated line IDs cannot be matched."]
+        seen_ids.add(row[0])
     errors = []
     count = len(ctx["records"])
     if not 0 <= _int_row(result, "exceptions") <= count:
