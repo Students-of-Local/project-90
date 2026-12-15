@@ -18,6 +18,9 @@ import ast
 import math
 import os
 import re
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
@@ -431,6 +434,28 @@ def _scan_python_ast(text: str, rel_file: str, findings: list[Finding]) -> None:
         )
 
 
+@dataclass
+class _CleanFiles:
+    files: dict[tuple[Path, str], bytes]
+    size: int = 0
+    hits: int = 0
+
+
+_clean_files: ContextVar[_CleanFiles | None] = ContextVar("clean_files", default=None)
+
+
+@contextmanager
+def scan_session() -> Iterator[_CleanFiles]:
+    """Share exact clean file contents for a single synchronous verification job."""
+    session = _CleanFiles({})
+    token = _clean_files.set(session)
+    try:
+        yield session
+    finally:
+        _clean_files.reset(token)
+        session.files.clear()
+
+
 def _scan_single_file(path: Path, rel_file: str, findings: list[Finding]) -> int:
     """Scan one regular file safely with strict size & binary checks. Returns file byte size."""
     st = os.lstat(path)
@@ -454,6 +479,14 @@ def _scan_single_file(path: Path, rel_file: str, findings: list[Finding]) -> int
         return size
 
     raw = path.read_bytes()
+    session = _clean_files.get()
+    # Traversal, link rejection, extension and size checks always run. Only
+    # the pure content checks below can be shared, after a fresh byte read.
+    key = (path, rel_file)
+    if session is not None and session.files.get(key) == raw:
+        session.hits += 1
+        return size
+    before = len(findings)
     for magic, label in BINARY_MAGICS:
         if raw.startswith(magic):
             findings.append(Finding("CRITICAL", "BINARY-MAGIC", rel_file, None, f"Disguised binary detected: {label}"))
@@ -482,6 +515,10 @@ def _scan_single_file(path: Path, rel_file: str, findings: list[Finding]) -> int
                 if pat.search(line):
                     findings.append(Finding(sev, code, rel_file, lineno, desc))
 
+    if (session is not None and len(findings) == before and key not in session.files
+            and len(session.files) < 4096 and session.size + len(raw) <= 32 * 1024 * 1024):
+        session.files[key] = raw
+        session.size += len(raw)
     return size
 
 

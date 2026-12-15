@@ -300,6 +300,87 @@ class TestSuite19SqlEngineeringStandards(unittest.TestCase):
             ):
                 self._checked(idx, {key: bad_cte}, "invalid")
 
+    def test_pr302_r1_eight_review_notes_regressions(self) -> None:
+        # 1. spec-standards-F1: SELECT DISTINCT* and ALL* expand properly
+        r_dist = self._checked(4, {"schema_ddl": "CREATE TABLE a (id INT, x TEXT);", "star_sql": "SELECT DISTINCT* FROM a"})
+        self.assertEqual(r_dist["expanded_columns"], ["id", "x"])
+        self.assertEqual(r_dist["expanded_sql"], "SELECT DISTINCT id, x FROM a")
+        r_all = self._checked(4, {"schema_ddl": "CREATE TABLE a (id INT);", "star_sql": "SELECT ALL* FROM a"})
+        self.assertEqual(r_all["expanded_sql"], "SELECT ALL id FROM a")
+
+        # 2. spec-standards-F2: parenthesized ON predicate accepted; subquery in FROM/JOIN still rejected
+        r_onp = self._checked(
+            4,
+            {
+                "schema_ddl": "CREATE TABLE a (id INT); CREATE TABLE b (id INT);",
+                "star_sql": "SELECT * FROM a JOIN b ON (a.id = b.id)",
+            },
+        )
+        self.assertEqual(r_onp["expanded_columns"], ["a.id", "b.id"])
+        self._checked(
+            4,
+            {
+                "schema_ddl": "CREATE TABLE a (id INT);",
+                "star_sql": "SELECT * FROM (SELECT id FROM a) sub",
+            },
+            "invalid",
+        )
+
+        # 3. security-blast-F1: CREATE INDEX ON table(col) without whitespace before '('
+        r_idx = self._checked(
+            2,
+            {
+                "fk_audit_ddl": "CREATE TABLE teams(id INT PRIMARY KEY); CREATE TABLE members(id INT PRIMARY KEY, team_id INT REFERENCES teams(id)); CREATE INDEX ix_m_team ON members(team_id);",
+            },
+        )
+        self.assertEqual(r_idx["unindexed_fks"], [])
+
+        # 4. security-blast-F2: nested CAST(CAST(raw_ts AS TEXT) AS TIMESTAMP) detects outer naive TIMESTAMP
+        r_cast = self._checked(14, {"tz_audit_sql": "SELECT CAST(CAST(raw_ts AS TEXT) AS TIMESTAMP) FROM logs"})
+        self.assertTrue(r_cast["has_tz_issues"])
+        self.assertEqual(r_cast["findings"], ["NAIVE_TIMESTAMP"])
+        self.assertEqual(r_cast["rewritten_sql"], "SELECT CAST(CAST(raw_ts AS TEXT) AS TIMESTAMPTZ) FROM logs")
+
+        # 5. security-blast-F3: deeply nested Arrow array type fails closed without RecursionError
+        r_arr_deep = self._checked(5, {"arrow_ddl": "CREATE TABLE t (x INT" + "[]" * 1200 + ");"}, "invalid")
+        self.assertEqual(r_arr_deep["error"], "UNSUPPORTED_SQL_TYPE")
+
+        # 6. architect-F1: leading/trailing extra statements rejected and IF NOT EXISTS bound to table header
+        r_sq_lead = self._checked(
+            7,
+            {"sqlite_loose_ddl": "CREATE INDEX IF NOT EXISTS ix ON t(id); CREATE TABLE t (id INTEGER PRIMARY KEY, name VARCHAR(32));"},
+            "invalid",
+        )
+        self.assertEqual(r_sq_lead["error"], "MALFORMED_DDL")
+        self._checked(5, {"arrow_ddl": "DROP TABLE x; CREATE TABLE t (id INT);"}, "invalid")
+        self._checked(5, {"arrow_ddl": "CREATE TABLE t (id INT); DROP TABLE t;"}, "invalid")
+        self._checked(6, {"rust_ddl": "DROP TABLE x; CREATE TABLE t (id INT);"}, "invalid")
+        self._checked(6, {"rust_ddl": "CREATE TABLE t (id INT); DROP TABLE t;"}, "invalid")
+        self._checked(10, {"rls_spec": {"ddl": "DROP TABLE x; CREATE TABLE t (org_id BIGINT);", "tenant_column": "org_id"}}, "invalid")
+        self._checked(10, {"rls_spec": {"ddl": "CREATE TABLE t (org_id BIGINT); DROP TABLE t;", "tenant_column": "org_id"}}, "invalid")
+
+        # 7. architect-F2: CREATE VIEW with column list included; unmatched CREATE statements fail closed
+        r_vw = self._checked(
+            1,
+            {"dep_ddl": "CREATE TABLE orders (id INT PRIMARY KEY); CREATE VIEW v_orders (order_id) AS SELECT id FROM orders;"},
+        )
+        self.assertEqual(r_vw["create_order"], ["orders", "v_orders"])
+        self.assertEqual(r_vw["drop_order"], ["v_orders", "orders"])
+        for bad_dep in (
+            "CREATE TABLE orders (id INT PRIMARY KEY); CREATE MATERIALIZED VIEW mv_orders AS SELECT id FROM orders;",
+            "CREATE TEMP TABLE tmp_orders (id INT PRIMARY KEY);",
+        ):
+            r_bad_dep = self._checked(1, {"dep_ddl": bad_dep}, "invalid")
+            self.assertEqual(r_bad_dep["error"], "MALFORMED_DDL")
+
+        # 8. architect-F3: RLS policy name exceeding 63-byte NAMEDATALEN fails closed with IDENTIFIER_TOO_LONG
+        r_rls_long = self._checked(
+            10,
+            {"rls_spec": {"ddl": "CREATE TABLE " + "a" * 50 + " (id BIGINT, org_id BIGINT NOT NULL);", "tenant_column": "org_id"}},
+            "invalid",
+        )
+        self.assertEqual(r_rls_long["error"], "IDENTIFIER_TOO_LONG")
+
     def test_structured_requests_are_lossless_and_fail_closed(self):
         import runpy
         render = runpy.run_path(str(RENDER))["render"]

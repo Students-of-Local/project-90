@@ -164,11 +164,13 @@ def _csv_items(body: str) -> list[str]:
 def _extract_tables(ddl_in: str) -> list[dict[str, Any]] | None:
     ddl = _no_comments(ddl_in)
     found: list[dict[str, Any]] = []
-    hdr_re = re.compile(r"CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?([A-Za-z_][A-Za-z0-9_.]*)\s*\(", re.I)
+    hdr_re = re.compile(r"CREATE\s+TABLE\s+(IF\s+NOT\s+EXISTS\s+)?([A-Za-z_][A-Za-z0-9_.]*)\s*\(", re.I)
     cursor = 0
     masked = _sql_structure(ddl)
     while m := hdr_re.search(masked, cursor):
-        tname = m.group(1).lower()
+        open_start = m.start()
+        has_ine = bool(m.group(1))
+        tname = m.group(2).lower()
         i, depth = m.end(), 1
         while i < len(masked) and depth > 0:
             ch = masked[i]
@@ -222,7 +224,17 @@ def _extract_tables(ddl_in: str) -> list[dict[str, Any]] | None:
         for col in cols:
             if col["name"] in pk_cols:
                 col["not_null"] = True
-        found.append({"name": tname, "columns": cols, "fks": fks, "pks": pks, "uniques": uniqs, "table_constraints": tcs, "close_end": close_end})
+        found.append({
+            "name": tname,
+            "columns": cols,
+            "fks": fks,
+            "pks": pks,
+            "uniques": uniqs,
+            "table_constraints": tcs,
+            "open_start": open_start,
+            "close_end": close_end,
+            "if_not_exists": has_ine,
+        })
     return found
 
 
@@ -346,7 +358,9 @@ def _v_dep(raw: str) -> dict[str, Any]:
             return {"task_id": tid, "status": "invalid", "error": "DUPLICATE_DECLARATION"}
         deps[t["name"]] = {fk["ref_table"] for fk in t["fks"] if fk["ref_table"] != t["name"]}
     stop_re = re.compile(r"\b(?:WHERE|GROUP\s+BY|HAVING|ORDER\s+BY|LIMIT|FETCH|OFFSET|FOR|UNION|EXCEPT|INTERSECT)\b|;", re.I)
-    for mv in re.finditer(r"CREATE\s+(?:OR\s+REPLACE\s+)?VIEW\s+([A-Za-z_][A-Za-z0-9_.]*)\s+AS\s+([^;]+)", clean, re.I):
+    vspans: list[tuple[int, int]] = []
+    for mv in re.finditer(r"CREATE\s+(?:OR\s+REPLACE\s+)?VIEW\s+([A-Za-z_][A-Za-z0-9_.]*)(?:\s*\([^)]*\))?\s+AS\s+([^;]+)", clean, re.I):
+        vspans.append((mv.start(), mv.end()))
         vbody = mv.group(2)
         for mf in re.finditer(r"\bFROM\b", vbody, re.I):
             sub = vbody[mf.end():]
@@ -370,6 +384,12 @@ def _v_dep(raw: str) -> dict[str, Any]:
         if vn in deps:
             return {"task_id": tid, "status": "invalid", "error": "DUPLICATE_DECLARATION"}
         deps[vn] = {m.group(1).lower() for m in re.finditer(r"\b(?:FROM|JOIN)\s+([A-Za-z_][A-Za-z0-9_.]*)", vbody, re.I) if m.group(1).lower() != vn}
+    leftover = list(clean)
+    for lo, hi in [(t["open_start"], t["close_end"]) for t in tbls] + vspans:
+        for idx in range(lo, min(hi, len(leftover))):
+            leftover[idx] = " "
+    if re.search(r"\bCREATE\b", "".join(leftover), re.I):
+        return {"task_id": tid, "status": "invalid", "error": "MALFORMED_DDL"}
     if not deps:
         return {"task_id": tid, "status": "needs_more_data", "error": "NO_CREATE_STATEMENTS"}
     if any(ds - set(deps) for ds in deps.values()):
@@ -406,7 +426,7 @@ def _v_fk(raw: str) -> dict[str, Any]:
         t["name"]: (([t["pks"]] if t["pks"] else []) + list(t.get("uniques", []))) for t in tbls
     }
     for mi in re.finditer(
-        r"CREATE\s+(?:UNIQUE\s+)?INDEX\s+(?:CONCURRENTLY\s+)?(?:IF\s+NOT\s+EXISTS\s+)?(?:[A-Za-z_][A-Za-z0-9_]*\s+)?ON\s+(?:ONLY\s+)?([A-Za-z_][A-Za-z0-9_.]*)\s+(?:USING\s+[A-Za-z_][A-Za-z0-9_]*\s*)?\(([^)]+)\)",
+        r"CREATE\s+(?:UNIQUE\s+)?INDEX\s+(?:CONCURRENTLY\s+)?(?:IF\s+NOT\s+EXISTS\s+)?(?:[A-Za-z_][A-Za-z0-9_]*\s+)?ON\s+(?:ONLY\s+)?([A-Za-z_][A-Za-z0-9_.]*)(?:\s+USING\s+[A-Za-z_][A-Za-z0-9_]*)?\s*\(([^)]+)\)",
         clean,
         re.I,
     ):
@@ -624,7 +644,7 @@ def _v_star(raw: str) -> dict[str, Any]:
     if msemi and rest_mask[msemi.end():].strip():
         return {"task_id": tid, "status": "invalid", "error": "INVALID_SELECT_SQL"}
     modifier = ""
-    prefix = re.match(r"(DISTINCT|ALL)\s+", proj, re.I)
+    prefix = re.match(r"(DISTINCT|ALL)(?:\s+|(?=[*'\"(]))", proj, re.I)
     if prefix:
         modifier = prefix.group(1).upper() + " "
         proj = proj[prefix.end():]
@@ -632,7 +652,7 @@ def _v_star(raw: str) -> dict[str, Any]:
             return {"task_id": tid, "status": "invalid", "error": "UNSUPPORTED_PROJECTION"}
     me = _scan_kw0(rest_mask, re.compile(r"\b(?:WHERE|GROUP\s+BY|HAVING|ORDER\s+BY|LIMIT|UNION|EXCEPT|INTERSECT)\b|;", re.I))
     clause = rest_mask[: me.start()].strip() if me else rest_mask.strip()
-    if not clause or "(" in re.sub(r"\bUSING\s*\([^()]*\)", "", clause, flags=re.I) or re.search(r"\bNATURAL\b", clause, re.I):
+    if not clause or re.search(r"\bNATURAL\b", clause, re.I):
         return {"task_id": tid, "status": "invalid", "error": "UNSUPPORTED_FROM_CLAUSE"}
     parts = _split_from0(clause)
     refs = []
@@ -645,7 +665,10 @@ def _v_star(raw: str) -> dict[str, Any]:
             ucols = {c.strip().lower() for c in mu.group(1).split(",") if c.strip()}
             if not ucols:
                 return {"task_id": tid, "status": "invalid", "error": "UNSUPPORTED_FROM_CLAUSE"}
-        toks = re.split(r"\b(?:ON|USING)\b", seg, maxsplit=1, flags=re.I)[0].strip().split()
+        head_s = re.split(r"\b(?:ON|USING)\b", seg, maxsplit=1, flags=re.I)[0].strip()
+        if "(" in head_s or ")" in head_s:
+            return {"task_id": tid, "status": "invalid", "error": "UNSUPPORTED_FROM_CLAUSE"}
+        toks = head_s.split()
         if not toks or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_.]*", toks[0]):
             return {"task_id": tid, "status": "invalid", "error": "UNSUPPORTED_FROM_CLAUSE"}
         tn = toks[0].lower()
@@ -694,31 +717,40 @@ def _v_star(raw: str) -> dict[str, Any]:
 
 def _arrow_t(u: str) -> dict[str, Any] | None:
     u = u.upper().strip()
-    if u.endswith("[]"):
-        inn = _arrow_t(u[:-2].strip())
-        return None if inn is None else {"type": "list", "item": inn}
+    dims = 0
+    while u.endswith("[]"):
+        dims += 1
+        if dims > 32:
+            return None
+        u = u[:-2].strip()
+    res: dict[str, Any] | None = None
     if m := re.fullmatch(r"(?:NUMERIC|DECIMAL)\s*\(\s*(\d+)\s*,\s*(\d+)\s*\)", u):
         p, s = int(m.group(1)), int(m.group(2))
-        return {"type": "decimal128", "precision": p, "scale": s} if (1 <= p <= 38 and 0 <= s <= p) else None
-    tbl = {
-        "BIGINT": {"type": "int64"}, "INT8": {"type": "int64"},
-        "INT": {"type": "int32"}, "INTEGER": {"type": "int32"}, "INT4": {"type": "int32"},
-        "SMALLINT": {"type": "int16"}, "INT2": {"type": "int16"},
-        "DOUBLE": {"type": "float64"}, "DOUBLE PRECISION": {"type": "float64"}, "FLOAT8": {"type": "float64"},
-        "REAL": {"type": "float32"}, "FLOAT4": {"type": "float32"},
-        "BOOL": {"type": "bool"}, "BOOLEAN": {"type": "bool"},
-        "UUID": {"type": "fixed_size_binary", "byte_width": 16, "extension": "arrow.uuid"},
-        "DATE": {"type": "date32"}, "BYTEA": {"type": "binary"}, "BLOB": {"type": "binary"},
-    }
-    if u in tbl:
-        return tbl[u]
-    if u in ("TEXT", "VARCHAR", "JSONB", "JSON") or re.fullmatch(r"(?:VARCHAR|CHAR)\s*\(\s*\d+\s*\)", u):
-        return {"type": "utf8"}
-    if u in ("TIMESTAMPTZ", "TIMESTAMP WITH TIME ZONE") or re.fullmatch(r"TIMESTAMP\s*\(\s*\d+\s*\)\s+WITH\s+TIME\s+ZONE", u):
-        return {"type": "timestamp", "unit": "us", "timezone": "UTC"}
-    if u in ("TIMESTAMP", "TIMESTAMP WITHOUT TIME ZONE") or re.fullmatch(r"TIMESTAMP\s*\(\s*\d+\s*\)(?:\s+WITHOUT\s+TIME\s+ZONE)?", u):
-        return {"type": "timestamp", "unit": "us", "timezone": None}
-    return None
+        res = {"type": "decimal128", "precision": p, "scale": s} if (1 <= p <= 38 and 0 <= s <= p) else None
+    else:
+        tbl = {
+            "BIGINT": {"type": "int64"}, "INT8": {"type": "int64"},
+            "INT": {"type": "int32"}, "INTEGER": {"type": "int32"}, "INT4": {"type": "int32"},
+            "SMALLINT": {"type": "int16"}, "INT2": {"type": "int16"},
+            "DOUBLE": {"type": "float64"}, "DOUBLE PRECISION": {"type": "float64"}, "FLOAT8": {"type": "float64"},
+            "REAL": {"type": "float32"}, "FLOAT4": {"type": "float32"},
+            "BOOL": {"type": "bool"}, "BOOLEAN": {"type": "bool"},
+            "UUID": {"type": "fixed_size_binary", "byte_width": 16, "extension": "arrow.uuid"},
+            "DATE": {"type": "date32"}, "BYTEA": {"type": "binary"}, "BLOB": {"type": "binary"},
+        }
+        if u in tbl:
+            res = tbl[u]
+        elif u in ("TEXT", "VARCHAR", "JSONB", "JSON") or re.fullmatch(r"(?:VARCHAR|CHAR)\s*\(\s*\d+\s*\)", u):
+            res = {"type": "utf8"}
+        elif u in ("TIMESTAMPTZ", "TIMESTAMP WITH TIME ZONE") or re.fullmatch(r"TIMESTAMP\s*\(\s*\d+\s*\)\s+WITH\s+TIME\s+ZONE", u):
+            res = {"type": "timestamp", "unit": "us", "timezone": "UTC"}
+        elif u in ("TIMESTAMP", "TIMESTAMP WITHOUT TIME ZONE") or re.fullmatch(r"TIMESTAMP\s*\(\s*\d+\s*\)(?:\s+WITHOUT\s+TIME\s+ZONE)?", u):
+            res = {"type": "timestamp", "unit": "us", "timezone": None}
+    if res is None:
+        return None
+    for _ in range(dims):
+        res = {"type": "list", "item": res}
+    return res
 
 
 def _v_arrow(raw: str) -> dict[str, Any]:
@@ -733,6 +765,10 @@ def _v_arrow(raw: str) -> dict[str, Any]:
         return {"task_id": tid, "status": "invalid", "error": "NON_STRING_DDL"}
     tbls = _extract_tables(d["arrow_ddl"])
     if tbls is None or len(tbls) != 1 or not tbls[0]["columns"]:
+        return {"task_id": tid, "status": "invalid", "error": "MALFORMED_DDL"}
+    layout = _sql_structure(_no_comments(d["arrow_ddl"]))
+    t0 = tbls[0]
+    if layout[: t0["open_start"]].strip() or layout[t0["close_end"] :].strip() not in ("", ";"):
         return {"task_id": tid, "status": "invalid", "error": "MALFORMED_DDL"}
     flds = []
     for c in tbls[0]["columns"]:
@@ -773,6 +809,9 @@ def _v_rust(raw: str) -> dict[str, Any]:
     if tbls is None or len(tbls) != 1 or not tbls[0]["columns"]:
         return {"task_id": tid, "status": "invalid", "error": "MALFORMED_DDL"}
     t = tbls[0]
+    layout = _sql_structure(_no_comments(d["rust_ddl"]))
+    if layout[: t["open_start"]].strip() or layout[t["close_end"] :].strip() not in ("", ";"):
+        return {"task_id": tid, "status": "invalid", "error": "MALFORMED_DDL"}
     sn = "".join(p.capitalize() for p in re.split(r"[_.]", t["name"]) if p)
     if not re.fullmatch(r"[A-Za-z][A-Za-z0-9]*", sn) or sn == "Self":
         return {"task_id": tid, "status": "invalid", "error": "MALFORMED_DDL"}
@@ -821,7 +860,9 @@ def _v_sqlite(raw: str) -> dict[str, Any]:
         "BLOB": "BLOB", "BYTEA": "BLOB",
     }
     layout = _sql_structure(_no_comments(d["sqlite_loose_ddl"]))
-    prefix = "IF NOT EXISTS " if re.search(r"\bIF\s+NOT\s+EXISTS\b", layout, re.I) else ""
+    if layout[: t["open_start"]].strip():
+        return {"task_id": tid, "status": "invalid", "error": "MALFORMED_DDL"}
+    prefix = "IF NOT EXISTS " if t["if_not_exists"] else ""
     tail = layout[t["close_end"]:].strip()
     if tail.endswith(";"):
         tail = tail[:-1].strip()
@@ -973,6 +1014,12 @@ def _v_rls(raw: str) -> dict[str, Any]:
     if tbls is None or len(tbls) != 1:
         return {"task_id": tid, "status": "invalid", "error": "MALFORMED_DDL"}
     t = tbls[0]
+    layout = _sql_structure(_no_comments(ddl))
+    if layout[: t["open_start"]].strip() or layout[t["close_end"] :].strip() not in ("", ";"):
+        return {"task_id": tid, "status": "invalid", "error": "MALFORMED_DDL"}
+    pname = f"{t['name'].split('.')[-1]}_tenant_isolation"
+    if len(pname) > 63:
+        return {"task_id": tid, "status": "invalid", "error": "IDENTIFIER_TOO_LONG"}
     cmap = {c["name"]: c["type"] for c in t["columns"]}
     if tc.lower() not in cmap:
         return {"task_id": tid, "status": "invalid", "error": "TENANT_COLUMN_NOT_IN_DDL"}
@@ -1276,7 +1323,7 @@ def _fix_naive_ts_types(sql: str, fnd: set[str]) -> str:
             dep += 1 if mask[j] == "(" else (-1 if mask[j] == ")" else 0)
             j += 1
         if dep == 0:
-            if mas := re.search(r"\bAS\s+", mask[m.end() : j - 1], re.I):
+            if mas := _scan_kw0(mask[m.end() : j - 1], re.compile(r"\bAS\s+", re.I), 0):
                 if mt := _TS_TYPE_RE.match(mask, m.end() + mas.end(), j - 1):
                     mark(mt.start(), mt.end(), mt.group(1))
 
