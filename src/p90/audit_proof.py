@@ -101,8 +101,9 @@ def _directory(root: Path, name: str) -> Path:
     return path
 
 
-def _enabled(args) -> bool:
-    return (os.environ.get("GITHUB_ACTIONS") == "true" and
+def enabled(args) -> bool:
+    return (bool(os.environ.get("P90_BASE_PROOF_DIR") or os.environ.get("P90_PROOF_OUT_DIR")) and
+            os.environ.get("GITHUB_ACTIONS") == "true" and
             os.environ.get("GITHUB_REPOSITORY", "").lower() == REPO and
             args.shard_count == SHARDS and not args.skills and not args.json and
             args.max_cases is None and args.seed is None and getattr(args, "workers", 4) == 4)
@@ -121,7 +122,7 @@ def _portable(skill: Path) -> bool:
 
 
 def reuse(root: Path, args, targets: list[str]) -> set[str]:
-    if not (os.environ.get("P90_BASE_PROOF_DIR") and _enabled(args) and
+    if not (os.environ.get("P90_BASE_PROOF_DIR") and enabled(args) and
             os.environ.get("GITHUB_EVENT_NAME") == "pull_request" and
             re.fullmatch(r"refs/pull/[0-9]+/merge", os.environ.get("GITHUB_REF", ""))):
         return set()
@@ -146,12 +147,13 @@ def reuse(root: Path, args, targets: list[str]) -> set[str]:
 
 def produce(root: Path, args, reports) -> None:
     """Only a full, successful main shard can write a receipt."""
-    if not (os.environ.get("P90_PROOF_OUT_DIR") and _enabled(args) and
+    if not (os.environ.get("P90_PROOF_OUT_DIR") and enabled(args) and
             os.environ.get("GITHUB_EVENT_NAME") == "push" and os.environ.get("GITHUB_REF") == "refs/heads/main"):
         return
     try:
         snapshot = _checkout(root)
         _require([r.skill_id for r in reports] == sorted(snapshot.skills)[args.shard_index::SHARDS])
+        # Even a grandfathered renderer with a skipped probe must run live next time.
         _require(all(r.passed and not r.findings and r.mode == "exhaustive" and r.seed is None
                      and r.probes_run > 0 and r.cases_checked > 0 for r in reports))
         folder = _directory(root, "P90_PROOF_OUT_DIR")

@@ -179,7 +179,7 @@ def _cmd_audit_honesty(args: argparse.Namespace) -> int:
         print(f"Reused main audit for {len(inherited)} skills from {os.environ['P90_BASE_SHA']}: {', '.join(inherited)}")
     passed = sum(r.passed for r in reports) + len(inherited)
     counts = ""
-    if inherited or os.environ.get("P90_BASE_PROOF_DIR") or os.environ.get("P90_PROOF_OUT_DIR"):
+    if audit_proof.enabled(args):
         counts = f" ({len(reports)} live, {len(inherited)} reused)"
     print(f"{label}: {passed}/{len(reports) + len(inherited)} skills honest{counts}")
     return 0 if all_passed else 1

@@ -95,6 +95,7 @@ class AuditProofTests(unittest.TestCase):
         for flags in (("--json",), ("--seed", "0"), ("--max-cases", "3"), ("--workers", "1")):
             self.assertEqual(len(self.invoke(*flags)), 9)
         self.assertEqual(self.invoke("s0"), ["s0"])
+        self.assertNotIn("reused", self.output)
         with patch.dict(os.environ, P90_BASE_PROOF_DIR=""):
             self.assertEqual(len(self.invoke()), 9)
 
