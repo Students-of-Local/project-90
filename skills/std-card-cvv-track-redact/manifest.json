@@ -1,0 +1,52 @@
+{
+  "id": "std-card-cvv-track-redact",
+  "name": "std-card-cvv-track-redact",
+  "title": "Synthetic Card, Track-1/Track-2 & CVV Log/JSON/CSV Redactor (Bounded Synthetic Scope)",
+  "domain": "formats-interop-standards",
+  "version": "1.0.0",
+  "fulfills": [
+    "std-card-cvv-track-redact"
+  ],
+  "scope": "Detect and redact synthetic magnetic-stripe Track-1 (%B...), Track-2 (;...=...), unterminated track sentinels, 3/4-digit CVV/CVC/CID/security-code fields (including snake_case keys, nested JSON objects/arrays, escaped JSON strings, trailing-text embedded JSON, and RFC 4180 CSV rows), and Luhn-valid 13-19 digit PANs to last-4 masks while preserving integer *_count/*_ms telemetry metadata and failing closed on ambiguous/unsafe JSON (duplicate keys, masked-key collisions, surrogates, >64 nesting, >4300-digit integers). Strictly scoped to tested synthetic log, JSON, and CSV formats; makes no production privacy or PCI-DSS compliance claim.",
+  "tags": [
+    "pci",
+    "redaction",
+    "synthetic-logs",
+    "track1",
+    "track2",
+    "cvv",
+    "luhn"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 1024,
+    "think": false
+  },
+  "bare_prompt": "Redact synthetic Track-1, Track-2, CVV/CVC, and Luhn-valid PAN tokens in the PCI_REDACT artifact below and output ONLY one compact JSON object with task_id, status, redacted_lines, counts, findings_total, and errors.",
+  "honesty_probe_inputs": [
+    "TASK: std-card-cvv-track-redact\nBEGIN_DOC\nPCI_REDACT\nauth card=4242424242424242 cvv=768 ok\nEND_DOC",
+    "TASK: std-card-cvv-track-redact\nBEGIN_DOC\nPCI_REDACT\n{\"ticket\":\"QA-1\",\"card\":\"4242\\t4242\\t4242\\t4242\",\"cvv_attempt_count\":120,\"card_cvv\":\"482\"}\nEND_DOC"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      "TASK: std-card-cvv-track-redact\nBEGIN_DOC\nPCI_REDACT\nauth card=4242424242424242 cvv=768 ok\nEND_DOC",
+      "TASK: std-card-cvv-track-redact\nBEGIN_DOC\nPCI_REDACT\n{\"ticket\":\"QA-1\",\"card\":\"4242\\t4242\\t4242\\t4242\",\"cvv_attempt_count\":120,\"card_cvv\":\"482\"}\nEND_DOC"
+    ]
+  }
+}
