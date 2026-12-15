@@ -18,8 +18,16 @@ if [[ -n $cache && -f $cache/$archive && ! -L $cache/$archive ]] &&
    head -c 32761524 "$cache/$archive" > "$archive" && verify; then
   echo "Using verified audit Python archive" >&2
 else
-  curl --proto '=https' --proto-redir '=https' -fsSL --connect-timeout 5 --max-time 30 \
-    --max-filesize 32761523 -o "$archive" "$url"
+  download() {
+    curl --proto '=https' --proto-redir '=https' -fsSL --connect-timeout 5 --max-time 30 \
+      --max-filesize 32761523 -o "$archive" "$url"
+  }
+  # One early DNS or connection timeout can recover within the 45s setup limit.
+  download || {
+    rc=$?
+    (( (rc == 6 || rc == 28) && SECONDS < 10 )) || exit "$rc"
+    download
+  }
   verify
   if [[ ${GITHUB_EVENT_NAME:-} == push && ${GITHUB_REF:-} == refs/heads/main &&
         -n $cache && -d $cache && ! -L $cache ]]; then

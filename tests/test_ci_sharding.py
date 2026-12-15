@@ -207,7 +207,11 @@ class CIShardingTests(unittest.TestCase):
             (home / "scripts/ci_audit_python.sh").write_text(
                 re.sub(r"(?m)^digest=[0-9a-f]{64}$", "digest=" + digest, script))
             curl = home / "curl"
-            curl.write_text('#!/bin/sh\nwhile [ "$#" -gt 1 ]; do if [ "$1" = -o ]; then exec cp "$RUNNER_TEMP/fixture" "$2"; fi; shift; done\nexit 1\n')
+            curl.write_text("""#!/bin/sh
+if [ ! -e first ]; then touch first; exit 28; fi
+while [ "$#" -gt 1 ] && [ "$1" != -o ]; do shift; done
+cp "$RUNNER_TEMP/fixture" "$2"
+""")
             curl.chmod(0o700)
             env = dict(PATH=tmp + ":/usr/bin:/bin", RUNNER_TEMP=tmp, RUNNER_ARCH="X64",
                        RUNNER_OS="Linux", XDG_CACHE_HOME=tmp, GITHUB_REF="refs/heads/main")
@@ -234,7 +238,9 @@ class CIShardingTests(unittest.TestCase):
                 home = Path(tmp)
                 # A cold or corrupt cache cannot contact the network in this test.
                 curl = home / "curl"
-                curl.write_text("#!/bin/sh\necho attempted > \"$RUNNER_TEMP/request\"\nexit 1\n")
+                requests = home / "request"
+                requests.touch()
+                curl.write_text("#!/bin/sh\necho attempted >> \"$RUNNER_TEMP/request\"\nexit 28\n")
                 curl.chmod(0o700)
                 if corrupt:
                     script = (ROOT / "scripts/ci_audit_python.sh").read_text()
@@ -247,6 +253,6 @@ class CIShardingTests(unittest.TestCase):
                                         text=True, capture_output=True, timeout=10)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertIn("full audit", result.stdout)
-                self.assertEqual((home / "request").exists(), arch == "X64")
+                self.assertEqual(len(requests.read_text().splitlines()), 2 if arch == "X64" else 0)
                 for target in ("path", "output"):
                     self.assertFalse((home / target).exists())
