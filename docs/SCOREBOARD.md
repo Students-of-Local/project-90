@@ -4,10 +4,10 @@
 
 ## Progress Toward the 90%
 
-- **Status:** P90 Certified: 1,297 tasks (110 skills) · 9,716 awaiting tests
+- **Status:** P90 Certified: 1,309 tasks (111 skills) · 9,704 awaiting tests
 - **Cataloged repetitive tasks:** 11,013 across 73 domains ([`registry/tasks.json`](../registry/tasks.json) + [`registry/domains/`](../registry/domains))
-- **Verified 0-failure skills (held-out):** 110
-- **Total blind distilled trials run (certified skills):** 13710 (0 failures)
+- **Verified 0-failure skills (held-out):** 111
+- **Total blind distilled trials run (certified skills):** 13818 (0 failures)
 - **Promotion bar:** `<= 3B` parameters, blind `heldout.jsonl`, **0 failures** across all seeds.
 
 ## Held-Out A/B Results (Bare vs. Distilled)
@@ -24,6 +24,7 @@
 | `branch-name-gen` | `dev-git` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/36 (0.0%) | 36/36 (100.0%) | +100.0 pp | 0 | 1.00 | 89.8 tok/s | **P90 CERTIFIED (0 failures)** |
 | `chart-builder` | `data-viz` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 54/54 (100.0%) | 54/54 (100.0%) | +0.0 pp | 0 | 1.15 | 86.8 tok/s | **P90 CERTIFIED (0 failures)** |
 | `chmod-symbolic-calc` | `devops-sysadmin` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/36 (0.0%) | 36/36 (100.0%) | +100.0 pp | 0 | 1.00 | 92.0 tok/s | **P90 CERTIFIED (0 failures)** |
+| `cidr-subnet-calc` | `formats-interop-standards` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/108 (0.0%) | 108/108 (100.0%) | +100.0 pp | 0 | 1.19 | 73.6 tok/s | **P90 CERTIFIED (0 failures)** |
 | `config-format-normalize` | `data-config` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/54 (0.0%) | 54/54 (100.0%) | +100.0 pp | 0 | 1.00 | 39.9 tok/s | **P90 CERTIFIED (0 failures)** |
 | `conventional-commit` | `dev-git` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/30 (0.0%) | 30/30 (100.0%) | +100.0 pp | 0 | 1.07 | 76.0 tok/s | **P90 CERTIFIED (0 failures)** |
 | `crm-lead-qualify` | `business-ops` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 0/36 (0.0%) | 36/36 (100.0%) | +100.0 pp | 0 | 1.00 | 225.4 tok/s | **P90 CERTIFIED (0 failures)** |
