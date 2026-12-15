@@ -786,7 +786,7 @@ def _t_star_expand(raw: str) -> dict[str, Any]:
     tmap = {t["name"]: [c["name"] for c in t["columns"]] for t in tables}
     clean_sql = _strip_sql_comments(sql).strip()
     struct_sql = _sql_structure(clean_sql)
-    msel = re.match(r"^SELECT\s+", struct_sql, re.I)
+    msel = re.match(r"^SELECT\s+", clean_sql, re.I)
     if not msel:
         return {"task_id": tid, "status": "invalid", "error": "INVALID_SELECT_SQL"}
     mfrom = _find_top_level_keyword(struct_sql, re.compile(r"\bFROM\b", re.I), msel.end())
@@ -948,7 +948,10 @@ def _t_ddl_rust(raw: str) -> dict[str, Any]:
         return {"task_id": tid, "status": "invalid", "error": "MALFORMED_DDL"}
     t = tables[0]
     sname = "".join(p.capitalize() for p in re.split(r"[_.]", t["name"]) if p)
-    if not sname:
+    # Suffixing non-raw Rust keywords must not collapse two source columns.
+    names = [c["name"] + ("_" if c["name"] in RUST_NON_RAW else "") for c in t["columns"]]
+    if (not sname or sname == "Self" or sname[0].isdigit()
+            or "_" in names or len(set(names)) != len(names)):
         return {"task_id": tid, "status": "invalid", "error": "MALFORMED_DDL"}
     lines = ["#[derive(Debug, Clone, Serialize, Deserialize)]", f"pub struct {sname} {{"]
     fields = []
@@ -1229,7 +1232,16 @@ def _statements_match_head(sql: str, head_re: re.Pattern[str]) -> bool:
         return False
     struct = _sql_structure(sql)
     stmts = [s.strip() for s in struct.split(";") if s.strip()]
-    return bool(stmts) and all(bool(head_re.match(s)) for s in stmts)
+    for statement in stmts:
+        if not head_re.match(statement):
+            return False
+        if re.match(r"WITH\b", statement, re.I):
+            # This profile accepts read queries only, including the CTE bodies.
+            if re.search(r"\b(?:UPDATE|INSERT|DELETE|MERGE)\b", statement, re.I):
+                return False
+            if not _find_top_level_keyword(statement, re.compile(r"\bSELECT\b", re.I)):
+                return False
+    return bool(stmts)
 
 
 def _rewrite_negated_atomic_eq(sql: str, findings: set[str]) -> str:
@@ -1568,8 +1580,20 @@ def _t_div_safe(raw: str) -> dict[str, Any]:
         return {"task_id": tid, "status": "invalid", "error": "NOT_A_SELECT_QUERY"}
     # Operands are identifiers or calls with at most one level of inner calls.
     rewrites = 0
-    operand = r"[A-Za-z_][A-Za-z0-9_.]*(?:\((?:[^()/]|\([^()/]*\))*\))?"
+    operand = r"[A-Za-z_][A-Za-z0-9_.]*(?:\s*\((?:[^()/]|\([^()/]*\))*\))?"
     expr_pat = re.compile(rf"(?<![\w.:])({operand})\s*/\s*({operand})(?![\w.:(\[]|\s*(?:FILTER|OVER)\b)", re.I)
+    # Check adjacent SQL syntax across comments without changing the source.
+    mask = _sql_structure(sql)
+    ratios = list(expr_pat.finditer(mask))
+    if len(ratios) != mask.count("/"):
+        return {"task_id": tid, "status": "invalid", "error": "UNSUPPORTED_DIVISION"}
+    for match in ratios:
+        if (mask[:match.start()].rstrip().endswith((":", "."))
+                or re.match(r"\s*(?:[.:(\[]|(?:FILTER|OVER)\b)", mask[match.end():], re.I)
+                or re.match(r"(?:SELECT|DISTINCT|THEN|ELSE|WHEN|BY|WHERE|AND|OR|AS|OVER)\b", match[1], re.I)
+                or (re.match(r"NULLIF\s*\(", match[2], re.I)
+                    and not re.search(r",\s*0\s*\)$", match[2]))):
+            return {"task_id": tid, "status": "invalid", "error": "UNSUPPORTED_DIVISION"}
     for code in (text for kind, text in _tokenize_sql_segments(sql) if kind == "code"):
         if sum(1 for _ in expr_pat.finditer(code)) != code.count("/"):
             return {"task_id": tid, "status": "invalid", "error": "UNSUPPORTED_DIVISION"}
@@ -1578,8 +1602,8 @@ def _t_div_safe(raw: str) -> dict[str, Any]:
         def _rep_div(m: re.Match[str]) -> str:
             nonlocal rewrites
             num, den = m.group(1).strip(), m.group(2).strip()
-            if den.upper().startswith("NULLIF("):
-                if num.upper().startswith("CAST("):
+            if re.match(r"NULLIF\s*\(", den, re.I):
+                if re.fullmatch(r"CAST\s*\(.*\bAS\s+DOUBLE\s+PRECISION\s*\)", num, re.I | re.S):
                     return m.group(0)
                 rewrites += 1
                 return f"CAST({num} AS DOUBLE PRECISION) / {den}"

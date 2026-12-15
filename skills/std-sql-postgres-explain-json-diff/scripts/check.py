@@ -609,7 +609,7 @@ def _v_star(raw: str) -> dict[str, Any]:
     tmap = {t["name"]: [c["name"] for c in t["columns"]] for t in tbls}
     sql = _no_comments(d["star_sql"]).strip()
     smask = _sql_structure(sql)
-    msel = re.match(r"^SELECT\s+", smask, re.I)
+    msel = re.match(r"^SELECT\b", smask, re.I)
     if not msel:
         return {"task_id": tid, "status": "invalid", "error": "INVALID_SELECT_SQL"}
     mfrom = _scan_kw0(smask, re.compile(r"\bFROM\b", re.I), msel.end())
@@ -771,7 +771,7 @@ def _v_rust(raw: str) -> dict[str, Any]:
         return {"task_id": tid, "status": "invalid", "error": "MALFORMED_DDL"}
     t = tbls[0]
     sn = "".join(p.capitalize() for p in re.split(r"[_.]", t["name"]) if p)
-    if not sn:
+    if not re.fullmatch(r"[A-Za-z][A-Za-z0-9]*", sn) or sn == "Self":
         return {"task_id": tid, "status": "invalid", "error": "MALFORMED_DDL"}
     lines = ["#[derive(Debug, Clone, Serialize, Deserialize)]", f"pub struct {sn} {{"]
     flds = []
@@ -781,6 +781,8 @@ def _v_rust(raw: str) -> dict[str, Any]:
             return {"task_id": tid, "status": "invalid", "error": "UNSUPPORTED_SQL_TYPE"}
         ft = rt if c["not_null"] else f"Option<{rt}>"
         nm = c["name"]
+        if nm == "_" or (nm in RUST_NON_RAW_KW and any(col["name"] == nm + "_" for col in t["columns"])):
+            return {"task_id": tid, "status": "invalid", "error": "MALFORMED_DDL"}
         if nm in RUST_NON_RAW_KW:
             lines.append(f'    #[serde(rename = "{nm}")]')
             lines.append(f"    pub {nm}_: {ft},")
@@ -1021,7 +1023,21 @@ def _check_stmt_heads(sql: Any, pat: re.Pattern[str]) -> bool:
     if not isinstance(sql, str):
         return False
     stmts = [s.strip() for s in _sql_structure(sql).split(";") if s.strip()]
-    return bool(stmts) and all(pat.match(s) is not None for s in stmts)
+    for stmt in stmts:
+        if not pat.match(stmt):
+            return False
+        if re.match(r"WITH\b", stmt, re.I):
+            depth = 0
+            outer_select = False
+            for token in re.findall(r"[()]|\b[A-Za-z_]\w*\b", stmt.upper()):
+                if token in {"UPDATE", "INSERT", "DELETE", "MERGE"}:
+                    return False
+                if depth == 0 and token == "SELECT":
+                    outer_select = True
+                depth += (token == "(") - (token == ")")
+            if not outer_select:
+                return False
+    return bool(stmts)
 
 
 def _fix_not_eq(sql: str, fnd: set[str]) -> str:
@@ -1303,8 +1319,23 @@ def _v_div(raw: str) -> dict[str, Any]:
         return {"task_id": tid, "status": "invalid", "error": "NOT_A_SELECT_QUERY"}
     # Operands are identifiers or calls with at most one level of inner calls.
     cnt = 0
-    operand = r"[A-Za-z_][A-Za-z0-9_.]*(?:\((?:[^()/]|\([^()/]*\))*\))?"
+    operand = r"[A-Za-z_][A-Za-z0-9_.]*(?:\s*\((?:[^()/]|\([^()/]*\))*\))?"
     dp = re.compile(rf"(?<![\w.:])({operand})\s*/\s*({operand})(?![\w.:(\[]|\s*(?:FILTER|OVER)\b)", re.I)
+    layout = _sql_structure(sql)
+    ratios = list(dp.finditer(layout))
+    if len(ratios) != layout.count("/"):
+        return {"task_id": tid, "status": "invalid", "error": "UNSUPPORTED_DIVISION"}
+    for ratio in ratios:
+        left = layout[:ratio.start()].rstrip()
+        right = layout[ratio.end():].lstrip()
+        first = ratio[1].partition("(")[0].strip().upper()
+        if (left.endswith((".", ":")) or right.startswith((".", ":", "[", "("))
+                or re.match(r"(?:FILTER|OVER)\b", right, re.I)
+                or first in {"SELECT", "DISTINCT", "THEN", "ELSE", "WHEN", "BY", "WHERE", "AND", "OR", "AS", "OVER"}):
+            return {"task_id": tid, "status": "invalid", "error": "UNSUPPORTED_DIVISION"}
+        if ratio[2].partition("(")[0].strip().upper() == "NULLIF" and "(" in ratio[2]:
+            if ratio[2][:-1].rpartition(",")[2].strip() != "0":
+                return {"task_id": tid, "status": "invalid", "error": "UNSUPPORTED_DIVISION"}
     for code in (text for code, _, text in _lex_sql(sql) if code):
         if sum(1 for _ in dp.finditer(code)) != code.count("/"):
             return {"task_id": tid, "status": "invalid", "error": "UNSUPPORTED_DIVISION"}
@@ -1313,8 +1344,8 @@ def _v_div(raw: str) -> dict[str, Any]:
         def rep(m: re.Match[str]) -> str:
             nonlocal cnt
             n, dn = m.group(1).strip(), m.group(2).strip()
-            if dn.upper().startswith("NULLIF("):
-                if n.upper().startswith("CAST("):
+            if re.match(r"NULLIF\s*\(", dn, re.I):
+                if re.fullmatch(r"CAST\s*\(.*\bAS\s+DOUBLE\s+PRECISION\s*\)", n, re.I | re.S):
                     return m.group(0)
                 cnt += 1
                 return f"CAST({n} AS DOUBLE PRECISION) / {dn}"

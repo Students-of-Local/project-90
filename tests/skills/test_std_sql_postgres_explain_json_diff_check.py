@@ -238,6 +238,38 @@ class TestSuite19SqlEngineeringStandards(unittest.TestCase):
         self.assertEqual(db.execute(query).fetchone(), (1.5,))
 
 
+    def test_preserved_projection_literals_and_cte_statement_kinds(self):
+        sql = "SELECT 'FROM, JOIN' AS label, t.* FROM t"
+        out = self._checked(4, {"schema_ddl": "CREATE TABLE t(x INT);", "star_sql": sql})
+        db = sqlite3.connect(":memory:")
+        try:
+            db.execute("CREATE TABLE t(x INT)")
+            db.execute("INSERT INTO t VALUES (13)")
+            self.assertEqual(db.execute(out["expanded_sql"]).fetchall(), [("FROM, JOIN", 13)])
+        finally:
+            db.close()
+        for idx, name in enumerate(("null", "money", "tz", "div"), 12):
+            prefix = "WITH src AS (SELECT 'UPDATE' AS label FROM t) "
+            key = name + "_audit_sql"
+            self._checked(idx, {key: prefix + "SELECT * FROM src"})
+            for suffix in ("UPDATE t SET x=3", "INSERT INTO t SELECT * FROM src", "DELETE FROM t"):
+                self._checked(idx, {key: prefix + suffix}, "invalid")
+
+    def test_ratio_arithmetic_and_rust_names(self):
+        db = sqlite3.connect(":memory:")
+        try:
+            db.execute("CREATE TABLE t(a INT, b INT)")
+            db.executemany("INSERT INTO t VALUES (?, ?)", [(7, 2), (6, 0)])
+            for expr in ("CAST(a AS INTEGER) / NULLIF(b,0)", "a / ABS (b)", "a / NULLIF (b, 0)"):
+                out = self._checked(15, {"div_audit_sql": f"SELECT {expr} FROM t ORDER BY a"})
+                self.assertEqual(db.execute(out["rewritten_sql"]).fetchall(), [(None,), (3.5,)])
+        finally:
+            db.close()
+        for expr in ("a :: numeric / b", "a / b [2]", "a / b ::real", "a / SUM(b) /* note */ OVER ()", "a / NULLIF(b,1)"):
+            self._checked(15, {"div_audit_sql": f"SELECT {expr} FROM t"}, "invalid")
+        for ddl in ("obj(self INT, self_ TEXT)", "obj(crate INT, crate_ INT)", "self(v INT)", "_123(a INT)", "obj(_ INT)"):
+            self._checked(6, {"rust_ddl": "CREATE TABLE " + ddl}, "invalid")
+
     def test_structured_requests_are_lossless_and_fail_closed(self):
         import runpy
         render = runpy.run_path(str(RENDER))["render"]
