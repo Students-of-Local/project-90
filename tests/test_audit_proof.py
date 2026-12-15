@@ -1,4 +1,5 @@
 """Integration checks with real git merge parents and the public audit command."""
+import argparse
 import contextlib
 import io
 import json
@@ -138,13 +139,31 @@ class AuditProofTests(unittest.TestCase):
         self.assertEqual(self.invoke(shards=(1,)), ["s1"])
 
     def test_external_toolchains_are_never_reused(self):
-        skill = self.root / "skills/s0"
-        self.assertTrue(proof._portable(skill))
         self.write("skills/s0/manifest.json", json.dumps({"runtime_deps": ["external"]}))
-        self.assertFalse(proof._portable(skill))
-        self.write("skills/s0/manifest.json", "{}")
-        self.write("skills/s0/scripts/render.go", "package main")
-        self.assertFalse(proof._portable(skill))
+        self.write("skills/s1/scripts/render.go", "package main")
+        self.write("skills/s2/manifest.json", json.dumps({"checker": "adapter/check.rs"}))
+        self.write("skills/s2/adapter/check.rs", "fn main() {}")
+        self.write("skills/README.md", "collection metadata")
+        self.git("add", ".")
+        self.git("commit", "-qm", "external runtimes")
+        self.base = self.git("rev-parse", "HEAD")
+        self.out = self.root.parent / "external"
+        os.environ.update(GITHUB_SHA=self.base, P90_PROOF_OUT_DIR=str(self.out))
+        self.assertEqual(len(self.invoke()), 9)
+        self.merge()
+        self.assertEqual(self.invoke(), ["s0", "s1", "s2"])
+
+    def test_template_change_invalidates_shared_identity(self):
+        self.merge("skills/_template/scripts/render.py")
+        self.assertEqual(len(self.invoke()), 9)
+
+    def test_programmatic_default_workers(self):
+        self.merge()
+        args = argparse.Namespace(skills=[], shard_count=8, shard_index=0, max_cases=None, seed=None, json=False)
+        with patch.object(cli, "repo_root", return_value=self.root), patch.object(proof, "_runtime", self.runtime), \
+                patch.object(cli, "audit_skill_honesty") as run, contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(cli._cmd_audit_honesty(args), 0)
+            run.assert_not_called()
 
     def test_global_input_change(self):
         self.merge("config/honesty-grandfather.json")

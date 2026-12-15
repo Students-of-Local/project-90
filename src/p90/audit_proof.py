@@ -73,13 +73,15 @@ def _snapshot(root: Path, sha: str, *, checkout: bool = False) -> Snapshot:
             data = file.read_bytes()
             blob = b"blob %d\0" % len(data) + data
             _require(hashlib.sha1(blob, usedforsecurity=False).hexdigest() == oid)
-        if path.startswith("skills/"):
+        if path.startswith("skills/") and path.count("/") >= 2:
             _, sid, relative = path.split("/", 2)
             grouped.setdefault(sid, hashlib.sha256()).update(record + b"\0")
             if relative == "manifest.json" and not sid.startswith("_"):
                 ids.add(sid)
         elif path not in OUTPUTS and not path.startswith(("results/", "tests/skills/")):
             shared.update(record + b"\0")
+    for other in sorted(grouped.keys() - ids):
+        shared.update(grouped[other].digest())
     _require(bool(ids))
     return Snapshot(sha, shared.hexdigest(), {k: grouped[k].hexdigest() for k in ids})
 
@@ -103,18 +105,23 @@ def _enabled(args) -> bool:
     return (os.environ.get("GITHUB_ACTIONS") == "true" and
             os.environ.get("GITHUB_REPOSITORY", "").lower() == REPO and
             args.shard_count == SHARDS and not args.skills and not args.json and
-            args.max_cases is None and args.seed is None and args.workers == 4)
+            args.max_cases is None and args.seed is None and getattr(args, "workers", 4) == 4)
 
 
 def _portable(skill: Path) -> bool:
     # External packages and native toolchains are outside the Python identity.
     manifest = json.loads((skill / "manifest.json").read_bytes())
-    return (isinstance(manifest, dict) and not manifest.get("runtime_deps") and
-            all(p.suffix == ".py" for p in (skill / "scripts").rglob("*") if p.is_file()))
+    if not isinstance(manifest, dict) or manifest.get("runtime_deps"):
+        return False
+    for name in ("checker", "renderer"):
+        script = manifest.get(name)
+        if script is not None and (not isinstance(script, str) or not script.endswith(".py")):
+            return False
+    return all(p.suffix == ".py" for p in (skill / "scripts").rglob("*") if p.is_file())
 
 
 def reuse(root: Path, args, targets: list[str]) -> set[str]:
-    if not (_enabled(args) and os.environ.get("P90_BASE_PROOF_DIR") and
+    if not (os.environ.get("P90_BASE_PROOF_DIR") and _enabled(args) and
             os.environ.get("GITHUB_EVENT_NAME") == "pull_request" and
             re.fullmatch(r"refs/pull/[0-9]+/merge", os.environ.get("GITHUB_REF", ""))):
         return set()
@@ -139,7 +146,7 @@ def reuse(root: Path, args, targets: list[str]) -> set[str]:
 
 def produce(root: Path, args, reports) -> None:
     """Only a full, successful main shard can write a receipt."""
-    if not (_enabled(args) and os.environ.get("P90_PROOF_OUT_DIR") and
+    if not (os.environ.get("P90_PROOF_OUT_DIR") and _enabled(args) and
             os.environ.get("GITHUB_EVENT_NAME") == "push" and os.environ.get("GITHUB_REF") == "refs/heads/main"):
         return
     try:
