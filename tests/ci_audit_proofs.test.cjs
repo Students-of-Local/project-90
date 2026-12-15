@@ -88,6 +88,8 @@ for (const [name, change] of Object.entries({
     actions.listWorkflowRuns = async () => ({data: ++calls === 1 ? {total_count: 1, workflow_runs: [run]} :
       {total_count: 2, workflow_runs: [run, {...run, id: 71}]}});
   },
+  lateRetry: ({actions, run}) => {actions.listWorkflowRuns = async () =>
+    ({data: {total_count: 1, workflow_runs: [{...run, run_attempt: run.run_attempt++}]}});},
   superseded: ({actions, run}) => {actions.listWorkflowRuns = async () =>
     ({data: {total_count: 1, workflow_runs: [{...run, id: run.id++}]}});},
   ...Object.fromEntries([['path', zip('../audit-0.json')], ['mislabeled', zip('audit-0.json', 0, receipt(1))],
