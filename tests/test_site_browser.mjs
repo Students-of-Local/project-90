@@ -259,6 +259,7 @@ async function main() {
     assert.ok(burst <= 8, `20 desk_summary pushes in 4 s while the desk is down cause at most 8 /desk fetches across 2 pages (got ${burst})`);
     assert.match(await text(p2, "#foot"), /Sample not drawn yet\. Skills certified in the registry: 8\./);
     await p2.close();
+    await page.close();
 
     // Case 7: with the socket refused, the page still loads from the poll endpoint.
     hub.wsEnabled = false;
@@ -485,8 +486,11 @@ async function main() {
     // The live feed carries the top 12; the full wall comes from /p90/api/sponsors.
     hub.feed = { ...FIX("empty"), sponsors_top: rows.slice(0, 12) };
     hub.wall = rows;
-    const wallHits = () => hub.hits.filter((x) => x === "/p90/api/sponsors").length;
-    const wallHits0 = wallHits();
+    // Other pages share the fixture hub. Only this page's requests count toward its load.
+    let wallHits = 0;
+    p9.on("request", (request) => {
+      if (new URL(request.url()).pathname === "/p90/api/sponsors") wallHits++;
+    });
     await p9.goto(hub.url);
     await p9.waitForFunction(() => document.querySelectorAll("#names li").length === 12);
     await p9.waitForFunction(() => document.querySelectorAll("#logos img").length === 1);
@@ -518,7 +522,7 @@ async function main() {
     assert.equal(wall.scripts, 0, "a name is text, never markup");
     assert.equal(wall.fine, "Paid listing. Not tax-deductible.");
     assert.ok(wall.fineLast, "the footer line follows the names");
-    assert.equal(wallHits() - wallHits0, 1, "one wall fetch on load");
+    assert.equal(wallHits, 1, "one wall fetch on load");
     // The logo PNGs are light ink; the light theme darkens them so they read on its background.
     await p9.click("#theme-toggle");
     assert.equal(await p9.$eval("#logos img", (i) => getComputedStyle(i).filter), "brightness(0.25)");
