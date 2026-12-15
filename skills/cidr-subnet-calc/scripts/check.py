@@ -16,21 +16,22 @@ import sys
 from pathlib import Path
 from typing import Any
 
-_ASCII_INT_RE = re.compile(r"^(?:0|[1-9]\d*)$", re.ASCII)
+_OCTET_OR_PREFIX = re.compile(r"0|[1-9][0-9]{0,2}")
+_HOST_COUNT = re.compile(r"[1-9][0-9]{0,9}")
 _HEX_GROUP_RE = re.compile(r"^[0-9A-Fa-f]{1,4}$", re.ASCII)
 _MAC_COLON_RE = re.compile(r"^(?:[0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$", re.ASCII)
 _MAC_HYPHEN_RE = re.compile(r"^(?:[0-9A-Fa-f]{2}-){5}[0-9A-Fa-f]{2}$", re.ASCII)
 _MAC_CISCO_RE = re.compile(r"^(?:[0-9A-Fa-f]{4}\.){2}[0-9A-Fa-f]{4}$", re.ASCII)
 _MAC_BARE_RE = re.compile(r"^[0-9A-Fa-f]{12}$", re.ASCII)
 _ISBN_ALLOWED_RE = re.compile(r"^[0-9Xx -]+$", re.ASCII)
-_ISSN_PREFIX_RE = re.compile(r"(?i)^ISSN(?:-L)?\s+", re.ASCII)
+_ISSN_PREFIX_RE = re.compile(r"(?i)^ISSN(?:-L)?(?:\s*:\s*|\s+)", re.ASCII)
 _ISSN_BODY_RE = re.compile(r"^(\d{4})[- ]?(\d{3})([0-9Xx])$", re.ASCII)
 _GTIN_ALLOWED_RE = re.compile(r"^[0-9 -]+$", re.ASCII)
 _IBAN_CHARS_RE = re.compile(r"^[A-Z]{2}[0-9]{2}[A-Z0-9]+$", re.ASCII)
 _ISIN_RE = re.compile(r"^([A-Z]{2})([A-Z0-9]{9})([0-9])$", re.ASCII)
 _LEI_STRICT_RE = re.compile(r"^[0-9A-Z]{18}[0-9]{2}$", re.ASCII)
 _LEI_LABEL_RE = re.compile(r"(?i)\bLEI\s*[:=]\s*([A-Za-z0-9-]+)", re.ASCII)
-_LEI_TOKEN_RE = re.compile(r"(?<![A-Za-z0-9])[A-Z0-9]{18}[0-9]{2}(?![A-Za-z0-9])", re.ASCII)
+_LEI_TOKEN_RE = re.compile(r"[A-Z0-9]{18}[0-9]{2}")
 _NPI_ALLOWED_RE = re.compile(r"^[0-9 -]+$", re.ASCII)
 _NDC_PREFIX_RE = re.compile(r"(?i)^NDC\s*[: ]?\s*", re.ASCII)
 _NDC_SEG_RE = re.compile(r"^(\d+)-(\d+)-(\d+)$", re.ASCII)
@@ -106,7 +107,7 @@ def _detect(raw_input: str) -> str | None:
     norm = raw_input.replace("\r\n", "\n").replace("\r", "\n")
     first = ""
     for ln in norm.split("\n"):
-        if ln.strip():
+        if ln.strip() and not ln.lstrip().startswith("#"):
             first = ln.strip()
             break
     mapping = {
@@ -132,7 +133,7 @@ def _v4_int(raw: str) -> int | None:
         return None
     acc = 0
     for p in ps:
-        if not _ASCII_INT_RE.fullmatch(p):
+        if not _OCTET_OR_PREFIX.fullmatch(p):
             return None
         v = int(p)
         if v > 255:
@@ -158,7 +159,11 @@ def _luhn(digits: str) -> int:
 
 
 def _m97(s: str) -> int:
-    return int("".join(ch if "0" <= ch <= "9" else str(ord(ch) - 55) for ch in s)) % 97
+    remainder = 0
+    for ch in s:
+        digit = int(ch, 36)
+        remainder = (remainder * (10 if digit < 10 else 100) + digit) % 97
+    return remainder
 
 
 def _ean13(d12: str) -> int:
@@ -264,7 +269,7 @@ def _recompute_cidr(doc: str) -> dict[str, Any]:
             blocks.append(ln[6:].strip())
         elif ln.startswith("SUBNET:"):
             ps = ln[7:].strip().split()
-            if len(ps) != 2 or not _ASCII_INT_RE.fullmatch(ps[1]) or int(ps[1]) < 1:
+            if len(ps) != 2 or not _HOST_COUNT.fullmatch(ps[1]):
                 errors.append("INVALID_SUBNET_REQUEST")
                 continue
             if ps[0] in seen:
@@ -284,7 +289,7 @@ def _recompute_cidr(doc: str) -> dict[str, Any]:
         return {"task_id": "cidr-subnet-calc", "status": "invalid", "block": None, "vlsm_allocations": [], "errors": sorted(set(errors))}
     ips, prs = rb.split("/", 1)
     ipi = _v4_int(ips)
-    if ipi is None or not _ASCII_INT_RE.fullmatch(prs) or int(prs) > 32:
+    if ipi is None or len(prs) > 2 or not _OCTET_OR_PREFIX.fullmatch(prs) or int(prs) > 32:
         errors.append("INVALID_CIDR_BLOCK")
         return {"task_id": "cidr-subnet-calc", "status": "invalid", "block": None, "vlsm_allocations": [], "errors": sorted(set(errors))}
     pref = int(prs)
@@ -317,9 +322,7 @@ def _recompute_cidr(doc: str) -> dict[str, Any]:
     if reqs:
         sized: list[tuple[int, int, str, int, int]] = []
         for idx, (nm, h) in enumerate(reqs):
-            k = 2
-            while (1 << k) - 2 < h and k <= 32:
-                k += 1
+            k = max(2, (h + 1).bit_length())
             if k > 32:
                 errors.append("VLSM_CAPACITY_EXCEEDED")
                 continue
@@ -329,7 +332,7 @@ def _recompute_cidr(doc: str) -> dict[str, Any]:
         end = bcast + 1
         for ns, _, nm, h, sp in sized:
             sz = -ns
-            al = (cur + sz - 1) & ~(sz - 1)
+            al = -(-cur // sz) * sz
             sb = al + sz - 1
             if al + sz > end:
                 errors.append("VLSM_CAPACITY_EXCEEDED")
@@ -358,7 +361,7 @@ def _recompute_ipv6(doc: str) -> dict[str, Any]:
                 ic += 1
                 continue
             ap, ps = raw.split("/", 1)
-            if not _ASCII_INT_RE.fullmatch(ps) or int(ps) > 128:
+            if not _OCTET_OR_PREFIX.fullmatch(ps) or int(ps) > 128:
                 recs.append({"raw": raw, "valid": False, "canonical": None, "expanded": None, "prefix_len": None, "error": "INVALID_IPV6_PREFIX"})
                 errors.append("INVALID_IPV6_PREFIX")
                 ic += 1
@@ -482,7 +485,7 @@ def _recompute_issn(doc: str) -> dict[str, Any]:
             continue
         d7 = m.group(1) + m.group(2)
         ck = m.group(3).upper()
-        r = (11 - (sum((8 - i) * int(d7[i]) for i in range(7)) % 11)) % 11
+        r = -sum(weight * int(digit) for weight, digit in enumerate(reversed(d7), 2)) % 11
         ec = "X" if r == 10 else str(r)
         if ck != ec:
             recs.append({"raw": raw, "valid": False, "canonical": None, "ean13": None, "expected_check": ec, "error": "BAD_ISSN_CHECK_DIGIT"})
@@ -623,8 +626,9 @@ def _recompute_lei(doc: str) -> dict[str, Any]:
         if t not in seen:
             seen.add(t)
             cands.append(t)
-    for m in _LEI_TOKEN_RE.finditer(body):
-        t = m.group(0).upper()
+    for t in re.findall(r"[A-Za-z0-9-]+", body):
+        if not _LEI_TOKEN_RE.fullmatch(t):
+            continue
         if any("A" <= ch <= "Z" for ch in t) and t not in seen:
             seen.add(t)
             cands.append(t)
@@ -802,6 +806,30 @@ RECOMPUTERS = {
 }
 
 
+def _consistent(result: dict[str, Any]) -> bool:
+    """Verify independently after strict comparison establishes the output shape."""
+    if result["task_id"] == "cidr-subnet-calc" and result["block"]:
+        block = result["block"]
+        cursor, last = _v4_int(block["network"]), _v4_int(block["broadcast"])
+        if cursor is None or last is None or last - cursor + 1 != block["total_addresses"]:
+            return False
+        for row in result["vlsm_allocations"]:
+            a, b = _v4_int(row["network"]), _v4_int(row["broadcast"])
+            if a is None or b is None or not cursor <= a <= b <= last:
+                return False
+            width = b - a + 1
+            if width & (width - 1) or a % width or not 0 < row["requested_hosts"] <= width - 2:
+                return False
+            cursor = b + 1
+    if result["task_id"] == "ipv6-canonical-text":
+        for row in result["records"]:
+            if row["valid"]:
+                value = int(row["expanded"].replace(":", ""), 16)
+                if any(_v6_u128(row[key].partition("/")[0]) != value for key in ("raw", "canonical")):
+                    return False
+    return True
+
+
 def check_runtime(case_input: str, output: str) -> list[str]:
     text = output.strip()
     if not text:
@@ -813,7 +841,7 @@ def check_runtime(case_input: str, output: str) -> list[str]:
     if not isinstance(actual, dict):
         return ["FIX: output must be a top-level JSON mapping."]
     tid = actual.get("task_id")
-    if tid not in RECOMPUTERS:
+    if not isinstance(tid, str) or tid not in RECOMPUTERS:
         return ["FIX: choose one exact task_id from the routing table."]
     if not isinstance(case_input, str):
         return ["FIX: source artifact must be plain text."]
@@ -823,6 +851,8 @@ def check_runtime(case_input: str, output: str) -> list[str]:
     computed = RECOMPUTERS[detected or tid](case_input)
     if _canonical_json(actual) != _canonical_json(computed):
         return ["FIX: copy the input text verbatim between BEGIN_DOC and END_DOC without modifying any character or line."]
+    if not _consistent(actual):
+        return ["FIX: verify address ranges and representations against the input."]
     return []
 
 
