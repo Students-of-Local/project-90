@@ -277,7 +277,11 @@ def _recompute(raw_input: str) -> dict[str, Any]:
         pc = _ok_ident(sp.get("price_col"))
         qc = _ok_ident(sp.get("qty_col"))
         win = _ok_int(sp.get("window_trades"), 10_000)
-        if not all((tbl, sy, tc, ic, pc, qc, win)) or len({sy.lower(), tc.lower(), ic.lower(), pc.lower(), qc.lower()}) != 5:  # type: ignore[union-attr]
+        if (
+            not all((tbl, sy, tc, ic, pc, qc, win))
+            or len({sy.lower(), tc.lower(), ic.lower(), pc.lower(), qc.lower()}) != 5  # type: ignore[union-attr]
+            or any(c.lower() == "vwap" for c in (sy, tc, ic, pc, qc))  # type: ignore[union-attr]
+        ):
             return _fail(tid, "invalid", "BAD_VWAP_SPEC")
         fr = f"PARTITION BY {sy} ORDER BY {tc} ASC, {ic} ASC ROWS BETWEEN {win - 1} PRECEDING AND CURRENT ROW"  # type: ignore[operator]
         sql = f"SELECT {sy}, {tc}, {ic}, ROUND(CAST(SUM({pc} * {qc}) OVER ({fr}) AS REAL) / NULLIF(SUM({qc}) OVER ({fr}), 0), 6) AS vwap FROM {tbl} ORDER BY {sy} ASC, {tc} ASC, {ic} ASC;"

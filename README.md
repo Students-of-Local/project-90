@@ -33,7 +33,7 @@ Full auto-generated scoreboard: [`docs/SCOREBOARD.md`](docs/SCOREBOARD.md) · Se
 | [`invoice-extract`](skills/invoice-extract) | `invoice-extract`, `receipt-extract` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 12/30 (40.0%) | **30/30 (100.0%)** | **+60.0 pp** | **0** | 3,872 ms | **P90 CERTIFIED** |
 
 <!-- p90:status-summary:start -->
-**12,762/12,762 blind held-out trials passed (0 failures)** — P90 Certified: 1,250 tasks (107 skills) · 9,763 awaiting tests across 73 domains on a 1.1 GB model.
+**12,822/12,822 blind held-out trials passed (0 failures)** — P90 Certified: 1,250 tasks (107 skills) · 9,763 awaiting tests across 73 domains on a 1.1 GB model.
 <!-- p90:status-summary:end -->
 
 ### Live Site Updates (`dbaney.com/p90`)

@@ -169,6 +169,69 @@ class TestSuite23SqlSynthesis(unittest.TestCase):
         with self.assertRaises(ValueError):
             RENDER.render('{"task_id":"std-sql-anti-join-not-exists","task_id":"std-sql-anti-join-not-exists","input":{"anti_join":{}}}')
 
+    def test_vwap_output_alias_collision_rejected_and_sqlite_verified(self) -> None:
+        import sqlite3
+
+        # Reject any vwap_spec input column colliding case-insensitively with output alias 'vwap'
+        for field in ("symbol_col", "ts_col", "id_col", "price_col", "qty_col"):
+            for alias_variant in ("vwap", "VWAP", "Vwap"):
+                spec = {
+                    "table": "trades",
+                    "symbol_col": "sym",
+                    "ts_col": "seq",
+                    "id_col": "tid",
+                    "price_col": "px",
+                    "qty_col": "qty",
+                    "window_trades": 2,
+                }
+                spec[field] = alias_variant
+                inp_obj = {"vwap_spec": spec}
+                raw = json.dumps(inp_obj)
+                res = _synth("std-sql-moving-weighted-vwap", inp_obj)
+                self.assertEqual(res["status"], "invalid", (field, alias_variant, res))
+                self.assertEqual(res["error"], "BAD_VWAP_SPEC")
+                case = {"task_id": "std-sql-moving-weighted-vwap", "input": raw, "expected": res}
+                self.assertTrue(CHECK.check_output("runtime", case, json.dumps(res))[0])
+                # Forged valid output for colliding spec must be rejected by independent checker
+                forged = {
+                    "sql": (
+                        f"SELECT {spec['symbol_col']}, {spec['ts_col']}, {spec['id_col']}, "
+                        f"ROUND(CAST(SUM({spec['price_col']} * {spec['qty_col']}) OVER (PARTITION BY {spec['symbol_col']} ORDER BY {spec['ts_col']} ASC, {spec['id_col']} ASC ROWS BETWEEN 1 PRECEDING AND CURRENT ROW) AS REAL) / "
+                        f"NULLIF(SUM({spec['qty_col']}) OVER (PARTITION BY {spec['symbol_col']} ORDER BY {spec['ts_col']} ASC, {spec['id_col']} ASC ROWS BETWEEN 1 PRECEDING AND CURRENT ROW), 0), 6) AS vwap "
+                        f"FROM trades ORDER BY {spec['symbol_col']} ASC, {spec['ts_col']} ASC, {spec['id_col']} ASC;"
+                    ),
+                    "status": "valid",
+                    "task_id": "std-sql-moving-weighted-vwap",
+                    "window_trades": 2,
+                }
+                self.assertFalse(CHECK.check_output("runtime", case, json.dumps(forged))[0])
+
+        # Valid non-colliding vwap_spec executes on real SQLite with unique labels and preserved order
+        valid_inp = {
+            "vwap_spec": {
+                "table": "trades",
+                "symbol_col": "sym",
+                "ts_col": "seq",
+                "id_col": "tid",
+                "price_col": "px",
+                "qty_col": "qty",
+                "window_trades": 2,
+            }
+        }
+        valid_res = _synth("std-sql-moving-weighted-vwap", valid_inp)
+        self.assertEqual(valid_res["status"], "valid")
+        con = sqlite3.connect(":memory:")
+        con.execute("CREATE TABLE trades(sym TEXT, seq INTEGER, tid INTEGER, px REAL, qty REAL)")
+        con.executemany("INSERT INTO trades VALUES (?,?,?,?,?)", [
+            ("A", 1, 10, 100.0, 1.0),
+            ("A", 2, 11, 10.0, 9.0),
+        ])
+        cur = con.execute(valid_res["sql"])
+        cols = [d[0] for d in cur.description]
+        rows = cur.fetchall()
+        self.assertEqual(cols, ["sym", "seq", "tid", "vwap"])
+        self.assertEqual(rows, [("A", 1, 10, 100.0), ("A", 2, 11, 19.0)])
+
 
 if __name__ == "__main__":
     unittest.main()

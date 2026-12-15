@@ -401,6 +401,7 @@ def _t_vwap(raw: str) -> dict[str, Any]:
     if (
         not all((tbl, sym, ts_c, id_c, px_c, qty_c, win))
         or len({sym.lower(), ts_c.lower(), id_c.lower(), px_c.lower(), qty_c.lower()}) != 5  # type: ignore[union-attr]
+        or any(c.lower() == "vwap" for c in (sym, ts_c, id_c, px_c, qty_c))  # type: ignore[union-attr]
     ):
         return _err(tid, "invalid", "BAD_VWAP_SPEC")
     prec = win - 1  # type: ignore[operator]
