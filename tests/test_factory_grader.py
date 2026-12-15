@@ -72,6 +72,8 @@ class Harness(unittest.TestCase):
         (self.worktree / "research" / "frame").mkdir(parents=True)
         shutil.copy(ROOT / "research" / "frame" / "COVERAGE.md", self.worktree / "research" / "frame" / "COVERAGE.md")
         self.git("init", "-q", "-b", "main")
+        # Finish Git maintenance before TemporaryDirectory removes the object store.
+        self.git("config", "--local", "maintenance.autoDetach", "false")
         self.git("add", "-A")
         self.git("commit", "-q", "-m", "base")
         self.git("commit", "-q", "--allow-empty", "-m", f"factory({FAMILY_ID}): claimed\n\nP90-Stage: claimed")
@@ -845,6 +847,16 @@ class DevEvalStage(Harness):
 
 
 class Registration(Harness):
+    def test_fixture_commits_leave_no_detached_git_maintenance(self) -> None:
+        trace = self.root / "commit-trace.jsonl"
+        with mock.patch.dict(os.environ, GIT_TRACE2_EVENT=str(trace)):
+            self.git("commit", "-q", "--allow-empty", "-m", "fixture maintenance check")
+        events = [json.loads(line) for line in trace.read_text().splitlines()]
+        self.assertTrue(any(e["event"] == "start" and "commit" in e["argv"] for e in events))
+        for event in events:
+            if event["event"] == "child_start" and "maintenance" in event.get("argv", []):
+                self.assertNotIn("--detach", event["argv"])
+
     def test_the_spec_stage_registers_the_family_and_verify_passes_when_finished(self) -> None:
         manifest = json.loads((self.worktree / SKILL / "manifest.json").read_text())
         (self.worktree / SKILL / "manifest.json").write_text(json.dumps({**manifest, "fulfills": ["template-task"]}))
