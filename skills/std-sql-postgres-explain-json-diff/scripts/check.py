@@ -694,6 +694,8 @@ def _v_star(raw: str) -> dict[str, Any]:
         if not all(merged.issubset(tmap[t]) for _, t, _ in refs):
             return {"task_id": tid, "status": "invalid", "error": "UNKNOWN_USING_COLUMN"}
     # Unqualified USING columns retain the value from the unmatched side.
+    # A qualified left wildcard cannot portably project a right-only USING row.
+    right_rows = merged and _scan_kw0(clause, re.compile(r"\b(?:FULL|RIGHT)\s+(?:OUTER\s+)?JOIN\b", re.I))
     amap = {a: t for a, t, _ in refs}
     exp = []
     for it in _csv_items(proj):
@@ -706,6 +708,8 @@ def _v_star(raw: str) -> dict[str, Any]:
             al = it[:-2].lower()
             if al not in amap:
                 return {"task_id": tid, "status": "invalid", "error": "UNKNOWN_ALIAS_STAR"}
+            if al == refs[0][0] and right_rows:
+                return {"task_id": tid, "status": "invalid", "error": "UNSUPPORTED_PROJECTION"}
             for col in tmap[amap[al]]:
                 exp.append(col if al == refs[0][0] and col in merged else f"{al}.{col}")
         else:

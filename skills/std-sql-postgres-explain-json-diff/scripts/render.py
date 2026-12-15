@@ -844,6 +844,10 @@ def _t_star_expand(raw: str) -> dict[str, Any]:
         if not all(merged.issubset(tmap[t]) for _, t, _ in refs):
             return {"task_id": tid, "status": "invalid", "error": "UNKNOWN_USING_COLUMN"}
     # Unqualified USING columns retain the value from the unmatched side.
+    # SQLite versions disagree on whether left_alias.* merges unmatched USING keys.
+    unstable_left = merged and _find_top_level_keyword(
+        rest_struct, re.compile(r"\b(?:RIGHT|FULL)(?:\s+OUTER)?\s+JOIN\b", re.I)
+    )
     alias_to_tbl = {al: tn for al, tn, _ in refs}
     expanded_items: list[str] = []
     for item in _split_top_level(proj_str, ","):
@@ -857,8 +861,9 @@ def _t_star_expand(raw: str) -> dict[str, Any]:
             al = item[:-2].lower()
             if al not in alias_to_tbl:
                 return {"task_id": tid, "status": "invalid", "error": "UNKNOWN_ALIAS_STAR"}
+            if unstable_left and al == refs[0][0]:
+                return {"task_id": tid, "status": "invalid", "error": "UNSUPPORTED_PROJECTION"}
             for col in tmap[alias_to_tbl[al]]:
-                # SQLite expands the first source's USING key as the merged value.
                 expanded_items.append(col if col in merged and al == refs[0][0] else f"{al}.{col}")
         else:
             if re.search(r"\.\s*\*", _sql_structure(item)):

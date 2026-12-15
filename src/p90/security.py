@@ -254,7 +254,11 @@ def _shannon_entropy(text: str) -> float:
 
 
 def _scan_invisible_unicode(text: str, rel_file: str, findings: list[Finding]) -> None:
+    if text.isascii():
+        return
     for lineno, line in enumerate(text.splitlines(), start=1):
+        if line.isascii():
+            continue
         for col, ch in enumerate(line):
             cp = ord(ch)
             # Zero-width & invisible format chars (allow BOM only at file start 1:0)
@@ -310,16 +314,18 @@ def _scan_text_patterns(text: str, rel_file: str, findings: list[Finding]) -> No
                 break
 
 
-def _check_ast_depth(node: ast.AST, max_depth: int) -> bool:
-    """Iterative depth check (cannot trigger Python RecursionError on hostile deeply-nested ASTs)."""
-    stack: list[tuple[ast.AST, int]] = [(node, 1)]
-    while stack:
-        cur, depth = stack.pop()
-        if depth > max_depth:
-            return False
-        for child in ast.iter_child_nodes(cur):
-            stack.append((child, depth + 1))
-    return True
+def _bounded_walk(tree: ast.AST, max_depth: int) -> list[ast.AST] | None:
+    """Check depth one level at a time and retain ast.walk order for inspection."""
+    nodes = [tree]
+    first = 0
+    for _ in range(max_depth):
+        stop = len(nodes)
+        for i in range(first, stop):
+            nodes.extend(ast.iter_child_nodes(nodes[i]))
+        if len(nodes) == stop:
+            return nodes
+        first = stop
+    return None
 
 
 def _scan_python_ast(text: str, rel_file: str, findings: list[Finding]) -> None:
@@ -332,7 +338,8 @@ def _scan_python_ast(text: str, rel_file: str, findings: list[Finding]) -> None:
         findings.append(Finding("CRITICAL", "PY-AST-BOMB", rel_file, 1, "Parser recursion bomb detected"))
         return
 
-    if not _check_ast_depth(tree, MAX_AST_DEPTH):
+    nodes = _bounded_walk(tree, MAX_AST_DEPTH)
+    if nodes is None:
         findings.append(
             Finding("CRITICAL", "PY-AST-DEPTH", rel_file, 1, f"AST depth exceeds safety cap ({MAX_AST_DEPTH})")
         )
@@ -340,7 +347,7 @@ def _scan_python_ast(text: str, rel_file: str, findings: list[Finding]) -> None:
 
     chr_calls = 0
 
-    for node in ast.walk(tree):
+    for node in nodes:
         lineno = getattr(node, "lineno", None)
 
         # 1. Non-ASCII identifier spoofing (homoglyph evasion)

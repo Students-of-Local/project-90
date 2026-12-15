@@ -184,10 +184,30 @@ class TestSuite19SqlEngineeringStandards(unittest.TestCase):
             self.assertNotIn("*", rew)
             if kind == "LEFT" or sqlite3.sqlite_version_info >= (3, 39, 0):
                 self.assertEqual(db.execute(rew).fetchall(), db.execute(sql).fetchall())
-        if sqlite3.sqlite_version_info >= (3, 39, 0):
-            sql = "SELECT a.*, b.* FROM a FULL JOIN b USING(id) ORDER BY id"
-            actual = self._checked(4, {"schema_ddl": schema, "star_sql": sql})["expanded_sql"]
-            self.assertEqual(db.execute(actual).fetchall(), db.execute(sql).fetchall())
+        for kind in ("RIGHT", "FULL"):
+            sql = f"SELECT a.*, b.* FROM a {kind} JOIN b USING(id) ORDER BY id"
+            # On the right-only row SQLite 3.53 returns 3 for a.id and 3.54 returns NULL.
+            result = self._checked(4, {"schema_ddl": schema, "star_sql": sql}, "invalid")
+            self.assertEqual(result["error"], "UNSUPPORTED_PROJECTION")
+            if sqlite3.sqlite_version_info >= (3, 39, 0):
+                unmatched = [row for row in db.execute(sql) if row[2] == 3]
+                self.assertIn(unmatched, [[(3, None, 3, "d")], [(None, None, 3, "d")]])
+        for kind in ("INNER", "LEFT", "RIGHT", "FULL"):
+            if kind in ("RIGHT", "FULL") and sqlite3.sqlite_version_info < (3, 39, 0):
+                continue
+            for projection, condition in [
+                ("a.*, b.*", "ON a.id=b.id"),
+                ("b.*", "USING(id)"),
+                ("*" if kind in ("RIGHT", "FULL") else "a.*, b.*", "USING(id)"),
+            ]:
+                sql = f"SELECT {projection} FROM a {kind} JOIN b {condition} ORDER BY coalesce(a.id,b.id)"
+                actual = self._checked(4, {"schema_ddl": schema, "star_sql": sql})["expanded_sql"]
+                self.assertNotIn("*", actual)
+                self.assertEqual(db.execute(actual).fetchall(), db.execute(sql).fetchall())
+        for join in ("RiGhT /* join */ OUTER", "FULL OUTER"):
+            sql = f"SELECT r.*, L.* FROM a AS l {join} JOIN b r USING (id)"
+            result = self._checked(4, {"schema_ddl": schema, "star_sql": sql}, "invalid")
+            self.assertEqual(result["error"], "UNSUPPORTED_PROJECTION")
         ddl = "CREATE TABLE IF NOT EXISTS t(k TEXT PRIMARY KEY, v INTEGER\nNOT NULL) WITHOUT ROWID;"
         strict = self._checked(7, {"sqlite_loose_ddl": ddl})["strict_ddl"]
         db.execute(strict)
