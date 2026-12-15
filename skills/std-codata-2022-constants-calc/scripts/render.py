@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import argparse
-from decimal import Decimal
+from decimal import Decimal, ROUND_HALF_EVEN, localcontext
+from fractions import Fraction
 import json
 import math
 import re
@@ -207,6 +208,23 @@ def _t_codata(raw: str) -> dict[str, Any]:
     return _err(tid, "invalid", "BAD_CODATA_MODE")
 
 
+def _dec(v: int | float) -> Decimal:
+    return Decimal(v) if type(v) is int else Decimal(str(v))
+
+
+def _dround(v: Decimal, places: int) -> float:
+    q = Decimal(10) ** (-places)
+    # quantize needs room for all integer digits, the scale and a possible carry.
+    with localcontext() as ctx:
+        ctx.prec = max(ctx.prec, v.adjusted() + places + 2)
+        res = float(v.quantize(q, rounding=ROUND_HALF_EVEN))
+    return 0.0 if res == 0.0 else res
+
+
+def _d_pi() -> Decimal:
+    return Decimal("3.14159265358979323846264338327950288419716939937510")
+
+
 # --- 2. Elevation Pressure & Density Altitude ---
 def _t_baro_alt(raw: str) -> dict[str, Any]:
     tid = "std-elevation-pressure-baro-calc"
@@ -229,42 +247,45 @@ def _t_baro_alt(raw: str) -> dict[str, Any]:
         return _err(tid, "invalid", "CONFLICTING_PRESSURE_UNITS")
     if not _is_num(oat_c) or float(oat_c) < -90.0 or float(oat_c) > 70.0:
         return _err(tid, "invalid", "BAD_OAT_C")
-    oat = float(oat_c)
-    if elev_ft is not None:
-        if not _is_num(elev_ft):
-            return _err(tid, "invalid", "BAD_ELEVATION")
-        ef = float(elev_ft)
-    else:
-        if not _is_num(elev_m):
-            return _err(tid, "invalid", "BAD_ELEVATION")
-        ef = float(elev_m) / 0.3048
-    if ef < -1500.0 or ef > 30000.0:
-        return _err(tid, "invalid", "ELEVATION_OUT_OF_RANGE")
-    if alt_inhg is not None:
-        p_in = _pos_num(alt_inhg)
-        if p_in is None or not (25.0 <= p_in <= 33.0):
-            return _err(tid, "invalid", "BAD_ALTIMETER")
-    else:
-        p_hp = _pos_num(alt_hpa)
-        if p_hp is None or not (850.0 <= p_hp <= 1100.0):
-            return _err(tid, "invalid", "BAD_ALTIMETER")
-        p_in = p_hp / 33.863886666667
+    with localcontext() as ctx:
+        ctx.prec = 50
+        oat = _dec(oat_c)
+        ft_to_m = Decimal("0.3048")
+        if elev_ft is not None:
+            if not _is_num(elev_ft):
+                return _err(tid, "invalid", "BAD_ELEVATION")
+            ef = _dec(elev_ft)
+        else:
+            if not _is_num(elev_m):
+                return _err(tid, "invalid", "BAD_ELEVATION")
+            ef = _dec(elev_m) / ft_to_m
+        if ef < Decimal("-1500") or ef > Decimal("30000"):
+            return _err(tid, "invalid", "ELEVATION_OUT_OF_RANGE")
+        if alt_inhg is not None:
+            p_in_f = _pos_num(alt_inhg)
+            if p_in_f is None or not (25.0 <= p_in_f <= 33.0):
+                return _err(tid, "invalid", "BAD_ALTIMETER")
+            p_in = _dec(alt_inhg)
+        else:
+            p_hp_f = _pos_num(alt_hpa)
+            if p_hp_f is None or not (850.0 <= p_hp_f <= 1100.0):
+                return _err(tid, "invalid", "BAD_ALTIMETER")
+            p_in = _dec(alt_hpa) / Decimal("33.863886666667")
 
-    pa_ft = ef + (29.92 - p_in) * 1000.0
-    # ISA troposphere standard temp at pressure altitude (clamped to -56.5 C above 36089 ft)
-    isa_c = max(-56.5, 15.0 - 1.98 * (pa_ft / 1000.0))
-    isa_dev_c = oat - isa_c
-    da_ft = pa_ft + 118.8 * isa_dev_c
-    return {
-        "density_altitude_ft": round(da_ft, 2),
-        "density_altitude_m": round(da_ft * 0.3048, 2),
-        "isa_deviation_c": round(isa_dev_c, 3),
-        "isa_temp_c": round(isa_c, 3),
-        "pressure_altitude_ft": round(pa_ft, 2),
-        "pressure_altitude_m": round(pa_ft * 0.3048, 2),
-        "status": "valid",
-        "task_id": tid,
-    }
+        pa_ft = ef + (Decimal("29.92") - p_in) * Decimal("1000")
+        isa_c = max(Decimal("-56.5"), Decimal("15") - Decimal("1.98") * (pa_ft / Decimal("1000")))
+        isa_dev_c = oat - isa_c
+        da_ft = pa_ft + Decimal("118.8") * isa_dev_c
+        return {
+            "density_altitude_ft": _dround(da_ft, 2),
+            "density_altitude_m": _dround(da_ft * ft_to_m, 2),
+            "isa_deviation_c": _dround(isa_dev_c, 3),
+            "isa_temp_c": _dround(isa_c, 3),
+            "pressure_altitude_ft": _dround(pa_ft, 2),
+            "pressure_altitude_m": _dround(pa_ft * ft_to_m, 2),
+            "status": "valid",
+            "task_id": tid,
+        }
 
 
 # --- 3. Geohash Encode/Decode/8 Neighbors ---
@@ -431,44 +452,48 @@ def _t_weather_thermal(raw: str) -> dict[str, Any]:
             return _err(tid, "invalid", "TEMP_OUT_OF_RANGE")
         hi: float | None = None
         hi_regime = "out_of_regime"
-        if rh is not None:
-            if not _is_num(rh) or not (0.0 <= float(rh) <= 100.0):
-                return _err(tid, "invalid", "BAD_RH_PCT")
-            h = float(rh)
-            if t >= 80.0:
-                simple = 0.5 * (t + 61.0 + (t - 68.0) * 1.2 + h * 0.094)
-                if 0.5 * (simple + t) < 80.0:
-                    hi = round((simple + t) / 2, 3)
-                    hi_regime = "steadman_simple"
-                else:
-                    val = (
-                        -42.379
-                        + 2.04901523 * t
-                        + 10.14333127 * h
-                        - 0.22475541 * t * h
-                        - 0.00683783 * t * t
-                        - 0.05481717 * h * h
-                        + 0.00122874 * t * t * h
-                        + 0.00085282 * t * h * h
-                        - 0.00000199 * t * t * h * h
-                    )
-                    if h < 13.0 and 80.0 <= t <= 112.0:
-                        val -= ((13.0 - h) / 4.0) * math.sqrt((17.0 - abs(t - 95.0)) / 17.0)
-                    elif h > 85.0 and 80.0 <= t <= 87.0:
-                        val += ((h - 85.0) / 10.0) * ((87.0 - t) / 5.0)
-                    hi = round(val, 3)
-                    hi_regime = "rothfusz"
+        with localcontext() as ctx:
+            ctx.prec = 50
+            td = _dec(t_f)
+            if rh is not None:
+                if not _is_num(rh) or not (0.0 <= float(rh) <= 100.0):
+                    return _err(tid, "invalid", "BAD_RH_PCT")
+                hd = _dec(rh)
+                if td >= Decimal("80"):
+                    simple = Decimal("0.5") * (td + Decimal("61") + (td - Decimal("68")) * Decimal("1.2") + hd * Decimal("0.094"))
+                    if Decimal("0.5") * (simple + td) < Decimal("80"):
+                        hi = _dround((simple + td) / Decimal("2"), 3)
+                        hi_regime = "steadman_simple"
+                    else:
+                        val = (
+                            Decimal("-42.379")
+                            + Decimal("2.04901523") * td
+                            + Decimal("10.14333127") * hd
+                            - Decimal("0.22475541") * td * hd
+                            - Decimal("0.00683783") * td * td
+                            - Decimal("0.05481717") * hd * hd
+                            + Decimal("0.00122874") * td * td * hd
+                            + Decimal("0.00085282") * td * hd * hd
+                            - Decimal("0.00000199") * td * td * hd * hd
+                        )
+                        if hd < Decimal("13") and Decimal("80") <= td <= Decimal("112"):
+                            val -= ((Decimal("13") - hd) / Decimal("4")) * ((Decimal("17") - abs(td - Decimal("95"))) / Decimal("17")).sqrt()
+                        elif hd > Decimal("85") and Decimal("80") <= td <= Decimal("87"):
+                            val += ((hd - Decimal("85")) / Decimal("10")) * ((Decimal("87") - td) / Decimal("5"))
+                        hi = _dround(val, 3)
+                        hi_regime = "rothfusz"
 
-        wc: float | None = None
-        wc_regime = "out_of_regime"
-        if wind is not None:
-            w = _nonneg_num(wind)
-            if w is None or w > 300.0:
-                return _err(tid, "invalid", "BAD_WIND_MPH")
-            if t <= 50.0 and w > 3.0:
-                v16 = w ** 0.16
-                wc = round(35.74 + 0.6215 * t - 35.75 * v16 + 0.4275 * t * v16, 3)
-                wc_regime = "nws_wind_chill"
+            wc: float | None = None
+            wc_regime = "out_of_regime"
+            if wind is not None:
+                w = _nonneg_num(wind)
+                if w is None or w > 300.0:
+                    return _err(tid, "invalid", "BAD_WIND_MPH")
+                if td <= Decimal("50") and w > 3.0:
+                    wd = _dec(wind)
+                    v16 = (wd.ln() * Decimal("0.16")).exp()
+                    wc = _dround(Decimal("35.74") + Decimal("0.6215") * td - Decimal("35.75") * v16 + Decimal("0.4275") * td * v16, 3)
+                    wc_regime = "nws_wind_chill"
 
         out_rows.append(
             {
@@ -495,51 +520,58 @@ def _t_orbital(raw: str) -> dict[str, Any]:
     if mu is None:
         return _err(tid, "invalid", "BAD_MU")
     mode = spec.get("mode", "ellipse")
-    if mode == "ellipse":
-        a = _pos_num(spec.get("semi_major_axis_km"))
-        e = _nonneg_num(spec.get("eccentricity"))
-        if a is None or e is None or e >= 1.0:
-            return _err(tid, "invalid", "BAD_ORBIT_PARAMS")
-        rp = a * (1.0 - e)
-        ra = a * (1.0 + e)
-        period = 2.0 * math.pi * math.sqrt((a ** 3) / mu)
-        vp = math.sqrt(mu * (2.0 / rp - 1.0 / a))
-        va = math.sqrt(mu * (2.0 / ra - 1.0 / a))
-        h = math.sqrt(mu * a * (1.0 - e * e))
-        return {
-            "apoapsis_km": round(ra, 6),
-            "mode": "ellipse",
-            "periapsis_km": round(rp, 6),
-            "period_s": round(period, 4),
-            "specific_angular_momentum_km2_s": round(h, 6),
-            "status": "valid",
-            "task_id": tid,
-            "v_apoapsis_km_s": round(va, 6),
-            "v_periapsis_km_s": round(vp, 6),
-        }
-    if mode == "hohmann":
-        r1 = _pos_num(spec.get("r1_km"))
-        r2 = _pos_num(spec.get("r2_km"))
-        if r1 is None or r2 is None or r1 == r2:
-            return _err(tid, "invalid", "BAD_HOHMANN_RADII")
-        at = 0.5 * (r1 + r2)
-        v1 = math.sqrt(mu / r1)
-        v2 = math.sqrt(mu / r2)
-        vt1 = math.sqrt(mu * (2.0 / r1 - 1.0 / at))
-        vt2 = math.sqrt(mu * (2.0 / r2 - 1.0 / at))
-        dv1 = abs(vt1 - v1)
-        dv2 = abs(v2 - vt2)
-        t_trans = math.pi * math.sqrt((at ** 3) / mu)
-        return {
-            "dv1_km_s": round(dv1, 6),
-            "dv2_km_s": round(dv2, 6),
-            "dv_total_km_s": round(dv1 + dv2, 6),
-            "mode": "hohmann",
-            "status": "valid",
-            "task_id": tid,
-            "transfer_semi_major_axis_km": round(at, 6),
-            "transfer_time_s": round(t_trans, 4),
-        }
+    with localcontext() as ctx:
+        ctx.prec = 50
+        mud = Decimal(float(spec["mu_km3_s2"]))
+        pi_d = _d_pi()
+        if mode == "ellipse":
+            a = _pos_num(spec.get("semi_major_axis_km"))
+            e = _nonneg_num(spec.get("eccentricity"))
+            if a is None or e is None or e >= 1.0:
+                return _err(tid, "invalid", "BAD_ORBIT_PARAMS")
+            ad = Decimal(float(a))
+            ed = Decimal(float(e))
+            one_m = Decimal(1) - ed
+            one_p = Decimal(1) + ed
+            rp = ad * one_m
+            ra = ad * one_p
+            period = Decimal(2) * pi_d * ad * (ad / mud).sqrt()
+            vp = (mud * one_p / (ad * one_m)).sqrt()
+            va = (mud * one_m / (ad * one_p)).sqrt()
+            h = (mud * ad * one_m * one_p).sqrt()
+            return {
+                "apoapsis_km": _dround(ra, 6),
+                "mode": "ellipse",
+                "periapsis_km": _dround(rp, 6),
+                "period_s": _dround(period, 4),
+                "specific_angular_momentum_km2_s": _dround(h, 6),
+                "status": "valid",
+                "task_id": tid,
+                "v_apoapsis_km_s": _dround(va, 6),
+                "v_periapsis_km_s": _dround(vp, 6),
+            }
+        if mode == "hohmann":
+            r1 = _pos_num(spec.get("r1_km"))
+            r2 = _pos_num(spec.get("r2_km"))
+            if r1 is None or r2 is None or r1 == r2:
+                return _err(tid, "invalid", "BAD_HOHMANN_RADII")
+            r1d = Decimal(float(r1))
+            r2d = Decimal(float(r2))
+            rsum = r1d + r2d
+            at = rsum / Decimal(2)
+            dv1 = abs((mud / r1d).sqrt() * ((Decimal(2) * r2d / rsum).sqrt() - Decimal(1)))
+            dv2 = abs((mud / r2d).sqrt() * (Decimal(1) - (Decimal(2) * r1d / rsum).sqrt()))
+            t_trans = pi_d * at * (at / mud).sqrt()
+            return {
+                "dv1_km_s": _dround(dv1, 6),
+                "dv2_km_s": _dround(dv2, 6),
+                "dv_total_km_s": _dround(dv1 + dv2, 6),
+                "mode": "hohmann",
+                "status": "valid",
+                "task_id": tid,
+                "transfer_semi_major_axis_km": _dround(at, 6),
+                "transfer_time_s": _dround(t_trans, 4),
+            }
     return _err(tid, "invalid", "BAD_ORBIT_MODE")
 
 
@@ -558,42 +590,48 @@ def _t_pcb_impedance(raw: str) -> dict[str, Any]:
     t = _pos_num(spec.get("t_mil"))
     if er is None or er < 1.0 or w is None or t is None:
         return _err(tid, "invalid", "BAD_PCB_PARAMS")
-    if geom == "microstrip":
-        h = _pos_num(spec.get("h_mil"))
-        if h is None:
-            return _err(tid, "invalid", "BAD_H_MIL")
-        # IPC-2141 / Hammerstad surface microstrip
-        ratio = 5.98 * h / (0.8 * w + t)
-        if ratio <= 1.0:
-            return _err(tid, "invalid", "GEOMETRY_OUT_OF_MODEL_BOUNDS")
-        eeff = 0.5 * (er + 1.0) + 0.5 * (er - 1.0) / math.sqrt(1.0 + 12.0 * h / w)
-        z0 = (87.0 / math.sqrt(er + 1.41)) * math.log(ratio)
-        tpd = 84.72 * math.sqrt(eeff)
-        return {
-            "e_eff": round(eeff, 6),
-            "geometry": "microstrip",
-            "prop_delay_ps_in": round(tpd, 4),
-            "status": "valid",
-            "task_id": tid,
-            "z0_ohm": round(z0, 4),
-        }
-    if geom == "stripline":
-        b = _pos_num(spec.get("b_mil"))
-        if b is None or b <= t:
-            return _err(tid, "invalid", "BAD_B_MIL")
-        arg = 4.0 * b / (0.67 * math.pi * (0.8 * w + t))
-        if arg <= 1.0:
-            return _err(tid, "invalid", "GEOMETRY_OUT_OF_MODEL_BOUNDS")
-        z0 = (60.0 / math.sqrt(er)) * math.log(arg)
-        tpd = 84.72 * math.sqrt(er)
-        return {
-            "e_eff": round(er, 6),
-            "geometry": "stripline",
-            "prop_delay_ps_in": round(tpd, 4),
-            "status": "valid",
-            "task_id": tid,
-            "z0_ohm": round(z0, 4),
-        }
+    with localcontext() as ctx:
+        ctx.prec = 50
+        erd = _dec(spec["er"])
+        wd = _dec(spec["w_mil"])
+        td = _dec(spec["t_mil"])
+        if geom == "microstrip":
+            h = _pos_num(spec.get("h_mil"))
+            if h is None:
+                return _err(tid, "invalid", "BAD_H_MIL")
+            hd = _dec(spec["h_mil"])
+            ratio = Decimal("5.98") * hd / (Decimal("0.8") * wd + td)
+            if ratio <= Decimal(1):
+                return _err(tid, "invalid", "GEOMETRY_OUT_OF_MODEL_BOUNDS")
+            eeff = Decimal("0.5") * (erd + Decimal(1)) + Decimal("0.5") * (erd - Decimal(1)) / (Decimal(1) + Decimal("12") * hd / wd).sqrt()
+            z0 = (Decimal("87") / (erd + Decimal("1.41")).sqrt()) * ratio.ln()
+            tpd = Decimal("84.72") * eeff.sqrt()
+            return {
+                "e_eff": _dround(eeff, 6),
+                "geometry": "microstrip",
+                "prop_delay_ps_in": _dround(tpd, 4),
+                "status": "valid",
+                "task_id": tid,
+                "z0_ohm": _dround(z0, 4),
+            }
+        if geom == "stripline":
+            b = _pos_num(spec.get("b_mil"))
+            if b is None or b <= t:
+                return _err(tid, "invalid", "BAD_B_MIL")
+            bd = _dec(spec["b_mil"])
+            arg = Decimal("4") * bd / (Decimal("0.67") * _d_pi() * (Decimal("0.8") * wd + td))
+            if arg <= Decimal(1):
+                return _err(tid, "invalid", "GEOMETRY_OUT_OF_MODEL_BOUNDS")
+            z0 = (Decimal("60") / erd.sqrt()) * arg.ln()
+            tpd = Decimal("84.72") * erd.sqrt()
+            return {
+                "e_eff": _dround(erd, 6),
+                "geometry": "stripline",
+                "prop_delay_ps_in": _dround(tpd, 4),
+                "status": "valid",
+                "task_id": tid,
+                "z0_ohm": _dround(z0, 4),
+            }
     return _err(tid, "invalid", "BAD_PCB_GEOMETRY")
 
 
@@ -666,7 +704,22 @@ def _t_decay(raw: str) -> dict[str, Any]:
     if half_life is None or a0 is None or elapsed is None:
         return _err(tid, "invalid", "BAD_DECAY_PARAMS")
     lam = math.log(2.0) / half_life
-    at = a0 * math.exp(-lam * elapsed)
+    with localcontext() as ctx:
+        ctx.prec = 50
+        hl_d = _dec(spec["half_life_s"])
+        el_d = _dec(spec["elapsed_s"])
+        a0_d = _dec(spec["initial_activity_bq"])
+        ratio_d = el_d / hl_d
+        # Even the largest allowed starting value times 2**-1300 rounds to zero.
+        if ratio_d >= 1300:
+            frac_d = Decimal(0)
+        elif ratio_d == ratio_d.to_integral_value():
+            frac_d = Decimal(2) ** -int(ratio_d)
+        else:
+            frac_d = (-ratio_d * Decimal(2).ln()).exp()
+        at_d = a0_d * frac_d
+        frac_out = _dround(frac_d, 8)
+        at_out = _sig(float(at_d))
 
     sp_act: float | None = None
     if spec.get("molar_mass_g_mol") is not None:
@@ -694,8 +747,8 @@ def _t_decay(raw: str) -> dict[str, Any]:
         "decay_constant_s_inv": _sig(lam),
         "exposure_rate_2": rate2,
         "inverse_square_ratio": ratio,
-        "remaining_activity_bq": _sig(at),
-        "remaining_fraction": round(at / a0, 8),
+        "remaining_activity_bq": at_out,
+        "remaining_fraction": frac_out,
         "specific_activity_bq_g": sp_act,
         "status": "valid",
         "task_id": tid,
@@ -719,25 +772,28 @@ def _t_reliability(raw: str) -> dict[str, Any]:
             return _err(tid, "invalid", "BAD_UNIT_HOURS")
         if not times:
             return _err(tid, "needs_more_data", "EMPTY_UNIT_HOURS")
-        hrs: list[float] = []
+        hrs_d: list[Decimal] = []
         for x in times:
             v = _pos_num(x)
             if v is None:
                 return _err(tid, "invalid", "BAD_HOUR_VALUE")
-            hrs.append(v)
+            hrs_d.append(_dec(x))
         if not _is_int(fails) or not 1 <= fails <= 2**53 - 1:
             return _err(tid, "invalid", "BAD_FAILURES")
-        ttt = sum(hrs)
-        mtbf = ttt / fails
-        return {
-            "failure_rate_per_hr": _sig(1.0 / mtbf),
-            "failures": fails,
-            "mode": "mtbf",
-            "mtbf_hours": round(mtbf, 6),
-            "status": "valid",
-            "task_id": tid,
-            "total_time_on_test": round(ttt, 6),
-        }
+        with localcontext() as ctx:
+            ctx.prec = 50
+            ttt_d = sum(hrs_d, Decimal(0))
+            mtbf_d = ttt_d / Decimal(fails)
+            rate_d = Decimal(fails) / ttt_d
+            return {
+                "failure_rate_per_hr": _sig(float(rate_d)),
+                "failures": fails,
+                "mode": "mtbf",
+                "mtbf_hours": _dround(mtbf_d, 6),
+                "status": "valid",
+                "task_id": tid,
+                "total_time_on_test": _dround(ttt_d, 6),
+            }
     if mode == "system":
         series_r = spec.get("series_reliabilities")
         k = spec.get("k")
@@ -759,9 +815,9 @@ def _t_reliability(raw: str) -> dict[str, Any]:
                 return _err(tid, "invalid", "BAD_K_OF_N")
             if not _is_num(comp_r) or not (0.0 <= float(comp_r) <= 1.0):
                 return _err(tid, "invalid", "BAD_RELIABILITY_PROB")
-            p = float(comp_r)
-            rel = sum(math.comb(n, j) * (p ** j) * ((1.0 - p) ** (n - j)) for j in range(k, n + 1))
-            return {"k": k, "k_of_n_reliability": round(rel, 8), "mode": "system", "n": n, "status": "valid", "task_id": tid}
+            p = Fraction(str(comp_r))
+            rel = sum(math.comb(n, j) * p**j * (1 - p)**(n - j) for j in range(k, n + 1))
+            return {"k": k, "k_of_n_reliability": float(round(rel, 8)), "mode": "system", "n": n, "status": "valid", "task_id": tid}
         return _err(tid, "needs_more_data", "MISSING_SYSTEM_SPEC")
     if mode == "weibull":
         eta = _pos_num(spec.get("eta"))
@@ -817,40 +873,47 @@ def _t_rocket(raw: str) -> dict[str, Any]:
         parsed.append((dry, prop, isp, thrust))
 
     # Stages ordered 0 = bottom (liftoff) to last = upper stage carrying payload
-    total_dv = 0.0
-    stage_out: list[dict[str, Any]] = []
-    upper_mass = payload
-    for idx in range(len(parsed) - 1, -1, -1):
-        dry, prop, isp, thrust = parsed[idx]
-        m0 = upper_mass + dry + prop
-        mf = upper_mass + dry
-        dv = isp * _G0 * math.log(m0 / mf)
-        pmf = prop / (dry + prop)
-        burn_s = prop * isp * _G0 / thrust
-        twr = thrust / (m0 * _G0)
-        stage_out.append(
-            {
-                "burn_time_s": round(burn_s, 4),
-                "delta_v_m_s": round(dv, 4),
-                "initial_mass_kg": round(m0, 4),
-                "prop_mass_fraction": round(pmf, 6),
-                "stage": idx + 1,
-                "twr": round(twr, 6),
-            }
-        )
-        total_dv += dv
-        upper_mass = m0
+    with localcontext() as ctx:
+        ctx.prec = 50
+        g0_d = Decimal("9.80665")
+        parsed_d = [
+            (_dec(st["dry_kg"]), _dec(st["prop_kg"]), _dec(st["isp_s"]), _dec(st["thrust_n"]))
+            for st in stages
+        ]
+        total_dv = Decimal(0)
+        stage_out: list[dict[str, Any]] = []
+        upper_mass = _dec(spec["payload_kg"])
+        for idx in range(len(parsed_d) - 1, -1, -1):
+            dry, prop, isp, thrust = parsed_d[idx]
+            m0 = upper_mass + dry + prop
+            mf = upper_mass + dry
+            dv = isp * g0_d * (m0 / mf).ln()
+            pmf = prop / (dry + prop)
+            burn_s = prop * isp * g0_d / thrust
+            twr = thrust / (m0 * g0_d)
+            stage_out.append(
+                {
+                    "burn_time_s": _dround(burn_s, 4),
+                    "delta_v_m_s": _dround(dv, 4),
+                    "initial_mass_kg": _dround(m0, 4),
+                    "prop_mass_fraction": _dround(pmf, 6),
+                    "stage": idx + 1,
+                    "twr": _dround(twr, 6),
+                }
+            )
+            total_dv += dv
+            upper_mass = m0
 
-    stage_out.reverse()
-    return {
-        "liftoff_mass_kg": round(upper_mass, 4),
-        "liftoff_twr": stage_out[0]["twr"],
-        "stage_count": len(stage_out),
-        "stages": stage_out,
-        "status": "valid",
-        "task_id": tid,
-        "total_delta_v_m_s": round(total_dv, 4),
-    }
+        stage_out.reverse()
+        return {
+            "liftoff_mass_kg": _dround(upper_mass, 4),
+            "liftoff_twr": stage_out[0]["twr"],
+            "stage_count": len(stage_out),
+            "stages": stage_out,
+            "status": "valid",
+            "task_id": tid,
+            "total_delta_v_m_s": _dround(total_dv, 4),
+        }
 
 
 # --- 11. UCUM SI Dimensional Analysis [M, L, T, I, Theta, N, J] ---
@@ -990,7 +1053,7 @@ def _t_traverse(raw: str) -> dict[str, Any]:
             avals.append(v)
         ang_misclosure = round(sum(avals) - (len(courses) - 2) * 180.0, 6)
 
-    parsed_c: list[tuple[float, float]] = []
+    parsed_c: list[tuple[Decimal, Decimal]] = []
     for c in courses:
         if not isinstance(c, dict):
             return _err(tid, "invalid", "BAD_COURSE_OBJ")
@@ -998,37 +1061,70 @@ def _t_traverse(raw: str) -> dict[str, Any]:
         az = c.get("azimuth_deg")
         if dist is None or not _is_num(az) or not (0.0 <= float(az) < 360.0):
             return _err(tid, "invalid", "BAD_COURSE_PARAMS")
-        parsed_c.append((dist, float(az)))
+        parsed_c.append((_dec(c["distance"]), _dec(az)))
 
-    perim = sum(d for d, _ in parsed_c)
-    lats = [d * math.cos(math.radians(az)) for d, az in parsed_c]
-    deps = [d * math.sin(math.radians(az)) for d, az in parsed_c]
-    err_n = sum(lats)
-    err_e = sum(deps)
-    lin_misc = math.hypot(err_n, err_e)
-    prec_denom = round(perim / lin_misc, 2) if lin_misc > 1e-12 else None
+    def _trig_deg_d(az_d: Decimal) -> tuple[Decimal, Decimal]:
+        if az_d == Decimal(0):
+            return Decimal(1), Decimal(0)
+        if az_d == Decimal(90):
+            return Decimal(0), Decimal(1)
+        if az_d == Decimal(180):
+            return Decimal(-1), Decimal(0)
+        if az_d == Decimal(270):
+            return Decimal(0), Decimal(-1)
+        rad = az_d * _d_pi() / Decimal(180)
+        # 50-digit Taylor series for cos and sin
+        rad2 = rad * rad
+        c_sum = Decimal(1)
+        s_sum = rad
+        c_term = Decimal(1)
+        s_term = rad
+        k = 1
+        while True:
+            c_term = -c_term * rad2 / Decimal((2 * k - 1) * (2 * k))
+            s_term = -s_term * rad2 / Decimal((2 * k) * (2 * k + 1))
+            c_sum += c_term
+            s_sum += s_term
+            if abs(c_term) < Decimal("1e-45") and abs(s_term) < Decimal("1e-45"):
+                break
+            k += 1
+        return c_sum, s_sum
 
-    cur_n, cur_e = sn, se
-    stations: list[dict[str, float]] = []
-    for (d, _), lat, dep in zip(parsed_c, lats, deps):
-        adj_lat = lat - err_n * (d / perim)
-        adj_dep = dep - err_e * (d / perim)
-        cur_n += adj_lat
-        cur_e += adj_dep
-        stations.append({"easting": round(cur_e, 6), "northing": round(cur_n, 6)})
+    with localcontext() as ctx:
+        ctx.prec = 50
+        perim = sum((d for d, _ in parsed_c), Decimal(0))
+        lats: list[Decimal] = []
+        deps: list[Decimal] = []
+        for d, az_d in parsed_c:
+            cd, sd = _trig_deg_d(az_d)
+            lats.append(d * cd)
+            deps.append(d * sd)
+        err_n = sum(lats, Decimal(0))
+        err_e = sum(deps, Decimal(0))
+        lin_misc = (err_n * err_n + err_e * err_e).sqrt()
+        prec_denom = _dround(perim / lin_misc, 2) if lin_misc > Decimal("1e-12") else None
 
-    return {
-        "angular_misclosure_deg": ang_misclosure,
-        "balanced_stations": stations,
-        "course_count": len(parsed_c),
-        "linear_misclosure": round(lin_misc, 6),
-        "perimeter": round(perim, 6),
-        "precision_denominator": prec_denom,
-        "status": "valid",
-        "sum_departure": round(err_e, 6),
-        "sum_latitude": round(err_n, 6),
-        "task_id": tid,
-    }
+        cur_n, cur_e = _dec(start_n), _dec(start_e)
+        stations: list[dict[str, float]] = []
+        for (d, _), lat, dep in zip(parsed_c, lats, deps):
+            adj_lat = lat - err_n * (d / perim)
+            adj_dep = dep - err_e * (d / perim)
+            cur_n += adj_lat
+            cur_e += adj_dep
+            stations.append({"easting": _dround(cur_e, 6), "northing": _dround(cur_n, 6)})
+
+        return {
+            "angular_misclosure_deg": ang_misclosure,
+            "balanced_stations": stations,
+            "course_count": len(parsed_c),
+            "linear_misclosure": _dround(lin_misc, 6),
+            "perimeter": _dround(perim, 6),
+            "precision_denominator": prec_denom,
+            "status": "valid",
+            "sum_departure": _dround(err_e, 6),
+            "sum_latitude": _dround(err_n, 6),
+            "task_id": tid,
+        }
 
 
 # --- 13. CRS EPSG Axis Order Audit ---
@@ -1158,6 +1254,8 @@ def _t_corridor(raw: str) -> dict[str, Any]:
         if mode == "geodesic":
             if not (-90.0 <= x <= 90.0) or not (-180.0 <= y <= 180.0):
                 return _err(tid, "invalid", "BAD_LATLON")
+            if abs(x - lat0) > 0.5 or abs(math.remainder(y - lon0, 360.0)) > 0.5:
+                return _err(tid, "invalid", "NOT_LOCAL_CORRIDOR")
             px, py = _proj((x, y))
         else:
             px, py = x, y

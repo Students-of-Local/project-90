@@ -308,12 +308,25 @@ class ResumeCase(QueueHarness):
         with _SlowServer() as hub:
             os.environ.update(P90_WEBHOOK_TOKEN="fixture-not-real", P90_WEBHOOK_URL=hub.url)
             queue = Queue(self.repo, self.state, cfg=CFG, env=FAKE, grader=grade)
-            started = time.monotonic()
+            # Time only caller-side webhook work. Runner and Git latency vary with CI load.
+            progress = queue.progress
+            elapsed = 0.0
+
+            def timed_progress(event):
+                nonlocal elapsed
+                start = time.monotonic()
+                progress(event)
+                elapsed += time.monotonic() - start
+
+            queue.progress = timed_progress
             queue.add("f1")
+            self.assertTrue(hub.received.wait(6), "no webhook reached the silent hub")
             queue.resume(self.runner)
-            self.assertLess(time.monotonic() - started, 6)
             self.assertEqual(queue.row("f1")["stage"], "pr")
+            self.assertLess(elapsed, 6)
+            self.assertFalse(progress.flush(0), "no outstanding send while the hub is silent")
             hub.stop.set()
+            self.assertTrue(progress.flush(10))
 
     def test_a_full_backlog_drops_events_and_says_so(self) -> None:
         gate, sent = threading.Event(), []

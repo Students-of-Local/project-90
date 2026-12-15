@@ -64,10 +64,104 @@ class TestSuite21PhysicsAndEngineering(unittest.TestCase):
 
     def test_date_line_and_projection_limits(self):
         query = dict(mode="geodesic", buffer_m=5, corridor=[[0, 179.98], [0, -179.98]],
-                     waypoints=[dict(ts="on", pt=[0, 180]), dict(ts="off", pt=[0, 0])])
+                     waypoints=[dict(ts="on", pt=[0, 180]), dict(ts="off", pt=[0, 179.90])])
         self.assertEqual(self.verify_sample("corridor_check", query)["out_of_corridor_timestamps"], ["off"])
+        # Non-local geodesic waypoint rejected (prevents flat-plane cross-pole distortion)
+        far_wp = dict(mode="geodesic", buffer_m=700000, corridor=[[84.5, 0.0], [84.5, 0.1]],
+                      waypoints=[dict(ts="w1", pt=[89.5, 180.0])])
+        self.assertEqual(self.verify_sample("corridor_check", far_wp, "invalid")["error"], "NOT_LOCAL_CORRIDOR")
+        far_eq = dict(mode="geodesic", buffer_m=5, corridor=[[0, 179.98], [0, -179.98]],
+                      waypoints=[dict(ts="off", pt=[0, 0])])
+        self.assertEqual(self.verify_sample("corridor_check", far_eq, "invalid")["error"], "NOT_LOCAL_CORRIDOR")
         query["corridor"] = [[0, 0], [0, 10]]
         self.verify_sample("corridor_check", query, "invalid")
+
+    def test_review280_precision_and_cancellation_regressions(self):
+        # 1. baro_altitude exact half-even ties (field_elevation_ft=7825 and -1475)
+        b1 = self.verify_sample("baro_altitude", dict(field_elevation_ft=7825, altimeter_inhg=29.92, oat_c=0))
+        self.assertEqual(b1["isa_temp_c"], -0.494)
+        self.assertEqual(b1["isa_deviation_c"], 0.494)
+        b2 = self.verify_sample("baro_altitude", dict(field_elevation_ft=-1475, altimeter_inhg=29.92, oat_c=0))
+        self.assertEqual(b2["isa_temp_c"], 17.92)
+        self.assertEqual(b2["isa_deviation_c"], -17.92)
+        # 2. decay_activity exact integer half-lives
+        d1 = self.verify_sample("decay_activity", dict(half_life_s=7, initial_activity_bq=1, elapsed_s=63))
+        self.assertEqual(d1["remaining_fraction"], 0.00195312)
+        # 3. orbital_kepler cancellation-free high eccentricity & extreme Hohmann ratio
+        o1 = self.verify_sample("orbital_kepler", dict(mode="ellipse", mu_km3_s2=1e20, semi_major_axis_km=1, eccentricity=0.9999999999999999))
+        self.assertGreater(o1["v_apoapsis_km_s"], 74.0)
+        o2 = self.verify_sample("orbital_kepler", dict(mode="ellipse", mu_km3_s2=1e20, semi_major_axis_km=1, eccentricity=0.9999990463256836))
+        self.assertEqual(o2["v_apoapsis_km_s"], 6905341.306387)
+        o3 = self.verify_sample("orbital_kepler", dict(mode="hohmann", mu_km3_s2=1e40, r1_km=1, r2_km=1e20))
+        self.assertLess(o3["dv2_km_s"], 10000000000.0)
+        # 4. rocket_stages exact mass accumulation at 1e16 payload
+        rk = self.verify_sample("rocket_stages", dict(payload_kg=1e16, stages=[
+            dict(dry_kg=1, prop_kg=1, isp_s=300, thrust_n=1000),
+            dict(dry_kg=1, prop_kg=1, isp_s=300, thrust_n=1000),
+        ]))
+        self.assertEqual(rk["liftoff_mass_kg"], 10000000000000004.0)
+        # 5. geohash negative tiny latitude stays in Southern Hemisphere
+        gh = self.verify_sample("geohash_op", dict(lat=-1e-15, lon=0.0, precision=5))
+        self.assertEqual(gh["geohash"], "kpbpb")
+        # 6. survey_traverse exact cardinal closure & decimal subtraction precision
+        sq = self.verify_sample("survey_traverse", dict(courses=[
+            dict(azimuth_deg=0, distance=10000),
+            dict(azimuth_deg=90, distance=10000),
+            dict(azimuth_deg=180, distance=10000),
+            dict(azimuth_deg=270, distance=10000),
+        ]))
+        self.assertIsNone(sq["precision_denominator"])
+        self.assertEqual(sq["linear_misclosure"], 0.0)
+        sq2 = self.verify_sample("survey_traverse", dict(courses=[
+            dict(azimuth_deg=0, distance=100.00001),
+            dict(azimuth_deg=90, distance=100),
+            dict(azimuth_deg=180, distance=100),
+            dict(azimuth_deg=270, distance=100),
+        ]))
+        self.assertEqual(sq2["precision_denominator"], 40000001.0)
+        # 7. weather_thermal & pcb_impedance boundary parity
+        self.verify_sample("weather_thermal", dict(records=[dict(temp_f=0.0012326259613126358, wind_mph=5)]))
+        self.verify_sample("pcb_impedance", dict(geometry="microstrip", er=4.2, w_mil=4, t_mil=1, h_mil=0.9534717225189544))
+
+    def test_half_even_system_reliability(self):
+        report = self.verify_sample("reliability_calc", dict(mode="system", k=1, n=3, component_r=0.045))
+        # 1 - (191 / 200)**3 = 0.129016125, exactly halfway.
+        self.assertEqual(report["k_of_n_reliability"], 0.12901612)
+        for probability in (0, 1):
+            report = self.verify_sample("reliability_calc", dict(mode="system", k=100, n=100, component_r=probability))
+            self.assertEqual(report["k_of_n_reliability"], probability)
+
+    def test_large_finite_values_and_scaled_tail(self):
+        orbit = self.verify_sample("orbital_kepler", dict(mu_km3_s2=1, semi_major_axis_km=1e32, eccentricity=0))
+        self.assertAlmostEqual(orbit["period_s"] / 1e48, 2 * math.pi, places=13)
+        board = self.verify_sample("pcb_impedance", dict(geometry="stripline", er=1e45, w_mil=5, t_mil=1, b_mil=12))
+        self.assertEqual(board["e_eff"], 1e45)
+        square = self.verify_sample("survey_traverse", dict(courses=[
+            dict(distance=1e45, azimuth_deg=a) for a in (0, 90, 180, 270)]))
+        self.assertEqual(square["perimeter"], 4e45)
+        self.assertIsNone(square["precision_denominator"])
+        for elapsed, expected in ((1101, 3.6810759e-282), (1301, 0.0)):
+            report = self.verify_sample("decay_activity", dict(half_life_s=1, initial_activity_bq=1e50, elapsed_s=elapsed))
+            self.assertEqual(report["remaining_activity_bq"], expected)
+
+    def test_pressure_unit_conflict(self):
+        result = self.verify_sample("baro_altitude", dict(
+            field_elevation_m=590, altimeter_inhg=30.17, altimeter_hpa=1021, oat_c=5), "invalid")
+        self.assertEqual(result["error"], "CONFLICTING_PRESSURE_UNITS")
+
+    def test_invalid_nested_inputs(self):
+        cases = [
+            ("rocket_stages", dict(payload_kg=22, stages=[None]), "BAD_STAGE_OBJ"),
+            ("survey_traverse", dict(courses=[
+                dict(distance=27, azimuth_deg=90), dict(distance=13, azimuth_deg=180),
+                dict(distance=27, azimuth_deg=270)], interior_angles_deg=[90, 90]), "BAD_INTERIOR_ANGLES"),
+            ("corridor_check", dict(mode="geodesic", corridor=[[39, -83], [39.1, -83]],
+                buffer_m=18, waypoints=[dict(ts="13:45", pt=[39.8, -83])]), "NOT_LOCAL_CORRIDOR"),
+            ("entity_similarity", dict(threshold=0.8, pairs=[dict(a="Maple", b="  ")]), "BAD_NAME_LENGTH"),
+        ]
+        for key, data, error in cases:
+            with self.subTest(key=key):
+                self.assertEqual(self.verify_sample(key, data, "invalid")["error"], error)
 
     def test_ambiguous_inputs(self):
         self.verify_sample("geohash_op", dict(lat=0, lon=0, geohash="s"), "invalid")
@@ -92,7 +186,13 @@ class TestSuite21PhysicsAndEngineering(unittest.TestCase):
 
         dev = [json.loads(l) for l in (SKILL_DIR / "evals/dev.jsonl").read_text(encoding="utf-8").splitlines() if l.strip()]
         held = [json.loads(l) for l in (SKILL_DIR / "evals/heldout.jsonl").read_text(encoding="utf-8").splitlines() if l.strip()]
-        self.assertEqual(len(held), 48)
+        self.assertEqual(len(held), 80)
+        self.assertEqual(len({row["id"] for row in held}), 80)
+        for batch, count in ((held[:48], 3), (held[48:], 2)):
+            for task in manifest["fulfills"]:
+                rows = [row for row in batch if row["task_id"] == task]
+                self.assertEqual(len(rows), count)
+                self.assertTrue({"valid", "invalid"} <= {row["expected"]["status"] for row in rows})
         self.assertTrue({r["input"].strip() for r in dev}.isdisjoint({r["input"].strip() for r in held}))
 
     def test_all_cases_cli_round_trip_both_envelopes(self) -> None:
