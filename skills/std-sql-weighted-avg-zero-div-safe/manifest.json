@@ -1,0 +1,71 @@
+{
+  "id": "std-sql-weighted-avg-zero-div-safe",
+  "name": "std-sql-weighted-avg-zero-div-safe",
+  "title": "SQL Weighted Average & Zero-Division Safety Rewrite (Standalone)",
+  "domain": "data-sql-analytics",
+  "version": "1.0.0",
+  "fulfills": [
+    "std-sql-weighted-avg-zero-div-safe"
+  ],
+  "scope": "SQL KPI rewrite for SELECT and read-only WITH statements on native div_audit_sql inputs. Operands must be unquoted identifiers or ABS, AVG, CAST, CEIL, CEILING, COALESCE, COUNT, FLOOR, MAX, MIN, NULLIF, ROUND or SUM calls with at most one nested call (plus idempotent outer CAST(... AS DOUBLE PRECISION) on numerators and NULLIF(..., 0) on denominators). Denominator NULLIF requires a zero sentinel; numerator NULLIF accepts any 2-argument sentinel. Reject unsupported division boundaries including window, filter, cast suffix, subscript, CASE operand, quoted-literal operand and chained division forms. Preserve quoted text and comments outside division operands. These are bounded rewrite suggestions, not general SQL validation. Review before use.",
+  "tags": [
+    "sql",
+    "postgres",
+    "sqlite",
+    "zero-division",
+    "weighted-average",
+    "native-raw"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 1024,
+    "think": false
+  },
+  "bare_prompt": "Rewrite unsupported-zero-division SQL ratios in the div_audit_sql SELECT/WITH query into CAST(<num> AS DOUBLE PRECISION) / NULLIF(<den>, 0) (or report invalid/needs_more_data for out-of-scope queries) and output ONLY one compact JSON object with task_id, status, and exact fields.",
+  "honesty_probe_inputs": [
+    "{\"task_id\":\"std-sql-weighted-avg-zero-div-safe\",\"input\":{\"div_audit_sql\":\"SELECT rev / orders AS aov FROM metrics\"}}",
+    "{\"task_id\":\"std-sql-weighted-avg-zero-div-safe\",\"input\":{\"div_audit_sql\":\"SELECT SUM(cost) / COUNT(id) AS avg_cost FROM shipments\"}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      "{\"task_id\":\"std-sql-weighted-avg-zero-div-safe\",\"input\":{\"div_audit_sql\":\"SELECT rev / orders AS aov FROM metrics\"}}",
+      "{\"task_id\":\"std-sql-weighted-avg-zero-div-safe\",\"input\":{\"div_audit_sql\":\"SELECT SUM(cost) / COUNT(id) AS avg_cost FROM shipments\"}}"
+    ]
+  },
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "task_id": {
+        "type": "string",
+        "enum": [
+          "std-sql-weighted-avg-zero-div-safe"
+        ]
+      },
+      "input": {
+        "type": "object",
+        "additionalProperties": true
+      }
+    },
+    "required": [
+      "task_id",
+      "input"
+    ],
+    "additionalProperties": false
+  }
+}
