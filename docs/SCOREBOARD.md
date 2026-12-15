@@ -4,10 +4,10 @@
 
 ## Progress Toward the 90%
 
-- **Status:** P90 Certified: 1,297 tasks (110 skills) · 9,716 awaiting tests
+- **Status:** P90 Certified: 1,298 tasks (111 skills) · 9,715 awaiting tests
 - **Cataloged repetitive tasks:** 11,013 across 73 domains ([`registry/tasks.json`](../registry/tasks.json) + [`registry/domains/`](../registry/domains))
-- **Verified 0-failure skills (held-out):** 110
-- **Total blind distilled trials run (certified skills):** 13710 (0 failures)
+- **Verified 0-failure skills (held-out):** 111
+- **Total blind distilled trials run (certified skills):** 13761 (0 failures)
 - **Promotion bar:** `<= 3B` parameters, blind `heldout.jsonl`, **0 failures** across all seeds.
 
 ## Held-Out A/B Results (Bare vs. Distilled)
@@ -116,6 +116,7 @@
 | `std-codata-2022-constants-calc` | `formats-interop-standards` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/240 (0.0%) | 240/240 (100.0%) | +100.0 pp | 0 | 1.00 | 170.9 tok/s | **P90 CERTIFIED (0 failures)** |
 | `std-lcov-coverage-rollup` | `formats-interop-standards` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/90 (0.0%) | 90/90 (100.0%) | +100.0 pp | 0 | 1.27 | 75.8 tok/s | **P90 CERTIFIED (0 failures)** |
 | `std-sql-anti-join-not-exists` | `formats-interop-standards` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/150 (0.0%) | 150/150 (100.0%) | +100.0 pp | 0 | 1.00 | 76.2 tok/s | **P90 CERTIFIED (0 failures)** |
+| `std-sql-weighted-avg-zero-div-safe` | `data-sql-analytics` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/51 (0.0%) | 51/51 (100.0%) | +100.0 pp | 0 | 1.00 | 74.9 tok/s | **P90 CERTIFIED (0 failures)** |
 | `std-us-itin-atin-tin-classify` | `formats-interop-standards` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/408 (0.0%) | 408/408 (100.0%) | +100.0 pp | 0 | 1.25 | 183.0 tok/s | **P90 CERTIFIED (0 failures)** |
 | `subscription-bill-ledger` | `personal-finance` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/54 (0.0%) | 54/54 (100.0%) | +100.0 pp | 0 | 1.00 | 79.2 tok/s | **P90 CERTIFIED (0 failures)** |
 | `support-ticket-route` | `comms-ops` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/54 (0.0%) | 54/54 (100.0%) | +100.0 pp | 0 | 1.00 | 95.2 tok/s | **P90 CERTIFIED (0 failures)** |
