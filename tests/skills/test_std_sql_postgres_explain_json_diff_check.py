@@ -266,6 +266,138 @@ class TestSuite19SqlEngineeringStandards(unittest.TestCase):
             with self.assertRaises(ValueError):
                 render(bad)
 
+    def test_review_and_semantic_regressions(self) -> None:
+        import time
+
+        # 1. NULL audit: compound NOT (...) preserved in SQLite, atomic string literal rewritten, DML rejected
+        db = sqlite3.connect(":memory:")
+        self.addCleanup(db.close)
+        db.executescript(
+            "CREATE TABLE t(id INTEGER PRIMARY KEY, a INT, b INT, status TEXT);"
+            "INSERT INTO t VALUES (1,1,1,'open'),(2,1,2,'closed'),(3,2,0,NULL),(4,NULL,1,'open');"
+        )
+        for q in (
+            "SELECT id FROM t WHERE NOT (a = 1 AND b = 1) ORDER BY id",
+            "SELECT id FROM t WHERE NOT (a = 1 OR b IS NULL) ORDER BY id",
+            "SELECT id FROM t WHERE NOT (a = COALESCE(b, 1)) ORDER BY id",
+        ):
+            r = self._checked(12, {"null_audit_sql": q})
+            self.assertEqual(r["rewritten_sql"], q)
+            self.assertEqual(db.execute(r["rewritten_sql"]).fetchall(), db.execute(q).fetchall())
+        r_str = self._checked(12, {"null_audit_sql": "SELECT id FROM t WHERE NOT (status = 'closed')"})
+        self.assertEqual(r_str["findings"], ["NEGATED_NULLABLE_EQ"])
+        self.assertEqual(r_str["rewritten_sql"], "SELECT id FROM t WHERE status IS DISTINCT FROM 'closed'")
+        for dml in (
+            "UPDATE t SET a = NULL WHERE id IN (SELECT id FROM t)",
+            "INSERT INTO t(a) SELECT a FROM t",
+            "DELETE FROM t WHERE status = 'SELECT'",
+        ):
+            self._checked(12, {"null_audit_sql": dml}, "invalid")
+            self._checked(15, {"div_audit_sql": dml}, "invalid")
+
+        # 2. Division audit: casts/subscripts/FILTER/OVER fail closed, NULLIF without CAST still casts numerator
+        for bad_div in (
+            "SELECT a::numeric / b FROM t",
+            "SELECT a / b::numeric FROM t",
+            "SELECT a / b[1] FROM t",
+            "SELECT SUM(a) / SUM(b) OVER () FROM t",
+            "SELECT SUM(a) / COUNT(*) FILTER (WHERE b > 0) FROM t",
+        ):
+            self._checked(15, {"div_audit_sql": bad_div}, "invalid")
+        r_nullif = self._checked(15, {"div_audit_sql": "SELECT clicks / NULLIF(impressions, 0) AS ctr FROM ads"})
+        self.assertEqual(r_nullif["rewrites"], 1)
+        self.assertEqual(r_nullif["rewritten_sql"], "SELECT CAST(clicks AS DOUBLE PRECISION) / NULLIF(impressions, 0) AS ctr FROM ads")
+        r_already = self._checked(15, {"div_audit_sql": "SELECT CAST(clicks AS DOUBLE PRECISION) / NULLIF(impressions, 0) FROM ads"})
+        self.assertEqual(r_already["rewrites"], 0)
+
+        # 3. TZ audit: column named timestamp untouched; type positions rewritten
+        for clean_tz in (
+            "CREATE TABLE logs (timestamp TIMESTAMPTZ, event_id INT);",
+            "SELECT id, timestamp FROM logs;",
+            "CREATE TABLE measurements (id INT, timestamp TEXT);",
+        ):
+            r_tz = self._checked(14, {"tz_audit_sql": clean_tz})
+            self.assertFalse(r_tz["has_tz_issues"])
+            self.assertEqual(r_tz["rewritten_sql"], clean_tz)
+        r_tz2 = self._checked(14, {"tz_audit_sql": "CREATE TABLE logs (timestamp TIMESTAMP);"})
+        self.assertEqual(r_tz2["rewritten_sql"], "CREATE TABLE logs (timestamp TIMESTAMPTZ);")
+        r_tz3 = self._checked(14, {"tz_audit_sql": "SELECT ts::TIMESTAMP, CAST(ts AS TIMESTAMP(6)), TIMESTAMP '2026-01-01' FROM logs;"})
+        self.assertEqual(r_tz3["rewritten_sql"], "SELECT ts::TIMESTAMPTZ, CAST(ts AS TIMESTAMPTZ(6)), TIMESTAMPTZ '2026-01-01' FROM logs;")
+
+        # 4. Money audit: precision+scale, SELECT CAST/::, alias safety
+        r_m1 = self._checked(13, {"money_audit_sql": "CREATE TABLE sales (id INT, price FLOAT(10, 2));"})
+        self.assertEqual(r_m1["rewritten_sql"], "CREATE TABLE sales (id INT, price DECIMAL(18,2));")
+        r_m2 = self._checked(13, {"money_audit_sql": "SELECT CAST(total_price AS DOUBLE PRECISION), unit_cost::FLOAT8 FROM sales"})
+        self.assertEqual(r_m2["flagged_columns"], ["total_price", "unit_cost"])
+        self.assertEqual(r_m2["rewritten_sql"], "SELECT CAST(total_price AS DECIMAL(18,2)), unit_cost::DECIMAL(18,2) FROM sales")
+        r_m3 = self._checked(13, {"money_audit_sql": "SELECT total_price REAL FROM sales"})
+        self.assertFalse(r_m3["has_float_money"])
+        self.assertEqual(r_m3["rewritten_sql"], "SELECT total_price REAL FROM sales")
+
+        # 5. SELECT * expand: literals in ON, multi-col USING, dotted schema.*, error precedence
+        sc = "CREATE TABLE a (id INT, org_id INT, note TEXT); CREATE TABLE b (id INT, org_id INT, y TEXT);"
+        r_st1 = self._checked(4, {"schema_ddl": sc, "star_sql": "SELECT * FROM a JOIN b ON a.id = b.id AND a.note = 'USING (id)'"})
+        self.assertEqual(r_st1["expanded_columns"], ["a.id", "a.org_id", "a.note", "b.id", "b.org_id", "b.y"])
+        r_st2 = self._checked(4, {"schema_ddl": sc, "star_sql": "SELECT * FROM a JOIN b USING (id, org_id)"})
+        self.assertEqual(r_st2["expanded_columns"], ["id", "org_id", "a.note", "b.y"])
+        r_st3 = self._checked(4, {"schema_ddl": "CREATE TABLE app.orders (id INT, total INT);", "star_sql": "SELECT app.orders.* FROM app.orders"})
+        self.assertEqual(r_st3["expanded_columns"], ["app.orders.id", "app.orders.total"])
+        r_st_err = self._checked(4, {"schema_ddl": "CREATE TABLE a (id INT);", "star_sql": "SELECT * FROM missing_tbl JOIN 123bad ON missing_tbl.id = 123bad.id"}, "invalid")
+        self.assertEqual(r_st_err["error"], "UNSUPPORTED_FROM_CLAUSE")
+
+        # 6. FK audit: O(V*(V+E)) on 15-table clique, UNIQUE + CONCURRENTLY/USING btree index coverage
+        clique_parts = []
+        for i in range(15):
+            fks = ", ".join(f"r{j} INT REFERENCES t{j}(id)" for j in range(15) if j != i)
+            clique_parts.append(f"CREATE TABLE t{i} (id INT PRIMARY KEY, {fks});")
+        t0 = time.monotonic()
+        r_clq = self._checked(2, {"fk_audit_ddl": " ".join(clique_parts)})
+        self.assertLess(time.monotonic() - t0, 2.0)
+        self.assertTrue(r_clq["fk_cycles"])
+        r_uq = self._checked(2, {"fk_audit_ddl": "CREATE TABLE teams (id INT PRIMARY KEY); CREATE TABLE members (id INT PRIMARY KEY, team_id INT UNIQUE REFERENCES teams(id));"})
+        self.assertEqual(r_uq["unindexed_fks"], [])
+        r_bt = self._checked(2, {"fk_audit_ddl": "CREATE TABLE teams (id INT PRIMARY KEY); CREATE TABLE members (id INT PRIMARY KEY, team_id INT REFERENCES teams(id)); CREATE INDEX CONCURRENTLY ix_m_team ON members USING btree (team_id);"})
+        self.assertEqual(r_bt["unindexed_fks"], [])
+
+        # 7. View dep order, dollar-quoted CREATE TABLE + DOUBLE PRECISION[], Rust keywords/types, SQLite STRICT, Partition, EXPLAIN Bitmap Index Scan, Deadlock JOIN+ONLY, newline ident
+        r_dep = self._checked(1, {"dep_ddl": "CREATE TABLE orders (id INT, a INT, b INT); CREATE VIEW v_orders AS SELECT a, b FROM orders ORDER BY a, b;"})
+        self.assertEqual(r_dep["create_order"], ["orders", "v_orders"])
+        r_arr = self._checked(5, {"arrow_ddl": "CREATE TABLE t (id INT, note TEXT DEFAULT $q$a)b$q$, vals DOUBLE PRECISION[], extra INT, CHECK (note <> 'PRIMARY KEY (extra)'));"})
+        self.assertEqual([f["name"] for f in r_arr["fields"]], ["id", "note", "vals", "extra"])
+        self.assertEqual(r_arr["fields"][2]["arrow"], {"type": "list", "item": {"type": "float64"}})
+        self.assertTrue(r_arr["fields"][3]["nullable"])
+        r_rs = self._checked(6, {"rust_ddl": "CREATE TABLE node (self TEXT NOT NULL, super INT, crate BOOLEAN NOT NULL);"})
+        self.assertIn("pub self_: String,", r_rs["rust_code"])
+        self.assertIn("pub super_: Option<i32>,", r_rs["rust_code"])
+        self.assertIn("pub crate_: bool,", r_rs["rust_code"])
+        self.assertNotIn("r#self", r_rs["rust_code"])
+        self._checked(6, {"rust_ddl": "CREATE TABLE _ (id INT);"}, "invalid")
+        self._checked(6, {"rust_ddl": "CREATE TABLE t (vals NUMERIC(10,2)[]);"}, "invalid")
+        self._checked(6, {"rust_ddl": "CREATE TABLE t (bad NUMERIC_BOGUS);"}, "invalid")
+        self._checked(7, {"sqlite_loose_ddl": "CREATE TABLE t (id INT) WITHOUT ROWID;"}, "invalid")
+        self._checked(7, {"sqlite_loose_ddl": "CREATE TABLE t (id INT PRIMARY KEY AUTOINCREMENT);"}, "invalid")
+        r_sq = self._checked(7, {"sqlite_loose_ddl": "CREATE TABLE t (id INTEGER PRIMARY KEY, x TEXT) WITHOUT ROWID, STRICT;"})
+        self.assertTrue(r_sq["strict_ddl"].endswith("STRICT, WITHOUT ROWID;"))
+        r_pt = self._checked(9, {"partition_spec": {"table": "events", "pk": "id", "partition_key": "ts", "start_month": "bad", "months": 0}}, "invalid")
+        self.assertEqual(r_pt["error"], "INVALID_MONTH_COUNT")
+        self._checked(9, {"partition_spec": {"table": "events\n", "pk": "id", "partition_key": "ts", "start_month": "2026-01", "months": 1}}, "invalid")
+        self._checked(11, {"index_predicates": [{"table": "docs\n", "column": "meta", "op": "@>"}]}, "invalid")
+        r_exp = self._checked(0, {
+            "plan_before": {"Execution Time": 10.0, "Plan": {"Node Type": "Seq Scan", "Relation Name": "events"}},
+            "plan_after": {"Execution Time": 2.0, "Plan": {"Node Type": "Bitmap Heap Scan", "Relation Name": "events", "Plans": [
+                {"Node Type": "BitmapAnd", "Plans": [
+                    {"Node Type": "Bitmap Index Scan", "Index Name": "idx_a"},
+                    {"Node Type": "Bitmap Index Scan", "Index Name": "idx_b"},
+                ]}
+            ]}},
+        })
+        self.assertEqual(r_exp["scan_node_changes"], [{"relation": "events", "before": "Seq Scan", "after": "Bitmap Heap Scan"}])
+        r_dlk1 = self._checked(3, {"tx_blocks": ["BEGIN; SELECT id FROM a JOIN b ON a.id = b.id FOR UPDATE; COMMIT;", "BEGIN; UPDATE b SET x=1; UPDATE a SET x=1; COMMIT;"]})
+        self.assertTrue(r_dlk1["deadlock_risk"])
+        r_dlk2 = self._checked(3, {"tx_blocks": ["BEGIN; UPDATE ONLY a SET x=1; UPDATE b SET x=1; COMMIT;", "BEGIN; UPDATE b SET x=1; UPDATE a SET x=1; COMMIT;"]})
+        self.assertTrue(r_dlk2["deadlock_risk"])
+        self.assertEqual(r_dlk2["tx_lock_orders"][0], ["a", "b"])
+
 
 if __name__ == "__main__":
     unittest.main()
