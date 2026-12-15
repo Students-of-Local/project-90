@@ -11,6 +11,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
+from p90.security import scan_session  # noqa: E402
 from p90.catalog import (  # noqa: E402
     _stamp_index_html,
     build_catalog,
@@ -129,6 +130,7 @@ class StampingTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             _stamp_index_html("<html><body></body></html>", stats=self.STATS, build_id="x", as_of_utc=None)
 
+    @scan_session()
     def test_build_site_twice_writes_identical_files(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp) / "site"
