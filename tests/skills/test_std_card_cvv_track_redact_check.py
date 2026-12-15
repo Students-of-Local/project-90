@@ -308,5 +308,69 @@ class TestCardCvvTrackRedactContract(unittest.TestCase):
         self.assertEqual(out_tl["redacted_lines"][0], "TASK: payment_auth card=****-****-****-4242 cvv=[REDACTED_CVV]")
 
 
+    def test_mixed_fields_preserve_code_context(self):
+        for line,count in [
+            (r'cvv="768\n"', 1), (r'card_cvc="\u003768"', 1), (r'cid="\"768\""', 1),
+            ('cvv={"value":"768"}', 1), ('payment_cvc=["615","741"]', 2),
+            ('{"cvv":{"count":768,"ms":415,"request_count":777,"delay_ms":888}}', 2),
+            (json.dumps({"cvv":json.dumps({"value":"768"})}), 1),
+            (json.dumps({json.dumps({"cvv":{"value":768}}):"abc"}), 1),
+            (r'tx|{"\u0063vv":"768"}', 1), ('req=({"cvv":{"value":"768"}})', 1),
+        ]:
+            with self.subTest(line=line):
+                out, doc = self._run_pci(line)
+                self.assertEqual(out["status"], "valid")
+                self.assertEqual(out["counts"]["cvv"], count)
+                masked = out["redacted_lines"][0]
+                self.assertEqual(masked.count("[REDACTED_CVV]"), count)
+                if "delay_ms" in line:
+                    self.assertEqual(json.loads(masked)["cvv"]["delay_ms"], 888)
+                    self.assertEqual(json.loads(masked)["cvv"]["request_count"], 777)
+                self.assertTrue(CHECK._pci_output_has_leak([line]))
+                self.assertTrue(CHECK.check_runtime(doc, json.dumps(dict(out, redacted_lines=[line]))))
+
+    def test_quoted_csv_boundaries_and_json_precedence(self):
+        for label in ["1", "[INFO]", "{tag}", "[42]"]:
+            for padding in ["", " ", "\t"]:
+                line = label + ', ' + '"{""cvv"":{""value"":""768""}}"' + padding + ', alpha'
+                with self.subTest(label=label, padding=padding):
+                    out, _ = self._run_pci(line)
+                    cells = next(csv.reader(out["redacted_lines"], strict=True))
+                    self.assertEqual(cells[0::2], [label, "alpha"])
+                    self.assertEqual(json.loads(cells[1]), {"cvv":{"value":"[REDACTED_CVV]"}})
+                    self.assertTrue(CHECK._pci_output_has_leak([line]))
+        self.assertEqual(self._run_pci('[1,"a",3]')[0]["redacted_lines"], ['[1,"a",3]'])
+        self.assertEqual(self._run_pci('1,"{""cvv"":123,""cvv"":456}" ,a')[0]["redacted_lines"], [])
+
+    def test_grouped_card_boundaries(self):
+        for prefix in ["cid=", "record 1700000001 ", "ref 2 ", "batch 17-"]:
+            for sep in [" ", "-"]:
+                line = prefix + sep.join(["4242"] * 4)
+                out, _ = self._run_pci(line)
+                self.assertEqual(out["counts"]["pan"], 1)
+                self.assertTrue(out["redacted_lines"][0].endswith("****-****-****-4242"))
+                self.assertNotIn("4242" + sep, out["redacted_lines"][0])
+        self.assertTrue(CHECK._pci_output_has_leak(["****-****-****-4242-4242-4242-4242"]))
+
+    def test_shared_span_budget_and_large_fields(self):
+        for line in ['row,"' + 'q' * (csv.field_size_limit() + 1) + '",end',
+                     'event=' + '[1, ' * 40 + 'pending']:
+            with self.subTest(size=len(line)):
+                out, _ = self._run_pci(line)
+                self.assertEqual(out["errors"], ["AMBIGUOUS_OR_UNSAFE_JSON"])
+                self.assertEqual(out["redacted_lines"], [])
+        text = "item=[1, pending"
+        self.assertEqual(self._run_pci(text)[0]["redacted_lines"], [text])
+
+    def test_container_depth_and_nonfinite_arrays(self):
+        for value in ['"ok"', '1']:
+            for depth in (63, 64, 65):
+                line = '{"a":' * depth + value + '}' * depth
+                out, _ = self._run_pci(line)
+                self.assertEqual(out["redacted_lines"], [line] if depth <= 64 else [])
+        for line in ["[NaN]", "[Infinity]", '[NaN,{"cvv":123}]']:
+            self.assertEqual(self._run_pci(line)[0]["redacted_lines"], [])
+
+
 if __name__ == "__main__":
     unittest.main()

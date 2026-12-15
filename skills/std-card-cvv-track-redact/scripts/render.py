@@ -65,7 +65,7 @@ def _luhn_ok(digits: str) -> bool:
 
 
 
-# --- 15. PCI-DSS Track-1 / Track-2 / CVV / PAN redactor ---
+# Bounded synthetic records
 _T1_RE = re.compile(r"%B[0-9]{13,19}\^[^^\r\n?]*\^[0-9]{4}[^?\s\r\n]*\?", re.ASCII)
 _T2_RE = re.compile(r";[0-9]{13,19}=[0-9]{4}[^?\s\r\n]*\?", re.ASCII)
 _UNTERM_T_RE = re.compile(
@@ -134,7 +134,7 @@ _STRICT_PCI_DECODER = json.JSONDecoder(
 _STR_LITERAL_DECODER = json.JSONDecoder()
 
 
-def _scan_json_span(text: str, start: int) -> tuple[str, int]:
+def _scan_json_span(text: str, start: int, budget: list[int]) -> tuple[str, int]:
     """Bounded-depth scan for one JSON object/array span starting at start (no suffix copy)."""
     n = len(text)
     if start >= n or text[start] not in "{[":
@@ -147,13 +147,16 @@ def _scan_json_span(text: str, start: int) -> tuple[str, int]:
         return "not_json", start
     if opener == "{" and text[j] not in '"}':
         return "not_json", start
-    if opener == "[" and text[j] not in '"]{[tfn-0123456789':
+    if opener == "[" and text[j] not in '"]{[tfnNI-0123456789':
         return "not_json", start
 
     depth = 0
     in_str = False
     esc = False
     for k in range(start, n):
+        budget[0] -= 1
+        if budget[0] < 0:
+            return "ambiguous", start
         ch = text[k]
         if in_str:
             if esc:
@@ -178,9 +181,9 @@ def _scan_json_span(text: str, start: int) -> tuple[str, int]:
     return "not_json", start
 
 
-def _decode_json_at(text: str, start: int) -> tuple[str, Any, int]:
+def _decode_json_at(text: str, start: int, budget: list[int]) -> tuple[str, Any, int]:
     """Return ('ok', obj, end_idx), ('not_json', None, start), or ('ambiguous', None, start)."""
-    span_st, _span_end = _scan_json_span(text, start)
+    span_st, _span_end = _scan_json_span(text, start, budget)
     if span_st != "ok":
         return span_st, None, start
     try:
@@ -224,6 +227,16 @@ def _scan_escaped_str_at(text: str, start: int) -> tuple[bool, int]:
     return False, start
 
 
+_CODE_PREFIX = re.compile(_CVV_KEY_RE.pattern + r"""["']?(?:\s*[:=]\s*|\s+)\Z""", re.I | re.ASCII)
+
+
+def _quoted_code(text: str) -> bool:
+    value = text.strip()
+    if len(value) >= 2 and value[0] in ('"', "'") and value[-1] == value[0]:
+        value = value[1:-1]
+    return _is_cvv_val(value)
+
+
 def _hide_code(m: re.Match[str]) -> str:
     sep = m[2]
     token = "[REDACTED_CVV]"
@@ -238,30 +251,33 @@ def _hide_code(m: re.Match[str]) -> str:
 
 
 def _hide_cards(line: str) -> tuple[str, int]:
-    # Scan raw input digit runs without skipping ****-****-****- prefixes;
-    # commit each maximal valid Luhn match and advance past its consumed groups.
+    # Keep the longest candidate at every start, including overlapping starts.
     runs = list(_DIGIT_RUN.finditer(line))
-    spans: list[tuple[int, int, str]] = []
-    i = 0
-    while i < len(runs):
-        start = end = runs[i].start()
+    candidates: dict[int, tuple[int, str]] = {}
+    for i, first in enumerate(runs):
+        end = first.start()
         digits = ""
-        best: tuple[int, int, str, int] | None = None
         for j in range(i, min(i + 19, len(runs))):
             group = runs[j]
-            if j > i and not _CARD_GAP.fullmatch(line[end:group.start()]):
+            if j > i and not _CARD_GAP.fullmatch(line, end, group.start()):
                 break
             if len(digits) + len(group[0]) > 19:
                 break
             digits += group[0]
             end = group.end()
-            if len(digits) >= 13 and digits.isdigit() and _luhn_ok(digits):
-                best = (start, end, digits[-4:], j + 1)
-        if best is not None:
-            spans.append((best[0], best[1], best[2]))
-            i = best[3]
+            if len(digits) >= 13 and _luhn_ok(digits):
+                candidates[i] = (j + 1, digits[-4:])
+    spans = []
+    covered = 0
+    for i, (stop, last) in candidates.items():
+        if i < covered:
+            # Adjacent complete cards take precedence over a crossing match.
+            if stop <= covered or covered in candidates:
+                continue
+            spans[-1] = (spans[-1][0], runs[stop - 1].end(), last)
         else:
-            i += 1
+            spans.append((runs[i].start(), runs[stop - 1].end(), last))
+        covered = stop
     chunks, pos = [], 0
     for start, end, last in spans:
         chunks.extend((line[pos:start], _MASK_PREFIX + last))
@@ -287,14 +303,14 @@ def _redact_plain(text: str, counts: dict[str, int], errors: list[str]) -> str:
     s, nu = _UNTERM_T_RE.subn("[REDACTED_UNTERMINATED_TRACK]", s)
     if nu:
         errors.append("UNTERMINATED_TRACK_SENTINEL")
-    s, n3 = _CVV_RE.subn(_hide_code, s)
-    counts["cvv"] += n3
     s, n4 = _hide_cards(s)
     counts["pan"] += n4
+    s, n3 = _CVV_RE.subn(_hide_code, s)
+    counts["cvv"] += n3
     return s
 
 
-def _redact_embedded(text: str, counts: dict[str, int], errors: list[str], *, depth: int = 0) -> tuple[str, bool]:
+def _redact_embedded(text: str, counts: dict[str, int], errors: list[str], *, depth: int = 0, inherited: bool = False) -> tuple[str, bool]:
     """Linear-time redaction over mixed plain text, embedded JSON spans (with tails), and escaped JSON strings."""
     if depth > _MAX_JSON_DEPTH:
         raise _AmbiguousJsonError("NESTING_LIMIT")
@@ -305,10 +321,12 @@ def _redact_embedded(text: str, counts: dict[str, int], errors: list[str], *, de
     pos = 0
     idx = 0
     changed_any = False
+    # Share a scan limit across incomplete spans so the same suffix cannot be rescanned indefinitely.
+    budget = [8 * n]
     while idx < n:
         ch = text[idx]
-        if ch in "{[" and (idx == 0 or text[idx - 1] in "=: \t"):
-            st, obj, end_idx = _decode_json_at(text, idx)
+        if ch in "{[" and (idx == 0 or text[idx - 1] in "=: \t,;|('["):
+            st, obj, end_idx = _decode_json_at(text, idx, budget)
             if st == "ambiguous":
                 raise _AmbiguousJsonError("AMBIGUOUS_JSON")
             if st == "ok":
@@ -318,7 +336,8 @@ def _redact_embedded(text: str, counts: dict[str, int], errors: list[str], *, de
                     out.append(red_seg)
                     if red_seg != seg:
                         changed_any = True
-                red_obj, ch_obj = _redact_json_obj(obj, counts, errors, depth=depth + 1)
+                under_code = inherited or bool(_CODE_PREFIX.search(text, pos, idx))
+                red_obj, ch_obj = _redact_json_obj(obj, counts, errors, depth=depth, in_cvv_key=under_code)
                 if ch_obj:
                     out.append(json.dumps(red_obj, ensure_ascii=False, allow_nan=False))
                     changed_any = True
@@ -327,7 +346,7 @@ def _redact_embedded(text: str, counts: dict[str, int], errors: list[str], *, de
                 pos = end_idx
                 idx = end_idx
                 continue
-        elif ch == '"' and (idx == 0 or text[idx - 1] in "=: \t"):
+        elif ch == '"' and (idx == 0 or text[idx - 1] in "=: \t,;|('["):
             has_bs, str_end = _scan_escaped_str_at(text, idx)
             if has_bs:
                 try:
@@ -344,7 +363,12 @@ def _redact_embedded(text: str, counts: dict[str, int], errors: list[str], *, de
                         out.append(red_seg)
                         if red_seg != seg:
                             changed_any = True
-                    red_inner, ch_in = _redact_embedded(decoded, counts, errors, depth=depth + 1)
+                    under_code = inherited or bool(_CODE_PREFIX.search(text, pos, idx))
+                    if under_code and _quoted_code(decoded):
+                        red_inner, ch_in = "[REDACTED_CVV]", True
+                        counts["cvv"] += 1
+                    else:
+                        red_inner, ch_in = _redact_embedded(decoded, counts, errors, depth=depth + 1, inherited=under_code)
                     if ch_in:
                         out.append(json.dumps(red_inner, ensure_ascii=False))
                         changed_any = True
@@ -371,7 +395,7 @@ def _redact_json_obj(
     in_cvv_key: bool = False,
     depth: int = 0,
 ) -> tuple[Any, bool]:
-    if depth > _MAX_JSON_DEPTH:
+    if depth >= _MAX_JSON_DEPTH and isinstance(obj, (dict, list)):
         raise _AmbiguousJsonError("NESTING_LIMIT")
     if isinstance(obj, dict):
         changed = False
@@ -380,7 +404,7 @@ def _redact_json_obj(
             # Preserve integer telemetry counters and millisecond durations.
             metric = type(v) is int and k.lower().endswith(("_count", "_ms"))
             is_cvv = not metric and (in_cvv_key or _CVV_KEY_RE.search(k) is not None)
-            red_k = _redact_plain(k, counts, errors)
+            red_k, _ = _redact_embedded(k, counts, errors, depth=depth + 1)
             if red_k in out:
                 raise _AmbiguousJsonError("REDACTED_KEY_COLLISION")
             if red_k != k:
@@ -415,8 +439,27 @@ def _redact_json_obj(
                 return _MASK_PREFIX + ds[-4:], True
         return obj, False
     if isinstance(obj, str):
-        return _redact_embedded(obj, counts, errors, depth=depth + 1)
+        return _redact_embedded(obj, counts, errors, depth=depth, inherited=in_cvv_key)
     return obj, False
+
+
+def _csv_cells(line: str) -> list[str] | None:
+    """Recognize whole CSV records, excluding complete JSON containers."""
+    if '"' not in line or ',' not in line or not _RFC4180_CSV_RE.fullmatch(line):
+        return None
+    raw = line.lstrip()
+    if raw.startswith(('[', '{')):
+        kind, _, end = _decode_json_at(raw, 0, [8 * len(raw)])
+        if kind == "ambiguous":
+            raise _AmbiguousJsonError("AMBIGUOUS_JSON")
+        if kind == "ok" and not raw[end:].strip():
+            return None
+    # Strip padding only outside quotes. Doubled quotes and internal spaces are data.
+    normalized = re.sub(r'(^|,)[ \t]*("(?:[^"]|"")*")[ \t]*(?=,|$)', r'\1\2', line)
+    try:
+        return next(csv.reader([normalized], strict=True, skipinitialspace=True))
+    except (csv.Error, StopIteration) as exc:
+        raise _AmbiguousJsonError("CSV_PARSE") from exc
 
 
 def _redact_line(ln: str, counts: dict[str, int], errors: list[str]) -> str:
@@ -427,8 +470,8 @@ def _redact_line(ln: str, counts: dict[str, int], errors: list[str]) -> str:
     if stripped.startswith('"') and _SINGLE_CSV_RE.fullmatch(ln) and '""' in ln:
         try:
             cells = next(csv.reader([ln.strip()], strict=True))
-        except (csv.Error, StopIteration):
-            cells = []
+        except (csv.Error, StopIteration) as exc:
+            raise _AmbiguousJsonError("CSV_PARSE") from exc
         if len(cells) == 1:
             red_cell, ch = _redact_embedded(cells[0], counts, errors)
             if ch:
@@ -437,24 +480,20 @@ def _redact_line(ln: str, counts: dict[str, int], errors: list[str]) -> str:
                 return buf.getvalue()
             return ln
     # 2. Multi-cell RFC 4180 CSV row with quoted cells (including optional spaces around quoted cells)
-    if not stripped.startswith(("{", "[")) and '"' in ln and "," in ln and _RFC4180_CSV_RE.fullmatch(ln):
-        try:
-            cells = next(csv.reader([ln], strict=True, skipinitialspace=True))
-        except (csv.Error, StopIteration):
-            cells = []
-        if len(cells) >= 2:
-            all_quoted = stripped.startswith('"') and ln.rstrip().endswith('"') and '","' in ln
-            new_cells: list[str] = []
-            changed = False
-            for cell in cells:
-                red_cell, ch = _redact_embedded(cell, counts, errors)
-                new_cells.append(red_cell if ch else cell)
-                changed = changed or ch
-            if changed:
-                buf = io.StringIO()
-                csv.writer(buf, quoting=(csv.QUOTE_ALL if all_quoted else csv.QUOTE_MINIMAL), lineterminator="").writerow(new_cells)
-                return buf.getvalue()
-            return ln
+    cells = _csv_cells(ln)
+    if cells is not None:
+        all_quoted = stripped.startswith('"') and ln.rstrip().endswith('"') and '","' in ln
+        new_cells: list[str] = []
+        changed = False
+        for cell in cells:
+            red_cell, ch = _redact_embedded(cell, counts, errors)
+            new_cells.append(red_cell if ch else cell)
+            changed = changed or ch
+        if changed:
+            buf = io.StringIO()
+            csv.writer(buf, quoting=(csv.QUOTE_ALL if all_quoted else csv.QUOTE_MINIMAL), lineterminator="").writerow(new_cells)
+            return buf.getvalue()
+        return ln
     # 3. Pure JSON, prefixed/suffixed embedded JSON, escaped JSON string literals, and plain text
     red_ln, _ch = _redact_embedded(ln, counts, errors)
     return red_ln
