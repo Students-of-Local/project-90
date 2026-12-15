@@ -5,6 +5,12 @@ on:
     branches: [main]
   pull_request:
 
+# Only first attempts for one PR compete. An old rerun must never evict its
+# replacement. Keep main and retries out of the PR group.
+concurrency:
+  group: p90-ci-${{ github.event_name == 'pull_request' && github.run_attempt == '1' && format('pr-{0}', github.event.pull_request.number) || format('run-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.run_attempt == '1' }}
+
 jobs:
   security-and-virus-scan:
     name: "Stage 1: Deep Security & Virus Scan (Zero Execution)"
@@ -79,7 +85,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0
+          fetch-depth: 1
       - uses: actions/setup-python@v5
         if: runner.environment == 'github-hosted'
         with:
@@ -119,7 +125,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0
+          fetch-depth: 1
       - uses: actions/setup-python@v5
         if: runner.environment == 'github-hosted'
         with:
@@ -129,7 +135,6 @@ jobs:
 
   verify:
     name: "Stage 2: Unit Tests, P90 Certification & Catalog Integrity"
-    needs: [unit-tests, honesty-audit]
     runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) && 'ubuntu-latest' || fromJSON('["self-hosted","tentmaker","linux","X64"]') }}
     container:
       image: python:3.12-bookworm
@@ -197,7 +202,8 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - if: steps.site-scope.outputs.run_browser == 'true'
+      # A remote cache save held a self-hosted container for 45 minutes.
+      - if: steps.site-scope.outputs.run_browser == 'true' && runner.environment == 'github-hosted'
         name: Cache Playwright Chromium browser
         uses: actions/cache@v4
         with:
@@ -259,18 +265,26 @@ jobs:
 
   check:
     if: always()
-    needs: [security-and-virus-scan, verify, lease-check]
+    # Verification uses its own checkout. Join both matrices here so a
+    # failed or cancelled shard still blocks the required check.
+    needs: [security-and-virus-scan, unit-tests, honesty-audit, verify, lease-check]
     runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) && 'ubuntu-latest' || fromJSON('["self-hosted","tentmaker","linux"]') }}
     permissions: {}
     steps:
       - name: Confirm Stage 1 and Stage 2 passed
         env:
           SCAN_RESULT: ${{ needs.security-and-virus-scan.result }}
+          UNIT_RESULT: ${{ needs.unit-tests.result }}
+          AUDIT_RESULT: ${{ needs.honesty-audit.result }}
           VERIFY_RESULT: ${{ needs.verify.result }}
           LEASE_RESULT: ${{ needs.lease-check.result }}
         run: |
           if [ "$SCAN_RESULT" != "success" ] || [ "$VERIFY_RESULT" != "success" ]; then
             echo "CI rollup failed closed: security-and-virus-scan=$SCAN_RESULT, verify=$VERIFY_RESULT" >&2
+            exit 1
+          fi
+          if [ "$UNIT_RESULT" != "success" ] || [ "$AUDIT_RESULT" != "success" ]; then
+            echo "CI rollup failed closed: unit-tests=$UNIT_RESULT, honesty-audit=$AUDIT_RESULT" >&2
             exit 1
           fi
           # Lease check runs on pull requests only; on a push it is skipped.

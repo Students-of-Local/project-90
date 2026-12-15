@@ -764,6 +764,54 @@ class AuditHonestyCheckerTests(unittest.TestCase):
     def tearDown(self) -> None:
         self._tmp.cleanup()
 
+    def test_probe_planning_bounds_peer_and_wrong_answer_work(self) -> None:
+        from p90.schema import canonical_payload_key
+
+        _make_skill(self.root, "many", dev=_rows("D", 16), held=_rows("H", 16))
+
+        def check(path, phase, case, cand, **kwargs):
+            passed = cand.startswith("ANS_") if phase == "runtime" else cand == case["expected"]
+            return CheckResult(passed, "", int(not passed))
+
+        with (mock.patch("p90.honesty.run_checker", side_effect=check),
+              mock.patch("p90.honesty._wrong_answer_probes", return_value=[("mutated", "WRONG")]),
+              mock.patch("p90.schema.canonical_payload_key", wraps=canonical_payload_key) as key,
+              mock.patch("p90.honesty.canonical_payload_key", key)):
+            report = audit_skill_honesty("many", self.root, seed=1)
+        self.assertTrue(report.passed, report.findings)
+        self.assertEqual(report.probes_run, 32 * (8 + 2 + 2 + 1))
+        # Distinct answers give each case an immediate peer. Neither search needs all pairs.
+        values = [c.args[0] for c in key.call_args_list]
+        with self.subTest("wrong answer membership"):
+            self.assertLessEqual(values.count("WRONG"), 32 * 4)
+        with self.subTest("peer selection"):
+            self.assertLessEqual(values.count("ANS_D0"), 32)
+
+    def test_peer_order_and_wrong_answer_equivalence(self) -> None:
+        dev, held = _rows("D", 3), _rows("H", 3)
+        for row, answer in zip(dev + held, ["ANS_D0", "ANS_D1", "ANS_D2", "[1]", "[NaN]", "[2]"]):
+            row["reference_output"] = answer
+        dev[1]["expected"] = dev[0]["expected"]
+
+        for mode, peers in [("exact", ["ANS_D2"]), ("rubric", ["ANS_D1", "ANS_D2", "[1]"])]:
+            observed = []
+
+            def check(path, phase, case, cand, **kwargs):
+                if phase == "runtime" and case["id"] == "D0":
+                    observed.append(cand)
+                passed = cand.startswith(("ANS_", "[")) if phase == "runtime" else cand == case["reference_output"]
+                return CheckResult(passed, "", int(not passed))
+
+            _make_skill(self.root, mode, dev=dev, held=held, extra={"grading_mode": mode})
+            wrong = [("mutated", "[1.0]"), ("random_valid", "[NaN]")]
+            with (self.subTest(mode=mode), mock.patch("p90.honesty._MAX_WORKERS", 1),
+                  mock.patch("p90.honesty.run_checker", side_effect=check),
+                  mock.patch("p90.honesty._wrong_answer_probes", return_value=wrong)):
+                report = audit_skill_honesty(mode, self.root, seed=1)
+                self.assertTrue(report.passed, report.findings)
+                # Integral floats match integers. An invalid canonical key never matches, even itself.
+                self.assertEqual(observed[4:], ["ANS_D0", *peers, "[NaN]"])
+
     def test_honest_checker_passes_every_case(self) -> None:
         _make_skill(self.root, "honest")
         rep = audit_skill_honesty("honest", self.root, seed=1)

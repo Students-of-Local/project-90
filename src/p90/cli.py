@@ -142,10 +142,15 @@ def _cmd_audit_honesty(args: argparse.Namespace) -> int:
     if not targets:
         print("Error: no skills discovered", file=sys.stderr)
         return 1
+    from p90 import audit_proof
+
+    reused = audit_proof.reuse(root, args, targets)
     label = "audit-honesty"
     if args.shard_count > 1:
         targets = sorted(targets)[args.shard_index::args.shard_count]
         label += f" [shard {args.shard_index}/{args.shard_count}]"
+    inherited = [sid for sid in targets if sid in reused]
+    targets = [sid for sid in targets if sid not in reused]
     max_workers = min(workers, max(1, os.cpu_count() or 1), max(1, len(targets)))
     if max_workers <= 1 or len(targets) <= 1:
         reports = [audit_skill_honesty(sid, root, max_cases=args.max_cases, seed=args.seed) for sid in targets]
@@ -158,6 +163,8 @@ def _cmd_audit_honesty(args: argparse.Namespace) -> int:
                 )
             )
     all_passed = all(r.passed for r in reports)
+    if all_passed and not inherited:
+        audit_proof.produce(root, args, reports)
     if args.json:
         print(json.dumps({"passed": all_passed, "reports": [r.to_dict() for r in reports]}, ensure_ascii=False, indent=2))
         return 0 if all_passed else 1
@@ -168,7 +175,13 @@ def _cmd_audit_honesty(args: argparse.Namespace) -> int:
             loc = f"{f.file}:{f.line}" if f.line else f.file
             print(f"  - [{f.severity} {f.code}] {loc}: {f.message}")
             print(f"    FIX: {f.fix}")
-    print(f"{label}: {sum(r.passed for r in reports)}/{len(reports)} skills honest")
+    if inherited:
+        print(f"Reused main audit for {len(inherited)} skills from {os.environ['P90_BASE_SHA']}: {', '.join(inherited)}")
+    passed = sum(r.passed for r in reports) + len(inherited)
+    counts = ""
+    if audit_proof.enabled(args):
+        counts = f" ({len(reports)} live, {len(inherited)} reused)"
+    print(f"{label}: {passed}/{len(reports) + len(inherited)} skills honest{counts}")
     return 0 if all_passed else 1
 
 

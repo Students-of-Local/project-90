@@ -360,7 +360,11 @@ def _solve_ap_three_way(ctx: dict) -> dict[str, str]:
     qty_variance = 0
     price_variance = 0
     accepted = 0
+    seen_ids: set[str] = set()
     for row in ctx["records"]:
+        if row[0] in seen_ids:
+            _fail("FIX: every PO line ID must be unique; repeated line IDs cannot be matched.")
+        seen_ids.add(row[0])
         po_qty = _nonnegative(row[2], "ordered quantity")
         po_unit = _positive(row[3], "PO unit price")
         received = _nonnegative(row[4], "received quantity")
