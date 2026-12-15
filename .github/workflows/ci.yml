@@ -135,6 +135,17 @@ jobs:
         if: runner.environment == 'github-hosted'
         with:
           python-version: "3.12"
+      - name: Select a common interpreter for audit evidence
+        id: audit-python
+        if: runner.environment == 'self-hosted'
+        shell: bash
+        run: |
+          if bin=$(timeout 45 bash scripts/ci_audit_python.sh); then
+            echo "$bin" >> "$GITHUB_PATH"
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::Using system Python for a full audit without evidence."
+          fi
       - name: Test evidence transport offline
         if: matrix.shard == 0
         uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
@@ -143,12 +154,12 @@ jobs:
             require('node:child_process').execFileSync(process.execPath, ['--test', 'tests/ci_audit_proofs.test.cjs'],
               {timeout: 60000, stdio: 'inherit', env: {PATH: process.env.PATH, TMPDIR: process.env.RUNNER_TEMP}})
       - name: Prepare main audit output
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.run_attempt == '1'
+        if: steps.audit-python.outputs.ready == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main' && github.run_attempt == '1'
         run: |
           mkdir -m 700 "$RUNNER_TEMP/p90-out"
           echo "P90_PROOF_OUT_DIR=$RUNNER_TEMP/p90-out" >> "$GITHUB_ENV"
       - name: Stage candidate evidence from the exact main push
-        if: github.event_name == 'pull_request' && github.base_ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository
+        if: steps.audit-python.outputs.ready == 'true' && github.event_name == 'pull_request' && github.base_ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository
         uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
         with:
           retries: 0
@@ -160,7 +171,7 @@ jobs:
       # Only publishing optional evidence can fail without changing the audit verdict.
       - name: Publish successful main audit evidence
         id: publish
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.run_attempt == '1'
+        if: steps.audit-python.outputs.ready == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main' && github.run_attempt == '1'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         continue-on-error: true
         timeout-minutes: 2

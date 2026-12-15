@@ -2,6 +2,7 @@
 import io
 import json
 import subprocess
+import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from itertools import chain, combinations
@@ -165,14 +166,17 @@ class CIShardingTests(unittest.TestCase):
     def test_only_main_can_publish_audit_candidates(self):
         job = self.workflow()["jobs"]["honesty-audit"]
         self.assertEqual(job["permissions"], {"contents": "read", "actions": "read"})
-        checkout, setup, tests, prepare, restore, audit, upload, warning = job["steps"]
+        checkout, setup, runtime, tests, prepare, restore, audit, upload, warning = job["steps"]
         self.assertIs(checkout["with"]["persist-credentials"], False)
+        ready = "steps.audit-python.outputs.ready == 'true' && "
+        self.assertEqual(runtime["if"], "runner.environment == 'self-hosted'")
+        self.assertEqual(runtime["id"], "audit-python")
         self.assertEqual(tests["if"], "matrix.shard == 0")
         self.assertIn("tests/ci_audit_proofs.test.cjs", tests["with"]["script"])
         self.assertEqual(restore["uses"], "actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd")
         self.assertIn("scripts/ci_audit_proofs.cjs", restore["with"]["script"])
-        self.assertEqual(restore["if"], "github.event_name == 'pull_request' && github.base_ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository")
-        push = "github.event_name == 'push' && github.ref == 'refs/heads/main' && github.run_attempt == '1'"
+        self.assertEqual(restore["if"], ready + "github.event_name == 'pull_request' && github.base_ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository")
+        push = ready + "github.event_name == 'push' && github.ref == 'refs/heads/main' && github.run_attempt == '1'"
         self.assertEqual(prepare["if"], push)
         self.assertIn('P90_PROOF_OUT_DIR=$RUNNER_TEMP/p90-out', prepare["run"])
         self.assertEqual(upload["if"], push)
@@ -182,3 +186,30 @@ class CIShardingTests(unittest.TestCase):
         self.assertEqual(upload["with"]["if-no-files-found"], "ignore")
         self.assertEqual([s for s in job["steps"] if s.get("continue-on-error")], [upload])
         self.assertEqual(warning["if"], "steps.publish.outcome == 'failure'")
+
+    def test_failed_interpreter_setup_never_enables_evidence(self):
+        steps = self.workflow()["jobs"]["honesty-audit"]["steps"]
+        runtime, = [s for s in steps if s.get("id") == "audit-python"]
+        audit, = [s for s in steps if " -m p90 audit-honesty " in s.get("run", "")]
+        self.assertNotIn("if", audit)
+        for arch, corrupt in (("ARM64", False), ("X64", False), ("X64", True)):
+            with self.subTest(arch=arch, corrupt=corrupt), tempfile.TemporaryDirectory() as tmp:
+                home = Path(tmp)
+                # A cold or corrupt cache cannot contact the network in this test.
+                curl = home / "curl"
+                curl.write_text("#!/bin/sh\necho attempted > \"$RUNNER_TEMP/request\"\nexit 1\n")
+                curl.chmod(0o700)
+                if corrupt:
+                    script = (ROOT / "scripts/ci_audit_python.sh").read_text()
+                    digest = script.split("digest=", 1)[1].splitlines()[0]
+                    (home / f"p90-{digest}.tar.gz").write_bytes(b"invalid")
+                env = dict(PATH=tmp + ":/usr/bin:/bin", RUNNER_TEMP=tmp, RUNNER_ARCH=arch,
+                           RUNNER_OS="Linux", XDG_CACHE_HOME=tmp, GITHUB_PATH=tmp + "/path",
+                           GITHUB_OUTPUT=tmp + "/output")
+                result = subprocess.run(["bash", "-ec", runtime["run"]], cwd=ROOT, env=env,
+                                        text=True, capture_output=True, timeout=10)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn("full audit", result.stdout)
+                self.assertEqual((home / "request").exists(), arch == "X64")
+                for target in ("path", "output"):
+                    self.assertFalse((home / target).exists())
