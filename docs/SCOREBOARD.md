@@ -4,10 +4,10 @@
 
 ## Progress Toward the 90%
 
-- **Status:** P90 Certified: 1,252 tasks (107 skills) · 9,761 awaiting tests
+- **Status:** P90 Certified: 1,262 tasks (108 skills) · 9,751 awaiting tests
 - **Cataloged repetitive tasks:** 11,013 across 73 domains ([`registry/tasks.json`](../registry/tasks.json) + [`registry/domains/`](../registry/domains))
-- **Verified 0-failure skills (held-out):** 107
-- **Total blind distilled trials run (certified skills):** 12816 (0 failures)
+- **Verified 0-failure skills (held-out):** 108
+- **Total blind distilled trials run (certified skills):** 13074 (0 failures)
 - **Promotion bar:** `<= 3B` parameters, blind `heldout.jsonl`, **0 failures** across all seeds.
 
 ## Held-Out A/B Results (Bare vs. Distilled)
@@ -16,7 +16,7 @@
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | `access-log-bot-cluster` | `devops-security` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/180 (0.0%) | 180/180 (100.0%) | +100.0 pp | 0 | 1.02 | 27.8 tok/s | **P90 CERTIFIED (0 failures)** |
 | `adc-lsb-quant-error-table` | `embedded-firmware-hw` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/180 (0.0%) | 180/180 (100.0%) | +100.0 pp | 0 | 1.00 | 42.7 tok/s | **P90 CERTIFIED (0 failures)** |
-| `ap-three-way-match` | `accounting-bookkeeping` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/180 (0.0%) | 180/180 (100.0%) | +100.0 pp | 0 | 1.00 | 72.5 tok/s | **P90 CERTIFIED (0 failures)** |
+| `ap-three-way-match` | `accounting-bookkeeping` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/180 (0.0%) | 180/180 (100.0%) | +100.0 pp | 0 | 1.00 | 72.0 tok/s | **P90 CERTIFIED (0 failures)** |
 | `assignment-rubric-gap-check` | `education-study` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/180 (0.0%) | 180/180 (100.0%) | +100.0 pp | 0 | 1.00 | 21.8 tok/s | **P90 CERTIFIED (0 failures)** |
 | `barbell-plate-loading` | `sports-hobbies-personal-life` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/180 (0.0%) | 180/180 (100.0%) | +100.0 pp | 0 | 1.00 | 24.0 tok/s | **P90 CERTIFIED (0 failures)** |
 | `benefits-plan-compare` | `hr-recruiting-ops` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/180 (0.0%) | 180/180 (100.0%) | +100.0 pp | 0 | 1.00 | 30.4 tok/s | **P90 CERTIFIED (0 failures)** |
@@ -113,7 +113,8 @@
 | `shipping-tracking-extract` | `data-extract` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 0/36 (0.0%) | 36/36 (100.0%) | +100.0 pp | 0 | 1.00 | 225.2 tok/s | **P90 CERTIFIED (0 failures)** |
 | `ssh-config-entry` | `devops-sysadmin` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/36 (0.0%) | 36/36 (100.0%) | +100.0 pp | 0 | 1.08 | 27.6 tok/s | **P90 CERTIFIED (0 failures)** |
 | `std-lcov-coverage-rollup` | `formats-interop-standards` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/90 (0.0%) | 90/90 (100.0%) | +100.0 pp | 0 | 1.27 | 75.8 tok/s | **P90 CERTIFIED (0 failures)** |
-| `std-robots-txt-rfc9309-eval` | `formats-interop-standards` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/144 (0.0%) | 144/144 (100.0%) | +100.0 pp | 0 | 1.35 | 75.6 tok/s | **P90 CERTIFIED (0 failures)** |
+| `std-robots-txt-rfc9309-eval` | `formats-interop-standards` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/252 (0.0%) | 252/252 (100.0%) | +100.0 pp | 0 | 1.37 | 63.2 tok/s | **P90 CERTIFIED (0 failures)** |
+| `std-sql-anti-join-not-exists` | `formats-interop-standards` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/150 (0.0%) | 150/150 (100.0%) | +100.0 pp | 0 | 1.00 | 76.2 tok/s | **P90 CERTIFIED (0 failures)** |
 | `subscription-bill-ledger` | `personal-finance` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/54 (0.0%) | 54/54 (100.0%) | +100.0 pp | 0 | 1.00 | 79.2 tok/s | **P90 CERTIFIED (0 failures)** |
 | `support-ticket-route` | `comms-ops` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/54 (0.0%) | 54/54 (100.0%) | +100.0 pp | 0 | 1.00 | 95.2 tok/s | **P90 CERTIFIED (0 failures)** |
 | `tax-1099-extract` | `personal-finance` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 0/36 (0.0%) | 36/36 (100.0%) | +100.0 pp | 0 | 1.00 | 210.8 tok/s | **P90 CERTIFIED (0 failures)** |

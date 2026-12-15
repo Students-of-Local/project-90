@@ -273,6 +273,84 @@ class TestStdSuite03Contract(unittest.TestCase):
         sepa_zz = run_both("std-sepa-creditor-id-check", "SEPA_CREDITOR_IDS\nZZ90ABC12700040012")
         self.assertEqual(sepa_zz["status"], "invalid")
 
+    def test_pr272_rfc_and_unhashable_regressions(self):
+        import time
+
+        def run_both(tid: str, raw: str) -> dict:
+            out = RENDER.render(f"TASK: {tid}\nBEGIN_DOC\n{raw}\nEND_DOC")
+            self.assertEqual(CHECK.check_runtime(raw, out), [], f"Disagreement on {tid}")
+            return json.loads(out)
+
+        # 1. RFC 9309 §2.2.1: empty final matching User-agent group allows instead of falling through to '*'
+        rb_empty = run_both(
+            "std-robots-txt-rfc9309-eval",
+            "ROBOTS_EVAL\nAGENT: Googlebot\nPATH: /secret\n# ROBOTS\nUser-agent: *\nDisallow: /\nUser-agent: Googlebot",
+        )
+        self.assertEqual(rb_empty["status"], "valid")
+        self.assertEqual(rb_empty["matched_group"], "googlebot")
+        for paths, policy, selected in [
+            ("/catalog", "User-agent: *", "*"),
+            ("/catalog", "User-agent: AnotherAgent", None),
+            ("relative", "User-agent: Guide\nDisallow: /", None),
+            ("relative\nPATH: /catalog", "User-agent: Guide", "guide"),
+        ]:
+            with self.subTest(paths=paths, policy=policy):
+                doc = f"ROBOTS_EVAL\nAGENT: Guide\nPATH: {paths}\n# ROBOTS\n{policy}"
+                got = run_both("std-robots-txt-rfc9309-eval", doc)
+                self.assertEqual(got["matched_group"], selected)
+                got["matched_group"] = None if selected else "guide"
+                self.assertTrue(CHECK.check_runtime(doc, json.dumps(got)))
+        self.assertTrue(rb_empty["evaluations"][0]["allowed"])
+        self.assertIsNone(rb_empty["evaluations"][0]["matched_rule"])
+
+        # 2. Bounded/linear wildcard matching (no exponential ReDoS on many '*' wildcards)
+        t0 = time.monotonic()
+        rb_glob = run_both(
+            "std-robots-txt-rfc9309-eval",
+            "ROBOTS_EVAL\nAGENT: Bot\nPATH: /" + ("a" * 80) + "\n# ROBOTS\nUser-agent: *\nDisallow: /" + ("a*" * 30) + "b$",
+        )
+        self.assertLess(time.monotonic() - t0, 0.5)
+        self.assertTrue(rb_glob["evaluations"][0]["allowed"])
+
+        # 3. RFC 9116 / RFC 3339 §5.6: lowercase t/z accepted + fractional-second ordering preserved
+        st_lo = run_both(
+            "std-security-txt-rfc9116-lint",
+            "SECURITY_TXT_AS_OF: 2026-06-01t12:00:00.500z\nContact: https://sec.example/report\nExpires: 2026-06-01t12:00:00.500000001z",
+        )
+        self.assertEqual(st_lo["status"], "valid")
+        self.assertTrue(st_lo["expires_valid"])
+        st_exp = run_both(
+            "std-security-txt-rfc9116-lint",
+            "SECURITY_TXT_AS_OF: 2026-06-01T12:00:00.500000001Z\nContact: https://sec.example/report\nExpires: 2026-06-01T12:00:00.500Z",
+        )
+        self.assertEqual(st_exp["status"], "invalid")
+        self.assertIn("EXPIRED_SECURITY_TXT", st_exp["errors"])
+        self.assertFalse(st_exp["expires_valid"])
+        st_eq = run_both(
+            "std-security-txt-rfc9116-lint",
+            "SECURITY_TXT_AS_OF: 2026-06-01T12:00:00.5Z\nContact: https://sec.example/report\nExpires: 2026-06-01T12:00:00.500000000Z",
+        )
+        self.assertIn("EXPIRED_SECURITY_TXT", st_eq["errors"])
+
+        # 4. RFC 3492 vs RFC 5890 §2.3.2.1: raw abc- valid, xn--abc- invalid A-label, xn--mnchen-3ya valid
+        pn_raw = run_both("std-punycode-rfc3492-codec", "PUNYCODE_OPS\nDECODE abc-\nDECODE xn--mnchen-3ya")
+        self.assertEqual(pn_raw["status"], "valid")
+        self.assertEqual(pn_raw["operations"][0]["decoded"], "abc")
+        self.assertEqual(pn_raw["operations"][1]["decoded"], "münchen")
+        pn_bad = run_both("std-punycode-rfc3492-codec", "PUNYCODE_OPS\nDECODE xn--abc-\nDECODE xn--mnchen-3ya-")
+        self.assertEqual(pn_bad["status"], "invalid")
+        self.assertFalse(pn_bad["operations"][0]["valid"])
+        self.assertFalse(pn_bad["operations"][1]["valid"])
+
+        # 5. Unhashable task_id ([] and {}) safely rejected in both runtime and grade modes
+        case_stub = {"input": "SSCC18_CODES\n003700001234567897", "expected": {"task_id": "std-sscc18-gs1-check-digit"}}
+        for bad_tid in ([], {}, 123, None, True):
+            payload = json.dumps({"task_id": bad_tid})
+            rt_errs = CHECK.check_runtime("SSCC18_CODES", payload)
+            gr_errs = CHECK.check_grade(case_stub, payload)
+            self.assertTrue(rt_errs and rt_errs[0].startswith("FIX:"), bad_tid)
+            self.assertTrue(gr_errs and gr_errs[0].startswith("FIX:"), bad_tid)
+
 
 if __name__ == "__main__":
     unittest.main()

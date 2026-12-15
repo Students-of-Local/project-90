@@ -267,6 +267,46 @@ class GroundingTest(unittest.TestCase):
             self.assertIn(f"accepted_cents: {exp_accepted}", lines)
             self.assertEqual(check_runtime(raw, rendered), [])
 
+    def test_duplicate_po_line_id_rejected_while_distinct_same_sku_allowed(self):
+        item = "L-9527|BOX-8|10|1000|10|10|1000"
+        tail = "L-9529|PEN-8|1|120|1|1|120"
+        distinct_raw = json.dumps({
+            "task_id": "ap-three-way-match",
+            "lines": [
+                "Task: ap-three-way-match",
+                "Entity: AP3W-9527",
+                "Date: 2026-12-14",
+                "Params: tolerance_cents=0",
+                "Lines: " + ";".join([item, item.replace("9527", "9528"), tail]),
+            ],
+        })
+        rendered = render(distinct_raw)
+        control = json.loads(rendered)
+        self.assertIn("verdict: RELEASE", control["lines"])
+        self.assertIn("accepted_cents: 20120", control["lines"])
+        self.assertEqual(check_runtime(distinct_raw, rendered), [])
+
+        for second in (item, item.replace("BOX-8", "BAG-4")):
+            dup_raw = json.dumps({
+                "task_id": "ap-three-way-match",
+                "lines": [
+                    "Task: ap-three-way-match",
+                    "Entity: AP3W-9527",
+                    "Date: 2026-12-14",
+                    "Params: tolerance_cents=0",
+                    "Lines: " + ";".join([item, second, tail]),
+                ],
+            })
+            with self.assertRaises(CardError) as ctx:
+                render(dup_raw)
+            self.assertTrue(str(ctx.exception).startswith("FIX:"))
+            forged = copy.deepcopy(control)
+            forged["lines"][3] = "rows: L-9527 L-9527 L-9529"
+            forged["lines"][5] = "records: " + ";".join([item, second, tail])
+            issues = check_runtime(dup_raw, json.dumps(forged))
+            self.assertTrue(issues)
+            self.assertTrue(issues[0].startswith("FIX:"))
+
     def test_runtime_rejects_every_numeric_result_mutation(self):
         import re
         for case in DEV:

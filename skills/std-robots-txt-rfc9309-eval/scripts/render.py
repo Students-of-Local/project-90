@@ -39,7 +39,7 @@ TASK_SET = set(TASKS)
 
 _B64_STD = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
 _RFC3339_RE = re.compile(
-    r"^(\d{4})-(\d{2})-(\d{2})[Tt](\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,9}))?(Z|[+-]\d{2}:\d{2})$",
+    r"^(\d{4})-(\d{2})-(\d{2})[Tt](\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,9}))?([Zz]|[+-]\d{2}:\d{2})$",
     re.ASCII,
 )
 _HOST_LABEL = r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?"
@@ -160,13 +160,15 @@ def _valid_https_uri(val: str) -> bool:
     return True
 
 
-def _parse_rfc3339(raw: str) -> datetime.datetime | None:
+def _parse_rfc3339(raw: str) -> tuple[datetime.datetime, int] | None:
     m = _RFC3339_RE.fullmatch(raw.strip())
     if not m:
         return None
     y, mo, d, hh, mm, ss = (int(m.group(i)) for i in range(1, 7))
+    frac = m.group(7)
+    ns = int(frac.ljust(9, "0")) if frac else 0
     tz_s = m.group(8)
-    if tz_s == "Z":
+    if tz_s in ("Z", "z"):
         tz = datetime.timezone.utc
     else:
         sign = 1 if tz_s[0] == "+" else -1
@@ -175,7 +177,8 @@ def _parse_rfc3339(raw: str) -> datetime.datetime | None:
             return None
         tz = datetime.timezone(datetime.timedelta(hours=sign * tzh, minutes=sign * tzm))
     try:
-        return datetime.datetime(y, mo, d, hh, mm, ss, tzinfo=tz).astimezone(datetime.timezone.utc)
+        utc_dt = datetime.datetime(y, mo, d, hh, mm, ss, tzinfo=tz).astimezone(datetime.timezone.utc)
+        return (utc_dt, ns)
     except (ValueError, OverflowError):
         return None
 
@@ -228,9 +231,23 @@ def _robots_pattern_matches(pattern: str, path: str) -> bool:
     norm_path = _robots_norm(path)
     anchored = norm_pat.endswith("$")
     core = re.sub(r"\*+", "*", norm_pat[:-1] if anchored else norm_pat)
-    regex_parts = [re.escape(seg) for seg in core.split("*")]
-    rx = "^" + ".*".join(regex_parts) + ("$" if anchored else "")
-    return re.match(rx, norm_path) is not None
+    segs = core.split("*")
+    if len(segs) == 1:
+        return norm_path == segs[0] if anchored else norm_path.startswith(segs[0])
+    if not norm_path.startswith(segs[0]):
+        return False
+    pos = len(segs[0])
+    for seg in segs[1:-1]:
+        if not seg:
+            continue
+        idx = norm_path.find(seg, pos)
+        if idx == -1:
+            return False
+        pos = idx + len(seg)
+    last = segs[-1]
+    if anchored:
+        return len(norm_path) - pos >= len(last) and norm_path.endswith(last)
+    return True if not last else (norm_path.find(last, pos) != -1)
 
 
 def _render_robots(doc: str) -> dict[str, Any]:
@@ -317,16 +334,20 @@ def _render_robots(doc: str) -> dict[str, Any]:
     agent_l = agent.lower()
     specific_rules: list[tuple[str, str]] = []
     wildcard_rules: list[tuple[str, str]] = []
+    has_specific = False
+    has_wildcard = False
     for ags, rls in groups:
         if agent_l in ags:
+            has_specific = True
             specific_rules.extend(rls)
         if "*" in ags:
+            has_wildcard = True
             wildcard_rules.extend(rls)
 
-    if specific_rules:
+    if has_specific:
         active_rules = specific_rules
         matched_group = agent_l
-    elif wildcard_rules:
+    elif has_wildcard:
         active_rules = wildcard_rules
         matched_group = "*"
     else:
@@ -365,7 +386,8 @@ def _render_robots(doc: str) -> dict[str, Any]:
         "task_id": "std-robots-txt-rfc9309-eval",
         "status": "invalid" if errs else "valid",
         "agent": agent,
-        "matched_group": matched_group,
+        # Even an empty group can be selected. No group is applied without a valid path.
+        "matched_group": matched_group if any(e["error"] is None for e in path_results) else None,
         "evaluations": path_results,
         "errors": errs,
     }
@@ -1538,8 +1560,16 @@ def _render_punycode(doc: str) -> dict[str, Any]:
                 errors.append("INVALID_PUNYCODE")
                 ops.append({"op": "DECODE", "input": label, "valid": False, "error": "INVALID_PUNYCODE"})
                 continue
-            raw_boot = label[4:] if label[:4].lower() == "xn--" else label
-            if not raw_boot:
+            is_alabel = label[:4].lower() == "xn--"
+            raw_boot = label[4:] if is_alabel else label
+            if not raw_boot or (
+                is_alabel
+                and (
+                    len(label) > 63
+                    or label.endswith("-")
+                    or not re.fullmatch(r"[A-Za-z0-9-]+", label, re.ASCII)
+                )
+            ):
                 errors.append("INVALID_PUNYCODE")
                 ops.append({"op": "DECODE", "input": label, "valid": False, "error": "INVALID_PUNYCODE"})
                 continue
@@ -1549,6 +1579,27 @@ def _render_punycode(doc: str) -> dict[str, Any]:
                 errors.append("INVALID_PUNYCODE")
                 ops.append({"op": "DECODE", "input": label, "valid": False, "error": "INVALID_PUNYCODE"})
                 continue
+            if is_alabel:
+                if (
+                    not any(ord(c) >= 128 for c in decoded)
+                    or decoded.startswith("-")
+                    or decoded.endswith("-")
+                    or "." in decoded
+                    or any(ord(c) <= 32 or ord(c) == 127 for c in decoded)
+                ):
+                    errors.append("INVALID_PUNYCODE")
+                    ops.append({"op": "DECODE", "input": label, "valid": False, "error": "INVALID_PUNYCODE"})
+                    continue
+                try:
+                    re_enc = decoded.encode("punycode").decode("ascii")
+                except UnicodeError:
+                    errors.append("INVALID_PUNYCODE")
+                    ops.append({"op": "DECODE", "input": label, "valid": False, "error": "INVALID_PUNYCODE"})
+                    continue
+                if re_enc.lower() != raw_boot.lower():
+                    errors.append("INVALID_PUNYCODE")
+                    ops.append({"op": "DECODE", "input": label, "valid": False, "error": "INVALID_PUNYCODE"})
+                    continue
             ops.append({"op": "DECODE", "input": label, "decoded": decoded, "valid": True, "error": None})
         else:
             errors.append("UNKNOWN_PUNYCODE_OP")

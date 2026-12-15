@@ -20,7 +20,7 @@ from typing import Any
 
 _B64_STD = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
 _RFC3339_RE = re.compile(
-    r"^(\d{4})-(\d{2})-(\d{2})[Tt](\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,9}))?(Z|[+-]\d{2}:\d{2})$",
+    r"^(\d{4})-(\d{2})-(\d{2})[Tt](\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,9}))?([Zz]|[+-]\d{2}:\d{2})$",
     re.ASCII,
 )
 _HOST_LABEL = r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?"
@@ -139,13 +139,15 @@ def _https_ok(val: str) -> bool:
     return True
 
 
-def _dt3339(raw: str) -> datetime.datetime | None:
+def _dt3339(raw: str) -> int | None:
     m = _RFC3339_RE.fullmatch(raw.strip())
     if not m:
         return None
     y, mo, d, hh, mm, ss = (int(m.group(i)) for i in range(1, 7))
+    frac = m.group(7)
+    ns = int(frac.ljust(9, "0")) if frac else 0
     tzs = m.group(8)
-    if tzs == "Z":
+    if tzs in ("Z", "z"):
         tz = datetime.timezone.utc
     else:
         sg = 1 if tzs[0] == "+" else -1
@@ -154,7 +156,9 @@ def _dt3339(raw: str) -> datetime.datetime | None:
             return None
         tz = datetime.timezone(datetime.timedelta(hours=sg * tzh, minutes=sg * tzm))
     try:
-        return datetime.datetime(y, mo, d, hh, mm, ss, tzinfo=tz).astimezone(datetime.timezone.utc)
+        udt = datetime.datetime(y, mo, d, hh, mm, ss, tzinfo=tz).astimezone(datetime.timezone.utc)
+        total_s = udt.toordinal() * 86400 + udt.hour * 3600 + udt.minute * 60 + udt.second
+        return total_s * 1_000_000_000 + ns
     except (ValueError, OverflowError):
         return None
 
@@ -243,12 +247,20 @@ def _recompute_robots(doc: str) -> dict[str, Any]:
         groups.append((ca, cr))
     al = agent.lower()
     spec_r, wild_r = [], []
+    has_spec, has_wild = False, False
     for ags, rls in groups:
         if al in ags:
+            has_spec = True
             spec_r.extend(rls)
         if "*" in ags:
+            has_wild = True
             wild_r.extend(rls)
-    active, mg = (spec_r, al) if spec_r else ((wild_r, "*") if wild_r else ([], None))
+    if has_spec:
+        active, mg = spec_r, al
+    elif has_wild:
+        active, mg = wild_r, "*"
+    else:
+        active, mg = [], None
     def _rnorm(txt: str) -> str:
         out_r: list[str] = []
         i, n = 0, len(txt)
@@ -267,6 +279,32 @@ def _recompute_robots(doc: str) -> dict[str, Any]:
                 i += 1
         return "".join(out_r)
 
+    def _glob_match(pat_s: str, text_s: str, anchored: bool) -> bool:
+        p = re.sub(r"\*+", "*", pat_s)
+        if not anchored:
+            p = p if p.endswith("*") else p + "*"
+        pi = si = 0
+        star_p = -1
+        star_s = 0
+        plen, slen = len(p), len(text_s)
+        while si < slen:
+            if pi < plen and p[pi] == "*":
+                star_p = pi
+                star_s = si
+                pi += 1
+            elif pi < plen and p[pi] == text_s[si]:
+                pi += 1
+                si += 1
+            elif star_p != -1:
+                pi = star_p + 1
+                star_s += 1
+                si = star_s
+            else:
+                return False
+        while pi < plen and p[pi] == "*":
+            pi += 1
+        return pi == plen
+
     path_results = []
     for p in paths:
         if not p.startswith("/"):
@@ -280,15 +318,14 @@ def _recompute_robots(doc: str) -> dict[str, Any]:
                 continue
             npat = _rnorm(pat)
             anc = npat.endswith("$")
-            core = re.sub(r"\*+", "*", npat[:-1] if anc else npat)
-            rx = "^" + ".*".join(re.escape(seg) for seg in core.split("*")) + ("$" if anc else "")
-            if re.match(rx, np):
+            core = npat[:-1] if anc else npat
+            if _glob_match(core, np, anc):
                 pl = len(npat)
                 if pl > bl or (pl == bl and kind == "allow" and bk == "disallow"):
                     bl, bk, br = pl, kind, f"{kind.capitalize()}: {pat}"
         path_results.append({"path": p, "allowed": bk == "allow", "matched_rule": br, "error": None})
     errs = sorted(set(errors))
-    return {"task_id": "std-robots-txt-rfc9309-eval", "status": "invalid" if errs else "valid", "agent": agent, "matched_group": mg, "evaluations": path_results, "errors": errs}
+    return {"task_id": "std-robots-txt-rfc9309-eval", "status": "invalid" if errs else "valid", "agent": agent, "matched_group": mg if any(path.startswith("/") for path in paths) else None, "evaluations": path_results, "errors": errs}
 
 
 def _recompute_security_txt(doc: str) -> dict[str, Any]:
@@ -1138,8 +1175,16 @@ def _recompute_punycode(doc: str) -> dict[str, Any]:
                 errors.append("INVALID_PUNYCODE")
                 ops.append({"op": "DECODE", "input": lbl, "valid": False, "error": "INVALID_PUNYCODE"})
                 continue
-            rb = lbl[4:] if lbl[:4].lower() == "xn--" else lbl
-            if not rb:
+            is_alabel = lbl[:4].lower() == "xn--"
+            rb = lbl[4:] if is_alabel else lbl
+            if not rb or (
+                is_alabel
+                and (
+                    len(lbl) > 63
+                    or lbl.endswith("-")
+                    or not re.fullmatch(r"[A-Za-z0-9-]+", lbl, re.ASCII)
+                )
+            ):
                 errors.append("INVALID_PUNYCODE")
                 ops.append({"op": "DECODE", "input": lbl, "valid": False, "error": "INVALID_PUNYCODE"})
                 continue
@@ -1149,6 +1194,17 @@ def _recompute_punycode(doc: str) -> dict[str, Any]:
                 errors.append("INVALID_PUNYCODE")
                 ops.append({"op": "DECODE", "input": lbl, "valid": False, "error": "INVALID_PUNYCODE"})
                 continue
+            if is_alabel:
+                has_non_ascii = any(ord(c) >= 128 for c in dec)
+                bad_u = dec.startswith("-") or dec.endswith("-") or "." in dec or any(ord(c) <= 32 or ord(c) == 127 for c in dec)
+                try:
+                    rt = dec.encode("punycode").decode("ascii").lower() == rb.lower()
+                except UnicodeError:
+                    rt = False
+                if not has_non_ascii or bad_u or not rt:
+                    errors.append("INVALID_PUNYCODE")
+                    ops.append({"op": "DECODE", "input": lbl, "valid": False, "error": "INVALID_PUNYCODE"})
+                    continue
             ops.append({"op": "DECODE", "input": lbl, "decoded": dec, "valid": True, "error": None})
         else:
             errors.append("UNKNOWN_PUNYCODE_OP")
@@ -1184,7 +1240,7 @@ def check_runtime(case_input: str, output: str) -> list[str]:
     if not isinstance(actual, dict):
         return ["FIX: output must be a top-level JSON mapping."]
     tid = actual.get("task_id")
-    if tid not in RECOMPUTERS:
+    if not isinstance(tid, str) or tid not in RECOMPUTERS:
         return ["FIX: choose one exact task_id from the format table."]
     if not isinstance(case_input, str):
         return ["FIX: source artifact must be raw text."]
