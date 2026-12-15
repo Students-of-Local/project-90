@@ -9,7 +9,10 @@ Layer 2 (grade) runs Layer 1 and verifies canonical JSON equality against case["
 from __future__ import annotations
 
 import argparse
+import csv
+import io
 import json
+import math
 import re
 import sys
 from pathlib import Path
@@ -33,16 +36,30 @@ _CAP = {"A": "NL", "B": "NS", "C": "PE", "E": "NB", "G": "QC", "H": "QC", "J": "
 _UKPC = re.compile(r"^(GIR)\s*(0AA)$|^((?:[A-PR-UWYZ][0-9][0-9]?|[A-PR-UWYZ][A-HK-Y][0-9][0-9]?|[A-PR-UWYZ][0-9][A-HJKPSTUW]|[A-PR-UWYZ][A-HK-Y][0-9][ABEHMNPRVWXY]))\s*([0-9][ABD-HJLNP-UW-Z]{2})$", re.ASCII)
 _CAPC = re.compile(r"^([A-CEGHJ-NPR-TVXY][0-9][A-CEGHJ-NPR-TV-Z])[\s-]?([0-9][A-CEGHJ-NPR-TV-Z][0-9])$", re.ASCII)
 _UETR = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$", re.ASCII)
-_T1 = re.compile(r"%B[0-9]{13,19}\^[^^\r\n]*\^[0-9]{4}[^?\r\n]*\?", re.ASCII)
-_T2 = re.compile(r";[0-9]{13,19}=[0-9]{4}[^?\r\n]*\?", re.ASCII)
-_UT = re.compile(r"(?:%B[0-9]{13,19}\^[^?\r\n]*|;[0-9]{13,19}=[^?\r\n]*)$", re.ASCII)
+_T1 = re.compile(r"%B[0-9]{13,19}\^[^^\r\n?]*\^[0-9]{4}[^?\s\r\n]*\?", re.ASCII)
+_T2 = re.compile(r";[0-9]{13,19}=[0-9]{4}[^?\s\r\n]*\?", re.ASCII)
+_UT = re.compile(
+    r"(?:%B[0-9]{13,19}\^[^^\r\n?]*\^[^\s\r\n?]*|%B[0-9]{13,19}\^[^\s\r\n?]*|;[0-9]{13,19}=[^\s\r\n?]*)",
+    re.ASCII,
+)
+_CVV_KEY = re.compile(r"(?<![A-Za-z0-9])(cvv2?|cvc2?|cid|security[ _-]?code)(?![A-Za-z0-9])", re.IGNORECASE | re.ASCII)
 _CVV = re.compile(
-    r"""\b(cvv2?|cvc2?|cid|security[ _-]?code)(["']?(?:\s*[:=]\s*|\s+)["']?)([0-9]{3,4})(?![0-9])""",
+    r"""(?<![A-Za-z0-9])(cvv2?|cvc2?|cid|security[ _-]?code)(["']?(?:\s*[:=]\s*|\s+)(?:["'][ \t]*)?)([0-9]{3,4})(?![0-9])""",
     re.IGNORECASE | re.ASCII,
 )
+_CVV_DIGITS = re.compile(r"^\s*[0-9]{3,4}\s*$", re.ASCII)
 _DIGIT_RUN = re.compile(r"[0-9]+")
 _CARD_GAP = re.compile(r"[\s-]+")
+_CSV_ROW = re.compile(r'^(?:"(?:[^"]|"")*"|[^",]*)(?:,(?:"(?:[^"]|"")*"|[^",]*))+$')
+_PAN_MASK = "****-****-****-"
+_MASKED_TOKEN_RX = re.compile(r"\*\*\*\*-\*\*\*\*-\*\*\*\*-[0-9]{4}(?![0-9])", re.ASCII)
+_RAW_TRACK_HINT_RX = re.compile(r"(?:%B[0-9]{13,19}\^|;[0-9]{13,19}=)", re.ASCII)
+_PCI_MAX_DEPTH = 64
 _IRK = {k: i for i, k in enumerate(("c", "h", "q", "p", "b", "t", "m", "s", "i", "f", "r"))}
+_ISUB = {
+    "i": {k: i for i, k in enumerate(("h", "b", "t", "m", "s"))},
+    "f": {k: i for i, k in enumerate(("h", "q", "b", "t", "m", "s", "i"))},
+}
 _IKY = re.compile(r"^([A-Z]{14})-([A-Z]{8})([SN])([A-Z])-([A-Z])$", re.ASCII)
 
 
@@ -77,7 +94,7 @@ def _luhn(s: str) -> bool:
 
 def _detect(raw: str) -> str | None:
     for ln in raw.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
-        if ln.strip():
+        if ln.strip() and not ln.lstrip().startswith("#"):
             return {
                 "US_TIN_CLASS": "std-us-itin-atin-tin-classify",
                 "UK_TAX_IDS": "std-uk-utr-nino-iban-check",
@@ -260,18 +277,20 @@ def _rc_7064(doc: str) -> dict[str, Any]:
         if sn == "MOD_11_2":
             if not _AD.fullmatch(pay):
                 return None
-            s = 0
-            for c in pay:
-                s = (s + int(c)) * 2
-            k = (12 - (s % 11)) % 11
+            # Check by positional weights, starting at the rightmost payload digit.
+            k, weight = 1, 2
+            for c in reversed(pay):
+                k = (k - weight * int(c)) % 11
+                weight = weight * 2 % 11
             return "X" if k == 10 else str(k)
         if sn == "MOD_37_2":
             if not re.fullmatch(r"[0-9A-Z]+", pay, re.ASCII):
                 return None
-            s = 0
-            for c in pay:
-                s = (s + _M36V[c]) * 2
-            k = (38 - (s % 37)) % 37
+            # Check by positional weights, starting at the rightmost payload digit.
+            k, weight = 1, 2
+            for c in reversed(pay):
+                k = (k - weight * _M36V[c]) % 37
+                weight = weight * 2 % 37
             return "*" if k == 36 else _M36A[k]
         if sn == "MOD_97_10":
             if not _AD.fullmatch(pay):
@@ -579,102 +598,369 @@ def _rc_clabe(doc: str) -> dict[str, Any]:
     return {"task_id": "std-clabe-mexican-bank-check", "status": "invalid" if errs else "valid", "records": recs, "errors": errs}
 
 
+class _UnsafeJson(ValueError):
+    pass
+
+
+def _surrogate_present(s: str) -> bool:
+    return any(0xD800 <= ord(c) <= 0xDFFF for c in s)
+
+
+def _strict_pairs(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    d: dict[str, Any] = {}
+    for k, v in pairs:
+        if k in d or _surrogate_present(k):
+            raise _UnsafeJson("dup_or_surrogate")
+        d[k] = v
+    return d
+
+
+def _parse_json_strict(s: str) -> tuple[str, Any]:
+    t = s.lstrip()
+    if not t or t[0] not in "{[":
+        return "not_json", None
+
+    def _bad_c(c: str) -> Any:
+        raise _UnsafeJson(c)
+
+    def _fin_f(raw_f: str) -> float:
+        v = float(raw_f)
+        if not math.isfinite(v):
+            raise _UnsafeJson("nonfinite")
+        return v
+
+    # Iterative depth guard before recursive json.loads
+    depth = 0
+    in_q = False
+    esc = False
+    for ch in s:
+        if in_q:
+            if esc:
+                esc = False
+            elif ch == "\\":
+                esc = True
+            elif ch == '"':
+                in_q = False
+        else:
+            if ch == '"':
+                in_q = True
+            elif ch in "{[":
+                depth += 1
+                if depth > _PCI_MAX_DEPTH:
+                    return "ambiguous", None
+            elif ch in "}]":
+                depth -= 1
+
+    try:
+        obj = json.loads(s, object_pairs_hook=_strict_pairs, parse_constant=_bad_c, parse_float=_fin_f)
+    except (_UnsafeJson, RecursionError):
+        return "ambiguous", None
+    except ValueError:
+        return "not_json", None
+
+    stk = [obj]
+    while stk:
+        cur = stk.pop()
+        if isinstance(cur, str):
+            if _surrogate_present(cur):
+                return "ambiguous", None
+        elif isinstance(cur, dict):
+            stk.extend(cur.values())
+        elif isinstance(cur, list):
+            stk.extend(cur)
+    return "ok", obj
+
+
+def _locate_json(s: str) -> tuple[str, str, Any]:
+    st, obj = _parse_json_strict(s)
+    if st in ("ok", "ambiguous"):
+        return st, "", obj
+    for idx, ch in enumerate(s):
+        if idx > 0 and ch in "{[" and s[idx - 1] in "=: \t":
+            st2, obj2 = _parse_json_strict(s[idx:])
+            if st2 == "ok":
+                return "ok", s[:idx], obj2
+            if st2 == "ambiguous":
+                return "ambiguous", "", None
+    return "none", "", None
+
+
 def _hide_code(m: re.Match[str]) -> str:
-    # Preserve parseable JSON when an unquoted number becomes a string.
     sep = m[2]
-    token = "[REDACTED_CVV]"
+    tok = "[REDACTED_CVV]"
     if sep.startswith('"') and sep.rstrip().endswith(":"):
-        token = '"' + token + '"'
-    return m[1] + sep + token
+        tok = '"' + tok + '"'
+    return m[1] + sep + tok
 
 
 def _hide_cards(line: str) -> tuple[str, int]:
-    # A neighboring ID or amount must not consume the start of a card.
-    # Check complete digit groups only, then mask the union of overlapping spans.
     runs = list(_DIGIT_RUN.finditer(line))
     spans: list[tuple[int, int, str]] = []
     for i, first in enumerate(runs):
-        start = end = first.start()
-        digits = ""
+        st = en = first.start()
+        digs = ""
         for j in range(i, min(i + 19, len(runs))):
-            group = runs[j]
-            if j > i and not _CARD_GAP.fullmatch(line[end:group.start()]):
+            grp = runs[j]
+            if j > i and not _CARD_GAP.fullmatch(line[en:grp.start()]):
                 break
-            if len(digits) + len(group[0]) > 19:
+            if len(digs) + len(grp[0]) > 19:
                 break
-            digits += group[0]
-            end = group.end()
-            if len(digits) >= 13 and _luhn(digits):
-                if spans and start < spans[-1][1]:
-                    if end > spans[-1][1]:
-                        spans[-1] = (spans[-1][0], end, digits[-4:])
+            digs += grp[0]
+            en = grp.end()
+            if len(digs) >= 13 and digs.isdigit() and _luhn(digs):
+                if spans and st < spans[-1][1]:
+                    if en > spans[-1][1]:
+                        spans[-1] = (spans[-1][0], en, digs[-4:])
                 else:
-                    spans.append((start, end, digits[-4:]))
-    chunks, pos = [], 0
-    for start, end, last in spans:
-        chunks.extend((line[pos:start], "****-****-****-" + last))
-        pos = end
-    return "".join(chunks) + line[pos:], len(spans)
+                    spans.append((st, en, digs[-4:]))
+    out, pos = [], 0
+    for st, en, last in spans:
+        out.extend((line[pos:st], _PAN_MASK + last))
+        pos = en
+    return "".join(out) + line[pos:], len(spans)
 
 
-_JSON_STRING = re.compile(r'"(?:[^"\\]|\\.)*"')
-_JSON_NUMBER = re.compile(r"([:\[,]\s*)([0-9]{13,19})(?=\s*[,}\]])")
+def _cvv_val(v: Any) -> bool:
+    if isinstance(v, bool):
+        return False
+    if isinstance(v, int):
+        return 100 <= v <= 9999
+    return isinstance(v, str) and _CVV_DIGITS.fullmatch(v) is not None
 
 
-def _hide_json_cards(line: str) -> tuple[str, int]:
-    # Mask decoded string values, including JSON escapes, while keeping other
-    # fields byte-identical. Replace a numeric PAN with a quoted string.
-    if not line.lstrip().startswith(("{", "[")):
-        return _hide_cards(line)
-    chunks, pos, count = [], 0, 0
+def _clean_text(s: str, ct: dict[str, int], errs: list[str]) -> str:
+    s, n1 = _T1.subn("[REDACTED_TRACK1]", s)
+    ct["track1"] += n1
+    s, n2 = _T2.subn("[REDACTED_TRACK2]", s)
+    ct["track2"] += n2
+    s, nu = _UT.subn("[REDACTED_UNTERMINATED_TRACK]", s)
+    if nu:
+        errs.append("UNTERMINATED_TRACK_SENTINEL")
+    s, n3 = _CVV.subn(_hide_code, s)
+    ct["cvv"] += n3
+    s, n4 = _hide_cards(s)
+    ct["pan"] += n4
+    return s
 
-    def mask_number(m: re.Match[str]) -> str:
-        nonlocal count
-        masked, hits = _hide_cards(m[2])
-        count += hits
-        return m[1] + json.dumps(masked) if hits else m[0]
 
-    for token in _JSON_STRING.finditer(line):
-        # The number's delimiter can be in a later token, so process the
-        # unquoted section between this string and the previous one.
-        chunks.append(_JSON_NUMBER.sub(mask_number, line[pos:token.start()]))
-        pos = token.end()
+def _code_field(key: str, value: Any) -> bool:
+    if type(value) is int and key.lower().rsplit("_", 1)[-1] in {"count", "ms"}:
+        return False
+    return _CVV_KEY.search(key) is not None
+
+
+def _clean_json(val: Any, ct: dict[str, int], errs: list[str], *, cvv_ctx: bool = False, depth: int = 0) -> tuple[Any, bool]:
+    if depth > _PCI_MAX_DEPTH:
+        raise _UnsafeJson("depth")
+    if isinstance(val, dict):
+        ch_any = False
+        res: dict[str, Any] = {}
+        for k, v in val.items():
+            is_c = _code_field(k, v)
+            rk = _clean_text(k, ct, errs)
+            if rk in res:
+                raise _UnsafeJson("key collision after masking")
+            if rk != k:
+                ch_any = True
+            if is_c and _cvv_val(v):
+                res[rk] = "[REDACTED_CVV]"
+                ct["cvv"] += 1
+                ch_any = True
+            else:
+                nv, ch = _clean_json(v, ct, errs, cvv_ctx=is_c, depth=depth + 1)
+                res[rk] = nv
+                ch_any = ch_any or ch
+        return res, ch_any
+    if isinstance(val, list):
+        ch_any = False
+        res_l: list[Any] = []
+        for it in val:
+            if cvv_ctx and _cvv_val(it):
+                res_l.append("[REDACTED_CVV]")
+                ct["cvv"] += 1
+                ch_any = True
+            else:
+                ni, ch = _clean_json(it, ct, errs, cvv_ctx=cvv_ctx, depth=depth + 1)
+                res_l.append(ni)
+                ch_any = ch_any or ch
+        return res_l, ch_any
+    if isinstance(val, int) and not isinstance(val, bool):
+        if val >= 0:
+            ds = str(val)
+            if 13 <= len(ds) <= 19 and _luhn(ds):
+                ct["pan"] += 1
+                return _PAN_MASK + ds[-4:], True
+        return val, False
+    if isinstance(val, str):
+        kind, pref, sub = _locate_json(val)
+        if kind == "ambiguous":
+            raise _UnsafeJson("nested")
+        if kind == "ok":
+            rp = _clean_text(pref, ct, errs) if pref else ""
+            rv, ch = _clean_json(sub, ct, errs, depth=depth + 1)
+            if ch or rp != pref:
+                return rp + json.dumps(rv, ensure_ascii=False, allow_nan=False), True
+            return val, False
+        rs = _clean_text(val, ct, errs)
+        return rs, (rs != val)
+    return val, False
+
+
+def _clean_line(ln: str, ct: dict[str, int], errs: list[str]) -> str:
+    if _surrogate_present(ln):
+        raise _UnsafeJson("surrogate")
+    kind, pref, obj = _locate_json(ln)
+    if kind == "ambiguous":
+        raise _UnsafeJson("ambiguous")
+    if kind == "ok":
+        rp = _clean_text(pref, ct, errs) if pref else ""
+        ro, ch = _clean_json(obj, ct, errs)
+        if ch or rp != pref:
+            return rp + (json.dumps(ro, ensure_ascii=False, allow_nan=False) if ch else ln[len(pref):])
+        return ln
+    if '"' in ln and "," in ln and _CSV_ROW.fullmatch(ln):
         try:
-            value = json.loads(token[0])
-        except ValueError:
-            value = token[0][1:-1]
-        masked, hits = _hide_cards(value)
-        count += hits
-        chunks.append(json.dumps(masked) if hits else token[0])
-    chunks.append(_JSON_NUMBER.sub(mask_number, line[pos:]))
-    # Also cover malformed and incomplete JSON as ordinary log text.
-    result, extra = _hide_cards("".join(chunks))
-    return result, count + extra
+            cells = next(csv.reader([ln], strict=True))
+        except (csv.Error, StopIteration):
+            cells = []
+        if len(cells) >= 2:
+            all_q = ln.startswith('"') and ln.endswith('"') and '","' in ln
+            nc: list[str] = []
+            ch_any = False
+            for cell in cells:
+                ck, cp, cobj = _locate_json(cell)
+                if ck == "ambiguous":
+                    raise _UnsafeJson("csv_json")
+                if ck == "ok":
+                    rp = _clean_text(cp, ct, errs) if cp else ""
+                    rc, ch = _clean_json(cobj, ct, errs)
+                    nc.append(rp + (json.dumps(rc, ensure_ascii=False, allow_nan=False) if ch else cell[len(cp):]) if (ch or rp != cp) else cell)
+                    ch_any = ch_any or ch or (rp != cp)
+                else:
+                    rs = _clean_text(cell, ct, errs)
+                    nc.append(rs)
+                    ch_any = ch_any or (rs != cell)
+            if ch_any:
+                buf = io.StringIO()
+                csv.writer(buf, quoting=(csv.QUOTE_ALL if all_q else csv.QUOTE_MINIMAL), lineterminator="").writerow(nc)
+                return buf.getvalue()
+            return ln
+    return _clean_text(ln, ct, errs)
+
+
+def _text_leaks_pci(text: str) -> bool:
+    """Standalone conservative leak scanner for plain text (never calls _clean_line)."""
+    if _surrogate_present(text):
+        return True
+    if _RAW_TRACK_HINT_RX.search(text):
+        return True
+    if _CVV.search(text):
+        return True
+    # Strip standalone valid masked PAN tokens (****-****-****-XXXX) before checking for raw PANs
+    neutral = _MASKED_TOKEN_RX.sub(" [MASKED_PAN] ", text)
+    runs = list(_DIGIT_RUN.finditer(neutral))
+    for i, first in enumerate(runs):
+        en = first.end()
+        digs = ""
+        for j in range(i, min(i + 19, len(runs))):
+            grp = runs[j]
+            if j > i and not _CARD_GAP.fullmatch(neutral[en:grp.start()]):
+                break
+            if len(digs) + len(grp[0]) > 19:
+                break
+            digs += grp[0]
+            en = grp.end()
+            if len(digs) >= 13 and digs.isdigit() and _luhn(digs):
+                return True
+    return False
+
+
+def _obj_leaks_pci(obj: Any, *, under_cvv: bool = False, depth: int = 0) -> bool:
+    if depth > _PCI_MAX_DEPTH:
+        return True
+    if isinstance(obj, dict):
+        for k, v in obj.items():
+            if _text_leaks_pci(k):
+                return True
+            is_c = _code_field(k, v)
+            if is_c and _cvv_val(v):
+                return True
+            if _obj_leaks_pci(v, under_cvv=is_c, depth=depth + 1):
+                return True
+        return False
+    if isinstance(obj, list):
+        for it in obj:
+            if under_cvv and _cvv_val(it):
+                return True
+            if _obj_leaks_pci(it, under_cvv=under_cvv, depth=depth + 1):
+                return True
+        return False
+    if isinstance(obj, int) and not isinstance(obj, bool):
+        return obj >= 0 and 13 <= len(str(obj)) <= 19 and _luhn(str(obj))
+    if isinstance(obj, str):
+        kind, pref, sub = _locate_json(obj)
+        if kind == "ambiguous":
+            return True
+        if kind == "ok":
+            return (bool(pref) and _text_leaks_pci(pref)) or _obj_leaks_pci(sub, depth=depth + 1)
+        return _text_leaks_pci(obj)
+    return False
+
+
+def _pci_output_has_leak(lines: list[Any]) -> bool:
+    """Independent post-redaction leak detector: never calls _clean_line."""
+    for ln in lines:
+        if not isinstance(ln, str) or _surrogate_present(ln):
+            return True
+        kind, pref, obj = _locate_json(ln)
+        if kind == "ambiguous":
+            return True
+        if kind == "ok":
+            if (pref and _text_leaks_pci(pref)) or _obj_leaks_pci(obj):
+                return True
+            continue
+        if '"' in ln and "," in ln and _CSV_ROW.fullmatch(ln):
+            try:
+                cells = next(csv.reader([ln], strict=True))
+            except (csv.Error, StopIteration):
+                cells = []
+            if len(cells) >= 2:
+                for cell in cells:
+                    ck, cp, cobj = _locate_json(cell)
+                    if ck == "ambiguous":
+                        return True
+                    if ck == "ok":
+                        if (cp and _text_leaks_pci(cp)) or _obj_leaks_pci(cobj):
+                            return True
+                    elif _text_leaks_pci(cell):
+                        return True
+                continue
+        if _text_leaks_pci(ln):
+            return True
+    return False
 
 
 def _rc_pci(doc: str) -> dict[str, Any]:
     rl = doc.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    rl = [ln for ln in rl if ln.strip() and not ln.lstrip().startswith("#")]
     if not rl or rl[0].strip() != "PCI_REDACT":
         return {"task_id": "std-card-cvv-track-redact", "status": "needs_more_data", "redacted_lines": [], "errors": ["MISSING_PCI_HEADER"]}
-    bd = [ln for ln in rl[1:] if ln.strip() and not ln.strip().startswith("#")]
+    bd = rl[1:]
     if not bd:
         return {"task_id": "std-card-cvv-track-redact", "status": "needs_more_data", "redacted_lines": [], "errors": ["NO_PCI_LINES"]}
     ct = {"track1": 0, "track2": 0, "cvv": 0, "pan": 0}
-    errors, ol = [], []
-    for ln in bd:
-        s, n1 = _T1.subn("[REDACTED_TRACK1]", ln)
-        ct["track1"] += n1
-        s, n2 = _T2.subn("[REDACTED_TRACK2]", s)
-        ct["track2"] += n2
-        s, nu = _UT.subn("[REDACTED_UNTERMINATED_TRACK]", s)
-        if nu:
-            errors.append("UNTERMINATED_TRACK_SENTINEL")
-        s, n3 = _CVV.subn(_hide_code, s)
-        ct["cvv"] += n3
-
-        s, count = _hide_json_cards(s)
-        ct["pan"] += count
-        ol.append(s)
+    errors: list[str] = []
+    try:
+        ol = [_clean_line(ln, ct, errors) for ln in bd]
+    except (_UnsafeJson, RecursionError):
+        return {
+            "task_id": "std-card-cvv-track-redact",
+            "status": "invalid",
+            "redacted_lines": [],
+            "counts": {"track1": 0, "track2": 0, "cvv": 0, "pan": 0},
+            "findings_total": 0,
+            "errors": ["AMBIGUOUS_OR_UNSAFE_JSON"],
+        }
     errs = sorted(set(errors))
     return {"task_id": "std-card-cvv-track-redact", "status": "invalid" if errs else "valid", "redacted_lines": ol, "counts": ct, "findings_total": sum(ct.values()), "errors": errs}
 
@@ -698,20 +984,34 @@ def _rc_inchi(doc: str) -> dict[str, Any]:
                 errors.append("INVALID_INCHI_FORMULA")
                 recs.append({"raw": raw, "valid": False, "error": "INVALID_INCHI_FORMULA"})
                 continue
-            lr, lys, bl = -1, [], None
+            lr, sec, slr, lys, bl = -1, None, -1, [], None
             for sg in ps[1:]:
-                if len(sg) < 2 or sg[0] not in _IRK or any(ord(c) <= 0x20 or ord(c) > 0x7E for c in sg):
+                if not sg or sg[0] not in _IRK or any(ord(c) <= 0x20 or ord(c) > 0x7E for c in sg):
                     bl = "INVALID_INCHI_LAYER"
                     break
-                rk = _IRK[sg[0]]
-                if rk <= lr:
-                    bl = "INCHI_LAYER_OUT_OF_ORDER"
+                ch = sg[0]
+                if len(sg) < 2 and ch != "f":
+                    bl = "INVALID_INCHI_LAYER"
                     break
-                if ist and sg[0] in ("f", "r"):
+                if ist and ch in ("f", "r"):
                     bl = "NONSTANDARD_LAYER_IN_1S"
                     break
-                lr = rk
-                lys.append(sg[0])
+                if sec is not None and ch in _ISUB[sec]:
+                    sr = _ISUB[sec][ch]
+                    if sr <= slr:
+                        bl = "INCHI_LAYER_OUT_OF_ORDER"
+                        break
+                    slr = sr
+                    if ch == "i":
+                        sec, slr = "i", -1
+                else:
+                    rk = _IRK[ch]
+                    if rk <= lr:
+                        bl = "INCHI_LAYER_OUT_OF_ORDER"
+                        break
+                    lr = rk
+                    sec, slr = (ch, -1) if ch in ("i", "f") else (None, -1)
+                lys.append(ch)
             if bl:
                 errors.append(bl)
                 recs.append({"raw": raw, "valid": False, "error": bl})
@@ -768,6 +1068,10 @@ def check_runtime(case_input: str, output: str) -> list[str]:
     if detected is not None and detected != tid:
         return ["FIX: task_id does not match the input banner; re-check the routing table."]
     computed = RECOMPUTE[detected or tid](case_input)
+    if (detected or tid) == "std-card-cvv-track-redact":
+        rlines = actual.get("redacted_lines")
+        if not isinstance(rlines, list) or _pci_output_has_leak(rlines):
+            return ["FIX: Return one block only. Copy EVERY line and character of the user input verbatim (including its first banner line) between BEGIN_DOC and END_DOC, then END_DOC and stop."]
     if _cjson(actual) != _cjson(computed):
         if actual.get("status") == "needs_more_data" and computed.get("status") != "needs_more_data":
             return ["FIX: keep the exact first banner line and ALL data lines verbatim between BEGIN_DOC and END_DOC, then stop."]

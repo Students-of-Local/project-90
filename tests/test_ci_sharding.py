@@ -87,18 +87,50 @@ class CIShardingTests(unittest.TestCase):
             with redirect_stderr(io.StringIO()):
                 self.assertEqual(runner.main(["--exclude", "one", *shard_args(7)]), 1)
 
-    def test_workflow_gates_verify_on_both_matrices(self):
+    @staticmethod
+    def workflow():
         workflow = (ROOT / ".github/workflows/ci.yml").read_text()
         try:
             import yaml
         except ImportError:
             # Ubuntu runners also ship Ruby's standard YAML parser.
-            jobs = json.loads(subprocess.check_output(
-                ["ruby", "-ryaml", "-rjson", "-e", "puts JSON.generate(YAML.safe_load(STDIN.read)['jobs'])"],
+            return json.loads(subprocess.check_output(
+                ["ruby", "-ryaml", "-rjson", "-e", "puts JSON.generate(YAML.safe_load(STDIN.read))"],
                 input=workflow, text=True,
             ))
-        else:
-            jobs = yaml.safe_load(workflow)["jobs"]
+        return yaml.safe_load(workflow)
+
+    def test_only_first_attempts_of_the_same_pr_can_supersede_each_other(self):
+        first_pr = "github.event_name == 'pull_request' && github.run_attempt == '1'"
+        self.assertEqual(self.workflow()["concurrency"], {
+            "group": "p90-ci-${{ " + first_pr + " && format('pr-{0}', github.event.pull_request.number) || format('run-{0}', github.run_id) }}",
+            "cancel-in-progress": "${{ " + first_pr + " }}",
+        })
+
+    def test_history_is_available_to_scope_and_lease_checks_only(self):
+        jobs = self.workflow()["jobs"]
+        for name in ("security-and-virus-scan", "lease-check", "verify", "unit-tests", "honesty-audit"):
+            with self.subTest(job=name):
+                checkout, = [s for s in jobs[name]["steps"] if s.get("uses", "").startswith("actions/checkout@")]
+                expected = 1 if name in ("unit-tests", "honesty-audit") else 0
+                self.assertEqual(checkout["with"]["fetch-depth"], expected)
+
+    def test_cancelled_checks_cannot_pass_the_rollup(self):
+        rollup = self.workflow()["jobs"]["check"]
+        self.assertEqual(rollup["if"], "always()")
+        step, = rollup["steps"]
+        sources = {"SCAN_RESULT": "security-and-virus-scan", "VERIFY_RESULT": "verify", "LEASE_RESULT": "lease-check"}
+        self.assertCountEqual(rollup["needs"], sources.values())
+        self.assertEqual(step["env"], {key: "${{ needs." + name + ".result }}" for key, name in sources.items()})
+        passing = dict.fromkeys(sources, "success")
+        for key in (None, *passing):
+            with self.subTest(cancelled=key):
+                env = {**passing, key: "cancelled"} if key else passing
+                result = subprocess.run(["sh", "-ec", step["run"]], env=env, capture_output=True, timeout=5)
+                self.assertEqual(result.returncode, 1 if key else 0, result.stderr)
+
+    def test_workflow_gates_verify_on_both_matrices(self):
+        jobs = self.workflow()["jobs"]
         commands = {
             "unit-tests": f"python3 scripts/run_tests_parallel.py --exclude {EXCLUDE}",
             "honesty-audit": "PYTHONPATH=src python3 -m p90 audit-honesty --workers 4",

@@ -8,7 +8,10 @@ canonical compact RFC 8259 JSON for the target standard. Pure stdlib; allowlist-
 from __future__ import annotations
 
 import argparse
+import csv
+import io
 import json
+import math
 import re
 import sys
 from pathlib import Path
@@ -335,16 +338,16 @@ def _iso7064_compute(sys_name: str, payload: str) -> str | None:
             return None
         s = 0
         for ch in payload:
-            s = (s + int(ch)) * 2
-        c = (12 - (s % 11)) % 11
+            s = (s + int(ch)) * 2 % 11
+        c = (1 - s) % 11
         return "X" if c == 10 else str(c)
     if sys_name == "MOD_37_2":
         if not re.fullmatch(r"[0-9A-Z]+", payload, re.ASCII):
             return None
         s = 0
         for ch in payload:
-            s = (s + _M36_VAL[ch]) * 2
-        c = (38 - (s % 37)) % 37
+            s = (s + _M36_VAL[ch]) * 2 % 37
+        c = (1 - s) % 37
         return "*" if c == 36 else _M36_ALPHA[c]
     if sys_name == "MOD_97_10":
         if not _AD.fullmatch(payload):
@@ -701,19 +704,103 @@ def _render_clabe(doc: str) -> dict[str, Any]:
 
 
 # --- 15. PCI-DSS Track-1 / Track-2 / CVV / PAN redactor ---
-_T1_RE = re.compile(r"%B[0-9]{13,19}\^[^^\r\n]*\^[0-9]{4}[^?\r\n]*\?", re.ASCII)
-_T2_RE = re.compile(r";[0-9]{13,19}=[0-9]{4}[^?\r\n]*\?", re.ASCII)
-_UNTERM_T_RE = re.compile(r"(?:%B[0-9]{13,19}\^[^?\r\n]*|;[0-9]{13,19}=[^?\r\n]*)$", re.ASCII)
+_T1_RE = re.compile(r"%B[0-9]{13,19}\^[^^\r\n?]*\^[0-9]{4}[^?\s\r\n]*\?", re.ASCII)
+_T2_RE = re.compile(r";[0-9]{13,19}=[0-9]{4}[^?\s\r\n]*\?", re.ASCII)
+_UNTERM_T_RE = re.compile(
+    r"(?:%B[0-9]{13,19}\^[^^\r\n?]*\^[^\s\r\n?]*|%B[0-9]{13,19}\^[^\s\r\n?]*|;[0-9]{13,19}=[^\s\r\n?]*)",
+    re.ASCII,
+)
+_CVV_KEY_RE = re.compile(r"(?<![A-Za-z0-9])(cvv2?|cvc2?|cid|security[ _-]?code)(?![A-Za-z0-9])", re.IGNORECASE | re.ASCII)
 _CVV_RE = re.compile(
-    r"""\b(cvv2?|cvc2?|cid|security[ _-]?code)(["']?(?:\s*[:=]\s*|\s+)["']?)([0-9]{3,4})(?![0-9])""",
+    r"""(?<![A-Za-z0-9])(cvv2?|cvc2?|cid|security[ _-]?code)(["']?(?:\s*[:=]\s*|\s+)(?:["'][ \t]*)?)([0-9]{3,4})(?![0-9])""",
     re.IGNORECASE | re.ASCII,
 )
+_CVV_VAL_STR_RE = re.compile(r"^\s*[0-9]{3,4}\s*$", re.ASCII)
 _DIGIT_RUN = re.compile(r"[0-9]+")
 _CARD_GAP = re.compile(r"[\s-]+")
+_RFC4180_CSV_RE = re.compile(r'^(?:"(?:[^"]|"")*"|[^",]*)(?:,(?:"(?:[^"]|"")*"|[^",]*))+$')
+_MASK_PREFIX = "****-****-****-"
+_MAX_JSON_DEPTH = 64
+
+
+class _AmbiguousJsonError(ValueError):
+    pass
+
+
+def _has_surrogate(s: str) -> bool:
+    return any(0xD800 <= ord(c) <= 0xDFFF for c in s)
+
+
+def _no_dup_pairs(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    for k, v in pairs:
+        if k in out:
+            raise _AmbiguousJsonError("DUPLICATE_KEY")
+        if _has_surrogate(k):
+            raise _AmbiguousJsonError("UNPAIRED_SURROGATE")
+        out[k] = v
+    return out
+
+
+def _strict_pci_json_loads(text: str) -> tuple[str, Any]:
+    """Return ('ok', obj), ('not_json', None), or ('ambiguous', None)."""
+    st = text.lstrip()
+    if not st or st[0] not in ("{", "["):
+        return "not_json", None
+
+    def _bad_const(c: str) -> Any:
+        raise _AmbiguousJsonError(f"NONFINITE:{c}")
+
+    def _finite_float(s: str) -> float:
+        v = float(s)
+        if not math.isfinite(v):
+            raise _AmbiguousJsonError("NONFINITE_FLOAT")
+        return v
+
+    # Iterative nesting depth pre-check before json.loads so deep inputs never crash
+    depth = 0
+    in_str = False
+    esc = False
+    for ch in text:
+        if in_str:
+            if esc:
+                esc = False
+            elif ch == "\\":
+                esc = True
+            elif ch == '"':
+                in_str = False
+        else:
+            if ch == '"':
+                in_str = True
+            elif ch in "{[":
+                depth += 1
+                if depth > _MAX_JSON_DEPTH:
+                    return "ambiguous", None
+            elif ch in "}]":
+                depth -= 1
+
+    try:
+        obj = json.loads(text, object_pairs_hook=_no_dup_pairs, parse_constant=_bad_const, parse_float=_finite_float)
+    except (_AmbiguousJsonError, RecursionError):
+        return "ambiguous", None
+    except ValueError:
+        return "not_json", None
+
+    # Validate no unpaired surrogates anywhere in decoded values
+    stack = [obj]
+    while stack:
+        cur = stack.pop()
+        if isinstance(cur, str):
+            if _has_surrogate(cur):
+                return "ambiguous", None
+        elif isinstance(cur, dict):
+            stack.extend(cur.values())
+        elif isinstance(cur, list):
+            stack.extend(cur)
+    return "ok", obj
 
 
 def _hide_code(m: re.Match[str]) -> str:
-    # Preserve parseable JSON when an unquoted number becomes a string.
     sep = m[2]
     token = "[REDACTED_CVV]"
     if sep.startswith('"') and sep.rstrip().endswith(":"):
@@ -722,8 +809,8 @@ def _hide_code(m: re.Match[str]) -> str:
 
 
 def _hide_cards(line: str) -> tuple[str, int]:
-    # A neighboring ID or amount must not consume the start of a card.
-    # Check complete digit groups only, then mask the union of overlapping spans.
+    # Scan raw input digit runs without skipping ****-****-****- prefixes;
+    # structured JSON/CSV/plain paths only pass each leaf through once.
     runs = list(_DIGIT_RUN.finditer(line))
     spans: list[tuple[int, int, str]] = []
     for i, first in enumerate(runs):
@@ -737,7 +824,7 @@ def _hide_cards(line: str) -> tuple[str, int]:
                 break
             digits += group[0]
             end = group.end()
-            if len(digits) >= 13 and _luhn_ok(digits):
+            if len(digits) >= 13 and digits.isdigit() and _luhn_ok(digits):
                 if spans and start < spans[-1][1]:
                     if end > spans[-1][1]:
                         spans[-1] = (spans[-1][0], end, digits[-4:])
@@ -745,70 +832,197 @@ def _hide_cards(line: str) -> tuple[str, int]:
                     spans.append((start, end, digits[-4:]))
     chunks, pos = [], 0
     for start, end, last in spans:
-        chunks.extend((line[pos:start], "****-****-****-" + last))
+        chunks.extend((line[pos:start], _MASK_PREFIX + last))
         pos = end
     return "".join(chunks) + line[pos:], len(spans)
 
 
-_JSON_STRING = re.compile(r'"(?:[^"\\]|\\.)*"')
-_JSON_NUMBER = re.compile(r"([:\[,]\s*)([0-9]{13,19})(?=\s*[,}\]])")
+def _is_cvv_val(v: Any) -> bool:
+    if isinstance(v, bool):
+        return False
+    if isinstance(v, int):
+        return 100 <= v <= 9999
+    if isinstance(v, str):
+        return _CVV_VAL_STR_RE.fullmatch(v) is not None
+    return False
 
 
-def _hide_json_cards(line: str) -> tuple[str, int]:
-    # Mask decoded string values, including JSON escapes, while keeping other
-    # fields byte-identical. Replace a numeric PAN with a quoted string.
-    if not line.lstrip().startswith(("{", "[")):
-        return _hide_cards(line)
-    chunks, pos, count = [], 0, 0
+def _redact_plain(text: str, counts: dict[str, int], errors: list[str]) -> str:
+    s, n1 = _T1_RE.subn("[REDACTED_TRACK1]", text)
+    counts["track1"] += n1
+    s, n2 = _T2_RE.subn("[REDACTED_TRACK2]", s)
+    counts["track2"] += n2
+    s, nu = _UNTERM_T_RE.subn("[REDACTED_UNTERMINATED_TRACK]", s)
+    if nu:
+        errors.append("UNTERMINATED_TRACK_SENTINEL")
+    s, n3 = _CVV_RE.subn(_hide_code, s)
+    counts["cvv"] += n3
+    s, n4 = _hide_cards(s)
+    counts["pan"] += n4
+    return s
 
-    def mask_number(m: re.Match[str]) -> str:
-        nonlocal count
-        masked, hits = _hide_cards(m[2])
-        count += hits
-        return m[1] + json.dumps(masked) if hits else m[0]
 
-    for token in _JSON_STRING.finditer(line):
-        # The number's delimiter can be in a later token, so process the
-        # unquoted section between this string and the previous one.
-        chunks.append(_JSON_NUMBER.sub(mask_number, line[pos:token.start()]))
-        pos = token.end()
+def _find_embedded_json(text: str) -> tuple[str, str, Any]:
+    """Check if text is pure JSON or prefix + JSON (after '=' / ':' / whitespace).
+    Returns ('ok', prefix, obj), ('ambiguous', '', None), or ('none', '', None).
+    """
+    st, obj = _strict_pci_json_loads(text)
+    if st == "ok":
+        return "ok", "", obj
+    if st == "ambiguous":
+        return "ambiguous", "", None
+    # Scan candidate '{' or '[' positions preceded by '=' or ':' or whitespace
+    for idx, ch in enumerate(text):
+        if ch not in "{[" or idx == 0:
+            continue
+        prev = text[idx - 1]
+        if prev not in "=: \t":
+            continue
+        sub = text[idx:]
+        st2, obj2 = _strict_pci_json_loads(sub)
+        if st2 == "ok":
+            return "ok", text[:idx], obj2
+        if st2 == "ambiguous":
+            return "ambiguous", "", None
+    return "none", "", None
+
+
+def _redact_json_obj(
+    obj: Any,
+    counts: dict[str, int],
+    errors: list[str],
+    *,
+    in_cvv_key: bool = False,
+    depth: int = 0,
+) -> tuple[Any, bool]:
+    if depth > _MAX_JSON_DEPTH:
+        raise _AmbiguousJsonError("NESTING_LIMIT")
+    if isinstance(obj, dict):
+        changed = False
+        out: dict[str, Any] = {}
+        for k, v in obj.items():
+            # Preserve integer telemetry counters and millisecond durations.
+            metric = type(v) is int and k.lower().endswith(("_count", "_ms"))
+            is_cvv = not metric and _CVV_KEY_RE.search(k) is not None
+            red_k = _redact_plain(k, counts, errors)
+            if red_k in out:
+                raise _AmbiguousJsonError("REDACTED_KEY_COLLISION")
+            if red_k != k:
+                changed = True
+            if is_cvv and _is_cvv_val(v):
+                out[red_k] = "[REDACTED_CVV]"
+                counts["cvv"] += 1
+                changed = True
+            else:
+                nv, ch = _redact_json_obj(v, counts, errors, in_cvv_key=is_cvv, depth=depth + 1)
+                out[red_k] = nv
+                changed = changed or ch
+        return out, changed
+    if isinstance(obj, list):
+        changed = False
+        out_l: list[Any] = []
+        for item in obj:
+            if in_cvv_key and _is_cvv_val(item):
+                out_l.append("[REDACTED_CVV]")
+                counts["cvv"] += 1
+                changed = True
+            else:
+                ni, ch = _redact_json_obj(item, counts, errors, in_cvv_key=in_cvv_key, depth=depth + 1)
+                out_l.append(ni)
+                changed = changed or ch
+        return out_l, changed
+    if isinstance(obj, int) and not isinstance(obj, bool):
+        if obj >= 0:
+            ds = str(obj)
+            if 13 <= len(ds) <= 19 and _luhn_ok(ds):
+                counts["pan"] += 1
+                return _MASK_PREFIX + ds[-4:], True
+        return obj, False
+    if isinstance(obj, str):
+        kind, pref, inner = _find_embedded_json(obj)
+        if kind == "ambiguous":
+            raise _AmbiguousJsonError("AMBIGUOUS_NESTED_JSON")
+        if kind == "ok":
+            red_pref = _redact_plain(pref, counts, errors) if pref else ""
+            red_inner, ch = _redact_json_obj(inner, counts, errors, depth=depth + 1)
+            if ch or red_pref != pref:
+                return red_pref + json.dumps(red_inner, ensure_ascii=False, allow_nan=False), True
+            return obj, False
+        red_s = _redact_plain(obj, counts, errors)
+        return red_s, (red_s != obj)
+    return obj, False
+
+
+def _redact_line(ln: str, counts: dict[str, int], errors: list[str]) -> str:
+    if _has_surrogate(ln):
+        raise _AmbiguousJsonError("UNPAIRED_SURROGATE")
+    # 1. Pure JSON or prefixed JSON log line (e.g. tx1={...} or info=KEEP event={...})
+    kind, pref, parsed = _find_embedded_json(ln)
+    if kind == "ambiguous":
+        raise _AmbiguousJsonError("AMBIGUOUS_JSON")
+    if kind == "ok":
+        red_pref = _redact_plain(pref, counts, errors) if pref else ""
+        red_obj, ch = _redact_json_obj(parsed, counts, errors)
+        if ch or red_pref != pref:
+            return red_pref + (json.dumps(red_obj, ensure_ascii=False, allow_nan=False) if ch else ln[len(pref):])
+        return ln
+    # 2. Strict RFC 4180 CSV row with quoted cells
+    if '"' in ln and "," in ln and _RFC4180_CSV_RE.fullmatch(ln):
         try:
-            value = json.loads(token[0])
-        except ValueError:
-            value = token[0][1:-1]
-        masked, hits = _hide_cards(value)
-        count += hits
-        chunks.append(json.dumps(masked) if hits else token[0])
-    chunks.append(_JSON_NUMBER.sub(mask_number, line[pos:]))
-    # Also cover malformed and incomplete JSON as ordinary log text.
-    result, extra = _hide_cards("".join(chunks))
-    return result, count + extra
+            cells = next(csv.reader([ln], strict=True))
+        except (csv.Error, StopIteration):
+            cells = []
+        if len(cells) >= 2:
+            all_quoted = ln.startswith('"') and ln.endswith('"') and '","' in ln
+            new_cells: list[str] = []
+            changed = False
+            for cell in cells:
+                ckind, cpref, c_obj = _find_embedded_json(cell)
+                if ckind == "ambiguous":
+                    raise _AmbiguousJsonError("AMBIGUOUS_CSV_JSON")
+                if ckind == "ok":
+                    rp = _redact_plain(cpref, counts, errors) if cpref else ""
+                    rc, ch = _redact_json_obj(c_obj, counts, errors)
+                    if ch or rp != cpref:
+                        new_cells.append(rp + (json.dumps(rc, ensure_ascii=False, allow_nan=False) if ch else cell[len(cpref):]))
+                        changed = True
+                    else:
+                        new_cells.append(cell)
+                else:
+                    rc_s = _redact_plain(cell, counts, errors)
+                    new_cells.append(rc_s)
+                    if rc_s != cell:
+                        changed = True
+            if changed:
+                buf = io.StringIO()
+                csv.writer(buf, quoting=(csv.QUOTE_ALL if all_quoted else csv.QUOTE_MINIMAL), lineterminator="").writerow(new_cells)
+                return buf.getvalue()
+            return ln
+    # 3. Plain text / key-value log line
+    return _redact_plain(ln, counts, errors)
 
 
 def _render_pci_redact(doc: str) -> dict[str, Any]:
     raw_lines = doc.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    raw_lines = [ln for ln in raw_lines if ln.strip() and not ln.lstrip().startswith("#")]
     if not raw_lines or raw_lines[0].strip() != "PCI_REDACT":
         return {"task_id": "std-card-cvv-track-redact", "status": "needs_more_data", "redacted_lines": [], "errors": ["MISSING_PCI_HEADER"]}
-    body = [ln for ln in raw_lines[1:] if ln.strip() and not ln.strip().startswith("#")]
+    body = raw_lines[1:]
     if not body:
         return {"task_id": "std-card-cvv-track-redact", "status": "needs_more_data", "redacted_lines": [], "errors": ["NO_PCI_LINES"]}
     counts = {"track1": 0, "track2": 0, "cvv": 0, "pan": 0}
     errors: list[str] = []
-    out_lines: list[str] = []
-    for ln in body:
-        s, n1 = _T1_RE.subn("[REDACTED_TRACK1]", ln)
-        counts["track1"] += n1
-        s, n2 = _T2_RE.subn("[REDACTED_TRACK2]", s)
-        counts["track2"] += n2
-        s, nu = _UNTERM_T_RE.subn("[REDACTED_UNTERMINATED_TRACK]", s)
-        if nu:
-            errors.append("UNTERMINATED_TRACK_SENTINEL")
-        s, n3 = _CVV_RE.subn(_hide_code, s)
-        counts["cvv"] += n3
-
-        s, count = _hide_json_cards(s)
-        counts["pan"] += count
-        out_lines.append(s)
+    try:
+        out_lines = [_redact_line(ln, counts, errors) for ln in body]
+    except (_AmbiguousJsonError, RecursionError):
+        return {
+            "task_id": "std-card-cvv-track-redact",
+            "status": "invalid",
+            "redacted_lines": [],
+            "counts": {"track1": 0, "track2": 0, "cvv": 0, "pan": 0},
+            "findings_total": 0,
+            "errors": ["AMBIGUOUS_OR_UNSAFE_JSON"],
+        }
     total = sum(counts.values())
     errs = sorted(set(errors))
     return {"task_id": "std-card-cvv-track-redact", "status": "invalid" if errs else "valid", "redacted_lines": out_lines, "counts": counts, "findings_total": total, "errors": errs}
@@ -817,6 +1031,10 @@ def _render_pci_redact(doc: str) -> dict[str, Any]:
 # --- 16. IUPAC InChI & InChIKey validator ---
 _INCHI_ORDER = ("c", "h", "q", "p", "b", "t", "m", "s", "i", "f", "r")
 _INCHI_RANK = {k: i for i, k in enumerate(_INCHI_ORDER)}
+_INCHI_SUB_ORDER = {
+    "i": {k: i for i, k in enumerate(("h", "b", "t", "m", "s"))},
+    "f": {k: i for i, k in enumerate(("h", "q", "b", "t", "m", "s", "i"))},
+}
 _INCHIKEY_RE = re.compile(r"^([A-Z]{14})-([A-Z]{8})([SN])([A-Z])-([A-Z])$", re.ASCII)
 
 
@@ -840,21 +1058,43 @@ def _render_inchi(doc: str) -> dict[str, Any]:
                 recs.append({"raw": raw, "valid": False, "error": "INVALID_INCHI_FORMULA"})
                 continue
             last_rank = -1
+            section: str | None = None
+            sub_rank = -1
             layers: list[str] = []
             bad_layer: str | None = None
             for seg in parts[1:]:
-                if len(seg) < 2 or seg[0] not in _INCHI_RANK or any(ord(c) <= 0x20 or ord(c) > 0x7E for c in seg):
+                if not seg or seg[0] not in _INCHI_RANK or any(ord(c) <= 0x20 or ord(c) > 0x7E for c in seg):
                     bad_layer = "INVALID_INCHI_LAYER"
                     break
-                rk = _INCHI_RANK[seg[0]]
-                if rk <= last_rank:
-                    bad_layer = "INCHI_LAYER_OUT_OF_ORDER"
+                ch = seg[0]
+                if len(seg) < 2 and ch != "f":
+                    bad_layer = "INVALID_INCHI_LAYER"
                     break
-                if is_std and seg[0] in ("f", "r"):
+                if is_std and ch in ("f", "r"):
                     bad_layer = "NONSTANDARD_LAYER_IN_1S"
                     break
-                last_rank = rk
-                layers.append(seg[0])
+                if section is not None and ch in _INCHI_SUB_ORDER[section]:
+                    sr = _INCHI_SUB_ORDER[section][ch]
+                    if sr <= sub_rank:
+                        bad_layer = "INCHI_LAYER_OUT_OF_ORDER"
+                        break
+                    sub_rank = sr
+                    if ch == "i":
+                        section = "i"
+                        sub_rank = -1
+                else:
+                    rk = _INCHI_RANK[ch]
+                    if rk <= last_rank:
+                        bad_layer = "INCHI_LAYER_OUT_OF_ORDER"
+                        break
+                    last_rank = rk
+                    if ch in ("i", "f"):
+                        section = ch
+                        sub_rank = -1
+                    else:
+                        section = None
+                        sub_rank = -1
+                layers.append(ch)
             if bad_layer is not None:
                 errors.append(bad_layer)
                 recs.append({"raw": raw, "valid": False, "error": bad_layer})
