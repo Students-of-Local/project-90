@@ -40,6 +40,7 @@ import secrets
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field
+from itertools import islice
 from pathlib import Path
 from typing import Any
 
@@ -874,6 +875,14 @@ def case_positive_output(case: dict[str, Any], *, grading_mode: str = "exact") -
     return None
 
 
+def _answer_key(answer: str) -> str | None:
+    """Like payloads_equivalent, never match a value that cannot be canonicalized."""
+    try:
+        return canonical_payload_key(answer)
+    except ValueError:
+        return None
+
+
 def _matches_case_answer(candidate: str, case: dict[str, Any], *, grading_mode: str) -> bool:
     pos = case_positive_output(case, grading_mode=grading_mode)
     if pos is not None and payloads_equivalent(candidate, pos):
@@ -1344,13 +1353,13 @@ def _audit_checker(
         same, other = by_split[sname], (heldout_cases if sname == "dev" else dev_cases)
         idx = int(label.split("[", 1)[1][:-1])
         ordered = same[idx + 1 :] + same[:idx] + other
-        peers = [
+        peers = (
             p for o in ordered
             if (grading_mode == "rubric" or not payloads_equivalent(o.get("expected"), case.get("expected")))
             for p in (case_positive_output(o, grading_mode=grading_mode),)
             if p is not None and not payloads_equivalent(p, pos_map[label])
-        ]
-        selected = peers[:1] if grading_mode == "exact" else peers[:3]
+        )
+        selected = list(islice(peers, 1 if grading_mode == "exact" else 3))
         cx = case.get("counterexample_output")
         has_cx = isinstance(cx, str) and bool(cx.strip())
         if selected:
@@ -1401,12 +1410,12 @@ def _audit_checker(
     # Made-up wrong answers outside the answer set. A checker that knows the answers can tell fixed
     # probes and peer answers apart from a model's real mistakes, but not these, so its runtime FIX
     # lines must not name the case's answer here either.
-    known = list(pos_map.values())
+    known = {key for pos in pos_map.values() if (key := _answer_key(pos)) is not None}
     wrong_jobs: list[tuple[str, dict[str, Any], str, str, str]] = []
     for label, _, case in audited:
         rng: random.Random = random.Random(f"p90-wrong:{seed}:{skill_id}:{label}") if seed is not None else secrets.SystemRandom()
         for kind, cand in _wrong_answer_probes(pos_map[label], checker_schema, rng):
-            if not any(payloads_equivalent(cand, k) for k in known) and not _matches_case_answer(cand, case, grading_mode=grading_mode):
+            if _answer_key(cand) not in known and not _matches_case_answer(cand, case, grading_mode=grading_mode):
                 wrong_jobs.append((label, case, "runtime", kind, cand))
     wrong_res = _run_batch(wrong_jobs)
     probes_run += len(wrong_jobs)
