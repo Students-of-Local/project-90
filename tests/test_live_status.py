@@ -13,6 +13,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
+from p90.security import scan_session  # noqa: E402
 from p90.catalog import (  # noqa: E402
     LATEST_RESULTS_LIMIT,
     STAMPED_BRAND_ASSETS,
@@ -117,6 +118,7 @@ class TestLiveStatusAndLogo(unittest.TestCase):
                 self.assertTrue(brand_asset.is_file(), f"Missing brand source asset: {asset}")
                 self.assertEqual(built_asset.read_bytes(), brand_asset.read_bytes())
 
+    @scan_session()
     def test_mutating_results_fixture_rebuilds_status_and_changes_build_id(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             troot = Path(tmp) / "repo"
