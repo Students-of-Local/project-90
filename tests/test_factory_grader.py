@@ -846,17 +846,24 @@ class DevEvalStage(Harness):
             self.run_dev([1], [(reply({SKILL_MD_PATH: "x\n" * 251}), "claude-haiku-5-5")])
 
 
-class Registration(Harness):
-    def test_fixture_commits_leave_no_detached_git_maintenance(self) -> None:
-        trace = self.root / "commit-trace.jsonl"
-        with mock.patch.dict(os.environ, GIT_TRACE2_EVENT=str(trace)):
-            self.git("commit", "-q", "--allow-empty", "-m", "fixture maintenance check")
-        events = [json.loads(line) for line in trace.read_text().splitlines()]
-        self.assertTrue(any(e["event"] == "start" and "commit" in e["argv"] for e in events))
-        for event in events:
-            if event["event"] == "child_start" and "maintenance" in event.get("argv", []):
-                self.assertNotIn("--detach", event["argv"])
+class FixtureMaintenance(Harness):
+    def git(self, *args: str) -> str:
+        with mock.patch.dict(os.environ, GIT_TRACE2_EVENT=str(self.root / "trace.jsonl")):
+            return super().git(*args)
 
+    def test_fixture_commits_leave_no_detached_git_maintenance(self) -> None:
+        events = [json.loads(line) for line in (self.root / "trace.jsonl").read_text().splitlines()]
+        commits = {e["sid"] for e in events if e["event"] == "start" and "commit" in e["argv"]}
+        self.assertEqual(len(commits), 3)
+        children = [e for e in events if e["event"] == "child_start" and e["sid"] in commits
+                    and "maintenance" in e.get("argv", [])]
+        self.assertEqual({e["sid"] for e in children}, commits)
+        for child in children:
+            # Older Git omits both detach flags when invoking maintenance.
+            self.assertNotIn("--detach", child["argv"])
+
+
+class Registration(Harness):
     def test_the_spec_stage_registers_the_family_and_verify_passes_when_finished(self) -> None:
         manifest = json.loads((self.worktree / SKILL / "manifest.json").read_text())
         (self.worktree / SKILL / "manifest.json").write_text(json.dumps({**manifest, "fulfills": ["template-task"]}))
