@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any
 
 _AD = re.compile(r"^[0-9]+$", re.ASCII)
-_HX = re.compile(r"^[0-9A-F]+$", re.ASCII)
+_HX = re.compile(r"[0-9A-Fa-f]{2}", re.ASCII)
 _ISO = frozenset((
     "AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ BA BB BD BE BF BG BH BI BJ BL BM BN BO BQ BR BS BT BV BW BY BZ "
     "CA CC CD CF CG CH CI CK CL CM CN CO CR CU CV CW CX CY CZ DE DJ DK DM DO DZ EC EE EG EH ER ES ET FI FJ FK FM FO FR "
@@ -96,7 +96,8 @@ def _m3736(s: str) -> str:
 
 def _detect(raw: str) -> str | None:
     for ln in raw.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
-        if ln.strip():
+        banner = ln.strip(" \t")
+        if banner and not banner.startswith("#"):
             return {
                 "ABA_ROUTING": "std-aba-routing-check-digit",
                 "CUSIP_CINS": "std-cusip-cins-check-digit",
@@ -114,7 +115,7 @@ def _detect(raw: str) -> str | None:
                 "US_EIN": "std-us-ein-prefix-validate",
                 "CA_SIN_BN": "std-ca-sin-bn-validate",
                 "AU_ABN_ACN": "std-au-abn-acn-tfn-check",
-            }.get(ln.strip())
+            }.get(banner)
     return None
 
 
@@ -245,7 +246,7 @@ def _rc_doi(doc: str) -> dict[str, Any]:
         b, i, n = bytearray(), 0, len(s)
         while i < n:
             if s[i] == "%":
-                if i + 2 >= n or not _HX.fullmatch(s[i + 1 : i + 3].upper()):
+                if i + 2 >= n or not _HX.fullmatch(s[i + 1 : i + 3]):
                     return None
                 b.append(int(s[i + 1 : i + 3], 16))
                 i += 3
@@ -494,7 +495,9 @@ def _rc_gs1(doc: str) -> dict[str, Any]:
                 return [], "UNKNOWN_GS1_AI"
         return out, None
 
-    lines = [ln.strip() for ln in doc.replace("\r\n", "\n").replace("\r", "\n").split("\n") if ln.strip() and not ln.strip().startswith("#")]
+    # U+001D is an in-band GS1 delimiter even at the start or end of a record.
+    rows = (ln.strip(" \t") for ln in doc.replace("\r\n", "\n").replace("\r", "\n").split("\n"))
+    lines = [row for row in rows if row and not row.startswith("#")]
     if len(lines) < 2 or lines[0] != "GS1_128":
         return {"task_id": "std-gs1-128-ai-parse", "status": "needs_more_data", "records": [], "errors": ["NO_GS1_STRINGS"]}
     recs, errors = [], []
@@ -742,9 +745,9 @@ def check_runtime(case_input: str, output: str) -> list[str]:
     if not isinstance(case_input, str):
         return ["FIX: source artifact must be plain text."]
     detected = _detect(case_input)
-    if detected is not None and detected != tid:
+    if detected != tid:
         return ["FIX: task_id does not match the input banner; re-check the routing table."]
-    computed = RECOMPUTE[detected or tid](case_input)
+    computed = RECOMPUTE[tid](case_input)
     if _cjson(actual) != _cjson(computed):
         if actual.get("status") == "needs_more_data" and computed.get("status") != "needs_more_data":
             return ["FIX: keep the exact first banner line and ALL data lines verbatim between BEGIN_DOC and END_DOC, then stop."]

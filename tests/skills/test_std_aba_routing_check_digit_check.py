@@ -34,6 +34,44 @@ ALL = DEV + HELDOUT
 
 
 class TestSuite10Contract(unittest.TestCase):
+    def test_bad_percent_is_a_record_error(self):
+        tid = "std-doi-syntax-normalize"
+        raw = "DOI_NORM\n10.9001/part%ﬀa\n10.9001/x%fﬀ\n10.9001/%c3%a9"
+        text = RENDER.render(f"TASK: {tid}\nBEGIN_DOC\n{raw}\nEND_DOC")
+        rows = json.loads(text)["records"]
+        self.assertEqual([r["error"] for r in rows], ["INVALID_DOI_SYNTAX"] * 2 + [None])
+        self.assertEqual(rows[2]["suffix"], "é")
+        self.assertEqual(CHECK.check_runtime(raw, text), [])
+
+    def test_wrong_route_cannot_guess_needs_more_data(self):
+        fake = json.dumps(dict(task_id="std-imo-ship-number-check", records=[],
+                               status="needs_more_data", errors=["NO_IMO_NUMBERS"]))
+        for raw in ("# export\nABA_ROUTING\n021000021", "# comment", "UNKNOWN\nvalue", ""):
+            self.assertTrue(CHECK.check_runtime(raw, fake))
+        self.assertEqual(CHECK.check_runtime("# export\nIMO_SHIP\n# none", fake), [])
+
+    def test_gs_at_record_edges_is_data(self):
+        for template, expected in (("{}0109506000134352", "invalid"), ("0109506000134352{}", "invalid"),
+                                   ("10HI{}21OK", "valid"), ("{}", "invalid")):
+            for separator in ("\x1d", "<GS>"):
+                line = template.format(separator)
+                doc = "GS1_128\n" + line
+                text = RENDER.render(f"TASK: std-gs1-128-ai-parse\nBEGIN_DOC\n{doc}\nEND_DOC")
+                result = json.loads(text)
+                self.assertEqual(result["status"], expected)
+                self.assertEqual(result["records"][0]["raw"], line)
+                self.assertEqual(CHECK.check_runtime(doc, text), [])
+
+    def test_malformed_utf8_cli(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "raw"
+            path.write_bytes(b"\xff\xfe")
+            result = subprocess.run([sys.executable, str(SCRIPTS / "render.py"), "--input", str(path)],
+                                    capture_output=True, text=True)
+            self.assertEqual(result.returncode, 1)
+            self.assertTrue(result.stdout.startswith("FIX:"))
+            self.assertEqual(result.stderr, "")
+
     def test_manifest_and_probes(self):
         self.assertEqual(MANIFEST["id"], "std-aba-routing-check-digit")
         self.assertEqual(len(MANIFEST["fulfills"]), 16)
@@ -48,7 +86,13 @@ class TestSuite10Contract(unittest.TestCase):
 
     def test_splits_disjoint_and_zero_proxies(self):
         self.assertEqual(len(DEV), 48)
-        self.assertEqual(len(HELDOUT), 48)
+        self.assertEqual(len(HELDOUT), 80)
+        for batch, count in ((HELDOUT[:48], 3), (HELDOUT[48:], 2)):
+            for tid in MANIFEST["fulfills"]:
+                rows = [x for x in batch if x["expected"]["task_id"] == tid]
+                self.assertEqual(len(rows), count)
+                statuses = {x["expected"]["status"] for x in rows}
+                self.assertEqual(statuses, {"valid", "invalid", "needs_more_data"} if count == 3 else {"valid", "invalid"})
         dev_in = {c["input"] for c in DEV}
         held_in = {c["input"] for c in HELDOUT}
         self.assertFalse(dev_in & held_in)

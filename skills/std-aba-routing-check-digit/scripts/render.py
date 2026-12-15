@@ -35,7 +35,7 @@ TASKS = (
 )
 
 _ASCII_DIGITS = re.compile(r"^[0-9]+$", re.ASCII)
-_HEX_RE = re.compile(r"^[0-9A-F]+$", re.ASCII)
+_HEX_RE = re.compile(r"[0-9A-Fa-f]{2}", re.ASCII)
 
 # Official 249 ISO 3166-1 alpha-2 country codes
 _ISO3166 = frozenset((
@@ -312,7 +312,7 @@ def _pct_decode_utf8(s: str) -> str | None:
     n = len(s)
     while i < n:
         if s[i] == "%":
-            if i + 2 >= n or not _HEX_RE.fullmatch(s[i + 1 : i + 3].upper()):
+            if i + 2 >= n or not _HEX_RE.fullmatch(s[i + 1 : i + 3]):
                 return None
             buf.append(int(s[i + 1 : i + 3], 16))
             i += 3
@@ -634,7 +634,9 @@ def _parse_gs1_tokens(raw: str) -> tuple[list[tuple[str, str]], str | None]:
 
 
 def _render_gs1_128(doc: str) -> dict[str, Any]:
-    lines = [ln.strip() for ln in doc.replace("\r\n", "\n").replace("\r", "\n").split("\n") if ln.strip() and not ln.strip().startswith("#")]
+    # U+001D is an in-band GS1 delimiter even at the start or end of a record.
+    rows = (ln.strip(" \t") for ln in doc.replace("\r\n", "\n").replace("\r", "\n").split("\n"))
+    lines = [row for row in rows if row and not row.startswith("#")]
     if len(lines) < 2 or lines[0] != "GS1_128":
         return {"task_id": "std-gs1-128-ai-parse", "status": "needs_more_data", "records": [], "errors": ["NO_GS1_STRINGS"]}
     recs, errors = [], []
@@ -886,7 +888,11 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--input", required=True)
     args = parser.parse_args()
-    raw = Path(args.input).read_bytes().decode("utf-8")
+    try:
+        raw = Path(args.input).read_bytes().decode("utf-8")
+    except UnicodeDecodeError:
+        sys.stdout.write("FIX: supply a UTF-8 document.\n")
+        return 1
     try:
         sys.stdout.write(render(raw) + "\n")
         return 0
