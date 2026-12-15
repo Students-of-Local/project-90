@@ -37,6 +37,16 @@ class ScanSessionTests(unittest.TestCase):
         self.assertFalse(session.files)
         self.assertEqual(security.scan_path(self.root), changed)
 
+    def test_bad_first_read_cannot_populate_the_session(self):
+        self.file.write_bytes(b"answer = 4(\n")
+        with security.scan_session() as session:
+            for _ in range(2):
+                report = security.scan_path(self.root)
+                self.assertFalse(report.passed)
+                self.assertEqual(report.findings[0].code, "PY-SYNTAX")
+            self.assertEqual(session.hits, 0)
+            self.assertFalse(session.files)
+
     def test_cache_does_not_cross_names_scopes_or_bypass_directory_caps(self):
         with security.scan_session() as outer:
             security.scan_path(self.root)
@@ -65,19 +75,23 @@ class ScanSessionTests(unittest.TestCase):
         board = self.root / "docs/SCOREBOARD.md"
         commands = [["verify"], ["certify", "conventional-commit"], ["certify", "invoice-extract"],
                     ["scoreboard"], ["build-site", "--out-dir", str(self.root / "site")]]
-        for failure in range(7):
+        for failure in range(8):
             with self.subTest(failure=failure):
                 calls = []
-                board.write_bytes(b"ok\r\n" if failure == 5 else b"ok\n")
+                board.write_bytes({5: b"ok\r\n", 7: b"\xff"}.get(failure, b"ok\n"))
 
                 def invoke(args):
+                    self.assertIsNotNone(security._clean_files.get())
                     calls.append(args)
                     if args == ["scoreboard"]:
-                        print("ok")
+                        print("scoreboard error" if failure == 3 else "ok")
                     return 7 if len(calls) - 1 == failure else 0
 
                 with patch.object(verify_ci, "cli", invoke), patch.object(verify_ci, "repo_root", return_value=self.root), \
-                     redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+                     redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()) as err:
                     code = verify_ci.verify(self.root / "site")
-                self.assertEqual(code, 7 if failure < 5 else int(failure == 5))
-                self.assertEqual(calls, commands[:4 if failure == 5 else failure + 1])
+                self.assertIsNone(security._clean_files.get())
+                if failure == 3:
+                    self.assertIn("scoreboard error", err.getvalue())
+                self.assertEqual(code, 7 if failure < 5 else int(failure in (5, 7)))
+                self.assertEqual(calls, commands[:4 if failure in (5, 7) else failure + 1])

@@ -20,14 +20,16 @@ def verify(out_dir: Path) -> int:
                 return code
         board = io.StringIO()
         with redirect_stdout(board):
-            if code := cli(["scoreboard"]):
-                return code
+            code = cli(["scoreboard"])
+        if code:
+            sys.stderr.write(board.getvalue())
+            return code
         path = repo_root() / "docs" / "SCOREBOARD.md"
         saved = path.read_bytes()
         rendered = board.getvalue().encode("utf-8")
         if saved != rendered:
             diff = difflib.unified_diff(
-                saved.decode("utf-8").splitlines(True), board.getvalue().splitlines(True),
+                saved.decode("utf-8", errors="replace").splitlines(True), board.getvalue().splitlines(True),
                 fromfile=str(path), tofile="generated scoreboard",
             )
             sys.stderr.writelines(diff)
