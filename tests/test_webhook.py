@@ -150,6 +150,7 @@ class _SlowServer:
         self.sock.listen(16)
         self.url = f"http://127.0.0.1:{self.sock.getsockname()[1]}/hook"
         self.stop = threading.Event()
+        self.received = threading.Event()
         self.thread = threading.Thread(target=self._serve, daemon=True)
 
     def _serve(self) -> None:
@@ -163,6 +164,7 @@ class _SlowServer:
     def _hold(self, conn: socket.socket) -> None:
         with conn:
             _read_request(conn)
+            self.received.set()
             reply = b"HTTP/1.1 200 OK\r\n" + b"X-Slow: " + b"a" * 100_000
             for byte in reply if self.drip else ():
                 if self.stop.wait(self.drip):
