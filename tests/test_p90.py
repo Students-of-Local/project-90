@@ -12,6 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
 from p90.backends import LocalBackend, _parse_params_b, strip_think_tags  # noqa: E402
+from p90.security import scan_session  # noqa: E402
 from p90.catalog import build_catalog, evaluate_certification, search_catalog  # noqa: E402
 from p90.cli import build_parser  # noqa: E402
 from p90.runner import _strip_frontmatter  # noqa: E402
@@ -114,6 +115,7 @@ class TestP90Core(unittest.TestCase):
             self.assertIn("0 failures", joined)
             self.assertIn("toaster cap", joined)
 
+    @scan_session()
     def test_search_catalog_finds_certified_skills_first(self) -> None:
         cat = build_catalog(ROOT)
         expected_cert = len([s for s in discover_skills(ROOT) if evaluate_certification(s, ROOT, official=True).certified])
@@ -315,6 +317,7 @@ class TestP90Core(unittest.TestCase):
             self.assertIn("7 across 5 domains", sb2)
             self.assertIn(expected_headline_2, sb2)
 
+    @scan_session()
     def test_repo_outputs_match_computed_stats_and_headline(self) -> None:
         from p90.catalog import (
             format_headline,

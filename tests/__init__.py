@@ -7,8 +7,11 @@ from the environment. Tests that need a webhook set their own fake one.
 """
 
 import os
+import sys
 import tempfile
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 NO_WEBHOOK_DIR = Path(tempfile.mkdtemp(prefix="p90-tests-no-webhook-"))
 NO_WEBHOOK = NO_WEBHOOK_DIR / "agent-webhook.json"
