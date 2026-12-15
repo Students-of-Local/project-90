@@ -166,7 +166,7 @@ class CIShardingTests(unittest.TestCase):
     def test_only_main_can_publish_audit_candidates(self):
         job = self.workflow()["jobs"]["honesty-audit"]
         self.assertEqual(job["permissions"], {"contents": "read", "actions": "read"})
-        checkout, setup, runtime, tests, prepare, restore, audit, upload, warning = job["steps"]
+        checkout, setup, runtime, tests, prepare, restore, audit, upload = job["steps"]
         self.assertIs(checkout["with"]["persist-credentials"], False)
         ready = "steps.audit-python.outputs.ready == 'true' && "
         self.assertEqual(runtime["if"], "runner.environment == 'self-hosted'")
@@ -183,9 +183,10 @@ class CIShardingTests(unittest.TestCase):
         self.assertEqual(upload["uses"], "actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02")
         self.assertEqual(upload["with"]["name"], "p90-audit-${{ github.run_attempt }}-${{ matrix.shard }}")
         self.assertEqual(upload["with"]["path"], "${{ runner.temp }}/p90-out/audit-${{ matrix.shard }}.json")
-        self.assertEqual(upload["with"]["if-no-files-found"], "ignore")
-        self.assertEqual([s for s in job["steps"] if s.get("continue-on-error")], [upload])
-        self.assertEqual(warning["if"], "steps.publish.outcome == 'failure'")
+        self.assertEqual(upload["with"]["if-no-files-found"], "warn")
+        for step in job["steps"]:
+            self.assertNotIn("continue-on-error", step)
+        self.assertLess(job["steps"].index(audit), job["steps"].index(upload))
 
     def test_failed_interpreter_setup_never_enables_evidence(self):
         steps = self.workflow()["jobs"]["honesty-audit"]["steps"]

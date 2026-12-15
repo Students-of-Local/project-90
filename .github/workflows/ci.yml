@@ -168,20 +168,15 @@ jobs:
       - name: Audit every skill's scripts and files for honesty faults
         run: PYTHONPATH=src python3 -m p90 audit-honesty --workers 4 --shard-index ${{ matrix.shard }} --shard-count 8
 
-      # Only publishing optional evidence can fail without changing the audit verdict.
       - name: Publish successful main audit evidence
-        id: publish
         if: steps.audit-python.outputs.ready == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main' && github.run_attempt == '1'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        continue-on-error: true
         timeout-minutes: 2
         with:
           name: p90-audit-${{ github.run_attempt }}-${{ matrix.shard }}
           path: ${{ runner.temp }}/p90-out/audit-${{ matrix.shard }}.json
-          if-no-files-found: ignore
+          if-no-files-found: warn
           retention-days: 3
-      - if: steps.publish.outcome == 'failure'
-        run: echo "::warning::Evidence unavailable. Dependent pull requests will run the full audit."
 
   verify:
     name: "Stage 2: Unit Tests, P90 Certification & Catalog Integrity"
