@@ -30,13 +30,14 @@ class WorkflowContracts(unittest.TestCase):
     def test_verification_runs_once_before_browser_scope(self):
         job = job_blocks(CI.read_text(encoding="utf-8"))["verify"]
         steps = re.split(r"^      - ", job, flags=re.M)[1:]
-        checks = [step for step in steps if "scripts/verify_ci.py" in step]
+        checks = [step for step in steps if "python3 scripts/verify_ci.py" in step]
         self.assertEqual(len(checks), 1)
         self.assertEqual(checks[0].strip().splitlines()[1:], [
             "        run: PYTHONPATH=src python3 scripts/verify_ci.py --out-dir /tmp/p90-site",
         ])
         self.assertTrue(checks[0].startswith("name: "))
         self.assertLess(job.index(checks[0]), job.index("id: site-scope"))
+        self.assertIn('[[ "$path" == "scripts/verify_ci.py" ]]', job.split("id: site-scope")[1])
 
     def test_only_the_optional_browser_cache_is_hosted_only(self):
         verify = job_blocks(CI.read_text(encoding="utf-8"))["verify"]

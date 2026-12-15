@@ -1,5 +1,7 @@
 """Regression checks for exhaustive Stage 2 sharding."""
+import hashlib
 import io
+import re
 import json
 import subprocess
 import tempfile
@@ -187,6 +189,40 @@ class CIShardingTests(unittest.TestCase):
         for step in job["steps"]:
             self.assertNotIn("continue-on-error", step)
         self.assertLess(job["steps"].index(audit), job["steps"].index(upload))
+
+    def test_verified_interpreter_is_private_on_download_and_cache_hit(self):
+        steps = self.workflow()["jobs"]["honesty-audit"]["steps"]
+        runtime, = [s for s in steps if s.get("id") == "audit-python"]
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            binary = home / "python/bin/python3"
+            binary.parent.mkdir(parents=True)
+            binary.write_text('#!/bin/sh\ntest "$1" = -I && test "$2" = -c && echo ok > checked\n')
+            binary.chmod(0o700)
+            fixture = home / "fixture"
+            subprocess.run(["tar", "-czf", fixture, "python"], cwd=home, check=True, timeout=5)
+            digest = hashlib.sha256(fixture.read_bytes()).hexdigest()
+            script = (ROOT / "scripts/ci_audit_python.sh").read_text()
+            (home / "scripts").mkdir()
+            (home / "scripts/ci_audit_python.sh").write_text(
+                re.sub(r"(?m)^digest=[0-9a-f]{64}$", "digest=" + digest, script))
+            curl = home / "curl"
+            curl.write_text('#!/bin/sh\nwhile [ "$#" -gt 1 ]; do if [ "$1" = -o ]; then exec cp "$RUNNER_TEMP/fixture" "$2"; fi; shift; done\nexit 1\n')
+            curl.chmod(0o700)
+            env = dict(PATH=tmp + ":/usr/bin:/bin", RUNNER_TEMP=tmp, RUNNER_ARCH="X64",
+                       RUNNER_OS="Linux", XDG_CACHE_HOME=tmp, GITHUB_REF="refs/heads/main")
+            bins = set()
+            for event in ("push", "pull_request"):
+                dest = home / event
+                env.update(GITHUB_EVENT_NAME=event, GITHUB_PATH=str(dest), GITHUB_OUTPUT=str(dest) + ".out")
+                subprocess.run(["bash", "-ec", runtime["run"]], cwd=home, env=env, check=True, timeout=10)
+                self.assertEqual(dest.with_suffix(".out").read_text(), "ready=true\n")
+                selected = Path(dest.read_text().strip())
+                self.assertTrue((selected.parents[1] / "checked").is_file())
+                self.assertTrue((selected / "python3").is_file())
+                bins.add(selected)
+                curl.write_text("#!/bin/sh\nexit 1\n")
+            self.assertEqual(len(bins), 2)
 
     def test_failed_interpreter_setup_never_enables_evidence(self):
         steps = self.workflow()["jobs"]["honesty-audit"]["steps"]
