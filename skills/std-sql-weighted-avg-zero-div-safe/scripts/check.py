@@ -93,14 +93,6 @@ def _sql_structure(text: str) -> str:
     return "".join(seg if code else " " * len(seg) for code, _, seg in _lex_sql(text))
 
 
-def _no_comments(sql: str) -> str:
-    return "".join(" " if is_cmt else seg for _, is_cmt, seg in _lex_sql(sql))
-
-
-def _map_code(sql: str, fn: Any) -> str:
-    return "".join(fn(seg) if is_code else seg for is_code, _, seg in _lex_sql(sql))
-
-
 
 def _route_task(raw: str) -> str | None:
     s = raw.strip()
@@ -133,7 +125,9 @@ def _check_stmt_heads(sql: Any, pat: re.Pattern[str]) -> bool:
                 if depth == 0 and token == "SELECT":
                     outer_select = True
                 depth += (token == "(") - (token == ")")
-            if not outer_select:
+                if depth < 0:
+                    return False
+            if depth != 0 or not outer_select:
                 return False
     return bool(stmts)
 
@@ -151,12 +145,14 @@ def _v_div(raw: str) -> dict[str, Any]:
     if not _check_stmt_heads(sql, re.compile(r"^(?:WITH|SELECT)\b", re.I)):
         return {"task_id": tid, "status": "invalid", "error": "NOT_A_SELECT_QUERY"}
     bad = {"task_id": tid, "status": "invalid", "error": "UNSUPPORTED_DIVISION"}
+    if "\x00" in sql:
+        return bad
     # Parse each ratio with an independent, anchored operand grammar. Keep
     # literal boundaries visible and never join code across comments.
     layout = []
     blocks = []
     for section, (code, comment, chunk) in enumerate(_lex_sql(sql)):
-        layout.append(chunk if code else (" " if comment else "#") * len(chunk))
+        layout.append(chunk if code else (" " if comment else "\x00") * len(chunk))
         blocks.extend([section] * len(chunk))
     text = "".join(layout)
     tokens = list(re.finditer(r"[A-Za-z_][A-Za-z0-9_.]*|<=|>=|<>|!=|\S", text))
@@ -173,20 +169,76 @@ def _v_div(raw: str) -> dict[str, Any]:
     after = set("AS FROM WHERE GROUP HAVING ORDER LIMIT OFFSET UNION EXCEPT INTERSECT THEN ELSE END ASC DESC AND OR IS BETWEEN ) , ; + - * = < > <= >= <> !=".split())
     keywords = before | after | set("FILTER OVER CASE NOT IN LIKE AT COLLATE".split())
     name = r"[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*"
-    call = r"(?:ABS|AVG|CAST|CEIL|CEILING|COALESCE|COUNT|FLOOR|MAX|MIN|NULLIF|ROUND|SUM)\s*\((?:[^()/#]|\([^()/#]*\))+\)"
-    term = rf"(?:{call}|{name})"
-    ratio = re.compile(rf"(?<![A-Za-z0-9_.])({term})\s*/\s*({term})(?![A-Za-z0-9_.])", re.I | re.ASCII)
-    def allowed(s: str) -> bool:
+    p1 = r"(?:[^()/\x00]|\([^()/\x00]*\))+"
+    p2 = rf"(?:[^()/\x00]|\({p1}\))+"
+    call1 = rf"(?:ABS|AVG|CAST|CEIL|CEILING|COALESCE|COUNT|FLOOR|MAX|MIN|NULLIF|ROUND|SUM)\s*\({p1}\)"
+    cast_wrap = rf"CAST\s*\({p2}\bAS\s+DOUBLE\s+PRECISION\s*\)"
+    nullif_wrap = rf"NULLIF\s*\({p2},\s*0\s*\)"
+    num_term = rf"(?:{cast_wrap}|{call1}|{name})"
+    den_term = rf"(?:{nullif_wrap}|{call1}|{name})"
+    ratio = re.compile(rf"(?<![A-Za-z0-9_.])({num_term})\s*/\s*({den_term})(?![A-Za-z0-9_.])", re.I | re.ASCII)
+
+    def _split_top_commas(body: str) -> list[str]:
+        parts: list[str] = []
+        depth = 0
+        start = 0
+        for idx, ch in enumerate(body):
+            if ch == "(":
+                depth += 1
+            elif ch == ")":
+                depth -= 1
+            elif ch == "," and depth == 0:
+                parts.append(body[start:idx])
+                start = idx + 1
+        parts.append(body[start:])
+        return parts
+
+    def _is_cast_double(s: str) -> bool:
+        if "(" not in s:
+            return False
+        fn, body = s[:-1].split("(", 1)
+        if fn.strip().upper() != "CAST":
+            return False
+        return bool(re.search(r"\bAS\s+DOUBLE\s+PRECISION\s*$", body, re.I)) and bool(re.sub(r"\bAS\s+DOUBLE\s+PRECISION\s*$", "", body, flags=re.I).strip())
+
+    def _is_nullif_zero(s: str) -> bool:
+        if "(" not in s:
+            return False
+        fn, body = s[:-1].split("(", 1)
+        if fn.strip().upper() != "NULLIF":
+            return False
+        parts = _split_top_commas(body.strip())
+        return len(parts) == 2 and bool(parts[0].strip()) and parts[1].strip() == "0"
+
+    def allowed(s: str, *, is_den: bool) -> bool:
         if "(" not in s:
             return s.upper() not in keywords
         fn, body = s[:-1].split("(", 1)
+        fn_up = fn.strip().upper()
         arg = body.strip()
-        if not arg or re.search(r"[:\[\]]|(?<![.\w])(?:FILTER|OVER|CASE|SELECT)(?![.\w])", arg, re.I | re.ASCII):
+        if not arg or re.search(r"[:\[\]\x00]|(?<![.\w])(?:FILTER|OVER|CASE|SELECT)(?![.\w])", arg, re.I | re.ASCII):
             return False
-        if fn.strip().upper() == "NULLIF":
-            flat = re.sub(r"\([^()]*\)", "()", arg)
-            parts = flat.split(",")
-            return len(parts) == 2 and bool(parts[0].strip()) and parts[1].strip() == "0"
+        # Verify nesting cap: max 1 normally, max 2 only for outer CAST(... AS DOUBLE PRECISION)
+        # on numerator or outer NULLIF(..., 0) on denominator.
+        max_nest = 2 if ((not is_den and _is_cast_double(s)) or (is_den and _is_nullif_zero(s))) else 1
+        nest = 0
+        for ch in arg:
+            if ch == "(":
+                nest += 1
+                if nest > max_nest:
+                    return False
+            elif ch == ")":
+                nest -= 1
+                if nest < 0:
+                    return False
+        if nest != 0:
+            return False
+        if fn_up == "NULLIF":
+            parts = _split_top_commas(arg)
+            if len(parts) != 2 or not parts[0].strip() or not parts[1].strip():
+                return False
+            if is_den:
+                return parts[1].strip() == "0"
         return True
 
     edits = []
@@ -199,13 +251,15 @@ def _v_div(raw: str) -> dict[str, Any]:
         if tokens[i - 1][0].upper() not in before or (j + 1 < len(tokens) and tokens[j + 1][0].upper() not in after):
             return bad
         a, b = match.groups()
-        if not allowed(a) or not allowed(b):
+        if not allowed(a, is_den=False) or not allowed(b, is_den=True):
             return bad
-        if not re.match(r"NULLIF\s*\(", b, re.I):
-            b = "NULLIF(" + b + ", 0)"
-        elif re.fullmatch(r"CAST\s*\(.*\bAS\s+DOUBLE\s+PRECISION\s*\)", a, re.I | re.S):
+        num_safe = _is_cast_double(a)
+        den_safe = _is_nullif_zero(b)
+        if num_safe and den_safe:
             continue
-        edits.append((match.start(), match.end(), "CAST(" + a + " AS DOUBLE PRECISION) / " + b))
+        new_a = a if num_safe else "CAST(" + a + " AS DOUBLE PRECISION)"
+        new_b = b if den_safe else "NULLIF(" + b + ", 0)"
+        edits.append((match.start(), match.end(), new_a + " / " + new_b))
     if seen != text.count("/"):
         return bad
     chunks, pos = [], 0
@@ -252,7 +306,7 @@ def check_grade(case_obj: dict[str, Any], output_text: str) -> list[str]:
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(description="Check Suite 19 SQL engineering report")
+    ap = argparse.ArgumentParser(description="Check standalone SQL zero-division safety rewrite report")
     ap.add_argument("phase", nargs="?", choices=("runtime", "grade"))
     ap.add_argument("--mode", choices=("runtime", "grade"))
     ap.add_argument("--case", required=True)

@@ -7,7 +7,7 @@ from decimal import Decimal
 import json
 import re
 import sys
-from typing import Any, Callable
+from typing import Any
 
 TASKS = (
     "std-sql-weighted-avg-zero-div-safe",
@@ -113,14 +113,6 @@ def _sql_structure(sql: str) -> str:
     return "".join(txt if kind == "code" else " " * len(txt) for kind, txt in _tokenize_sql_segments(sql))
 
 
-def _strip_sql_comments(sql: str) -> str:
-    return "".join((" " if kind == "comment" else txt) for kind, txt in _tokenize_sql_segments(sql))
-
-
-def _transform_sql_code(sql: str, fn: Callable[[str], str]) -> str:
-    return "".join((fn(txt) if kind == "code" else txt) for kind, txt in _tokenize_sql_segments(sql))
-
-
 
 def _detect(raw: str) -> str | None:
     s = raw.strip()
@@ -141,18 +133,21 @@ def _find_top_level_keyword(struct: str, kw_pat: re.Pattern[str], start: int = 0
     depth = 0
     i = start
     n = len(struct)
+    found: re.Match[str] | None = None
     while i < n:
         ch = struct[i]
         if ch == "(":
             depth += 1
         elif ch == ")":
-            depth = max(0, depth - 1)
-        elif depth == 0:
+            depth -= 1
+            if depth < 0:
+                return None
+        elif depth == 0 and found is None:
             m = kw_pat.match(struct, i)
             if m:
-                return m
+                found = m
         i += 1
-    return None
+    return found if depth == 0 else None
 
 
 
@@ -188,6 +183,8 @@ def _t_div_safe(raw: str) -> dict[str, Any]:
     # Match a complete ratio between known expression boundaries. A clause,
     # window name or cast suffix must never become a numerator by accident.
     invalid = {"task_id": tid, "status": "invalid", "error": "UNSUPPORTED_DIVISION"}
+    if "\x00" in sql:
+        return invalid
     before = set("SELECT DISTINCT ALL WHEN THEN ELSE AND OR WHERE ON HAVING BY BETWEEN".split())
     after = set("AS FROM WHERE AND OR GROUP HAVING ORDER LIMIT OFFSET UNION EXCEPT INTERSECT THEN ELSE END ASC DESC IS BETWEEN".split())
     calls = set("ABS AVG CAST CEIL CEILING COALESCE COUNT FLOOR MAX MIN NULLIF ROUND SUM".split())
@@ -200,7 +197,7 @@ def _t_div_safe(raw: str) -> dict[str, Any]:
             for match in re.finditer(r"[A-Za-z_][A-Za-z0-9_.]*|<>|<=|>=|!=|\S", text):
                 tokens.append((match[0].upper(), pos + match.start(), pos + match.end(), part))
         elif kind != "comment":
-            tokens.append(("#", pos, pos + len(text), part))
+            tokens.append(("\x00", pos, pos + len(text), part))
         pos += len(text)
     words = [t[0] for t in tokens]
     stack, pairs, divisions = [], {}, []
@@ -219,28 +216,61 @@ def _t_div_safe(raw: str) -> dict[str, Any]:
     if stack:
         return invalid
 
-    def operand(lo: int, hi: int) -> bool:
+    def is_double_cast(lo: int, hi: int) -> bool:
+        return (
+            hi >= lo + 5
+            and words[lo] == "CAST"
+            and words[lo + 1] == "("
+            and pairs.get(lo + 1) == hi
+            and words[hi - 3 : hi] == ["AS", "DOUBLE", "PRECISION"]
+        )
+
+    def is_zero_nullif(lo: int, hi: int) -> bool:
+        if hi < lo + 5 or words[lo] != "NULLIF" or words[lo + 1] != "(" or pairs.get(lo + 1) != hi:
+            return False
+        depth = 0
+        commas: list[int] = []
+        for k in range(lo + 2, hi):
+            w = words[k]
+            if w == "(":
+                depth += 1
+            elif w == ")":
+                depth -= 1
+            elif w == "," and depth == 0:
+                commas.append(k)
+        return commas == [hi - 2] and hi - 2 > lo + 2 and words[hi - 1] == "0"
+
+    def operand(lo: int, hi: int, *, is_den: bool) -> bool:
         if lo < 0 or hi >= len(words) or not ident.fullmatch(sql[tokens[lo][1]:tokens[lo][2]]):
             return False
         if lo == hi:
             return words[lo] not in reserved
-        if words[lo] not in calls or hi <= lo + 2:
+        if words[lo] not in calls or hi <= lo + 2 or pairs.get(lo + 1) != hi:
             return False
+        # Allow one extra nesting level only for an already-applied outer safety wrapper
+        # (CAST(... AS DOUBLE PRECISION) on numerators, NULLIF(..., 0) on denominators)
+        # so rewriting any 1-nested-call query is strictly idempotent.
+        max_nesting = 2 if ((not is_den and is_double_cast(lo, hi)) or (is_den and is_zero_nullif(lo, hi))) else 1
         nesting = 0
         commas = []
         for k in range(lo + 2, hi):
             w = words[k]
             if w == "(":
                 nesting += 1
-                if nesting > 1:
+                if nesting > max_nesting:
                     return False
             elif w == ")":
                 nesting -= 1
             elif w == "," and nesting == 0:
                 commas.append(k)
-            elif w in {"/", ":", "[", "]", "OVER", "FILTER", "CASE", "SELECT"}:
+            elif w in {"\x00", "/", ":", "[", "]", "OVER", "FILTER", "CASE", "SELECT"}:
                 return False
-        return words[lo] != "NULLIF" or (commas == [hi - 2] and hi - 2 > lo + 2 and words[hi - 1] == "0")
+        if words[lo] == "NULLIF":
+            if len(commas) != 1 or commas[0] <= lo + 2 or commas[0] >= hi - 1:
+                return False
+            if is_den:
+                return commas[0] == hi - 2 and words[hi - 1] == "0"
+        return True
 
     chunks, pos, rewrites = [], 0, 0
     for i in divisions:
@@ -254,16 +284,17 @@ def _t_div_safe(raw: str) -> dict[str, Any]:
             return invalid
         if stop + 1 < len(words) and words[stop + 1] not in after | {")", ",", ";", "+", "-", "*", "=", "<", ">", "<=", ">=", "<>", "!="}:
             return invalid
-        if not operand(start, i - 1) or not operand(i + 1, stop):
+        if not operand(start, i - 1, is_den=False) or not operand(i + 1, stop, is_den=True):
             return invalid
         num = sql[tokens[start][1]:tokens[i - 1][2]]
         den = sql[tokens[i + 1][1]:tokens[stop][2]]
-        if words[i + 1] == "NULLIF" and stop > i + 1:
-            if re.fullmatch(r"CAST\s*\(.*\bAS\s+DOUBLE\s+PRECISION\s*\)", num, re.I | re.S):
-                continue
-        else:
-            den = f"NULLIF({den}, 0)"
-        chunks.extend((sql[pos:tokens[start][1]], f"CAST({num} AS DOUBLE PRECISION) / {den}"))
+        num_safe = is_double_cast(start, i - 1)
+        den_safe = is_zero_nullif(i + 1, stop)
+        if num_safe and den_safe:
+            continue
+        new_num = num if num_safe else f"CAST({num} AS DOUBLE PRECISION)"
+        new_den = den if den_safe else f"NULLIF({den}, 0)"
+        chunks.extend((sql[pos:tokens[start][1]], f"{new_num} / {new_den}"))
         pos = tokens[stop][2]
         rewrites += 1
     return {"task_id": tid, "status": "valid", "rewrites": rewrites, "rewritten_sql": "".join(chunks) + sql[pos:]}
@@ -343,7 +374,7 @@ def render(text: str) -> str:
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(description="Render Suite 19 SQL engineering report")
+    ap = argparse.ArgumentParser(description="Render standalone SQL zero-division safety rewrite report")
     ap.add_argument("--input", required=True)
     args = ap.parse_args(argv)
     try:

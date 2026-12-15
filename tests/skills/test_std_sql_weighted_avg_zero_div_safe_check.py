@@ -215,6 +215,87 @@ class TestStandaloneSqlDivSafe(unittest.TestCase):
         r_already = self._checked({"div_audit_sql": "SELECT CAST(clicks AS DOUBLE PRECISION) / NULLIF(impressions, 0) FROM ads"})
         self.assertEqual(r_already["rewrites"], 0)
 
+    def test_pr303_r1_review_regressions_and_idempotency(self) -> None:
+        # spec-standards-F1: half-safe numerator already CAST to DOUBLE PRECISION must not double-wrap
+        half = self._checked({"div_audit_sql": "SELECT CAST(SUM(clicks) AS DOUBLE PRECISION) / impressions FROM ads"})
+        self.assertEqual(half["rewrites"], 1)
+        self.assertEqual(
+            half["rewritten_sql"],
+            "SELECT CAST(SUM(clicks) AS DOUBLE PRECISION) / NULLIF(impressions, 0) FROM ads",
+        )
+        half_again = self._checked({"div_audit_sql": half["rewritten_sql"]})
+        self.assertEqual(half_again["rewrites"], 0)
+        self.assertEqual(half_again["rewritten_sql"], half["rewritten_sql"])
+
+        # spec-standards-F2 + security-blast-F2: unmatched ')' in WITH must return identical NOT_A_SELECT_QUERY
+        for bad_with in (
+            "WITH x AS (SELECT 1)) SELECT 1",
+            "WITH a AS (SELECT 1)) SELECT 1",
+            "WITH a AS (SELECT 1) SELECT 1)",
+            "WITH a AS (SELECT 1 SELECT 1",
+        ):
+            out = self._checked({"div_audit_sql": bad_with}, "invalid")
+            self.assertEqual(out["error"], "NOT_A_SELECT_QUERY", bad_with)
+
+        # spec-standards-F3: numerator NULLIF with non-zero sentinel allowed; denominator non-zero still rejected
+        num_nullif = self._checked({"div_audit_sql": "SELECT NULLIF(score, -1) / attempts FROM exams"})
+        self.assertEqual(num_nullif["rewrites"], 1)
+        self.assertEqual(
+            num_nullif["rewritten_sql"],
+            "SELECT CAST(NULLIF(score, -1) AS DOUBLE PRECISION) / NULLIF(attempts, 0) FROM exams",
+        )
+        num_nullif_again = self._checked({"div_audit_sql": num_nullif["rewritten_sql"]})
+        self.assertEqual(num_nullif_again["rewrites"], 0)
+        self.assertEqual(
+            self._checked({"div_audit_sql": "SELECT score / NULLIF(attempts, -1) FROM exams"}, "invalid")["error"],
+            "UNSUPPORTED_DIVISION",
+        )
+        self.assertEqual(
+            self._checked({"div_audit_sql": "SELECT NULLIF(score) / attempts FROM exams"}, "invalid")["error"],
+            "UNSUPPORTED_DIVISION",
+        )
+
+        # security-blast-F1: '#' operator in code accepted consistently; quoted literal inside operand rejected consistently
+        hash_op = self._checked({"div_audit_sql": "SELECT SUM(a # b) / c FROM t"})
+        self.assertEqual(hash_op["rewrites"], 1)
+        self.assertEqual(
+            hash_op["rewritten_sql"],
+            "SELECT CAST(SUM(a # b) AS DOUBLE PRECISION) / NULLIF(c, 0) FROM t",
+        )
+        quoted_in_op = self._checked({"div_audit_sql": "SELECT SUM(COALESCE(a, '0')) / b FROM t"}, "invalid")
+        self.assertEqual(quoted_in_op["error"], "UNSUPPORTED_DIVISION")
+        nul_in_sql = self._checked({"div_audit_sql": "SELECT a\x00 / b FROM t"}, "invalid")
+        self.assertEqual(nul_in_sql["error"], "UNSUPPORTED_DIVISION")
+
+        # architect-F1: strict idempotency on 1-nested-call inputs (numerator & denominator), while non-wrapper 2-nested stays rejected
+        for nested_q in (
+            "SELECT SUM(COALESCE(q,0))/COUNT(*) FROM vals",
+            "SELECT a / COALESCE(SUM(b), 0) FROM t",
+            "SELECT SUM(COALESCE(a, 0)) / COALESCE(SUM(b), 0) FROM t",
+        ):
+            first = self._checked({"div_audit_sql": nested_q})
+            self.assertEqual(first["rewrites"], 1, nested_q)
+            second = self._checked({"div_audit_sql": first["rewritten_sql"]})
+            self.assertEqual(second["rewrites"], 0, nested_q)
+            self.assertEqual(second["rewritten_sql"], first["rewritten_sql"], nested_q)
+
+        for over_nested in (
+            "SELECT SUM(ABS(COALESCE(a, 0))) / b FROM t",
+            "SELECT a / SUM(ABS(COALESCE(b, 0))) FROM t",
+            "SELECT CAST(SUM(ABS(COALESCE(a, 0))) AS DOUBLE PRECISION) / b FROM t",
+            "SELECT CAST(SUM(COALESCE(a, 0)) AS INTEGER) / b FROM t",
+        ):
+            out = self._checked({"div_audit_sql": over_nested}, "invalid")
+            self.assertEqual(out["error"], "UNSUPPORTED_DIVISION", over_nested)
+
+        # SQLite execution proof for in-scope rewritten queries including NULLIF(score, -1) and nested idempotent pass
+        db = sqlite3.connect(":memory:")
+        self.addCleanup(db.close)
+        db.execute("CREATE TABLE exams(score INT, attempts INT)")
+        db.executemany("INSERT INTO exams VALUES (?, ?)", [(90, 4), (-1, 2), (50, 0)])
+        q_exec = self._checked({"div_audit_sql": "SELECT NULLIF(score, -1) / attempts FROM exams ORDER BY attempts DESC"})["rewritten_sql"]
+        self.assertEqual(db.execute(q_exec).fetchall(), [(22.5,), (None,), (None,)])
+
 
 if __name__ == "__main__":
     unittest.main()
