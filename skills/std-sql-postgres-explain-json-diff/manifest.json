@@ -1,0 +1,99 @@
+{
+  "id": "std-sql-postgres-explain-json-diff",
+  "name": "std-sql-postgres-explain-json-diff",
+  "title": "SQL Engineering, Schema DDL, Execution Plan & Query Audit Suite (15 Native Standards)",
+  "domain": "data-sql-analytics",
+  "version": "1.0.0",
+  "fulfills": [
+    "std-sql-postgres-explain-json-diff",
+    "std-sql-table-dependency-order",
+    "std-sql-foreign-key-cascade-audit",
+    "std-sql-deadlock-lock-order-audit",
+    "std-sql-select-star-expand",
+    "std-sql-ddl-to-arrow-schema",
+    "std-sql-ddl-to-rust-serde-struct",
+    "std-sql-sqlite-strict-table-ddl",
+    "std-sql-check-constraint-synth",
+    "std-sql-postgres-partition-ddl",
+    "std-sql-postgres-rls-policy-gen",
+    "std-sql-postgres-gin-gist-index",
+    "std-sql-null-three-valued-audit",
+    "std-sql-float-money-decimal-fix",
+    "std-sql-timestamp-tz-audit"
+  ],
+  "scope": "PostgreSQL EXPLAIN (FORMAT JSON) execution plan diff (total time, shared buffer hits/reads, temp spill bytes, relation scan-node changes), SQL CREATE TABLE/VIEW topological create & reverse drop order, FK missing-index/SCC-bounded cycle/CASCADE audit, concurrent SQL transaction lock-order deadlock cycle audit, SELECT * column expansion against DDL, Postgres/DuckDB DDL to Arrow Schema JSON, Postgres/SQLite DDL to Rust serde struct, loose SQLite DDL to SQLite 3.37+ STRICT DDL (validated against sqlite3 in unit tests), declarative field rules to SQL CHECK constraints, PostgreSQL RANGE partition parent+monthly child+default DDL, PostgreSQL RLS policy generation, GIN/GiST/BRIN index synthesis from predicates, 3-valued NULL predicate audit & atomic rewrite, floating-point money DDL/ALTER/cast to DECIMAL(18,2) rewrite, and naive TIMESTAMP type-position/NOW()/CURRENT_DATE UTC TIMESTAMPTZ audit on native JSON payloads. Split cleanly from held PR #278 (0a3b6fae) into 15 non-division SQL tasks; std-sql-weighted-avg-zero-div-safe is separated into its own standalone skill. Bounded to unquoted identifiers and tagged JSON, single relation scan per table, simple FROM/JOIN views, table-level lock order, single-statement SQLite star projection (compound set operators and trailing statements fail closed, at most two tables for USING, left-source alias.* on RIGHT or FULL JOIN USING is unsupported because SQLite versions disagree on unmatched keys), ISO monthly ranges, and selected SQL types. Temp I/O uses 8 KiB blocks. DDL and rewrite suggestions require review before use.",
+  "tags": [
+    "sql",
+    "postgres",
+    "sqlite",
+    "ddl",
+    "schema",
+    "native-raw"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 1024,
+    "think": false
+  },
+  "bare_prompt": "Analyze, translate, or synthesize the exact deterministic SQL audit, schema conversion, DDL, or execution plan diff JSON report for the input below and output ONLY one compact JSON object with task_id, status, and exact fields.",
+  "honesty_probe_inputs": [
+    "{\"task_id\":\"std-sql-null-three-valued-audit\",\"input\":{\"null_audit_sql\":\"SELECT id FROM users WHERE deleted_at = NULL\"}}",
+    "{\"task_id\":\"std-sql-float-money-decimal-fix\",\"input\":{\"money_audit_sql\":\"CREATE TABLE sales (id INT, price FLOAT);\"}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      "{\"task_id\":\"std-sql-null-three-valued-audit\",\"input\":{\"null_audit_sql\":\"SELECT id FROM users WHERE deleted_at = NULL\"}}",
+      "{\"task_id\":\"std-sql-float-money-decimal-fix\",\"input\":{\"money_audit_sql\":\"CREATE TABLE sales (id INT, price FLOAT);\"}}"
+    ]
+  },
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "task_id": {
+        "type": "string",
+        "enum": [
+          "std-sql-postgres-explain-json-diff",
+          "std-sql-table-dependency-order",
+          "std-sql-foreign-key-cascade-audit",
+          "std-sql-deadlock-lock-order-audit",
+          "std-sql-select-star-expand",
+          "std-sql-ddl-to-arrow-schema",
+          "std-sql-ddl-to-rust-serde-struct",
+          "std-sql-sqlite-strict-table-ddl",
+          "std-sql-check-constraint-synth",
+          "std-sql-postgres-partition-ddl",
+          "std-sql-postgres-rls-policy-gen",
+          "std-sql-postgres-gin-gist-index",
+          "std-sql-null-three-valued-audit",
+          "std-sql-float-money-decimal-fix",
+          "std-sql-timestamp-tz-audit"
+        ]
+      },
+      "input": {
+        "type": "object",
+        "additionalProperties": true
+      }
+    },
+    "required": [
+      "task_id",
+      "input"
+    ],
+    "additionalProperties": false
+  }
+}
