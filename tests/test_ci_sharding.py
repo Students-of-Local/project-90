@@ -112,7 +112,7 @@ class CIShardingTests(unittest.TestCase):
         for name in ("security-and-virus-scan", "lease-check", "verify", "unit-tests", "honesty-audit"):
             with self.subTest(job=name):
                 checkout, = [s for s in jobs[name]["steps"] if s.get("uses", "").startswith("actions/checkout@")]
-                expected = 1 if name in ("unit-tests", "honesty-audit") else 0
+                expected = {"unit-tests": 1, "honesty-audit": 2}.get(name, 0)
                 self.assertEqual(checkout["with"]["fetch-depth"], expected)
 
     def test_rollup_requires_each_gate(self):
@@ -152,9 +152,33 @@ class CIShardingTests(unittest.TestCase):
             self.assertNotIn("needs", job)
             self.assertIs(job["strategy"]["fail-fast"], False)
             self.assertEqual(job["strategy"]["matrix"], {"shard": list(range(8))})
-            step = job["steps"][-1]
+            step, = [s for s in job["steps"] if s.get("run", "").startswith(command)]
+            self.assertNotIn("if", step)
+            self.assertNotIn("continue-on-error", step)
+            self.assertNotIn("continue-on-error", job)
             self.assertEqual(step["run"], command + " --shard-index ${{ matrix.shard }} --shard-count 8")
             if name == "unit-tests":
                 self.assertEqual(step["env"]["P90_REQUIRE_SDK"], "1")
         self.assertNotIn("needs", jobs["verify"])
         self.assertIn("verify", jobs["check"]["needs"])
+
+    def test_only_main_can_publish_audit_candidates(self):
+        job = self.workflow()["jobs"]["honesty-audit"]
+        self.assertEqual(job["permissions"], {"contents": "read", "actions": "read"})
+        checkout, setup, tests, prepare, restore, audit, upload, warning = job["steps"]
+        self.assertIs(checkout["with"]["persist-credentials"], False)
+        self.assertEqual(tests["if"], "matrix.shard == 0")
+        self.assertIn("tests/ci_audit_proofs.test.cjs", tests["with"]["script"])
+        self.assertEqual(restore["uses"], "actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd")
+        self.assertIn("scripts/ci_audit_proofs.cjs", restore["with"]["script"])
+        self.assertEqual(restore["if"], "github.event_name == 'pull_request' && github.base_ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository")
+        push = "github.event_name == 'push' && github.ref == 'refs/heads/main' && github.run_attempt == '1'"
+        self.assertEqual(prepare["if"], push)
+        self.assertIn('P90_PROOF_OUT_DIR=$RUNNER_TEMP/p90-out', prepare["run"])
+        self.assertEqual(upload["if"], push)
+        self.assertEqual(upload["uses"], "actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02")
+        self.assertEqual(upload["with"]["name"], "p90-audit-${{ github.run_attempt }}-${{ matrix.shard }}")
+        self.assertEqual(upload["with"]["path"], "${{ runner.temp }}/p90-out/audit-${{ matrix.shard }}.json")
+        self.assertEqual(upload["with"]["if-no-files-found"], "ignore")
+        self.assertEqual([s for s in job["steps"] if s.get("continue-on-error")], [upload])
+        self.assertEqual(warning["if"], "steps.publish.outcome == 'failure'")
