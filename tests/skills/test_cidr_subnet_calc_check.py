@@ -34,6 +34,63 @@ ALL = DEV + HELDOUT
 
 
 class TestSuite04Contract(unittest.TestCase):
+    def _checked(self, tid, doc):
+        output = RENDER.render(f"TASK: {tid}\nBEGIN_DOC\n{doc}\nEND_DOC")
+        self.assertEqual(CHECK.check_runtime(doc, output), [])
+        return json.loads(output)
+
+    def test_lei_token_boundaries(self):
+        token = "254900OPPU84GM83MG36"
+        for invalid in (token + "-BAD", "REF-" + token, token + "-001"):
+            with self.subTest(invalid=invalid):
+                doc = "LEI_FILING\nCounterparty LEI: " + invalid
+                out = self._checked("lei-validate-extract", doc)
+                self.assertEqual((out["total"], out["valid_count"]), (1, 0))
+                self.assertEqual(out["records"][0]["lei"], invalid)
+                self.assertEqual(self._checked("lei-validate-extract", "LEI_FILING\nRef " + invalid)["total"], 0)
+                distinct = self._checked("lei-validate-extract", doc + "\nAlso (" + token + ")")
+                self.assertEqual((distinct["total"], distinct["valid_count"]), (2, 1))
+
+    def test_oversized_decimal_fields(self):
+        digits = "9" * 4301
+        for tid, doc, err in [
+            ("cidr-subnet-calc", "CIDR_PLAN\nBLOCK: 1.2.3." + digits + "/24", "INVALID_CIDR_BLOCK"),
+            ("cidr-subnet-calc", "CIDR_PLAN\nBLOCK: 1.2.3.4/" + digits, "INVALID_CIDR_BLOCK"),
+            ("cidr-subnet-calc", "CIDR_PLAN\nBLOCK: 192.0.2.0/24\nSUBNET: app " + digits, "INVALID_SUBNET_REQUEST"),
+            ("ipv6-canonical-text", "IPV6_LITERALS\n::1/" + digits, "INVALID_IPV6_PREFIX"),
+            ("ipv6-canonical-text", "IPV6_LITERALS\n::ffff:1.2.3." + digits, "INVALID_IPV6_LITERAL"),
+        ]:
+            with self.subTest(err=err):
+                out = self._checked(tid, doc)
+                self.assertEqual(out["status"], "invalid")
+                self.assertIn(err, out["errors"])
+
+    def test_range_and_roundtrip_guards(self):
+        plan = self._checked("cidr-subnet-calc", "CIDR_PLAN\nBLOCK: 192.0.2.0/24\nSUBNET: a 7\nSUBNET: b 5")
+        a, b = plan["vlsm_allocations"]
+        self.assertTrue(CHECK._consistent(plan))
+        b["network"] = a["network"]
+        self.assertFalse(CHECK._consistent(plan))
+        item = self._checked("ipv6-canonical-text", "IPV6_LITERALS\n2001:db8::2")
+        item["records"][0]["canonical"] = "2001:db8::1"
+        self.assertFalse(CHECK._consistent(item))
+
+    def test_comment_prefixed_route(self):
+        doc = "   # export\r\n\r\n # second\r\nCIDR_PLAN\r\nBLOCK: 192.0.2.0/24"
+        self.assertEqual(self._checked("cidr-subnet-calc", doc)["status"], "valid")
+        for tid in MANIFEST["fulfills"][1:]:
+            output = RENDER.render(f"TASK: {tid}\nBEGIN_DOC\n{doc}\nEND_DOC")
+            self.assertTrue(CHECK.check_runtime(doc, output))
+        for tid in ([], {}):
+            self.assertTrue(CHECK.check_runtime(doc, json.dumps({"task_id": tid})))
+
+    def test_labeled_issn(self):
+        for label in ("ISSN: ", "ISSN-L:", "ISSN-L : ", "ISSN "):
+            with self.subTest(label=label):
+                out = self._checked("issn-check-digit", "ISSN_RECORDS\n" + label + "0317-8471")
+                self.assertEqual(out["valid_count"], 1)
+                self.assertEqual(out["records"][0]["canonical"], "0317-8471")
+
     def test_manifest_and_probes(self):
         self.assertEqual(MANIFEST["id"], "cidr-subnet-calc")
         self.assertEqual(len(MANIFEST["fulfills"]), 12)
@@ -48,7 +105,7 @@ class TestSuite04Contract(unittest.TestCase):
 
     def test_splits_disjoint_and_zero_proxies(self):
         self.assertEqual(len(DEV), 36)
-        self.assertEqual(len(HELDOUT), 36)
+        self.assertEqual(len(HELDOUT), 60)
         dev_in = {c["input"] for c in DEV}
         held_in = {c["input"] for c in HELDOUT}
         self.assertFalse(dev_in & held_in)
@@ -56,16 +113,16 @@ class TestSuite04Contract(unittest.TestCase):
         self.assertEqual(len(held_in), len(HELDOUT))
         for c in ALL:
             self.assertFalse(c["input"].startswith("Task:"))
-        for split in (DEV, HELDOUT):
+        for split, size in ((DEV, 3), (HELDOUT[:36], 3), (HELDOUT[36:], 2)):
             counts = {}
             for c in split:
                 tid = c["expected"]["task_id"]
                 counts[tid] = counts.get(tid, 0) + 1
             self.assertEqual(set(counts.keys()), set(MANIFEST["fulfills"]))
             for tid, n in counts.items():
-                self.assertEqual(n, 3, tid)
+                self.assertEqual(n, size, tid)
 
-    def test_all_72_cases_cli_round_trip(self):
+    def test_all_96_cases_cli_round_trip(self):
         with tempfile.TemporaryDirectory() as tmp:
             work = Path(tmp)
             for case in ALL:

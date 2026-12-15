@@ -37,14 +37,14 @@ _MAC_HYPHEN_RE = re.compile(r"^(?:[0-9A-Fa-f]{2}-){5}[0-9A-Fa-f]{2}$", re.ASCII)
 _MAC_CISCO_RE = re.compile(r"^(?:[0-9A-Fa-f]{4}\.){2}[0-9A-Fa-f]{4}$", re.ASCII)
 _MAC_BARE_RE = re.compile(r"^[0-9A-Fa-f]{12}$", re.ASCII)
 _ISBN_ALLOWED_RE = re.compile(r"^[0-9Xx -]+$", re.ASCII)
-_ISSN_PREFIX_RE = re.compile(r"(?i)^ISSN(?:-L)?\s+", re.ASCII)
+_ISSN_PREFIX_RE = re.compile(r"(?i)^ISSN(?:-L)?(?:\s*:\s*|\s+)", re.ASCII)
 _ISSN_BODY_RE = re.compile(r"^(\d{4})[- ]?(\d{3})([0-9Xx])$", re.ASCII)
 _GTIN_ALLOWED_RE = re.compile(r"^[0-9 -]+$", re.ASCII)
 _IBAN_CHARS_RE = re.compile(r"^[A-Z]{2}[0-9]{2}[A-Z0-9]+$", re.ASCII)
 _ISIN_RE = re.compile(r"^([A-Z]{2})([A-Z0-9]{9})([0-9])$", re.ASCII)
 _LEI_STRICT_RE = re.compile(r"^[0-9A-Z]{18}[0-9]{2}$", re.ASCII)
 _LEI_LABEL_RE = re.compile(r"(?i)\bLEI\s*[:=]\s*([A-Za-z0-9-]+)", re.ASCII)
-_LEI_TOKEN_RE = re.compile(r"(?<![A-Za-z0-9])[A-Z0-9]{18}[0-9]{2}(?![A-Za-z0-9])", re.ASCII)
+_LEI_TOKEN_RE = re.compile(r"(?<![A-Za-z0-9-])[A-Z0-9]{18}[0-9]{2}(?![A-Za-z0-9-])", re.ASCII)
 _NPI_ALLOWED_RE = re.compile(r"^[0-9 -]+$", re.ASCII)
 _NDC_PREFIX_RE = re.compile(r"(?i)^NDC\s*[: ]?\s*", re.ASCII)
 _NDC_SEG_RE = re.compile(r"^(\d+)-(\d+)-(\d+)$", re.ASCII)
@@ -136,7 +136,7 @@ def _parse_ipv4_strict(raw: str) -> int | None:
         return None
     acc = 0
     for part in parts:
-        if not _ASCII_INT_RE.fullmatch(part):
+        if len(part) > 3 or not _ASCII_INT_RE.fullmatch(part):
             return None
         val = int(part)
         if val > 255:
@@ -198,7 +198,7 @@ def _render_cidr(doc: str) -> dict[str, Any]:
             blocks.append(ln[len("BLOCK:") :].strip())
         elif ln.startswith("SUBNET:"):
             parts = ln[len("SUBNET:") :].strip().split()
-            if len(parts) != 2 or not _ASCII_INT_RE.fullmatch(parts[1]) or int(parts[1]) < 1:
+            if len(parts) != 2 or len(parts[1]) > 10 or not _ASCII_INT_RE.fullmatch(parts[1]) or int(parts[1]) < 1:
                 errors.append("INVALID_SUBNET_REQUEST")
                 continue
             name, hosts = parts[0], int(parts[1])
@@ -232,7 +232,7 @@ def _render_cidr(doc: str) -> dict[str, Any]:
         }
     ip_s, pref_s = raw_block.split("/", 1)
     ip_int = _parse_ipv4_strict(ip_s)
-    if ip_int is None or not _ASCII_INT_RE.fullmatch(pref_s) or int(pref_s) > 32:
+    if ip_int is None or len(pref_s) > 2 or not _ASCII_INT_RE.fullmatch(pref_s) or int(pref_s) > 32:
         errors.append("INVALID_CIDR_BLOCK")
         return {
             "task_id": "cidr-subnet-calc",
@@ -448,7 +448,7 @@ def _render_ipv6(doc: str) -> dict[str, Any]:
                 invalid_count += 1
                 continue
             addr_part, pref_s = raw.split("/", 1)
-            if not _ASCII_INT_RE.fullmatch(pref_s) or int(pref_s) > 128:
+            if len(pref_s) > 3 or not _ASCII_INT_RE.fullmatch(pref_s) or int(pref_s) > 128:
                 records.append({"raw": raw, "valid": False, "canonical": None, "expanded": None, "prefix_len": None, "error": "INVALID_IPV6_PREFIX"})
                 errors.append("INVALID_IPV6_PREFIX")
                 invalid_count += 1
