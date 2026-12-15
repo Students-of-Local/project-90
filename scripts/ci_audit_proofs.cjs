@@ -1,89 +1,77 @@
-// Only transport candidate evidence. The audit must still check every input.
-const { createHash } = require('node:crypto');
-const { execFileSync } = require('node:child_process');
-const { mkdtempSync, realpathSync, writeFileSync } = require('node:fs');
-const { isAbsolute, join } = require('node:path');
+// Step names are candidates only. Python independently reconstructs every receipt.
+const fs = require('node:fs');
+const path = require('node:path');
+const {execFileSync} = require('node:child_process');
+const prefix = 'P90 audit v1 ';
+const good = item => item.status === 'completed' && item.conclusion === 'success';
+const id = n => Number.isSafeInteger(n) && n > 0;
+function check(value) { if (!value) throw Error('unverified audit'); }
+function one(items) { check(items.length === 1); return items[0]; }
 
-function requireMatch(condition) {
-  if (!condition) throw Error('ineligible evidence');
+function digest(jobs, i) {
+  const job = one(jobs.filter(j => j.name === `Stage 2b: Honesty Audit (shard ${i}/8)`));
+  const steps = job.steps;
+  check(good(job) && steps.every((s, k) => id(s.number) && (!k || steps[k-1].number < s.number)));
+  const audit = one(steps.filter(s => s.name === "Audit every skill's scripts and files for honesty faults"));
+  const compute = one(steps.filter(s => s.name === 'Compute exhaustive receipt digest'));
+  const marker = one(steps.filter(s => s.name.startsWith(prefix)));
+  check([audit, compute, marker].every(good) && audit.number < compute.number && compute.number < marker.number);
+  const match = /^P90 audit v1 ([0-7]) ([a-f0-9]{64})$/.exec(marker.name);
+  check(match && Number(match[1]) === i);
+  return match[2];
 }
 
-// Never extract archive paths. Bound both the transport and the decoded file.
-const unpack = `
-import io, stat, sys, zipfile
-with zipfile.ZipFile(io.BytesIO(sys.stdin.buffer.read())) as z:
-    entry, = z.infolist()
-    if (entry.orig_filename != sys.argv[1] or not 0 < entry.file_size <= 1048576
-            or stat.S_IFMT(entry.external_attr >> 16) not in (0, stat.S_IFREG)):
-        sys.exit(1)
-    data = z.read(entry)
-    if len(data) != entry.file_size:
-        sys.exit(1)
-    sys.stdout.buffer.write(data)
-`;
-
-async function restore({github, context, core}, temp = process.env.RUNNER_TEMP) {
-  try {
-    requireMatch(isAbsolute(temp) && realpathSync(temp) === temp &&
-      !temp.startsWith(process.cwd() + '/') && temp !== process.cwd());
-    const {repository, pull_request: pr} = context.payload;
-    const sha = pr.base.sha;
-    const repo = context.repo;
-    const same = r => Number.isSafeInteger(repository.id) && r?.id === repository.id && r.full_name === repository.full_name;
-    requireMatch(context.eventName === 'pull_request' && context.ref === 'refs/pull/' + pr.number + '/merge' &&
-      Number.isSafeInteger(pr.number) && pr.base.ref === 'main' &&
-      same(pr.base.repo) && same(pr.head.repo) && /^[a-f0-9]{40}$/.test(sha) &&
-      repository.full_name === repo.owner + '/' + repo.repo);
-    const signal = AbortSignal.timeout(15000);
-    const opts = {...repo, request: {signal, timeout: 5000}};
-    const api = github.rest.actions;
-    async function select() {
-      const {data} = await api.listWorkflowRuns({...opts, workflow_id: 'ci.yml',
-        event: 'push', branch: 'main', head_sha: sha, per_page: 2});
-      const [run] = data.workflow_runs;
-      requireMatch(data.total_count === 1 && data.workflow_runs.length === 1 &&
-        Number.isSafeInteger(run.id) && run.run_attempt === 1 &&
-        run.path === '.github/workflows/ci.yml' && run.event === 'push' &&
-        run.head_branch === 'main' && run.head_sha === sha &&
-        same(run.repository) && same(run.head_repository) &&
-        run.status === 'completed' && run.conclusion === 'success');
-      return run.id;
-    }
-    const id = await select();
-    const {data} = await api.listWorkflowRunArtifacts({...opts, run_id: id, per_page: 100});
-    const artifacts = data.artifacts.filter(a => a.name.startsWith('p90-audit-'));
-    requireMatch(data.total_count === data.artifacts.length && artifacts.length === 8 &&
-      new Set(artifacts.map(a => a.id)).size === 8);
-    const dir = mkdtempSync(join(temp, 'p90-base-'));
-    for (let i = 0; i < 8; i++) {
-      const a = artifacts.find(x => x.name === 'p90-audit-1-' + i);
-      requireMatch(a && !signal.aborted);
-      const run = a.workflow_run;
-      requireMatch(Number.isSafeInteger(a.id) && a.expired === false &&
-        a.size_in_bytes > 0 && a.size_in_bytes <= 1100000 &&
-        run.id === id && run.repository_id === repository.id &&
-        run.head_repository_id === repository.id && run.head_branch === 'main' && run.head_sha === sha);
-      const response = await api.downloadArtifact({...opts, artifact_id: a.id, archive_format: 'zip'});
-      const bytes = Buffer.from(response.data);
-      requireMatch(bytes.length === a.size_in_bytes &&
-        'sha256:' + createHash('sha256').update(bytes).digest('hex') === a.digest);
-      const file = 'audit-' + i + '.json';
-      const body = execFileSync('python3', ['-I', '-c', unpack, file],
-        {input: bytes, timeout: 2000, maxBuffer: 1048576, env: {PATH: process.env.PATH},
-         stdio: ['pipe', 'pipe', 'pipe']});
-      const record = JSON.parse(body.toString('utf8'));
-      requireMatch(record.version === 1 && record.repository === repository.full_name.toLowerCase() &&
-        record.shard === i && record.count === 8 && record.sha === sha &&
-        record.mode === 'exhaustive' && record.passed === true);
-      writeFileSync(join(dir, file), body, {flag: 'wx', mode: 0o600});
-    }
-    requireMatch(await select() === id && !signal.aborted);
-    core.exportVariable('P90_BASE_SHA', sha);
-    core.exportVariable('P90_BASE_PROOF_DIR', dir);
-    core.info('Staged eight audit candidates from main run ' + id + '. Input validation still required.');
-  } catch {
-    core.info('No complete trusted audit evidence. Running the full shard.');
+async function candidates(github, context, root) {
+  const {repository, pull_request: pr} = context.payload;
+  const {owner, repo} = context.repo;
+  const same = r => r.id === repository.id && r.full_name === repository.full_name;
+  check(id(repository.id) && repository.full_name === owner+'/'+repo && repository.full_name.toLowerCase() === 'students-of-local/project-90');
+  check(context.eventName === 'pull_request' && id(pr.number) && context.ref === `refs/pull/${pr.number}/merge`);
+  check(pr.base.ref === 'main' && same(pr.head.repo) && same(pr.base.repo));
+  const parents = execFileSync('git', ['--no-replace-objects', 'rev-list', '--parents', '-1', 'HEAD'],
+    {cwd: root, timeout: 3000, encoding: 'utf8', stdio: ['ignore','pipe','ignore']}).trim().split(' ');
+  const sha = parents[1];
+  check(parents.length === 3 && parents[0] === context.sha && parents[2] === pr.head.sha);
+  check(sha === pr.base.sha && /^[0-9a-f]{40}$/.test(sha));
+  const signal = AbortSignal.timeout(15000);
+  const opts = {owner, repo, request: {timeout: 5000, signal}};
+  async function select() {
+    const {data} = await github.rest.actions.listWorkflowRuns({...opts, workflow_id: 'ci.yml',
+      event: 'push', branch: 'main', head_sha: sha, per_page: 2});
+    const run = one(data.workflow_runs);
+    check(data.total_count === 1 && id(run.id) && id(run.workflow_id) && run.path === '.github/workflows/ci.yml');
+    check(run.run_attempt === 1 && run.event === 'push' && run.head_branch === 'main' && run.head_sha === sha);
+    check(same(run.repository) && same(run.head_repository) && good(run));
+    return run;
   }
+  const run = await select();
+  const {data} = await github.request('GET /repos/{owner}/{repo}/actions/runs/{run_id}/attempts/{attempt_number}/jobs',
+    {...opts, run_id: run.id, attempt_number: 1, per_page: 100});
+  const jobs = data.jobs;
+  check(data.total_count === jobs.length && jobs.length <= 100 && new Set(jobs.map(j => j.id)).size === jobs.length);
+  check(jobs.every(j => id(j.id) && j.run_id === run.id && j.run_attempt === 1 &&
+    j.head_sha === sha && j.head_branch === 'main' && j.workflow_name === 'CI'));
+  check(good(one(jobs.filter(j => j.name === 'check'))));
+  check(jobs.filter(j => j.name.startsWith('Stage 2b:')).length === 8);
+  check(jobs.flatMap(j => j.steps).filter(s => s.name.startsWith(prefix)).length === 8);
+  const hashes = Array.from({length: 8}, (_, i) => digest(jobs, i));
+  const final = await select(); // A rerun may have started during lookup.
+  check(new Set(hashes).size === 8 && !signal.aborted && final.id === run.id && final.workflow_id === run.workflow_id);
+  return {sha, hashes};
 }
 
-module.exports = restore;
+exports.stage = async function ({github, context, core}, root = process.cwd(), temp = process.env.RUNNER_TEMP) {
+  let result, dir;
+  try {
+    check(path.isAbsolute(temp) && fs.realpathSync(temp) === temp && !temp.startsWith(root+'/') && temp !== root);
+    result = await candidates(github, context, root);
+    dir = fs.mkdtempSync(path.join(temp, 'p90-base-'));
+    result.hashes.forEach((hash, i) => fs.writeFileSync(path.join(dir, `audit-${i}.sha256`), hash, {flag: 'wx', mode: 0o600}));
+  } catch {
+    core.warning('Main audit evidence unavailable or ambiguous. Run the full shard.');
+    return;
+  }
+  core.exportVariable('P90_BASE_SHA', result.sha);
+  core.exportVariable('P90_BASE_PROOF_DIR', dir);
+  core.info('Eight main audit digests staged for CLI validation.');
+};

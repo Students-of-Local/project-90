@@ -168,7 +168,7 @@ class CIShardingTests(unittest.TestCase):
     def test_only_main_can_publish_audit_candidates(self):
         job = self.workflow()["jobs"]["honesty-audit"]
         self.assertEqual(job["permissions"], {"contents": "read", "actions": "read"})
-        checkout, setup, runtime, tests, prepare, restore, audit, upload = job["steps"]
+        checkout, setup, runtime, tests, prepare, restore, audit, compute, marker = job["steps"]
         self.assertIs(checkout["with"]["persist-credentials"], False)
         ready = "steps.audit-python.outputs.ready == 'true' && "
         self.assertEqual(runtime["if"], "runner.environment == 'self-hosted'")
@@ -181,14 +181,17 @@ class CIShardingTests(unittest.TestCase):
         push = ready + "github.event_name == 'push' && github.ref == 'refs/heads/main' && github.run_attempt == '1'"
         self.assertEqual(prepare["if"], push)
         self.assertIn('P90_PROOF_OUT_DIR=$RUNNER_TEMP/p90-out', prepare["run"])
-        self.assertEqual(upload["if"], push)
-        self.assertEqual(upload["uses"], "actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02")
-        self.assertEqual(upload["with"]["name"], "p90-audit-${{ github.run_attempt }}-${{ matrix.shard }}")
-        self.assertEqual(upload["with"]["path"], "${{ runner.temp }}/p90-out/audit-${{ matrix.shard }}.json")
-        self.assertEqual(upload["with"]["if-no-files-found"], "warn")
+        self.assertEqual(checkout["with"]["fetch-depth"], 2)
+        self.assertEqual(compute["if"], push)
+        self.assertEqual(compute["id"], "receipt")
+        self.assertEqual(marker["if"], "steps.receipt.outcome == 'success' && steps.receipt.outputs.sha256 != ''")
+        self.assertEqual(marker["name"], "P90 audit v1 ${{ matrix.shard }} ${{ steps.receipt.outputs.sha256 }}")
+        for step in (compute, marker):
+            self.assertEqual(step["env"]["RECEIPT"], "${{ runner.temp }}/p90-out/audit-${{ matrix.shard }}.json")
+            self.assertIn("sha256sum", step["run"])
         for step in job["steps"]:
             self.assertNotIn("continue-on-error", step)
-        self.assertLess(job["steps"].index(audit), job["steps"].index(upload))
+            self.assertNotIn("upload-artifact", step.get("uses", ""))
 
     def test_verified_interpreter_is_private_on_download_and_cache_hit(self):
         steps = self.workflow()["jobs"]["honesty-audit"]["steps"]

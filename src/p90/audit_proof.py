@@ -134,10 +134,20 @@ def reuse(root: Path, args, targets: list[str]) -> set[str]:
         _require(len(parents) == 3 and parents[1] == base)
         prior = _snapshot(root, base)
         _require(current.shared == prior.shared and sorted(current.skills) == sorted(targets))
+        # Only the workflow authenticates the source. Require a complete set in
+        # one format, binding every digest to the canonical first-parent bytes.
+        names = {p.name for p in folder.iterdir()}
+        hashed = names == {f"audit-{i}.sha256" for i in range(SHARDS)}
+        if not hashed:
+            _require(names == {f"audit-{i}.json" for i in range(SHARDS)})
         for index in range(SHARDS):
-            path = folder / f"audit-{index}.json"
-            _require(path.is_file() and not path.is_symlink() and path.stat().st_size <= LIMIT)
-            _require(path.read_bytes() == prior.receipt(index))
+            expected = prior.receipt(index)
+            _require(len(expected) <= LIMIT)
+            if hashed:
+                expected = hashlib.sha256(expected).hexdigest().encode("ascii")
+            path = folder / (f"audit-{index}.sha256" if hashed else f"audit-{index}.json")
+            _require(path.is_file() and not path.is_symlink() and path.stat().st_size == len(expected))
+            _require(path.read_bytes() == expected)
         return {sid for sid in targets if current.skills[sid] == prior.skills.get(sid)
                 and _portable(root / "skills" / sid)}
     except (KeyError, OSError, ValueError, RuntimeError, subprocess.SubprocessError):

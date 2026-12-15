@@ -1,101 +1,74 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const {mkdtempSync, readFileSync, readdirSync, rmSync} = require('node:fs');
-const {tmpdir} = require('node:os');
-const {join} = require('node:path');
+const fs = require('node:fs');
 const {execFileSync} = require('node:child_process');
-const {createHash} = require('node:crypto');
-const restore = require('../scripts/ci_audit_proofs.cjs');
+const {stage} = require('../scripts/ci_audit_proofs.cjs');
 
-const sha = '7'.repeat(40);
-const repository = {id: 21, full_name: 'example/project'};
-function receipt(i) {
-  return JSON.stringify({version: 1, repository: repository.full_name, sha, shard: i, count: 8,
-    mode: 'exhaustive', passed: true, skills: {}, shared: 'e'.repeat(64)});
-}
-function zip(name, size = 0, body = receipt(0)) {
-  return execFileSync('python3', ['-I', '-c', `
-import sys, zipfile
-with zipfile.ZipFile(sys.stdout.buffer, 'w', zipfile.ZIP_DEFLATED) as z:
-    z.writestr(sys.argv[1], sys.stdin.buffer.read() + b' ' * int(sys.argv[2]))
-`, name, String(size)], {input: body});
-}
-const files = Array.from({length: 8}, (_, i) => zip('audit-' + i + '.json', 0, receipt(i)));
-function metadata(data) {
-  return {size_in_bytes: data.length, digest: 'sha256:' + createHash('sha256').update(data).digest('hex')};
-}
+test('only a complete, stable first main attempt can stage audit digests', async t => {
+  const temp = fs.mkdtempSync(fs.realpathSync(require('node:os').tmpdir())+'/audit-');
+  t.after(() => fs.rmSync(temp, {recursive: true, force: true}));
+  const root = temp+'/repo';
+  fs.mkdirSync(root);
+  const git = (...args) => execFileSync('git', ['-c','user.name=test','-c','user.email=t@example.invalid',
+    '-c','commit.gpgsign=false', ...args], {cwd: root, encoding: 'utf8', timeout: 3000}).trim();
+  git('init','-q','-b','main');
+  git('commit','-qm','base','--allow-empty');
+  const base = git('rev-parse','HEAD');
+  git('switch','-qc','tip');
+  git('commit','-qm','tip','--allow-empty');
+  const tip = git('rev-parse','HEAD');
+  git('switch','-q','main');
+  git('merge','-q','--no-ff','-m','merge','tip');
+  const sha = git('rev-parse','HEAD');
+  const repository = {id: 7, full_name: 'Students-of-Local/project-90'};
+  const success = {status: 'completed', conclusion: 'success'};
+  const digest = i => String(i).repeat(64);
 
-async function exercise(t, change, eligible = false) {
-  const temp = mkdtempSync(join(tmpdir(), 'audit-transport-'));
-  t.after(() => rmSync(temp, {recursive: true, force: true}));
-  const run = {id: 70, run_attempt: 1, path: '.github/workflows/ci.yml', event: 'push', head_branch: 'main',
-    head_sha: sha, repository, head_repository: repository, status: 'completed', conclusion: 'success'};
-  const context = {ref: 'refs/pull/12/merge', repo: {owner: 'example', repo: 'project'}, eventName: 'pull_request',
-    payload: {repository, pull_request: {number: 12, head: {repo: repository}, base: {ref: 'main', sha, repo: repository}}}};
-  const artifacts = files.map((body, i) => ({...metadata(body), id: i+1, name: 'p90-audit-1-' + i, expired: false,
-    workflow_run: {id: 70, repository_id: 21, head_repository_id: 21, head_sha: sha, head_branch: 'main'}}));
-  let lookups = 0;
-  const actions = {
-    listWorkflowRuns: async () => {
-      lookups++;
-      return {data: {total_count: 1, workflow_runs: [run]}};
-    },
-    listWorkflowRunArtifacts: async () => ({data: {total_count: artifacts.length, artifacts}}),
-    downloadArtifact: async ({artifact_id}) => ({data: files[artifact_id-1]}),
-  };
-  const env = {};
-  const core = {info() {}, exportVariable(key, value) {env[key] = value;}};
-  change({run, context, artifacts, actions});
-  await restore({context, github: {rest: {actions}}, core}, temp);
-  if (!eligible) return assert.deepEqual(env, {});
-  assert.equal(lookups, 2);
-  assert.equal(env.P90_BASE_SHA, sha);
-  assert.equal(readdirSync(env.P90_BASE_PROOF_DIR).length, 8);
-  for (let i = 0; i < 8; i++) {
-    assert.equal(readFileSync(join(env.P90_BASE_PROOF_DIR, 'audit-' + i + '.json'), 'utf8'), receipt(i));
-  }
-}
-
-test('complete, digest-bound main evidence', t => exercise(t, () => {}, true));
-for (const [name, change] of Object.entries({
-  fork: ({context}) => {context.payload.pull_request.head.repo = {id: 22};},
-  headRef: ({context}) => {context.ref = 'refs/pull/12/head';},
-  branch: ({run}) => {run.head_branch = 'other';},
-  repository: ({run}) => {run.head_repository = {id: 23};},
-  workflow: ({run}) => {run.path = '.github/workflows/other.yml';},
-  event: ({run}) => {run.event = 'pull_request';},
-  failure: ({run}) => {run.conclusion = 'failure';},
-  base: ({run}) => {run.head_sha = 'a'.repeat(40);},
-  retry: ({run}) => {run.run_attempt++;},
-  missing: ({artifacts}) => {artifacts.pop();},
-  duplicate: ({artifacts: a}) => {a[0].name = a[1].name;},
-  expired: ({artifacts: a}) => {a[0].expired = true;},
-  archiveSize: ({artifacts: a}) => {a[0].size_in_bytes = 1100001;},
-  sourceRepo: ({artifacts: a}) => {a[0].workflow_run.repository_id++;},
-  attemptName: ({artifacts: a}) => {a[1].name = 'p90-audit-2-1';},
-  wrongCommit: ({artifacts: a}) => {a[0].workflow_run.head_sha = 'b'.repeat(40);},
-  incompletePage: ({actions, artifacts}) => {actions.listWorkflowRunArtifacts = async () =>
-    ({data: {total_count: 101, artifacts}});},
-  stale: ({artifacts: a}) => {a[0].workflow_run.id++;},
-  digest: ({artifacts: a}) => {a[0].digest = '';},
-  timeout: ({actions}) => {actions.listWorkflowRuns = async () => {throw Error('offline');};},
-  partial: ({actions}) => {actions.downloadArtifact = async ({artifact_id: n}) => {
-    if (n === 6) throw Error('missing');
-    return {data: files[n-1]};
-  };},
-  ambiguous: ({actions, run}) => {
+  async function attempt(change) {
+    const pr = {number: 1, head: {sha: tip, repo: {...repository}}, base: {ref: 'main', sha: base, repo: repository}};
+    const context = {eventName: 'pull_request', ref: 'refs/pull/1/merge', sha, payload: {repository, pull_request: pr},
+      repo: {owner: 'Students-of-Local', repo: 'project-90'}};
+    const common = {...success, run_attempt: 1, head_sha: base, head_branch: 'main'};
+    const run = {...common, id: 3, workflow_id: 4, path: '.github/workflows/ci.yml', event: 'push', repository, head_repository: {...repository}};
+    const final = structuredClone(run);
+    const job = {...common, workflow_name: 'CI', run_id: 3};
+    const jobs = Array.from({length: 8}, (_, i) => ({...job, id: i+1, name: `Stage 2b: Honesty Audit (shard ${i}/8)`,
+      steps: ["Audit every skill's scripts and files for honesty faults", 'Compute exhaustive receipt digest',
+        `P90 audit v1 ${i} ${digest(i)}`].map((name, k) => ({...success, name, number: k+1}))}));
+    jobs.push({...job, name: 'check', id: 9, steps: []});
     let calls = 0;
-    actions.listWorkflowRuns = async () => ({data: ++calls === 1 ? {total_count: 1, workflow_runs: [run]} :
-      {total_count: 2, workflow_runs: [run, {...run, id: 71}]}});
-  },
-  lateRetry: ({actions, run}) => {actions.listWorkflowRuns = async () =>
-    ({data: {total_count: 1, workflow_runs: [{...run, run_attempt: run.run_attempt++}]}});},
-  superseded: ({actions, run}) => {actions.listWorkflowRuns = async () =>
-    ({data: {total_count: 1, workflow_runs: [{...run, id: run.id++}]}});},
-  ...Object.fromEntries([['path', zip('../audit-0.json')], ['mislabeled', zip('audit-0.json', 0, receipt(1))],
-    ['unsuccessful', zip('audit-0.json', 0, receipt(0).replace('true', 'false'))], ['oversized', zip('audit-0.json', 1048577)]]
-    .map(([name, data]) => [name, ({actions, artifacts}) => {
-      Object.assign(artifacts[0], metadata(data));
-      actions.downloadArtifact = async ({artifact_id: n}) => ({data: n === 1 ? data : files[n-1]});
-    }])),
-})) test('full audit on ' + name, t => exercise(t, change));
+    const runs = [run];
+    const github = {rest: {actions: {listWorkflowRuns: () => ({data: {total_count: runs.length,
+      workflow_runs: calls++ ? [final] : runs}})}}, request: (route, opts) => {
+      assert.match(route, /attempts\/\{attempt_number\}\/jobs$/);
+      assert.equal(opts.attempt_number, 1);
+      assert.equal(opts.run_id, 3);
+      return {data: {total_count: 9, jobs}};
+    }};
+    const env = {}, warnings = [];
+    const core = {exportVariable: (k,v) => env[k] = v, info() {}, warning: m => warnings.push(m)};
+    if (change) change({pr, run, final, runs, jobs, github, steps: jobs[3].steps});
+    await stage({context, github, core}, root, temp);
+    if (change) {
+      assert.deepEqual(env, {}, String(change));
+      assert.equal(warnings.length, 1);
+    } else {
+      assert.equal(calls, 2);
+      assert.equal(env.P90_BASE_SHA, base);
+      const dir = env.P90_BASE_PROOF_DIR;
+      assert.equal(fs.readdirSync(dir).length, 8);
+      for (let i = 0; i < 8; i++) assert.equal(fs.readFileSync(`${dir}/audit-${i}.sha256`, 'ascii'), digest(i));
+    }
+  }
+  await attempt();
+  for (const change of [
+    x => x.pr.head.repo.id++, x => x.pr.head.sha = base, x => x.pr.base.sha = tip, x => x.run.event = 'pull_request',
+    x => x.run.path = 'other', x => x.run.head_repository.id++, x => x.run.head_branch = 'topic', x => x.run.head_sha = tip,
+    x => x.run.run_attempt++, x => x.runs.push(x.run), x => x.final.run_attempt++, x => x.final.id++,
+    x => x.jobs[0].run_id++, x => x.jobs[3].run_attempt++, x => x.jobs[2].id++, x => x.jobs[4].head_sha = tip,
+    x => x.jobs[8].conclusion = 'failure', x => x.jobs.pop(), x => x.jobs[0].name = x.jobs[1].name,
+    x => x.steps[0].conclusion = 'failure', x => x.steps[1].status = 'skipped', x => x.steps[2].number = 1,
+    x => x.steps.reverse(), x => x.steps.pop(), x => x.steps.push({...x.steps[2], number: 4}),
+    x => x.steps[2].name += 'a', x => x.steps[2].name = x.jobs[0].steps[2].name, x => x.github.request = null,
+  ]) await attempt(change);
+});
