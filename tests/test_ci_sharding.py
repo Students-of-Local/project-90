@@ -115,21 +115,33 @@ class CIShardingTests(unittest.TestCase):
                 expected = 1 if name in ("unit-tests", "honesty-audit") else 0
                 self.assertEqual(checkout["with"]["fetch-depth"], expected)
 
-    def test_cancelled_checks_cannot_pass_the_rollup(self):
+    def test_rollup_requires_each_gate(self):
         rollup = self.workflow()["jobs"]["check"]
         self.assertEqual(rollup["if"], "always()")
         step, = rollup["steps"]
-        sources = {"SCAN_RESULT": "security-and-virus-scan", "VERIFY_RESULT": "verify", "LEASE_RESULT": "lease-check"}
+        sources = {
+            "SCAN_RESULT": "security-and-virus-scan",
+            "UNIT_RESULT": "unit-tests",
+            "AUDIT_RESULT": "honesty-audit",
+            "VERIFY_RESULT": "verify",
+            "LEASE_RESULT": "lease-check",
+        }
         self.assertCountEqual(rollup["needs"], sources.values())
         self.assertEqual(step["env"], {key: "${{ needs." + name + ".result }}" for key, name in sources.items()})
         passing = dict.fromkeys(sources, "success")
-        for key in (None, *passing):
-            with self.subTest(cancelled=key):
-                env = {**passing, key: "cancelled"} if key else passing
-                result = subprocess.run(["sh", "-ec", step["run"]], env=env, capture_output=True, timeout=5)
-                self.assertEqual(result.returncode, 1 if key else 0, result.stderr)
+        for key in sources:
+            for status in ("success", "cancelled", "failure", "skipped", "", None):
+                with self.subTest(job=key, status=status):
+                    env = passing.copy()
+                    if status is None:
+                        del env[key]
+                    else:
+                        env[key] = status
+                    result = subprocess.run(["sh", "-ec", step["run"]], env=env, capture_output=True, timeout=5)
+                    allowed = status == "success" or (key == "LEASE_RESULT" and status == "skipped")
+                    self.assertEqual(result.returncode, 0 if allowed else 1, result.stderr)
 
-    def test_workflow_gates_verify_on_both_matrices(self):
+    def test_verification_can_start_alongside_both_matrices(self):
         jobs = self.workflow()["jobs"]
         commands = {
             "unit-tests": f"python3 scripts/run_tests_parallel.py --exclude {EXCLUDE}",
@@ -144,5 +156,5 @@ class CIShardingTests(unittest.TestCase):
             self.assertEqual(step["run"], command + " --shard-index ${{ matrix.shard }} --shard-count 8")
             if name == "unit-tests":
                 self.assertEqual(step["env"]["P90_REQUIRE_SDK"], "1")
-        self.assertEqual(jobs["verify"]["needs"], list(commands))
+        self.assertNotIn("needs", jobs["verify"])
         self.assertIn("verify", jobs["check"]["needs"])
