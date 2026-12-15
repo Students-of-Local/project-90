@@ -4,8 +4,8 @@
 
 ## Progress Toward the 90%
 
-- **Status:** P90 Certified: 1,332 tasks (113 skills) · 9,681 awaiting tests
-- **Cataloged repetitive tasks:** 11,013 across 73 domains ([`registry/tasks.json`](../registry/tasks.json) + [`registry/domains/`](../registry/domains))
+- **Status:** P90 Certified: 1,332 tasks (113 skills) · 9,688 awaiting tests
+- **Cataloged repetitive tasks:** 11,020 across 73 domains ([`registry/tasks.json`](../registry/tasks.json) + [`registry/domains/`](../registry/domains))
 - **Verified 0-failure skills (held-out):** 113
 - **Total blind distilled trials run (certified skills):** 14397 (0 failures)
 - **Promotion bar:** `<= 3B` parameters, blind `heldout.jsonl`, **0 failures** across all seeds.
