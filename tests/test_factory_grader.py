@@ -72,6 +72,8 @@ class Harness(unittest.TestCase):
         (self.worktree / "research" / "frame").mkdir(parents=True)
         shutil.copy(ROOT / "research" / "frame" / "COVERAGE.md", self.worktree / "research" / "frame" / "COVERAGE.md")
         self.git("init", "-q", "-b", "main")
+        # Finish Git maintenance before TemporaryDirectory removes the object store.
+        self.git("config", "--local", "maintenance.autoDetach", "false")
         self.git("add", "-A")
         self.git("commit", "-q", "-m", "base")
         self.git("commit", "-q", "--allow-empty", "-m", f"factory({FAMILY_ID}): claimed\n\nP90-Stage: claimed")
@@ -842,6 +844,23 @@ class DevEvalStage(Harness):
     def test_a_fix_that_breaks_the_skill_gate(self) -> None:
         with self.assertRaisesRegex(QueueError, "dev fix gate failed: SKILL.md length"):
             self.run_dev([1], [(reply({SKILL_MD_PATH: "x\n" * 251}), "claude-haiku-5-5")])
+
+
+class FixtureMaintenance(Harness):
+    def git(self, *args: str) -> str:
+        with mock.patch.dict(os.environ, GIT_TRACE2_EVENT=str(self.root / "trace.jsonl")):
+            return super().git(*args)
+
+    def test_fixture_commits_leave_no_detached_git_maintenance(self) -> None:
+        events = [json.loads(line) for line in (self.root / "trace.jsonl").read_text().splitlines()]
+        commits = {e["sid"] for e in events if e["event"] == "start" and "commit" in e["argv"]}
+        self.assertEqual(len(commits), 3)
+        children = [e for e in events if e["event"] == "child_start" and e["sid"] in commits
+                    and "maintenance" in e.get("argv", [])]
+        self.assertEqual({e["sid"] for e in children}, commits)
+        for child in children:
+            # Older Git omits both detach flags when invoking maintenance.
+            self.assertNotIn("--detach", child["argv"])
 
 
 class Registration(Harness):
