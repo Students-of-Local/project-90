@@ -117,6 +117,9 @@ jobs:
 
   honesty-audit:
     name: "Stage 2b: Honesty Audit (shard ${{ matrix.shard }}/8)"
+    permissions:
+      contents: read
+      actions: read
     strategy:
       fail-fast: false
       matrix:
@@ -125,13 +128,71 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 1
+          # A PR merge commit and both parents, including the exact base tree.
+          fetch-depth: 2
+          persist-credentials: false
       - uses: actions/setup-python@v5
         if: runner.environment == 'github-hosted'
         with:
           python-version: "3.12"
+      - name: Select a common interpreter for audit evidence
+        id: audit-python
+        if: runner.environment == 'self-hosted'
+        shell: bash
+        run: |
+          if bin=$(timeout 45 bash scripts/ci_audit_python.sh); then
+            echo "$bin" >> "$GITHUB_PATH"
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::Using system Python for a full audit without evidence."
+          fi
+      - name: Test evidence transport offline
+        if: matrix.shard == 0
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
+        with:
+          script: |
+            require('node:child_process').execFileSync(process.execPath, ['--test', 'tests/ci_audit_proofs.test.cjs'],
+              {timeout: 60000, stdio: 'inherit', env: {PATH: process.env.PATH, TMPDIR: process.env.RUNNER_TEMP}})
+      - name: Prepare main audit output
+        if: steps.audit-python.outputs.ready == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main' && github.run_attempt == '1'
+        run: |
+          mkdir -m 700 "$RUNNER_TEMP/p90-out"
+          echo "P90_PROOF_OUT_DIR=$RUNNER_TEMP/p90-out" >> "$GITHUB_ENV"
+      - name: Stage candidate evidence from the exact main push
+        if: steps.audit-python.outputs.ready == 'true' && github.event_name == 'pull_request' && github.base_ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
+        with:
+          retries: 0
+          script: |
+            await require('./scripts/ci_audit_proofs.cjs').stage({github, context, core})
       - name: Audit every skill's scripts and files for honesty faults
         run: PYTHONPATH=src python3 -m p90 audit-honesty --workers 4 --shard-index ${{ matrix.shard }} --shard-count 8
+
+      - name: Compute exhaustive receipt digest
+        id: receipt
+        if: steps.audit-python.outputs.ready == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main' && github.run_attempt == '1'
+        shell: bash
+        env:
+          RECEIPT: ${{ runner.temp }}/p90-out/audit-${{ matrix.shard }}.json
+        run: |
+          set -euo pipefail
+          if [[ ! -e "$RECEIPT" ]]; then
+            echo "::warning::Missing audit receipt. Dependent audits will run live."
+            exit 0
+          fi
+          [[ -f "$RECEIPT" && ! -L "$RECEIPT" ]]
+          sum=$(sha256sum < "$RECEIPT")
+          echo "sha256=${sum%% *}" >> "$GITHUB_OUTPUT"
+      - name: P90 audit v1 ${{ matrix.shard }} ${{ steps.receipt.outputs.sha256 }}
+        if: steps.receipt.outcome == 'success' && steps.receipt.outputs.sha256 != ''
+        shell: bash
+        env:
+          RECEIPT: ${{ runner.temp }}/p90-out/audit-${{ matrix.shard }}.json
+          EXPECTED: ${{ steps.receipt.outputs.sha256 }}
+        run: |
+          set -euo pipefail
+          [[ "$EXPECTED" =~ ^[0-9a-f]{64}$ ]]
+          sha256sum --check --status <(printf '%s  -\n' "$EXPECTED") < "$RECEIPT"
 
   verify:
     name: "Stage 2: Unit Tests, P90 Certification & Catalog Integrity"
@@ -145,18 +206,8 @@ jobs:
           fetch-depth: 0
       - name: Install the factory SDKs so their adapter tests run instead of skipping
         run: python3 -m pip install -e '.[factory]'
-      - name: Validate Project 90 manifests, toaster budgets, fulfills links, and splits
-        run: PYTHONPATH=src python3 -m p90 verify
-      - name: Verify all certified monorepo skills pass Stage 1 + Stage 2 p90 certify
-        run: |
-          PYTHONPATH=src python3 -m p90 certify conventional-commit
-          PYTHONPATH=src python3 -m p90 certify invoice-extract
-      - name: Check scoreboard is up to date
-        run: |
-          PYTHONPATH=src python3 -m p90 scoreboard > /tmp/scoreboard.md
-          diff -u docs/SCOREBOARD.md /tmp/scoreboard.md
-      - name: Check site/catalog.json and site/status.json build cleanly
-        run: PYTHONPATH=src python3 -m p90 build-site --out-dir /tmp/p90-site
+      - name: Verify skills, certify both samples, check the scoreboard and build the site
+        run: PYTHONPATH=src python3 scripts/verify_ci.py --out-dir /tmp/p90-site
       - id: site-scope
         name: Check whether PR touches site or site-generation paths
         shell: bash
@@ -188,6 +239,7 @@ jobs:
             [ -z "$path" ] && continue
             if [[ "$path" =~ ^site/ ]] || \
                [[ "$path" =~ ^src/p90/(catalog|cli)\.py$ ]] || \
+               [[ "$path" == "scripts/verify_ci.py" ]] || \
                [[ "$path" == "tests/test_site_browser.mjs" ]] || \
                [[ "$path" == "docs/SCOREBOARD.md" ]] || \
                [[ "$path" == ".github/workflows/ci.yml" ]]; then

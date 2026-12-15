@@ -1,6 +1,7 @@
 """Integration checks with real git merge parents and the public audit command."""
 import argparse
 import contextlib
+import hashlib
 import io
 import json
 import os
@@ -153,6 +154,8 @@ class AuditProofTests(unittest.TestCase):
         self.assertEqual(len(self.invoke()), 9)
         self.merge()
         self.assertEqual(self.invoke(), ["s0", "s1", "s2"])
+        self.digest_set()
+        self.assertEqual(self.invoke(fail="s2"), ["s0", "s1", "s2"])
 
     def test_template_change_invalidates_shared_identity(self):
         self.merge("skills/_template/scripts/render.py")
@@ -177,3 +180,40 @@ class AuditProofTests(unittest.TestCase):
         self.assertEqual(list(self.out.iterdir()), [])
         self.invoke(fail="s0")
         self.assertFalse((self.out / "audit-0.json").exists())
+
+    def digest_set(self):
+        for path in self.out.glob("audit-*.json"):
+            path.with_suffix(".sha256").write_bytes(hashlib.sha256(path.read_bytes()).hexdigest().encode())
+            path.unlink()
+
+    def test_digests_bind_every_shard_and_changed_failure(self):
+        self.digest_set()
+        self.merge("skills/s0/scripts/check.py")
+        self.assertEqual(self.invoke(fail="s0"), ["s0"])
+        with patch.dict(os.environ, P90_BASE_SHA=os.environ["GITHUB_SHA"]):
+            self.assertEqual(self.invoke(shards=(1,)), ["s1"])
+        self.runtime.return_value = "other-python"
+        self.assertEqual(self.invoke(shards=(1,)), ["s1"])
+
+    def test_mixed_or_malformed_digests_run_full(self):
+        original = (self.out / "audit-0.json").read_bytes()
+        self.digest_set()
+        self.merge()
+        self.assertEqual(self.invoke(shards=(1,)), [])
+        target = self.out / "audit-0.sha256"
+        raw = target.read_bytes()
+        target.unlink()
+        self.assertEqual(self.invoke(shards=(1,)), ["s1"])
+        copy = self.out.parent / "copy"
+        copy.write_bytes(raw)
+        target.symlink_to(copy)
+        self.assertEqual(self.invoke(shards=(1,)), ["s1"])
+        target.unlink()
+        for wrong in (b"0" * 64, raw[:-1], raw.upper(), raw + b"\n", (self.out / "audit-2.sha256").read_bytes()):
+            target.write_bytes(wrong)
+            self.assertEqual(self.invoke(shards=(1,)), ["s1"])
+        target.write_bytes(raw)
+        target.with_suffix(".json").write_bytes(original)
+        self.assertEqual(self.invoke(shards=(1,)), ["s1"])
+        target.unlink()
+        self.assertEqual(self.invoke(shards=(1,)), ["s1"])
