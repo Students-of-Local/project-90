@@ -1,9 +1,14 @@
 """Every syntax node must be visited, once per occurrence, in standard walk order."""
 import ast
+import sys
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
-from p90 import security
+if __name__ == "__main__":
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+
+from p90 import security  # noqa: E402
 
 
 class ScanCost(unittest.TestCase):
