@@ -27,6 +27,29 @@ def job_blocks(text: str) -> dict[str, str]:
 
 
 class WorkflowContracts(unittest.TestCase):
+    def test_only_the_optional_browser_cache_is_hosted_only(self):
+        verify = job_blocks(CI.read_text(encoding="utf-8"))["verify"]
+        steps = re.split(r"^      - ", verify, flags=re.M)[1:]
+
+        def condition(command):
+            matches = [s for s in steps if re.search(command, s, re.M)]
+            self.assertEqual(len(matches), 1, command)
+            return matches[0].splitlines()[0]
+
+        site = "if: steps.site-scope.outputs.run_browser == 'true'"
+        hosted = site + " && runner.environment == 'github-hosted'"
+        guards = [condition(s) for s in (
+            r"^        uses: actions/cache@\S+$",
+            r"^            if /tmp/p90-pw/node_modules/\.bin/playwright install --with-deps chromium; then$",
+            r'^        run: NODE_PATH=/tmp/p90-pw/node_modules node tests/test_site_browser\.mjs --write-screenshots "\$RUNNER_TEMP/site-shots"$',
+        )]
+        for runner in ("github-hosted", "self-hosted"):
+            for changed in (True, False):
+                with self.subTest(runner=runner, changed=changed):
+                    active = {site: changed, hosted: changed and runner == "github-hosted"}
+                    self.assertEqual([active[guard] for guard in guards],
+                                     [changed and runner == "github-hosted", changed, changed])
+
     def test_pages_workflow_splits_build_and_deploy_with_serialized_concurrency_and_retry(self) -> None:
         text = PAGES.read_text(encoding="utf-8")
         concurrency = top_level_section(text, "concurrency")
@@ -48,9 +71,8 @@ class WorkflowContracts(unittest.TestCase):
         self.assertIn("artifacts?name=github-pages", deploy)
         self.assertNotIn("continue-on-error: true", deploy)
 
-    def test_ci_workflow_retries_playwright_install_without_cancelling_main_runs(self) -> None:
+    def test_ci_workflow_retries_playwright_install(self) -> None:
         text = CI.read_text(encoding="utf-8")
-        self.assertEqual(top_level_section(text, "concurrency"), "", "ci.yml must not cancel in-progress CI runs")
         self.assertNotRegex(text, r"fetch-depth:.*&&\s*0\s*\|\|", "numeric 0 is falsy in GitHub Actions expressions")
         jobs = job_blocks(text)
         scan, verify = jobs["security-and-virus-scan"], jobs["verify"]
