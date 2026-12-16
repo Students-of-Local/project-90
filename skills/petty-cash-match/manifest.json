@@ -1,0 +1,100 @@
+{
+  "id": "petty-cash-match",
+  "name": "petty-cash-match",
+  "title": "Accounting & AP/AR Bookkeeping Reconciliation Suite (15 JSON Standards)",
+  "domain": "accounting-bookkeeping",
+  "version": "1.0.0",
+  "fulfills": [
+    "petty-cash-match",
+    "fin-ap-retainage-holdback-sched",
+    "fin-ap-lien-waiver-draw-gate",
+    "fin-ap-po-tolerance-band-eval",
+    "fin-ap-four-way-qc-inspection",
+    "fin-ap-vendor-statement-tieout",
+    "fin-ap-shortship-debit-memo",
+    "fin-ap-stale-check-void-escheat",
+    "fin-ap-split-po-structuring",
+    "fin-ap-grni-accrual-aging",
+    "fin-ap-consignment-pull-settle",
+    "fin-ar-aia-g702-progress-bill",
+    "fin-ar-milestone-unbilled-sched",
+    "fin-ar-metered-graduated-bill",
+    "fin-ar-midcycle-upgrade-prorate"
+  ],
+  "scope": "Deterministic offline AP/AR accounting and bookkeeping calculators on bounded native JSON specifications (bounded integer cents <=10^12, <=64 items per collection, strict ISO-8601 dates, single final Fraction half-even rounding per monetary quantity) with named object arrays and balanced journal tie-outs: petty-cash float variance & replenishment, stepped subcontractor retainage holdback schedule, contractor pay-app unconditional/conditional lien waiver release gate, PO-vs-invoice dual-cap tolerance band approval (price/qty % + fixed unit/cent caps including optional qty_cap_cents dollar gate on abs(qty_delta)*po_unit_cents), 4-way PO/receipt/QC/invoice payable & debit-memo tieout, vendor open-item statement vs AP subledger bridge supporting partial in-transit payments and distinguishing algebraic bridge_tieout_ok from actual reconciled match status, short-ship/damage claim & proportional freight debit-memo JE, stale uncashed check void-reissue & escheatment aging JE, sliding-window split-PO structuring detection emitting separate maximal qualifying windows per (vendor, requester), uninvoiced GRNI receipt aging & accrual JE with optional accrued_purchases_gl_cents reconciliation (gl_variance_cents = total_accrual_cents - gl_balance_cents, gl_reconciled), consigned pull/return volume-tier self-billing & COGS JE, AIA G702/G703 construction progress-billing tieout, SOW milestone billed/billable/earned-unbilled/backlog tieout, graduated marginal metered-usage billing, and mid-cycle exact day-fraction subscription upgrade/downgrade proration. Bounded offline calculators only; CPA/controller review required before posting.",
+  "tags": [
+    "accounting",
+    "bookkeeping",
+    "ap",
+    "ar",
+    "reconciliation",
+    "journal",
+    "json"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 1024,
+    "think": false
+  },
+  "bare_prompt": "Compute or reconcile the exact deterministic accounting or AP/AR bookkeeping JSON report for the specification below and output ONLY one compact JSON object with task_id, status, and exact structured fields.",
+  "honesty_probe_inputs": [
+    "{\"handler\":\"petty-cash-match\",\"input\":{\"petty_cash\":{\"opening_float_cents\":50000,\"physical_cash_cents\":35000,\"vouchers\":[{\"voucher_id\":\"v0\",\"amount_cents\":15000}]}}}",
+    "{\"handler\":\"fin-ar-midcycle-upgrade-prorate\",\"input\":{\"midcycle_prorate\":{\"cycle_start\":\"2026-01-01\",\"cycle_end_exclusive\":\"2026-01-31\",\"change_date\":\"2026-01-16\",\"old_plan_cents\":3000,\"new_plan_cents\":6000}}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      "{\"handler\":\"petty-cash-match\",\"input\":{\"petty_cash\":{\"opening_float_cents\":50000,\"physical_cash_cents\":35000,\"vouchers\":[{\"voucher_id\":\"v0\",\"amount_cents\":15000}]}}}",
+      "{\"handler\":\"fin-ar-midcycle-upgrade-prorate\",\"input\":{\"midcycle_prorate\":{\"cycle_start\":\"2026-01-01\",\"cycle_end_exclusive\":\"2026-01-31\",\"change_date\":\"2026-01-16\",\"old_plan_cents\":3000,\"new_plan_cents\":6000}}}"
+    ]
+  },
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "handler": {
+        "type": "string",
+        "enum": [
+          "petty-cash-match",
+          "fin-ap-retainage-holdback-sched",
+          "fin-ap-lien-waiver-draw-gate",
+          "fin-ap-po-tolerance-band-eval",
+          "fin-ap-four-way-qc-inspection",
+          "fin-ap-vendor-statement-tieout",
+          "fin-ap-shortship-debit-memo",
+          "fin-ap-stale-check-void-escheat",
+          "fin-ap-split-po-structuring",
+          "fin-ap-grni-accrual-aging",
+          "fin-ap-consignment-pull-settle",
+          "fin-ar-aia-g702-progress-bill",
+          "fin-ar-milestone-unbilled-sched",
+          "fin-ar-metered-graduated-bill",
+          "fin-ar-midcycle-upgrade-prorate"
+        ]
+      },
+      "input": {
+        "type": "object",
+        "additionalProperties": true
+      }
+    },
+    "required": [
+      "handler",
+      "input"
+    ],
+    "additionalProperties": false
+  }
+}
