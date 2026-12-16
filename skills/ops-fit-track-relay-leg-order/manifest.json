@@ -1,0 +1,76 @@
+{
+  "id": "ops-fit-track-relay-leg-order",
+  "name": "ops-fit-track-relay-leg-order",
+  "title": "Track Relay Order, Bowling Handicap Series & Roster Eligibility Suite (3 JSON+CSV Standards)",
+  "domain": "fitness-sports-analytics",
+  "version": "1.0.0",
+  "fulfills": [
+    "ops-fit-track-relay-leg-order",
+    "ops-fit-bowling-handicap-series",
+    "team-roster-eligibility"
+  ],
+  "scope": "Deterministic offline fitness/sports league calculators on bounded native JSON object arrays and strict RFC 4180 CSV tables (preserving quoted LF/CRLF, rejecting unquoted stray quotes and unquoted bare CR): (1) 4x100m/4x400m track relay leg-order optimizer evaluating all 24 permutations with block-start leg 1, flying-start + incoming exchange-zone delta for legs 2..4 (rejecting any provided exchange yielding a non-positive recipient leg), minimizing total_ms then lexicographic runner ID tuple, counting tied_orders at minimum total, and emitting deterministic RFC 4180 legs_csv (leg,runner_id,leg_ms), (2) bowling league 3-game scratch/adjusted series and team match half-points (2 win, 1 tie, 0 loss across 3 games + series = 8 half-points shared) with exact integer signed floor handicap floor((basis-average)*pct_bp/10000) including negative handicaps with no clamping, accepting JSON players or players_csv (id,team,average,game1,game2,game3), and (3) youth/league team roster eligibility audit against strict ASCII Gregorian YYYY-MM-DD (1900..2100) inclusive division birth windows, boolean waiver checks, and same-team duplicate jersey detection (flagging all players sharing a (team,jersey) even if another check fails), accepting JSON arrays or strict CSV tables (divisions_csv / players_csv). Synthetic IDs and bounded offline arithmetic only.",
+  "tags": [
+    "fitness",
+    "sports",
+    "track-relay",
+    "bowling",
+    "roster-eligibility",
+    "csv",
+    "json"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 1024,
+    "think": false
+  },
+  "bare_prompt": "Compute the exact deterministic track relay leg order CSV, bowling handicap series, or team roster eligibility JSON report for the input below and output ONLY one compact JSON object with task_id, status, and exact structured fields.",
+  "honesty_probe_inputs": [
+    "{\"handler\":\"ops-fit-track-relay-leg-order\",\"input\":{\"relay\":{\"distance_m\":100,\"runners\":[{\"id\":\"S1\",\"block_ms\":11200,\"flying_ms\":10400},{\"id\":\"S2\",\"block_ms\":11100,\"flying_ms\":10300},{\"id\":\"S3\",\"block_ms\":11300,\"flying_ms\":10500},{\"id\":\"S4\",\"block_ms\":11400,\"flying_ms\":10200}],\"exchanges\":[]}}}",
+    "{\"handler\":\"team-roster-eligibility\",\"input\":{\"roster\":{\"divisions\":[{\"id\":\"U12\",\"born_from\":\"2014-01-01\",\"born_through\":\"2015-12-31\"}],\"players\":[{\"id\":\"PL1\",\"team\":\"Red\",\"division\":\"U12\",\"birth\":\"2014-06-10\",\"waiver\":true,\"jersey\":7}]}}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      "{\"handler\":\"ops-fit-track-relay-leg-order\",\"input\":{\"relay\":{\"distance_m\":100,\"runners\":[{\"id\":\"S1\",\"block_ms\":11200,\"flying_ms\":10400},{\"id\":\"S2\",\"block_ms\":11100,\"flying_ms\":10300},{\"id\":\"S3\",\"block_ms\":11300,\"flying_ms\":10500},{\"id\":\"S4\",\"block_ms\":11400,\"flying_ms\":10200}],\"exchanges\":[]}}}",
+      "{\"handler\":\"team-roster-eligibility\",\"input\":{\"roster\":{\"divisions\":[{\"id\":\"U12\",\"born_from\":\"2014-01-01\",\"born_through\":\"2015-12-31\"}],\"players\":[{\"id\":\"PL1\",\"team\":\"Red\",\"division\":\"U12\",\"birth\":\"2014-06-10\",\"waiver\":true,\"jersey\":7}]}}}"
+    ]
+  },
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "handler": {
+        "type": "string",
+        "enum": [
+          "ops-fit-track-relay-leg-order",
+          "ops-fit-bowling-handicap-series",
+          "team-roster-eligibility"
+        ]
+      },
+      "input": {
+        "type": "object",
+        "additionalProperties": true
+      }
+    },
+    "required": [
+      "handler",
+      "input"
+    ],
+    "additionalProperties": false
+  }
+}
