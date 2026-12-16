@@ -1,0 +1,105 @@
+{
+  "id": "gov-ins-excess-tower-waterfall",
+  "name": "gov-ins-excess-tower-waterfall",
+  "title": "Insurance Actuarial, Claims Payout & Policy Waterfall Suite (15 JSON Standards)",
+  "domain": "insurance-actuarial-claims",
+  "version": "1.0.0",
+  "fulfills": [
+    "gov-ins-ale-loss-of-use-receipts",
+    "gov-ins-bf-ibnr-reserve-blend",
+    "gov-ins-blanket-margin-clause",
+    "gov-ins-debris-tree-removal-cap",
+    "gov-ins-excess-tower-waterfall",
+    "gov-ins-ilf-deductible-relativity",
+    "gov-ins-indicated-rate-change",
+    "gov-ins-lcm-schedule-mod-check",
+    "gov-ins-ordinance-law-abc-split",
+    "gov-ins-other-ins-prorata-split",
+    "gov-ins-rcv-acv-holdback-math",
+    "gov-ins-rental-reimburse-cap",
+    "gov-ins-retro-rating-minmax-calc",
+    "gov-ins-towing-roadside-sublimit",
+    "gov-ins-wind-pct-deductible"
+  ],
+  "scope": "Deterministic offline P&C actuarial, claims-adjustment, and policy-limit waterfall calculators as bounded modeling examples under stated assumptions (no policy coverage, underwriting, legal, or regulatory compliance determination) on bounded native JSON specifications with named object arrays, exact integer cents/basis points, and half-even rounding: (1) homeowners ALE (Coverage D) net pre-aggregated caller-supplied temporary living receipts above baseline capped at policy limit; (2) Bornhuetter-Ferguson IBNR reserve blend EP * ELR * (1 - 1/CDF) and BF ultimate across accident years alongside Chain-Ladder ultimate; (3) blanket property SOV single-location margin-clause cap applying deductible to gross loss before capping net loss at min(blanket limit, scheduled value * margin %); (4) ISO HO-3 style tree removal ($500/tree, $1,000 aggregate configurable defaults) & 5% additional debris-removal allowance activating strictly when Coverage A is exhausted; (5) contiguous excess insurance tower waterfall supporting eroding ALAE (combined indemnity + ALAE cascading through limits with no indemnity/ALAE component split) and non-eroding pro-rata ALAE (allocated entirely across indemnity-paying layers via largest-remainder by layer_id, or left uninsured when no layer pays indemnity); (6) Increased Limits Factor (ILF) marginal layer increment & deductible-credit relativity table monotonicity validation and exact single-rounded layered premium; (7) CAS loss-ratio indicated rate change ((trended LR with LAE + fixed expense) / (1 - variable expense - profit) - 1); (8) ISO loss cost x carrier LCM x experience mod x signed schedule-rating adjustment (negative = credit, positive = debit) bounded within caller-supplied filing cap (default +/-25%); (9) Ordinance or Law Coverage A (undamaged portion), B (demolition), and C (increased construction cost) on pre-aggregated caller-supplied bids against separate sublimits, or optional combined_bc_limit_cents which replaces separate B and C limits and pays B first then C from remaining combined capacity; (10) concurrent primary Other Insurance allocation via Pro-Rata by Limits (largest-remainder by policy_id) or Contribution by Equal Shares (exact integer water-filling); (11) line-item RCV depreciation (age / useful_life capped at max_depreciation_bp), ACV payment after deductible, and gross recoverable depreciation holdback before any residual unapplied deductible; (12) auto rental reimbursement cap (covered days x min(rate, daily cap), excluding caller-aggregated non-covered add-ons, capped at total policy limit); (13) retrospective-rating plan (Basic + Capped Losses * LCF) * Tax Multiplier clamped between stated Min and Max Retro Premium; (14) roadside/towing bill lines (hookup, mileage-capped tow, winching, optional covered storage) against policy sublimit and caller-supplied covered-disablement flag; and (15) wind/hail percentage deductible computed on insured building limit (not loss), enforcing flat minimum floor. Bounded offline arithmetic on caller-supplied inputs only; no external state-filing lookups.",
+  "tags": [
+    "insurance",
+    "actuarial",
+    "claims",
+    "underwriting",
+    "reinsurance",
+    "json"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 1024,
+    "think": false
+  },
+  "bare_prompt": "Compute or verify the exact deterministic insurance actuarial, claims-payout, or policy-waterfall JSON report for the specification below and output ONLY one compact JSON object with task_id, status, and exact structured fields.",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "handler": {
+        "type": "string",
+        "enum": [
+          "gov-ins-ale-loss-of-use-receipts",
+          "gov-ins-bf-ibnr-reserve-blend",
+          "gov-ins-blanket-margin-clause",
+          "gov-ins-debris-tree-removal-cap",
+          "gov-ins-excess-tower-waterfall",
+          "gov-ins-ilf-deductible-relativity",
+          "gov-ins-indicated-rate-change",
+          "gov-ins-lcm-schedule-mod-check",
+          "gov-ins-ordinance-law-abc-split",
+          "gov-ins-other-ins-prorata-split",
+          "gov-ins-rcv-acv-holdback-math",
+          "gov-ins-rental-reimburse-cap",
+          "gov-ins-retro-rating-minmax-calc",
+          "gov-ins-towing-roadside-sublimit",
+          "gov-ins-wind-pct-deductible"
+        ]
+      },
+      "input": {
+        "type": "object",
+        "additionalProperties": true
+      }
+    },
+    "required": [
+      "handler",
+      "input"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"handler\":\"gov-ins-wind-pct-deductible\",\"input\":{\"ins_wind_ded\":{\"building_limit_cents\":40000000,\"wind_deductible_bp\":200,\"min_flat_deductible_cents\":250000,\"gross_wind_loss_cents\":3500000}}}",
+    "{\"handler\":\"gov-ins-rental-reimburse-cap\",\"input\":{\"ins_rental_cap\":{\"covered_repair_days\":10,\"daily_base_rate_cents\":5500,\"noncovered_addons_cents\":12000,\"policy_daily_cap_cents\":4500,\"policy_max_limit_cents\":40000}}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_wind_ded",
+        "input": "{\"ins_wind_ded\":{\"building_limit_cents\":40000000,\"wind_deductible_bp\":200,\"min_flat_deductible_cents\":250000,\"gross_wind_loss_cents\":3500000}}"
+      },
+      {
+        "name": "probe_rental_cap",
+        "input": "{\"ins_rental_cap\":{\"covered_repair_days\":10,\"daily_base_rate_cents\":5500,\"noncovered_addons_cents\":12000,\"policy_daily_cap_cents\":4500,\"policy_max_limit_cents\":40000}}"
+      }
+    ]
+  }
+}

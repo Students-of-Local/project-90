@@ -4,10 +4,10 @@
 
 ## Progress Toward the 90%
 
-- **Status:** P90 Certified: 1,469 tasks (130 skills) · 9,551 awaiting tests
+- **Status:** P90 Certified: 1,484 tasks (131 skills) · 9,536 awaiting tests
 - **Cataloged repetitive tasks:** 11,020 across 73 domains ([`registry/tasks.json`](../registry/tasks.json) + [`registry/domains/`](../registry/domains))
-- **Verified 0-failure skills (held-out):** 130
-- **Total blind distilled trials run (certified skills):** 16128 (0 failures)
+- **Verified 0-failure skills (held-out):** 131
+- **Total blind distilled trials run (certified skills):** 16308 (0 failures)
 - **Promotion bar:** `<= 3B` parameters, blind `heldout.jsonl`, **0 failures** across all seeds.
 
 ## Held-Out A/B Results (Bare vs. Distilled)
@@ -62,6 +62,7 @@
 | `gov-edu-phd-stipend-tuition-tie` | `education-study` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/180 (0.0%) | 180/180 (100.0%) | +100.0 pp | 0 | 1.02 | 15.4 tok/s | **P90 CERTIFIED (0 failures)** |
 | `gov-edu-waitlist-priority-order` | `education-study` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/72 (0.0%) | 72/72 (100.0%) | +100.0 pp | 0 | 1.00 | 75.6 tok/s | **P90 CERTIFIED (0 failures)** |
 | `gov-ins-cancel-statutory-notice` | `insurance-actuarial-claims` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/180 (0.0%) | 180/180 (100.0%) | +100.0 pp | 0 | 1.00 | 18.7 tok/s | **P90 CERTIFIED (0 failures)** |
+| `gov-ins-excess-tower-waterfall` | `insurance-actuarial-claims` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/180 (0.0%) | 180/180 (100.0%) | +100.0 pp | 0 | 1.00 | 210.7 tok/s | **P90 CERTIFIED (0 failures)** |
 | `gov-ins-life-mortality-nsp-calc` | `insurance-actuarial-claims` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/180 (0.0%) | 180/180 (100.0%) | +100.0 pp | 0 | 1.00 | 56.4 tok/s | **P90 CERTIFIED (0 failures)** |
 | `gov-np-501h-lobbying-cap-math` | `nonprofit-church-civic` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/180 (0.0%) | 180/180 (100.0%) | +100.0 pp | 0 | 1.05 | 24.6 tok/s | **P90 CERTIFIED (0 failures)** |
 | `gov-np-crisis-hotline-247-cover` | `nonprofit-church-civic` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/180 (0.0%) | 180/180 (100.0%) | +100.0 pp | 0 | 1.08 | 21.1 tok/s | **P90 CERTIFIED (0 failures)** |
