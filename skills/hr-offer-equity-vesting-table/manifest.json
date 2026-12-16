@@ -1,0 +1,105 @@
+{
+  "id": "hr-offer-equity-vesting-table",
+  "name": "hr-offer-equity-vesting-table",
+  "title": "HR Offer, Equity, Compensation & PTO Arithmetic Suite (15 JSON Standards)",
+  "domain": "hr-recruiting-ops",
+  "version": "1.0.0",
+  "fulfills": [
+    "hr-comp-bonus-modifier-tieout",
+    "hr-comp-compa-ratio-penetration",
+    "hr-comp-equity-refresh-sizing",
+    "hr-comp-merit-pool-prorate",
+    "hr-comp-red-green-circle-fix",
+    "hr-comp-signon-vs-merit-elig",
+    "hr-comp-total-rewards-statement",
+    "hr-offer-bonus-proration-calc",
+    "hr-offer-equity-vesting-table",
+    "hr-offer-hourly-fte-convert",
+    "hr-offer-sales-ote-ramp-math",
+    "hr-offer-signon-clawback-sched",
+    "hr-pto-carryover-yearend-sweep",
+    "hr-pto-parttime-holiday-prorate",
+    "hr-pto-tenure-tier-stepup"
+  ],
+  "scope": "Deterministic offline HR compensation, offer, equity-vesting, and PTO accrual calculators as bounded policy-arithmetic examples under caller-supplied policy parameters (no legal, tax, statutory-jurisdiction, FLSA legal-exemption, or employment-compliance determination) on bounded native JSON specifications (plus strict RFC 4180 CSV modes on the five CSV routes below) with exact integer cents/basis points/tenths/hundredths/shares, strict ASCII ISO calendar dates, and single-step half-even rounding: (1) RSU/option vesting ledger with optional cliff tranche floor(total_shares * cliff_months / total_months) and equal monthly or quarterly post-cliff tranches distributing integer remainder +1 share to the final r tranches so sum(shares) == total_shares; (2) sign-on bonus cliff or pro-rata monthly repayment schedule over completed months 0..term_months verifying full vest == 0 owed; (3) 12-month sales AE OTE tie-out and ramp draw schedule where recoverable draws advance shortfalls below monthly_draw_cents during ramp, repay from ramp surplus above monthly_draw_cents and from all post-ramp earned commissions, while non-recoverable draws act as a guaranteed ramp floor with no clawback; (4) FY1 target bonus inclusive calendar-day proration with explicit policy cutoff date (hires strictly after cutoff receive 0); (5) hourly wage x weekly schedule (52-week / 40.0h standard = 2080h FTE) annualized parity check within 1 cent plus caller-supplied stated_classification == non_exempt tag check only (no FLSA duties/salary-basis legal determination); (6) compa-ratio (salary/midpoint) and range penetration ((salary-min)/(max-min)) in basis points with green-circle (<min) and red-circle (>max) flags, accepting either JSON employees or mutually exclusive paired employees_csv + bands_csv joined on unique (level,geo); (7) green-circle raise to max(band_min, salary + merit) capped at band_max and red-circle / band-max-capped merit conversion to non-compounding lump-sum cents (JSON employees or mutually exclusive employees_csv); (8) bonus pool modifier tie-out (target * company_funding * individual_multiplier * eligible_days / fy_days) against funded pool; (9) total rewards statement tie-out reconciling cash (base+bonus), equity (RSU vest), and employer benefits (401k match + ER health) against stated total (JSON employees or mutually exclusive employees_csv); (10) equity refresh sizing from unrounded max(0, level_target * rating_mult - unvested_overhang * credit) converted to integer shares via 30-day VWAP; (11) rating-by-compa-ratio (<0.95 low, 0.95..1.05 mid, >1.05 high via exact integer cross-products) merit matrix with inclusive calendar-day proration, reporting full-roster total_base_salary_cents separately from eligible_base_salary_cents (which excludes post-cycle hires with hire_date > cycle_end and serves as the approved_merit_pool_cents basis); (12) Q4 late-year hire eligibility against inclusive merit and bonus cutoff dates (JSON employees or mutually exclusive employees_csv); (13) year-end PTO carryover sweep supporting unlimited, cap_and_forfeit, and cap_and_payout modes proving Beginning + Accrued - Used - Forfeited - Payout == Rollover (JSON employees or mutually exclusive employees_csv emitting LF-terminated rollover_csv); (14) part-time FTE holiday proration to hundredths of an hour deriving ISO weekday, paying prorated holiday hours for all listed holidays while flagging holidays falling on unscheduled workdays under this bounded policy example; and (15) mid-period PTO tenure tier step-up proration across inclusive pay-period calendar days (Feb 29 hires step up on Mar 1 in non-leap years). Bounded offline arithmetic on caller-supplied inputs only.",
+  "tags": [
+    "hr",
+    "compensation",
+    "equity",
+    "pto",
+    "payroll",
+    "json"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 1024,
+    "think": false
+  },
+  "bare_prompt": "Compute or verify the exact deterministic HR compensation, offer, equity-vesting, or PTO arithmetic JSON report for the specification below and output ONLY one compact JSON object with task_id, status, and exact structured fields.",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "handler": {
+        "type": "string",
+        "enum": [
+          "hr-comp-bonus-modifier-tieout",
+          "hr-comp-compa-ratio-penetration",
+          "hr-comp-equity-refresh-sizing",
+          "hr-comp-merit-pool-prorate",
+          "hr-comp-red-green-circle-fix",
+          "hr-comp-signon-vs-merit-elig",
+          "hr-comp-total-rewards-statement",
+          "hr-offer-bonus-proration-calc",
+          "hr-offer-equity-vesting-table",
+          "hr-offer-hourly-fte-convert",
+          "hr-offer-sales-ote-ramp-math",
+          "hr-offer-signon-clawback-sched",
+          "hr-pto-carryover-yearend-sweep",
+          "hr-pto-parttime-holiday-prorate",
+          "hr-pto-tenure-tier-stepup"
+        ]
+      },
+      "input": {
+        "type": "object",
+        "additionalProperties": true
+      }
+    },
+    "required": [
+      "handler",
+      "input"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"handler\":\"hr-offer-equity-vesting-table\",\"input\":{\"hr_vest_ledger\":{\"total_shares\":4800,\"total_months\":48,\"cliff_months\":12,\"cadence\":\"monthly\"}}}",
+    "{\"handler\":\"hr-offer-signon-clawback-sched\",\"input\":{\"hr_clawback\":{\"bonus_cents\":1200000,\"term_months\":12,\"method\":\"pro_rata\",\"term_month\":5}}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_vest_ledger",
+        "input": "{\"hr_vest_ledger\":{\"total_shares\":4800,\"total_months\":48,\"cliff_months\":12,\"cadence\":\"monthly\"}}"
+      },
+      {
+        "name": "probe_clawback",
+        "input": "{\"hr_clawback\":{\"bonus_cents\":1200000,\"term_months\":12,\"method\":\"pro_rata\",\"term_month\":5}}"
+      }
+    ]
+  }
+}
