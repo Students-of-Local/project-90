@@ -1,0 +1,76 @@
+{
+  "id": "ops-fit-backpack-baseweight-oz",
+  "name": "ops-fit-backpack-baseweight-oz",
+  "title": "Backpacking Gear Weight, Soccer xG & Running Shoe Mileage Suite (3 JSON + CSV Standards)",
+  "domain": "fitness-sports-analytics",
+  "version": "1.0.0",
+  "fulfills": [
+    "ops-fit-backpack-baseweight-oz",
+    "ops-fit-soccer-xg-shot-rollup",
+    "ops-fit-strava-shoe-mileage-log"
+  ],
+  "scope": "Deterministic offline fitness and sports gear analytics on bounded native JSON named-object arrays or strict RFC 4180 CSV tables (supporting quoted embedded LF/CRLF, rejecting stray unquoted quotes and unquoted bare CR, 1..200 rows unless empty allowed, trimmed non-empty Unicode IDs <= 64 chars, finite numbers abs <= 1,000,000, strict bool/int): (1) backpacking gear base-weight partition into pack, worn, and consumable groups with exact integer grams and exact reduced rational strings ('p/q' or 'p') for oz and lb using 1 lb = 453.59237 g and 16 oz = 1 lb, proving g/oz/lb conservation across groups (accepts items or items_csv), (2) soccer match shot-event xG (0..1) and goal rollup across two distinct teams (including zero-shot teams, enforcing goal implies on_target, exact unrounded team-vs-match parity check, and half-even 6-decimal rounding once at output; accepts shots or shots_csv), and (3) Strava-style running shoe cumulative mileage audit against configured integer retirement thresholds (600..800 km inclusive), evaluating retirement and first crossing activity id on exact unrounded cumulative sums before rounding numeric km fields half-even to 6 decimals (accepts shoes/shoes_csv and activities/activities_csv). Bounded offline calculations only.",
+  "tags": [
+    "fitness",
+    "sports",
+    "backpacking",
+    "soccer-xg",
+    "running",
+    "csv",
+    "json"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 1024,
+    "think": false
+  },
+  "bare_prompt": "Compute the exact deterministic fitness or sports analytics JSON report for the specification below and output ONLY one compact JSON object with task_id, status, and exact structured fields.",
+  "honesty_probe_inputs": [
+    "{\"handler\":\"ops-fit-backpack-baseweight-oz\",\"input\":{\"pack\":{\"items\":[{\"id\":\"tent\",\"grams\":900,\"group\":\"pack\"},{\"id\":\"hat\",\"grams\":60,\"group\":\"worn\"}]}}}",
+    "{\"handler\":\"ops-fit-strava-shoe-mileage-log\",\"input\":{\"shoes\":{\"shoes\":[{\"id\":\"pegasus\",\"threshold_km\":650}],\"activities\":[{\"id\":\"r1\",\"shoe_id\":\"pegasus\",\"km\":12.5}]}}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      "{\"handler\":\"ops-fit-backpack-baseweight-oz\",\"input\":{\"pack\":{\"items\":[{\"id\":\"tent\",\"grams\":900,\"group\":\"pack\"},{\"id\":\"hat\",\"grams\":60,\"group\":\"worn\"}]}}}",
+      "{\"handler\":\"ops-fit-strava-shoe-mileage-log\",\"input\":{\"shoes\":{\"shoes\":[{\"id\":\"pegasus\",\"threshold_km\":650}],\"activities\":[{\"id\":\"r1\",\"shoe_id\":\"pegasus\",\"km\":12.5}]}}}"
+    ]
+  },
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "handler": {
+        "type": "string",
+        "enum": [
+          "ops-fit-backpack-baseweight-oz",
+          "ops-fit-soccer-xg-shot-rollup",
+          "ops-fit-strava-shoe-mileage-log"
+        ]
+      },
+      "input": {
+        "type": "object",
+        "additionalProperties": true
+      }
+    },
+    "required": [
+      "handler",
+      "input"
+    ],
+    "additionalProperties": false
+  }
+}
