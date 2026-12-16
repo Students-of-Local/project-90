@@ -4,10 +4,10 @@
 
 ## Progress Toward the 90%
 
-- **Status:** P90 Certified: 1,498 tasks (133 skills) · 9,522 awaiting tests
+- **Status:** P90 Certified: 1,502 tasks (134 skills) · 9,518 awaiting tests
 - **Cataloged repetitive tasks:** 11,020 across 73 domains ([`registry/tasks.json`](../registry/tasks.json) + [`registry/domains/`](../registry/domains))
-- **Verified 0-failure skills (held-out):** 133
-- **Total blind distilled trials run (certified skills):** 16551 (0 failures)
+- **Verified 0-failure skills (held-out):** 134
+- **Total blind distilled trials run (certified skills):** 16623 (0 failures)
 - **Promotion bar:** `<= 3B` parameters, blind `heldout.jsonl`, **0 failures** across all seeds.
 
 ## Held-Out A/B Results (Bare vs. Distilled)
@@ -133,6 +133,7 @@
 | `std-codata-2022-constants-calc` | `formats-interop-standards` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/240 (0.0%) | 240/240 (100.0%) | +100.0 pp | 0 | 1.00 | 170.9 tok/s | **P90 CERTIFIED (0 failures)** |
 | `std-elf-macho-symbol-table-extract` | `data-extract` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/90 (0.0%) | 90/90 (100.0%) | +100.0 pp | 0 | 1.00 | 204.6 tok/s | **P90 CERTIFIED (0 failures)** |
 | `std-enu-local-tangent-transform` | `formats-interop-standards` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/72 (0.0%) | 72/72 (100.0%) | +100.0 pp | 0 | 1.00 | 191.3 tok/s | **P90 CERTIFIED (0 failures)** |
+| `std-las-lidar-header-extract` | `data-extract` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/72 (0.0%) | 72/72 (100.0%) | +100.0 pp | 0 | 1.04 | 204.8 tok/s | **P90 CERTIFIED (0 failures)** |
 | `std-lcov-coverage-rollup` | `formats-interop-standards` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/90 (0.0%) | 90/90 (100.0%) | +100.0 pp | 0 | 1.27 | 75.8 tok/s | **P90 CERTIFIED (0 failures)** |
 | `std-music-m3u8-pls-playlist-sync` | `data-organization` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/36 (0.0%) | 36/36 (100.0%) | +100.0 pp | 0 | 1.00 | 69.9 tok/s | **P90 CERTIFIED (0 failures)** |
 | `std-polyline-frechet-hausdorff` | `formats-interop-standards` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/117 (0.0%) | 117/117 (100.0%) | +100.0 pp | 0 | 1.00 | 66.9 tok/s | **P90 CERTIFIED (0 failures)** |
