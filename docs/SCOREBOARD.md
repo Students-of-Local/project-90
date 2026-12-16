@@ -4,10 +4,10 @@
 
 ## Progress Toward the 90%
 
-- **Status:** P90 Certified: 1,407 tasks (119 skills) · 9,613 awaiting tests
+- **Status:** P90 Certified: 1,411 tasks (120 skills) · 9,609 awaiting tests
 - **Cataloged repetitive tasks:** 11,020 across 73 domains ([`registry/tasks.json`](../registry/tasks.json) + [`registry/domains/`](../registry/domains))
-- **Verified 0-failure skills (held-out):** 119
-- **Total blind distilled trials run (certified skills):** 15366 (0 failures)
+- **Verified 0-failure skills (held-out):** 120
+- **Total blind distilled trials run (certified skills):** 15438 (0 failures)
 - **Promotion bar:** `<= 3B` parameters, blind `heldout.jsonl`, **0 failures** across all seeds.
 
 ## Held-Out A/B Results (Bare vs. Distilled)
@@ -57,6 +57,7 @@
 | `fin-gl-treasury-stock-cost-retire` | `accounting-bookkeeping` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/135 (0.0%) | 135/135 (100.0%) | +100.0 pp | 0 | 1.00 | 59.1 tok/s | **P90 CERTIFIED (0 failures)** |
 | `fin-tax-sales-fips-multi-layer` | `finance-accounting` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/135 (0.0%) | 135/135 (100.0%) | +100.0 pp | 0 | 1.01 | 43.1 tok/s | **P90 CERTIFIED (0 failures)** |
 | `gov-edu-phd-stipend-tuition-tie` | `education-study` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/180 (0.0%) | 180/180 (100.0%) | +100.0 pp | 0 | 1.02 | 15.4 tok/s | **P90 CERTIFIED (0 failures)** |
+| `gov-edu-waitlist-priority-order` | `education-study` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/72 (0.0%) | 72/72 (100.0%) | +100.0 pp | 0 | 1.00 | 75.6 tok/s | **P90 CERTIFIED (0 failures)** |
 | `gov-ins-cancel-statutory-notice` | `insurance-actuarial-claims` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/180 (0.0%) | 180/180 (100.0%) | +100.0 pp | 0 | 1.00 | 18.7 tok/s | **P90 CERTIFIED (0 failures)** |
 | `gov-ins-life-mortality-nsp-calc` | `insurance-actuarial-claims` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/180 (0.0%) | 180/180 (100.0%) | +100.0 pp | 0 | 1.00 | 56.4 tok/s | **P90 CERTIFIED (0 failures)** |
 | `gov-np-501h-lobbying-cap-math` | `nonprofit-church-civic` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/180 (0.0%) | 180/180 (100.0%) | +100.0 pp | 0 | 1.05 | 24.6 tok/s | **P90 CERTIFIED (0 failures)** |
