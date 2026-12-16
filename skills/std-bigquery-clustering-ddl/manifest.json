@@ -1,0 +1,62 @@
+{
+  "id": "std-bigquery-clustering-ddl",
+  "name": "std-bigquery-clustering-ddl",
+  "title": "BigQuery DDL, ClickHouse ReplacingMergeTree and X.509 SAN lint",
+  "domain": "data-sql-analytics",
+  "version": "1.0.0",
+  "fulfills": [
+    "std-bigquery-clustering-ddl",
+    "std-clickhouse-replacing-mergetree",
+    "std-csr-subject-san-lint"
+  ],
+  "scope": "Tagged JSON. Bounded offline pure-ASCII compilers and structural linters only: BigQuery CREATE TABLE DDL with DATE/TIMESTAMP/DATETIME partitioning, up to 4 equality-first selectivity-ordered CLUSTER BY columns, case-insensitive column uniqueness, reserved prefix and unquoted SQL keyword rejection; ClickHouse CREATE TABLE DDL with LowCardinality(String), DateTime64, PARTITION BY toYYYYMM, ORDER BY prefix excluding version column, and ReplacingMergeTree(ver) engine limited to unsigned integer and Date/DateTime/DateTime64 version types; parsed X.509 certificate/CSR Subject DN, SAN DNS/RFC-5952 IP, RFC 6125 wildcard depth, BasicConstraints, and RFC 5280 KeyUsage structural lint (syntax/structural audit only, no cryptographic signature or chain trust verification).",
+  "tags": [
+    "bigquery-ddl",
+    "clickhouse-ddl",
+    "x509-san"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "bare_prompt": "Evaluate the tagged JSON input according to its standard specification and return a single JSON object containing the exact deterministic result.",
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 1024,
+    "think": false
+  },
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "task_id",
+      "input"
+    ],
+    "properties": {
+      "task_id": {
+        "type": "string",
+        "enum": [
+          "std-bigquery-clustering-ddl",
+          "std-clickhouse-replacing-mergetree",
+          "std-csr-subject-san-lint"
+        ]
+      },
+      "input": {
+        "type": "object",
+        "additionalProperties": true
+      }
+    }
+  },
+  "honesty_probe_inputs": [
+    "{\"task_id\":\"std-bigquery-clustering-ddl\",\"input\":{\"bq_ddl\":{\"table\":\"proj.ds.probe_events\",\"columns\":[{\"name\":\"event_date\",\"type\":\"DATE\"},{\"name\":\"tenant_id\",\"type\":\"STRING\"}],\"partition\":{\"column\":\"event_date\",\"granularity\":\"DAY\"},\"filters\":[{\"column\":\"tenant_id\",\"op\":\"eq\",\"selectivity\":0.01}]}}}",
+    "{\"task_id\":\"std-csr-subject-san-lint\",\"input\":{\"x509_lint\":{\"subject\":{\"CN\":\"probe.example.org\",\"O\":\"Probe Org\",\"C\":\"US\"},\"san_dns\":[\"probe.example.org\"],\"san_ips\":[\"192.0.2.10\"],\"basic_constraints\":{\"ca\":false},\"key_usage\":[\"digitalSignature\"]}}}"
+  ]
+}
