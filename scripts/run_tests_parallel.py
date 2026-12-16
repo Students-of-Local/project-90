@@ -174,6 +174,29 @@ def main(argv: list[str] | None = None) -> int:
     if not test_ids:
         print("No tests discovered.", file=sys.stderr)
         return 1
+
+    ci_event = os.environ.get("P90_CI_EVENT", "").strip()
+    ci_base_ref = os.environ.get("P90_CI_BASE_REF", "").strip()
+    if ci_event == "pull_request" and ci_base_ref:
+        try:
+            sys.path.insert(0, str(Path(__file__).resolve().parent))
+            import ci_scope  # type: ignore[import-not-found]
+            top_root = Path(args.top_level_dir).resolve()
+            changed = ci_scope.git_changed_paths(top_root, ci_base_ref)
+            if changed is not None:
+                res = ci_scope.classify_paths(changed, top_root)
+                if res["scope"] == "skills" and res["tests"]:
+                    prefixes = tuple(
+                        t[:-3].replace("/", ".") + "."
+                        for t in res["tests"]
+                        if isinstance(t, str) and t.endswith(".py")
+                    )
+                    scoped = [tid for tid in test_ids if tid.startswith(prefixes)]
+                    if scoped:
+                        print(f"Skill-only PR scope ({res['reason']}): {len(scoped)}/{len(test_ids)} tests targeted.", flush=True)
+                        test_ids = scoped
+        except Exception as exc:
+            print(f"CI scope narrowing failed ({exc}); failing closed to full suite.", flush=True)
     buckets, excluded = partition_tests(
         test_ids, args.workers, args.exclude, shard_index=args.shard_index, shard_count=args.shard_count
     )
