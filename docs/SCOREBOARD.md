@@ -4,10 +4,10 @@
 
 ## Progress Toward the 90%
 
-- **Status:** P90 Certified: 1,451 tasks (128 skills) · 9,569 awaiting tests
+- **Status:** P90 Certified: 1,454 tasks (129 skills) · 9,566 awaiting tests
 - **Cataloged repetitive tasks:** 11,020 across 73 domains ([`registry/tasks.json`](../registry/tasks.json) + [`registry/domains/`](../registry/domains))
-- **Verified 0-failure skills (held-out):** 128
-- **Total blind distilled trials run (certified skills):** 15903 (0 failures)
+- **Verified 0-failure skills (held-out):** 129
+- **Total blind distilled trials run (certified skills):** 15948 (0 failures)
 - **Promotion bar:** `<= 3B` parameters, blind `heldout.jsonl`, **0 failures** across all seeds.
 
 ## Held-Out A/B Results (Bare vs. Distilled)
@@ -102,6 +102,7 @@
 | `multi-step-runner` | `data-extract` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 3/48 (6.2%) | 48/48 (100.0%) | +93.8 pp | 0 | 1.12 | 33.0 tok/s | **P90 CERTIFIED (0 failures)** |
 | `ops-csv-pivot-spec-tieout` | `office-spreadsheets-docs` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/180 (0.0%) | 180/180 (100.0%) | +100.0 pp | 0 | 1.02 | 76.8 tok/s | **P90 CERTIFIED (0 failures)** |
 | `ops-fit-backpack-baseweight-oz` | `fitness-sports-analytics` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/45 (0.0%) | 45/45 (100.0%) | +100.0 pp | 0 | 1.00 | 73.8 tok/s | **P90 CERTIFIED (0 failures)** |
+| `ops-fit-track-relay-leg-order` | `fitness-sports-analytics` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/45 (0.0%) | 45/45 (100.0%) | +100.0 pp | 0 | 1.00 | 112.6 tok/s | **P90 CERTIFIED (0 failures)** |
 | `ops-maker-audio-crossover-lpf` | `maker-media` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/132 (0.0%) | 132/132 (100.0%) | +100.0 pp | 0 | 1.00 | 131.7 tok/s | **P90 CERTIFIED (0 failures)** |
 | `ops-xlsx-circular-ref-dag` | `office-spreadsheets-docs` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/180 (0.0%) | 180/180 (100.0%) | +100.0 pp | 0 | 1.00 | 75.8 tok/s | **P90 CERTIFIED (0 failures)** |
 | `petty-cash-match` | `accounting-bookkeeping` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/180 (0.0%) | 180/180 (100.0%) | +100.0 pp | 0 | 1.00 | 74.4 tok/s | **P90 CERTIFIED (0 failures)** |
