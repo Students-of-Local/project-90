@@ -1,0 +1,98 @@
+{
+  "id": "med-cms1500-box24-line-reconcile",
+  "name": "med-cms1500-box24-line-reconcile",
+  "title": "CMS-1500 & UB-04 Healthcare Claim Validation Suite (14 JSON Standards)",
+  "domain": "healthcare-bio-lab",
+  "version": "1.0.0",
+  "fulfills": [
+    "med-cms1500-box1-program-check",
+    "med-cms1500-box9-secondary-policy",
+    "med-cms1500-box14-16-date-window",
+    "med-cms1500-box17-referring-npi",
+    "med-cms1500-box21-dx-pointers",
+    "med-cms1500-box24-line-reconcile",
+    "med-cms1500-box32-33-facility-npi",
+    "med-ub04-fl4-type-of-bill-lint",
+    "med-ub04-fl6-12-45-date-bounds",
+    "med-ub04-fl14-17-admit-discharge",
+    "med-ub04-fl18-28-condition-codes",
+    "med-ub04-fl42-47-rev-code-tieout",
+    "med-ub04-fl48-noncovered-charges",
+    "med-ub04-fl50-55-payer-sequence"
+  ],
+  "scope": "Deterministic offline CMS-1500 (02/12) and NUBC UB-04 (CMS-1450) structural, date-causality, check-digit, and exact-cent tie-out validators on bounded native JSON specifications with named object arrays, distinguishing Medicare-specific rules (CMS Pub. 100-04 Ch. 25 https://www.cms.gov/regulations-and-guidance/guidance/manuals/downloads/clm104c25.pdf and Ch. 26 https://www.cms.gov/regulations-and-guidance/guidance/manuals/downloads/clm104c26.pdf) from NUCC 1500 (02/12) / NUBC UB-04 commercial and organizational checks. Deferred for zero credit: med-cms1500-box25-30-balance-tie (CMS Ch. 26 p. 19 marks Item 30 blank/not required by Medicare and NUCC 02/12 marks Item 30 Reserved for NUCC Use). Retained 14 routes: (1) Box 1/1a single payer program selection & bounded ID syntax (CMS 11-char Medicare MBI excluding B/I/L/O/S/Z; organizational syntax for TRICARE/CHAMPVA/FECA/Medicaid/Group/Other), (2) Box 9/9a/9d & Box 11d NUCC 02/12 commercial COB completeness/blankness (distinct from Medicare Ch. 26, which restricts Item 9 to assigned Medigap), (3) Box 14/15/16 NUCC 02/12 qualifiers (431/484 and 454/304/453/439/455/471/090/091) & date-window audit (distinct from Medicare Ch. 26, which omits Item 14 qualifier and leaves Item 15 blank), (4) Box 17/17a/17b referring/ordering/supervising qualifier (DN/DK/DQ), 10-digit CMS 80840-prefixed Luhn NPI (17b), and optional NUCC non-Medicare legacy 17a qualifier/ID (0B/1G/G2/LU; Medicare Ch. 26 leaves 17a blank), (5) Box 21 ICD indicator '0', deduplicated ICD-10-CM syntax in slots A-L, and Box 24E pointer bijection (up to 4 pointers per line per NUCC 02/12 / 837P; paper Medicare Ch. 26 specifies 1 primary pointer), (6) Box 24A-J organizational service-line DOS order, CMS POS code set snapshot (https://www.cms.gov/medicare/coding-billing/place-of-service-codes/code-sets, incl. POS 10/27/66 PACE Center eff. Aug 1 2024; structural snapshot without per-DOS historical lookup), CPT/HCPCS + modifiers, positive hundredths units, supplied 24J Luhn NPI, and exact Box 28 sum, (7) Box 32/33 facility & billing Luhn NPIs (CMS NPIs are intelligence-free per https://www.cms.gov/regulations-and-guidance/administrative-simplification/nationalprovidentstand; structural mode reports distinct_npis without failing pass_all when service facility equals billing provider per CMS Ch. 26 Item 32/33; separate organizational policy mode activated by paired caller-provided strict integers facility_entity_type & billing_entity_type in {1,2} emits both_type2 and distinct_type2_ok and requires distinct Type-2 NPIs for pass_all under organizational criteria, with no NPPES lookup or digit inference), strict 9-digit USPS ZIP+4, and 10-digit NANP phone, (8) UB-04 FL 4 4-digit Type of Bill syntax & NUBC inpatient (incl. swing beds 018x/028x) vs outpatient mode compatibility, (9) FL 6 statement period vs nullable FL 12 admit date & FL 45 line DOS containment (FL 45 required for outpatient per Ch. 25, organizational when supplied on inpatient; reports midnight statement_days and inclusive_calendar_days), (10) FL 14/15/17 admit type (incl. newborn type 4 origin 5/6), active NUBC point-of-origin (excluding discontinued code 3), current NUBC/CMS patient discharge status snapshot (https://bluebutton.cms.gov/resources/variables/ptnt_dschrg_stus_cd/, excluding discontinued code 08; is_transfer flags institutional transfer/facility-transfer codes {02,05,09,43,61-66,70,82,85,88-95}), and interim frequency 2/3 vs final 1/4 consistency with status 30, (11) FL 18-28 up to 11 unique 2-char NUBC condition codes & billing-rule conflicts (CC 44 vs inpatient 011x/012x, CC D0-D9 requiring frequency 7/8, CC 67+68 exclusion), (12) FL 42-47 4-digit revenue codes (0100..0999), exact CMS Ch. 25 0001 summary tie-out, and a documented organizational outpatient ancillary HCPCS range screen (0300-0499, 0610-0639, 0730-0759, 0920-0929; illustrative screen, not full CMS I/OCE), (13) FL 47 vs FL 48 non-covered charges exact-cent audit (0 <= FL 48 <= FL 47 and 0001 summary tie-outs), and (14) FL 50-55 organizational / non-Medicare NUBC UB-04 A->B->C payer sequence, ROI/AOB indicators, and total_charges - sum(FL54) == sum(FL55) tie-out (CMS Ch. 25 p. 20 marks FL 53 unused and FL 55 not required for Medicare). Structural/arithmetic validation only; no live NPPES/payer lookup or clinical billing advice.",
+  "tags": [
+    "healthcare",
+    "cms-1500",
+    "ub-04",
+    "claims",
+    "npi",
+    "icd-10",
+    "json"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 1024,
+    "think": false
+  },
+  "bare_prompt": "Validate or reconcile the exact deterministic CMS-1500 or UB-04 healthcare claim JSON specification below and output ONLY one compact JSON object with task_id, status, and exact structured fields.",
+  "honesty_probe_inputs": [
+    "{\"handler\":\"med-cms1500-box9-secondary-policy\",\"input\":{\"cms1500_box9_cob\":{\"box11d_other_plan\":\"N\",\"box9_subscriber_name\":null,\"box9a_policy_group\":null,\"box9d_payer_name\":null}}}",
+    "{\"handler\":\"med-ub04-fl4-type-of-bill-lint\",\"input\":{\"ub04_fl4_tob\":{\"tob\":\"0111\",\"claim_mode\":\"inpatient\"}}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      "{\"handler\":\"med-cms1500-box9-secondary-policy\",\"input\":{\"cms1500_box9_cob\":{\"box11d_other_plan\":\"N\",\"box9_subscriber_name\":null,\"box9a_policy_group\":null,\"box9d_payer_name\":null}}}",
+      "{\"handler\":\"med-ub04-fl4-type-of-bill-lint\",\"input\":{\"ub04_fl4_tob\":{\"tob\":\"0111\",\"claim_mode\":\"inpatient\"}}}"
+    ]
+  },
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "handler": {
+        "type": "string",
+        "enum": [
+          "med-cms1500-box1-program-check",
+          "med-cms1500-box9-secondary-policy",
+          "med-cms1500-box14-16-date-window",
+          "med-cms1500-box17-referring-npi",
+          "med-cms1500-box21-dx-pointers",
+          "med-cms1500-box24-line-reconcile",
+          "med-cms1500-box32-33-facility-npi",
+          "med-ub04-fl4-type-of-bill-lint",
+          "med-ub04-fl6-12-45-date-bounds",
+          "med-ub04-fl14-17-admit-discharge",
+          "med-ub04-fl18-28-condition-codes",
+          "med-ub04-fl42-47-rev-code-tieout",
+          "med-ub04-fl48-noncovered-charges",
+          "med-ub04-fl50-55-payer-sequence"
+        ]
+      },
+      "input": {
+        "type": "object",
+        "additionalProperties": true
+      }
+    },
+    "required": [
+      "handler",
+      "input"
+    ],
+    "additionalProperties": false
+  }
+}
