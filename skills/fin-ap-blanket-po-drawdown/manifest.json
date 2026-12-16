@@ -1,0 +1,100 @@
+{
+  "id": "fin-ap-blanket-po-drawdown",
+  "name": "fin-ap-blanket-po-drawdown",
+  "title": "Accounting & AP/AR Rollforward, Accrual & Compliance Suite (15 JSON Standards)",
+  "domain": "accounting-bookkeeping",
+  "version": "1.0.0",
+  "fulfills": [
+    "fin-ap-blanket-po-drawdown",
+    "fin-ap-vendor-deposit-apply",
+    "fin-ap-24pct-backup-withholding",
+    "fin-ap-pcard-receipt-mcc-audit",
+    "fin-ap-gsa-per-diem-cap-split",
+    "fin-ap-utility-meter-accrual",
+    "fin-ap-customs-7501-broker-tie",
+    "fin-ap-retailer-chargeback-log",
+    "fin-ar-parent-child-stmt-rollup",
+    "fin-ar-chargeback-dispute-tie",
+    "fin-ar-commission-clawback-calc",
+    "fin-ar-unbilled-ar-rollforward",
+    "fin-ar-customer-deposit-roll",
+    "fin-ar-gift-card-breakage-calc",
+    "fin-ar-nsf-check-reinstatement"
+  ],
+  "scope": "Deterministic offline AP/AR accounting, accrual, rollforward, and compliance calculators on bounded native JSON specifications with named object arrays, exact integer-cent arithmetic, exact Fraction half-even rounding, strict ISO-8601 dates, and balanced journal tie-outs: blanket PO cap/expiry release drawdown in submitted order using remaining_authority = cap - max(approved_releases, invoiced) with open-unbilled and overbilled tie-out, vendor prepayment deposit application (full or proportional bp), 24% federal backup withholding & Form 945 split, corporate P-card 1-to-1 itemized receipt matching (optional itemized:bool default true) + banned MCC & threshold audit, GSA 75% first/last travel-day M&IE & lodging modeled split with optional per-day city cap overrides (supplied caps, qualifying travel, and excess are a modeled split only), single-bill or trailing multi-bill daily utility accrual (exact sum(bill_cents)/sum(days) before multiply with exact reduced rational daily_rate_cents_exact) & reversal JE, CBP Form 7501 exact hundredths-of-bp duty/capped-MPF/HMF (supporting 34.64 bp MPF and 12.5 bp HMF) vs broker invoice tieout, retailer OTIF/ASN chargeback valid-vs-disputable classification, parent-child transitive acyclic AR statement & aging rollup (current/not-yet-due grouped into b_0_30) preserving 100% of child invoice IDs, card-network chargeback reserve & fee JE with optional in_opening_reserve:bool (prior disputes do not double-count or incur duplicate fees; won/lost release reserve), rep commission clawback (full or day-prorated; triggered reflects days_active < window_days even when cents round to 0), ASC 606 contract unbilled AR rollforward, customer deposit liability rollforward, ASC 606 proportional gift-card breakage ensuring non-negative liability, and NSF/R01 returned check unique-invoice AR reinstatement & fee JE. Bounded offline calculators only; CPA/controller review required before posting.",
+  "tags": [
+    "accounting",
+    "bookkeeping",
+    "ap",
+    "ar",
+    "accrual",
+    "rollforward",
+    "json"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 1024,
+    "think": false
+  },
+  "bare_prompt": "Compute or reconcile the exact deterministic accounting, accrual, or AP/AR rollforward JSON report for the specification below and output ONLY one compact JSON object with task_id, status, and exact structured fields.",
+  "honesty_probe_inputs": [
+    "{\"handler\":\"fin-ap-24pct-backup-withholding\",\"input\":{\"backup_withhold\":{\"invoices\":[{\"invoice_id\":\"i0\",\"gross_cents\":10000}]}}}",
+    "{\"handler\":\"fin-ar-unbilled-ar-rollforward\",\"input\":{\"unbilled_ar\":{\"contracts\":[{\"contract_id\":\"c0\",\"opening_cents\":1000,\"earned_cents\":2000,\"billed_cents\":1500}]}}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      "{\"handler\":\"fin-ap-24pct-backup-withholding\",\"input\":{\"backup_withhold\":{\"invoices\":[{\"invoice_id\":\"i0\",\"gross_cents\":10000}]}}}",
+      "{\"handler\":\"fin-ar-unbilled-ar-rollforward\",\"input\":{\"unbilled_ar\":{\"contracts\":[{\"contract_id\":\"c0\",\"opening_cents\":1000,\"earned_cents\":2000,\"billed_cents\":1500}]}}}"
+    ]
+  },
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "handler": {
+        "type": "string",
+        "enum": [
+          "fin-ap-blanket-po-drawdown",
+          "fin-ap-vendor-deposit-apply",
+          "fin-ap-24pct-backup-withholding",
+          "fin-ap-pcard-receipt-mcc-audit",
+          "fin-ap-gsa-per-diem-cap-split",
+          "fin-ap-utility-meter-accrual",
+          "fin-ap-customs-7501-broker-tie",
+          "fin-ap-retailer-chargeback-log",
+          "fin-ar-parent-child-stmt-rollup",
+          "fin-ar-chargeback-dispute-tie",
+          "fin-ar-commission-clawback-calc",
+          "fin-ar-unbilled-ar-rollforward",
+          "fin-ar-customer-deposit-roll",
+          "fin-ar-gift-card-breakage-calc",
+          "fin-ar-nsf-check-reinstatement"
+        ]
+      },
+      "input": {
+        "type": "object",
+        "additionalProperties": true
+      }
+    },
+    "required": [
+      "handler",
+      "input"
+    ],
+    "additionalProperties": false
+  }
+}
