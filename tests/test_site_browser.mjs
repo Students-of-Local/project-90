@@ -493,8 +493,10 @@ async function main() {
     });
     await p9.goto(hub.url);
     // Exercise isolation on every run, even when the other tabs have no refresh due.
-    const otherWall = await ctx.request.get(new URL("api/sponsors", hub.url).href);
+    const otherTab = await ctx.newPage();
+    const otherWall = await otherTab.goto(new URL("api/sponsors", hub.url).href);
     assert.deepEqual(await otherWall.json(), { ok: true, sponsors: rows });
+    await otherTab.close();
     await p9.waitForFunction(() => document.querySelectorAll("#names li").length === 12);
     await p9.waitForFunction(() => document.querySelectorAll("#logos img").length === 1);
     await p9.waitForFunction(() => document.querySelector("#logos img").complete);
