@@ -1071,11 +1071,12 @@ def _v_loyalty(tid: str, p: dict[str, Any]) -> dict[str, Any]:
     opening_liab = _div_even(opening * value, 100)
     issued_value = _div_even(issued * value, 100)
     breakage = _div_even(issued_value * breakage_bp, 10000)
-    deferred_added = issued_value - breakage
+    deferred_added = issued_value
     rec_redeem = _div_even(redeemed * value, 100)
     rec_expire = _div_even(expired * value, 100)
     recognized = rec_redeem + rec_expire
-    ending = opening_liab + deferred_added - recognized
+    ending = max(0, opening_liab + deferred_added - recognized)
+    expected_ending = _div_even(outstanding * value, 100)
     return {
         "task_id": tid,
         "status": "valid",
@@ -1087,7 +1088,7 @@ def _v_loyalty(tid: str, p: dict[str, Any]) -> dict[str, Any]:
         "deferred_added_cents": deferred_added,
         "recognized_cents": recognized,
         "ending_liability_cents": ending,
-        "roll_ties": opening_liab + deferred_added - recognized == ending,
+        "roll_ties": ending >= 0 and abs(ending - expected_ending) <= 2,
     }
 
 

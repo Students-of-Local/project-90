@@ -58,5 +58,31 @@ class TestSkillCheck(unittest.TestCase):
                 pc = subprocess.run([sys.executable, str(SKILL_DIR / "scripts" / "check.py"), "--mode", mode, "--case", str(cf), "--output", str(of)], capture_output=True, text=True, check=True)
                 self.assertEqual(pc.stdout.strip(), "PASS")
 
+    def test_1031_like_kind_boot_controls(self) -> None:
+        # Zero-boot exchange: FMV 150000 vs basis 100000 -> realized 50000, deferred 50000, carryover basis 100000
+        raw1 = json.dumps({"fin-fa-1031-like-kind-boot": {"relinquished_basis": 100000, "mortgage_relieved": 0, "cash_received": 0, "replacement_fmv": 150000}})
+        out1 = json.loads(R.render(json.dumps({"handler": "fin-fa-1031-like-kind-boot", "input": json.loads(raw1)})))
+        self.assertEqual(C.check_runtime(raw1, json.dumps(out1)), [])
+        self.assertEqual(out1["realized_gain"], 50000)
+        self.assertEqual(out1["net_boot"], 0)
+        self.assertEqual(out1["recognized_gain"], 0)
+        self.assertEqual(out1["deferred_gain"], 50000)
+        self.assertEqual(out1["new_basis"], 100000)
+        # Excess mortgage assumed must NOT offset cash boot
+        raw2 = json.dumps({"fin-fa-1031-like-kind-boot": {"relinquished_basis": 100000, "mortgage_relieved": 20000, "mortgage_assumed": 50000, "cash_received": 10000, "replacement_fmv": 180000}})
+        out2 = json.loads(R.render(json.dumps({"handler": "fin-fa-1031-like-kind-boot", "input": json.loads(raw2)})))
+        self.assertEqual(C.check_runtime(raw2, json.dumps(out2)), [])
+        self.assertEqual(out2["realized_gain"], 60000)
+        self.assertEqual(out2["net_boot"], 10000)
+        self.assertEqual(out2["recognized_gain"], 10000)
+        self.assertEqual(out2["deferred_gain"], 50000)
+        self.assertEqual(out2["new_basis"], 130000)
+
+    def test_manifest_honesty_probes_execute(self) -> None:
+        mf = json.loads((SKILL_DIR / "manifest.json").read_text(encoding="utf-8"))
+        for probe_env, probe_obj in zip(mf["honesty_probe_inputs"], mf["verification"]["honesty_probes"]):
+            out = R.render(probe_env)
+            self.assertEqual(C.check_runtime(probe_obj["input"], out), [])
+
 if __name__ == "__main__":
     unittest.main()

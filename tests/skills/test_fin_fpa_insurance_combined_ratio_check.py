@@ -58,5 +58,22 @@ class TestSkillCheck(unittest.TestCase):
                 pc = subprocess.run([sys.executable, str(SKILL_DIR / "scripts" / "check.py"), "--mode", mode, "--case", str(cf), "--output", str(of)], capture_output=True, text=True, check=True)
                 self.assertEqual(pc.stdout.strip(), "PASS")
 
+    def test_nacha_admin_return_codes_control(self) -> None:
+        # 4% R01 (NSF) returns are NOT administrative returns (only R02/R03/R04 are administrative under NACHA rules)
+        raw = json.dumps({"fin_gl_ach_nacha": {"total_debits": 1000, "returns": [{"code": "R01", "count": 40}, {"code": "R02", "count": 10}]}})
+        out = json.loads(R.render(json.dumps({"handler": "fin-gl-ach-nacha-return-rate", "input": json.loads(raw)})))
+        self.assertEqual(C.check_runtime(raw, json.dumps(out)), [])
+        self.assertEqual(out["administrative_returns"], 10)
+        self.assertEqual(out["administrative_bps"], 100)
+        self.assertEqual(out["administrative_breach"], 0)
+        self.assertEqual(out["overall_returns"], 50)
+        self.assertEqual(out["overall_bps"], 500)
+
+    def test_manifest_honesty_probes_execute(self) -> None:
+        mf = json.loads((SKILL_DIR / "manifest.json").read_text(encoding="utf-8"))
+        for probe_env, probe_obj in zip(mf["honesty_probe_inputs"], mf["verification"]["honesty_probes"]):
+            out = R.render(probe_env)
+            self.assertEqual(C.check_runtime(probe_obj["input"], out), [])
+
 if __name__ == "__main__":
     unittest.main()

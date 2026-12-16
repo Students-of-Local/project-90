@@ -705,8 +705,8 @@ def _c_fin_fa_1031_like_kind_boot(tid, d, u):
         costs = u.int_in(d["selling_costs"], 0, 10**15)
         if costs is None:
             return u.inv(tid, "bad_field")
-    gain = clean["mortgage_relieved"] + clean["cash_received"] - costs - clean["relinquished_basis"]
-    boot = max(0, clean["cash_received"] + clean["mortgage_relieved"] - assumed)
+    gain = clean["replacement_fmv"] + clean["cash_received"] + clean["mortgage_relieved"] - assumed - costs - clean["relinquished_basis"]
+    boot = clean["cash_received"] + max(0, clean["mortgage_relieved"] - assumed)
     recognized = max(0, min(gain, boot))
     deferred = gain - recognized
     return {"task_id": tid, "status": "valid", "realized_gain": gain, "net_boot": boot,

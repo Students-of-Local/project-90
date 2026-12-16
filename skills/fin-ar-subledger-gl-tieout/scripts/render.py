@@ -706,10 +706,11 @@ def _r_fin_fa_1031_like_kind_boot(tid, d, u):
         sc = u.int_in(d["selling_costs"], 0, 10**15)
         if sc is None:
             return u.inv(tid, "bad_field")
-    realized = v["mortgage_relieved"] + v["cash_received"] - sc - v["relinquished_basis"]
-    boot = v["cash_received"] + v["mortgage_relieved"] - ma
-    if boot < 0:
-        boot = 0
+    realized = v["replacement_fmv"] + v["cash_received"] + v["mortgage_relieved"] - ma - sc - v["relinquished_basis"]
+    net_debt_relief = v["mortgage_relieved"] - ma
+    if net_debt_relief < 0:
+        net_debt_relief = 0
+    boot = v["cash_received"] + net_debt_relief
     rec = realized if realized < boot else boot
     if rec < 0:
         rec = 0

@@ -1300,7 +1300,7 @@ def _c_fin_gl_ach_nacha_return_rate(tid, d, u):
     if not isinstance(rows, list) or len(rows) > 200: return u.inv(tid, "bad_input")
     unauthorized = administrative = overall = 0
     unauth_codes = ("R05", "R07", "R10", "R11", "R29")
-    admin_codes = ("R01", "R02", "R03", "R04", "R06", "R08", "R09")
+    admin_codes = ("R02", "R03", "R04")
     for row in rows:
         if not isinstance(row, dict): return u.inv(tid, "bad_input")
         if row.get("code") is None or row.get("count") is None: return u.inv(tid, "bad_input")

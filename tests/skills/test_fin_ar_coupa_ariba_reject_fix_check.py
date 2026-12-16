@@ -214,9 +214,9 @@ class HandControlTests(unittest.TestCase):
         })
         self.assertEqual(loy["issued_value_cents"], 100)
         self.assertEqual(loy["breakage_cents"], 10)
-        self.assertEqual(loy["deferred_added_cents"], 90)
+        self.assertEqual(loy["deferred_added_cents"], 100)
         self.assertEqual(loy["recognized_cents"], 10)
-        self.assertEqual(loy["ending_liability_cents"], 80)
+        self.assertEqual(loy["ending_liability_cents"], 90)
         self.assertTrue(loy["roll_ties"])
 
     def test_marketplace_and_iolta_controls(self) -> None:
@@ -411,6 +411,28 @@ class NegativeAndCliTests(unittest.TestCase):
                 )
                 self.assertEqual(proc.returncode, 1)
                 self.assertIn("FIX:", proc.stdout)
+
+    def test_loyalty_breakage_no_double_count_control(self) -> None:
+        # Full redemption (900) + expiration (100) of 1000 issued points at 10% breakage_bp must end at 0 liability, never negative
+        raw1 = json.dumps({"loyalty_asc606": {"opening_points": 0, "issued_points": 1000, "redeemed_points": 900, "expired_points": 100, "value_hundredths": 100, "breakage_bp": 1000}})
+        out1 = json.loads(R.render(_env("fin-ar-loyalty-points-asc606", json.loads(raw1))))
+        self.assertEqual(C.check_runtime(raw1, json.dumps(out1)), [])
+        self.assertEqual(out1["deferred_added_cents"], 1000)
+        self.assertEqual(out1["recognized_cents"], 1000)
+        self.assertEqual(out1["ending_liability_cents"], 0)
+        self.assertTrue(out1["roll_ties"])
+        # 95 redeemed out of 100 issued with 0 expired leaves 5 cents liability (>0)
+        raw2 = json.dumps({"loyalty_asc606": {"opening_points": 0, "issued_points": 100, "redeemed_points": 95, "expired_points": 0, "value_hundredths": 100, "breakage_bp": 1000}})
+        out2 = json.loads(R.render(_env("fin-ar-loyalty-points-asc606", json.loads(raw2))))
+        self.assertEqual(C.check_runtime(raw2, json.dumps(out2)), [])
+        self.assertEqual(out2["ending_liability_cents"], 5)
+        self.assertTrue(out2["roll_ties"])
+
+    def test_manifest_honesty_probes_execute(self) -> None:
+        mf = json.loads((SKILL / "manifest.json").read_text(encoding="utf-8"))
+        for probe_env, probe_obj in zip(mf["honesty_probe_inputs"], mf["verification"]["honesty_probes"]):
+            out = R.render(probe_env)
+            self.assertEqual(C.check_runtime(probe_obj["input"], out), [])
 
 
 if __name__ == "__main__":
