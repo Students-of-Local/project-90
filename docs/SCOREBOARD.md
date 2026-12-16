@@ -4,10 +4,10 @@
 
 ## Progress Toward the 90%
 
-- **Status:** P90 Certified: 1,415 tasks (121 skills) · 9,605 awaiting tests
+- **Status:** P90 Certified: 1,420 tasks (122 skills) · 9,600 awaiting tests
 - **Cataloged repetitive tasks:** 11,020 across 73 domains ([`registry/tasks.json`](../registry/tasks.json) + [`registry/domains/`](../registry/domains))
-- **Verified 0-failure skills (held-out):** 121
-- **Total blind distilled trials run (certified skills):** 15510 (0 failures)
+- **Verified 0-failure skills (held-out):** 122
+- **Total blind distilled trials run (certified skills):** 15555 (0 failures)
 - **Promotion bar:** `<= 3B` parameters, blind `heldout.jsonl`, **0 failures** across all seeds.
 
 ## Held-Out A/B Results (Bare vs. Distilled)
@@ -124,6 +124,7 @@
 | `std-codata-2022-constants-calc` | `formats-interop-standards` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/240 (0.0%) | 240/240 (100.0%) | +100.0 pp | 0 | 1.00 | 170.9 tok/s | **P90 CERTIFIED (0 failures)** |
 | `std-enu-local-tangent-transform` | `formats-interop-standards` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/72 (0.0%) | 72/72 (100.0%) | +100.0 pp | 0 | 1.00 | 191.3 tok/s | **P90 CERTIFIED (0 failures)** |
 | `std-lcov-coverage-rollup` | `formats-interop-standards` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/90 (0.0%) | 90/90 (100.0%) | +100.0 pp | 0 | 1.27 | 75.8 tok/s | **P90 CERTIFIED (0 failures)** |
+| `std-photo-burst-gps-geotag-join` | `data-organization` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/45 (0.0%) | 45/45 (100.0%) | +100.0 pp | 0 | 1.00 | 60.5 tok/s | **P90 CERTIFIED (0 failures)** |
 | `std-polyline-frechet-hausdorff` | `formats-interop-standards` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/117 (0.0%) | 117/117 (100.0%) | +100.0 pp | 0 | 1.00 | 66.9 tok/s | **P90 CERTIFIED (0 failures)** |
 | `std-sql-anti-join-not-exists` | `formats-interop-standards` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/150 (0.0%) | 150/150 (100.0%) | +100.0 pp | 0 | 1.00 | 76.2 tok/s | **P90 CERTIFIED (0 failures)** |
 | `std-sql-postgres-explain-json-diff` | `data-sql-analytics` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/435 (0.0%) | 435/435 (100.0%) | +100.0 pp | 0 | 1.04 | 169.0 tok/s | **P90 CERTIFIED (0 failures)** |
