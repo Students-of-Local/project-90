@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import argparse
-from decimal import Decimal, ROUND_HALF_UP
+from decimal import Decimal, ROUND_HALF_EVEN, ROUND_HALF_UP, localcontext
 import json
 import math
 from pathlib import Path
@@ -287,14 +287,23 @@ def _t_pump(raw: str) -> dict[str, Any]:
     if any(x is None for x in (n1, n2, q1, h1, p1, ha, hz, hf, hvp, npshr)):
         return _err(tid, "invalid", "BAD_PUMP_SPEC")
     r = n2 / n1  # type: ignore[operator]
-    a, z, f, vap, required = (Decimal(str(v)) for v in (ha, hz, hf, hvp, npshr))
-    npsha = a + z - f - vap
+    with localcontext() as ctx:
+        ctx.prec = 80
+        ctx.rounding = ROUND_HALF_EVEN
+        a, z, f, vap, required = (Decimal(str(v)) for v in (ha, hz, hf, hvp, npshr))
+        npsha = a + z - f - vap
+        margin = npsha - required
+        cav = npsha < required
+        npsha_q = npsha.quantize(Decimal("0.0001"), rounding=ROUND_HALF_EVEN)
+        margin_q = margin.quantize(Decimal("0.0001"), rounding=ROUND_HALF_EVEN)
+    npsha_f = 0.0 if npsha_q == 0 else float(npsha_q)
+    margin_f = 0.0 if margin_q == 0 else float(margin_q)
     return {
-        "cavitation_risk": npsha < required,  # type: ignore[operator]
+        "cavitation_risk": cav,
         "flow_2": round(q1 * r, 4),  # type: ignore[operator]
         "head_2_m": round(h1 * r * r, 4),  # type: ignore[operator]
-        "npsha_m": float(round(npsha, 4)),
-        "npsh_margin_m": float(round(npsha - required, 4)),  # type: ignore[operator]
+        "npsha_m": npsha_f,
+        "npsh_margin_m": margin_f,
         "power_2_kw": round(p1 * r * r * r, 4),  # type: ignore[operator]
         "status": "valid",
         "task_id": tid,

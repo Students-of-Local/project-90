@@ -36,7 +36,7 @@ class TestSuite25GeometryEngineering(unittest.TestCase):
     def test_all_dev_and_heldout_round_trip(self) -> None:
         for split in ("dev.jsonl", "heldout.jsonl"):
             rows = [json.loads(ln) for ln in (SKILL_DIR / "evals" / split).read_text(encoding="utf-8").splitlines()]
-            self.assertEqual(len(rows), {'dev.jsonl': 32, 'heldout.jsonl': 21}[split])
+            self.assertEqual(len(rows), {'dev.jsonl': 32, 'heldout.jsonl': 39}[split])
             self.assertEqual(set(RENDER.TASKS), {r["task_id"] for r in rows})
             for task in RENDER.TASKS:
                 self.assertEqual({r["expected"]["status"] for r in rows if r["task_id"] == task},
@@ -100,6 +100,14 @@ class TestSuite25GeometryEngineering(unittest.TestCase):
         self.assertEqual(pump["npsh_margin_m"], 0)
         self.assertIs(pump["cavitation_risk"], False)
         self.assertEqual(pump["power_2_kw"], 24)
+        # 29-significant-digit NPSHa boundary: exact arithmetic must not lose 1e-12 after 10000 - 10000
+        pump_hi = _run("std-pump-affinity-laws-npsh", {"pump_npsh": {
+            "rpm_1": 1500, "rpm_2": 1500, "flow_1": 100, "head_1_m": 25, "power_1_kw": 10,
+            "ha_m": 10000, "hz_m": 1.000000000001e-12, "hf_m": 10000, "hvp_m": 0, "npshr_m": 1.000000000001e-12,
+        }})
+        self.assertIs(pump_hi["cavitation_risk"], False)
+        self.assertEqual(pump_hi["npsha_m"], 0.0)
+        self.assertEqual(pump_hi["npsh_margin_m"], 0.0)
 
     def test_antipodal_and_rtd_limits(self) -> None:
         for lon in (180, 179.999999):
