@@ -4,16 +4,17 @@
 
 ## Progress Toward the 90%
 
-- **Status:** P90 Certified: 1,411 tasks (120 skills) · 9,609 awaiting tests
+- **Status:** P90 Certified: 1,415 tasks (121 skills) · 9,605 awaiting tests
 - **Cataloged repetitive tasks:** 11,020 across 73 domains ([`registry/tasks.json`](../registry/tasks.json) + [`registry/domains/`](../registry/domains))
-- **Verified 0-failure skills (held-out):** 120
-- **Total blind distilled trials run (certified skills):** 15438 (0 failures)
+- **Verified 0-failure skills (held-out):** 121
+- **Total blind distilled trials run (certified skills):** 15510 (0 failures)
 - **Promotion bar:** `<= 3B` parameters, blind `heldout.jsonl`, **0 failures** across all seeds.
 
 ## Held-Out A/B Results (Bare vs. Distilled)
 
 | Skill | Domain | Student Model | Size | Bare (Held-out) | Distilled (Held-out) | Delta | Distilled Failures | Avg Attempts | Speed | Gate |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `abc-xyz-inventory-class` | `supply-chain-logistics` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/72 (0.0%) | 72/72 (100.0%) | +100.0 pp | 0 | 1.04 | 203.7 tok/s | **P90 CERTIFIED (0 failures)** |
 | `access-log-bot-cluster` | `devops-security` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/180 (0.0%) | 180/180 (100.0%) | +100.0 pp | 0 | 1.02 | 27.8 tok/s | **P90 CERTIFIED (0 failures)** |
 | `adc-lsb-quant-error-table` | `embedded-firmware-hw` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/180 (0.0%) | 180/180 (100.0%) | +100.0 pp | 0 | 1.00 | 42.7 tok/s | **P90 CERTIFIED (0 failures)** |
 | `ap-three-way-match` | `accounting-bookkeeping` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/180 (0.0%) | 180/180 (100.0%) | +100.0 pp | 0 | 1.00 | 72.0 tok/s | **P90 CERTIFIED (0 failures)** |

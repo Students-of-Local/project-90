@@ -1,0 +1,79 @@
+{
+  "id": "abc-xyz-inventory-class",
+  "name": "abc-xyz-inventory-class",
+  "title": "Supply Chain Inventory, Cold-Chain, Landed-Cost & Slotting Suite (4 JSON/CSV Standards)",
+  "domain": "supply-chain-logistics",
+  "version": "1.0.0",
+  "fulfills": [
+    "abc-xyz-inventory-class",
+    "cold-chain-temp-audit",
+    "landed-cost-import-calc",
+    "warehouse-slotting-velocity"
+  ],
+  "scope": "Deterministic offline inventory and warehouse calculators on bounded native JSON named-object arrays or strict RFC-4180 multi-line CSV tables (<= 65536 chars, 1..200 data rows, quoted LF/CRLF preserved verbatim, bare CR and unquoted stray quotes rejected, shape-first precedence across all tables and scalars): Pareto ABC-XYZ inventory classification (cumulative spend before item at 80%/95% with zero spend -> C; nonnegative finite cv_bp including fractions at <=2500 X / <=5000 Y / >5000 Z; exact spend conservation), cold-chain temperature excursion audit (submitted strictly increasing readings, closed [min_c, max_c] bounds, end-exclusive chronological runs, passed flag when minutes_out==0), import landed-cost calculator (floor freight allocation by volume or weight with descending fractional remainder ties ascending id, half-even duty from user-supplied duty_bp, exact cent tie-out), and greedy warehouse golden-zone slotting (highest velocity then ascending id placed into first unused fitting bin preferring golden=true then smallest id, explicit greedy assignment with no optimality claim). Bounded offline calculators only; does not fetch live tariff rates.",
+  "tags": [
+    "supply-chain",
+    "logistics",
+    "inventory",
+    "cold-chain",
+    "landed-cost",
+    "slotting",
+    "csv",
+    "json"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 1024,
+    "think": false
+  },
+  "bare_prompt": "Compute the exact deterministic inventory, cold-chain, landed-cost, or warehouse slotting JSON report for the specification below and output ONLY one compact JSON object with task_id, status, and exact structured fields.",
+  "honesty_probe_inputs": [
+    "{\"handler\":\"abc-xyz-inventory-class\",\"input\":{\"abc_xyz\":{\"skus\":[{\"id\":\"sku0\",\"spend_cents\":1000,\"cv_bp\":1200}]}}}",
+    "{\"handler\":\"cold-chain-temp-audit\",\"input\":{\"cold_chain\":{\"min_c\":2,\"max_c\":8,\"end_minute\":60,\"readings\":[{\"minute\":0,\"celsius\":4}]}}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      "{\"handler\":\"abc-xyz-inventory-class\",\"input\":{\"abc_xyz\":{\"skus\":[{\"id\":\"sku0\",\"spend_cents\":1000,\"cv_bp\":1200}]}}}",
+      "{\"handler\":\"cold-chain-temp-audit\",\"input\":{\"cold_chain\":{\"min_c\":2,\"max_c\":8,\"end_minute\":60,\"readings\":[{\"minute\":0,\"celsius\":4}]}}}"
+    ]
+  },
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "handler": {
+        "type": "string",
+        "enum": [
+          "abc-xyz-inventory-class",
+          "cold-chain-temp-audit",
+          "landed-cost-import-calc",
+          "warehouse-slotting-velocity"
+        ]
+      },
+      "input": {
+        "type": "object",
+        "additionalProperties": true
+      }
+    },
+    "required": [
+      "handler",
+      "input"
+    ],
+    "additionalProperties": false
+  }
+}
