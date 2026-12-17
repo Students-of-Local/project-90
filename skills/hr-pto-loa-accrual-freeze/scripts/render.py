@@ -880,7 +880,7 @@ def _init_b1():
             whole, frac = raw, ""
         else:
             whole, frac = raw[:dot], raw[dot + 1:]
-            if not frac or "." in frac:
+            if not frac or "." in frac or len(frac) > 3:
                 return u.inv(tid, "bad_gpa")
         if not whole or not all("0" <= c <= "9" for c in whole) or (frac and not all("0" <= c <= "9" for c in frac)):
             return u.inv(tid, "bad_gpa")
@@ -1274,7 +1274,13 @@ def _init_b3():
         fs = fraw.upper()
         lt = traw.upper()
         st = sraw.lower()
-        if len(ls) != 2 or not ls.isalpha() or len(fs) != 2 or not fs.isalpha():
+        us_juris = {
+            "AL", "AK", "AZ", "AR", "CA", "CO", "CT", "DE", "DC", "FL", "GA", "HI", "ID", "IL", "IN",
+            "IA", "KS", "KY", "LA", "ME", "MD", "MA", "MI", "MN", "MS", "MO", "MT", "NE", "NV", "NH",
+            "NJ", "NM", "NY", "NC", "ND", "OH", "OK", "OR", "PA", "RI", "SC", "SD", "TN", "TX", "UT",
+            "VT", "VA", "WA", "WV", "WI", "WY", "PR", "GU", "VI", "AS", "MP",
+        }
+        if ls not in us_juris or fs not in us_juris:
             return u.inv(tid, "bad_input")
         if lt not in {"RN", "LPN"} or st not in {"active", "inactive", "expired"}:
             return u.inv(tid, "bad_input")
@@ -1301,7 +1307,7 @@ def _init_b3():
         if miss:
             return u.need(tid, miss)
         zraw = u.str_id(d.get("zip"), 5)
-        if zraw is None or len(zraw) != 5 or not zraw.isdigit():
+        if zraw is None or len(zraw) != 5 or not u.digits(zraw):
             return u.inv(tid, "bad_input")
         lat1 = u.int_in(d.get("lat_e4"), -900000, 900000)
         lon1 = u.int_in(d.get("lon_e4"), -1800000, 1800000)

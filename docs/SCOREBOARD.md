@@ -116,9 +116,9 @@
 | `hr-global-eor-invoice-reconcile` | `business-ops` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 0/120 (0.0%) | 120/120 (100.0%) | +100.0 pp | 0 | 1.00 | 233.1 tok/s | **P90 CERTIFIED (0 failures)** |
 | `hr-immig-itar-ear-deemed-export` | `business-ops` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/180 (0.0%) | 180/180 (100.0%) | +100.0 pp | 0 | 1.05 | 24.6 tok/s | **P90 CERTIFIED (0 failures)** |
 | `hr-jd-wa-epoa-benefits-lint` | `hr-recruiting-ops` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/180 (0.0%) | 180/180 (100.0%) | +100.0 pp | 0 | 1.18 | 21.0 tok/s | **P90 CERTIFIED (0 failures)** |
-| `hr-offer-payroll-cutoff-align` | `hr-recruiting-ops` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 0/120 (0.0%) | 120/120 (100.0%) | +100.0 pp | 0 | 1.00 | 231.9 tok/s | **P90 CERTIFIED (0 failures)** |
+| `hr-offer-payroll-cutoff-align` | `hr-recruiting-ops` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 0/120 (0.0%) | 120/120 (100.0%) | +100.0 pp | 0 | 1.00 | 101.3 tok/s | **P90 CERTIFIED (0 failures)** |
 | `hr-offer-zero-template-tokens` | `hr-recruiting-ops` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/180 (0.0%) | 180/180 (100.0%) | +100.0 pp | 0 | 1.05 | 84.5 tok/s | **P90 CERTIFIED (0 failures)** |
-| `hr-pto-loa-accrual-freeze` | `hr-recruiting-ops` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 0/120 (0.0%) | 120/120 (100.0%) | +100.0 pp | 0 | 1.00 | 227.8 tok/s | **P90 CERTIFIED (0 failures)** |
+| `hr-pto-loa-accrual-freeze` | `hr-recruiting-ops` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 0/120 (0.0%) | 120/120 (100.0%) | +100.0 pp | 0 | 1.00 | 172.4 tok/s | **P90 CERTIFIED (0 failures)** |
 | `hr-pwfa-predictable-accomm-qa` | `hr-recruiting-ops` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 0/120 (0.0%) | 120/120 (100.0%) | +100.0 pp | 0 | 1.05 | 232.9 tok/s | **P90 CERTIFIED (0 failures)** |
 | `hr-timecard-24h-sleep-exclusion` | `social-services-admin` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/180 (0.0%) | 180/180 (100.0%) | +100.0 pp | 0 | 1.05 | 20.9 tok/s | **P90 CERTIFIED (0 failures)** |
 | `ics-calendar-event-build` | `office-admin` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/54 (0.0%) | 54/54 (100.0%) | +100.0 pp | 0 | 1.00 | 99.7 tok/s | **P90 CERTIFIED (0 failures)** |

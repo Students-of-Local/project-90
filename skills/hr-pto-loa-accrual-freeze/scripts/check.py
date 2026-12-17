@@ -1240,7 +1240,13 @@ def _init_b3():
                 return u.inv(tid, "bad_input")
             vals.append(v)
         ls, fs, lt, st = vals[0].upper(), vals[1].upper(), vals[2].upper(), vals[3].lower()
-        if len(ls) != 2 or not ls.isalpha() or len(fs) != 2 or not fs.isalpha() or lt not in {"RN", "LPN"} or st not in {"active", "inactive", "expired"}:
+        us_codes = {
+            "AL", "AK", "AZ", "AR", "CA", "CO", "CT", "DE", "DC", "FL", "GA", "HI", "ID", "IL", "IN",
+            "IA", "KS", "KY", "LA", "ME", "MD", "MA", "MI", "MN", "MS", "MO", "MT", "NE", "NV", "NH",
+            "NJ", "NM", "NY", "NC", "ND", "OH", "OK", "OR", "PA", "RI", "SC", "SD", "TN", "TX", "UT",
+            "VT", "VA", "WA", "WV", "WI", "WY", "PR", "GU", "VI", "AS", "MP",
+        }
+        if ls not in us_codes or fs not in us_codes or lt not in {"RN", "LPN"} or st not in {"active", "inactive", "expired"}:
             return u.inv(tid, "bad_input")
         exp = u.parse_date(d["expiry_date"])
         asof = u.parse_date(d["as_of_date"])
@@ -1258,7 +1264,7 @@ def _init_b3():
         if missing:
             return u.need(tid, missing)
         z = u.str_id(d["zip"], 5)
-        if z is None or len(z) != 5 or not z.isdigit():
+        if z is None or len(z) != 5 or not u.digits(z):
             return u.inv(tid, "bad_input")
         a_lat = u.int_in(d["lat_e4"], -900000, 900000)
         a_lon = u.int_in(d["lon_e4"], -1800000, 1800000)

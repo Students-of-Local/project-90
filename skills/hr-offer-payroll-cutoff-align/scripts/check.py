@@ -1018,8 +1018,6 @@ def _init_b2():
             table = u.parse_csv(blob, cols, max_rows=50)
             if table is None:
                 return u.inv(tid, "BAD_INPUT")
-            if table and isinstance(table[0], (list, tuple)) and tuple(table[0]) == cols:
-                table = table[1:]
         elif "floating_records" in d and d["floating_records"] is not None:
             table = d["floating_records"]
             if not isinstance(table, list):

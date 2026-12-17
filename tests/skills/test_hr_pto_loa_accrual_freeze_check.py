@@ -66,5 +66,33 @@ class TestSkillCheck(unittest.TestCase):
             self.assertTrue(out_null["missing"], msg=tid)
             self.assertEqual(out_null, out_empty, msg=tid)
 
+    def test_gpa_decimal_bound_and_ascii_jurisdiction_regression(self) -> None:
+        # 4-decimal gpa_raw must be rejected identically by render.py and check.py
+        raw_gpa = json.dumps({"hr-resume-education-gpa-norm": {
+            "institution": "MIT", "degree": "BS", "major": "CS",
+            "grad_date": "2026-05-15", "gpa_raw": "3.7500", "gpa_scale": "4.0",
+        }}, separators=(",", ":"))
+        out_gpa = R.render(json.dumps({"handler": "hr-resume-education-gpa-norm", "input": json.loads(raw_gpa)}))
+        self.assertEqual(json.loads(out_gpa)["status"], "invalid")
+        self.assertEqual(C.check_runtime(raw_gpa, out_gpa), [])
+
+        # Non-ASCII digits in zip must be rejected
+        raw_zip = json.dumps({"hr-screen-onsite-commute-filter": {
+            "zip": "\u0661\u0662\u0663\u0664\u0665", "lat_e4": 400000, "lon_e4": -750000,
+            "hub_lat_e4": 400000, "hub_lon_e4": -750000, "max_miles": 25,
+        }}, separators=(",", ":"))
+        out_zip = R.render(json.dumps({"handler": "hr-screen-onsite-commute-filter", "input": json.loads(raw_zip)}))
+        self.assertEqual(json.loads(out_zip)["status"], "invalid")
+        self.assertEqual(C.check_runtime(raw_zip, out_zip), [])
+
+        # Non-US state code ZZ must be rejected
+        raw_st = json.dumps({"hr-screen-nurse-compact-gate": {
+            "license_state": "ZZ", "facility_state": "ZZ", "license_type": "RN",
+            "license_status": "active", "expiry_date": "2027-01-01", "as_of_date": "2026-01-01",
+        }}, separators=(",", ":"))
+        out_st = R.render(json.dumps({"handler": "hr-screen-nurse-compact-gate", "input": json.loads(raw_st)}))
+        self.assertEqual(json.loads(out_st)["status"], "invalid")
+        self.assertEqual(C.check_runtime(raw_st, out_st), [])
+
 if __name__ == "__main__":
     unittest.main()

@@ -66,5 +66,14 @@ class TestSkillCheck(unittest.TestCase):
             self.assertTrue(out_null["missing"], msg=tid)
             self.assertEqual(out_null, out_empty, msg=tid)
 
+    def test_duplicate_csv_header_rejected_identically(self) -> None:
+        hdr = "employee_id,hire_date,annual_grant_hours,granted_hours,used_hours,jurisdiction"
+        raw = json.dumps({"hr-pto-hybrid-floating-holidays": {
+            "floating_records_csv": f"{hdr}\n{hdr}\ne1,2026-01-15,16,16,8,CA\n",
+        }}, separators=(",", ":"))
+        out = R.render(json.dumps({"handler": "hr-pto-hybrid-floating-holidays", "input": json.loads(raw)}))
+        self.assertEqual(json.loads(out)["status"], "invalid")
+        self.assertEqual(C.check_runtime(raw, out), [])
+
 if __name__ == "__main__":
     unittest.main()
