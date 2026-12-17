@@ -66,5 +66,45 @@ class TestSkillCheck(unittest.TestCase):
             self.assertTrue(out_null["missing"], msg=tid)
             self.assertEqual(out_null, out_empty, msg=tid)
 
+    def test_r1_physics_regressions(self) -> None:
+        # 1. Sewage ejector scour velocity >= 2.1 ft/s exact comparison (SKILL.md example = 15.32 ft/s -> scour_ok=True)
+        tdh_ok = {"mfg-sewage-ejector-pump-tdh-calc": {"static_lift_ft": 15, "friction_head_ft": 5, "inflow_gpm": 30, "pump_gpm": 150, "pipe_d_in": 2}}
+        to = json.loads(R.render(json.dumps({"handler": "mfg-sewage-ejector-pump-tdh-calc", "input": tdh_ok}, separators=(",", ":"))))
+        self.assertEqual(to["velocity_fps"], 15)
+        self.assertTrue(to["scour_ok"])
+        self.assertEqual(C.check_runtime(json.dumps(tdh_ok), json.dumps(to)), [])
+
+        tdh_lo = {"mfg-sewage-ejector-pump-tdh-calc": {"static_lift_ft": 15, "friction_head_ft": 5, "inflow_gpm": 5, "pump_gpm": 20, "pipe_d_in": 2}}
+        tlo = json.loads(R.render(json.dumps({"handler": "mfg-sewage-ejector-pump-tdh-calc", "input": tdh_lo}, separators=(",", ":"))))
+        self.assertEqual(tlo["velocity_fps"], 2)
+        self.assertFalse(tlo["scour_ok"])
+        self.assertEqual(C.check_runtime(json.dumps(tdh_lo), json.dumps(tlo)), [])
+
+        # 2. Driven pile ENR allowable capacity: 2*E / (set_mils + 100), invariant to stroke_in at fixed energy
+        p1 = {"mfg-driven-pile-blowcount-log": {"hammer_energy_ftlb": 20000, "stroke_in": 90, "set_mils": 300}}
+        p2 = {"mfg-driven-pile-blowcount-log": {"hammer_energy_ftlb": 20000, "stroke_in": 180, "set_mils": 300}}
+        o1 = json.loads(R.render(json.dumps({"handler": "mfg-driven-pile-blowcount-log", "input": p1}, separators=(",", ":"))))
+        o2 = json.loads(R.render(json.dumps({"handler": "mfg-driven-pile-blowcount-log", "input": p2}, separators=(",", ":"))))
+        self.assertEqual(o1["capacity_kips"], 100)
+        self.assertEqual(o1, o2)
+        self.assertEqual(C.check_runtime(json.dumps(p1), json.dumps(o1)), [])
+
+        # 3. Earthwork cut/fill: consistent bank CY comparison, loose CY haul, ceiling truckloads
+        ew = {"mfg-earthwork-cut-fill-swell": {"length_ft": 270, "cut_start_sf": 100, "cut_end_sf": 100, "fill_start_sf": 100, "fill_end_sf": 100, "swell_pct": 25, "shrink_pct": 15, "truck_capacity_cy": 20}}
+        eo = json.loads(R.render(json.dumps({"handler": "mfg-earthwork-cut-fill-swell", "input": ew}, separators=(",", ":"))))
+        self.assertEqual(eo["cut_bank_cy"], 1000)
+        self.assertEqual(eo["fill_bank_cy"], 1000)
+        self.assertEqual(eo["export_cy"], 0)
+        self.assertEqual(eo["import_cy"], 220)
+        self.assertEqual(eo["truckloads"], 11)
+        self.assertEqual(C.check_runtime(json.dumps(ew), json.dumps(eo)), [])
+
+        # Small non-zero haul uses ceiling division (1 truck, never 0)
+        ew_small = {"mfg-earthwork-cut-fill-swell": {"length_ft": 27, "cut_start_sf": 11, "cut_end_sf": 11, "fill_start_sf": 10, "fill_end_sf": 10, "swell_pct": 0, "shrink_pct": 0, "truck_capacity_cy": 20}}
+        eso = json.loads(R.render(json.dumps({"handler": "mfg-earthwork-cut-fill-swell", "input": ew_small}, separators=(",", ":"))))
+        self.assertEqual(eso["export_cy"], 1)
+        self.assertEqual(eso["truckloads"], 1)
+        self.assertEqual(C.check_runtime(json.dumps(ew_small), json.dumps(eso)), [])
+
 if __name__ == "__main__":
     unittest.main()

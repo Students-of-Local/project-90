@@ -685,7 +685,7 @@ def _init_b0():
         m = u.int_in(d.get("set_mils"), 1, 1000)
         if e is None or s is None or m is None:
             return u.inv(tid, "bad_input")
-        cap = u.div_he(e * s, m + 100)
+        cap = u.div_he(2 * e, m + 100)
         bpf = u.div_he(12000, m)
         return {
             "task_id": tid,
@@ -714,18 +714,18 @@ def _init_b0():
         fs = u.int_in(d.get("fill_start_sf"), 0, 10000000)
         fe = u.int_in(d.get("fill_end_sf"), 0, 10000000)
         sw = u.int_in(d.get("swell_pct"), 0, 100)
-        sh = u.int_in(d.get("shrink_pct"), 0, 100)
+        sh = u.int_in(d.get("shrink_pct"), 0, 99)
         tc = u.int_in(d.get("truck_capacity_cy"), 1, 100)
         if None in (length, cs, ce, fs, fe, sw, sh, tc):
             return u.inv(tid, "bad_input")
         cut_bank = u.div_he((cs + ce) * length, 54)
         fill_bank = u.div_he((fs + fe) * length, 54)
-        cut_loose = u.div_he(cut_bank * (100 + sw), 100)
-        fill_comp = u.div_he(fill_bank * (100 - sh), 100)
-        net = cut_loose - fill_comp
-        export_cy = net if net > 0 else 0
-        import_cy = -net if net < 0 else 0
-        loads = u.div_he(export_cy + import_cy, tc)
+        fill_req_bcy = u.div_he(fill_bank * 100, 100 - sh)
+        net_bcy = cut_bank - fill_req_bcy
+        export_cy = u.div_he(net_bcy * (100 + sw), 100) if net_bcy > 0 else 0
+        import_cy = u.div_he((-net_bcy) * (100 + sw), 100) if net_bcy < 0 else 0
+        haul_cy = export_cy + import_cy
+        loads = 0 if haul_cy == 0 else (haul_cy + tc - 1) // tc
         return {
             "task_id": tid,
             "status": "valid",
@@ -1409,7 +1409,8 @@ def _init_b3():
         if pump <= inflow:
             return u.inv(tid, "bad_value")
         vel = u.div_he(4085 * pump, 10000 * dia * dia)
-        return {"task_id": tid, "status": "valid", "tdh_ft": lift + fric, "drawdown_gal": (pump - inflow) * 2, "velocity_fps": vel, "scour_ok": vel >= 21}
+        scour_ok = 4085 * pump >= 21000 * dia * dia
+        return {"task_id": tid, "status": "valid", "tdh_ft": lift + fric, "drawdown_gal": (pump - inflow) * 2, "velocity_fps": vel, "scour_ok": scour_ok}
 
     def r_shot(tid, d, u):
         if not isinstance(d, dict):

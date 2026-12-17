@@ -684,13 +684,14 @@ def _init_b0():
         set_mils = u.int_in(d.get("set_mils"), 1, 1000)
         if energy is None or stroke is None or set_mils is None:
             return u.inv(tid, "bad_input")
-        capacity = u.div_he(energy * stroke, set_mils + 100)
-        blows = u.div_he(12000, set_mils)
+        enr_den = set_mils + 100
+        enr_kips = u.div_he(energy * 2, enr_den)
+        blows_ft = u.div_he(12 * 1000, set_mils)
         return {
             "task_id": tid,
             "status": "valid",
-            "capacity_kips": capacity,
-            "blows_per_ft": blows,
+            "capacity_kips": enr_kips,
+            "blows_per_ft": blows_ft,
         }
 
     def check_earth(tid, d, u):
@@ -713,26 +714,32 @@ def _init_b0():
         fs = u.int_in(d.get("fill_start_sf"), 0, 10000000)
         fe = u.int_in(d.get("fill_end_sf"), 0, 10000000)
         sw = u.int_in(d.get("swell_pct"), 0, 100)
-        sh = u.int_in(d.get("shrink_pct"), 0, 100)
+        sh = u.int_in(d.get("shrink_pct"), 0, 99)
         tc = u.int_in(d.get("truck_capacity_cy"), 1, 100)
         if None in (length, cs, ce, fs, fe, sw, sh, tc):
             return u.inv(tid, "bad_input")
-        cut_bank = u.div_he((cs + ce) * length, 54)
-        fill_bank = u.div_he((fs + fe) * length, 54)
-        cut_loose = u.div_he(cut_bank * (100 + sw), 100)
-        fill_comp = u.div_he(fill_bank * (100 - sh), 100)
-        net = cut_loose - fill_comp
-        export_cy = net if net > 0 else 0
-        import_cy = -net if net < 0 else 0
-        loads = u.div_he(export_cy + import_cy, tc)
+        bcy_cut = u.div_he((cs + ce) * length, 54)
+        ccy_fill = u.div_he((fs + fe) * length, 54)
+        bcy_fill_req = u.div_he(ccy_fill * 100, 100 - sh)
+        if bcy_cut >= bcy_fill_req:
+            surplus_bcy = bcy_cut - bcy_fill_req
+            exp_lcy = u.div_he(surplus_bcy * (100 + sw), 100)
+            imp_lcy = 0
+        else:
+            deficit_bcy = bcy_fill_req - bcy_cut
+            exp_lcy = 0
+            imp_lcy = u.div_he(deficit_bcy * (100 + sw), 100)
+        total_haul = exp_lcy + imp_lcy
+        full_trucks, rem_cy = divmod(total_haul, tc)
+        truck_cnt = full_trucks + (1 if rem_cy else 0)
         return {
             "task_id": tid,
             "status": "valid",
-            "cut_bank_cy": cut_bank,
-            "fill_bank_cy": fill_bank,
-            "export_cy": export_cy,
-            "import_cy": import_cy,
-            "truckloads": loads,
+            "cut_bank_cy": bcy_cut,
+            "fill_bank_cy": ccy_fill,
+            "export_cy": exp_lcy,
+            "import_cy": imp_lcy,
+            "truckloads": truck_cnt,
         }
 
     def check_elev(tid, d, u):
@@ -1429,14 +1436,16 @@ def _init_b3():
         if net_gpm <= 0:
             return u.inv(tid, "bad_value")
         pipe_d = parsed["pipe_d_in"]
-        fps_x10 = u.div_he(4085 * parsed["pump_gpm"], 10000 * (pipe_d ** 2))
+        d_sq = pipe_d ** 2
+        vel_fps = u.div_he(4085 * parsed["pump_gpm"], 10000 * d_sq)
+        meets_scour = (4085 * parsed["pump_gpm"]) >= (21000 * d_sq)
         return {
             "task_id": tid,
             "status": "valid",
             "tdh_ft": parsed["static_lift_ft"] + parsed["friction_head_ft"],
             "drawdown_gal": net_gpm * 2,
-            "velocity_fps": fps_x10,
-            "scour_ok": fps_x10 >= 21,
+            "velocity_fps": vel_fps,
+            "scour_ok": meets_scour,
         }
 
     def c_shot(tid, d, u):
