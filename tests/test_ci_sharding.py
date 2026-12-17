@@ -148,18 +148,18 @@ class CIShardingTests(unittest.TestCase):
         jobs = self.workflow()["jobs"]
         commands = {
             "unit-tests": f"python3 scripts/run_tests_parallel.py --exclude {EXCLUDE}",
-            "honesty-audit": "PYTHONPATH=src python3 -m p90 audit-honesty --workers 8",
+            "honesty-audit": "PYTHONPATH=src python3 -m p90 audit-honesty --workers 4",
         }
         for name, command in commands.items():
             job = jobs[name]
             self.assertNotIn("needs", job)
             self.assertIs(job["strategy"]["fail-fast"], False)
-            self.assertEqual(job["strategy"]["matrix"], {"shard": list(range(2))})
+            self.assertEqual(job["strategy"]["matrix"], {"shard": list(range(8))})
             step, = [s for s in job["steps"] if s.get("run", "").startswith(command)]
             self.assertNotIn("if", step)
             self.assertNotIn("continue-on-error", step)
             self.assertNotIn("continue-on-error", job)
-            self.assertEqual(step["run"], command + " --shard-index ${{ matrix.shard }} --shard-count 2")
+            self.assertEqual(step["run"], command + " --shard-index ${{ matrix.shard }} --shard-count 8")
             if name == "unit-tests":
                 self.assertEqual(step["env"]["P90_REQUIRE_SDK"], "1")
         self.assertNotIn("needs", jobs["verify"])
