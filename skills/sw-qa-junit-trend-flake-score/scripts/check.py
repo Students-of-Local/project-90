@@ -1000,6 +1000,7 @@ def _init_b2():
         order_ok = ka == kb
         sha_diff = 0
         mt_diff = 0
+        mode_diff = 0
         leak = False
         allk = set(ka) | set(kb)
         for path in allk:
@@ -1008,12 +1009,14 @@ def _init_b2():
             if path not in ba or path not in bb:
                 sha_diff += 1
             else:
+                if ba[path][0] != bb[path][0]:
+                    mode_diff += 1
                 if ba[path][2] != bb[path][2]:
                     sha_diff += 1
                 if ba[path][1] != bb[path][1]:
                     mt_diff += 1
         gzip_ok = ga == gb
-        det = bijection and order_ok and sha_diff == 0 and mt_diff == 0 and gzip_ok and not leak
+        det = bijection and order_ok and sha_diff == 0 and mt_diff == 0 and mode_diff == 0 and gzip_ok and not leak
         return {"task_id": tid, "status": "valid", "entries_a": len(ba), "entries_b": len(bb), "path_bijection": bijection, "order_matches": order_ok, "sha_mismatches": sha_diff, "mtime_mismatches": mt_diff, "gzip_headers_match": gzip_ok, "build_path_leak": leak, "deterministic": det}
 
     def check_tel(tid, d, u):

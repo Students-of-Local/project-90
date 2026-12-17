@@ -472,7 +472,7 @@ def _init_b0():
                 return u.inv(tid, "bad_field")
             out[k] = x
         cfsr = out["cfsr"]
-        bits = (0x100, 0x200, 0x10000, 0x2000000, 0x10)
+        bits = (0x100, 0x200, 0x10000, 0x2000000, 0x100000)
         names = ("IBUSERR", "PRECISERR", "UNDEFINSTR", "DIVBYZERO", "STKOF")
         flags = {}
         any_bit = False
@@ -775,15 +775,11 @@ def _init_b1():
         elif ticks <= 504:
             rem = ticks % 8
             ach = ticks + ((8 - rem) if rem else 0)
-            reg = 0xA0 | ((ach // 8) - 32)
+            reg = 0xC0 | ((ach // 8) - 32)
         elif ticks <= 1008:
             rem = ticks % 16
             ach = ticks + ((16 - rem) if rem else 0)
-            reg = 0xC0 | ((ach // 16) - 32)
-        elif ticks <= 2016:
-            rem = ticks % 32
-            ach = ticks + ((32 - rem) if rem else 0)
-            reg = 0xE0 | ((ach // 32) - 32)
+            reg = 0xE0 | ((ach // 16) - 32)
         else:
             return u.inv(tid, "out_of_range")
         return {"task_id": tid, "status": "valid", "required_ns": req_ns, "ticks": ticks,

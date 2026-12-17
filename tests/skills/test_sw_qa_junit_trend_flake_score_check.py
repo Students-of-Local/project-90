@@ -64,5 +64,16 @@ class TestSkillCheck(unittest.TestCase):
             out = R.render(probe_env)
             self.assertEqual(C.check_runtime(probe_obj["input"], out), [])
 
+    def test_tarball_mode_mismatch_fails_deterministic(self) -> None:
+        raw = json.dumps({"sw-qa-tarball-reproducibility-diff": {
+            "build_a": [{"path": "bin/app", "mode": 493, "mtime": 0, "sha256": "0123456789abcdef"}],
+            "build_b": [{"path": "bin/app", "mode": 420, "mtime": 0, "sha256": "0123456789abcdef"}],
+        }}, separators=(",", ":"))
+        env = json.dumps({"handler": "sw-qa-tarball-reproducibility-diff", "input": json.loads(raw)}, separators=(",", ":"))
+        out = json.loads(R.render(env))
+        self.assertEqual(out["status"], "valid")
+        self.assertFalse(out["deterministic"])
+        self.assertEqual(C.check_runtime(raw, json.dumps(out)), [])
+
 if __name__ == "__main__":
     unittest.main()

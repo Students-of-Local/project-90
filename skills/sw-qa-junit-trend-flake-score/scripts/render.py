@@ -984,6 +984,7 @@ def _init_b2():
         ordx = pa == pb_
         sha_m = 0
         mt_m = 0
+        mode_m = 0
         leak = False
         for p in set(pa) | set(pb_):
             if p.startswith("/") or "/build/" in p or "/tmp/" in p:
@@ -991,12 +992,14 @@ def _init_b2():
             if p not in ma or p not in mb:
                 sha_m += 1
                 continue
+            if ma[p][0] != mb[p][0]:
+                mode_m += 1
             if ma[p][2] != mb[p][2]:
                 sha_m += 1
             if ma[p][1] != mb[p][1]:
                 mt_m += 1
         gm = ga == gb
-        det = bij and ordx and sha_m == 0 and mt_m == 0 and gm and not leak
+        det = bij and ordx and sha_m == 0 and mt_m == 0 and mode_m == 0 and gm and not leak
         return {"task_id": tid, "status": "valid", "entries_a": len(ma), "entries_b": len(mb), "path_bijection": bij, "order_matches": ordx, "sha_mismatches": sha_m, "mtime_mismatches": mt_m, "gzip_headers_match": gm, "build_path_leak": leak, "deterministic": det}
 
     def render_tel(tid, d, u):

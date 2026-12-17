@@ -475,7 +475,7 @@ def _init_b0():
             "PRECISERR": bool(c & 0x200),
             "UNDEFINSTR": bool(c & 0x10000),
             "DIVBYZERO": bool(c & 0x2000000),
-            "STKOF": bool(c & 0x10),
+            "STKOF": bool(c & 0x100000),
         }
         fault = bool(
             flags["IBUSERR"] or flags["PRECISERR"] or flags["UNDEFINSTR"]
@@ -783,15 +783,11 @@ def _init_b1():
         elif ticks <= 504:
             rem = ticks % 8
             ach = ticks + ((8 - rem) if rem else 0)
-            reg = 0xA0 | ((ach // 8) - 32)
+            reg = 0xC0 | ((ach // 8) - 32)
         elif ticks <= 1008:
             rem = ticks % 16
             ach = ticks + ((16 - rem) if rem else 0)
-            reg = 0xC0 | ((ach // 16) - 32)
-        elif ticks <= 2016:
-            rem = ticks % 32
-            ach = ticks + ((32 - rem) if rem else 0)
-            reg = 0xE0 | ((ach // 32) - 32)
+            reg = 0xE0 | ((ach // 16) - 32)
         else:
             return u.inv(tid, "out_of_range")
         return {"task_id": tid, "status": "valid", "required_ns": req_ns, "ticks": ticks,

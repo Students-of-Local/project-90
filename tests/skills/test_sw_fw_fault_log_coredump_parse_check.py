@@ -64,5 +64,33 @@ class TestSkillCheck(unittest.TestCase):
             out = R.render(probe_env)
             self.assertEqual(C.check_runtime(probe_obj["input"], out), [])
 
+    def test_dtg_injective_and_out_of_range(self) -> None:
+        seen: dict[int, int] = {}
+        for t in range(0, 1009):
+            raw = json.dumps({"sw-fw-hbridge-deadtime-calc": {"rise": t * 10, "fall": 0, "drv": 0, "hz": 100000000, "margin": 0}}, separators=(",", ":"))
+            env = json.dumps({"handler": "sw-fw-hbridge-deadtime-calc", "input": json.loads(raw)}, separators=(",", ":"))
+            out = json.loads(R.render(env))
+            self.assertEqual(out["status"], "valid")
+            self.assertEqual(C.check_runtime(raw, json.dumps(out)), [])
+            reg, ach = out["dtg_reg"], out["achieved_ticks"]
+            if reg in seen:
+                self.assertEqual(seen[reg], ach)
+            seen[reg] = ach
+        self.assertEqual(len(seen), 256)
+        raw_over = json.dumps({"sw-fw-hbridge-deadtime-calc": {"rise": 10090, "fall": 0, "drv": 0, "hz": 100000000, "margin": 0}}, separators=(",", ":"))
+        out_over = json.loads(R.render(json.dumps({"handler": "sw-fw-hbridge-deadtime-calc", "input": json.loads(raw_over)})))
+        self.assertEqual(out_over["status"], "invalid")
+        self.assertEqual(out_over["error"], "out_of_range")
+        self.assertEqual(C.check_runtime(raw_over, json.dumps(out_over)), [])
+
+    def test_stkof_cfsr_bit20_vs_bit4(self) -> None:
+        for cfsr, want in ((0x100000, True), (0x10, False)):
+            raw = json.dumps({"sw-fw-fault-log-coredump-parse": {"cfsr": cfsr, "hfsr": 0, "bfar": 0, "mmfar": 0, "pc": 1024, "lr": 2048}}, separators=(",", ":"))
+            env = json.dumps({"handler": "sw-fw-fault-log-coredump-parse", "input": json.loads(raw)}, separators=(",", ":"))
+            out = json.loads(R.render(env))
+            self.assertEqual(out["flags"]["STKOF"], want)
+            self.assertEqual(out["fault"], want)
+            self.assertEqual(C.check_runtime(raw, json.dumps(out)), [])
+
 if __name__ == "__main__":
     unittest.main()
