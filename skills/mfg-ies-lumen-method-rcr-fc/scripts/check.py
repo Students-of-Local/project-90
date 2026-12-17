@@ -890,7 +890,9 @@ def _c_mfg_lateral_earth_ka_kp_surcharge(tid, d, u):
                 subs.append((dry, gam, z))
             if wet > 0:
                 subs.append((wet, max(0, gam - 62), z + dry))
-        coh = u.div_he(2 * c * ka, 1000)
+        from math import isqrt
+        ka_rt = isqrt(ka * 1000)
+        coh = u.div_he(2 * c * ka_rt, 1000)
         for t, ge, ztop in subs:
             mid = vs + u.div_he(ge * t, 2)
             p = u.div_he(ka * mid, 1000) - coh
@@ -903,7 +905,8 @@ def _c_mfg_lateral_earth_ka_kp_surcharge(tid, d, u):
     kpa = u.div_he(kps, H)
     k0a = u.div_he(k0s, H)
     strip = u.div_he(stq * H * stb, stb + 2 * stx + H)
-    total = soil + strip
+    hydro = u.div_he(62 * (H - water) * (H - water), 2) if water < H else 0
+    total = soil + hydro + strip
     return {"task_id": tid, "status": "valid", "height_ft": H, "ka_permille": ksa, "kp_permille": kpa, "k0_permille": k0a, "soil_thrust_plf": soil, "strip_thrust_plf": strip, "thrust_plf": total, "water_ft": water}
 
 def _c_mfg_leed_v41_we_ea_points_calc(tid, d, u):
@@ -991,10 +994,10 @@ def _c_mfg_lopa_sil_pfdavg_risk_check(tid, d, u):
     risk = u.div_he(freq * prod, 1_000_000_000_000)
     ok = freq * prod <= tm * 10 ** 18
     req = u.div_he(tm * 10 ** 27, freq * prod)
-    if req < 10001: sil = 4
-    elif req < 100001: sil = 3
-    elif req < 1000001: sil = 2
-    elif req < 10000001: sil = 1
+    if req < 100001: sil = 4
+    elif req < 1000001: sil = 3
+    elif req < 10000001: sil = 2
+    elif req < 100000001: sil = 1
     else: sil = 0
     return {"task_id": tid, "status": "valid", "independence_ok": ind, "mitigated_risk_per_yr_x1e12": risk, "risk_ok": ok, "required_pfd_x1e9": req, "required_sif_sil": sil}
 
@@ -1138,7 +1141,7 @@ def _c_mfg_micro_hydro_penstock_yield(tid, d, u):
             enum += qv * net * hv
             if net > mx:
                 mx = net
-    out_mwh = u.div_he(enum * ef * 2778, 1000000000)
+    out_mwh = u.div_he(enum * ef * 8464, 10000000000)
     avg = u.div_he(nsum, cnt) if cnt > 0 else 0
     return {"task_id": tid, "status": "valid", "annual_mwh": out_mwh, "active_bins": cnt,
             "total_hours": hrs, "mean_net_head_ft": avg, "max_net_head_ft": mx}
@@ -1265,8 +1268,8 @@ def _c_mfg_overhead_line_catenary_sag(tid, d, u):
     warm_t = q["t_warm"]
     ice_w = q["w_mil"] + q["ice_mil"] + q["wind_mil"]
     ice_t = q["t_ice"]
-    sag_w = u.div_he(warm_w * L2 * (24000000 * warm_t * warm_t + warm_w * warm_w * L2), 192000000 * warm_t * warm_t * warm_t)
-    sag_i = u.div_he(ice_w * L2 * (24000000 * ice_t * ice_t + ice_w * ice_w * L2), 192000000 * ice_t * ice_t * ice_t)
+    sag_w = u.div_he(warm_w * L2 * (48000000 * warm_t * warm_t + warm_w * warm_w * L2), 384000000 * warm_t * warm_t * warm_t)
+    sag_i = u.div_he(ice_w * L2 * (48000000 * ice_t * ice_t + ice_w * ice_w * L2), 384000000 * ice_t * ice_t * ice_t)
     clr_w = q["attach_ft"] * 1000 - sag_w
     clr_i = q["attach_ft"] * 1000 - sag_i
     min_c = q["min_clr_ft"] * 1000

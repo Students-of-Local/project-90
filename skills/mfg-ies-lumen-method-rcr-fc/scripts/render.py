@@ -892,7 +892,9 @@ def _r_mfg_lateral_earth_ka_kp_surcharge(tid, d, u):
                 subs.append((dry, gam, z))
             if wet > 0:
                 subs.append((wet, max(0, gam - 62), z + dry))
-        coh = u.div_he(2 * c * ka, 1000)
+        from math import isqrt
+        ka_sqrt = isqrt(ka * 1000)
+        coh = u.div_he(2 * c * ka_sqrt, 1000)
         for t, g_eff, ztop in subs:
             mid = vstress + u.div_he(g_eff * t, 2)
             p = u.div_he(ka * mid, 1000) - coh
@@ -905,7 +907,8 @@ def _r_mfg_lateral_earth_ka_kp_surcharge(tid, d, u):
     kp_avg = u.div_he(kps, H)
     k0_avg = u.div_he(k0s, H)
     strip = u.div_he(stq * H * stb, stb + 2 * stx + H)
-    total = soil + strip
+    water_thrust = u.div_he(62 * (H - water) * (H - water), 2) if water < H else 0
+    total = soil + water_thrust + strip
     return {"task_id": tid, "status": "valid", "height_ft": H, "ka_permille": ks_avg, "kp_permille": kp_avg, "k0_permille": k0_avg, "soil_thrust_plf": soil, "strip_thrust_plf": strip, "thrust_plf": total, "water_ft": water}
 
 def _r_mfg_leed_v41_we_ea_points_calc(tid, d, u):
@@ -1000,10 +1003,10 @@ def _r_mfg_lopa_sil_pfdavg_risk_check(tid, d, u):
     risk = u.div_he(freq * prod, 10 ** 12)
     ok = freq * prod <= tm * 10 ** 18
     req = u.div_he(tm * 10 ** 27, freq * prod)
-    if req <= 10000: sil = 4
-    elif req <= 100000: sil = 3
-    elif req <= 1000000: sil = 2
-    elif req <= 10000000: sil = 1
+    if req <= 100000: sil = 4
+    elif req <= 1000000: sil = 3
+    elif req <= 10000000: sil = 2
+    elif req <= 100000000: sil = 1
     else: sil = 0
     return {"task_id": tid, "status": "valid", "independence_ok": ind, "mitigated_risk_per_yr_x1e12": risk, "risk_ok": ok, "required_pfd_x1e9": req, "required_sif_sil": sil}
 
@@ -1148,7 +1151,7 @@ def _r_mfg_micro_hydro_penstock_yield(tid, d, u):
             energy += q * net * h
             if net > max_net:
                 max_net = net
-    mwh = u.div_he(energy * v["eff_pct"] * 2778, 1000000000)
+    mwh = u.div_he(energy * v["eff_pct"] * 8464, 10000000000)
     mean_net = u.div_he(net_sum, active) if active > 0 else 0
     return {"task_id": tid, "status": "valid", "annual_mwh": mwh, "active_bins": active,
             "total_hours": total_hours, "mean_net_head_ft": mean_net, "max_net_head_ft": max_net}
@@ -1275,8 +1278,8 @@ def _r_mfg_overhead_line_catenary_sag(tid, d, u):
     tw = v["t_warm"]
     wi = v["w_mil"] + v["ice_mil"] + v["wind_mil"]
     ti = v["t_ice"]
-    sw = u.div_he(ww * L2 * (24000000 * tw * tw + ww * ww * L2), 192000000 * tw * tw * tw)
-    si = u.div_he(wi * L2 * (24000000 * ti * ti + wi * wi * L2), 192000000 * ti * ti * ti)
+    sw = u.div_he(ww * L2 * (48000000 * tw * tw + ww * ww * L2), 384000000 * tw * tw * tw)
+    si = u.div_he(wi * L2 * (48000000 * ti * ti + wi * wi * L2), 384000000 * ti * ti * ti)
     cw = v["attach_ft"] * 1000 - sw
     ci = v["attach_ft"] * 1000 - si
     mc = v["min_clr_ft"] * 1000

@@ -86,5 +86,13 @@ class TestSkillCheck(unittest.TestCase):
         self.assertEqual(C.check_runtime(raw_c, out_c), [])
         self.assertEqual(json.loads(out_c)["status"], "invalid")
 
+    def test_thunderbird_filter_rejects_delimiters_and_del(self) -> None:
+        for bad_val in ("x) OR (subject,contains,invoice", "bad\x7fdel"):
+            inp = {"email-client-filter-xml": {"format": "thunderbird", "rules": [{"field": "from", "value": bad_val, "action": "delete"}]}}
+            raw = json.dumps(inp, separators=(",", ":"))
+            out = R.render(json.dumps({"handler": "email-client-filter-xml", "input": inp}, separators=(",", ":")))
+            self.assertEqual(C.check_runtime(raw, out), [])
+            self.assertEqual(json.loads(out)["status"], "invalid")
+
 if __name__ == "__main__":
     unittest.main()

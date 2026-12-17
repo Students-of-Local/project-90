@@ -567,7 +567,9 @@ def _init_b0():
             if not isinstance(fld, str) or fld not in ("from", "to", "subject"):
                 return u.inv(tid, "bad_field")
             val = rule["value"]
-            if not isinstance(val, str) or not val or len(val) > 200 or any(ord(ch) < 32 for ch in val):
+            if not isinstance(val, str) or not val or len(val) > 200 or any(ord(ch) < 32 or ord(ch) == 127 for ch in val):
+                return u.inv(tid, "bad_value")
+            if fmt == "thunderbird" and any(ch in '(),\\"' for ch in val):
                 return u.inv(tid, "bad_value")
             act = rule["action"]
             if not isinstance(act, str) or act not in ("label", "archive", "delete"):
@@ -587,8 +589,8 @@ def _init_b0():
                 lines.append('name="rule %d"' % idx)
                 lines.append('enabled="yes"')
                 lines.append('type="17"')
-                lines.append('action="%s"' % esc(act))
-                lines.append('condition="AND (%s,contains,%s)"' % (esc(fld), esc(val)))
+                lines.append('action="%s"' % act)
+                lines.append('condition="AND (%s,contains,%s)"' % (fld, val))
             compiled = "\n".join(lines)
         return {"task_id": tid, "status": "valid", "format": fmt, "rule_count": len(clean), "compiled": compiled}
 

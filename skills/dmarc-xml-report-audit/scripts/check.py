@@ -580,7 +580,9 @@ def _init_b0():
             if not isinstance(v, str) or len(v) == 0 or len(v) > 200:
                 return u.inv(tid, "bad_value")
             for ch in v:
-                if ord(ch) < 32:
+                if ord(ch) < 32 or ord(ch) == 127:
+                    return u.inv(tid, "bad_value")
+                if kind == "thunderbird" and ch in '(),\\"':
                     return u.inv(tid, "bad_value")
             a = entry["action"]
             if not isinstance(a, str) or a not in ("label", "archive", "delete"):
@@ -600,8 +602,8 @@ def _init_b0():
                 out_lines.append('name="rule %d"' % num)
                 out_lines.append('enabled="yes"')
                 out_lines.append('type="17"')
-                out_lines.append('action="%s"' % enc(a))
-                out_lines.append('condition="AND (%s,contains,%s)"' % (enc(f), enc(v)))
+                out_lines.append('action="%s"' % a)
+                out_lines.append('condition="AND (%s,contains,%s)"' % (f, v))
             doc = "\n".join(out_lines)
         return {"task_id": tid, "status": "valid", "format": kind, "rule_count": len(parsed), "compiled": doc}
 

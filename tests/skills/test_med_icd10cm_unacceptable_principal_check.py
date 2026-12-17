@@ -120,5 +120,14 @@ class TestSkillCheck(unittest.TestCase):
         self.assertEqual(C.check_runtime(raw_51, out_51), [])
         self.assertEqual(json.loads(out_51)["status"], "invalid")
 
+    def test_medigap_unmet_part_b_deductible(self) -> None:
+        for plan, exp_pay, exp_res in (("F", 20000, 0), ("G", 0, 20000), ("N", 0, 20000)):
+            inp = {"med-medigap-plan-g-n-cob-calc": {"plan": plan, "allowed_cents": 20000, "part_b_ded_remaining_cents": 24000, "pr_balance_cents": 20000, "service_type": "office"}}
+            raw = json.dumps(inp, separators=(",", ":"))
+            out = R.render(json.dumps({"handler": "med-medigap-plan-g-n-cob-calc", "input": inp}, separators=(",", ":")))
+            self.assertEqual(C.check_runtime(raw, out), [])
+            doc = json.loads(out)
+            self.assertEqual((doc["medigap_payment_cents"], doc["patient_residual_cents"]), (exp_pay, exp_res))
+
 if __name__ == "__main__":
     unittest.main()

@@ -58,5 +58,24 @@ class TestSkillCheck(unittest.TestCase):
                 pc = subprocess.run([sys.executable, str(SKILL_DIR / "scripts" / "check.py"), "--mode", mode, "--case", str(cf), "--output", str(of)], capture_output=True, text=True, check=True)
                 self.assertEqual(pc.stdout.strip(), "PASS")
 
+    def test_physics_regressions_catenary_lopa_hydro_earth(self) -> None:
+        def run_case(tid: str, payload: dict) -> dict:
+            inp = {tid: payload}
+            raw = json.dumps(inp, separators=(",", ":"))
+            out = R.render(json.dumps({"handler": tid, "input": inp}, separators=(",", ":")))
+            self.assertEqual(C.check_runtime(raw, out), [])
+            return json.loads(out)
+
+        cat = run_case("mfg-overhead-line-catenary-sag", {"span": 1000, "w_mil": 1000, "ice_mil": 1500, "wind_mil": 500, "t_warm": 3000, "t_ice": 4000, "attach_ft": 50, "min_clr_ft": 20})
+        self.assertEqual(cat["sag_ice_milli_ft"], 94849)
+        lopa = run_case("mfg-lopa-sil-pfdavg-risk-check", {"freq_x100": 10, "tmel_x1e6": 50, "pfd1": 100000, "pfd2": 100000, "pfd3": 1000000, "indep": True})
+        self.assertEqual(lopa["required_sif_sil"], 1)
+        hyd = run_case("mfg-micro-hydro-penstock-yield", {"head_ft": 100, "dia_in": 120, "len_ft": 0, "eff_pct": 80, "min_q": 1, "flow_bins": [{"month": 1, "flow_cfs": 10, "hours": 8760}]})
+        self.assertEqual(hyd["annual_mwh"], 593)
+        sub = run_case("mfg-lateral-earth-ka-kp-surcharge", {"layers": "20,0,30,120", "tilt": 0, "water": 0, "surcharge": 0, "strip_q": 0, "strip_b": 1, "strip_x": 0})
+        self.assertEqual(sub["thrust_plf"], 16260)
+        coh = run_case("mfg-lateral-earth-ka-kp-surcharge", {"layers": "20,400,30,120", "tilt": 0, "water": 20, "surcharge": 0, "strip_q": 0, "strip_b": 1, "strip_x": 0})
+        self.assertEqual(coh["thrust_plf"], 0)
+
 if __name__ == "__main__":
     unittest.main()

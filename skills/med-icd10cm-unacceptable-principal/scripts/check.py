@@ -1051,9 +1051,10 @@ def _init_b3():
         st = u.str_id(d.get("service_type"))
         if st not in ("office", "er", "other"):
             return u.inv(tid, "invalid_service_type")
-        twenty = u.div_he(allowed * 20, 100)
+        ded_used = min(allowed, ded)
+        twenty = u.div_he((allowed - ded_used) * 20, 100)
         if plan == "F":
-            benefit = twenty + ded
+            benefit = twenty + ded_used
         elif plan == "G":
             benefit = twenty
         else:
