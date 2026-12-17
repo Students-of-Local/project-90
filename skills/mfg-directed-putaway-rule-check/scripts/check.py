@@ -909,7 +909,7 @@ def _init_b2():
                     if len(parts) < 2 or ":" not in parts[1]:
                         return u.inv(tid, "BAD_QTY")
                     val = parts[1].split(":", 1)[1]
-                    if not val.isdigit() or len(val) > 15:
+                    if not u.digits(val) or len(val) > 15:
                         return u.inv(tid, "BAD_QTY")
                     qty += int(val)
                 elif tag == "MOA":
@@ -918,11 +918,11 @@ def _init_b2():
                     val = parts[1].split(":", 1)[1]
                     if "." in val:
                         sp = val.split(".")
-                        if len(sp) != 2 or not sp[0].isdigit() or not sp[1].isdigit() or len(sp[1]) > 2:
+                        if len(sp) != 2 or not u.digits(sp[0]) or not u.digits(sp[1]) or len(sp[0]) > 15 or len(sp[1]) > 2:
                             return u.inv(tid, "BAD_MOA")
                         moa += int(sp[0]) * 100 + int(sp[1].ljust(2, "0"))
                     else:
-                        if not val.isdigit():
+                        if not u.digits(val) or len(val) > 15:
                             return u.inv(tid, "BAD_MOA")
                         moa += int(val) * 100
                 else:
@@ -1085,7 +1085,7 @@ def _init_b2():
                 if type(row) is not list or len(row) != 3:
                     return u.inv(tid, "BAD_CSV")
                 cn = row[0]
-                if type(cn) is not str or len(cn) != 6 or not cn.isdigit():
+                if type(cn) is not str or len(cn) != 6 or not u.digits(cn):
                     return u.inv(tid, "BAD_CN")
                 m = u.csv_int(row[1], 0, 1000000000)
                 p = u.csv_int(row[2], 0, 1000000000)
@@ -1100,7 +1100,7 @@ def _init_b2():
                 if type(it) is not dict:
                     return u.inv(tid, "BAD_IMPORTS")
                 cn = it.get("cn_code")
-                if type(cn) is not str or len(cn) != 6 or not cn.isdigit():
+                if type(cn) is not str or len(cn) != 6 or not u.digits(cn):
                     return u.inv(tid, "BAD_CN")
                 m, p = it.get("mass_kg"), it.get("precursor_kg")
                 if type(m) is not int or m < 0 or m > 1000000000:
@@ -1147,7 +1147,7 @@ def _init_b3():
         dig = u.int_in(d.get("shift_digits"), 4, 6)
         maxp = u.int_in(d.get("max_non_orig_pct"), 0, 100)
         items = d.get("components")
-        if fin is None or len(fin) != 6 or not fin.isdigit():
+        if fin is None or len(fin) != 6 or not u.digits(fin):
             return u.inv(tid, "bad_input")
         if dig is None or (dig != 4 and dig != 6) or maxp is None:
             return u.inv(tid, "bad_input")
@@ -1162,7 +1162,7 @@ def _init_b3():
             code = u.str_id(item.get("hs"))
             origin = item.get("orig")
             amount = u.int_in(item.get("val"), 0, 10 ** 12)
-            if code is None or len(code) != 6 or not code.isdigit():
+            if code is None or len(code) != 6 or not u.digits(code):
                 return u.inv(tid, "bad_input")
             if type(origin) is not bool or amount is None:
                 return u.inv(tid, "bad_input")

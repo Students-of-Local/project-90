@@ -137,7 +137,7 @@
 | `mfg-activated-sludge-fm-srt-svi` | `agriculture-env-ops` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 0/120 (0.0%) | 120/120 (100.0%) | +100.0 pp | 0 | 1.00 | 159.5 tok/s | **P90 CERTIFIED (0 failures)** |
 | `mfg-asce7-gravity-load-combos` | `architecture-engineering` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 0/105 (0.0%) | 105/105 (100.0%) | +100.0 pp | 0 | 1.00 | 103.0 tok/s | **P90 CERTIFIED (0 failures)** |
 | `mfg-coil-spring-wahl-stress` | `manufacturing-qa-cad` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 0/120 (0.0%) | 120/120 (100.0%) | +100.0 pp | 0 | 1.00 | 226.9 tok/s | **P90 CERTIFIED (0 failures)** |
-| `mfg-directed-putaway-rule-check` | `supply-chain-logistics` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 0/120 (0.0%) | 120/120 (100.0%) | +100.0 pp | 0 | 1.00 | 228.9 tok/s | **P90 CERTIFIED (0 failures)** |
+| `mfg-directed-putaway-rule-check` | `supply-chain-logistics` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 0/120 (0.0%) | 120/120 (100.0%) | +100.0 pp | 0 | 1.00 | 103.8 tok/s | **P90 CERTIFIED (0 failures)** |
 | `mfg-fence-guardrail-post-takeoff` | `construction-trades` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 0/120 (0.0%) | 120/120 (100.0%) | +100.0 pp | 0 | 1.00 | 80.8 tok/s | **P90 CERTIFIED (0 failures)** |
 | `mfg-h2s-perimeter-windrose-audit` | `agriculture-env-ops` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 0/120 (0.0%) | 120/120 (100.0%) | +100.0 pp | 0 | 1.00 | 192.9 tok/s | **P90 CERTIFIED (0 failures)** |
 | `mfg-ies-lumen-method-rcr-fc` | `architecture-engineering` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 0/120 (0.0%) | 120/120 (100.0%) | +100.0 pp | 0 | 1.00 | 71.5 tok/s | **P90 CERTIFIED (0 failures)** |

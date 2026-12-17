@@ -72,5 +72,19 @@ class TestSkillCheck(unittest.TestCase):
             self.assertTrue(out_null["missing"], msg=tid)
             self.assertEqual(out_null, out_empty, msg=tid)
 
+    def test_edifact_ascii_digits_and_moa_length_cap(self) -> None:
+        bad_cases = [
+            (["UNH+1", "QTY+12:\u00b2", "UNT+3+1"], "BAD_QTY"),
+            (["UNH+1", "MOA+203:\u00b2", "UNT+3+1"], "BAD_MOA"),
+            (["UNH+1", "MOA+203:1.\u00b2", "UNT+3+1"], "BAD_MOA"),
+            (["UNH+1", "MOA+203:" + "9" * 4301, "UNT+3+1"], "BAD_MOA"),
+        ]
+        for segs, err in bad_cases:
+            inp = {"mfg-edifact-desadv-invoic-tie": {"segments": segs, "unit_price_cents": 100}}
+            raw = json.dumps(inp, separators=(",", ":"))
+            out = R.render(json.dumps({"handler": "mfg-edifact-desadv-invoic-tie", "input": inp}, separators=(",", ":")))
+            self.assertEqual(C.check_runtime(raw, out), [])
+            self.assertEqual(json.loads(out), {"error": err, "status": "invalid", "task_id": "mfg-edifact-desadv-invoic-tie"})
+
 if __name__ == "__main__":
     unittest.main()

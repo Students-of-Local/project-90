@@ -920,7 +920,7 @@ def _init_b2():
                     if len(e) < 2 or ":" not in e[1]:
                         return u.inv(tid, "BAD_QTY")
                     v = e[1].split(":", 1)[1]
-                    if not v.isdigit() or len(v) > 15:
+                    if not u.digits(v) or len(v) > 15:
                         return u.inv(tid, "BAD_QTY")
                     qty += int(v)
                 elif tag == "MOA":
@@ -929,11 +929,11 @@ def _init_b2():
                     v = e[1].split(":", 1)[1]
                     if "." in v:
                         p = v.split(".")
-                        if len(p) != 2 or not p[0].isdigit() or not p[1].isdigit() or len(p[1]) > 2:
+                        if len(p) != 2 or not u.digits(p[0]) or not u.digits(p[1]) or len(p[0]) > 15 or len(p[1]) > 2:
                             return u.inv(tid, "BAD_MOA")
                         cents = int(p[0]) * 100 + int(p[1].ljust(2, "0"))
                     else:
-                        if not v.isdigit():
+                        if not u.digits(v) or len(v) > 15:
                             return u.inv(tid, "BAD_MOA")
                         cents = int(v) * 100
                     moa += cents
@@ -1157,7 +1157,7 @@ def _init_b3():
         sd = u.int_in(d.get("shift_digits"), 4, 6)
         mp = u.int_in(d.get("max_non_orig_pct"), 0, 100)
         comps = d.get("components")
-        if fh is None or len(fh) != 6 or not fh.isdigit():
+        if fh is None or len(fh) != 6 or not u.digits(fh):
             return u.inv(tid, "bad_input")
         if sd is None or sd not in (4, 6) or mp is None:
             return u.inv(tid, "bad_input")
@@ -1172,7 +1172,7 @@ def _init_b3():
             hs = u.str_id(c.get("hs"))
             orig = c.get("orig")
             val = u.int_in(c.get("val"), 0, 10 ** 12)
-            if hs is None or len(hs) != 6 or not hs.isdigit():
+            if hs is None or len(hs) != 6 or not u.digits(hs):
                 return u.inv(tid, "bad_input")
             if type(orig) is not bool or val is None:
                 return u.inv(tid, "bad_input")
