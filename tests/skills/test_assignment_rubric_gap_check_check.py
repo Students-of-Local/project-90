@@ -1,6 +1,7 @@
 import copy
 import importlib.util
 import json
+import os
 import re
 import subprocess
 import sys
@@ -62,9 +63,10 @@ class ManifestTest(unittest.TestCase):
         self.assertEqual(MANIFEST["id"], "assignment-rubric-gap-check")
         self.assertEqual(MANIFEST["fulfills"], list(TASK_IDS))
         self.assertEqual(len(MANIFEST["fulfills"]), 20)
-        spec_path = Path("/Users/baney/Projects/_work/p90-wave-2026-12-13/specs/assignment-rubric-gap-check.json")
-        if not spec_path.is_file():
-            self.skipTest("spec file is only present on the author machine")
+        spec_dir = os.environ.get("P90_WAVE_SPEC_DIR")
+        spec_path = Path(spec_dir) / "assignment-rubric-gap-check.json" if spec_dir else None
+        if spec_path is None or not spec_path.is_file():
+            self.skipTest("optional local wave spec file not configured via P90_WAVE_SPEC_DIR")
         spec = json.loads(spec_path.read_text(encoding="utf-8"))
         self.assertEqual(MANIFEST["fulfills"], [task["id"] for task in spec["tasks"]])
 

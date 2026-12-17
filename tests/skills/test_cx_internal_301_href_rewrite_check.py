@@ -1,6 +1,7 @@
 import copy
 import importlib.util
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -88,11 +89,9 @@ class ManifestTest(unittest.TestCase):
         self.assertEqual(MANIFEST["sampling"], {"temperature": 0.0, "max_tokens": 288, "think": False})
 
     def test_fulfills_matches_spec_order(self):
-        spec = json.loads(Path(
-            "/Users/baney/Projects/_work/p90-wave-2026-12-13/specs/cx-internal-301-href-rewrite.json"
-        ).read_text(encoding="utf-8")) if Path(
-            "/Users/baney/Projects/_work/p90-wave-2026-12-13/specs/cx-internal-301-href-rewrite.json"
-        ).is_file() else None
+        spec_dir = os.environ.get("P90_WAVE_SPEC_DIR")
+        spec_path = Path(spec_dir) / "cx-internal-301-href-rewrite.json" if spec_dir else None
+        spec = json.loads(spec_path.read_text(encoding="utf-8")) if (spec_path and spec_path.is_file()) else None
         self.assertEqual(MANIFEST["fulfills"], list(TASK_IDS))
         if spec is not None:
             self.assertEqual(MANIFEST["fulfills"], [task["id"] for task in spec["tasks"]])
