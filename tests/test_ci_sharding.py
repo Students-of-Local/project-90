@@ -115,7 +115,7 @@ class CIShardingTests(unittest.TestCase):
         for name in ("security-and-virus-scan", "lease-check", "verify", "unit-tests", "honesty-audit"):
             with self.subTest(job=name):
                 checkout, = [s for s in jobs[name]["steps"] if s.get("uses", "").startswith("actions/checkout@")]
-                expected = {"unit-tests": 1, "honesty-audit": 2}.get(name, 0)
+                expected = {"unit-tests": 2, "honesty-audit": 2}.get(name, 0)
                 self.assertEqual(checkout["with"]["fetch-depth"], expected)
 
     def test_rollup_requires_each_gate(self):
@@ -148,18 +148,18 @@ class CIShardingTests(unittest.TestCase):
         jobs = self.workflow()["jobs"]
         commands = {
             "unit-tests": f"python3 scripts/run_tests_parallel.py --exclude {EXCLUDE}",
-            "honesty-audit": "PYTHONPATH=src python3 -m p90 audit-honesty --workers 4",
+            "honesty-audit": "PYTHONPATH=src python3 -m p90 audit-honesty --workers 8",
         }
         for name, command in commands.items():
             job = jobs[name]
             self.assertNotIn("needs", job)
             self.assertIs(job["strategy"]["fail-fast"], False)
-            self.assertEqual(job["strategy"]["matrix"], {"shard": list(range(8))})
+            self.assertEqual(job["strategy"]["matrix"], {"shard": list(range(2))})
             step, = [s for s in job["steps"] if s.get("run", "").startswith(command)]
             self.assertNotIn("if", step)
             self.assertNotIn("continue-on-error", step)
             self.assertNotIn("continue-on-error", job)
-            self.assertEqual(step["run"], command + " --shard-index ${{ matrix.shard }} --shard-count 8")
+            self.assertEqual(step["run"], command + " --shard-index ${{ matrix.shard }} --shard-count 2")
             if name == "unit-tests":
                 self.assertEqual(step["env"]["P90_REQUIRE_SDK"], "1")
         self.assertNotIn("needs", jobs["verify"])

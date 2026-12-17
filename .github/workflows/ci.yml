@@ -76,16 +76,16 @@ jobs:
         run: clamscan --recursive --infected --no-summary skills/ skill/
 
   unit-tests:
-    name: "Stage 2a: Unit Tests (shard ${{ matrix.shard }}/8)"
+    name: "Stage 2a: Unit Tests (shard ${{ matrix.shard }}/2)"
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3, 4, 5, 6, 7]
+        shard: [0, 1]
     runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) && 'ubuntu-latest' || fromJSON('["self-hosted","tentmaker","linux","X64"]') }}
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 1
+          fetch-depth: 2
       - uses: actions/setup-python@v5
         if: runner.environment == 'github-hosted'
         with:
@@ -115,17 +115,17 @@ jobs:
           P90_CI_EVENT: ${{ github.event_name }}
           P90_CI_BASE_REF: ${{ github.base_ref }}
         # The honesty matrix covers every certified and draft skill.
-        run: python3 scripts/run_tests_parallel.py --exclude test_every_certified_skill_passes_and_cli_exits_zero --shard-index ${{ matrix.shard }} --shard-count 8
+        run: python3 scripts/run_tests_parallel.py --exclude test_every_certified_skill_passes_and_cli_exits_zero --shard-index ${{ matrix.shard }} --shard-count 2
 
   honesty-audit:
-    name: "Stage 2b: Honesty Audit (shard ${{ matrix.shard }}/8)"
+    name: "Stage 2b: Honesty Audit (shard ${{ matrix.shard }}/2)"
     permissions:
       contents: read
       actions: read
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3, 4, 5, 6, 7]
+        shard: [0, 1]
     runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) && 'ubuntu-latest' || fromJSON('["self-hosted","tentmaker","linux"]') }}
     steps:
       - uses: actions/checkout@v4
@@ -168,7 +168,7 @@ jobs:
           script: |
             await require('./scripts/ci_audit_proofs.cjs').stage({github, context, core})
       - name: Audit every skill's scripts and files for honesty faults
-        run: PYTHONPATH=src python3 -m p90 audit-honesty --workers 4 --shard-index ${{ matrix.shard }} --shard-count 8
+        run: PYTHONPATH=src python3 -m p90 audit-honesty --workers 8 --shard-index ${{ matrix.shard }} --shard-count 2
 
       - name: Compute exhaustive receipt digest
         id: receipt
