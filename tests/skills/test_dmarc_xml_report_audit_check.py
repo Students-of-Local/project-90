@@ -58,5 +58,33 @@ class TestSkillCheck(unittest.TestCase):
                 pc = subprocess.run([sys.executable, str(SKILL_DIR / "scripts" / "check.py"), "--mode", mode, "--case", str(cf), "--output", str(of)], capture_output=True, text=True, check=True)
                 self.assertEqual(pc.stdout.strip(), "PASS")
 
+    def test_sieve_rule_escaping_and_control_char_rejection(self) -> None:
+        inj_payload = {
+            "email-folder-rules": {
+                "rule": "if subject contains 'x\" { redirect \"evil@example.com\"; } if header :contains \"Subject\" \"y' file into 'Archive'",
+                "samples": [{"mid": "m1", "frm": "a@b.com", "subj": "hello", "want": False}],
+            }
+        }
+        raw = json.dumps(inj_payload, separators=(",", ":"))
+        env = json.dumps({"handler": "email-folder-rules", "input": inj_payload}, separators=(",", ":"))
+        out = R.render(env)
+        self.assertEqual(C.check_runtime(raw, out), [])
+        doc = json.loads(out)
+        self.assertEqual(doc["status"], "valid")
+        self.assertIn('\\"', doc["script"])
+        self.assertNotIn('" { redirect "', doc["script"])
+
+        ctrl_payload = {
+            "email-folder-rules": {
+                "rule": "if subject contains 'bad\nvalue' file into 'Archive'",
+                "samples": [{"mid": "m1", "frm": "a@b.com", "subj": "hello", "want": False}],
+            }
+        }
+        raw_c = json.dumps(ctrl_payload, separators=(",", ":"))
+        env_c = json.dumps({"handler": "email-folder-rules", "input": ctrl_payload}, separators=(",", ":"))
+        out_c = R.render(env_c)
+        self.assertEqual(C.check_runtime(raw_c, out_c), [])
+        self.assertEqual(json.loads(out_c)["status"], "invalid")
+
 if __name__ == "__main__":
     unittest.main()

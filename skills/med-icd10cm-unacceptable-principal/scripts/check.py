@@ -691,7 +691,7 @@ def _init_b1():
                 return u.inv(tid, "bad_code")
         sec_map = {"0": "Medical and Surgical"}
         sys_map = {"B": "Respiratory System", "U": "Female Reproductive System", "V": "Male Reproductive System", "H": "Skin and Breast", "D": "Gastrointestinal System", "T": "Urinary System", "X": "Anatomical Regions, Upper Extremities"}
-        op_map = {"0": "Alteration", "1": "Bypass", "2": "Change", "3": "Control", "4": "Creation", "5": "Destruction", "6": "Detachment", "7": "Dilation", "8": "Division", "9": "Drainage", "B": "Extirpation", "C": "Extirpation", "D": "Extraction", "F": "Fragmentation", "G": "Fusion", "H": "Insertion", "J": "Inspection", "K": "Map", "L": "Occlusion", "M": "Reattachment", "N": "Release", "P": "Removal", "Q": "Repair", "R": "Replacement", "S": "Reposition", "T": "Resection", "V": "Restriction", "W": "Revision", "X": "Supplement", "Y": "Transfer"}
+        op_map = {"0": "Alteration", "1": "Bypass", "2": "Change", "3": "Control", "4": "Creation", "5": "Destruction", "6": "Detachment", "7": "Dilation", "8": "Division", "9": "Drainage", "B": "Excision", "C": "Extirpation", "D": "Extraction", "F": "Fragmentation", "G": "Fusion", "H": "Insertion", "J": "Inspection", "K": "Map", "L": "Occlusion", "M": "Reattachment", "N": "Release", "P": "Removal", "Q": "Repair", "R": "Replacement", "S": "Reposition", "T": "Resection", "U": "Supplement", "V": "Restriction", "W": "Revision", "X": "Transfer", "Y": "Transplantation"}
         app_map = {"0": "Open", "3": "Percutaneous", "4": "Percutaneous Endoscopic", "7": "Via Natural or Artificial Opening", "8": "Via Natural or Artificial Opening Endoscopic", "9": "Via Natural or Artificial Opening Endoscopic with Percutaneous Endoscopic Assistance", "X": "External"}
         dev_map = {"0": "Drainage Device", "1": "Radioactive Element", "2": "Monitoring Device", "3": "Infusion Device", "4": "Internal Fixation Device", "5": "External Fixation Device", "6": "Intraluminal Device", "7": "Autologous Tissue Substitute", "8": "Zooplastic Tissue", "9": "Other Device", "Z": "No Device"}
         qual_map = {"0": "No Qualifier", "X": "Diagnostic", "Z": "No Qualifier"}
@@ -1171,9 +1171,9 @@ def _init_b3():
                 return u.inv(tid, "invalid_encounter_id")
             if eid in id_list:
                 return u.inv(tid, "duplicate_encounter_id")
-            if cpt is None or len(cpt) != 5 or not cpt.isdigit():
+            if cpt is None or len(cpt) != 5 or not u.digits(cpt):
                 return u.inv(tid, "invalid_cpt")
-            if icd is None or len(icd) < 3 or not icd[0].isalpha() or not icd[1].isdigit():
+            if icd is None or len(icd) < 3 or not (("A" <= icd[0] <= "Z") or ("a" <= icd[0] <= "z")) or not u.digits(icd[1]):
                 return u.inv(tid, "invalid_icd")
             id_list.append(eid)
         id_set = set(id_list)
@@ -1190,9 +1190,9 @@ def _init_b3():
                 return u.inv(tid, "unknown_encounter")
             valid = False
             if code is not None and len(code) == 5:
-                if code.endswith("F") and code[:4].isdigit() and 1 <= int(code[:4]) <= 9007:
+                if code.endswith("F") and u.digits(code[:4]) and 1 <= int(code[:4]) <= 9007:
                     valid = True
-                if code[0] == "G" and code[1:].isdigit():
+                if code[0] == "G" and u.digits(code[1:]):
                     valid = True
             if not valid:
                 return u.inv(tid, "invalid_numerator_code")
@@ -1229,44 +1229,44 @@ def _init_b3():
         if los is None:
             return u.inv(tid, "invalid_length_of_stay")
         pdx = u.str_id(d.get("principal_dx"))
-        if not isinstance(pdx, str) or len(pdx) < 3 or len(pdx) > 7:
+        if not isinstance(pdx, str) or len(pdx) < 3 or len(pdx) > 8:
             return u.inv(tid, "invalid_principal_dx")
         if "." in pdx:
-            if pdx.count(".") != 1 or pdx.index(".") != 3:
+            if pdx.count(".") != 1 or pdx.index(".") != 3 or len(pdx) == 4:
                 return u.inv(tid, "invalid_principal_dx")
             pbase = pdx[:3] + pdx[4:]
         else:
             pbase = pdx
-        if len(pbase) < 3 or len(pbase) > 7 or not pbase[0].isalpha() or not pbase[0].isupper() or not pbase[1].isdigit():
+        if len(pbase) < 3 or len(pbase) > 7 or not ("A" <= pbase[0] <= "Z") or not ("0" <= pbase[1] <= "9"):
             return u.inv(tid, "invalid_principal_dx")
         for ch in pbase[2:]:
-            if not (ch.isdigit() or (ch.isalpha() and ch.isupper())):
+            if not (("0" <= ch <= "9") or ("A" <= ch <= "Z")):
                 return u.inv(tid, "invalid_principal_dx")
         sec = d.get("secondary_dx")
         if not isinstance(sec, list) or len(sec) > 100:
             return u.inv(tid, "invalid_secondary_dx")
         for code in sec:
-            if not isinstance(code, str) or len(code) < 3 or len(code) > 7:
+            if not isinstance(code, str) or len(code) < 3 or len(code) > 8 or code != u.str_id(code):
                 return u.inv(tid, "invalid_secondary_dx")
             if "." in code:
-                if code.count(".") != 1 or code.index(".") != 3:
+                if code.count(".") != 1 or code.index(".") != 3 or len(code) == 4:
                     return u.inv(tid, "invalid_secondary_dx")
                 b = code[:3] + code[4:]
             else:
                 b = code
-            if len(b) < 3 or len(b) > 7 or not b[0].isalpha() or not b[0].isupper() or not b[1].isdigit():
+            if len(b) < 3 or len(b) > 7 or not ("A" <= b[0] <= "Z") or not ("0" <= b[1] <= "9"):
                 return u.inv(tid, "invalid_secondary_dx")
             for ch in b[2:]:
-                if not (ch.isdigit() or (ch.isalpha() and ch.isupper())):
+                if not (("0" <= ch <= "9") or ("A" <= ch <= "Z")):
                     return u.inv(tid, "invalid_secondary_dx")
         procs = d.get("procedures")
         if not isinstance(procs, list) or len(procs) > 100:
             return u.inv(tid, "invalid_procedures")
         for code in procs:
-            if not isinstance(code, str) or len(code) != 7:
+            if not isinstance(code, str) or len(code) != 7 or code != u.str_id(code):
                 return u.inv(tid, "invalid_procedures")
             for ch in code:
-                if not (ch.isdigit() or (ch.isalpha() and ch.isupper())):
+                if not (("0" <= ch <= "9") or ("A" <= ch <= "Z")):
                     return u.inv(tid, "invalid_procedures")
         if len(sec) + len(procs) == 0:
             return u.inv(tid, "missing_secondary_or_procedure")
@@ -1293,7 +1293,7 @@ def _init_b3():
             cpt = u.str_id(item.get("cpt"))
             fee = u.int_in(item.get("fee_cents"), 0, 10**9)
             ex = item.get("mod51_exempt")
-            if cpt is None or len(cpt) != 5 or not cpt.isdigit():
+            if cpt is None or len(cpt) != 5 or not u.digits(cpt):
                 return u.inv(tid, "invalid_cpt")
             if fee is None:
                 return u.inv(tid, "invalid_fee_cents")

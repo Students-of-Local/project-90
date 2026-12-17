@@ -58,5 +58,67 @@ class TestSkillCheck(unittest.TestCase):
                 pc = subprocess.run([sys.executable, str(SKILL_DIR / "scripts" / "check.py"), "--mode", mode, "--case", str(cf), "--output", str(of)], capture_output=True, text=True, check=True)
                 self.assertEqual(pc.stdout.strip(), "PASS")
 
+    def test_pcs_root_operations_b_u_x_y(self) -> None:
+        cases = [
+            ("0DBJ0ZZ", "Excision"),
+            ("0BU107Z", "Supplement"),
+            ("0HX0XZZ", "Transfer"),
+            ("0TY00Z0", "Transplantation"),
+        ]
+        for code, expected_op in cases:
+            inp = {"med-icd10pcs-medsurg-axis-lookup": {"code": code}}
+            raw = json.dumps(inp, separators=(",", ":"))
+            env = json.dumps({"handler": "med-icd10pcs-medsurg-axis-lookup", "input": inp}, separators=(",", ":"))
+            out = R.render(env)
+            self.assertEqual(C.check_runtime(raw, out), [])
+            doc = json.loads(out)
+            self.assertEqual(doc["status"], "valid")
+            self.assertEqual(doc["root_operation"], expected_op)
+
+    def test_msdrg_7char_dotted_and_trailing_dot_rejection(self) -> None:
+        valid_inp = {
+            "med-msdrg-grouper-input-check": {
+                "age": 65, "sex": "F", "discharge_status": "home", "length_of_stay": 3,
+                "principal_dx": "S72.001A", "secondary_dx": ["I10"], "procedures": [],
+            }
+        }
+        raw_v = json.dumps(valid_inp, separators=(",", ":"))
+        out_v = R.render(json.dumps({"handler": "med-msdrg-grouper-input-check", "input": valid_inp}, separators=(",", ":")))
+        self.assertEqual(C.check_runtime(raw_v, out_v), [])
+        self.assertEqual(json.loads(out_v)["status"], "valid")
+
+        bad_inp = {
+            "med-msdrg-grouper-input-check": {
+                "age": 65, "sex": "F", "discharge_status": "home", "length_of_stay": 3,
+                "principal_dx": "I10.", "secondary_dx": ["E11.9"], "procedures": [],
+            }
+        }
+        raw_b = json.dumps(bad_inp, separators=(",", ":"))
+        out_b = R.render(json.dumps({"handler": "med-msdrg-grouper-input-check", "input": bad_inp}, separators=(",", ":")))
+        self.assertEqual(C.check_runtime(raw_b, out_b), [])
+        self.assertEqual(json.loads(out_b)["status"], "invalid")
+
+    def test_ascii_digits_reject_unicode_superscripts(self) -> None:
+        mips_inp = {
+            "med-mips-cpt2-g-code-completeness": {
+                "eligible_encounters": [{"id": "e1", "cpt": "99213", "icd": "E11.9"}],
+                "submitted_codes": [{"encounter": "e1", "code": "\u00b2\u00b2\u00b2\u00b2F"}],
+            }
+        }
+        raw_m = json.dumps(mips_inp, separators=(",", ":"))
+        out_m = R.render(json.dumps({"handler": "med-mips-cpt2-g-code-completeness", "input": mips_inp}, separators=(",", ":")))
+        self.assertEqual(C.check_runtime(raw_m, out_m), [])
+        self.assertEqual(json.loads(out_m)["status"], "invalid")
+
+        mod51_inp = {
+            "med-multiple-surgery-51-100-50-calc": {
+                "procedures": [{"cpt": "\u00b29213", "fee_cents": 10000, "mod51_exempt": False}],
+            }
+        }
+        raw_51 = json.dumps(mod51_inp, separators=(",", ":"))
+        out_51 = R.render(json.dumps({"handler": "med-multiple-surgery-51-100-50-calc", "input": mod51_inp}, separators=(",", ":")))
+        self.assertEqual(C.check_runtime(raw_51, out_51), [])
+        self.assertEqual(json.loads(out_51)["status"], "invalid")
+
 if __name__ == "__main__":
     unittest.main()

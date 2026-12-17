@@ -849,12 +849,15 @@ def _init_b1():
         if len(quotes) != 2 or quotes[0].strip() == "" or quotes[1].strip() == "":
             return u.inv(tid, "bad_rule")
         value = quotes[0]
+        if any(ord(ch) < 32 or ord(ch) == 127 for ch in value):
+            return u.inv(tid, "bad_rule")
         folder = quotes[1]
         folder_ok = ("INBOX", "Archive", "Leads", "Receipts", "Recruiters", "Alerts", "Newsletters", "Orders")
         if folder not in folder_ok:
             return u.inv(tid, "bad_folder")
         header = "Subject" if field == "subject" else "From"
-        script = 'require ["fileinto"];\nif header :contains "' + header + '" "' + value + '" {\n  fileinto "' + folder + '";\n}'
+        escaped_val = value.replace("\\", "\\\\").replace('"', '\\"')
+        script = 'require ["fileinto"];\nif header :contains "' + header + '" "' + escaped_val + '" {\n  fileinto "' + folder + '";\n}'
         matched = []
         for mid, frm, subj, want in clean:
             hay = subj if field == "subject" else frm

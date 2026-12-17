@@ -679,7 +679,7 @@ def _init_b1():
                 return u.inv(tid, "bad_code")
         section = {"0": "Medical and Surgical"}
         body = {"B": "Respiratory System", "U": "Female Reproductive System", "V": "Male Reproductive System", "H": "Skin and Breast", "D": "Gastrointestinal System", "T": "Urinary System", "X": "Anatomical Regions, Upper Extremities"}
-        root = {"0": "Alteration", "1": "Bypass", "2": "Change", "3": "Control", "4": "Creation", "5": "Destruction", "6": "Detachment", "7": "Dilation", "8": "Division", "9": "Drainage", "B": "Extirpation", "C": "Extirpation", "D": "Extraction", "F": "Fragmentation", "G": "Fusion", "H": "Insertion", "J": "Inspection", "K": "Map", "L": "Occlusion", "M": "Reattachment", "N": "Release", "P": "Removal", "Q": "Repair", "R": "Replacement", "S": "Reposition", "T": "Resection", "V": "Restriction", "W": "Revision", "X": "Supplement", "Y": "Transfer"}
+        root = {"0": "Alteration", "1": "Bypass", "2": "Change", "3": "Control", "4": "Creation", "5": "Destruction", "6": "Detachment", "7": "Dilation", "8": "Division", "9": "Drainage", "B": "Excision", "C": "Extirpation", "D": "Extraction", "F": "Fragmentation", "G": "Fusion", "H": "Insertion", "J": "Inspection", "K": "Map", "L": "Occlusion", "M": "Reattachment", "N": "Release", "P": "Removal", "Q": "Repair", "R": "Replacement", "S": "Reposition", "T": "Resection", "U": "Supplement", "V": "Restriction", "W": "Revision", "X": "Transfer", "Y": "Transplantation"}
         approach = {"0": "Open", "3": "Percutaneous", "4": "Percutaneous Endoscopic", "7": "Via Natural or Artificial Opening", "8": "Via Natural or Artificial Opening Endoscopic", "9": "Via Natural or Artificial Opening Endoscopic with Percutaneous Endoscopic Assistance", "X": "External"}
         device = {"0": "Drainage Device", "1": "Radioactive Element", "2": "Monitoring Device", "3": "Infusion Device", "4": "Internal Fixation Device", "5": "External Fixation Device", "6": "Intraluminal Device", "7": "Autologous Tissue Substitute", "8": "Zooplastic Tissue", "9": "Other Device", "Z": "No Device"}
         qualifier = {"0": "No Qualifier", "X": "Diagnostic", "Z": "No Qualifier"}
@@ -1162,9 +1162,9 @@ def _init_b3():
                 return u.inv(tid, "invalid_encounter_id")
             if eid in ids:
                 return u.inv(tid, "duplicate_encounter_id")
-            if cpt is None or len(cpt) != 5 or not cpt.isdigit():
+            if cpt is None or len(cpt) != 5 or not u.digits(cpt):
                 return u.inv(tid, "invalid_cpt")
-            if icd is None or len(icd) < 3 or not icd[0].isalpha() or not icd[1].isdigit():
+            if icd is None or len(icd) < 3 or not (("A" <= icd[0] <= "Z") or ("a" <= icd[0] <= "z")) or not u.digits(icd[1]):
                 return u.inv(tid, "invalid_icd")
             ids.add(eid)
         subs = d.get("submitted_codes")
@@ -1180,10 +1180,10 @@ def _init_b3():
                 return u.inv(tid, "unknown_encounter")
             ok_code = False
             if code is not None and len(code) == 5:
-                if code[4] == "F" and code[:4].isdigit():
+                if code[4] == "F" and u.digits(code[:4]):
                     if 1 <= int(code[:4]) <= 9007:
                         ok_code = True
-                elif code[0] == "G" and code[1:].isdigit():
+                elif code[0] == "G" and u.digits(code[1:]):
                     ok_code = True
             if not ok_code:
                 return u.inv(tid, "invalid_numerator_code")
@@ -1223,27 +1223,27 @@ def _init_b3():
         if los is None:
             return u.inv(tid, "invalid_length_of_stay")
         def ok_dx(code):
-            if not isinstance(code, str) or len(code) < 3 or len(code) > 7 or code != u.str_id(code):
+            if not isinstance(code, str) or len(code) < 3 or len(code) > 8 or code != u.str_id(code):
                 return False
             if "." in code:
-                if code.count(".") != 1 or code.index(".") != 3:
+                if code.count(".") != 1 or code.index(".") != 3 or len(code) == 4:
                     return False
                 base = code[:3] + code[4:]
             else:
                 base = code
             if len(base) < 3 or len(base) > 7:
                 return False
-            if not base[0].isalpha() or not base[0].isupper() or not base[1].isdigit():
+            if not ("A" <= base[0] <= "Z") or not ("0" <= base[1] <= "9"):
                 return False
             for ch in base[2:]:
-                if not (ch.isdigit() or (ch.isalpha() and ch.isupper())):
+                if not (("0" <= ch <= "9") or ("A" <= ch <= "Z")):
                     return False
             return True
         def ok_pcs(code):
             if not isinstance(code, str) or len(code) != 7 or code != u.str_id(code):
                 return False
             for ch in code:
-                if not (ch.isdigit() or (ch.isalpha() and ch.isupper())):
+                if not (("0" <= ch <= "9") or ("A" <= ch <= "Z")):
                     return False
             return True
         pdx = u.str_id(d.get("principal_dx"))
@@ -1286,7 +1286,7 @@ def _init_b3():
             cpt = u.str_id(item.get("cpt"))
             fee = u.int_in(item.get("fee_cents"), 0, 10**9)
             exempt = item.get("mod51_exempt")
-            if cpt is None or len(cpt) != 5 or not cpt.isdigit():
+            if cpt is None or len(cpt) != 5 or not u.digits(cpt):
                 return u.inv(tid, "invalid_cpt")
             if fee is None:
                 return u.inv(tid, "invalid_fee_cents")
