@@ -1009,85 +1009,95 @@ def _init_b2():
         miss = [k for k in req if k not in d or d.get(k) is None or (isinstance(d.get(k), str) and not d.get(k).strip())]
         if miss:
             return u.need(tid, miss)
-        try:
-            target = u.int_in(d.get("target_f"), 100, 3000)
-            min_soak = u.int_in(d.get("min_soak_s"), 1, 100000)
-            max_quench = u.int_in(d.get("max_quench_s"), 1, 100000)
-            if target is None or min_soak is None or max_quench is None:
+        target = u.int_in(d.get("target_f"), 100, 3000)
+        min_soak = u.int_in(d.get("min_soak_s"), 1, 100000)
+        max_quench = u.int_in(d.get("max_quench_s"), 1, 100000)
+        if target is None or min_soak is None or max_quench is None:
+            return u.inv(tid, "bad_input")
+        src_j = d.get("chart_rows")
+        src_c = d.get("chart_csv")
+        if src_c is not None and src_j is not None:
+            return u.inv(tid, "bad_input")
+        if src_c is not None:
+            if not isinstance(src_c, str) or not src_c.strip():
                 return u.inv(tid, "bad_input")
-            src_j = d.get("chart_rows")
-            src_c = d.get("chart_csv")
-            if isinstance(src_c, str) and src_c.strip():
-                rows = u.parse_csv(src_c, ("t_s", "tc1_f", "tc2_f", "tc3_f", "quenched"))
-                if rows is None:
-                    return u.inv(tid, "bad_input")
-            elif src_j is not None:
-                if not isinstance(src_j, list):
-                    return u.inv(tid, "bad_input")
-                rows = src_j
-            else:
-                return u.need(tid, ["chart_csv"])
-            if len(rows) < 2 or len(rows) > 50:
+            rows = u.parse_csv(src_c, ("t_s", "tc1_f", "tc2_f", "tc3_f", "quenched"))
+            if rows is None:
                 return u.inv(tid, "bad_input")
-            lo, hi = target - 15, target + 15
-            max_spread = 0
-            best_soak = 0
-            seg_start = None
-            seg_end = None
-            last_soak_t = None
-            quench_t = None
-            prev_t = None
-            for row in rows:
-                if not isinstance(row, (list, tuple)) or len(row) != 5:
-                    return u.inv(tid, "bad_input")
+            csv_mode = True
+        elif src_j is not None:
+            if not isinstance(src_j, list):
+                return u.inv(tid, "bad_input")
+            rows = src_j
+            csv_mode = False
+        else:
+            return u.need(tid, ["chart_csv"])
+        if len(rows) < 2 or len(rows) > 50:
+            return u.inv(tid, "bad_input")
+        lo, hi = target - 15, target + 15
+        max_spread = 0
+        best_soak = 0
+        seg_start = None
+        seg_end = None
+        last_soak_t = None
+        quench_t = None
+        prev_t = None
+        for row in rows:
+            if not isinstance(row, (list, tuple)) or len(row) != 5:
+                return u.inv(tid, "bad_input")
+            if csv_mode:
                 t = u.csv_int(row[0], 0, 1000000)
                 a = u.csv_int(row[1], -500, 5000)
                 b = u.csv_int(row[2], -500, 5000)
                 c = u.csv_int(row[3], -500, 5000)
                 q = u.csv_bool(row[4])
-                if t is None or a is None or b is None or c is None or q is None:
-                    return u.inv(tid, "bad_input")
-                if prev_t is not None and t < prev_t:
-                    return u.inv(tid, "bad_input")
-                prev_t = t
-                sp = max(a, b, c) - min(a, b, c)
-                if sp > max_spread:
-                    max_spread = sp
-                if q:
-                    if quench_t is None:
-                        quench_t = t
-                elif lo <= a <= hi and lo <= b <= hi and lo <= c <= hi:
-                    if seg_start is None:
-                        seg_start = t
-                    seg_end = t
-                    span = seg_end - seg_start
-                    if span > best_soak:
-                        best_soak = span
-                    last_soak_t = t
-                else:
-                    seg_start = None
-                    seg_end = None
-            if quench_t is None or last_soak_t is None:
+            else:
+                t = u.int_in(row[0], 0, 1000000)
+                a = u.int_in(row[1], -500, 5000)
+                b = u.int_in(row[2], -500, 5000)
+                c = u.int_in(row[3], -500, 5000)
+                q = row[4] if type(row[4]) is bool else None
+            if t is None or a is None or b is None or c is None or q is None:
                 return u.inv(tid, "bad_input")
-            delay = quench_t - last_soak_t
-            if delay < 0:
+            if prev_t is not None and t < prev_t:
                 return u.inv(tid, "bad_input")
-            spread_ok = max_spread <= 15
-            soak_ok = best_soak >= min_soak
-            quench_ok = delay <= max_quench
-            return {
-                "task_id": tid,
-                "status": "valid",
-                "max_spread_f": max_spread,
-                "soak_s": best_soak,
-                "quench_delay_s": delay,
-                "spread_ok": spread_ok,
-                "soak_ok": soak_ok,
-                "quench_ok": quench_ok,
-                "pass": spread_ok and soak_ok and quench_ok,
-            }
-        except Exception:
+            prev_t = t
+            sp = max(a, b, c) - min(a, b, c)
+            if sp > max_spread:
+                max_spread = sp
+            if q:
+                if quench_t is None:
+                    quench_t = t
+            elif lo <= a <= hi and lo <= b <= hi and lo <= c <= hi:
+                if seg_start is None:
+                    seg_start = t
+                seg_end = t
+                span = seg_end - seg_start
+                if span > best_soak:
+                    best_soak = span
+                last_soak_t = t
+            else:
+                seg_start = None
+                seg_end = None
+        if quench_t is None or last_soak_t is None:
             return u.inv(tid, "bad_input")
+        delay = quench_t - last_soak_t
+        if delay < 0:
+            return u.inv(tid, "bad_input")
+        spread_ok = max_spread <= 15
+        soak_ok = best_soak >= min_soak
+        quench_ok = delay <= max_quench
+        return {
+            "task_id": tid,
+            "status": "valid",
+            "max_spread_f": max_spread,
+            "soak_s": best_soak,
+            "quench_delay_s": delay,
+            "spread_ok": spread_ok,
+            "soak_ok": soak_ok,
+            "quench_ok": quench_ok,
+            "pass": spread_ok and soak_ok and quench_ok,
+        }
 
     def render_helium(tid, d, u):
         if not isinstance(d, dict):
@@ -1096,74 +1106,81 @@ def _init_b2():
         miss = [k for k in req if k not in d or d.get(k) is None or (isinstance(d.get(k), str) and not d.get(k).strip())]
         if miss:
             return u.need(tid, miss)
-        try:
-            bg = u.int_in(d.get("bg_mbar_l_s"), 0, 100000000)
-            spec = u.int_in(d.get("spec_atm_cc_s"), 0, 100000000)
-            if bg is None or spec is None:
-                return u.inv(tid, "bad_input")
-            src_j = d.get("leak_rows")
-            src_c = d.get("leak_csv")
-            if isinstance(src_c, str) and src_c.strip():
-                rows = u.parse_csv(src_c, ("part", "reading", "unit", "active"))
-                if rows is None:
-                    return u.inv(tid, "bad_input")
-            elif src_j is not None:
-                if not isinstance(src_j, list):
-                    return u.inv(tid, "bad_input")
-                rows = src_j
-            else:
-                return u.need(tid, ["leak_csv"])
-            if len(rows) < 1 or len(rows) > 50:
-                return u.inv(tid, "bad_input")
-            bg_common = bg * 100000
-            spec_common = spec * 101325
-            max_net = 0
-            pass_n = 0
-            fail_n = 0
-            for row in rows:
-                if not isinstance(row, (list, tuple)) or len(row) != 4:
-                    return u.inv(tid, "bad_input")
-                part = u.str_id(row[0])
-                reading = u.csv_int(row[1], 0, 100000000)
-                unit = row[2]
-                active = u.csv_bool(row[3])
-                if part is None or reading is None or active is None or not isinstance(unit, str):
-                    return u.inv(tid, "bad_input")
-                if unit == "mbar_l_s":
-                    common = reading * 100000
-                elif unit == "atm_cc_s":
-                    common = reading * 101325
-                elif unit == "pa_m3_s":
-                    common = reading * 1000000
-                else:
-                    return u.inv(tid, "bad_input")
-                if not active:
-                    continue
-                net = common - bg_common
-                if net < 0:
-                    net = 0
-                if net > max_net:
-                    max_net = net
-                if net <= spec_common:
-                    pass_n += 1
-                else:
-                    fail_n += 1
-            if pass_n + fail_n == 0:
-                return u.inv(tid, "bad_input")
-            max_atm = u.div_he(max_net * 100000, 101325)
-            max_pa = u.div_he(max_net * 100000, 1000000)
-            return {
-                "task_id": tid,
-                "status": "valid",
-                "net_mbar_l_s_x1e5": max_net,
-                "net_atm_cc_s_x1e5": max_atm,
-                "net_pa_m3_s_x1e5": max_pa,
-                "pass_count": pass_n,
-                "fail_count": fail_n,
-                "pass": fail_n == 0,
-            }
-        except Exception:
+        bg = u.int_in(d.get("bg_mbar_l_s"), 0, 100000000)
+        spec = u.int_in(d.get("spec_atm_cc_s"), 0, 100000000)
+        if bg is None or spec is None:
             return u.inv(tid, "bad_input")
+        src_j = d.get("leak_rows")
+        src_c = d.get("leak_csv")
+        if src_c is not None and src_j is not None:
+            return u.inv(tid, "bad_input")
+        if src_c is not None:
+            if not isinstance(src_c, str) or not src_c.strip():
+                return u.inv(tid, "bad_input")
+            rows = u.parse_csv(src_c, ("part", "reading", "unit", "active"))
+            if rows is None:
+                return u.inv(tid, "bad_input")
+            csv_mode = True
+        elif src_j is not None:
+            if not isinstance(src_j, list):
+                return u.inv(tid, "bad_input")
+            rows = src_j
+            csv_mode = False
+        else:
+            return u.need(tid, ["leak_csv"])
+        if len(rows) < 1 or len(rows) > 50:
+            return u.inv(tid, "bad_input")
+        bg_common = bg * 100000
+        spec_common = spec * 101325
+        max_net = 0
+        pass_n = 0
+        fail_n = 0
+        for row in rows:
+            if not isinstance(row, (list, tuple)) or len(row) != 4:
+                return u.inv(tid, "bad_input")
+            part = u.str_id(row[0])
+            unit = row[2]
+            if csv_mode:
+                reading = u.csv_int(row[1], 0, 100000000)
+                active = u.csv_bool(row[3])
+            else:
+                reading = u.int_in(row[1], 0, 100000000)
+                active = row[3] if type(row[3]) is bool else None
+            if part is None or reading is None or active is None or not isinstance(unit, str):
+                return u.inv(tid, "bad_input")
+            if unit == "mbar_l_s":
+                common = reading * 100000
+            elif unit == "atm_cc_s":
+                common = reading * 101325
+            elif unit == "pa_m3_s":
+                common = reading * 1000000
+            else:
+                return u.inv(tid, "bad_input")
+            if not active:
+                continue
+            net = common - bg_common
+            if net < 0:
+                net = 0
+            if net > max_net:
+                max_net = net
+            if net <= spec_common:
+                pass_n += 1
+            else:
+                fail_n += 1
+        if pass_n + fail_n == 0:
+            return u.inv(tid, "bad_input")
+        max_atm = u.div_he(max_net * 100000, 101325)
+        max_pa = u.div_he(max_net * 100000, 1000000)
+        return {
+            "task_id": tid,
+            "status": "valid",
+            "net_mbar_l_s_x1e5": max_net,
+            "net_atm_cc_s_x1e5": max_atm,
+            "net_pa_m3_s_x1e5": max_pa,
+            "pass_count": pass_n,
+            "fail_count": fail_n,
+            "pass": fail_n == 0,
+        }
 
     def render_hydro(tid, d, u):
         if not isinstance(d, dict):
@@ -1201,73 +1218,82 @@ def _init_b2():
         miss = [k for k in req if k not in d or d.get(k) is None or (isinstance(d.get(k), str) and not d.get(k).strip())]
         if miss:
             return u.need(tid, miss)
-        try:
-            total = u.int_in(d.get("total_nets"), 1, 100000)
-            clear = u.int_in(d.get("fixture_clearance_mil"), 1, 100000)
-            min_cov = u.int_in(d.get("min_coverage_pct"), 0, 100)
-            if total is None or clear is None or min_cov is None:
+        total = u.int_in(d.get("total_nets"), 1, 100000)
+        clear = u.int_in(d.get("fixture_clearance_mil"), 1, 100000)
+        min_cov = u.int_in(d.get("min_coverage_pct"), 0, 100)
+        if total is None or clear is None or min_cov is None:
+            return u.inv(tid, "bad_input")
+        src_j = d.get("test_points")
+        src_c = d.get("points_csv")
+        if src_c is not None and src_j is not None:
+            return u.inv(tid, "bad_input")
+        if src_c is not None:
+            if not isinstance(src_c, str) or not src_c.strip():
                 return u.inv(tid, "bad_input")
-            src_j = d.get("test_points")
-            src_c = d.get("points_csv")
-            if isinstance(src_c, str) and src_c.strip():
-                rows = u.parse_csv(src_c, ("net", "x_mil", "y_mil", "height_mil", "probe_ok"))
-                if rows is None:
-                    return u.inv(tid, "bad_input")
-            elif src_j is not None:
-                if not isinstance(src_j, list):
-                    return u.inv(tid, "bad_input")
-                rows = src_j
-            else:
-                return u.need(tid, ["points_csv"])
-            if len(rows) < 1 or len(rows) > 50:
+            rows = u.parse_csv(src_c, ("net", "x_mil", "y_mil", "height_mil", "probe_ok"))
+            if rows is None:
                 return u.inv(tid, "bad_input")
-            pts = []
-            usable_nets = set()
-            keepout_bad = 0
-            for row in rows:
-                if not isinstance(row, (list, tuple)) or len(row) != 5:
-                    return u.inv(tid, "bad_input")
-                net = u.str_id(row[0])
+            csv_mode = True
+        elif src_j is not None:
+            if not isinstance(src_j, list):
+                return u.inv(tid, "bad_input")
+            rows = src_j
+            csv_mode = False
+        else:
+            return u.need(tid, ["points_csv"])
+        if len(rows) < 1 or len(rows) > 50:
+            return u.inv(tid, "bad_input")
+        pts = []
+        usable_nets = set()
+        keepout_bad = 0
+        for row in rows:
+            if not isinstance(row, (list, tuple)) or len(row) != 5:
+                return u.inv(tid, "bad_input")
+            net = u.str_id(row[0])
+            if csv_mode:
                 x = u.csv_int(row[1], -1000000, 1000000)
                 y = u.csv_int(row[2], -1000000, 1000000)
                 h = u.csv_int(row[3], 0, 100000)
                 ok = u.csv_bool(row[4])
-                if net is None or x is None or y is None or h is None or ok is None:
-                    return u.inv(tid, "bad_input")
-                pts.append((x, y))
-                if h > clear:
-                    keepout_bad += 1
-                if ok and h <= clear:
-                    usable_nets.add(net)
-            pairs = 0
-            for i in range(len(pts)):
-                xi, yi = pts[i]
-                for j in range(i + 1, len(pts)):
-                    xj, yj = pts[j]
-                    dx = xi - xj
-                    dy = yi - yj
-                    if dx * dx + dy * dy < 2500:
-                        pairs += 1
-            cov_n = len(usable_nets)
-            if cov_n > total:
-                cov_n = total
-            pct = u.div_he(cov_n * 100, total)
-            pitch_ok = pairs == 0
-            cov_ok = pct >= min_cov
-            keep_ok = keepout_bad == 0
-            return {
-                "task_id": tid,
-                "status": "valid",
-                "covered_nets": cov_n,
-                "coverage_pct": pct,
-                "pitch_collision_pairs": pairs,
-                "keepout_violations": keepout_bad,
-                "pitch_ok": pitch_ok,
-                "coverage_ok": cov_ok,
-                "pass": pitch_ok and cov_ok and keep_ok,
-            }
-        except Exception:
-            return u.inv(tid, "bad_input")
+            else:
+                x = u.int_in(row[1], -1000000, 1000000)
+                y = u.int_in(row[2], -1000000, 1000000)
+                h = u.int_in(row[3], 0, 100000)
+                ok = row[4] if type(row[4]) is bool else None
+            if net is None or x is None or y is None or h is None or ok is None:
+                return u.inv(tid, "bad_input")
+            pts.append((x, y))
+            if h > clear:
+                keepout_bad += 1
+            if ok and h <= clear:
+                usable_nets.add(net)
+        pairs = 0
+        for i in range(len(pts)):
+            xi, yi = pts[i]
+            for j in range(i + 1, len(pts)):
+                xj, yj = pts[j]
+                dx = xi - xj
+                dy = yi - yj
+                if dx * dx + dy * dy < 2500:
+                    pairs += 1
+        cov_n = len(usable_nets)
+        if cov_n > total:
+            cov_n = total
+        pct = u.div_he(cov_n * 100, total)
+        pitch_ok = pairs == 0
+        cov_ok = pct >= min_cov
+        keep_ok = keepout_bad == 0
+        return {
+            "task_id": tid,
+            "status": "valid",
+            "covered_nets": cov_n,
+            "coverage_pct": pct,
+            "pitch_collision_pairs": pairs,
+            "keepout_violations": keepout_bad,
+            "pitch_ok": pitch_ok,
+            "coverage_ok": cov_ok,
+            "pass": pitch_ok and cov_ok and keep_ok,
+        }
 
     def render_ih(tid, d, u):
         if not isinstance(d, dict):

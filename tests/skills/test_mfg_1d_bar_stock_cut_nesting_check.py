@@ -66,5 +66,61 @@ class TestSkillCheck(unittest.TestCase):
             self.assertTrue(out_null["missing"], msg=tid)
             self.assertEqual(out_null, out_empty, msg=tid)
 
+    def test_json_mode_native_types_and_bad_csv_rejection(self) -> None:
+        # 1. mfg-heattreat-furnace-soak-qa JSON mode (native ints & bools)
+        ht_in = {
+            "mfg-heattreat-furnace-soak-qa": {
+                "target_f": 1500,
+                "min_soak_s": 60,
+                "max_quench_s": 10,
+                "chart_rows": [
+                    [0, 1500, 1500, 1500, False],
+                    [60, 1500, 1500, 1500, False],
+                    [65, 1400, 1400, 1400, True],
+                ],
+            }
+        }
+        ht_out = json.loads(R.render(json.dumps({"handler": "mfg-heattreat-furnace-soak-qa", "input": ht_in}, separators=(",", ":"))))
+        self.assertEqual(ht_out["status"], "valid")
+        self.assertTrue(ht_out["pass"])
+        self.assertEqual(ht_out["soak_s"], 60)
+        self.assertEqual(ht_out["quench_delay_s"], 5)
+        self.assertEqual(C.check_runtime(json.dumps(ht_in), json.dumps(ht_out)), [])
+
+        # Non-string CSV rejected cleanly
+        ht_bad_csv = {"mfg-heattreat-furnace-soak-qa": {"target_f": 1500, "min_soak_s": 60, "max_quench_s": 10, "chart_csv": 123}}
+        ht_bad_out = json.loads(R.render(json.dumps({"handler": "mfg-heattreat-furnace-soak-qa", "input": ht_bad_csv}, separators=(",", ":"))))
+        self.assertEqual(ht_bad_out["status"], "invalid")
+        self.assertEqual(C.check_runtime(json.dumps(ht_bad_csv), json.dumps(ht_bad_out)), [])
+
+        # 2. mfg-helium-mass-spec-leak-qa JSON mode (native ints & bools)
+        he_in = {
+            "mfg-helium-mass-spec-leak-qa": {
+                "bg_mbar_l_s": 2,
+                "spec_atm_cc_s": 5,
+                "leak_rows": [["P1", 5, "mbar_l_s", True]],
+            }
+        }
+        he_out = json.loads(R.render(json.dumps({"handler": "mfg-helium-mass-spec-leak-qa", "input": he_in}, separators=(",", ":"))))
+        self.assertEqual(he_out["status"], "valid")
+        self.assertTrue(he_out["pass"])
+        self.assertEqual(he_out["pass_count"], 1)
+        self.assertEqual(C.check_runtime(json.dumps(he_in), json.dumps(he_out)), [])
+
+        # 3. mfg-ict-flying-probe-coverage JSON mode (native ints & bools)
+        ict_in = {
+            "mfg-ict-flying-probe-coverage": {
+                "total_nets": 1,
+                "fixture_clearance_mil": 100,
+                "min_coverage_pct": 100,
+                "test_points": [["N1", 0, 0, 50, True]],
+            }
+        }
+        ict_out = json.loads(R.render(json.dumps({"handler": "mfg-ict-flying-probe-coverage", "input": ict_in}, separators=(",", ":"))))
+        self.assertEqual(ict_out["status"], "valid")
+        self.assertTrue(ict_out["pass"])
+        self.assertEqual(ict_out["coverage_pct"], 100)
+        self.assertEqual(C.check_runtime(json.dumps(ict_in), json.dumps(ict_out)), [])
+
 if __name__ == "__main__":
     unittest.main()
