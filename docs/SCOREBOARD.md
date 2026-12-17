@@ -4,10 +4,10 @@
 
 ## Progress Toward the 90%
 
-- **Status:** P90 Certified: 1,614 tasks (140 skills) · 9,406 awaiting tests
+- **Status:** P90 Certified: 1,654 tasks (142 skills) · 9,366 awaiting tests
 - **Cataloged repetitive tasks:** 11,020 across 73 domains ([`registry/tasks.json`](../registry/tasks.json) + [`registry/domains/`](../registry/domains))
-- **Verified 0-failure skills (held-out):** 140
-- **Total blind distilled trials run (certified skills):** 17295 (0 failures)
+- **Verified 0-failure skills (held-out):** 142
+- **Total blind distilled trials run (certified skills):** 17535 (0 failures)
 - **Promotion bar:** `<= 3B` parameters, blind `heldout.jsonl`, **0 failures** across all seeds.
 
 ## Held-Out A/B Results (Bare vs. Distilled)
@@ -23,6 +23,7 @@
 | `benefits-plan-compare` | `hr-recruiting-ops` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/180 (0.0%) | 180/180 (100.0%) | +100.0 pp | 0 | 1.00 | 30.4 tok/s | **P90 CERTIFIED (0 failures)** |
 | `boarding-pass-extract` | `multimodal-vl` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/180 (0.0%) | 180/180 (100.0%) | +100.0 pp | 0 | 1.00 | 41.0 tok/s | **P90 CERTIFIED (0 failures)** |
 | `branch-name-gen` | `dev-git` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/36 (0.0%) | 36/36 (100.0%) | +100.0 pp | 0 | 1.00 | 89.8 tok/s | **P90 CERTIFIED (0 failures)** |
+| `bundle-sku-margin-calc` | `ecommerce-retail` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 0/120 (0.0%) | 120/120 (100.0%) | +100.0 pp | 0 | 1.00 | 181.1 tok/s | **P90 CERTIFIED (0 failures)** |
 | `change-order-ledger` | `construction-trades` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 0/120 (0.0%) | 120/120 (100.0%) | +100.0 pp | 0 | 1.00 | 31.9 tok/s | **P90 CERTIFIED (0 failures)** |
 | `chart-builder` | `data-viz` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 54/54 (100.0%) | 54/54 (100.0%) | +0.0 pp | 0 | 1.15 | 86.8 tok/s | **P90 CERTIFIED (0 failures)** |
 | `chmod-symbolic-calc` | `devops-sysadmin` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/36 (0.0%) | 36/36 (100.0%) | +100.0 pp | 0 | 1.00 | 92.0 tok/s | **P90 CERTIFIED (0 failures)** |
@@ -33,6 +34,7 @@
 | `cron-schedule-audit` | `devops-sysadmin` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/54 (0.0%) | 54/54 (100.0%) | +100.0 pp | 0 | 1.00 | 40.0 tok/s | **P90 CERTIFIED (0 failures)** |
 | `csv-table-normalize` | `data-extract` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/48 (0.0%) | 48/48 (100.0%) | +100.0 pp | 0 | 1.00 | 112.8 tok/s | **P90 CERTIFIED (0 failures)** |
 | `cx-ai-eval-release-gate` | `product-pm-ops` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/180 (0.0%) | 180/180 (100.0%) | +100.0 pp | 0 | 1.00 | 34.7 tok/s | **P90 CERTIFIED (0 failures)** |
+| `cx-auction-lot-settlement-calc` | `ecommerce-retail` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 0/120 (0.0%) | 120/120 (100.0%) | +100.0 pp | 0 | 1.00 | 160.7 tok/s | **P90 CERTIFIED (0 failures)** |
 | `cx-booth-badge-mql-sla-track` | `marketing-seo-growth` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/180 (0.0%) | 180/180 (100.0%) | +100.0 pp | 0 | 1.24 | 35.0 tok/s | **P90 CERTIFIED (0 failures)** |
 | `cx-channel-conflict-ts-audit` | `sales-revops-crm` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/180 (0.0%) | 180/180 (100.0%) | +100.0 pp | 0 | 1.00 | 40.8 tok/s | **P90 CERTIFIED (0 failures)** |
 | `cx-comm-clawback-90d-calc` | `sales-revops-crm` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/180 (0.0%) | 180/180 (100.0%) | +100.0 pp | 0 | 1.00 | 42.0 tok/s | **P90 CERTIFIED (0 failures)** |
