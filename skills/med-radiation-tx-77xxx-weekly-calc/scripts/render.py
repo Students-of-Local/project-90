@@ -485,7 +485,7 @@ def _init_b0():
         if u27 is None or u36 is None:
             return u.inv(tid, "bad_input")
         n = len(cpts)
-        exp = (n + 4) // 5 if n > 0 else 0
+        exp = (n + 2) // 5 if n > 0 else 0
         rem = n % 5
         final_ok = (rem in (0, 3, 4)) if n > 0 else True
         return {

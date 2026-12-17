@@ -817,20 +817,20 @@ def _init_b1():
             return u.inv(tid, "bad_input")
         if mc == "lead":
             ceil = 840
-            cum = 150000
+            cum = 300000
         elif mc == "zinc":
             ceil = 7500
-            cum = 140000
+            cum = 2800000
         else:
             ceil = 4300
-            cum = 75000
+            cum = 1500000
         vsred = u.div_he((vi - vo) * 100, vi)
         val = 1000000
         i = 0
         while i < t:
             val = u.div_he(val * 1380384, 1000000)
             i += 1
-        req_min_x1000 = u.div_he(131700000 * 1000000 * 1000, val)
+        req_min_x1000 = u.div_he(131700000 * 1440 * 1000000 * 1000, val)
         tt_ok = td * 1440 * 1000 >= req_min_x1000
         vs_ok = vsred >= 38
         kgha_milli = dt * mm
@@ -955,29 +955,29 @@ def _init_b2():
         sd_scaled = math.isqrt((var_num * 1000000) // (n * (n - 1))) if var_num > 0 else 0
         df = n - 1
         if df == 1:
-            t_milli = 6314
+            t_milli = 12706
         elif df == 2:
-            t_milli = 2920
+            t_milli = 4303
         elif df == 3:
-            t_milli = 2353
+            t_milli = 3182
         elif df == 4:
-            t_milli = 2132
+            t_milli = 2776
         elif df == 5:
-            t_milli = 2015
+            t_milli = 2571
         elif df == 6:
-            t_milli = 1943
+            t_milli = 2447
         elif df == 7:
-            t_milli = 1895
+            t_milli = 2365
         elif df == 8:
-            t_milli = 1860
+            t_milli = 2306
         elif df == 9:
-            t_milli = 1833
+            t_milli = 2262
         else:
-            t_milli = 1812
+            t_milli = 2228
         sqrt_n_scaled = math.isqrt(n * 1000000)
         cc_milli = u.div_he(t_milli * sd_scaled, sqrt_n_scaled)
         cc_ppm = u.div_he(cc_milli, 1000)
-        ra_pct_x100 = u.div_he(abs(mean_diff) * 10000 * n, ref_sum)
+        ra_pct_x100 = u.div_he((abs(mean_diff) + abs(cc_ppm)) * 10000 * n, ref_sum)
         ra_limit_bp = 1000 if p75 == 1 else 2000
         ra_ok = 1 if ra_pct_x100 <= ra_limit_bp else 0
         zero_drift_bp = u.div_he(abs(zq - zp) * 10000, span)
@@ -1011,7 +1011,7 @@ def _init_b2():
         if total <= 0:
             return u.inv(tid, "bad_input")
         rev = u.div_he(2 * 355 * radius * 100 * 100, 113 * 6 * timer * 60)
-        gross = u.div_he(gpm * 400 * 100 * circle, timer * radius * total)
+        gross = u.div_he(gpm * 43560 * 100 * 100 * circle, 3 * 27154 * timer * radius * total)
         net = u.div_he(gross * eff, 100)
         return {
             "task_id": tid, "status": "valid", "rev_hours_x100": rev,
@@ -1039,7 +1039,7 @@ def _init_b2():
         if last is None or run is None or last > run:
             return u.inv(tid, "bad_input")
         age = run.toordinal() - last.toordinal()
-        ppm = u.div_he(gph * ai * 10000, pgpm)
+        ppm = u.div_he(gph * ai * 10000, pgpm * 60)
         ppm_ok = 1 if ppm <= label else 0
         insp_ok = 1 if age <= max_age else 0
         overall = 1 if (ppm_ok == 1 and insp_ok == 1) else 0

@@ -660,6 +660,8 @@ def _init_b0():
         limx = (2 * mx * L) // 34300
         limy = (2 * mx * W) // 34300
         limz = (2 * mx * H) // 34300
+        if (limx + 1) * (limy + 1) * (limz + 1) > 50000:
+            return u.inv(tid, "bad_value")
         found = []
         for nx in range(limx + 1):
             for ny in range(limy + 1):
@@ -668,11 +670,13 @@ def _init_b0():
                     if count == 0:
                         continue
                     num = nx * nx * W2 * H2 + ny * ny * L2 * H2 + nz * nz * L2 * W2
-                    hz100 = math.isqrt((17150 * 17150 * num) // B)
+                    hz100 = math.isqrt((1715000 * 1715000 * num) // B)
                     if hz100 > mx * 100:
                         continue
                     kind = "axial" if count == 1 else ("tangential" if count == 2 else "oblique")
                     found.append((hz100, nx, ny, nz, kind))
+                    if len(found) > 2000:
+                        return u.inv(tid, "bad_value")
         found.sort()
         clusters, i, total = [], 0, len(found)
         while i < total:

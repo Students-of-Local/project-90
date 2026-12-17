@@ -64,5 +64,37 @@ class TestSkillCheck(unittest.TestCase):
             out = R.render(probe_env)
             self.assertEqual(C.check_runtime(probe_obj["input"], out), [])
 
+    def test_r1_epa503_chemigation_pivot_and_cems_controls(self) -> None:
+        # 1. EPA 503 time-temp (minutes vs days) + Table 2 cumulative metal limits
+        o1 = {"mfg-biosolids-part503-class-ab": {"temp_c": 50, "time_days": 1, "vs_in_pct": 70, "vs_out_pct": 40, "metal_code": "lead", "metal_mg_kg": 100, "dry_tons_per_ha": 10}}
+        r1 = json.loads(R.render(json.dumps({"handler": "mfg-biosolids-part503-class-ab", "input": o1})))
+        self.assertEqual(C.check_runtime(json.dumps(o1), json.dumps(r1)), [])
+        self.assertFalse(r1["time_temp_ok"])
+        o1b = {"mfg-biosolids-part503-class-ab": {"temp_c": 55, "time_days": 10, "vs_in_pct": 70, "vs_out_pct": 40, "metal_code": "zinc", "metal_mg_kg": 2000, "dry_tons_per_ha": 100}}
+        r1b = json.loads(R.render(json.dumps({"handler": "mfg-biosolids-part503-class-ab", "input": o1b})))
+        self.assertEqual(C.check_runtime(json.dumps(o1b), json.dumps(r1b)), [])
+        self.assertTrue(r1b["metal_cumulative_ok"])
+
+        # 2. Chemigation gph -> gpm (/60)
+        o2 = {"mfg-chemigation-backflow-ppm-qa": {"injector_gph": 6, "pivot_gpm": 1000, "tank_ai_pct": 50, "label_max_ppm": 100, "last_check_date": "2026-05-01", "run_date": "2026-05-10", "max_age_days": 30}}
+        r2 = json.loads(R.render(json.dumps({"handler": "mfg-chemigation-backflow-ppm-qa", "input": o2})))
+        self.assertEqual(C.check_runtime(json.dumps(o2), json.dumps(r2)), [])
+        self.assertEqual(r2["solution_ppm"], 50)
+        self.assertEqual(r2["ppm_ok"], 1)
+
+        # 3. Center pivot gross depth (27154 gal/acre-in)
+        o3 = {"mfg-center-pivot-depth-speed": {"gpm": 800, "radius_ft": 1320, "timer_pct": 50, "eff_pct": 85, "corner_acres": 0}}
+        r3 = json.loads(R.render(json.dumps({"handler": "mfg-center-pivot-depth-speed", "input": o3})))
+        self.assertEqual(C.check_runtime(json.dumps(o3), json.dumps(r3)), [])
+        self.assertEqual(r3["gross_in_x100"], 65)
+
+        # 4. CEMS RATA two-tailed 95% t_0.025 + |CC| in RA numerator
+        o4 = {"mfg-cems-rata-24hr-drift-audit": {"ref_ppm": [100] * 9, "stack_ppm": [80, 84, 88, 92, 100, 108, 112, 116, 120], "span_ppm": 200, "zero_pre_ppm": 0, "zero_post_ppm": 0, "span_pre_ppm": 200, "span_post_ppm": 200, "part75": 1}}
+        r4 = json.loads(R.render(json.dumps({"handler": "mfg-cems-rata-24hr-drift-audit", "input": o4})))
+        self.assertEqual(C.check_runtime(json.dumps(o4), json.dumps(r4)), [])
+        self.assertEqual(r4["cc_ppm"], 11)
+        self.assertEqual(r4["ra_pct_x100"], 1100)
+        self.assertEqual(r4["ra_ok"], 0)
+
 if __name__ == "__main__":
     unittest.main()

@@ -484,7 +484,7 @@ def _init_b0():
         if a27 is None or a36 is None:
             return u.inv(tid, "bad_input")
         count = len(arr)
-        expected = (count + 4) // 5 if count > 0 else 0
+        expected = (count + 2) // 5 if count > 0 else 0
         remainder = count % 5
         ok_final = (remainder in (0, 3, 4)) if count > 0 else True
         return {

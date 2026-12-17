@@ -814,13 +814,13 @@ def _init_b1():
             return u.inv(tid, "bad_input")
         if None in (temp, days, vsi, vso, mgkg, tons) or vso > vsi:
             return u.inv(tid, "bad_input")
-        limits = {"lead": (840, 150000), "zinc": (7500, 140000), "copper": (4300, 75000)}
+        limits = {"lead": (840, 300000), "zinc": (7500, 2800000), "copper": (4300, 1500000)}
         ceil, cum = limits[metal]
         vsred = u.div_he((vsi - vso) * 100, vsi)
         val = 1000000
         for _ in range(temp):
             val = u.div_he(val * 1380384, 1000000)
-        req_min_x1000 = u.div_he(131700000 * 1000000 * 1000, val)
+        req_min_x1000 = u.div_he(131700000 * 1440 * 1000000 * 1000, val)
         tt_ok = days * 1440 * 1000 >= req_min_x1000
         vs_ok = vsred >= 38
         kgha_milli = tons * mgkg
@@ -940,13 +940,13 @@ def _init_b2():
             vnum = 0
         sdv = math.isqrt((vnum * 1000000) // (cnt * (cnt - 1))) if vnum > 0 else 0
         degrees = cnt - 1
-        ttab = {1: 6314, 2: 2920, 3: 2353, 4: 2132, 5: 2015,
-                6: 1943, 7: 1895, 8: 1860, 9: 1833}
-        tm = ttab.get(degrees, 1812)
+        ttab = {1: 12706, 2: 4303, 3: 3182, 4: 2776, 5: 2571,
+                6: 2447, 7: 2365, 8: 2306, 9: 2262}
+        tm = ttab.get(degrees, 2228)
         nroot = math.isqrt(cnt * 1000000)
         ccm = u.div_he(tm * sdv, nroot)
         cc = u.div_he(ccm, 1000)
-        ra = u.div_he(abs(mdiff) * 10000 * cnt, r_total)
+        ra = u.div_he((abs(mdiff) + abs(cc)) * 10000 * cnt, r_total)
         lim = 1000 if p75 == 1 else 2000
         ra_ok = 1 if ra <= lim else 0
         zd = u.div_he(abs(zpost - zpre) * 10000, span)
@@ -979,7 +979,7 @@ def _init_b2():
         if tot <= 0:
             return u.inv(tid, "bad_input")
         rev = u.div_he(2 * 355 * rad * 100 * 100, 113 * 6 * tmr * 60)
-        gross = u.div_he(flow * 400 * 100 * circ, tmr * rad * tot)
+        gross = u.div_he(flow * 43560 * 100 * 100 * circ, 3 * 27154 * tmr * rad * tot)
         net = u.div_he(gross * ef, 100)
         return {
             "task_id": tid, "status": "valid", "rev_hours_x100": rev,
@@ -1007,7 +1007,7 @@ def _init_b2():
         if dt_last is None or dt_run is None or dt_last > dt_run:
             return u.inv(tid, "bad_input")
         age = dt_run.toordinal() - dt_last.toordinal()
-        ppm = u.div_he(rate * ai * 10000, pflow)
+        ppm = u.div_he(rate * ai * 10000, pflow * 60)
         ppm_ok = 1 if ppm <= cap else 0
         insp = 1 if age <= age_max else 0
         ok = 1 if (ppm_ok == 1 and insp == 1) else 0

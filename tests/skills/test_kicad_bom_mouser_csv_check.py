@@ -64,5 +64,18 @@ class TestSkillCheck(unittest.TestCase):
             out = R.render(probe_env)
             self.assertEqual(C.check_runtime(probe_obj["input"], out), [])
 
+    def test_r1_room_modes_hz_x100_scaling_and_box_cap(self) -> None:
+        tid = "ops-maker-acoustic-room-modes"
+        o1 = {tid: {"length_cm": 343, "width_cm": 343, "height_cm": 343, "rt60_ms": 500, "max_hz": 100}}
+        r1 = json.loads(R.render(json.dumps({"handler": tid, "input": o1})))
+        self.assertEqual(C.check_runtime(json.dumps(o1), json.dumps(r1)), [])
+        self.assertEqual(r1["status"], "valid")
+        self.assertEqual(r1["modes"][0]["hz_x100"], 5000)
+        self.assertTrue(all(m["hz_x100"] <= 10000 for m in r1["modes"]))
+        o2 = {tid: {"length_cm": 10000, "width_cm": 10000, "height_cm": 10000, "rt60_ms": 500, "max_hz": 500}}
+        r2 = json.loads(R.render(json.dumps({"handler": tid, "input": o2})))
+        self.assertEqual(C.check_runtime(json.dumps(o2), json.dumps(r2)), [])
+        self.assertEqual(r2["status"], "invalid")
+
 if __name__ == "__main__":
     unittest.main()

@@ -64,5 +64,14 @@ class TestSkillCheck(unittest.TestCase):
             out = R.render(probe_env)
             self.assertEqual(C.check_runtime(probe_obj["input"], out), [])
 
+    def test_r1_77427_six_fractions_single_billable_unit(self) -> None:
+        tid = "med-radiation-tx-77xxx-weekly-calc"
+        o = {tid: {"delivery_cpts": [77385] * 6, "77427_units": 1, "77336_units": 1}}
+        r = json.loads(R.render(json.dumps({"handler": tid, "input": o})))
+        self.assertEqual(C.check_runtime(json.dumps(o), json.dumps(r)), [])
+        self.assertEqual(r["expected_77427"], 1)
+        self.assertTrue(r["units_77427_ok"])
+        self.assertFalse(r["final_ok"])
+
 if __name__ == "__main__":
     unittest.main()
