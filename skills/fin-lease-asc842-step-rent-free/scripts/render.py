@@ -670,7 +670,7 @@ def _init_b1():
         one_b = u.div_he(g10 + g11, 11)
         net = one_a - one_b
         return {"task_id": tid, "status": "valid", "g1": g1, "g2": g2, "g3": g3, "g4": g4,
-                "g5": g10 + g11, "g10": g10, "g11": g11, "taxable_sales_cents": taxable,
+                "g5": g2 + g3 + g4, "g10": g10, "g11": g11, "taxable_sales_cents": taxable,
                 "one_a_cents": one_a, "one_b_cents": one_b, "net_gst_cents": net,
                 "w1_cents": w1, "w2_cents": w2, "t1_cents": t1,
                 "net_payable_cents": net + w2 + t1}
@@ -1219,7 +1219,7 @@ def _init_b3():
                 dim = 31
             day = later.day if later.day <= dim else dim
             cutoff = later.replace(year=yy, month=mm, day=day)
-            if wd > cutoff:
+            if asof > cutoff:
                 gross_total += g
                 vat_total += u.div_he(g * vb, 10000 + vb)
                 count += 1

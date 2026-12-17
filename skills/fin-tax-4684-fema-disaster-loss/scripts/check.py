@@ -624,14 +624,18 @@ def _init_b0():
         if fstat == "single":
             ex, ph, b28 = 85700, 609350, 232600
         else:
-            ex, ph, b28 = 133300, 1217500, 464600
-        exemption = max(0, ex - u.div_he(max(0, amti - ph) * 25, 100))
-        base = max(0, amti - exemption)
-        low = min(base, b28)
-        tentative = u.div_he(low * 26, 100) + u.div_he((base - low) * 28, 100)
+            ex, ph, b28 = 133300, 1218700, 232600
+        def _tmt(a):
+            em = max(0, ex - u.div_he(max(0, a - ph) * 25, 100))
+            b = max(0, a - em)
+            lo = min(b, b28)
+            return em, u.div_he(lo * 26, 100) + u.div_he((b - lo) * 28, 100)
+        exemption, tentative = _tmt(amti)
         amt = max(0, tentative - regtax)
+        _, tent_excl = _tmt(ti + salt)
+        credit = max(0, amt - max(0, tent_excl - regtax))
         return {"task_id": tid, "status": "valid", "amti": amti, "exemption": exemption,
-                "tentative": tentative, "amt": amt, "credit": amt}
+                "tentative": tentative, "amt": amt, "credit": credit}
 
     CHECK_FNS = {
         "fin-tax-4684-fema-disaster-loss": fn_check_4684,
@@ -909,7 +913,7 @@ def _init_b1():
         allowed = min(loss, after)
         adj = after - allowed
         gain = proceeds - adj
-        ordn = min(hot, gain) if gain > 0 else 0
+        ordn = hot
         ubt = ubti - 1000 if ubti > 1000 else 0
         return {"task_id": tid, "status": "valid", "adjusted_basis": adj, "excess_distribution": excess, "allowed_loss": allowed, "suspended_loss": loss - allowed, "total_gain": gain, "ordinary_751": ordn, "lt_gain": gain - ordn, "ubti_taxable": ubt, "ubti_tax": u.div_he(ubt * 21, 100)}
 
@@ -1156,7 +1160,7 @@ def _init_b3():
         w2 = vals["shares_vested"] * vals["vest_fmv_cents"]
         proceeds = vals["shares_sold"] * vals["sale_px_cents"]
         corrected = vals["shares_sold"] * vals["vest_fmv_cents"]
-        adj = corrected - vals["reported_basis_cents"]
+        adj = vals["reported_basis_cents"] - corrected
         return {"task_id": tid, "status": "valid", "w2_box1_cents": w2, "proceeds_cents": proceeds, "corrected_basis_cents": corrected, "code_b_adjustment_cents": adj, "corrected_gain_cents": proceeds - corrected}
 
     def fn_check_sched_a(tid, d, u):
@@ -1188,7 +1192,8 @@ def _init_b3():
             prop = n
         salt = min(vals["state_local_taxes"], 5000 if mfs else 10000)
         debt = vals["acquisition_debt"]
-        mort = u.div_he(vals["mortgage_interest"] * 750000, debt) if debt > 750000 else vals["mortgage_interest"]
+        mcap = 375000 if mfs else 750000
+        mort = u.div_he(vals["mortgage_interest"] * mcap, debt) if debt > mcap else vals["mortgage_interest"]
         med = max(0, vals["medical_expenses"] - u.div_he(vals["agi"] * 75, 1000))
         charity = min(vals["charity_cash"], u.div_he(vals["agi"] * 60, 100)) + min(prop, u.div_he(vals["agi"] * 30, 100))
         return {"task_id": tid, "status": "valid", "salt_deduction": salt, "mortgage_deduction": mort, "medical_deduction": med, "charity_deduction": charity, "itemized_total": salt + mort + med + charity}

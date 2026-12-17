@@ -65,10 +65,21 @@ class TestSkillCheck(unittest.TestCase):
             self.assertEqual(out["status"], "invalid")
             self.assertEqual(out["error"], "bad_vat")
             self.assertEqual(C.check_runtime(raw, json.dumps(out)), [])
-        raw_c = json.dumps({"fin-tax-city-gross-receipts-bo": {"apportion_bps": 5000, "activities": [["\u00b2411", 10000]]}}, separators=(",", ":"))
+        raw_c = json.dumps({"fin-tax-city-gross-receipts-bo": {"period": "2026-Q1", "city": "SEA", "apportion_bp": 5000, "activities": [["\u00b2411", 10000]]}}, separators=(",", ":"))
         out_c = json.loads(R.render(json.dumps({"handler": "fin-tax-city-gross-receipts-bo", "input": json.loads(raw_c)})))
         self.assertEqual(out_c["status"], "invalid")
+        self.assertEqual(out_c["error"], "bad_activities")
         self.assertEqual(C.check_runtime(raw_c, json.dumps(out_c)), [])
+
+    def test_r2_bas_g5_and_uk_vat_bad_debt_cutoff(self) -> None:
+        raw_b = json.dumps({"fin-tax-au-bas-g1-g11-1a-1b": {"g1": 110000, "g2": 10000, "g3": 5000, "g4": 0, "g10": 22000, "g11": 33000, "w1": 0, "w2": 0, "t1": 0}}, separators=(",", ":"))
+        out_b = json.loads(R.render(json.dumps({"handler": "fin-tax-au-bas-g1-g11-1a-1b", "input": json.loads(raw_b)})))
+        self.assertEqual(out_b["g5"], 15000)
+        self.assertEqual(C.check_runtime(raw_b, json.dumps(out_b)), [])
+        raw_u = json.dumps({"fin-tax-vat-bad-debt-relief": {"as_of_date": "2026-01-15", "invoices_csv": "id,supply,due,gross,vat_bps\nI1,2025-01-15,2025-02-15,120000,2000\n", "writeoffs_csv": "id,writeoff\nI1,2025-04-01\n"}}, separators=(",", ":"))
+        out_u = json.loads(R.render(json.dumps({"handler": "fin-tax-vat-bad-debt-relief", "input": json.loads(raw_u)})))
+        self.assertEqual((out_u["eligible_count"], out_u["vat_relief_cents"]), (1, 20000))
+        self.assertEqual(C.check_runtime(raw_u, json.dumps(out_u)), [])
 
 if __name__ == "__main__":
     unittest.main()

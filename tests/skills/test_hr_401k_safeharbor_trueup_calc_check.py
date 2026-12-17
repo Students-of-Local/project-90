@@ -88,5 +88,27 @@ class TestSkillCheck(unittest.TestCase):
             self.assertEqual(out_m["status"], want_st)
             self.assertEqual(C.check_runtime(raw_m, json.dumps(out_m)), [])
 
+    def test_r2_w4_step2_exempt_secure2_parity_ichra(self) -> None:
+        def run(tid, d):
+            raw = json.dumps({tid: d}, separators=(",", ":"))
+            out = json.loads(R.render(json.dumps({"handler": tid, "input": json.loads(raw)})))
+            self.assertEqual(C.check_runtime(raw, json.dumps(out)), [])
+            return out
+        # W-4 step2 halves brackets + deduction
+        o1 = run("hr-tax-w4-2020-bracket-check", {"gross": 500000, "pretax": 0, "periods": 26, "status": "mfj", "step2": True, "step3": 0, "step4a": 0, "step4b": 0, "step4c": 0, "withheld": 79763})
+        self.assertEqual((o1["annual_tax"], o1["expected_withholding"], o1["match"]), (2073850, 79763, True))
+        # W-4 exempt active through Feb 15 and when newly renewed
+        self.assertTrue(run("hr-tax-w4-exempt-feb15-expire", {"year": 2026, "prior_exempt": True, "renewed": False, "as_of": "2026-01-20"})["exempt_active"])
+        self.assertTrue(run("hr-tax-w4-exempt-feb15-expire", {"year": 2026, "prior_exempt": False, "renewed": True, "as_of": "2026-03-01"})["exempt_active"])
+        # SECURE 2.0 rejects age < 50 catchup
+        self.assertEqual(run("hr-401k-secure2-high-earner-roth", {"fica_wages_cents": 20000000, "age": 40, "catchup_cents": 750000})["status"], "invalid")
+        # ACA Rule of Parity 4-week floor and strict brk > prior
+        self.assertTrue(run("hr-aca-13wk-break-parity-rule", {"events": [{"emp": "E1", "prior": 2, "brk": 2, "edu": False}]})["results"][0]["continuing"])
+        self.assertTrue(run("hr-aca-13wk-break-parity-rule", {"events": [{"emp": "E1", "prior": 6, "brk": 6, "edu": False}]})["results"][0]["continuing"])
+        self.assertFalse(run("hr-aca-13wk-break-parity-rule", {"events": [{"emp": "E1", "prior": 4, "brk": 5, "edu": False}]})["results"][0]["continuing"])
+        # ICHRA codes 1L (affordable) vs 1R (unaffordable)
+        self.assertEqual(run("hr-aca-ichra-age-zip-afford", {"age": 40, "zip": "10001", "allowance_cents": 10000, "income_monthly_cents": 300000})["code"], "1R")
+        self.assertEqual(run("hr-aca-ichra-age-zip-afford", {"age": 40, "zip": "10001", "allowance_cents": 100000, "income_monthly_cents": 300000})["code"], "1L")
+
 if __name__ == "__main__":
     unittest.main()

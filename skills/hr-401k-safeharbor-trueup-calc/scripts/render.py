@@ -556,8 +556,10 @@ def _init_b0():
         catch = u.int_in(d.get("catchup_cents"), 0, 2 * 10 ** 6)
         if wages is None or age is None or catch is None:
             return u.inv(tid, "E_VAL")
-        high = wages > 14500000 and age >= 50
-        roth = catch if high else 0
+        if age < 50 and catch > 0:
+            return u.inv(tid, "E_VAL")
+        high = wages > 14500000
+        roth = catch if (high and age >= 50) else 0
         return {
             "task_id": tid,
             "status": "valid",
@@ -759,7 +761,7 @@ def _init_b1():
         out = []
         for emp, prior, brk, edu in evs:
             th = 26 if edu else 13
-            cont = not (brk >= th or brk >= prior)
+            cont = (brk < th) and not (brk >= 4 and brk > prior)
             out.append({"emp": emp, "continuing": cont, "threshold": th})
         return {"task_id": tid, "status": "valid", "results": out}
 
@@ -869,7 +871,7 @@ def _init_b1():
             share = 0
         limit = u.div_he(inc * pct, 10000)
         affordable = share <= limit
-        code = "1O" if share == 0 else ("1L" if affordable else "1U")
+        code = "1L" if affordable else "1R"
         return {
             "task_id": tid, "status": "valid", "lcsp_cents": lcsp,
             "employee_share_cents": share, "affordable": affordable, "code": code,
@@ -954,6 +956,7 @@ def _init_b2():
                   (19195000,24370000,3200),(24370000,60935000,3500),(60935000,10**15,3700))
         if d["step2"]:
             ded = u.div_he(ded, 2)
+            br = tuple((u.div_he(lo, 2), hi if hi >= 10**15 else u.div_he(hi, 2), rate) for lo, hi, rate in br)
         taxable = max(0, annual - ded)
         tax = 0
         for lo, hi, rate in br:
@@ -982,7 +985,7 @@ def _init_b2():
         flip = u.parse_date(str(year) + "-02-16")
         schedule = bool(d["prior_exempt"] and not d["renewed"])
         expired = bool(schedule and as_of >= flip)
-        return {"task_id": tid, "status": "valid", "exempt_active": bool(d["prior_exempt"] and d["renewed"]),
+        return {"task_id": tid, "status": "valid", "exempt_active": bool(d["renewed"] or (d["prior_exempt"] and as_of < flip)),
                 "schedule_single_0": schedule, "default_effective": (str(year) + "-02-16") if schedule else None,
                 "expired": expired}
 

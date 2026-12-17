@@ -66,5 +66,27 @@ class TestSkillCheck(unittest.TestCase):
             self.assertEqual(out["marginal_rate_bps"], 3465)
             self.assertEqual(C.check_runtime(raw, json.dumps(out)), [])
 
+    def test_r2_amt_8949_sched_a_mlp_statutory(self) -> None:
+        def run(tid, d):
+            raw = json.dumps({tid: d}, separators=(",", ":"))
+            out = json.loads(R.render(json.dumps({"handler": tid, "input": json.loads(raw)})))
+            self.assertEqual(C.check_runtime(raw, json.dumps(out)), [])
+            return out
+        # MFJ 6251 28% threshold $232,600 + Form 8801 MTC excludes SALT
+        o1 = run("fin-tax-6251-amt-iso-exemption", {"ti": 300000, "salt": 10000, "iso": 200000, "regtax": 60000, "fstat": "mfj"})
+        self.assertEqual((o1["tentative"], o1["amt"]), (100824, 40824))
+        o2 = run("fin-tax-6251-amt-iso-exemption", {"ti": 200000, "salt": 100000, "iso": 0, "regtax": 40000, "fstat": "single"})
+        self.assertEqual((o2["amt"], o2["credit"]), (15718, 0))
+        # Form 8949 Code B sign: proceeds - reported + adj == corrected_gain
+        o3 = run("fin-tax-rsu-sell-to-cover-8949", {"shares_vested": 100, "vest_fmv_cents": 10000, "shares_sold": 40, "sale_px_cents": 10000, "reported_basis_cents": 0})
+        self.assertEqual(o3["code_b_adjustment_cents"], -400000)
+        self.assertEqual(o3["proceeds_cents"] - 0 + o3["code_b_adjustment_cents"], o3["corrected_gain_cents"])
+        # Schedule A MFS $375k mortgage debt cap
+        o4 = run("fin-tax-sched-a-salt-mort-cap", {"mfs": True, "agi": 150000, "medical_expenses": 0, "state_local_taxes": 8000, "mortgage_interest": 36000, "acquisition_debt": 600000, "charity_cash": 0})
+        self.assertEqual(o4["mortgage_deduction"], 22500)
+        # IRC 751 hot assets recognized in full with offsetting capital loss
+        o5 = run("fin-tax-mlp-k1-751-ubti-basis", {"begin_basis": 100000, "cash_distributions": 20000, "ordinary_loss": 0, "sale_proceeds": 90000, "sec751_hot": 30000, "ubti": 0})
+        self.assertEqual((o5["ordinary_751"], o5["lt_gain"]), (30000, -20000))
+
 if __name__ == "__main__":
     unittest.main()
