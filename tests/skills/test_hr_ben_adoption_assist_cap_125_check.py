@@ -66,5 +66,49 @@ class TestSkillCheck(unittest.TestCase):
             self.assertTrue(out_null["missing"], msg=tid)
             self.assertEqual(out_null, out_empty, msg=tid)
 
+    def test_r1_domain_regressions(self) -> None:
+        # 1. W-2 Box 12 Code T reports all employer-paid qualified adoption benefits (including excess)
+        adopt_in = {"hr-ben-adoption-assist-cap-125": {"claims": [{"employee_id": "e1", "claim_date": "2026-07-01", "amount_cents": 2000000, "receipt_ok": True}]}}
+        adopt_out = json.loads(R.render(json.dumps({"handler": "hr-ben-adoption-assist-cap-125", "input": adopt_in}, separators=(",", ":"))))
+        self.assertEqual(adopt_out["total_qualified_cents"], 2000000)
+        self.assertEqual(adopt_out["excluded_cents"], 1767000)
+        self.assertEqual(adopt_out["excess_cents"], 233000)
+        self.assertEqual(adopt_out["w2_box12_cents"], 2000000)
+        self.assertEqual(C.check_runtime(json.dumps(adopt_in), json.dumps(adopt_out)), [])
+
+        # 2. IRS 2025/2026 HDHP OOP limits & IRC 223(c)(2) embedded individual deductible >= min_f
+        hdhp_trap = {"hr-ben-hdhp-irs-hsa-floor-qa": {"plan_year": 2026, "self_only_deductible": 1700, "family_deductible": 3400, "self_only_oop": 8600, "family_oop": 16800, "deductible_type": "embedded", "embedded_individual_deductible": 2000}}
+        ht_out = json.loads(R.render(json.dumps({"handler": "hr-ben-hdhp-irs-hsa-floor-qa", "input": hdhp_trap}, separators=(",", ":"))))
+        self.assertTrue(ht_out["embedded_trap"])
+        self.assertFalse(ht_out["self_only_oop_ok"])
+        self.assertTrue(ht_out["family_oop_ok"])
+        self.assertFalse(ht_out["hdhp_compliant"])
+        self.assertEqual((ht_out["max_self_only_oop"], ht_out["max_family_oop"]), (8500, 17000))
+        self.assertEqual(C.check_runtime(json.dumps(hdhp_trap), json.dumps(ht_out)), [])
+
+        hdhp_2025 = {"hr-ben-hdhp-irs-hsa-floor-qa": {"plan_year": 2025, "self_only_deductible": 1650, "family_deductible": 3300, "self_only_oop": 8300, "family_oop": 16600, "deductible_type": "embedded", "embedded_individual_deductible": 3300}}
+        h25_out = json.loads(R.render(json.dumps({"handler": "hr-ben-hdhp-irs-hsa-floor-qa", "input": hdhp_2025}, separators=(",", ":"))))
+        self.assertFalse(h25_out["embedded_trap"])
+        self.assertTrue(h25_out["hdhp_compliant"])
+        self.assertEqual((h25_out["max_self_only_oop"], h25_out["max_family_oop"]), (8300, 16600))
+        self.assertEqual(C.check_runtime(json.dumps(hdhp_2025), json.dumps(h25_out)), [])
+
+        hdhp_agg_emb = {"hr-ben-hdhp-irs-hsa-floor-qa": {"plan_year": 2026, "self_only_deductible": 1700, "family_deductible": 3400, "self_only_oop": 8500, "family_oop": 17000, "deductible_type": "aggregate", "embedded_individual_deductible": 3400}}
+        ha_out = json.loads(R.render(json.dumps({"handler": "hr-ben-hdhp-irs-hsa-floor-qa", "input": hdhp_agg_emb}, separators=(",", ":"))))
+        self.assertEqual(ha_out["status"], "invalid")
+        self.assertEqual(C.check_runtime(json.dumps(hdhp_agg_emb), json.dumps(ha_out)), [])
+
+        # 3. UK statutory redundancy: most recent 20 years (ages age-20..age-1) and reject years > age-15
+        uk_25 = {"hr-global-statutory-severance": {"country": "UK", "monthly_salary_paise": 500000, "years": 25, "age": 50}}
+        uk_25_out = json.loads(R.render(json.dumps({"handler": "hr-global-statutory-severance", "input": uk_25}, separators=(",", ":"))))
+        self.assertEqual(uk_25_out["status"], "valid")
+        self.assertEqual(uk_25_out["severance_paise"], 1715000)  # 70000 * 49 / 2 = 24.5 weeks (ages 30..49)
+        self.assertEqual(C.check_runtime(json.dumps(uk_25), json.dumps(uk_25_out)), [])
+
+        uk_bad = {"hr-global-statutory-severance": {"country": "UK", "monthly_salary_paise": 500000, "years": 25, "age": 20}}
+        uk_bad_out = json.loads(R.render(json.dumps({"handler": "hr-global-statutory-severance", "input": uk_bad}, separators=(",", ":"))))
+        self.assertEqual(uk_bad_out["status"], "invalid")
+        self.assertEqual(C.check_runtime(json.dumps(uk_bad), json.dumps(uk_bad_out)), [])
+
 if __name__ == "__main__":
     unittest.main()

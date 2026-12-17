@@ -513,7 +513,7 @@ def _init_b0():
             "excluded_cents": excluded,
             "excess_cents": total - excluded,
             "w2_box12_code": "T",
-            "w2_box12_cents": excluded,
+            "w2_box12_cents": total,
             "fica_taxable": True,
             "fit_exempt": True,
         }
@@ -748,19 +748,22 @@ def _init_b0():
             return u.inv(tid, "bad_deductible_type")
         table = {
             2024: (1600, 3200, 8050, 16100),
-            2025: (1650, 3300, 8500, 16300),
-            2026: (1700, 3400, 8750, 16600),
+            2025: (1650, 3300, 8300, 16600),
+            2026: (1700, 3400, 8500, 17000),
         }
         min_s, min_f, max_s, max_f = table[year]
         emb_raw = d.get("embedded_individual_deductible")
-        if emb_raw is None and dtype == "embedded":
-            return u.need(tid, ["embedded_individual_deductible"])
-        emb = None
-        if emb_raw is not None:
+        if dtype == "embedded":
+            if emb_raw is None:
+                return u.need(tid, ["embedded_individual_deductible"])
             emb = u.int_in(emb_raw, 0, 1000000000)
             if emb is None:
                 return u.inv(tid, "bad_number")
-        embedded_trap = emb is not None and emb < min_s
+            embedded_trap = emb < min_f
+        else:
+            if emb_raw is not None:
+                return u.inv(tid, "bad_deductible_type")
+            embedded_trap = False
         flags = {
             "self_only_deductible_ok": sd >= min_s,
             "family_deductible_ok": fd >= min_f,
@@ -1626,13 +1629,13 @@ def _init_b3():
         if c is None or c not in ("UK", "IN", "BR", "MX") or sal is None or yrs is None or age is None:
             return u.inv(tid, "bad_data")
         if c == "UK":
+            if yrs > age - 15:
+                return u.inv(tid, "bad_data")
             ycap = yrs if yrs <= 20 else 20
             wp = u.div_he(sal * 12, 52)
             if wp > 70000:
                 wp = 70000
-            start = age - yrs
-            if start < 15:
-                start = 15
+            start = age - ycap
             hw = 0
             for i in range(ycap):
                 ay = start + i
