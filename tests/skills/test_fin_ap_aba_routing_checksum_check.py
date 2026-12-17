@@ -58,5 +58,16 @@ class TestSkillCheck(unittest.TestCase):
                 pc = subprocess.run([sys.executable, str(SKILL_DIR / "scripts" / "check.py"), "--mode", mode, "--case", str(cf), "--output", str(of)], capture_output=True, text=True, check=True)
                 self.assertEqual(pc.stdout.strip(), "PASS")
 
+    def test_dynamic_discount_full_discount_for_early_pay_day(self) -> None:
+        raw = json.dumps({"fin-ap-dynamic-discount-yield": {"hurdle_bps": 1000, "quotes": [
+            {"amount_cents": 100000, "discount_bps": 200, "discount_day": 10, "net_day": 30, "pay_day": 0},
+            {"amount_cents": 100000, "discount_bps": 200, "discount_day": 10, "net_day": 30, "pay_day": 5},
+            {"amount_cents": 100000, "discount_bps": 200, "discount_day": 10, "net_day": 30, "pay_day": 10},
+        ]}}, separators=(",", ":"))
+        out = json.loads(R.render(json.dumps({"handler": "fin-ap-dynamic-discount-yield", "input": json.loads(raw)})))
+        self.assertEqual(out["capture_count"], 3)
+        self.assertTrue(all(c["discount_cents"] == 2000 and c["capture"] for c in out["candidates"]))
+        self.assertEqual(C.check_runtime(raw, json.dumps(out)), [])
+
 if __name__ == "__main__":
     unittest.main()

@@ -58,5 +58,11 @@ class TestSkillCheck(unittest.TestCase):
                 pc = subprocess.run([sys.executable, str(SKILL_DIR / "scripts" / "check.py"), "--mode", mode, "--case", str(cf), "--output", str(of)], capture_output=True, text=True, check=True)
                 self.assertEqual(pc.stdout.strip(), "PASS")
 
+    def test_kiting_colon_before_gt_invalid_no_crash(self) -> None:
+        raw = json.dumps({"fin-gl-check-kiting-float-scan": {"transfers": "A:100>200", "deposits": "A:100:1"}}, separators=(",", ":"))
+        out = json.loads(R.render(json.dumps({"handler": "fin-gl-check-kiting-float-scan", "input": json.loads(raw)})))
+        self.assertEqual(out["status"], "invalid")
+        self.assertEqual(C.check_runtime(raw, json.dumps(out)), [])
+
 if __name__ == "__main__":
     unittest.main()

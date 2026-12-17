@@ -538,7 +538,7 @@ def _init_b0():
             return u.inv(tid, "bad_field")
         annual = tax + ins
         cushion = u.div_he(annual * 2, 12)
-        required = u.div_he(annual + cushion, 12)
+        required = u.div_he(annual, 12)
         bal = st
         mn = st
         for m in range(1, 13):
@@ -549,7 +549,7 @@ def _init_b0():
                 bal -= ins
             if bal < mn:
                 mn = bal
-        shortage = cushion - bal
+        shortage = cushion - mn
         surplus = 0
         if shortage < 0:
             surplus = -shortage
@@ -563,7 +563,7 @@ def _init_b0():
             "minimum_balance_cents": mn,
             "shortage_cents": shortage,
             "surplus_cents": surplus,
-            "cushion_compliant": (0 <= bal <= cushion),
+            "cushion_compliant": (0 <= mn <= cushion),
         }
 
     def fn_render_pmi(tid, d, u):

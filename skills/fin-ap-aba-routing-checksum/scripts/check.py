@@ -611,7 +611,7 @@ def _init_b0():
                 return u.inv(tid, "bad_quote")
             if pday > dday or dday >= nday:
                 return u.inv(tid, "bad_terms")
-            disc = u.div_he(amount * bps * pday, 10000 * dday)
+            disc = u.div_he(amount * bps, 10000)
             if disc >= amount:
                 return u.inv(tid, "bad_terms")
             net = amount - disc

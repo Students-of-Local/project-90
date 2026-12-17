@@ -1268,9 +1268,11 @@ def _init_b3():
         indeg = {}
         edge_count = 0
         for tok in tr.split(";"):
-            if tok.count(":") != 1 or tok.count(">") != 1:
+            if tok.count(":") != 1:
                 return u.inv(tid, "invalid_input")
             pair, amt_s = tok.split(":")
+            if pair.count(">") != 1:
+                return u.inv(tid, "invalid_input")
             src, dst = pair.split(">")
             if not okname(src) or not okname(dst):
                 return u.inv(tid, "invalid_input")

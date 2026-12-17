@@ -58,5 +58,15 @@ class TestSkillCheck(unittest.TestCase):
                 pc = subprocess.run([sys.executable, str(SKILL_DIR / "scripts" / "check.py"), "--mode", mode, "--case", str(cf), "--output", str(of)], capture_output=True, text=True, check=True)
                 self.assertEqual(pc.stdout.strip(), "PASS")
 
+    def test_escrow_respa_minimum_balance_and_required_deposit(self) -> None:
+        raw_over = json.dumps({"fin-pf-mortgage-escrow-analysis": {"tax_annual_cents": 600000, "insurance_annual_cents": 600000, "tax_month": 6, "insurance_month": 6, "start_balance_cents": 0, "deposit_cents": 100000}}, separators=(",", ":"))
+        out_over = json.loads(R.render(json.dumps({"handler": "fin-pf-mortgage-escrow-analysis", "input": json.loads(raw_over)})))
+        self.assertEqual((out_over["required_monthly_deposit_cents"], out_over["minimum_balance_cents"], out_over["shortage_cents"], out_over["cushion_compliant"]), (100000, -600000, 800000, False))
+        self.assertEqual(C.check_runtime(raw_over, json.dumps(out_over)), [])
+        raw_ok = json.dumps({"fin-pf-mortgage-escrow-analysis": {"tax_annual_cents": 600000, "insurance_annual_cents": 600000, "tax_month": 6, "insurance_month": 6, "start_balance_cents": 800000, "deposit_cents": 100000}}, separators=(",", ":"))
+        out_ok = json.loads(R.render(json.dumps({"handler": "fin-pf-mortgage-escrow-analysis", "input": json.loads(raw_ok)})))
+        self.assertEqual((out_ok["minimum_balance_cents"], out_ok["shortage_cents"], out_ok["surplus_cents"], out_ok["cushion_compliant"]), (200000, 0, 0, True))
+        self.assertEqual(C.check_runtime(raw_ok, json.dumps(out_ok)), [])
+
 if __name__ == "__main__":
     unittest.main()

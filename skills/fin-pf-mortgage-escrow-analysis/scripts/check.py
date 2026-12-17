@@ -539,7 +539,7 @@ def _init_b0():
             v[k] = z
         total = v["tax_annual_cents"] + v["insurance_annual_cents"]
         cushion = u.div_he(total * 2, 12)
-        required = u.div_he(total + cushion, 12)
+        required = u.div_he(total, 12)
         bal = v["start_balance_cents"]
         low = bal
         tm = v["tax_month"]
@@ -551,7 +551,7 @@ def _init_b0():
             if month == im:
                 bal = bal - v["insurance_annual_cents"]
             low = bal if bal < low else low
-        diff = cushion - bal
+        diff = cushion - low
         short = diff if diff > 0 else 0
         sur = -diff if diff < 0 else 0
         return {
@@ -563,7 +563,7 @@ def _init_b0():
             "minimum_balance_cents": low,
             "shortage_cents": short,
             "surplus_cents": sur,
-            "cushion_compliant": (bal >= 0 and bal <= cushion),
+            "cushion_compliant": (low >= 0 and low <= cushion),
         }
 
     def fn_check_pmi(tid, d, u):
