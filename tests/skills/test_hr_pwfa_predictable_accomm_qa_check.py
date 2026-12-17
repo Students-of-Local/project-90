@@ -78,5 +78,17 @@ class TestSkillCheck(unittest.TestCase):
         for leaked in ("Jane", "Doe", "jane.doe@example.com", "555-123-4567"):
             self.assertNotIn(leaked, joined)
 
+    def test_inactive_text_rejects_active_status_claim(self) -> None:
+        cases = [
+            ("hr-resume-finra-crd-extract", {"text": "CRD 123456 Series 7 NY inactive", "crd": "123456", "series_csv": "7", "registrations_csv": "NY:active"}),
+            ("hr-resume-legal-bar-admissions", {"text": "Admitted NY 2018 inactive", "admissions_csv": "NY|2018|active"}),
+        ]
+        for tid, payload in cases:
+            inp = {tid: payload}
+            raw = json.dumps(inp, separators=(",", ":"))
+            out = R.render(json.dumps({"handler": tid, "input": inp}, separators=(",", ":")))
+            self.assertEqual(C.check_runtime(raw, out), [])
+            self.assertEqual(json.loads(out), {"error": "bad_input", "status": "invalid", "task_id": tid})
+
 if __name__ == "__main__":
     unittest.main()

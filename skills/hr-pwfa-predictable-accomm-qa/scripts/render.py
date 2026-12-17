@@ -634,7 +634,8 @@ def _init_b1():
                 st, stt = bits[0].strip(), bits[1].strip()
                 if len(st) != 2 or st != st.upper() or not st.isascii() or not st.isalpha() or stt not in ("active", "inactive"):
                     return u.inv(tid, "bad_input")
-                if st not in text or stt not in text or any(r["state"] == st for r in regs):
+                import re
+                if st not in text or re.search(r"\b" + re.escape(stt) + r"\b", text) is None or any(r["state"] == st for r in regs):
                     return u.inv(tid, "bad_input")
                 regs.append({"state": st, "status": stt})
         regs.sort(key=lambda r: r["state"])
@@ -760,7 +761,8 @@ def _init_b1():
             if len(ys) != 4 or any(c < "0" or c > "9" for c in ys):
                 return u.inv(tid, "bad_input")
             yr = int(ys)
-            if yr < 1900 or yr > 2100 or st not in text or ys not in text or label not in text:
+            import re
+            if yr < 1900 or yr > 2100 or st not in text or ys not in text or re.search(r"\b" + re.escape(label) + r"\b", text) is None:
                 return u.inv(tid, "bad_input")
             if any(a["state"] == st for a in adm):
                 return u.inv(tid, "bad_input")

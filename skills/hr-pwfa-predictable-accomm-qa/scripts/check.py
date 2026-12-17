@@ -648,7 +648,8 @@ def _init_b1():
                 st, stt = bits[0].strip(), bits[1].strip()
                 if len(st) != 2 or st != st.upper() or not st.isascii() or not st.isalpha():
                     return u.inv(tid, "bad_input")
-                if stt not in ("active", "inactive") or st not in text or stt not in text:
+                import re
+                if stt not in ("active", "inactive") or st not in text or re.search(r"\b" + re.escape(stt) + r"\b", text) is None:
                     return u.inv(tid, "bad_input")
                 seen = False
                 for r in regs:
@@ -785,7 +786,8 @@ def _init_b1():
             yr = int(ys)
             if yr < 1900 or yr > 2100:
                 return u.inv(tid, "bad_input")
-            if st not in text or ys not in text or label not in text:
+            import re
+            if st not in text or ys not in text or re.search(r"\b" + re.escape(label) + r"\b", text) is None:
                 return u.inv(tid, "bad_input")
             if any(a["state"] == st for a in adm):
                 return u.inv(tid, "bad_input")
