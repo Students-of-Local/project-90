@@ -788,6 +788,9 @@ def _init_b1():
         sm_orders = []
         sm_cost = 0
         while i < n:
+            if dem[i] == 0:
+                i += 1
+                continue
             best_total = None
             best_m = 1
             hold = 0
@@ -806,29 +809,36 @@ def _init_b1():
             sm_cost += best_total
             i += best_m
         dp = [None] * (n + 1)
-        choice = [0] * (n + 1)
+        choice = [(0, False)] * (n + 1)
         dp[0] = 0
         for i in range(1, n + 1):
             best = None
-            bj = 0
+            bchoice = (0, False)
             for j in range(i):
-                hold = 0
-                for k in range(j, i):
-                    hold += H * dem[k] * (k - j)
-                cand = dp[j] + S + hold
+                lot_q = sum(dem[j:i])
+                if lot_q == 0:
+                    cand = dp[j]
+                    is_ord = False
+                else:
+                    hold = 0
+                    for k in range(j, i):
+                        hold += H * dem[k] * (k - j)
+                    cand = dp[j] + S + hold
+                    is_ord = True
                 if best is None or cand < best:
                     best = cand
-                    bj = j
+                    bchoice = (j, is_ord)
             dp[i] = best
-            choice[i] = bj
+            choice[i] = bchoice
         i = n
         ww_orders = []
         while i > 0:
-            j = choice[i]
-            ww_orders.append(sum(dem[j:i]))
+            j, is_ord = choice[i]
+            if is_ord:
+                ww_orders.append(sum(dem[j:i]))
             i = j
         ww_orders.reverse()
-        lfl = n * S
+        lfl = sum(1 for q in dem if q > 0) * S
         return {
             "task_id": tid, "status": "valid", "optimal_cost": dp[n],
             "silver_meal_cost": sm_cost, "lot_for_lot_cost": lfl,
@@ -869,59 +879,97 @@ def _init_b1():
             return u.inv(tid, "insufficient_stock")
         n = len(orders)
         m = len(stock)
-        alloc = [[0] * m for _ in range(n)]
-        flags = [False] * n
-        best = [None, None]
-        def rec(i, rem):
-            if i == n:
-                rem2 = list(rem)
-                a2 = [row[:] for row in alloc]
-                ship = 0
-                for k in range(n):
-                    if flags[k]:
-                        ship += 1
-                for k in range(n):
-                    if not flags[k]:
-                        need = orders[k]
-                        idxs = sorted(range(m), key=lambda j: (-rem2[j], j))
-                        used = 0
-                        for j in idxs:
-                            if need <= 0:
+        o_sum = [0] * (1 << n)
+        o_cnt = [0] * (1 << n)
+        for om in range(1, 1 << n):
+            lsb = om & -om
+            idx = lsb.bit_length() - 1
+            o_sum[om] = o_sum[om ^ lsb] + orders[idx]
+            o_cnt[om] = o_cnt[om ^ lsb] + 1
+        f_sum = [0] * (1 << m)
+        f_cnt = [0] * (1 << m)
+        f_pos = [True] * (1 << m)
+        for fm in range(1, 1 << m):
+            lsb = fm & -fm
+            idx = lsb.bit_length() - 1
+            f_sum[fm] = f_sum[fm ^ lsb] + stock[idx]
+            f_cnt[fm] = f_cnt[fm ^ lsb] + 1
+            f_pos[fm] = f_pos[fm ^ lsb] and (stock[idx] > 0)
+
+        def nwc_rows(om, fm):
+            oi_list = [i for i in range(n) if (om >> i) & 1]
+            fj_list = [j for j in range(m) if (fm >> j) & 1]
+            rows = {}
+            oi = 0
+            fj = 0
+            need = orders[oi_list[0]]
+            avail = stock[fj_list[0]]
+            cur = [0] * m
+            ships = 0
+            while oi < len(oi_list):
+                take = need if need < avail else avail
+                cur[fj_list[fj]] += take
+                ships += 1
+                need -= take
+                avail -= take
+                if need == 0:
+                    rows[oi_list[oi]] = tuple(cur)
+                    oi += 1
+                    if oi < len(oi_list):
+                        need = orders[oi_list[oi]]
+                        cur = [0] * m
+                if avail == 0 and oi < len(oi_list):
+                    fj += 1
+                    avail = stock[fj_list[fj]]
+            return ships, rows
+
+        full_f = (1 << m) - 1
+        dp = {(0, 0): (0, ())}
+        for om in range(1, 1 << n):
+            pivot = om & -om
+            sub_o = om
+            while sub_o:
+                if sub_o & pivot:
+                    rem_o = om ^ sub_o
+                    need_s = o_sum[sub_o]
+                    for sub_f in range(1, 1 << m):
+                        if not f_pos[sub_f] or f_sum[sub_f] < need_s:
+                            continue
+                        ships_c, rows_c = nwc_rows(sub_o, sub_f)
+                        comp_f = full_f ^ sub_f
+                        rem_f = comp_f
+                        while True:
+                            prev = dp.get((rem_o, rem_f))
+                            if prev is not None:
+                                p_ship, p_rows = prev
+                                tot_ship = p_ship + ships_c
+                                nf = rem_f | sub_f
+                                cur_best = dp.get((om, nf))
+                                if cur_best is None or tot_ship <= cur_best[0]:
+                                    merged = dict(p_rows)
+                                    merged.update(rows_c)
+                                    m_tuple = tuple(sorted(merged.items()))
+                                    cand_key = (tot_ship, m_tuple)
+                                    if cur_best is None or cand_key < cur_best:
+                                        dp[(om, nf)] = cand_key
+                            if rem_f == 0:
                                 break
-                            if rem2[j] <= 0:
-                                continue
-                            take = rem2[j] if rem2[j] < need else need
-                            a2[k][j] += take
-                            rem2[j] -= take
-                            need -= take
-                            used += 1
-                        if need > 0:
-                            return
-                        ship += used
-                key = (ship, tuple(tuple(row) for row in a2))
-                if best[0] is None or key < best[0]:
-                    best[0] = key
-                    best[1] = a2
-                return
-            q = orders[i]
-            for j in range(m):
-                if rem[j] >= q:
-                    rem[j] -= q
-                    alloc[i][j] = q
-                    flags[i] = True
-                    rec(i + 1, rem)
-                    flags[i] = False
-                    alloc[i][j] = 0
-                    rem[j] += q
-            flags[i] = False
-            rec(i + 1, rem)
-        rec(0, list(stock))
-        if best[0] is None:
+                            rem_f = (rem_f - 1) & comp_f
+                sub_o = (sub_o - 1) & om
+
+        full_o = (1 << n) - 1
+        best_ans = None
+        for fm in range(1, 1 << m):
+            cand = dp.get((full_o, fm))
+            if cand is not None and (best_ans is None or cand < best_ans):
+                best_ans = cand
+        if best_ans is None:
             return u.inv(tid, "infeasible")
-        out = best[1]
+        best_ship, row_items = best_ans
+        out = [list(r) for _, r in row_items]
         return {
             "task_id": tid, "status": "valid", "allocations": out,
-            "min_shipments": best[0][0], "total_shipments": best[0][0],
+            "min_shipments": best_ship, "total_shipments": best_ship,
             "total_stock": total_stock, "total_demand": total_dem,
             "conserved": all(sum(out[k]) == orders[k] for k in range(n)),
         }
@@ -981,13 +1029,18 @@ def _init_b1():
         dp = {0: (0, ())}
         for sid, moq, cap, tiers in sups:
             low = moq if moq > 1 else 1
-            qs = [0]
+            qset = {0}
             if cap >= low:
                 if moq > demand:
-                    qs.append(moq)
+                    qset.add(moq)
                 else:
                     for q in range(low, min(cap, demand) + 1):
-                        qs.append(q)
+                        qset.add(q)
+                above_lo = low if low > demand + 1 else demand + 1
+                for mq, _ in tiers:
+                    if above_lo <= mq <= cap:
+                        qset.add(mq)
+            qs = sorted(qset)
             opts = []
             for q in qs:
                 if q == 0:

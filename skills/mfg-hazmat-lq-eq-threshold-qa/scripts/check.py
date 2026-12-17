@@ -777,6 +777,9 @@ def _init_b1():
         sm_cost = 0
         pos = 0
         while pos < n:
+            if dem[pos] == 0:
+                pos += 1
+                continue
             bt = None
             bm = 1
             h = 0
@@ -795,29 +798,36 @@ def _init_b1():
             sm_cost += bt
             pos += bm
         DP = [None] * (n + 1)
-        prev = [0] * (n + 1)
+        prev = [(0, False)] * (n + 1)
         DP[0] = 0
         for end in range(1, n + 1):
             bc = None
-            bp = 0
+            bp = (0, False)
             for start in range(end):
-                h = 0
-                for k in range(start, end):
-                    h += H * dem[k] * (k - start)
-                val = DP[start] + S + h
+                qty = sum(dem[start:end])
+                if qty == 0:
+                    val = DP[start]
+                    placed = False
+                else:
+                    h = 0
+                    for k in range(start, end):
+                        h += H * dem[k] * (k - start)
+                    val = DP[start] + S + h
+                    placed = True
                 if bc is None or val < bc:
                     bc = val
-                    bp = start
+                    bp = (start, placed)
             DP[end] = bc
             prev[end] = bp
         orders = []
         end = n
         while end > 0:
-            start = prev[end]
-            orders.append(sum(dem[start:end]))
+            start, placed = prev[end]
+            if placed:
+                orders.append(sum(dem[start:end]))
             end = start
         orders.reverse()
-        lfl = n * S
+        lfl = sum(S for q in dem if q > 0)
         return {
             "task_id": tid, "status": "valid", "optimal_cost": DP[n],
             "silver_meal_cost": sm_cost, "lot_for_lot_cost": lfl,
@@ -858,58 +868,76 @@ def _init_b1():
             return u.inv(tid, "insufficient_stock")
         n = len(orders)
         m = len(stock)
-        grid = [[0] * m for _ in range(n)]
-        single = [False] * n
-        best_cost = None
-        best_grid = None
-        def search(i, rem):
-            nonlocal best_cost, best_grid
-            if i == n:
-                left = list(rem)
-                cand = [row[:] for row in grid]
-                cnt = 0
-                for k in range(n):
-                    if single[k]:
-                        cnt += 1
-                for k in range(n):
-                    if single[k]:
-                        continue
-                    need = orders[k]
-                    for j in sorted(range(m), key=lambda z: (-left[z], z)):
-                        if need <= 0:
-                            break
-                        if left[j] <= 0:
-                            continue
-                        take = min(left[j], need)
-                        cand[k][j] += take
-                        left[j] -= take
-                        need -= take
-                        cnt += 1
-                    if need > 0:
-                        return
-                keyed = (cnt, tuple(tuple(r) for r in cand))
-                if best_cost is None or keyed < best_cost:
-                    best_cost = keyed
-                    best_grid = cand
-                return
-            q = orders[i]
-            for j in range(m):
-                if rem[j] >= q:
-                    rem[j] -= q
-                    grid[i][j] = q
-                    single[i] = True
-                    search(i + 1, rem)
-                    single[i] = False
-                    grid[i][j] = 0
-                    rem[j] += q
-            single[i] = False
-            search(i + 1, rem)
-        search(0, list(stock))
-        if best_cost is None:
+        pos_fcs = [j for j in range(m) if stock[j] > 0]
+        pos_mask = 0
+        for j in pos_fcs:
+            pos_mask |= 1 << j
+        memo = {}
+
+        def fill_component(om, fm):
+            osel = [i for i in range(n) if (om >> i) & 1]
+            fsel = [j for j in range(m) if (fm >> j) & 1]
+            rem_o = [orders[i] for i in osel]
+            rem_f = [stock[j] for j in fsel]
+            mat = {i: [0] * m for i in osel}
+            p_o = 0
+            p_f = 0
+            edges = 0
+            while p_o < len(osel) and p_f < len(fsel):
+                amt = min(rem_o[p_o], rem_f[p_f])
+                mat[osel[p_o]][fsel[p_f]] += amt
+                edges += 1
+                rem_o[p_o] -= amt
+                rem_f[p_f] -= amt
+                if rem_o[p_o] == 0:
+                    p_o += 1
+                if rem_f[p_f] == 0:
+                    p_f += 1
+            return edges, tuple((i, tuple(mat[i])) for i in osel)
+
+        def solve(om, avail_f):
+            key = (om, avail_f)
+            if key in memo:
+                return memo[key]
+            if om == 0:
+                res = (0, ())
+                memo[key] = res
+                return res
+            anchor = 1 << (om.bit_length() - 1)
+            best_res = None
+            sub_o = om
+            while sub_o:
+                if sub_o & anchor:
+                    need_tot = sum(orders[i] for i in range(n) if (sub_o >> i) & 1)
+                    rest_o = om ^ sub_o
+                    sub_f = avail_f
+                    while sub_f:
+                        cap_tot = sum(stock[j] for j in range(m) if (sub_f >> j) & 1)
+                        if cap_tot >= need_tot:
+                            tail = solve(rest_o, avail_f ^ sub_f)
+                            if tail is not None:
+                                e_cnt, rows_t = fill_component(sub_o, sub_f)
+                                tot_e = e_cnt + tail[0]
+                                if best_res is None or tot_e <= best_res[0]:
+                                    comb = dict(tail[1])
+                                    for r_i, r_v in rows_t:
+                                        comb[r_i] = r_v
+                                    cand = (tot_e, tuple(sorted(comb.items())))
+                                    if best_res is None or cand < best_res:
+                                        best_res = cand
+                        sub_f = (sub_f - 1) & avail_f
+                sub_o = (sub_o - 1) & om
+            memo[key] = best_res
+            return best_res
+
+        ans = solve((1 << n) - 1, pos_mask)
+        if ans is None:
             return u.inv(tid, "infeasible")
+        best_ships, row_pairs = ans
+        best_grid = [list(r) for _, r in row_pairs]
         return {
             "task_id": tid, "status": "valid", "allocations": best_grid,
-            "min_shipments": best_cost[0], "total_shipments": best_cost[0],
+            "min_shipments": best_ships, "total_shipments": best_ships,
             "total_stock": ts, "total_demand": td,
             "conserved": all(sum(best_grid[k]) == orders[k] for k in range(n)),
         }
@@ -968,12 +996,17 @@ def _init_b1():
         states = {0: (0, ())}
         for name, moq, cap, steps in parsed:
             low = max(moq, 1)
-            choices = [0]
+            choice_set = {0}
             if cap >= low:
                 if moq > demand:
-                    choices.append(moq)
+                    choice_set.add(moq)
                 else:
-                    choices.extend(range(low, min(cap, demand) + 1))
+                    choice_set.update(range(low, min(cap, demand) + 1))
+                floor_over = max(low, demand + 1)
+                for mq, _ in steps:
+                    if floor_over <= mq <= cap:
+                        choice_set.add(mq)
+            choices = sorted(choice_set)
             priced = []
             for q in choices:
                 if q == 0:

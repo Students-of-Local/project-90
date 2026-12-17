@@ -66,5 +66,61 @@ class TestSkillCheck(unittest.TestCase):
             self.assertTrue(out_null["missing"], msg=tid)
             self.assertEqual(out_null, out_empty, msg=tid)
 
+    def test_split_shipment_exact_minimum_multi_order(self) -> None:
+        tid = "mfg-split-shipment-fc-opt"
+        for pl, expect_ship in (
+            ({"fc_stock": [7, 5, 4, 4], "orders": [8, 12]}, 4),
+            ({"fc_stock": [5, 4, 3, 2], "orders": [7, 7]}, 4),
+        ):
+            raw = json.dumps({tid: pl}, separators=(",", ":"))
+            out_s = R.render(json.dumps({"handler": tid, "input": {tid: pl}}, separators=(",", ":")))
+            out = json.loads(out_s)
+            self.assertEqual(out["status"], "valid")
+            self.assertEqual(out["min_shipments"], expect_ship)
+            self.assertEqual(out["total_shipments"], expect_ship)
+            self.assertEqual(C.check_runtime(raw, out_s), [])
+            bad = dict(out, min_shipments=expect_ship + 1, total_shipments=expect_ship + 1)
+            self.assertTrue(C.check_runtime(raw, json.dumps(bad)))
+
+    def test_supplier_moq_tier_overbuy_volume_break(self) -> None:
+        tid = "mfg-supplier-moq-tier-compare"
+        pl = {"demand": 90, "suppliers": [{"id": "S1", "moq": 1, "cap": 100, "tiers": [[1, 100], [100, 50]]}]}
+        raw = json.dumps({tid: pl}, separators=(",", ":"))
+        out_s = R.render(json.dumps({"handler": tid, "input": {tid: pl}}, separators=(",", ":")))
+        out = json.loads(out_s)
+        self.assertEqual(out["status"], "valid")
+        self.assertEqual(out["total_cost_cents"], 5000)
+        self.assertEqual(out["total_qty"], 100)
+        self.assertEqual(out["awards"], [["S1", 100, 5000]])
+        self.assertEqual(C.check_runtime(raw, out_s), [])
+        subopt = dict(out, total_cost_cents=9000, total_qty=90, awards=[["S1", 90, 9000]])
+        self.assertTrue(C.check_runtime(raw, json.dumps(subopt)))
+
+    def test_lotsizing_zero_demand_periods(self) -> None:
+        tid = "mfg-silver-meal-lotsizing-opt"
+        cases = [
+            ({"demands": [0, 10], "setup_cost": 100, "holding_cost": 5}, 100, 100, 100, [10], [10]),
+            ({"demands": [0, 10], "setup_cost": 100, "holding_cost": 50}, 100, 100, 100, [10], [10]),
+            ({"demands": [10, 0, 10], "setup_cost": 100, "holding_cost": 50}, 200, 200, 200, [10, 10], [10, 10]),
+            ({"demands": [0, 0, 0], "setup_cost": 100, "holding_cost": 5}, 0, 0, 0, [], []),
+        ]
+        for pl, opt_c, sm_c, lfl_c, opt_o, sm_o in cases:
+            raw = json.dumps({tid: pl}, separators=(",", ":"))
+            out_s = R.render(json.dumps({"handler": tid, "input": {tid: pl}}, separators=(",", ":")))
+            out = json.loads(out_s)
+            self.assertEqual(out["optimal_cost"], opt_c)
+            self.assertEqual(out["silver_meal_cost"], sm_c)
+            self.assertEqual(out["lot_for_lot_cost"], lfl_c)
+            self.assertEqual(out["optimal_orders"], opt_o)
+            self.assertEqual(out["silver_meal_orders"], sm_o)
+            self.assertEqual(C.check_runtime(raw, out_s), [])
+        bad_raw = json.dumps({tid: {"demands": [0, 10], "setup_cost": 100, "holding_cost": 5}}, separators=(",", ":"))
+        bad_out = json.dumps({
+            "task_id": tid, "status": "valid", "optimal_cost": 150, "silver_meal_cost": 150,
+            "lot_for_lot_cost": 200, "optimal_orders": [10], "silver_meal_orders": [10],
+            "beats_lfl": True, "ww_beats_or_equals_sm": True,
+        })
+        self.assertTrue(C.check_runtime(bad_raw, bad_out))
+
 if __name__ == "__main__":
     unittest.main()
