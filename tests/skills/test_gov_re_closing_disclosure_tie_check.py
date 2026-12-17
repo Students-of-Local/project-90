@@ -1,6 +1,7 @@
 import copy
 import importlib.util
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -12,7 +13,8 @@ ROOT = Path(__file__).resolve().parents[2]
 SKILL = ROOT / "skills" / "gov-re-closing-disclosure-tie"
 SCRIPTS = SKILL / "scripts"
 EVALS = SKILL / "evals"
-SPEC = Path("/Users/baney/Projects/_work/p90-wave-2026-12-13/specs/gov-re-closing-disclosure-tie.json")
+_SPEC_DIR = os.environ.get("P90_WAVE_SPEC_DIR")
+SPEC = Path(_SPEC_DIR) / "gov-re-closing-disclosure-tie.json" if _SPEC_DIR else Path("__unset_p90_wave_spec__.json")
 
 
 def _load(name, path):
