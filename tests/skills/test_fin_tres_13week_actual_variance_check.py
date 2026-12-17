@@ -58,5 +58,15 @@ class TestSkillCheck(unittest.TestCase):
                 pc = subprocess.run([sys.executable, str(SKILL_DIR / "scripts" / "check.py"), "--mode", mode, "--case", str(cf), "--output", str(of)], capture_output=True, text=True, check=True)
                 self.assertEqual(pc.stdout.strip(), "PASS")
 
+    def test_r1_strict_router_envelope_rejects_unwrapped_and_bad_keys(self) -> None:
+        for bad_inp in (
+            {"forecast_cents": 100, "actual_cents": 100, "timing_cents": 0},
+            {"typo_key": {}},
+            [],
+        ):
+            env = json.dumps({"handler": "fin-tres-13week-actual-variance", "input": bad_inp})
+            with self.assertRaises(ValueError):
+                R.render(env)
+
 if __name__ == "__main__":
     unittest.main()

@@ -58,5 +58,14 @@ class TestSkillCheck(unittest.TestCase):
                 pc = subprocess.run([sys.executable, str(SKILL_DIR / "scripts" / "check.py"), "--mode", mode, "--case", str(cf), "--output", str(of)], capture_output=True, text=True, check=True)
                 self.assertEqual(pc.stdout.strip(), "PASS")
 
+    def test_r1_nexus_csv_rejects_duplicate_header(self) -> None:
+        tid = "fin-tax-nexus-crossing-date"
+        rk = next(k for k, v in R.KEY_TO_TASK.items() if v == tid)
+        dup_csv = "date,gross_cents,retail_cents,is_retail\ndate,gross_cents,retail_cents,is_retail\n2025-01-10,10000,10000,true\n"
+        raw_dup = json.dumps({rk: {"state": "CA", "thr": 50000000, "txn": 200, "invoices_csv": dup_csv}})
+        out_dup = json.loads(R.render(json.dumps({"handler": tid, "input": json.loads(raw_dup)})))
+        self.assertEqual(C.check_runtime(raw_dup, json.dumps(out_dup)), [])
+        self.assertEqual(out_dup["status"], "invalid")
+
 if __name__ == "__main__":
     unittest.main()

@@ -1082,8 +1082,6 @@ def _r_fin_tax_401k_adp_acp_nondiscrim(tid, d, u):
         parsed = u.parse_csv(raw, ("id", "hce", "comp_cents", "def_cents", "match_cents"), max_rows=50)
         if parsed is None:
             return u.inv(tid, "bad_input")
-        if len(parsed) > 0 and isinstance(parsed[0], (list, tuple)) and len(parsed[0]) == 5 and parsed[0][0] == "id":
-            parsed = parsed[1:]
         if len(parsed) == 0:
             return u.inv(tid, "bad_input")
         for row in parsed:

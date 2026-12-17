@@ -943,8 +943,6 @@ def _init_b2():
             parsed = u.parse_csv(raw, ("date", "gross_cents", "retail_cents", "is_retail"), max_rows=50)
             if parsed is None:
                 return u.inv(tid, "BAD_CSV")
-            if len(parsed) > 0 and isinstance(parsed[0], list) and len(parsed[0]) == 4 and parsed[0][0] == "date" and parsed[0][1] == "gross_cents":
-                parsed = parsed[1:]
             if len(parsed) == 0:
                 return u.inv(tid, "BAD_CSV")
             for row in parsed:

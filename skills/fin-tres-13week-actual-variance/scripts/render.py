@@ -1340,13 +1340,12 @@ def render(text: str) -> str:
     inp = env["input"]
     if type(handler) is not str or handler not in HANDLERS:
         raise ValueError("unknown handler")
-    if type(inp) is dict and len(inp) == 1 and next(iter(inp)) in KEY_TO_TASK:
-        rk = next(iter(inp))
-        if KEY_TO_TASK.get(rk) != handler:
-            raise ValueError("handler does not match input route key")
-        payload = inp[rk]
-    else:
-        payload = inp
+    if type(inp) is not dict or len(inp) != 1:
+        raise ValueError("input must be a single-key object")
+    rk = next(iter(inp))
+    if KEY_TO_TASK.get(rk) != handler:
+        raise ValueError("handler does not match input route key")
+    payload = inp[rk]
     pre = _check_envelope(handler, payload)
     res = pre if pre is not None else HANDLERS[handler](handler, payload, _H)
     return json.dumps(res, separators=(",", ":"), sort_keys=True)
