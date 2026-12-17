@@ -263,7 +263,6 @@ REQ_FIELDS = {
   "fin-tax-rmd-uniform-joint-life": [
     "prior_balance",
     "owner_dob",
-    "spouse_dob",
     "rmd_year",
     "amount_distributed",
     "corrected_timely"
@@ -1099,7 +1098,7 @@ def _init_b2():
     def fn_render_rmd(tid, d, u):
         if not isinstance(d, dict):
             return u.inv(tid, "bad_input")
-        req = ("prior_balance", "owner_dob", "spouse_dob", "rmd_year", "amount_distributed", "corrected_timely")
+        req = ("prior_balance", "owner_dob", "rmd_year", "amount_distributed", "corrected_timely")
         miss = [k for k in req if k not in d or d.get(k) is None]
         if miss:
             return u.need(tid, miss)
@@ -1242,7 +1241,9 @@ def _init_b3():
         mcap = 375000 if mfs else 750000
         mort = u.div_he(val["mortgage_interest"] * mcap, debt) if debt > mcap else val["mortgage_interest"]
         med = max(0, val["medical_expenses"] - u.div_he(val["agi"] * 75, 1000))
-        charity = min(val["charity_cash"], u.div_he(val["agi"] * 60, 100)) + min(prop, u.div_he(val["agi"] * 30, 100))
+        prop_ded = min(prop, u.div_he(val["agi"] * 30, 100))
+        cash_ded = min(val["charity_cash"], max(0, u.div_he(val["agi"] * 60, 100) - prop_ded))
+        charity = cash_ded + prop_ded
         total = salt + mort + med + charity
         return {"task_id": tid, "status": "valid", "salt_deduction": salt, "mortgage_deduction": mort, "medical_deduction": med, "charity_deduction": charity, "itemized_total": total}
 

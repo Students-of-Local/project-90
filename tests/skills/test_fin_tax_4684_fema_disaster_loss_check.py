@@ -95,5 +95,19 @@ class TestSkillCheck(unittest.TestCase):
             cb = "\n".join(inspect.getsource(C.VERIFIERS[tid]).splitlines()[1:])
             self.assertNotEqual(rb, cb, msg=f"verbatim clone on {tid}")
 
+    def test_rmd_optional_spouse_and_sched_a_charity_60pct_cap(self) -> None:
+        for sp_case in (
+            {"prior_balance": 500000, "owner_dob": "1950-05-01", "spouse_dob": None, "rmd_year": 2026, "amount_distributed": 20000, "corrected_timely": 0},
+            {"prior_balance": 500000, "owner_dob": "1950-05-01", "rmd_year": 2026, "amount_distributed": 20000, "corrected_timely": 0},
+        ):
+            raw = json.dumps({"fin-tax-rmd-uniform-joint-life": sp_case}, separators=(",", ":"))
+            out = json.loads(R.render(json.dumps({"handler": "fin-tax-rmd-uniform-joint-life", "input": json.loads(raw)})))
+            self.assertEqual((out["status"], out["spouse_age"]), ("valid", -1))
+            self.assertEqual(C.check_runtime(raw, json.dumps(out)), [])
+        raw_c = json.dumps({"fin-tax-sched-a-salt-mort-cap": {"mfs": False, "agi": 100000, "medical_expenses": 0, "state_local_taxes": 0, "mortgage_interest": 0, "acquisition_debt": 0, "charity_cash": 60000, "charity_property": 30000}}, separators=(",", ":"))
+        out_c = json.loads(R.render(json.dumps({"handler": "fin-tax-sched-a-salt-mort-cap", "input": json.loads(raw_c)})))
+        self.assertEqual(out_c["charity_deduction"], 60000)
+        self.assertEqual(C.check_runtime(raw_c, json.dumps(out_c)), [])
+
 if __name__ == "__main__":
     unittest.main()

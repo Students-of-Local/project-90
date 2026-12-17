@@ -674,7 +674,7 @@ def _init_b0():
         opt = u.int_in(d.get("optout_cents"), 0, 10 ** 12)
         if prem is None or hflex is None or nflex is None or opt is None:
             return u.inv(tid, "E_VAL")
-        line15 = prem - hflex + opt
+        line15 = max(0, prem - hflex + opt)
         return {
             "task_id": tid,
             "status": "valid",

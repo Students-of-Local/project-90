@@ -527,10 +527,9 @@ def _init_b0():
             return u.inv(tid, "bad_sublease_months")
         if sub_months > remaining:
             return u.inv(tid, "sublease_exceeds_head")
-        unavoidable = rou_carrying + head_rent * remaining
+        unavoidable = head_rent * remaining
         inflows = sub_rent * sub_months
-        raw_loss = unavoidable - inflows
-        loss = raw_loss if raw_loss > 0 else 0
+        loss = min(rou_carrying, max(0, unavoidable - inflows))
         return {"task_id": tid, "status": "valid", "unavoidable_cost_cents": unavoidable,
                 "sublease_inflows_cents": inflows, "impairment_loss_cents": loss,
                 "loss_recognized": bool(loss > 0)}

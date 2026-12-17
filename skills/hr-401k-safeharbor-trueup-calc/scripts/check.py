@@ -699,7 +699,7 @@ def _init_b0():
         return {
             "task_id": tid,
             "status": "valid",
-            "line15_cents": prem - hflex + opt,
+            "line15_cents": max(0, prem - hflex + opt),
             "excluded_nonhealth_flex_cents": nflex,
             "optout_addback_cents": opt,
         }

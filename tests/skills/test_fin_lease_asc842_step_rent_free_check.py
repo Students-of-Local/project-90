@@ -88,5 +88,15 @@ class TestSkillCheck(unittest.TestCase):
             cb = "\n".join(inspect.getsource(C.VERIFIERS[tid]).splitlines()[1:])
             self.assertNotEqual(rb, cb, msg=f"verbatim clone on {tid}")
 
+    def test_sublease_loss_no_double_count_and_rou_cap(self) -> None:
+        for d, want_loss, want_rec in (
+            ({"rou_carrying_cents": 100000, "remaining_lease_months": 12, "head_monthly_cents": 10000, "sublease_monthly_cents": 10000, "sublease_months": 12}, 0, False),
+            ({"rou_carrying_cents": 10000, "remaining_lease_months": 12, "head_monthly_cents": 10000, "sublease_monthly_cents": 0, "sublease_months": 0}, 10000, True),
+        ):
+            raw = json.dumps({"fin-lease-asc842-sublease-loss": d}, separators=(",", ":"))
+            out = json.loads(R.render(json.dumps({"handler": "fin-lease-asc842-sublease-loss", "input": json.loads(raw)})))
+            self.assertEqual((out["impairment_loss_cents"], out["loss_recognized"]), (want_loss, want_rec))
+            self.assertEqual(C.check_runtime(raw, json.dumps(out)), [])
+
 if __name__ == "__main__":
     unittest.main()

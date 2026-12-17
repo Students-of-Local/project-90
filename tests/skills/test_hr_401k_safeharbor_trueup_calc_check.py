@@ -109,6 +109,15 @@ class TestSkillCheck(unittest.TestCase):
         # ICHRA codes 1L (affordable) vs 1R (unaffordable)
         self.assertEqual(run("hr-aca-ichra-age-zip-afford", {"age": 40, "zip": "10001", "allowance_cents": 10000, "income_monthly_cents": 300000})["code"], "1R")
         self.assertEqual(run("hr-aca-ichra-age-zip-afford", {"age": 40, "zip": "10001", "allowance_cents": 100000, "income_monthly_cents": 300000})["code"], "1L")
+        # 1095-C Line 15 floored at 0
+        self.assertEqual(run("hr-aca-1095c-line15-flex-credit", {"premium_cents": 10000, "health_flex_credit_cents": 15000, "nonhealth_flex_credit_cents": 0, "optout_cents": 0})["line15_cents"], 0)
+
+    def test_no_verbatim_handler_duplication(self) -> None:
+        import inspect
+        for tid in R.HANDLERS:
+            rb = "\n".join(inspect.getsource(R.HANDLERS[tid]).splitlines()[1:])
+            cb = "\n".join(inspect.getsource(C.VERIFIERS[tid]).splitlines()[1:])
+            self.assertNotEqual(rb, cb, msg=f"verbatim clone on {tid}")
 
 if __name__ == "__main__":
     unittest.main()

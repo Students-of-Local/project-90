@@ -262,7 +262,6 @@ REQ_FIELDS = {
   "fin-tax-rmd-uniform-joint-life": [
     "prior_balance",
     "owner_dob",
-    "spouse_dob",
     "rmd_year",
     "amount_distributed",
     "corrected_timely"
@@ -1032,7 +1031,7 @@ def _init_b2():
     def fn_check_rmd(tid, d, u):
         if not isinstance(d, dict):
             return u.inv(tid, "bad_input")
-        keys = ("prior_balance", "owner_dob", "spouse_dob", "rmd_year", "amount_distributed", "corrected_timely")
+        keys = ("prior_balance", "owner_dob", "rmd_year", "amount_distributed", "corrected_timely")
         miss = [k for k in keys if k not in d or d.get(k) is None]
         if miss:
             return u.need(tid, miss)
@@ -1159,7 +1158,9 @@ def _init_b3():
         mcap = 375000 if mfs else 750000
         mort = u.div_he(vals["mortgage_interest"] * mcap, debt) if debt > mcap else vals["mortgage_interest"]
         med = max(0, vals["medical_expenses"] - u.div_he(vals["agi"] * 75, 1000))
-        charity = min(vals["charity_cash"], u.div_he(vals["agi"] * 60, 100)) + min(prop, u.div_he(vals["agi"] * 30, 100))
+        prop_ded = min(prop, u.div_he(vals["agi"] * 30, 100))
+        cash_ded = min(vals["charity_cash"], max(0, u.div_he(vals["agi"] * 60, 100) - prop_ded))
+        charity = cash_ded + prop_ded
         return {"task_id": tid, "status": "valid", "salt_deduction": salt, "mortgage_deduction": mort, "medical_deduction": med, "charity_deduction": charity, "itemized_total": salt + mort + med + charity}
 
     def fn_check_sched_c(tid, d, u):
