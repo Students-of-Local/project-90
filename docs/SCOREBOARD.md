@@ -55,7 +55,7 @@
 | `fin-ap-factoring-noa-routing` | `accounting-bookkeeping` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/90 (0.0%) | 90/90 (100.0%) | +100.0 pp | 0 | 1.00 | 102.8 tok/s | **P90 CERTIFIED (0 failures)** |
 | `fin-ar-coupa-ariba-reject-fix` | `accounting-bookkeeping` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 0/120 (0.0%) | 120/120 (100.0%) | +100.0 pp | 0 | 1.00 | 106.2 tok/s | **P90 CERTIFIED (0 failures)** |
 | `fin-ar-lockbox-cash-app-match` | `accounting-bookkeeping` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/90 (0.0%) | 90/90 (100.0%) | +100.0 pp | 0 | 1.00 | 80.2 tok/s | **P90 CERTIFIED (0 failures)** |
-| `fin-ar-subledger-gl-tieout` | `accounting-bookkeeping` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 0/120 (0.0%) | 120/120 (100.0%) | +100.0 pp | 0 | 1.00 | 108.8 tok/s | **P90 CERTIFIED (0 failures)** |
+| `fin-ar-subledger-gl-tieout` | `accounting-bookkeeping` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 0/120 (0.0%) | 120/120 (100.0%) | +100.0 pp | 0 | 1.00 | 105.1 tok/s | **P90 CERTIFIED (0 failures)** |
 | `fin-fpa-insurance-combined-ratio` | `finance-accounting` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 0/120 (0.0%) | 120/120 (100.0%) | +100.0 pp | 0 | 1.00 | 172.0 tok/s | **P90 CERTIFIED (0 failures)** |
 | `fin-gl-asc840-to-842-day1-conv` | `accounting-bookkeeping` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/180 (0.0%) | 180/180 (100.0%) | +100.0 pp | 0 | 1.00 | 210.5 tok/s | **P90 CERTIFIED (0 failures)** |
 | `fin-gl-cash-to-accrual-bridge` | `accounting-bookkeeping` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/135 (0.0%) | 135/135 (100.0%) | +100.0 pp | 0 | 1.00 | 128.4 tok/s | **P90 CERTIFIED (0 failures)** |

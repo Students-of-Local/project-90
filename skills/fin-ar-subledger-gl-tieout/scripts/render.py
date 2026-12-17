@@ -739,7 +739,9 @@ def _r_fin_fa_1031_like_kind_boot(tid, d, u):
     net_debt_relief = v["mortgage_relieved"] - ma
     if net_debt_relief < 0:
         net_debt_relief = 0
-    boot = v["cash_received"] + net_debt_relief
+    boot = v["cash_received"] + net_debt_relief - sc
+    if boot < 0:
+        boot = 0
     rec = realized if realized < boot else boot
     if rec < 0:
         rec = 0

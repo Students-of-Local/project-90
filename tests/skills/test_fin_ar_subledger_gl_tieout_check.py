@@ -77,6 +77,14 @@ class TestSkillCheck(unittest.TestCase):
         self.assertEqual(out2["recognized_gain"], 10000)
         self.assertEqual(out2["deferred_gain"], 50000)
         self.assertEqual(out2["new_basis"], 130000)
+        # Selling costs offset cash boot per IRS Form 8824 Line 15 / Rev. Rul. 72-456
+        raw3 = json.dumps({"fin-fa-1031-like-kind-boot": {"relinquished_basis": 100000, "mortgage_relieved": 0, "cash_received": 10000, "replacement_fmv": 150000, "selling_costs": 10000}})
+        out3 = json.loads(R.render(json.dumps({"handler": "fin-fa-1031-like-kind-boot", "input": json.loads(raw3)})))
+        self.assertEqual(C.check_runtime(raw3, json.dumps(out3)), [])
+        self.assertEqual(out3["net_boot"], 0)
+        self.assertEqual(out3["recognized_gain"], 0)
+        self.assertEqual(out3["deferred_gain"], 50000)
+        self.assertEqual(out3["new_basis"], 100000)
 
     def test_manifest_honesty_probes_execute(self) -> None:
         mf = json.loads((SKILL_DIR / "manifest.json").read_text(encoding="utf-8"))
