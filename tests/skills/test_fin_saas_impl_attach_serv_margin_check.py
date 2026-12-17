@@ -92,5 +92,17 @@ class TestSkillCheck(unittest.TestCase):
         self.assertEqual(out5["asc_base_cents"], 500000)
         self.assertEqual(out5["asc_credit_cents"], 0)
 
+    def test_r2_mixed_type_and_range_parity(self) -> None:
+        cases = [
+            ("fin-saas-impl-attach-serv-margin", {"impl_attach_gm": {"total_deals": -1, "attached_deals": 1, "software_acv_cents": 100, "onboarding_sow_cents": 100, "delivery_cost_cents": 50, "delivery_hours_centi": "bad"}}),
+            ("fin-saas-logo-vs-dollar-churn", {"logo_dollar_churn": {"begin_logos": -1, "churned_logos": 1, "begin_mrr_cents": 100, "churned_mrr_cents": 10, "expansion_mrr_cents": "bad"}}),
+            ("fin-saas-ltv-cac-gm-payback", {"ltv_cac_payback": {"arpa_cents": -1, "gross_margin_bps": 8000, "monthly_churn_bps": 200, "sm_spend_cents": 1000, "new_customers": "bad"}}),
+        ]
+        for tid, obj in cases:
+            raw = json.dumps(obj)
+            out = R.render(json.dumps({"handler": tid, "input": obj}))
+            self.assertEqual(C.check_runtime(raw, out), [])
+            self.assertEqual(json.loads(out)["error"], "type")
+
 if __name__ == "__main__":
     unittest.main()

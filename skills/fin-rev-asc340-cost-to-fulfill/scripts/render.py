@@ -930,8 +930,12 @@ def _r_fin_rev_asc606_franchise_init_fee(tid, d, u):
         if total <= 0:
             return u.inv(tid, "bad_range")
         sa = u.div_he(fee * site, total)
-        ta = u.div_he(fee * train, total)
-        ia = fee - sa - ta
+        if ip == 0:
+            ta = fee - sa
+            ia = 0
+        else:
+            ta = u.div_he(fee * train, total)
+            ia = fee - sa - ta
         pit = sa + ta
         ot = ia
     monthly = u.div_he(ot, months)
@@ -1004,8 +1008,12 @@ def _r_fin_rev_asc606_hardware_saas_pkg(tid, d, u):
     if tot == 0:
         return u.inv(tid, "bad_int")
     ha = u.div_he(tp * h, tot)
-    ia = u.div_he(tp * i, tot)
-    sa = tp - ha - ia
+    if s == 0:
+        ia = tp - ha
+        sa = 0
+    else:
+        ia = u.div_he(tp * i, tot)
+        sa = tp - ha - ia
     return {"task_id": tid, "status": "valid", "hardware_revenue_cents": ha,
             "install_revenue_cents": ia, "saas_deferred_cents": sa,
             "day1_revenue_cents": ha + ia, "saas_monthly_cents": u.div_he(sa, 36)}

@@ -58,5 +58,20 @@ class TestSkillCheck(unittest.TestCase):
                 pc = subprocess.run([sys.executable, str(SKILL_DIR / "scripts" / "check.py"), "--mode", mode, "--case", str(cf), "--output", str(of)], capture_output=True, text=True, check=True)
                 self.assertEqual(pc.stdout.strip(), "PASS")
 
+    def test_r2_zero_third_ssp_non_negative_alloc(self) -> None:
+        obj1 = {"iot_ssp": {"price_cents": 99999, "hardware_ssp_cents": 50000, "install_ssp_cents": 50000, "saas_ssp_cents": 0}}
+        out1 = json.loads(R.render(json.dumps({"handler": "fin-rev-asc606-hardware-saas-pkg", "input": obj1})))
+        self.assertEqual(C.check_runtime(json.dumps(obj1), json.dumps(out1)), [])
+        self.assertEqual(out1["saas_deferred_cents"], 0)
+        self.assertEqual(out1["day1_revenue_cents"], 99999)
+        self.assertEqual(out1["hardware_revenue_cents"] + out1["install_revenue_cents"], 99999)
+
+        obj2 = {"franchise_fee": {"upfront_fee_cents": 99999, "site_ssp_cents": 50000, "training_ssp_cents": 50000, "ip_ssp_cents": 0, "term_months": 12, "method": "ssp_split"}}
+        out2 = json.loads(R.render(json.dumps({"handler": "fin-rev-asc606-franchise-init-fee", "input": obj2})))
+        self.assertEqual(C.check_runtime(json.dumps(obj2), json.dumps(out2)), [])
+        self.assertEqual(out2["ip_alloc_cents"], 0)
+        self.assertEqual(out2["point_in_time_cents"], 99999)
+        self.assertEqual(out2["site_alloc_cents"] + out2["training_alloc_cents"], 99999)
+
 if __name__ == "__main__":
     unittest.main()

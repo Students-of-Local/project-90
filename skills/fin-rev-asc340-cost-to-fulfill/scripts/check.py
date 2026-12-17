@@ -947,8 +947,12 @@ def _c_fin_rev_asc606_franchise_init_fee(tid, d, u):
         if pool <= 0:
             return u.inv(tid, "bad_range")
         a_site = u.div_he(total_fee * ssp_site, pool)
-        a_train = u.div_he(total_fee * ssp_train, pool)
-        a_ip = total_fee - a_site - a_train
+        if ssp_ip == 0:
+            a_train = total_fee - a_site
+            a_ip = 0
+        else:
+            a_train = u.div_he(total_fee * ssp_train, pool)
+            a_ip = total_fee - a_site - a_train
         at_point = a_site + a_train
         overtime = a_ip
     per_month = u.div_he(overtime, n_term)
@@ -1031,8 +1035,12 @@ def _c_fin_rev_asc606_hardware_saas_pkg(tid, d, u):
     if total == 0:
         return u.inv(tid, "bad_int")
     ha = u.div_he(tp * h, total)
-    ia = u.div_he(tp * i, total)
-    sa = tp - ha - ia
+    if s == 0:
+        ia = tp - ha
+        sa = 0
+    else:
+        ia = u.div_he(tp * i, total)
+        sa = tp - ha - ia
     return {"task_id": tid, "status": "valid", "hardware_revenue_cents": ha,
             "install_revenue_cents": ia, "saas_deferred_cents": sa,
             "day1_revenue_cents": ha + ia, "saas_monthly_cents": u.div_he(sa, 36)}

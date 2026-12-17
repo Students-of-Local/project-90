@@ -471,9 +471,10 @@ def _r_fin_saas_impl_attach_serv_margin(tid, d, u):
         return u.need(tid, miss)
     v = {}
     for k in req:
-        x = d[k]
-        if type(x) is not int:
+        if type(d[k]) is not int:
             return u.inv(tid, "type")
+    for k in req:
+        x = d[k]
         if x < 0 or x > 10 ** 15:
             return u.inv(tid, "range")
         v[k] = x
@@ -554,9 +555,10 @@ def _r_fin_saas_logo_vs_dollar_churn(tid, d, u):
         return u.need(tid, miss)
     v = {}
     for k in req:
-        x = d[k]
-        if type(x) is not int:
+        if type(d[k]) is not int:
             return u.inv(tid, "type")
+    for k in req:
+        x = d[k]
         if x < 0 or x > 10 ** 15:
             return u.inv(tid, "range")
         v[k] = x
@@ -580,9 +582,10 @@ def _r_fin_saas_ltv_cac_gm_payback(tid, d, u):
         return u.need(tid, miss)
     v = {}
     for k in req:
-        x = d[k]
-        if type(x) is not int:
+        if type(d[k]) is not int:
             return u.inv(tid, "type")
+    for k in req:
+        x = d[k]
         if x < 0 or x > 10 ** 15:
             return u.inv(tid, "range")
         v[k] = x
