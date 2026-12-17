@@ -115,7 +115,7 @@ class CIShardingTests(unittest.TestCase):
         for name in ("security-and-virus-scan", "lease-check", "verify", "unit-tests", "honesty-audit"):
             with self.subTest(job=name):
                 checkout, = [s for s in jobs[name]["steps"] if s.get("uses", "").startswith("actions/checkout@")]
-                expected = {"unit-tests": 1, "honesty-audit": 2}.get(name, 0)
+                expected = {"unit-tests": 2, "honesty-audit": 2}.get(name, 0)
                 self.assertEqual(checkout["with"]["fetch-depth"], expected)
 
     def test_rollup_requires_each_gate(self):
