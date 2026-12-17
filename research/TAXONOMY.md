@@ -27,13 +27,13 @@ These workloads share a structural property: **high repetition, low genuine nove
 | **Input/Output Shape** | Bounded schema, convention, grammar, or checklist | Open-ended, unbounded design space |
 | **Decision Complexity** | Local rules, finite taxonomy, or lookup against input facts | Deep multi-hop reasoning across unseen systems |
 | **Verification Cost (P vs NP)** | Cheap deterministic runtime checker (`check.py` runs in < 50 ms) | Subjective taste, novel architecture, or long-horizon uncertainty |
-| **Context Requirement** | Fits cleanly inside 2k–8k tokens (or checkpoints to disk like `smoothstone`) | Requires synthesizing 100k+ tokens of ambiguous cross-file state |
+| **Context Requirement** | Fits cleanly inside 2k–8k tokens (or checkpoints to disk between deterministic steps) | Requires synthesizing 100k+ tokens of ambiguous cross-file state |
 | **Failure Mode** | Mechanical slips (format, math, missed rule) fixable by skill + `FIX:` loop | Conceptual blind spots requiring frontier world knowledge |
 | **Examples** | Conventional commits, invoice JSON extraction, meeting action items, expense categorization, cron synthesis, CSV schema mapping, unit test generation for pure functions, parametric 3D parts | Novel distributed-system architecture, unfamiliar zero-day debugging, original literary voice, strategic product pivots |
 
 ### Borderline Tasks (How Project 90 Pulls Them Into the 90%)
 
-Many tasks *look* like frontier work only because they are currently done freehand. As [`smoothstone`](https://github.com/Students-of-Local/smoothstone) proved (taking `LFM3-1.7B` from **0/15** writing raw OpenSCAD to **39/40** on blind 3D-printing requests by separating recipe selection from geometry compilation and print checks), a task crosses from the 10% into the 90% whenever we can:
+Many tasks *look* like frontier work only because they are currently done freehand. For example, separating recipe selection from geometry compilation and print checks took `LFM3-1.7B` from **0/15** writing raw OpenSCAD to **39/40** on blind 3D-printing requests. A task crosses from the 10% into the 90% whenever we can:
 
 1. **Offload the brittle mechanics** to a deterministic local script or schema validator.
 2. **Compress the decision rules** into a literal, <= 150-line tier-S `SKILL.md` distilled by a frontier teacher.
@@ -90,7 +90,7 @@ The machine-readable catalog lives in [`registry/tasks.json`](../registry/tasks.
 30. `env-example-sync` — `.env` / code `os.environ` references -> sanitized `.env.example` with zero leaked secret values
 
 ### Domain 8: Proven Sibling Domain Benchmarks (Cross-Linked)
-31. `parametric-3d-part` — natural-language 3D part request -> verified printable STL (proven in [`Students-of-Local/smoothstone`](https://github.com/Students-of-Local/smoothstone))
+31. `parametric-3d-part` — natural-language 3D part request -> verified printable STL
 32. `short-documentary` — real-person bio request -> verified vertical mini-documentary (explored in [`Students-of-Local/plutarch`](https://github.com/Students-of-Local/plutarch))
 
 ---

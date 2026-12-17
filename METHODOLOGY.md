@@ -10,7 +10,7 @@ Sending those tasks to a frontier cloud model wastes latency, money, privacy, an
 
 1. **Teacher-to-Student Skill Distillation ([`sybil-solutions/skill-distill`](https://github.com/sybil-solutions/skill-distill)):**
    A smarter frontier model ("teacher") solves the task cleanly, identifies every trap and decision rule, and iteratively distills that knowledge into a short, literal `SKILL.md` by running the small model ("student") in a closed loop, diagnosing the **first divergence** on failures, and refining the skill until the student matches.
-2. **P vs NP Verification Loops (from [`smoothstone`](https://github.com/Students-of-Local/smoothstone) and [`theon`](https://github.com/Students-of-Local/theon)):**
+2. **P vs NP Verification Loops:**
    Checking an output is dramatically cheaper than generating it. A deterministic script (`scripts/check.py`) handles the brittle, mechanical verification — schema, math reconciliation, diff facts, length bounds, syntax — and returns crisp `FIX:` diagnostics. Even a 1.7B model running on a CPU can hit **0 failures** when paired with a tight distilled skill and an un-foolable checker.
 
 ## 2. The Toaster Budget
