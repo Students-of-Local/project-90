@@ -58,5 +58,39 @@ class TestSkillCheck(unittest.TestCase):
                 pc = subprocess.run([sys.executable, str(SKILL_DIR / "scripts" / "check.py"), "--mode", mode, "--case", str(cf), "--output", str(of)], capture_output=True, text=True, check=True)
                 self.assertEqual(pc.stdout.strip(), "PASS")
 
+    def test_r1_controls_km_franchise_m1_ndr_and_rd6765(self) -> None:
+        # 1. Kaplan-Meier JSON mode events + empty {} single-key missing
+        raw1 = json.dumps({"km_survival": {"events": [[6, True], [12, False]]}})
+        out1 = json.loads(R.render(json.dumps({"handler": "fin-saas-kaplan-meier-survival", "input": json.loads(raw1)})))
+        self.assertEqual(C.check_runtime(raw1, json.dumps(out1)), [])
+        self.assertEqual(out1["status"], "valid")
+        raw1b = json.dumps({"km_survival": {}})
+        out1b = json.loads(R.render(json.dumps({"handler": "fin-saas-kaplan-meier-survival", "input": json.loads(raw1b)})))
+        self.assertEqual(C.check_runtime(raw1b, json.dumps(out1b)), [])
+        self.assertEqual(out1b["missing"], ["events_csv"])
+        # 2. Texas franchise 4th option (g - 1000000), NOT flat 1000000 ceiling
+        raw2 = json.dumps({"franchise_tx_de": {"tx_gross_receipts": 50000000, "tx_cogs": 20000000, "tx_compensation": 10000000, "de_authorized_shares": 10000, "de_issued_shares": 10000, "de_total_assets": 10000000}})
+        out2 = json.loads(R.render(json.dumps({"handler": "fin-tax-franchise-tx-de-margin", "input": json.loads(raw2)})))
+        self.assertEqual(C.check_runtime(raw2, json.dumps(out2)), [])
+        self.assertEqual(out2["tx_taxable_margin"], 30000000)
+        self.assertEqual(out2["tx_margin_tax"], 112500)
+        # 3. 1120 M-1: higher tax depreciation reduces taxable income; pretax GAAP does not add back federal_tax_expense
+        raw3 = json.dumps({"m1_book_to_tax": {"gaap_pretax_cents": 10000000, "federal_tax_expense_cents": 500000, "meals_cents": 0, "fines_cents": 0, "officers_life_cents": 0, "dep_book_cents": 1000000, "dep_tax_cents": 3000000}})
+        out3 = json.loads(R.render(json.dumps({"handler": "fin-tax-1120-m1-m3-book-to-tax", "input": json.loads(raw3)})))
+        self.assertEqual(C.check_runtime(raw3, json.dumps(out3)), [])
+        self.assertEqual(out3["temporary_delta_cents"], -2000000)
+        self.assertEqual(out3["taxable_income_cents"], 8000000)
+        # 4. Vintage cohort NDR: flat cohort = 10000 bps (100% retention)
+        raw4 = json.dumps({"vintage_cohort_ndr": {"arr_series_cents": [100000, 100000, 100000, 100000, 100000, 100000]}})
+        out4 = json.loads(R.render(json.dumps({"handler": "fin-saas-vintage-cohort-ndr", "input": json.loads(raw4)})))
+        self.assertEqual(C.check_runtime(raw4, json.dumps(out4)), [])
+        self.assertEqual(out4["ndr_bps"], 10000)
+        # 5. Form 6765 ASC credit: declining QRE below 50% prior average yields 0 credit
+        raw5 = json.dumps({"rd_6765_reg_asc": {"qualified_wages_cents": 400000, "qualified_supplies_cents": 0, "contractor_research_cents": 0, "prior_qre_avg_cents": 1000000}})
+        out5 = json.loads(R.render(json.dumps({"handler": "fin-tax-6765-rd-credit-reg-asc", "input": json.loads(raw5)})))
+        self.assertEqual(C.check_runtime(raw5, json.dumps(out5)), [])
+        self.assertEqual(out5["asc_base_cents"], 500000)
+        self.assertEqual(out5["asc_credit_cents"], 0)
+
 if __name__ == "__main__":
     unittest.main()

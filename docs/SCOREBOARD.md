@@ -66,7 +66,7 @@
 | `fin-gl-treasury-stock-cost-retire` | `accounting-bookkeeping` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/135 (0.0%) | 135/135 (100.0%) | +100.0 pp | 0 | 1.00 | 59.1 tok/s | **P90 CERTIFIED (0 failures)** |
 | `fin-rev-asc340-cost-to-fulfill` | `accounting-bookkeeping` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 0/120 (0.0%) | 120/120 (100.0%) | +100.0 pp | 0 | 1.00 | 184.6 tok/s | **P90 CERTIFIED (0 failures)** |
 | `fin-rev-asc606-loss-contract-605` | `accounting-bookkeeping` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 0/120 (0.0%) | 120/120 (100.0%) | +100.0 pp | 0 | 1.00 | 125.1 tok/s | **P90 CERTIFIED (0 failures)** |
-| `fin-saas-impl-attach-serv-margin` | `finance-accounting` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 0/120 (0.0%) | 120/120 (100.0%) | +100.0 pp | 0 | 1.00 | 92.2 tok/s | **P90 CERTIFIED (0 failures)** |
+| `fin-saas-impl-attach-serv-margin` | `finance-accounting` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 0/120 (0.0%) | 120/120 (100.0%) | +100.0 pp | 0 | 1.00 | 214.6 tok/s | **P90 CERTIFIED (0 failures)** |
 | `fin-tax-sales-fips-multi-layer` | `finance-accounting` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/135 (0.0%) | 135/135 (100.0%) | +100.0 pp | 0 | 1.01 | 43.1 tok/s | **P90 CERTIFIED (0 failures)** |
 | `fixed-width-to-csv` | `formats-interop-standards` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/36 (0.0%) | 36/36 (100.0%) | +100.0 pp | 0 | 1.00 | 143.6 tok/s | **P90 CERTIFIED (0 failures)** |
 | `gov-edu-phd-stipend-tuition-tie` | `education-study` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/180 (0.0%) | 180/180 (100.0%) | +100.0 pp | 0 | 1.02 | 15.4 tok/s | **P90 CERTIFIED (0 failures)** |

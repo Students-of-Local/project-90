@@ -451,12 +451,12 @@ def _check_envelope(tid: str, payload: Any) -> dict[str, Any] | None:
         jf, cf = csv_pair
         if jf in payload and cf in payload:
             return _H.inv(tid, "bad_shape")
-        miss = [k for k in req if k != jf and (k not in payload or payload[k] is None)]
+        miss = [k for k in req if k not in (jf, cf) and (k not in payload or payload[k] is None)]
         if cf in payload:
             if payload[cf] is None:
                 miss.append(cf)
         elif jf not in payload or payload[jf] is None:
-            miss.append(jf)
+            miss.append(cf if cf in req else jf)
         return _H.need(tid, miss) if miss else None
     miss = [k for k in req if k not in payload or payload[k] is None]
     return _H.need(tid, miss) if miss else None
@@ -825,7 +825,7 @@ def _r_fin_saas_vintage_cohort_ndr(tid, d, u):
         return u.inv(tid, "bad_input")
     y5 = vals[5]
     net = y5 - y0
-    ndr_bps = u.div_he(net * 10000, y0)
+    ndr_bps = u.div_he(y5 * 10000, y0)
     yoy = [vals[i + 1] - vals[i] for i in range(5)]
     accel = yoy[4] - yoy[0]
     return {"task_id": tid, "status": "valid", "y0_arr_cents": y0, "y5_arr_cents": y5, "net_expansion_cents": net, "ndr_bps": ndr_bps, "yoy_deltas_cents": yoy, "acceleration_cents": accel}
@@ -881,8 +881,8 @@ def _r_fin_tax_1120_m1_m3_book_to_tax(tid, d, u):
         return u.inv(tid, "bad_input")
     half_meals = u.div_he(meals, 2)
     perm = half_meals + fines + life
-    temp = dt - db
-    adj = fed + perm + temp
+    temp = db - dt
+    adj = perm + temp
     return {"task_id": tid, "status": "valid", "permanent_addbacks_cents": perm, "temporary_delta_cents": temp, "m1_adjustments_cents": adj, "taxable_income_cents": gaap + adj}
 
 def _r_fin_tax_163j_8990_interest_cap(tid, d, u):
@@ -926,10 +926,8 @@ def _r_fin_tax_6765_rd_credit_reg_asc(tid, d, u):
     cq = u.div_he(contract * 65, 100)
     qre = wages + supplies + cq
     reg = u.div_he(qre * 20, 100)
-    prior_base = u.div_he(prior * 50, 100)
-    half_current = u.div_he(qre * 50, 100)
-    base = prior_base if prior_base < half_current else half_current
-    asc = u.div_he((qre - base) * 14, 100)
+    base = u.div_he(prior * 50, 100)
+    asc = u.div_he(max(0, qre - base) * 14, 100)
     return {"task_id": tid, "status": "valid", "qre_cents": qre, "contractor_qre_cents": cq, "regular_credit_cents": reg, "asc_base_cents": base, "asc_credit_cents": asc, "regular_reduced_cents": u.div_he(reg * 79, 100), "asc_reduced_cents": u.div_he(asc * 79, 100)}
 
 def _r_fin_tax_beat_8991_3pct_test(tid, d, u):
@@ -1005,7 +1003,8 @@ def _r_fin_tax_franchise_tx_de_margin(tid, d, u):
     opt1 = u.div_he(g * 70, 100)
     opt2 = g - c if g >= c else 0
     opt3 = g - p if g >= p else 0
-    margin = min(opt1, opt2, opt3, 1000000)
+    opt4 = g - 1000000 if g >= 1000000 else 0
+    margin = min(opt1, opt2, opt3, opt4)
     tx_tax = u.div_he(margin * 375, 100000)
     auth_tax = 175 if a <= 5000 else (250 if a <= 10000 else 250 + ((a - 10000 + 9999) // 10000) * 85)
     if auth_tax > 200000:
