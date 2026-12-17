@@ -663,7 +663,7 @@ def _init_b1():
         if not isinstance(s, str):
             return u.inv(tid, "bad_mbi_type")
         nums = "0123456789"
-        okletters = "ACDEFGHJKLMNPQRTUVWXY"
+        okletters = "ACDEFGHJKMNPQRTUVWXY"
         allowed = nums + okletters
         stripped = s.replace("-", "")
         if len(stripped) == 9 and all(ch in nums for ch in stripped):
@@ -675,7 +675,7 @@ def _init_b1():
         for ch in s:
             if ch not in allowed:
                 return u.inv(tid, "mbi_charset")
-        roles = "NAXNAXNXAXN"
+        roles = "NAXNAXNAANN"
         for idx in range(11):
             ch = s[idx]
             role = roles[idx]
@@ -1004,7 +1004,7 @@ def _init_b2():
         dst = u.str_id(d.get("directory_state"), 8)
         if nid is None or st is None or dst is None:
             return u.inv(tid, "bad_field")
-        if len(nid) != 7 or not nid.isdigit():
+        if len(nid) != 7 or not u.digits(nid):
             return u.inv(tid, "bad_field")
         codes = "AL AK AZ AR CA CO CT DE DC FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY".split(" ")
         pi = int(nid[0:2])

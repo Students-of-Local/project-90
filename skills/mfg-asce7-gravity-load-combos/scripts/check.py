@@ -760,7 +760,7 @@ def _init_b1():
         need = ("alpha_x1000", "xd_lk_x10000", "xb_lk_x10000", "feed_lk_x10000", "reflux_x100", "q_x100")
         missing = [f for f in need if f not in d or d[f] is None]
         if missing: return u.need(tid, missing)
-        a, xdl = u.int_in(d["alpha_x1000"], 1001, 20000), u.int_in(d["xd_lk_x10000"], 1, 9999)
+        a, xdl = u.int_in(d["alpha_x1000"], 1002, 20000), u.int_in(d["xd_lk_x10000"], 1, 9999)
         xbl, xfl = u.int_in(d["xb_lk_x10000"], 1, 9998), u.int_in(d["feed_lk_x10000"], 1, 9999)
         rxx, qxx = u.int_in(d["reflux_x100"], 50, 10000), u.int_in(d["q_x100"], 95, 105)
         if a is None or xdl is None or xbl is None or xfl is None or rxx is None or qxx is None: return u.inv(tid, "bad_value")
@@ -779,10 +779,12 @@ def _init_b1():
         if t <= 1000: t = 1001
         if t >= a: t = a - 1
         rden = 10000 * (a - t) * (t - 1000)
+        if rden <= 0: return u.inv(tid, "bad_value")
         rnum = a * xdl * (t - 1000) - (10000 - xdl) * 1000 * (a - t) - 10000 * (a - t) * (t - 1000)
         rm1000 = u.div_he(rnum * 1000, rden); rr1000 = rxx * 10
-        if rr1000 <= rm1000: return u.inv(tid, "bad_relation")
+        if rm1000 < 0 or rr1000 <= rm1000: return u.inv(tid, "bad_relation")
         yy1000 = u.div_he((rr1000 - rm1000) * 1000, rr1000 + 1000)
+        if yy1000 >= 1000: return u.inv(tid, "bad_relation")
         nn1000 = u.div_he((nm * 1000 + yy1000) * 1000, 1000 - yy1000)
         stg = max(nm, (nn1000 + 999) // 1000)
         fstg = max(1, min(stg, u.div_he(stg * (10000 - xfl), 10000) + 1))

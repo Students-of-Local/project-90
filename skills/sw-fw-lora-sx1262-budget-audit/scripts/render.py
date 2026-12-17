@@ -754,7 +754,7 @@ def _init_b1():
                     unaligned += 1
                 entries.append({"name": name, "offset": off, "size": size, "bit": -1, "misaligned": mis})
                 cur += size
-            elif typ.startswith("b") and len(typ) <= 3 and typ[1:].isdigit():
+            elif typ.startswith("b") and len(typ) <= 3 and u.digits(typ[1:]):
                 nb = int(typ[1:])
                 if not (1 <= nb <= 8):
                     return u.inv(tid, "bad_spec")

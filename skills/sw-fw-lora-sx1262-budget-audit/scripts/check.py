@@ -749,7 +749,7 @@ def _init_b1():
                 out.append({"name": nm, "offset": off, "size": sz, "bit": -1, "misaligned": m})
                 pos += sz
             else:
-                if not (len(t) >= 2 and t[0] == "b" and len(t) <= 3 and t[1:].isdigit()):
+                if not (len(t) >= 2 and t[0] == "b" and len(t) <= 3 and u.digits(t[1:])):
                     return u.inv(tid, "bad_spec")
                 nb = int(t[1:])
                 if nb < 1 or nb > 8:

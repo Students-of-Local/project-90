@@ -58,5 +58,12 @@ class TestSkillCheck(unittest.TestCase):
                 pc = subprocess.run([sys.executable, str(SKILL_DIR / "scripts" / "check.py"), "--mode", mode, "--case", str(cf), "--output", str(of)], capture_output=True, text=True, check=True)
                 self.assertEqual(pc.stdout.strip(), "PASS")
 
+    def test_packed_struct_rejects_non_ascii_bitfield_digits(self) -> None:
+        raw = json.dumps({"sw-fw-packed-struct-abi-layout": {"struct_spec": "b\u00b2:a", "endian": "le"}}, separators=(",", ":"))
+        out = json.loads(R.render(json.dumps({"handler": "sw-fw-packed-struct-abi-layout", "input": json.loads(raw)})))
+        self.assertEqual(out["status"], "invalid")
+        self.assertEqual(out["error"], "bad_spec")
+        self.assertEqual(C.check_runtime(raw, json.dumps(out)), [])
+
 if __name__ == "__main__":
     unittest.main()

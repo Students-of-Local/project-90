@@ -58,5 +58,21 @@ class TestSkillCheck(unittest.TestCase):
                 pc = subprocess.run([sys.executable, str(SKILL_DIR / "scripts" / "check.py"), "--mode", mode, "--case", str(cf), "--output", str(of)], capture_output=True, text=True, check=True)
                 self.assertEqual(pc.stdout.strip(), "PASS")
 
+    def test_mbi_cms_rules_and_ncpdp_ascii_digits(self) -> None:
+        for bad_mbi in ("1LG4TE5MK72", "1EG4TE59K72", "1EG4TE5MKA2"):
+            raw = json.dumps({"med-medicare-mbi-format-validator": {"mbi": bad_mbi}}, separators=(",", ":"))
+            out = json.loads(R.render(json.dumps({"handler": "med-medicare-mbi-format-validator", "input": json.loads(raw)})))
+            self.assertEqual(out["status"], "invalid")
+            self.assertEqual(C.check_runtime(raw, json.dumps(out)), [])
+        raw_ok = json.dumps({"med-medicare-mbi-format-validator": {"mbi": "1EG4TE5MK72"}}, separators=(",", ":"))
+        out_ok = json.loads(R.render(json.dumps({"handler": "med-medicare-mbi-format-validator", "input": json.loads(raw_ok)})))
+        self.assertEqual((out_ok["status"], out_ok["mbi_valid"]), ("valid", True))
+        self.assertEqual(C.check_runtime(raw_ok, json.dumps(out_ok)), [])
+        for bad_nid in ("\u00b2\u00b2\u00b2\u00b2\u00b2\u00b2\u00b2", "\uff10\uff11\uff10\uff10\uff10\uff10\uff18"):
+            raw_n = json.dumps({"med-ncpdp-provider-id-7digit-luhn": {"ncpdp_id": bad_nid, "state": "AL", "directory_state": "AL"}}, separators=(",", ":"))
+            out_n = json.loads(R.render(json.dumps({"handler": "med-ncpdp-provider-id-7digit-luhn", "input": json.loads(raw_n)})))
+            self.assertEqual(out_n["status"], "invalid")
+            self.assertEqual(C.check_runtime(raw_n, json.dumps(out_n)), [])
+
 if __name__ == "__main__":
     unittest.main()

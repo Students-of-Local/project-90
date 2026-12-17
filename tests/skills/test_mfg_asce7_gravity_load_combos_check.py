@@ -58,5 +58,16 @@ class TestSkillCheck(unittest.TestCase):
                 pc = subprocess.run([sys.executable, str(SKILL_DIR / "scripts" / "check.py"), "--mode", mode, "--case", str(cf), "--output", str(of)], capture_output=True, text=True, check=True)
                 self.assertEqual(pc.stdout.strip(), "PASS")
 
+    def test_distillation_guards_zero_div_and_neg_rmin(self) -> None:
+        for payload in (
+            {"alpha_x1000": 1001, "xd_lk_x10000": 9000, "xb_lk_x10000": 1000, "feed_lk_x10000": 5000, "reflux_x100": 200, "q_x100": 100},
+            {"alpha_x1000": 2000, "xd_lk_x10000": 5002, "xb_lk_x10000": 5000, "feed_lk_x10000": 5001, "reflux_x100": 10000, "q_x100": 100},
+            {"alpha_x1000": 2000, "xd_lk_x10000": 1000, "xb_lk_x10000": 1, "feed_lk_x10000": 999, "reflux_x100": 50, "q_x100": 100},
+        ):
+            raw = json.dumps({"mfg-distillation-fenske-underwood": payload}, separators=(",", ":"))
+            out = json.loads(R.render(json.dumps({"handler": "mfg-distillation-fenske-underwood", "input": json.loads(raw)})))
+            self.assertEqual(out["status"], "invalid")
+            self.assertEqual(C.check_runtime(raw, json.dumps(out)), [])
+
 if __name__ == "__main__":
     unittest.main()
