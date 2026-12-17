@@ -4,10 +4,10 @@
 
 ## Progress Toward the 90%
 
-- **Status:** P90 Certified: 2,571 tasks (188 skills) · 8,449 awaiting tests
+- **Status:** P90 Certified: 2,607 tasks (190 skills) · 8,413 awaiting tests
 - **Cataloged repetitive tasks:** 11,020 across 73 domains ([`registry/tasks.json`](../registry/tasks.json) + [`registry/domains/`](../registry/domains))
-- **Verified 0-failure skills (held-out):** 188
-- **Total blind distilled trials run (certified skills):** 23028 (0 failures)
+- **Verified 0-failure skills (held-out):** 190
+- **Total blind distilled trials run (certified skills):** 23244 (0 failures)
 - **Promotion bar:** `<= 3B` parameters, blind `heldout.jsonl`, **0 failures** across all seeds.
 
 ## Held-Out A/B Results (Bare vs. Distilled)
@@ -129,6 +129,7 @@
 | `leg-escrow-sha256-reconcile` | `legal-compliance` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/180 (0.0%) | 180/180 (100.0%) | +100.0 pp | 0 | 1.10 | 23.4 tok/s | **P90 CERTIFIED (0 failures)** |
 | `leg-ip-escrow-verification-fee` | `legal-compliance` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/180 (0.0%) | 180/180 (100.0%) | +100.0 pp | 0 | 1.00 | 32.9 tok/s | **P90 CERTIFIED (0 failures)** |
 | `leg-pci-asv-quarterly-scan` | `legal-compliance-security` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/180 (0.0%) | 180/180 (100.0%) | +100.0 pp | 0 | 1.00 | 24.0 tok/s | **P90 CERTIFIED (0 failures)** |
+| `leg-state-insurance-rate-serff` | `public-admin-gov` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 0/120 (0.0%) | 120/120 (100.0%) | +100.0 pp | 0 | 1.00 | 227.9 tok/s | **P90 CERTIFIED (0 failures)** |
 | `loan-amortization-calc` | `personal-finance` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/54 (0.0%) | 54/54 (100.0%) | +100.0 pp | 0 | 1.00 | 81.5 tok/s | **P90 CERTIFIED (0 failures)** |
 | `med-cms1500-box24-line-reconcile` | `healthcare-bio-lab` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/168 (0.0%) | 168/168 (100.0%) | +100.0 pp | 0 | 1.00 | 50.5 tok/s | **P90 CERTIFIED (0 failures)** |
 | `med-flow-antibody-panel-cocktail` | `laboratory-clinical-data` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 0/120 (0.0%) | 120/120 (100.0%) | +100.0 pp | 0 | 1.00 | 230.8 tok/s | **P90 CERTIFIED (0 failures)** |
@@ -140,6 +141,7 @@
 | `med-radiation-tx-77xxx-weekly-calc` | `healthcare-bio-lab` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 0/120 (0.0%) | 120/120 (100.0%) | +100.0 pp | 0 | 1.00 | 158.8 tok/s | **P90 CERTIFIED (0 failures)** |
 | `med-x12-835-bpr-trn-routing` | `healthcare-bio-lab` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 0/120 (0.0%) | 120/120 (100.0%) | +100.0 pp | 0 | 1.00 | 110.0 tok/s | **P90 CERTIFIED (0 failures)** |
 | `media-triage` | `media-video-audio-pub` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/48 (0.0%) | 48/48 (100.0%) | +100.0 pp | 0 | 1.25 | 48.0 tok/s | **P90 CERTIFIED (0 failures)** |
+| `mfg-1d-bar-stock-cut-nesting` | `manufacturing-qa-cad` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 0/96 (0.0%) | 96/96 (100.0%) | +100.0 pp | 0 | 1.00 | 236.0 tok/s | **P90 CERTIFIED (0 failures)** |
 | `mfg-activated-sludge-fm-srt-svi` | `agriculture-env-ops` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 0/120 (0.0%) | 120/120 (100.0%) | +100.0 pp | 0 | 1.00 | 159.5 tok/s | **P90 CERTIFIED (0 failures)** |
 | `mfg-asce7-gravity-load-combos` | `architecture-engineering` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 0/105 (0.0%) | 105/105 (100.0%) | +100.0 pp | 0 | 1.00 | 103.0 tok/s | **P90 CERTIFIED (0 failures)** |
 | `mfg-coil-spring-wahl-stress` | `manufacturing-qa-cad` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 0/120 (0.0%) | 120/120 (100.0%) | +100.0 pp | 0 | 1.00 | 226.9 tok/s | **P90 CERTIFIED (0 failures)** |
