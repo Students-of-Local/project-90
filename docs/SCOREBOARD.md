@@ -4,10 +4,10 @@
 
 ## Progress Toward the 90%
 
-- **Status:** P90 Certified: 1,774 tasks (148 skills) · 9,246 awaiting tests
+- **Status:** P90 Certified: 1,834 tasks (151 skills) · 9,186 awaiting tests
 - **Cataloged repetitive tasks:** 11,020 across 73 domains ([`registry/tasks.json`](../registry/tasks.json) + [`registry/domains/`](../registry/domains))
-- **Verified 0-failure skills (held-out):** 148
-- **Total blind distilled trials run (certified skills):** 18255 (0 failures)
+- **Verified 0-failure skills (held-out):** 151
+- **Total blind distilled trials run (certified skills):** 18615 (0 failures)
 - **Promotion bar:** `<= 3B` parameters, blind `heldout.jsonl`, **0 failures** across all seeds.
 
 ## Held-Out A/B Results (Bare vs. Distilled)
@@ -68,8 +68,11 @@
 | `fin-pf-401k-loan-vs-early-dist` | `personal-finance` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 0/120 (0.0%) | 120/120 (100.0%) | +100.0 pp | 0 | 1.00 | 53.4 tok/s | **P90 CERTIFIED (0 failures)** |
 | `fin-rev-asc340-cost-to-fulfill` | `accounting-bookkeeping` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 0/120 (0.0%) | 120/120 (100.0%) | +100.0 pp | 0 | 1.00 | 170.4 tok/s | **P90 CERTIFIED (0 failures)** |
 | `fin-rev-asc606-loss-contract-605` | `accounting-bookkeeping` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 0/120 (0.0%) | 120/120 (100.0%) | +100.0 pp | 0 | 1.00 | 125.1 tok/s | **P90 CERTIFIED (0 failures)** |
+| `fin-rev-asc606-service-warranty` | `accounting-bookkeeping` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 0/120 (0.0%) | 120/120 (100.0%) | +100.0 pp | 0 | 1.00 | 87.5 tok/s | **P90 CERTIFIED (0 failures)** |
 | `fin-saas-impl-attach-serv-margin` | `finance-accounting` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 0/120 (0.0%) | 120/120 (100.0%) | +100.0 pp | 0 | 1.00 | 166.8 tok/s | **P90 CERTIFIED (0 failures)** |
+| `fin-tax-final-paycheck-pto-laws` | `accounting-bookkeeping` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 0/120 (0.0%) | 120/120 (100.0%) | +100.0 pp | 0 | 1.00 | 99.3 tok/s | **P90 CERTIFIED (0 failures)** |
 | `fin-tax-sales-fips-multi-layer` | `finance-accounting` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/135 (0.0%) | 135/135 (100.0%) | +100.0 pp | 0 | 1.01 | 43.1 tok/s | **P90 CERTIFIED (0 failures)** |
+| `fin-tres-13week-actual-variance` | `finance-accounting` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 0/120 (0.0%) | 120/120 (100.0%) | +100.0 pp | 0 | 1.00 | 23.4 tok/s | **P90 CERTIFIED (0 failures)** |
 | `fixed-width-to-csv` | `formats-interop-standards` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/36 (0.0%) | 36/36 (100.0%) | +100.0 pp | 0 | 1.00 | 143.6 tok/s | **P90 CERTIFIED (0 failures)** |
 | `gov-edu-phd-stipend-tuition-tie` | `education-study` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/180 (0.0%) | 180/180 (100.0%) | +100.0 pp | 0 | 1.02 | 15.4 tok/s | **P90 CERTIFIED (0 failures)** |
 | `gov-edu-waitlist-priority-order` | `education-study` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/72 (0.0%) | 72/72 (100.0%) | +100.0 pp | 0 | 1.00 | 75.6 tok/s | **P90 CERTIFIED (0 failures)** |
