@@ -58,5 +58,18 @@ class TestSkillCheck(unittest.TestCase):
                 pc = subprocess.run([sys.executable, str(SKILL_DIR / "scripts" / "check.py"), "--mode", mode, "--case", str(cf), "--output", str(of)], capture_output=True, text=True, check=True)
                 self.assertEqual(pc.stdout.strip(), "PASS")
 
+    def test_null_payload_and_grazing_move_date_overflow(self) -> None:
+        for rk, tid in R.KEY_TO_TASK.items():
+            out_null = json.loads(R.render(json.dumps({"handler": tid, "input": {rk: None}}, separators=(",", ":"))))
+            out_empty = json.loads(R.render(json.dumps({"handler": tid, "input": {rk: {}}}, separators=(",", ":"))))
+            self.assertEqual(out_null["status"], "needs_more_data")
+            self.assertTrue(out_null["missing"], msg=tid)
+            self.assertEqual(out_null, out_empty, msg=tid)
+        inp = {"mfg-rotational-grazing-aum-days": {"paddock_id": "P1", "acres": 100000, "forage_dm": 20000, "residual_dm": 0, "util_pct": 100, "bw_lbs": 100, "head": 1, "start_date": "2026-06-01"}}
+        raw = json.dumps(inp, separators=(",", ":"))
+        out = R.render(json.dumps({"handler": "mfg-rotational-grazing-aum-days", "input": inp}, separators=(",", ":")))
+        self.assertEqual(C.check_runtime(raw, out), [])
+        self.assertEqual(json.loads(out), {"error": "bad_value", "status": "invalid", "task_id": "mfg-rotational-grazing-aum-days"})
+
 if __name__ == "__main__":
     unittest.main()

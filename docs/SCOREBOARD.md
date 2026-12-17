@@ -92,7 +92,7 @@
 | `gov-np-impact-report-990-parity` | `nonprofit-church-civic` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/180 (0.0%) | 180/180 (100.0%) | +100.0 pp | 0 | 1.05 | 27.1 tok/s | **P90 CERTIFIED (0 failures)** |
 | `gov-pub-311-pothole-sla-route` | `public-admin-gov` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/180 (0.0%) | 180/180 (100.0%) | +100.0 pp | 0 | 1.33 | 97.3 tok/s | **P90 CERTIFIED (0 failures)** |
 | `gov-pub-code-enforce-fine-ladder` | `public-admin-gov` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/180 (0.0%) | 180/180 (100.0%) | +100.0 pp | 0 | 1.03 | 18.8 tok/s | **P90 CERTIFIED (0 failures)** |
-| `gov-pub-ng911-gis-address-qa` | `public-admin-gov` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 0/120 (0.0%) | 120/120 (100.0%) | +100.0 pp | 0 | 1.00 | 90.9 tok/s | **P90 CERTIFIED (0 failures)** |
+| `gov-pub-ng911-gis-address-qa` | `public-admin-gov` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 0/120 (0.0%) | 120/120 (100.0%) | +100.0 pp | 0 | 1.00 | 231.9 tok/s | **P90 CERTIFIED (0 failures)** |
 | `gov-re-1031-exchange-boot-dates` | `real-estate-property` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/180 (0.0%) | 180/180 (100.0%) | +100.0 pp | 0 | 1.00 | 18.9 tok/s | **P90 CERTIFIED (0 failures)** |
 | `gov-re-closing-disclosure-tie` | `real-estate-property` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/180 (0.0%) | 180/180 (100.0%) | +100.0 pp | 0 | 1.00 | 77.8 tok/s | **P90 CERTIFIED (0 failures)** |
 | `gov-re-hoa-arc-sla-clock` | `real-estate-property` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/180 (0.0%) | 180/180 (100.0%) | +100.0 pp | 0 | 1.05 | 20.8 tok/s | **P90 CERTIFIED (0 failures)** |
@@ -135,7 +135,7 @@
 | `mfg-activated-sludge-fm-srt-svi` | `agriculture-env-ops` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 0/120 (0.0%) | 120/120 (100.0%) | +100.0 pp | 0 | 1.00 | 159.5 tok/s | **P90 CERTIFIED (0 failures)** |
 | `mfg-asce7-gravity-load-combos` | `architecture-engineering` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 0/105 (0.0%) | 105/105 (100.0%) | +100.0 pp | 0 | 1.00 | 103.0 tok/s | **P90 CERTIFIED (0 failures)** |
 | `mfg-fence-guardrail-post-takeoff` | `construction-trades` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 0/120 (0.0%) | 120/120 (100.0%) | +100.0 pp | 0 | 1.00 | 80.8 tok/s | **P90 CERTIFIED (0 failures)** |
-| `mfg-h2s-perimeter-windrose-audit` | `agriculture-env-ops` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 0/120 (0.0%) | 120/120 (100.0%) | +100.0 pp | 0 | 1.00 | 66.0 tok/s | **P90 CERTIFIED (0 failures)** |
+| `mfg-h2s-perimeter-windrose-audit` | `agriculture-env-ops` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 0/120 (0.0%) | 120/120 (100.0%) | +100.0 pp | 0 | 1.00 | 192.9 tok/s | **P90 CERTIFIED (0 failures)** |
 | `mfg-ies-lumen-method-rcr-fc` | `architecture-engineering` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 0/120 (0.0%) | 120/120 (100.0%) | +100.0 pp | 0 | 1.00 | 71.5 tok/s | **P90 CERTIFIED (0 failures)** |
 | `mfg-water-heater-gph-booster-btu` | `construction-trades` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 0/72 (0.0%) | 72/72 (100.0%) | +100.0 pp | 0 | 1.04 | 57.0 tok/s | **P90 CERTIFIED (0 failures)** |
 | `multi-step-runner` | `data-extract` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 3/48 (6.2%) | 48/48 (100.0%) | +93.8 pp | 0 | 1.12 | 33.0 tok/s | **P90 CERTIFIED (0 failures)** |

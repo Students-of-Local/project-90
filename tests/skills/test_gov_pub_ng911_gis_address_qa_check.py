@@ -58,5 +58,13 @@ class TestSkillCheck(unittest.TestCase):
                 pc = subprocess.run([sys.executable, str(SKILL_DIR / "scripts" / "check.py"), "--mode", mode, "--case", str(cf), "--output", str(of)], capture_output=True, text=True, check=True)
                 self.assertEqual(pc.stdout.strip(), "PASS")
 
+    def test_null_payload_matches_empty_object_missing_fields(self) -> None:
+        for rk, tid in R.KEY_TO_TASK.items():
+            out_null = json.loads(R.render(json.dumps({"handler": tid, "input": {rk: None}}, separators=(",", ":"))))
+            out_empty = json.loads(R.render(json.dumps({"handler": tid, "input": {rk: {}}}, separators=(",", ":"))))
+            self.assertEqual(out_null["status"], "needs_more_data")
+            self.assertTrue(out_null["missing"], msg=tid)
+            self.assertEqual(out_null, out_empty, msg=tid)
+
 if __name__ == "__main__":
     unittest.main()

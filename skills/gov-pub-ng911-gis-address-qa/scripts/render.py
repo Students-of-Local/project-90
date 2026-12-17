@@ -431,6 +431,11 @@ def _check_envelope(tid: str, payload: Any) -> dict[str, Any] | None:
     allowed = ALLOWED_FIELDS[tid]
     csv_pair = CSV_MODES.get(tid)
     if payload is None:
+        if csv_pair is not None:
+            jf, cf = csv_pair
+            miss = [k for k in req if k not in (jf, cf)]
+            miss.append(cf if cf in req else jf)
+            return _H.need(tid, miss)
         return _H.need(tid, list(req))
     if type(payload) is not dict:
         return _H.inv(tid, "bad_shape")
