@@ -64,5 +64,15 @@ class TestSkillCheck(unittest.TestCase):
             out = R.render(probe_env)
             self.assertEqual(C.check_runtime(probe_obj["input"], out), [])
 
+    def test_hil_duplicate_runner_id_rejected(self) -> None:
+        tid = "sw-qa-hil-emulator-queue-plan"
+        pl = {
+            "runners": [{"id": "r1", "os": "ios", "api": 17, "slots": 1}, {"id": "r1", "os": "android", "api": 34, "slots": 2}],
+            "suites": [{"id": "s1", "os": "ios", "api": 17, "minutes": 10}],
+        }
+        out_s = R.render(json.dumps({"handler": tid, "input": {tid: pl}}, separators=(",", ":")))
+        self.assertEqual(json.loads(out_s)["status"], "invalid")
+        self.assertEqual(C.check_runtime(json.dumps({tid: pl}), out_s), [])
+
 if __name__ == "__main__":
     unittest.main()

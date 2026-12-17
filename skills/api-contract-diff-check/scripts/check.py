@@ -1313,13 +1313,15 @@ def _init_b3():
         if len(runners) < 1 or len(runners) > 50 or len(suites) < 1 or len(suites) > 200:
             return u.inv(tid, "BAD_HIL_INPUT")
         rs = []
+        seen_rids = set()
         for r in runners:
             if not isinstance(r, dict):
                 return u.inv(tid, "BAD_HIL_INPUT")
             rid = r.get("id")
             ros = r.get("os")
-            if type(rid) is not str or len(rid) == 0 or len(rid) > 40:
+            if type(rid) is not str or len(rid) == 0 or len(rid) > 40 or rid in seen_rids:
                 return u.inv(tid, "BAD_HIL_INPUT")
+            seen_rids.add(rid)
             if type(ros) is not str or len(ros) == 0 or len(ros) > 40:
                 return u.inv(tid, "BAD_HIL_INPUT")
             rapi = u.int_in(r.get("api"), 1, 100)
@@ -1328,13 +1330,15 @@ def _init_b3():
                 return u.inv(tid, "BAD_HIL_INPUT")
             rs.append((rid, ros, rapi, rslots))
         ss = []
+        seen_sids = set()
         for s in suites:
             if not isinstance(s, dict):
                 return u.inv(tid, "BAD_HIL_INPUT")
             sid = s.get("id")
             sos = s.get("os")
-            if type(sid) is not str or len(sid) == 0 or len(sid) > 40:
+            if type(sid) is not str or len(sid) == 0 or len(sid) > 40 or sid in seen_sids:
                 return u.inv(tid, "BAD_HIL_INPUT")
+            seen_sids.add(sid)
             if type(sos) is not str or len(sos) == 0 or len(sos) > 40:
                 return u.inv(tid, "BAD_HIL_INPUT")
             sapi = u.int_in(s.get("api"), 1, 100)

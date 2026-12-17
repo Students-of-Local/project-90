@@ -72,5 +72,27 @@ class TestSkillCheck(unittest.TestCase):
             self.assertTrue(out_null["missing"], msg=tid)
             self.assertEqual(out_null, out_empty, msg=tid)
 
+    def test_scope_reciprocal_scale_and_edge_hardening(self) -> None:
+        tid = "ops-vl-oscilloscope-measure-ocr"
+        good_pl = {"timebase": "1ms", "v_per_div": "1", "vpp": "5", "vrms": "1.77", "period": "1ms", "frequency": "1kHz", "duty": "50"}
+        out_s = R.render(json.dumps({"handler": tid, "input": {tid: good_pl}}, separators=(",", ":")))
+        out = json.loads(out_s)
+        self.assertEqual(out, {"task_id": tid, "status": "valid", "reciprocal_ok": True, "duty_ok": True, "consistent": True})
+        self.assertEqual(C.check_runtime(json.dumps({tid: good_pl}), out_s), [])
+        bad_pl = dict(good_pl, period="1us", frequency="1Hz")
+        out_b = json.loads(R.render(json.dumps({"handler": tid, "input": {tid: bad_pl}}, separators=(",", ":"))))
+        self.assertEqual(out_b["reciprocal_ok"], False)
+        self.assertEqual(out_b["consistent"], False)
+        # Bare dot rejected in meter & scope
+        m_tid = "ops-vl-multimeter-display-ocr"
+        m_bad = {"readout": ".", "unit": "V", "min": "0", "max": "5"}
+        m_out = json.loads(R.render(json.dumps({"handler": m_tid, "input": {m_tid: m_bad}}, separators=(",", ":"))))
+        self.assertEqual(m_out["status"], "invalid")
+        # Huge digit string rejected safely in recipe without ValueError
+        r_tid = "ops-vl-nutrition-recipe-card-ocr"
+        r_bad = {"ingredients": [{"qty": "1", "unit": "cup"}], "temp": ("1" * 5000) + "F", "yield": 4}
+        r_out = json.loads(R.render(json.dumps({"handler": r_tid, "input": {r_tid: r_bad}}, separators=(",", ":"))))
+        self.assertEqual(r_out["status"], "invalid")
+
 if __name__ == "__main__":
     unittest.main()

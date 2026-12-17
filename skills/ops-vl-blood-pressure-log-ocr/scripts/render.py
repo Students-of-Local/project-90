@@ -990,6 +990,8 @@ def _init_b2():
                 return None
             whole = parts[0]
             frac = parts[1] if len(parts) == 2 else ""
+            if whole == "" and frac == "":
+                return None
             if whole == "":
                 whole = "0"
             if not all("0" <= c <= "9" for c in whole):
@@ -1078,7 +1080,7 @@ def _init_b2():
             if type(q) is not str or type(un) is not str:
                 return u.inv(tid, "bad_field")
             qs = q.strip()
-            if not qs:
+            if not qs or len(qs) > 24:
                 return u.inv(tid, "bad_field")
             num = None
             den = None
@@ -1131,7 +1133,7 @@ def _init_b2():
         if len(t) < 2 or t[-1] not in ("F", "C"):
             return u.inv(tid, "bad_field")
         tv = t[:-1].strip()
-        if not (tv.isascii() and tv.isdigit()):
+        if len(tv) > 10 or not (tv.isascii() and tv.isdigit()):
             return u.inv(tid, "bad_field")
         val = u.int_in(int(tv), 0, 2000)
         if val is None:
@@ -1178,6 +1180,8 @@ def _init_b2():
                 return None
             whole = parts[0]
             frac = parts[1] if len(parts) == 2 else ""
+            if whole == "" and frac == "":
+                return None
             if whole == "":
                 whole = "0"
             if not all("0" <= c <= "9" for c in whole):
@@ -1219,7 +1223,7 @@ def _init_b2():
         if tb <= 0 or per <= 0 or frq <= 0 or vpd <= 0 or vpp < 0 or vrms < 0:
             return u.inv(tid, "bad_field")
         prod = per * frq
-        rok = abs(prod - 10 ** 12) <= 10 ** 10
+        rok = abs(prod - 10 ** 18) <= 10 ** 16
         dok = 0 <= duty <= 100 * 10 ** 6
         return {"task_id": tid, "status": "valid", "reciprocal_ok": rok, "duty_ok": dok, "consistent": rok and dok}
 
