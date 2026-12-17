@@ -66,5 +66,12 @@ class TestSkillCheck(unittest.TestCase):
             self.assertTrue(out_null["missing"], msg=tid)
             self.assertEqual(out_null, out_empty, msg=tid)
 
+    def test_opps_j1_odd_base_half_cent_tie_parity(self) -> None:
+        inp = {"med-opps-comprehensive-j1-bundle": {"claim": "C1", "lines": [{"si": "J1", "rate": 101, "units": 1, "rank": 1, "complexity": 50}]}}
+        raw = json.dumps(inp, separators=(",", ":"))
+        out = R.render(json.dumps({"handler": "med-opps-comprehensive-j1-bundle", "input": inp}, separators=(",", ":")))
+        self.assertEqual(C.check_runtime(raw, out), [])
+        self.assertEqual(json.loads(out)["j1_cents"], 152)
+
 if __name__ == "__main__":
     unittest.main()

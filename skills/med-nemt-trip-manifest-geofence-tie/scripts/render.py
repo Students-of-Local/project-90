@@ -1226,7 +1226,7 @@ def _init_b2():
                 if rank > best_rank:
                     best_rank = rank
                     base = rate * units
-                    best_cents = base + u.div_he(base * comp, 100)
+                    best_cents = u.div_he(base * (100 + comp), 100)
         if not found:
             return u.inv(tid, "no_j1")
         kept = 0
