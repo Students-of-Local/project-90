@@ -152,7 +152,7 @@
 | `ops-fit-backpack-baseweight-oz` | `fitness-sports-analytics` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/45 (0.0%) | 45/45 (100.0%) | +100.0 pp | 0 | 1.00 | 73.8 tok/s | **P90 CERTIFIED (0 failures)** |
 | `ops-fit-track-relay-leg-order` | `fitness-sports-analytics` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/45 (0.0%) | 45/45 (100.0%) | +100.0 pp | 0 | 1.00 | 112.6 tok/s | **P90 CERTIFIED (0 failures)** |
 | `ops-maker-audio-crossover-lpf` | `maker-media` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/132 (0.0%) | 132/132 (100.0%) | +100.0 pp | 0 | 1.00 | 131.7 tok/s | **P90 CERTIFIED (0 failures)** |
-| `ops-maker-mouser-lcsc-alt-bom` | `maker-media` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 0/102 (0.0%) | 102/102 (100.0%) | +100.0 pp | 0 | 1.00 | 111.4 tok/s | **P90 CERTIFIED (0 failures)** |
+| `ops-maker-mouser-lcsc-alt-bom` | `maker-media` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 0/102 (0.0%) | 102/102 (100.0%) | +100.0 pp | 0 | 1.00 | 231.2 tok/s | **P90 CERTIFIED (0 failures)** |
 | `ops-media-book-spine-cover-calc` | `media-video-audio-pub` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/153 (0.0%) | 153/153 (100.0%) | +100.0 pp | 0 | 1.02 | 209.0 tok/s | **P90 CERTIFIED (0 failures)** |
 | `ops-xlsx-circular-ref-dag` | `office-spreadsheets-docs` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/180 (0.0%) | 180/180 (100.0%) | +100.0 pp | 0 | 1.00 | 75.8 tok/s | **P90 CERTIFIED (0 failures)** |
 | `petty-cash-match` | `accounting-bookkeeping` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/180 (0.0%) | 180/180 (100.0%) | +100.0 pp | 0 | 1.00 | 74.4 tok/s | **P90 CERTIFIED (0 failures)** |

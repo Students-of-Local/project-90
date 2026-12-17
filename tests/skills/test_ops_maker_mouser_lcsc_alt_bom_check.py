@@ -89,6 +89,10 @@ class TestSkillCheck(unittest.TestCase):
             '<svg xmlns="http://www.w3.org/2000/svg" xmlns:x="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><x:script>alert(1)</x:script></svg>',
             '<svg viewBox="0 0 16 16"><a href="javascript:alert(1)"><rect width="16" height="16"/></a></svg>',
             '<!-- <svg viewBox="0 0 16 16"> --><svg></svg>',
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><a><set attributeName="href" to="javascript:alert(1)"/><rect width="16" height="16"/></a></svg>',
+            '<svg viewBox="0 0 16 16"><a href="javascript&colon;alert(1)"><rect width="16" height="16"/></a></svg>',
+            '<svg viewBox="0 0 16 16"></svg><iframe srcdoc="&lt;script&gt;alert(1)&lt;/script&gt;"></iframe>',
+            '<svg viewBox="0 0 16 16" data-a=">" width="bad"/>',
         ):
             self.assertEqual(run_c("svg-icon-viewbox-lint", {"svg": bad_svg})["status"], "invalid")
 

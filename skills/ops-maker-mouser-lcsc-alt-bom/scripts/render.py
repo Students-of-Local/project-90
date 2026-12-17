@@ -1199,26 +1199,58 @@ def _init_b3():
         s = d["svg"]
         if not isinstance(s, str):
             return u.inv(tid, "E_SVG_TYPE")
-        if not s.strip() or len(s) > 20000:
+        s_str = s.strip()
+        if not s_str or len(s) > 20000 or "<!--" in s or "<!" in s or "<?" in s:
             return u.inv(tid, "E_SVG_BAD")
-        if "<!--" in s or re.search(r"<!\s*(?:DOCTYPE|ENTITY)\b", s, re.I):
+        bad_tags = {"script", "foreignobject", "animate", "set", "animatetransform", "animatemotion", "handler", "iframe", "object", "embed", "style"}
+        uri_attrs = {"href", "src", "to", "from", "values", "data"}
+        i, n, stack, root_seen, attrs = 0, len(s_str), [], False, None
+        while i < n:
+            if s_str[i] != "<":
+                if not stack and s_str[i].strip(): return u.inv(tid, "E_SVG_BAD")
+                i += 1; continue
+            j, q = i + 1, None
+            while j < n:
+                ch = s_str[j]
+                if q: q = None if ch == q else q
+                elif ch in ('"', "'"): q = ch
+                elif ch == ">": break
+                j += 1
+            if j >= n or q is not None: return u.inv(tid, "E_SVG_BAD")
+            body = s_str[i + 1:j].strip(); i = j + 1
+            if not body: return u.inv(tid, "E_SVG_BAD")
+            if body.startswith("/"):
+                if not stack or stack[-1] != body[1:].strip(): return u.inv(tid, "E_SVG_BAD")
+                stack.pop(); continue
+            self_close = body.endswith("/")
+            if self_close: body = body[:-1].strip()
+            tm = re.match(r"^([A-Za-z_][A-Za-z0-9_.:-]*)(?:\s+(.*))?$", body, re.S)
+            if not tm: return u.inv(tid, "E_SVG_BAD")
+            tname, rest = tm.group(1), tm.group(2) or ""
+            lname = tname.rsplit(":", 1)[-1].lower()
+            if not root_seen:
+                if lname != "svg": return u.inv(tid, "E_SVG_NO_ROOT")
+                root_seen = True
+            elif not stack: return u.inv(tid, "E_SVG_BAD")
+            if lname in bad_tags: return u.inv(tid, "E_SVG_SCRIPT")
+            el_attrs, pos = {}, 0
+            while pos < len(rest):
+                while pos < len(rest) and rest[pos].isspace(): pos += 1
+                if pos >= len(rest): break
+                am = re.match(r"([A-Za-z_][A-Za-z0-9_.:-]*)\s*=\s*(?:\"([^\"]*)\"|'([^']*)')", rest[pos:], re.S)
+                if not am: return u.inv(tid, "E_SVG_BAD")
+                pos += am.end()
+                aname, aval = am.group(1), (am.group(2) if am.group(2) is not None else am.group(3))
+                alocal = aname.rsplit(":", 1)[-1].lower()
+                if alocal.startswith("on"): return u.inv(tid, "E_SVG_EVENT")
+                if alocal == "srcdoc": return u.inv(tid, "E_SVG_SCRIPT")
+                if alocal in uri_attrs and ("&" in aval or re.sub(r"[\x00-\x20]+", "", aval).lower().startswith(("javascript:", "vbscript:", "data:"))):
+                    return u.inv(tid, "E_SVG_SCRIPT")
+                el_attrs[aname.lower()] = aval
+            if attrs is None: attrs = el_attrs
+            if not self_close: stack.append(tname)
+        if not root_seen or stack or attrs is None:
             return u.inv(tid, "E_SVG_BAD")
-        if re.search(r"<\s*(?:[A-Za-z_][\w.-]*:)?(?:script|foreignObject)\b", s, re.I):
-            return u.inv(tid, "E_SVG_SCRIPT")
-        if re.search(r"\bon[a-z]+\s*=", s, re.I):
-            return u.inv(tid, "E_SVG_EVENT")
-        for um in re.finditer(r"\b(?:[A-Za-z_][\w.-]*:)?(?:href|src)\s*=\s*(?:\"([^\"]*)\"|'([^']*)'|([^\s>]+))", s, re.I):
-            uv = um.group(1) if um.group(1) is not None else (um.group(2) if um.group(2) is not None else um.group(3))
-            norm_u = re.sub(r"[\x00-\x20]+", "", uv).lower()
-            if "&#" in norm_u or norm_u.startswith(("javascript:", "vbscript:", "data:")):
-                return u.inv(tid, "E_SVG_SCRIPT")
-        m = re.search(r"<svg\b([^>]*)>", s, re.I | re.S)
-        if not m:
-            return u.inv(tid, "E_SVG_NO_ROOT")
-        attrs = {}
-        for a in re.finditer(r"([A-Za-z_:][-A-Za-z0-9_:.]*)\s*=\s*(?:\"([^\"]*)\"|'([^']*)'|([^\s>]+))", m.group(1)):
-            val = a.group(2) if a.group(2) is not None else (a.group(3) if a.group(3) is not None else a.group(4))
-            attrs[a.group(1).lower()] = val
         vb = attrs.get("viewbox")
         if vb is None:
             return u.inv(tid, "E_SVG_NO_VIEWBOX")
