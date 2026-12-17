@@ -903,12 +903,37 @@ def _init_b1():
         pay = {"common": F(0), "seed": F(0), "a": F(0), "b": F(0)}
         rem = F(x)
         caps = {"common": None}
-        parts = {}
+        def _wf(ch):
+            py, rm, cp = {"common": F(0), "seed": F(0), "a": F(0), "b": F(0)}, F(x), {"common": None, "seed": None, "a": None, "b": None}
+            for c in ("b", "a", "seed"):
+                if ch[c]:
+                    ca = F(inv[c] * cap[c], 100) if cap[c] > 0 else None
+                    am = min(F(inv[c] * mult[c], 100), ca) if ca is not None else F(inv[c] * mult[c], 100)
+                    pd = min(am, rm); py[c] += pd; rm -= pd; cp[c] = max(F(0), ca - pd) if ca is not None else None
+            ac = [c for c in ("common", "seed", "a", "b") if sh[c] > 0]
+            for _ in range(32):
+                ts = sum(sh[c] for c in ac)
+                if rm <= 0 or ts <= 0: break
+                sp, nx, ct = F(0), [], False
+                for c in ac:
+                    tv, cb = rm * F(sh[c], ts), cp[c]
+                    if cb is not None and tv >= cb: py[c] += cb; sp += cb; cp[c] = F(0); ct = True
+                    else: py[c] += tv; sp += tv; cp[c] = (cb - tv) if cb is not None else None; nx.append(c)
+                rm -= sp
+                if not ct: break
+                ac = [c for c in nx if sh[c] > 0]
+            if rm > 0: py["common"] += rm
+            return py
+        parts = {c: (inv[c] > 0) for c in ("b", "a", "seed")}
+        for _ in range(4):
+            cur, chg = _wf(parts), False
+            for c in ("b", "a", "seed"):
+                if parts[c] and cap[c] > 0 and _wf({**parts, c: False})[c] > cur[c]:
+                    parts[c] = False; chg = True; break
+            if not chg: break
         for k in ("b", "a", "seed"):
             pref = F(inv[k] * mult[k], 100)
-            conv = F(x * sh[k], total_sh)
-            part = pref > conv
-            parts[k] = part
+            part = parts[k]
             if part:
                 amt = pref
                 if cap[k] > 0:
@@ -1129,9 +1154,8 @@ def _init_b2():
             if b > 0: allocs.append(u.div_he(b * v["ic"], 10000))
             elif b < 0: allocs.append(-u.div_he((-b) * v["id"], 10000))
             else: allocs.append(0)
-        pos = sum(b for b in (v["b1"], v["b2"], v["b3"]) if b > 0)
-        neg = sum(-b for b in (v["b1"], v["b2"], v["b3"]) if b < 0)
-        bank = u.div_he(pos * v["pc"], 10000) - u.div_he(neg * v["pd"], 10000)
+        net = v["b1"] + v["b2"] + v["b3"]
+        bank = u.div_he(net * v["pc"], 10000) if net > 0 else (-u.div_he((-net) * v["pd"], 10000) if net < 0 else 0)
         net_ic = allocs[0] + allocs[1] + allocs[2]
         return {"task_id": tid, "status": "valid", "alloc_1": allocs[0], "alloc_2": allocs[1], "alloc_3": allocs[2], "bank_net": bank, "treasury_residual": bank - net_ic}
 

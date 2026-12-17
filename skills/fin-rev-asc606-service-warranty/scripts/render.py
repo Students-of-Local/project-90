@@ -883,7 +883,7 @@ def _r_fin_rev_asc606_var_consid_constr(tid, d, u):
                 best = pv[i]
                 idx = i
         raw = av[idx]
-    constrained = raw if raw > floor else floor
+    constrained = raw if raw < floor else floor
     return {"task_id": tid, "status": "valid", "method": method, "raw_variable_cents": raw, "constrained_variable_cents": constrained, "transaction_price_cents": fixed + constrained}
 
 def _r_fin_saas_bookings_billings_rev(tid, d, u):
@@ -1123,21 +1123,21 @@ def _r_fin_tax_401k_adp_acp_nondiscrim(tid, d, u):
     h_acp = u.div_he(hmatch * 10000, hcomp)
     n_acp = u.div_he(nmatch * 10000, ncomp)
     adp_allow = n_adp + 200
-    if n_adp * 2 > adp_allow:
+    if n_adp * 2 < adp_allow:
         adp_allow = n_adp * 2
     acp_allow = n_acp + 200
-    if n_acp * 2 > acp_allow:
+    if n_acp * 2 < acp_allow:
         acp_allow = n_acp * 2
     adp_pass = h_adp <= adp_allow
     acp_pass = h_acp <= acp_allow
     ex_def = 0
     if not adp_pass:
-        ex_def = hdef - (hcomp * adp_allow) // 10000
+        ex_def = hdef - u.div_he(hcomp * adp_allow, 10000)
         if ex_def < 0:
             ex_def = 0
     ex_match = 0
     if not acp_pass:
-        ex_match = hmatch - (hcomp * acp_allow) // 10000
+        ex_match = hmatch - u.div_he(hcomp * acp_allow, 10000)
         if ex_match < 0:
             ex_match = 0
     return {"task_id": tid, "status": "valid", "hce_count": hc, "nhce_count": nc,
@@ -1168,7 +1168,7 @@ def _r_fin_tax_5500_late_401k_vfcp(tid, d, u):
         late = 0
     if late > 0:
         interest = u.div_he(amt * rate * late, 3650000)
-        tax = u.div_he(amt * 1500, 10000)
+        tax = u.div_he(interest * 1500, 10000)
     else:
         interest = 0
         tax = 0

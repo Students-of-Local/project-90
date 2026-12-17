@@ -879,13 +879,39 @@ def _init_b1():
         payout = {"common": F(0), "seed": F(0), "a": F(0), "b": F(0)}
         remain = F(x)
         ceiling = {"common": None, "seed": None, "a": None, "b": None}
-        flags = {}
+        def _sim_c(ch):
+            py, rm, cp = {"common": F(0), "seed": F(0), "a": F(0), "b": F(0)}, F(x), {"common": None, "seed": None, "a": None, "b": None}
+            for c in ("b", "a", "seed"):
+                ci, cs_, cm, cc = data[c]
+                if ch[c]:
+                    ca = F(ci * cc, 100) if cc > 0 else None
+                    am = min(F(ci * cm, 100), ca) if ca is not None else F(ci * cm, 100)
+                    pd = min(am, rm); py[c] += pd; rm -= pd; cp[c] = max(F(0), ca - pd) if ca is not None else None
+            ac = [c for c in ("common", "seed", "a", "b") if shares[c] > 0]
+            for _ in range(32):
+                ts = sum(shares[c] for c in ac)
+                if rm <= 0 or ts <= 0: break
+                sp, nx, ct = F(0), [], False
+                for c in ac:
+                    tv, cb = rm * F(shares[c], ts), cp[c]
+                    if cb is not None and tv >= cb: py[c] += cb; sp += cb; cp[c] = F(0); ct = True
+                    else: py[c] += tv; sp += tv; cp[c] = (cb - tv) if cb is not None else None; nx.append(c)
+                rm -= sp
+                if not ct: break
+                ac = [c for c in nx if shares[c] > 0]
+            if rm > 0: py["common"] += rm
+            return py
+        flags = {c: (data[c][0] > 0) for c in ("b", "a", "seed")}
+        for _ in range(4):
+            cur, chg = _sim_c(flags), False
+            for c in ("b", "a", "seed"):
+                if flags[c] and data[c][3] > 0 and _sim_c({**flags, c: False})[c] > cur[c]:
+                    flags[c] = False; chg = True; break
+            if not chg: break
         for k in ("b", "a", "seed"):
             iv, sv, mv, cv = data[k]
             preference = F(iv * mv, 100)
-            convert_val = F(x * sv, tot_sh)
-            if preference > convert_val:
-                flags[k] = True
+            if flags[k]:
                 take = preference
                 cap_q = F(iv * cv, 100) if cv > 0 else None
                 if cap_q is not None and take > cap_q:
@@ -1112,9 +1138,8 @@ def _init_b2():
         one = u.div_he(w["b1"] * w["ic"], 10000) if w["b1"] > 0 else (-u.div_he((-w["b1"]) * w["id"], 10000) if w["b1"] < 0 else 0)
         two = u.div_he(w["b2"] * w["ic"], 10000) if w["b2"] > 0 else (-u.div_he((-w["b2"]) * w["id"], 10000) if w["b2"] < 0 else 0)
         three = u.div_he(w["b3"] * w["ic"], 10000) if w["b3"] > 0 else (-u.div_he((-w["b3"]) * w["id"], 10000) if w["b3"] < 0 else 0)
-        positive = sum(b for b in (w["b1"], w["b2"], w["b3"]) if b > 0)
-        overdraft = sum(-b for b in (w["b1"], w["b2"], w["b3"]) if b < 0)
-        bank_net = u.div_he(positive * w["pc"], 10000) - u.div_he(overdraft * w["pd"], 10000)
+        net_pool = w["b1"] + w["b2"] + w["b3"]
+        bank_net = u.div_he(net_pool * w["pc"], 10000) if net_pool > 0 else (-u.div_he((-net_pool) * w["pd"], 10000) if net_pool < 0 else 0)
         ic_net = one + two + three
         return {"task_id": tid, "status": "valid", "alloc_1": one, "alloc_2": two, "alloc_3": three, "bank_net": bank_net, "treasury_residual": bank_net - ic_net}
 

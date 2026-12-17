@@ -72,5 +72,36 @@ class TestSkillCheck(unittest.TestCase):
         self.assertEqual(C.check_runtime(raw_dup, json.dumps(out_dup)), [])
         self.assertEqual(out_dup["status"], "invalid")
 
+    def test_r2_adp_acp_var_consid_and_vfcp_controls(self) -> None:
+        # 1. 401(k) ADP/ACP lesser-of cap (min(n+200, 2*n)) + div_he excess
+        tid1 = "fin-tax-401k-adp-acp-nondiscrim"
+        rk1 = next(k for k, v in R.KEY_TO_TASK.items() if v == tid1)
+        obj1 = {rk1: {"employees": [
+            {"id": "e1", "hce": True, "comp_cents": 10000000, "def_cents": 800000, "match_cents": 300000},
+            {"id": "e2", "hce": False, "comp_cents": 5000000, "def_cents": 250000, "match_cents": 100000},
+        ]}}
+        out1 = json.loads(R.render(json.dumps({"handler": tid1, "input": obj1})))
+        self.assertEqual(C.check_runtime(json.dumps(obj1), json.dumps(out1)), [])
+        self.assertFalse(out1["adp_pass"])
+        self.assertEqual(out1["excess_deferral_cents"], 100000)
+
+        # 2. ASC 606 variable consideration downward constraint min(raw, floor)
+        tid2 = "fin-rev-asc606-var-consid-constr"
+        rk2 = next(k for k, v in R.KEY_TO_TASK.items() if v == tid2)
+        obj2 = {rk2: {"method": "expected_value", "fixed_cents": 100000, "prob_bps": [5000, 5000], "amounts_cents": [0, 100000], "constraint_floor_cents": 20000}}
+        out2 = json.loads(R.render(json.dumps({"handler": tid2, "input": obj2})))
+        self.assertEqual(C.check_runtime(json.dumps(obj2), json.dumps(out2)), [])
+        self.assertEqual(out2["constrained_variable_cents"], 20000)
+        self.assertEqual(out2["transaction_price_cents"], 120000)
+
+        # 3. VFCP 15% excise tax on lost earnings (interest), not principal
+        tid3 = "fin-tax-5500-late-401k-vfcp"
+        rk3 = next(k for k, v in R.KEY_TO_TASK.items() if v == tid3)
+        obj3 = {rk3: {"deduction_date": "2025-01-10", "deposit_date": "2025-01-20", "amount_cents": 10000000, "annual_rate_bps": 800, "grace_days": 5}}
+        out3 = json.loads(R.render(json.dumps({"handler": tid3, "input": obj3})))
+        self.assertEqual(C.check_runtime(json.dumps(obj3), json.dumps(out3)), [])
+        self.assertEqual(out3["interest_cents"], 10959)
+        self.assertEqual(out3["excise_tax_cents"], 1644)
+
 if __name__ == "__main__":
     unittest.main()

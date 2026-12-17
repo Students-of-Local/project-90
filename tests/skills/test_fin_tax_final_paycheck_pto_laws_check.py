@@ -67,5 +67,14 @@ class TestSkillCheck(unittest.TestCase):
         self.assertEqual(C.check_runtime(raw_dup, json.dumps(out_dup)), [])
         self.assertEqual(out_dup["status"], "invalid")
 
+    def test_r2_ccpa_garnishment_priority_stacking(self) -> None:
+        tid = "fin-tax-garnishment-ccpa-caps"
+        rk = next(k for k, v in R.KEY_TO_TASK.items() if v == tid)
+        obj = {rk: {"gross": 300000, "tax": 50000, "cap": 55, "support": 80000, "creditor": 60000, "levy": 30000, "exempt": 35000}}
+        out = json.loads(R.render(json.dumps({"handler": tid, "input": obj})))
+        self.assertEqual(C.check_runtime(json.dumps(obj), json.dumps(out)), [])
+        self.assertEqual(out["support_w"], 80000)
+        self.assertEqual(out["creditor_w"], 0)
+
 if __name__ == "__main__":
     unittest.main()

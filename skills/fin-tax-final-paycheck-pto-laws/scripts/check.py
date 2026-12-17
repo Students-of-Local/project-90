@@ -687,10 +687,7 @@ def _init_b1():
         dis = g - t
         sc = u.div_he(dis * c, 100)
         sw = min(s, sc)
-        cc = u.div_he(dis * 25, 100)
-        left = dis - sw
-        if cc > left:
-            cc = left
+        cc = u.div_he(dis * 25, 100) - sw
         if cc < 0:
             cc = 0
         cw = min(r, cc)

@@ -688,10 +688,7 @@ def _init_b1():
         disp = gross - tax
         sup_cap = u.div_he(disp * cap, 100)
         sup_w = support if support < sup_cap else sup_cap
-        cred_cap = u.div_he(disp * 25, 100)
-        room = disp - sup_w
-        if cred_cap > room:
-            cred_cap = room
+        cred_cap = u.div_he(disp * 25, 100) - sup_w
         if cred_cap < 0:
             cred_cap = 0
         cred_w = creditor if creditor < cred_cap else cred_cap

@@ -68,5 +68,33 @@ class TestSkillCheck(unittest.TestCase):
             with self.assertRaises(ValueError):
                 R.render(env)
 
+    def test_r2_waterfall_monotonicity_and_notional_pool_netting(self) -> None:
+        # 1. Waterfall: monotone across 399996 -> 400000 and post-senior A conversion check
+        tid1 = "fin-tres-exit-liq-pref-waterfall"
+        rk1 = next(k for k, v in R.KEY_TO_TASK.items() if v == tid1)
+        o1a = {rk1: {"x": 399996, "si": 100000, "ss": 250, "sm": 100, "sc": 300, "ai": 0, "ash": 0, "am": 100, "ac": 0, "bi": 0, "bsh": 0, "bm": 100, "bc": 0, "cs": 750}}
+        o1b = {rk1: {"x": 400000, "si": 100000, "ss": 250, "sm": 100, "sc": 300, "ai": 0, "ash": 0, "am": 100, "ac": 0, "bi": 0, "bsh": 0, "bm": 100, "bc": 0, "cs": 750}}
+        r1a = json.loads(R.render(json.dumps({"handler": tid1, "input": o1a})))
+        r1b = json.loads(R.render(json.dumps({"handler": tid1, "input": o1b})))
+        self.assertEqual(C.check_runtime(json.dumps(o1a), json.dumps(r1a)), [])
+        self.assertEqual(C.check_runtime(json.dumps(o1b), json.dumps(r1b)), [])
+        self.assertEqual(r1a["seed_cents"], 174999)
+        self.assertEqual(r1b["seed_cents"], 175000)
+        self.assertEqual(r1b["seed_participates"], 1)
+        o1c = {rk1: {"x": 1000000, "si": 0, "ss": 0, "sm": 100, "sc": 0, "ai": 300000, "ash": 500, "am": 100, "ac": 100, "bi": 600000, "bsh": 100, "bm": 100, "bc": 100, "cs": 400}}
+        r1c = json.loads(R.render(json.dumps({"handler": tid1, "input": o1c})))
+        self.assertEqual(C.check_runtime(json.dumps(o1c), json.dumps(r1c)), [])
+        self.assertEqual(r1c["a_cents"], 300000)
+        self.assertEqual(r1c["b_cents"], 600000)
+
+        # 2. Notional pool: zero net pool -> bank_net == 0
+        tid2 = "fin-tres-notional-pool-ic-int"
+        rk2 = next(k for k, v in R.KEY_TO_TASK.items() if v == tid2)
+        o2 = {rk2: {"as_of": "2025-03-31", "b1": 1000000, "b2": -1000000, "b3": 0, "pc": 200, "pd": 800, "ic": 300, "id": 600}}
+        r2 = json.loads(R.render(json.dumps({"handler": tid2, "input": o2})))
+        self.assertEqual(C.check_runtime(json.dumps(o2), json.dumps(r2)), [])
+        self.assertEqual(r2["bank_net"], 0)
+        self.assertEqual(r2["treasury_residual"], 30000)
+
 if __name__ == "__main__":
     unittest.main()
