@@ -75,5 +75,16 @@ class TestSkillCheck(unittest.TestCase):
         self.assertFalse(out["deterministic"])
         self.assertEqual(C.check_runtime(raw, json.dumps(out)), [])
 
+    def test_vpat_wcag22_level_a_142_vs_aaa_2412(self) -> None:
+        raw_ok = json.dumps({"vpat-wcag-evidence-table": {"findings": [{"criterion": "1.4.2", "status": "pass"}]}}, separators=(",", ":"))
+        out_ok = json.loads(R.render(json.dumps({"handler": "vpat-wcag-evidence-table", "input": json.loads(raw_ok)})))
+        self.assertEqual(out_ok["status"], "valid")
+        self.assertEqual(out_ok["counts"], {"Supports": 1, "Partial": 0, "Not": 0})
+        self.assertEqual(C.check_runtime(raw_ok, json.dumps(out_ok)), [])
+        raw_aaa = json.dumps({"vpat-wcag-evidence-table": {"findings": [{"criterion": "2.4.12", "status": "pass"}]}}, separators=(",", ":"))
+        out_aaa = json.loads(R.render(json.dumps({"handler": "vpat-wcag-evidence-table", "input": json.loads(raw_aaa)})))
+        self.assertEqual(out_aaa["status"], "invalid")
+        self.assertEqual(C.check_runtime(raw_aaa, json.dumps(out_aaa)), [])
+
 if __name__ == "__main__":
     unittest.main()
