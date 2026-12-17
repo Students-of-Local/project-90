@@ -737,10 +737,14 @@ def _c_punch_list_trade_route(tid, d, u):
     open_count = sum(1 for row in rows if row[4] is False)
     ordered = sorted(rows, key=lambda x: (x[2], x[0]))
     items = []
+    def _esc(cell):
+        if "," in cell or '"' in cell or "\r" in cell or "\n" in cell:
+            return '"' + cell.replace('"', '""') + '"'
+        return cell
     lines = ["id,room,trade,priority,done"]
     for x in ordered:
         items.append([x[0], x[1], x[2], x[3], x[4]])
-        lines.append(",".join([x[0], x[1], x[2], x[3], "true" if x[4] else "false"]))
+        lines.append(",".join([_esc(x[0]), _esc(x[1]), _esc(x[2]), _esc(x[3]), "true" if x[4] else "false"]))
     return {
         "task_id": tid, "status": "valid", "item_count": len(rows),
         "open_count": open_count, "trade_counts": counts,

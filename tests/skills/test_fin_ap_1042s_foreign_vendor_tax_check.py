@@ -58,5 +58,16 @@ class TestSkillCheck(unittest.TestCase):
                 pc = subprocess.run([sys.executable, str(SKILL_DIR / "scripts" / "check.py"), "--mode", mode, "--case", str(cf), "--output", str(of)], capture_output=True, text=True, check=True)
                 self.assertEqual(pc.stdout.strip(), "PASS")
 
+    def test_commission_split_zero_bp_never_gets_plug_control(self) -> None:
+        # 50/50/0 split on 3 cents and 1 cent must keep channel_cents == 0 and non-negative buckets
+        for cents, exp_ae, exp_se in ((3, 2, 1), (1, 1, 0)):
+            raw = json.dumps({"fin-ar-cash-collected-commiss": {"ae_bp": 5000, "se_bp": 5000, "channel_bp": 0, "receipts": [{"receipt_id": "R1", "collected_cents": cents, "writeoff_cents": 0, "credit_memo_cents": 0, "cleared": True}]}})
+            out = json.loads(R.render(json.dumps({"handler": "fin-ar-cash-collected-commiss", "input": json.loads(raw)})))
+            self.assertEqual(C.check_runtime(raw, json.dumps(out)), [])
+            self.assertEqual(out["ae_cents"], exp_ae)
+            self.assertEqual(out["se_cents"], exp_se)
+            self.assertEqual(out["channel_cents"], 0)
+            self.assertTrue(out["tie_ok"])
+
 if __name__ == "__main__":
     unittest.main()

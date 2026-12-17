@@ -1560,10 +1560,20 @@ def _init_b3():
                 if n < 0:
                     return u.inv(tid, "BAD_ROW")
                 base += n
-        ae = u.div_he(base * a, 10000)
-        se = u.div_he(base * s, 10000)
-        ch = base - ae - se
-        return {"task_id": tid, "status": "valid", "commissionable_cents": base, "ae_cents": ae, "se_cents": se, "channel_cents": ch, "tie_ok": True}
+        weights = (a, s, c)
+        alloc = [0, 0, 0]
+        order = []
+        for idx, w in enumerate(weights):
+            quot, rem = divmod(base * w, 10000)
+            alloc[idx] = quot
+            if w > 0:
+                order.append((rem, idx))
+        rem_cents = base - sum(alloc)
+        order.sort(key=lambda pair: (-pair[0], pair[1]))
+        for k in range(rem_cents):
+            alloc[order[k][1]] += 1
+        ae, se, ch = alloc
+        return {"task_id": tid, "status": "valid", "commissionable_cents": base, "ae_cents": ae, "se_cents": se, "channel_cents": ch, "tie_ok": ae + se + ch == base}
 
     def fn_check_margin(tid, d, u):
         if not isinstance(d, dict):

@@ -1497,10 +1497,20 @@ def _init_b3():
                 if net < 0:
                     return u.inv(tid, "BAD_ROW")
                 base += net
-        ae = u.div_he(base * ae_bp, 10000)
-        se = u.div_he(base * se_bp, 10000)
-        ch = base - ae - se
-        return {"task_id": tid, "status": "valid", "commissionable_cents": base, "ae_cents": ae, "se_cents": se, "channel_cents": ch, "tie_ok": True}
+        bps = (ae_bp, se_bp, ch_bp)
+        shares = [0, 0, 0]
+        rems = []
+        for idx, bp in enumerate(bps):
+            q, r = divmod(base * bp, 10000)
+            shares[idx] = q
+            if bp > 0:
+                rems.append((r, idx))
+        left = base - sum(shares)
+        rems.sort(key=lambda item: (-item[0], item[1]))
+        for k in range(left):
+            shares[rems[k][1]] += 1
+        ae, se, ch = shares
+        return {"task_id": tid, "status": "valid", "commissionable_cents": base, "ae_cents": ae, "se_cents": se, "channel_cents": ch, "tie_ok": ae + se + ch == base}
 
     def fn_render_margin(tid, d, u):
         if not isinstance(d, dict):

@@ -743,9 +743,13 @@ def _r_punch_list_trade_route(tid, d, u):
             open_count += 1
     ordered = sorted(rows, key=lambda x: (x[2], x[0]))
     items = [[x[0], x[1], x[2], x[3], x[4]] for x in ordered]
+    def _qcsv(val):
+        if any(ch in val for ch in (",", '"', "\r", "\n")):
+            return '"' + val.replace('"', '""') + '"'
+        return val
     lines = ["id,room,trade,priority,done"]
     for x in ordered:
-        lines.append(x[0] + "," + x[1] + "," + x[2] + "," + x[3] + "," + ("true" if x[4] else "false"))
+        lines.append(",".join([_qcsv(x[0]), _qcsv(x[1]), _qcsv(x[2]), _qcsv(x[3]), "true" if x[4] else "false"]))
     return {
         "task_id": tid, "status": "valid", "item_count": len(rows),
         "open_count": open_count, "trade_counts": counts,
