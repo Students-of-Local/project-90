@@ -1513,7 +1513,7 @@ def _init_b3():
                 return u.inv(tid, "bad_primary")
             pvals.append(val)
         for item in sec:
-            val = u.int_in(item, 10, 100000)
+            val = u.int_in(item, 1, 100000)
             if val is None:
                 return u.inv(tid, "bad_secondary")
             svals.append(val)

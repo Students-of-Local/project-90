@@ -66,5 +66,14 @@ class TestSkillCheck(unittest.TestCase):
             self.assertTrue(out_null["missing"], msg=tid)
             self.assertEqual(out_null, out_empty, msg=tid)
 
+    def test_split_sample_accepts_low_range_secondary_values(self) -> None:
+        for p, s, mb, exp_bp in (([5], [5], 500, 0), ([10], [9], 1000, 1000)):
+            inp = {"med-lab-proficiency-split-sample": {"primary": p, "secondary": s, "max_bp": mb}}
+            raw = json.dumps(inp, separators=(",", ":"))
+            out = R.render(json.dumps({"handler": "med-lab-proficiency-split-sample", "input": inp}, separators=(",", ":")))
+            self.assertEqual(C.check_runtime(raw, out), [])
+            doc = json.loads(out)
+            self.assertEqual((doc["status"], doc["max_diff_bp"], doc["within_bounds"]), ("valid", exp_bp, True))
+
 if __name__ == "__main__":
     unittest.main()

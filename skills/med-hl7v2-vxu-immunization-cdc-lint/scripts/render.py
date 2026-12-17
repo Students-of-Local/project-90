@@ -1460,7 +1460,7 @@ def _init_b3():
                 return u.inv(tid, "bad_primary")
             pv.append(v)
         for x in s:
-            v = u.int_in(x, 10, 100000)
+            v = u.int_in(x, 1, 100000)
             if v is None:
                 return u.inv(tid, "bad_secondary")
             sv.append(v)

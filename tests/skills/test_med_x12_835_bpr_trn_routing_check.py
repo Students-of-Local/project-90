@@ -72,5 +72,17 @@ class TestSkillCheck(unittest.TestCase):
             self.assertTrue(out_null["missing"], msg=tid)
             self.assertEqual(out_null, out_empty, msg=tid)
 
+    def test_dtp_causality_enforces_range_ends_and_dtp_434(self) -> None:
+        bad_cases = [
+            {"birth": "19800101", "dtp_431": "20250101", "dtp_435": "20250102", "dtp_472": "20250103-20250201", "dtp_096": "20250105", "bht04": "20250110"},
+            {"birth": "19800101", "dtp_431": "20250101", "dtp_435": "20250102", "dtp_472": "20250103-20250104", "dtp_096": "20250105", "bht04": "20250110", "dtp_434": "19000101-20991231"},
+        ]
+        for payload in bad_cases:
+            inp = {"med-x12-837-dtp-causality": payload}
+            raw = json.dumps(inp, separators=(",", ":"))
+            out = R.render(json.dumps({"handler": "med-x12-837-dtp-causality", "input": inp}, separators=(",", ":")))
+            self.assertEqual(C.check_runtime(raw, out), [])
+            self.assertEqual(json.loads(out), {"error": "date_order", "status": "invalid", "task_id": "med-x12-837-dtp-causality"})
+
 if __name__ == "__main__":
     unittest.main()

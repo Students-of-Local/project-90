@@ -1188,36 +1188,32 @@ def _init_b2():
                 y = cdate(halves[1])
                 if x is None or y is None or x > y:
                     return None
-                return x
-            return cdate(s)
+                return (x, y)
+            single = cdate(s)
+            return None if single is None else (single, single)
         bdate = cdate(d.get("birth"))
         tdate = cdate(d.get("bht04"))
         if bdate is None or tdate is None:
             return u.inv(tid, "bad_date")
+        stmt_span = None
         if "dtp_434" in d and d.get("dtp_434") is not None and len(d.get("dtp_434").strip()) > 0:
-            r = d.get("dtp_434").strip()
-            if "-" in r:
-                halves = r.split("-")
-                if len(halves) != 2:
-                    return u.inv(tid, "bad_date")
-                x = cdate(halves[0])
-                y = cdate(halves[1])
-                if x is None or y is None or x > y:
-                    return u.inv(tid, "bad_date")
-            elif cdate(r) is None:
+            stmt_span = qdate(d.get("dtp_434"))
+            if stmt_span is None:
                 return u.inv(tid, "bad_date")
         ordered = []
         for key in ("dtp_431", "dtp_435", "dtp_472", "dtp_096"):
-            dt = qdate(d.get(key))
-            if dt is None:
+            span = qdate(d.get(key))
+            if span is None:
                 return u.inv(tid, "bad_date")
-            ordered.append(dt)
+            ordered.append(span)
         prev = bdate
-        for dt in ordered:
-            if prev > dt:
+        for lo, hi in ordered:
+            if prev > lo or hi > tdate:
                 return u.inv(tid, "date_order")
-            prev = dt
-        if prev > tdate:
+            prev = lo
+        if ordered[2][1] > ordered[3][1]:
+            return u.inv(tid, "date_order")
+        if stmt_span is not None and (stmt_span[0] < bdate or stmt_span[1] > tdate):
             return u.inv(tid, "date_order")
         return {"task_id": tid, "status": "valid", "dates_ok": True}
 

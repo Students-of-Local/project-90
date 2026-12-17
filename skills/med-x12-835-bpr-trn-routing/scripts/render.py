@@ -1161,36 +1161,32 @@ def _init_b2():
                 b = pdate(parts[1])
                 if a is None or b is None or a > b:
                     return None
-                return a
-            return pdate(s)
+                return (a, b)
+            dt = pdate(s)
+            return None if dt is None else (dt, dt)
         birth = pdate(d.get("birth"))
         bht = pdate(d.get("bht04"))
         if birth is None or bht is None:
             return u.inv(tid, "bad_date")
+        dtp434 = None
         if "dtp_434" in d and d.get("dtp_434") is not None and d.get("dtp_434").strip():
-            r = d.get("dtp_434").strip()
-            if "-" in r:
-                parts = r.split("-")
-                if len(parts) != 2:
-                    return u.inv(tid, "bad_date")
-                a = pdate(parts[0])
-                b = pdate(parts[1])
-                if a is None or b is None or a > b:
-                    return u.inv(tid, "bad_date")
-            elif pdate(r) is None:
+            dtp434 = pdtp(d.get("dtp_434"))
+            if dtp434 is None:
                 return u.inv(tid, "bad_date")
         seq = []
         for k in ("dtp_431", "dtp_435", "dtp_472", "dtp_096"):
-            dt = pdtp(d.get(k))
-            if dt is None:
+            rng = pdtp(d.get(k))
+            if rng is None:
                 return u.inv(tid, "bad_date")
-            seq.append(dt)
+            seq.append(rng)
         prev = birth
-        for dt in seq:
-            if prev > dt:
+        for st, en in seq:
+            if prev > st or en > bht:
                 return u.inv(tid, "date_order")
-            prev = dt
-        if prev > bht:
+            prev = st
+        if seq[2][1] > seq[3][1]:
+            return u.inv(tid, "date_order")
+        if dtp434 is not None and (dtp434[0] < birth or dtp434[1] > bht):
             return u.inv(tid, "date_order")
         return {"task_id": tid, "status": "valid", "dates_ok": True}
 
