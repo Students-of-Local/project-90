@@ -64,5 +64,30 @@ class TestSkillCheck(unittest.TestCase):
             out = R.render(probe_env)
             self.assertEqual(C.check_runtime(probe_obj["input"], out), [])
 
+    def test_r1_optout_tieout_multiset_and_url_link_controls(self) -> None:
+        # 1. Opt-out cross-CRM sync flags opted-out contact still in active_profiles
+        o1 = {"cx-optout-cross-crm-sync": {"salesforce_optouts": ["a@x.com"], "hubspot_optouts": [], "outreach_optouts": [], "active_profiles": ["a@x.com"]}}
+        r1 = json.loads(R.render(json.dumps({"handler": "cx-optout-cross-crm-sync", "input": o1})))
+        self.assertEqual(C.check_runtime(json.dumps(o1), json.dumps(r1)), [])
+        self.assertEqual(r1["missing"], ["a@x.com"])
+        self.assertFalse(r1["ok"])
+
+        # 2. Orderform vs CRM multiset variance (dropping SKU A from [A,B] -> variance 1, not 2)
+        o2 = {"cx-orderform-opp-prod-tieout": {
+            "signed": [{"sku": "A", "qty": 1, "start": "2026-01-01", "end": "2026-12-31", "cents": 100}, {"sku": "B", "qty": 1, "start": "2026-01-01", "end": "2026-12-31", "cents": 200}],
+            "crm": [{"sku": "B", "qty": 1, "start": "2026-01-01", "end": "2026-12-31", "cents": 200}],
+        }}
+        r2 = json.loads(R.render(json.dumps({"handler": "cx-orderform-opp-prod-tieout", "input": o2})))
+        self.assertEqual(C.check_runtime(json.dumps(o2), json.dumps(r2)), [])
+        self.assertEqual(r2["variance"], 1)
+        self.assertFalse(r2["ok"])
+
+        # 3. Outbound copy link count does not double-count https://www. and handles U+017F cleanly
+        o3 = {"cx-outbound-copy-spam-lint": {"template": "See https://www.a.com and https://www.b.com"}}
+        r3 = json.loads(R.render(json.dumps({"handler": "cx-outbound-copy-spam-lint", "input": o3})))
+        self.assertEqual(C.check_runtime(json.dumps(o3), json.dumps(r3)), [])
+        self.assertEqual(r3["link_count"], 2)
+        self.assertTrue(r3["ok"])
+
 if __name__ == "__main__":
     unittest.main()

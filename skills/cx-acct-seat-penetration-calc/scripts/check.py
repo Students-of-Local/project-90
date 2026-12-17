@@ -1054,7 +1054,7 @@ def _init_b2():
                 cur.add(email)
             parsed.append(cur)
         all_opt = parsed[0].union(parsed[1], parsed[2])
-        missing = sorted(parsed[3].difference(all_opt))
+        missing = sorted(parsed[3].intersection(all_opt))
         return {"task_id": tid, "status": "valid", "union_count": len(all_opt), "missing": missing, "ok": len(missing) == 0}
 
     def fn_check_orderform_opp_prod_tieout(tid, d, u):
@@ -1085,12 +1085,10 @@ def _init_b2():
                     return u.inv(tid, "bad_input")
                 rows.append((sku, qty, sd, ed, cents))
             sides.append(sorted(rows))
+        from collections import Counter
         a, b = sides
-        var = abs(len(a) - len(b))
-        lim = min(len(a), len(b))
-        for i in range(lim):
-            if a[i] != b[i]:
-                var += 1
+        ca, cb = Counter(a), Counter(b)
+        var = sum((ca - cb).values()) + sum((cb - ca).values())
         return {"task_id": tid, "status": "valid", "ok": a == b, "signed_count": len(a), "crm_count": len(b), "variance": var}
 
     def fn_check_outbound_copy_spam_lint(tid, d, u):
@@ -1101,9 +1099,10 @@ def _init_b2():
         t = d.get("template")
         if not isinstance(t, str) or len(t) > 20000:
             return u.inv(tid, "bad_input")
+        import re
         words = len(t.split())
         low = t.lower()
-        links = low.count("http://") + low.count("https://") + low.count("www.")
+        links = len(re.findall(r"(?:https?://(?:www\.)?|(?<![:/])\bwww\.)", t, flags=re.IGNORECASE | re.ASCII))
         has_token = False
         pos = t.find("{{")
         while pos != -1 and not has_token:

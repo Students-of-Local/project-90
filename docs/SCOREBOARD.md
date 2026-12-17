@@ -33,7 +33,7 @@
 | `crm-lead-qualify` | `business-ops` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 0/36 (0.0%) | 36/36 (100.0%) | +100.0 pp | 0 | 1.00 | 225.4 tok/s | **P90 CERTIFIED (0 failures)** |
 | `cron-schedule-audit` | `devops-sysadmin` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/54 (0.0%) | 54/54 (100.0%) | +100.0 pp | 0 | 1.00 | 40.0 tok/s | **P90 CERTIFIED (0 failures)** |
 | `csv-table-normalize` | `data-extract` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/48 (0.0%) | 48/48 (100.0%) | +100.0 pp | 0 | 1.00 | 112.8 tok/s | **P90 CERTIFIED (0 failures)** |
-| `cx-acct-seat-penetration-calc` | `sales-revops-crm` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 0/120 (0.0%) | 120/120 (100.0%) | +100.0 pp | 0 | 1.00 | 87.0 tok/s | **P90 CERTIFIED (0 failures)** |
+| `cx-acct-seat-penetration-calc` | `sales-revops-crm` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 0/120 (0.0%) | 120/120 (100.0%) | +100.0 pp | 0 | 1.00 | 190.8 tok/s | **P90 CERTIFIED (0 failures)** |
 | `cx-ai-eval-release-gate` | `product-pm-ops` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/180 (0.0%) | 180/180 (100.0%) | +100.0 pp | 0 | 1.00 | 34.7 tok/s | **P90 CERTIFIED (0 failures)** |
 | `cx-auction-lot-settlement-calc` | `ecommerce-retail` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 0/120 (0.0%) | 120/120 (100.0%) | +100.0 pp | 0 | 1.00 | 160.7 tok/s | **P90 CERTIFIED (0 failures)** |
 | `cx-booth-badge-mql-sla-track` | `marketing-seo-growth` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/180 (0.0%) | 180/180 (100.0%) | +100.0 pp | 0 | 1.24 | 35.0 tok/s | **P90 CERTIFIED (0 failures)** |
@@ -118,7 +118,7 @@
 | `leg-pci-asv-quarterly-scan` | `legal-compliance-security` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/180 (0.0%) | 180/180 (100.0%) | +100.0 pp | 0 | 1.00 | 24.0 tok/s | **P90 CERTIFIED (0 failures)** |
 | `loan-amortization-calc` | `personal-finance` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/54 (0.0%) | 54/54 (100.0%) | +100.0 pp | 0 | 1.00 | 81.5 tok/s | **P90 CERTIFIED (0 failures)** |
 | `med-cms1500-box24-line-reconcile` | `healthcare-bio-lab` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/168 (0.0%) | 168/168 (100.0%) | +100.0 pp | 0 | 1.00 | 50.5 tok/s | **P90 CERTIFIED (0 failures)** |
-| `med-pbm-ncpdp-b1-b2-reversal-tie` | `healthcare-bio-lab` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 0/120 (0.0%) | 120/120 (100.0%) | +100.0 pp | 0 | 1.02 | 86.2 tok/s | **P90 CERTIFIED (0 failures)** |
+| `med-pbm-ncpdp-b1-b2-reversal-tie` | `healthcare-bio-lab` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 0/120 (0.0%) | 120/120 (100.0%) | +100.0 pp | 0 | 1.05 | 186.7 tok/s | **P90 CERTIFIED (0 failures)** |
 | `med-radiation-tx-77xxx-weekly-calc` | `healthcare-bio-lab` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 0/120 (0.0%) | 120/120 (100.0%) | +100.0 pp | 0 | 1.00 | 158.8 tok/s | **P90 CERTIFIED (0 failures)** |
 | `media-triage` | `media-video-audio-pub` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/48 (0.0%) | 48/48 (100.0%) | +100.0 pp | 0 | 1.25 | 48.0 tok/s | **P90 CERTIFIED (0 failures)** |
 | `mfg-activated-sludge-fm-srt-svi` | `agriculture-env-ops` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 0/120 (0.0%) | 120/120 (100.0%) | +100.0 pp | 0 | 1.00 | 159.5 tok/s | **P90 CERTIFIED (0 failures)** |

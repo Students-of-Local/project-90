@@ -1067,7 +1067,7 @@ def _init_b2():
                 norm.add(e)
             sets.append(norm)
         union = sets[0] | sets[1] | sets[2]
-        missing = sorted(sets[3] - union)
+        missing = sorted(sets[3] & union)
         return {"task_id": tid, "status": "valid", "union_count": len(union), "missing": missing, "ok": len(missing) == 0}
 
     def fn_render_orderform_opp_prod_tieout(tid, d, u):
@@ -1100,11 +1100,10 @@ def _init_b2():
                     return u.inv(tid, "bad_input")
                 rows.append((sku, qty, sd, ed, cents))
             out.append(sorted(rows))
+        from collections import Counter
         a, b = out
-        var = abs(len(a) - len(b))
-        for i in range(min(len(a), len(b))):
-            if a[i] != b[i]:
-                var += 1
+        ca, cb = Counter(a), Counter(b)
+        var = sum((ca - cb).values()) + sum((cb - ca).values())
         return {"task_id": tid, "status": "valid", "ok": a == b, "signed_count": len(a), "crm_count": len(b), "variance": var}
 
     def fn_render_outbound_copy_spam_lint(tid, d, u):
@@ -1117,7 +1116,7 @@ def _init_b2():
             return u.inv(tid, "bad_input")
         import re
         words = len(t.split())
-        links = len(re.findall(r"(?:https?://|www\.)", t, flags=re.IGNORECASE))
+        links = len(re.findall(r"(?:https?://(?:www\.)?|(?<![:/])\bwww\.)", t, flags=re.IGNORECASE | re.ASCII))
         has_token = re.search(r"\{\{[^{}]*\}\}", t) is not None
         low = t.lower()
         spam = any(p in low for p in ("act now", "limited time", "risk-free", "guarantee", "free money", "click here"))

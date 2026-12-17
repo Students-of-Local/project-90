@@ -734,6 +734,8 @@ def _init_b1():
         short_dated = 0
         total_units = 0
         for ordv, lid, exps, oh, ps in parsed:
+            if ordv < as_of.toordinal():
+                continue
             if remaining <= 0:
                 break
             avail_packs = oh // ps

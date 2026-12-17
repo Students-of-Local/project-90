@@ -742,6 +742,8 @@ def _init_b1():
         shorts = 0
         total = 0
         for ordv, lid, exps, oh, ps in rows:
+            if ordv < as_of.toordinal():
+                continue
             if need <= 0:
                 break
             packs_avail = oh // ps

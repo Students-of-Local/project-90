@@ -64,5 +64,15 @@ class TestSkillCheck(unittest.TestCase):
             out = R.render(probe_env)
             self.assertEqual(C.check_runtime(probe_obj["input"], out), [])
 
+    def test_r1_fefo_skips_expired_lots(self) -> None:
+        o = {"med-rx-expiry-lot-fefo-pick-list": {"as_of": "2026-04-01", "window_days": 30, "pick_qty": 10, "lots": [
+            {"lot_id": "L1", "expiry": "2025-01-01", "on_hand": 20, "pack_size": 10},
+            {"lot_id": "L2", "expiry": "2026-06-01", "on_hand": 20, "pack_size": 10},
+        ]}}
+        r = json.loads(R.render(json.dumps({"handler": "med-rx-expiry-lot-fefo-pick-list", "input": o})))
+        self.assertEqual(C.check_runtime(json.dumps(o), json.dumps(r)), [])
+        self.assertEqual(r["status"], "valid")
+        self.assertEqual([p["lot_id"] for p in r["picks"]], ["L2"])
+
 if __name__ == "__main__":
     unittest.main()
