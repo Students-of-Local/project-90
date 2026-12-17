@@ -7,7 +7,7 @@
   <a href="CERTIFICATION.md"><img src="https://img.shields.io/badge/Bar-0%20Failures%20%E2%89%A43B-2DD4BF?style=flat-square" alt="0 Failures <=3B"></a>
   <a href="SECURITY.md"><img src="https://img.shields.io/badge/Security-AST%20%2B%20ClamAV%20First-A9431F?style=flat-square" alt="Security First"></a>
   <!-- p90:scope-badge:start -->
-  <a href="registry/tasks.json"><img src="https://img.shields.io/badge/P90%20Scope-P90%20Certified%3A%202%2C767%20tasks%20%28198%20skills%29%20%C2%B7%208%2C253%20awaiting%20tests-243142?style=flat-square" alt="P90 Certified: 2,767 tasks (198 skills) · 8,253 awaiting tests"></a>
+  <a href="registry/tasks.json"><img src="https://img.shields.io/badge/P90%20Scope-P90%20Certified%3A%202%2C807%20tasks%20%28200%20skills%29%20%C2%B7%208%2C213%20awaiting%20tests-243142?style=flat-square" alt="P90 Certified: 2,807 tasks (200 skills) · 8,213 awaiting tests"></a>
   <!-- p90:scope-badge:end -->
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-F4C76E?style=flat-square" alt="MIT License"></a>
 </p>
@@ -33,7 +33,7 @@ Full auto-generated scoreboard: [`docs/SCOREBOARD.md`](docs/SCOREBOARD.md) · Se
 | [`invoice-extract`](skills/invoice-extract) | `invoice-extract`, `receipt-extract` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 12/30 (40.0%) | **30/30 (100.0%)** | **+60.0 pp** | **0** | 3,872 ms | **P90 CERTIFIED** |
 
 <!-- p90:status-summary:start -->
-**24,204/24,204 blind held-out trials passed (0 failures)** — P90 Certified: 2,767 tasks (198 skills) · 8,253 awaiting tests across 73 domains on a 1.1 GB model.
+**24,444/24,444 blind held-out trials passed (0 failures)** — P90 Certified: 2,807 tasks (200 skills) · 8,213 awaiting tests across 73 domains on a 1.1 GB model.
 <!-- p90:status-summary:end -->
 
 ### Live Site Updates (`dbaney.com/p90`)
