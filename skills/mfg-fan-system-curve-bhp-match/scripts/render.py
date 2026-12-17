@@ -56,6 +56,10 @@ def _parse_date(v: Any) -> date | None:
         return None
 
 def _div_he(num: int, den: int) -> int:
+    if den == 0:
+        raise ValueError("zero denominator")
+    if den < 0:
+        num, den = -num, -den
     neg = num < 0
     an = -num if neg else num
     q, r = divmod(an, den)
@@ -1153,7 +1157,7 @@ def _init_b1():
         if lk_milli <= 0:
             return u.inv(tid, "invalid_input")
         ratio_milli = u.div_he(slen * 1000000, lk_milli)
-        dowel_ok = (4000 * slen <= 5 * lk_milli)
+        dowel_ok = (1000 * slen <= 5 * lk_milli)
         aspect_ok = (4 * max(slen, swid) <= 5 * min(slen, swid))
         return {
             "task_id": tid, "status": "valid", "d_in": d_in,
@@ -1213,7 +1217,7 @@ def _init_b2():
             Q = 0
         else:
             Q = u.div_he((P - Ia) * (P - Ia), P + S - Ia)
-        vol = u.div_he(Q * area * 121, 40)
+        vol = u.div_he(Q * area * 363, 10)
         import math
         sp = math.isqrt(s * 1000000000)
         k = 203282 if surface == "paved" else 161345

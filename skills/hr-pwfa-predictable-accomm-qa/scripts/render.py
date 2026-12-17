@@ -56,6 +56,10 @@ def _parse_date(v: Any) -> date | None:
         return None
 
 def _div_he(num: int, den: int) -> int:
+    if den == 0:
+        raise ValueError("zero denominator")
+    if den < 0:
+        num, den = -num, -den
     neg = num < 0
     an = -num if neg else num
     q, r = divmod(an, den)
@@ -437,6 +441,19 @@ def _init_b0():
         text = d["resume_text"]
         if not isinstance(text, str) or not text or len(text) > 4000:
             return u.inv(tid, "bad_value")
+        import re
+        name_pats = [re.compile(r"\b" + re.escape(tok) + r"\b", re.IGNORECASE) for tok in sorted({name.strip(), *(t.strip(".,;:") for t in name.split() if len(t.strip(".,;:")) >= 2)}, key=len, reverse=True) if tok]
+        pii_pats = [
+            re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"),
+            re.compile(r"(?:https?://|www\.)\S+", re.IGNORECASE),
+            re.compile(r"\b\d{3}-\d{2}-\d{4}\b"),
+            re.compile(r"(?:\+1[-.\s]?)?(?:\(\d{3}\)|\d{3})[-.\s]\d{3}[-.\s]\d{4}"),
+        ] + name_pats
+        def _scrub(s: str) -> str:
+            out = s
+            for pat in pii_pats:
+                out = pat.sub("[REDACTED]", out)
+            return " ".join(out.split())
         skills = []
         roles = []
         for raw in text.splitlines():
@@ -444,14 +461,15 @@ def _init_b0():
             low = line.lower()
             if low.startswith("skills:"):
                 for part in line.split(":", 1)[1].split(","):
-                    item = part.strip()
-                    if item and item not in skills:
+                    item = _scrub(part.strip())
+                    if item and item != "[REDACTED]" and item not in skills:
                         skills.append(item)
             elif line.startswith("- ") or line.startswith("• "):
-                item = line[2:].strip()
+                item = _scrub(line[2:].strip())
                 if item:
                     roles.append(item)
-        return {"task_id": tid, "status": "valid", "skills": skills, "role_bullets": roles, "pii_redacted": True, "pii_residue": 0}
+        residue = sum(len(pat.findall(s)) for s in (skills + roles) for pat in pii_pats)
+        return {"task_id": tid, "status": "valid", "skills": skills, "role_bullets": roles, "pii_redacted": residue == 0, "pii_residue": residue}
 
     def fn_render_cdl(tid, d, u):
         if not isinstance(d, dict):

@@ -66,5 +66,24 @@ class TestSkillCheck(unittest.TestCase):
             self.assertTrue(out_null["missing"], msg=tid)
             self.assertEqual(out_null, out_empty, msg=tid)
 
+    def test_crest_curve_scs_volume_and_rigid_slab_regressions(self) -> None:
+        def run_c(tid: str, payload: dict) -> dict:
+            inp = {tid: payload}
+            raw = json.dumps(inp, separators=(",", ":"))
+            out = R.render(json.dumps({"handler": tid, "input": inp}, separators=(",", ":")))
+            self.assertEqual(C.check_runtime(raw, out), [])
+            return json.loads(out)
+
+        vc1 = run_c("mfg-vertical-parabolic-curve-ssd", {"g1": 2, "g2": -2, "st": 500, "el": 100, "v": 50})
+        self.assertEqual(vc1["hl_st"], 500)
+        vc2 = run_c("mfg-vertical-parabolic-curve-ssd", {"g1": 0, "g2": -2, "st": 100, "el": 100, "v": 20})
+        self.assertEqual(vc2["hl_st"], vc2["pvc"])
+        vc3 = run_c("mfg-vertical-parabolic-curve-ssd", {"g1": 3, "g2": -2, "st": 1000, "el": 500, "v": 50})
+        self.assertEqual((vc3["hl_st"] - vc3["pvc"], vc3["hl_st"]), (270, 1045))
+        scs = run_c("mfg-scs-cn-runoff-tc-hydrograph", {"hsg": "A", "land_use": "impervious", "area_ac": 1, "P_hundredths": 120, "flow_len_ft": 100, "slope_permille": 10, "surface": "paved"})
+        self.assertEqual(scs["runoff_vol_cf"], 3594)
+        slab = run_c("mfg-rigid-concrete-pavement-slab", {"esal": 10000000, "k_pci": 200, "ec_psi": 4000000, "sc_psi": 650, "slab_len_in": 144, "slab_wid_in": 144})
+        self.assertTrue(slab["dowel_ok"] and slab["ok"])
+
 if __name__ == "__main__":
     unittest.main()

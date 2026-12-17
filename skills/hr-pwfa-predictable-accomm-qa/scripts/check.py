@@ -56,6 +56,10 @@ def _parse_date(v: Any) -> date | None:
         return None
 
 def _div_he(num: int, den: int) -> int:
+    if den == 0:
+        raise ValueError("zero denominator")
+    if den < 0:
+        num, den = -num, -den
     neg = num < 0
     an = -num if neg else num
     q, r = divmod(an, den)
@@ -437,6 +441,23 @@ def _init_b0():
         body = d["resume_text"]
         if not isinstance(body, str) or len(body) == 0 or len(body) > 4000:
             return u.inv(tid, "bad_value")
+        import re
+        toks = {who.strip()}
+        for piece in who.split():
+            cleaned = piece.strip(".,;:")
+            if len(cleaned) >= 2:
+                toks.add(cleaned)
+        detectors = [
+            re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"),
+            re.compile(r"(?:https?://|www\.)\S+", re.IGNORECASE),
+            re.compile(r"\b\d{3}-\d{2}-\d{4}\b"),
+            re.compile(r"(?:\+1[-.\s]?)?(?:\(\d{3}\)|\d{3})[-.\s]\d{3}[-.\s]\d{4}"),
+        ] + [re.compile(r"\b" + re.escape(t) + r"\b", re.IGNORECASE) for t in sorted(toks, key=len, reverse=True) if t]
+        def _redact(val: str) -> str:
+            cur = val
+            for rx in detectors:
+                cur = rx.sub("[REDACTED]", cur)
+            return " ".join(cur.split())
         found_skills = []
         found_roles = []
         for raw in body.splitlines():
@@ -445,14 +466,18 @@ def _init_b0():
             if lower.startswith("skills:"):
                 tail = stripped.split(":", 1)[1]
                 for chunk in tail.split(","):
-                    token = chunk.strip()
-                    if token and token not in found_skills:
+                    token = _redact(chunk.strip())
+                    if token and token != "[REDACTED]" and token not in found_skills:
                         found_skills.append(token)
             elif stripped.startswith("- ") or stripped.startswith("• "):
-                token = stripped[2:].strip()
+                token = _redact(stripped[2:].strip())
                 if token:
                     found_roles.append(token)
-        return {"task_id": tid, "status": "valid", "skills": found_skills, "role_bullets": found_roles, "pii_redacted": True, "pii_residue": 0}
+        leftover = 0
+        for entry in found_skills + found_roles:
+            for rx in detectors:
+                leftover += len(rx.findall(entry))
+        return {"task_id": tid, "status": "valid", "skills": found_skills, "role_bullets": found_roles, "pii_redacted": leftover == 0, "pii_residue": leftover}
 
     def fn_check_cdl(tid, d, u):
         if not isinstance(d, dict):

@@ -66,5 +66,17 @@ class TestSkillCheck(unittest.TestCase):
             self.assertTrue(out_null["missing"], msg=tid)
             self.assertEqual(out_null, out_empty, msg=tid)
 
+    def test_resume_blind_pii_actually_redacts(self) -> None:
+        inp = {"hr-resume-blind-pii-redact": {"candidate_name": "Jane Doe", "resume_text": "Skills: Python, Jane Doe\n- Jane Doe built billing (jane.doe@example.com, 555-123-4567)"}}
+        raw = json.dumps(inp, separators=(",", ":"))
+        out = R.render(json.dumps({"handler": "hr-resume-blind-pii-redact", "input": inp}, separators=(",", ":")))
+        self.assertEqual(C.check_runtime(raw, out), [])
+        doc = json.loads(out)
+        self.assertEqual(doc["skills"], ["Python"])
+        self.assertTrue(doc["pii_redacted"] and doc["pii_residue"] == 0)
+        joined = " ".join(doc["skills"] + doc["role_bullets"])
+        for leaked in ("Jane", "Doe", "jane.doe@example.com", "555-123-4567"):
+            self.assertNotIn(leaked, joined)
+
 if __name__ == "__main__":
     unittest.main()
