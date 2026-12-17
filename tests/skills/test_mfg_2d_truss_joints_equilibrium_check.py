@@ -66,5 +66,56 @@ class TestSkillCheck(unittest.TestCase):
             self.assertTrue(out_null["missing"], msg=tid)
             self.assertEqual(out_null, out_empty, msg=tid)
 
+    def test_r1_csv_and_physics_regressions(self) -> None:
+        # 1. BOMA CSV/JSON parity when polygon is named "poly", and reject corrupt row starting with "poly"
+        boma_csv = {"mfg-boma-office-ru-load-calc": {"method": "A", "polys_csv": "poly,role,area_sf\npoly,suite,1000\nS2,suite,2000"}}
+        boma_json = {"mfg-boma-office-ru-load-calc": {"method": "A", "polys": [["poly", "suite", 1000], ["S2", "suite", 2000]]}}
+        bc_out = json.loads(R.render(json.dumps({"handler": "mfg-boma-office-ru-load-calc", "input": boma_csv}, separators=(",", ":"))))
+        bj_out = json.loads(R.render(json.dumps({"handler": "mfg-boma-office-ru-load-calc", "input": boma_json}, separators=(",", ":"))))
+        self.assertEqual(bc_out, bj_out)
+        self.assertEqual(bc_out["suite_count"], 2)
+        self.assertEqual(bc_out["usable_total"], 3000)
+        self.assertEqual(C.check_runtime(json.dumps(boma_csv), json.dumps(bc_out)), [])
+
+        boma_bad = {"mfg-boma-office-ru-load-calc": {"method": "A", "polys_csv": "poly,role,area_sf\npoly,INVALID_ROLE,NOT_INT\nS2,suite,2000"}}
+        bb_out = json.loads(R.render(json.dumps({"handler": "mfg-boma-office-ru-load-calc", "input": boma_bad}, separators=(",", ":"))))
+        self.assertEqual(bb_out["status"], "invalid")
+        self.assertEqual(C.check_runtime(json.dumps(boma_bad), json.dumps(bb_out)), [])
+
+        # 2. BESS and BIM duplicate/corrupt first data rows fail closed
+        bess_dup = {"mfg-bess-peak-shaving-dispatch": {"kwh": 100, "p_kw": 50, "soc_pct": 50, "limit_kw": 100, "rte_pct": 90, "rate_cents": 100, "intervals_csv": "kw\nkw\n120"}}
+        bess_out = json.loads(R.render(json.dumps({"handler": "mfg-bess-peak-shaving-dispatch", "input": bess_dup}, separators=(",", ":"))))
+        self.assertEqual(bess_out["status"], "invalid")
+        self.assertEqual(C.check_runtime(json.dumps(bess_dup), json.dumps(bess_out)), [])
+
+        bim_dup = {"mfg-bim-lod-parameter-audit": {"lod": 300, "elements_csv": "category,omniclass,uniclass,fire_rating,load_psf,has_tag\ncategory,x,y,bad,bad,bad\nwall,o1,u1,1,1,true"}}
+        bim_out = json.loads(R.render(json.dumps({"handler": "mfg-bim-lod-parameter-audit", "input": bim_dup}, separators=(",", ":"))))
+        self.assertEqual(bim_out["status"], "invalid")
+        self.assertEqual(C.check_runtime(json.dumps(bim_dup), json.dumps(bim_out)), [])
+
+        # 3. Cooling tower annual_gal uses 60 * hrs (not 60 * 24 * hrs)
+        tower_in = {"mfg-cooling-tower-makeup-evap": {"heat": 5000000, "rng": 10, "coc": 500, "drift": 0, "wb": 78, "hrs": 1000}}
+        tw_out = json.loads(R.render(json.dumps({"handler": "mfg-cooling-tower-makeup-evap", "input": tower_in}, separators=(",", ":"))))
+        self.assertEqual(tw_out["status"], "valid")
+        self.assertEqual(tw_out["makeup_gpm_milli"], 10000)
+        self.assertEqual(tw_out["annual_gal"], 600000)
+        self.assertEqual(C.check_runtime(json.dumps(tower_in), json.dumps(tw_out)), [])
+
+        # 4. Control valve choked and unchoked vapor-pressure cases (term = p1*1000 - ff*pv)
+        v_choked = {"mfg-control-valve-cv-cavitation": {"p1": 100, "p2": 20, "pv": 50, "pc": 3200, "sg": 1000, "fl": 90, "cvr": 70, "q": 500}}
+        vc_out = json.loads(R.render(json.dumps({"handler": "mfg-control-valve-cv-cavitation", "input": v_choked}, separators=(",", ":"))))
+        self.assertEqual(vc_out["dp_choked_milli"], 43538)
+        self.assertTrue(vc_out["choked"])
+        self.assertEqual(vc_out["cv_x100"], 7550)
+        self.assertEqual(vc_out["stroke_pct"], 108)
+        self.assertFalse(vc_out["ok"])
+        self.assertEqual(C.check_runtime(json.dumps(v_choked), json.dumps(vc_out)), [])
+
+        v_open = {"mfg-control-valve-cv-cavitation": {"p1": 100, "p2": 80, "pv": 10, "pc": 3200, "sg": 1000, "fl": 90, "cvr": 70, "q": 200}}
+        vo_out = json.loads(R.render(json.dumps({"handler": "mfg-control-valve-cv-cavitation", "input": v_open}, separators=(",", ":"))))
+        self.assertFalse(vo_out["choked"])
+        self.assertTrue(vo_out["ok"])
+        self.assertEqual(C.check_runtime(json.dumps(v_open), json.dumps(vo_out)), [])
+
 if __name__ == "__main__":
     unittest.main()

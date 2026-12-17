@@ -977,10 +977,6 @@ def _init_b2():
             rows = u.parse_csv(raw, ("kw",), max_rows=50)
             if rows is None or len(rows) == 0:
                 return u.inv(tid, "BAD_CSV")
-            if len(rows[0]) == 1 and rows[0][0] == "kw":
-                rows = rows[1:]
-            if len(rows) == 0:
-                return u.inv(tid, "BAD_CSV")
             for row in rows:
                 if not isinstance(row, list) or len(row) != 1:
                     return u.inv(tid, "BAD_CSV")
@@ -1066,10 +1062,6 @@ def _init_b2():
             hdr = ("category", "omniclass", "uniclass", "fire_rating", "load_psf", "has_tag")
             pr = u.parse_csv(raw, hdr, max_rows=50)
             if pr is None or len(pr) == 0:
-                return u.inv(tid, "BAD_CSV")
-            if isinstance(pr[0], list) and len(pr[0]) == 6 and pr[0][0] == "category":
-                pr = pr[1:]
-            if len(pr) == 0:
                 return u.inv(tid, "BAD_CSV")
             for r in pr:
                 if not isinstance(r, list) or len(r) != 6:
@@ -1197,11 +1189,7 @@ def _init_b2():
             parsed = u.parse_csv(raw_csv, ("poly", "role", "area_sf"), max_rows=50)
             if not parsed:
                 return u.inv(tid, "BAD_CSV")
-            start_idx = 1 if (isinstance(parsed[0], list) and len(parsed[0]) == 3 and parsed[0][0] == "poly") else 0
-            data_rows = parsed[start_idx:]
-            if not data_rows:
-                return u.inv(tid, "BAD_CSV")
-            for rec in data_rows:
+            for rec in parsed:
                 if not isinstance(rec, list) or len(rec) != 3 or not isinstance(rec[0], str) or not rec[0]:
                     return u.inv(tid, "BAD_CSV")
                 if rec[1] not in allowed_roles:
@@ -1453,7 +1441,7 @@ def _init_b3():
             return u.inv(tid, "bad_input")
         ffsq = math.isqrt(u.div_he(pv * 1000000, pc))
         ff = 960 - u.div_he(280 * ffsq, 1000)
-        term = p1 * 1000 - u.div_he(ff * pv, 1000)
+        term = p1 * 1000 - ff * pv
         dpmax = u.div_he(fl * fl * term, 10000)
         if dpmax <= 0:
             return u.inv(tid, "bad_input")
@@ -1492,7 +1480,7 @@ def _init_b3():
         driftm = u.div_he(gpm * drift, 100)
         blow = u.div_he(evap * 100, coc - 100)
         makeup = evap + driftm + blow
-        annual = u.div_he(makeup * 60 * 24 * hrs, 1000)
+        annual = u.div_he(makeup * 60 * hrs, 1000)
         return {
             "task_id": tid, "status": "valid", "gpm": gpm,
             "e_gpm_milli": evap, "d_gpm_milli": driftm,

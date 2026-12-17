@@ -970,10 +970,6 @@ def _init_b2():
             rows = u.parse_csv(raw, ("kw",), max_rows=50)
             if rows is None or len(rows) == 0:
                 return u.inv(tid, "BAD_CSV")
-            if len(rows[0]) == 1 and rows[0][0] == "kw":
-                rows = rows[1:]
-            if len(rows) == 0:
-                return u.inv(tid, "BAD_CSV")
             for row in rows:
                 if not isinstance(row, list) or len(row) != 1:
                     return u.inv(tid, "BAD_CSV")
@@ -1066,10 +1062,6 @@ def _init_b2():
             hdr = ("category", "omniclass", "uniclass", "fire_rating", "load_psf", "has_tag")
             pr = u.parse_csv(raw, hdr, max_rows=50)
             if pr is None or len(pr) == 0:
-                return u.inv(tid, "BAD_CSV")
-            if isinstance(pr[0], list) and len(pr[0]) == 6 and pr[0][0] == "category":
-                pr = pr[1:]
-            if len(pr) == 0:
                 return u.inv(tid, "BAD_CSV")
             for r in pr:
                 if not isinstance(r, list) or len(r) != 6:
@@ -1195,10 +1187,6 @@ def _init_b2():
                 return u.inv(tid, "BAD_CSV")
             pr = u.parse_csv(raw, ("poly", "role", "area_sf"), max_rows=50)
             if pr is None or len(pr) == 0:
-                return u.inv(tid, "BAD_CSV")
-            if isinstance(pr[0], list) and len(pr[0]) == 3 and pr[0][0] == "poly":
-                pr = pr[1:]
-            if len(pr) == 0:
                 return u.inv(tid, "BAD_CSV")
             for r in pr:
                 if not isinstance(r, list) or len(r) != 3:
@@ -1462,7 +1450,7 @@ def _init_b3():
             return u.inv(tid, "bad_input")
         ffsq = math.isqrt(u.div_he(pv * 1000000, pc))
         ff = 960 - u.div_he(280 * ffsq, 1000)
-        term = p1 * 1000 - u.div_he(ff * pv, 1000)
+        term = p1 * 1000 - ff * pv
         dp_choked = u.div_he(fl * fl * term, 10000)
         dp_actual = (p1 - p2) * 1000
         if dp_choked <= 0:
@@ -1501,7 +1489,7 @@ def _init_b3():
         d_milli = u.div_he(gpm * drift, 100)
         b_milli = u.div_he(e_milli * 100, coc - 100)
         makeup_milli = e_milli + d_milli + b_milli
-        annual = u.div_he(makeup_milli * 60 * 24 * hrs, 1000)
+        annual = u.div_he(makeup_milli * 60 * hrs, 1000)
         return {
             "task_id": tid, "status": "valid", "gpm": gpm,
             "e_gpm_milli": e_milli, "d_gpm_milli": d_milli,
