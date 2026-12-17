@@ -825,57 +825,62 @@ def _init_b1():
         else:
             th1, th2, ded, cthr, nhr, mhr = 32000, 44000, 29200, 400000, 250000, 250000
             rows = ((23200, 10), (94300, 12), (201050, 22), (383900, 24), (487450, 32), (731200, 35), (10**18, 37))
-        def calc(w):
-            dwork = w - defer if w > defer else 0
-            prov = dwork + inv + u.div_he(ss, 2)
-            if prov <= th1:
+        def calc(w, sc=1):
+            dwork = w - defer * sc if w > defer * sc else 0
+            invs = inv * sc
+            sss = ss * sc
+            th1s, th2s, deds = th1 * sc, th2 * sc, ded * sc
+            cthrs, nhrs, mhrs = cthr * sc, nhr * sc, mhr * sc
+            prov = dwork + invs + u.div_he(sss, 2)
+            if prov <= th1s:
                 sst = 0
             else:
-                lo = prov if prov < th2 else th2
-                b = u.div_he((lo - th1) * 5, 10)
-                hcap = u.div_he(ss * 5, 10)
+                lo = prov if prov < th2s else th2s
+                b = u.div_he((lo - th1s) * 5, 10)
+                hcap = u.div_he(sss * 5, 10)
                 if b > hcap:
                     b = hcap
-                if prov > th2:
-                    b += u.div_he((prov - th2) * 85, 100)
-                cap = u.div_he(ss * 85, 100)
+                if prov > th2s:
+                    b += u.div_he((prov - th2s) * 85, 100)
+                cap = u.div_he(sss * 85, 100)
                 sst = b if b < cap else cap
-            agi = dwork + inv + sst
-            ti = agi - ded if agi > ded else 0
+            agi = dwork + invs + sst
+            ti = agi - deds if agi > deds else 0
             fed = 0
             low = 0
             for high, rate in rows:
+                highs = high * sc
                 if ti > low:
-                    seg = (ti if ti < high else high) - low
+                    seg = (ti if ti < highs else highs) - low
                     if seg > 0:
                         fed += u.div_he(seg * rate, 100)
-                low = high
-                if ti <= high:
+                low = highs
+                if ti <= highs:
                     break
-            raw = kids * 2000
-            cut = u.div_he((agi - cthr) * 5, 100) if agi > cthr else 0
+            raw = kids * 2000 * sc
+            cut = u.div_he((agi - cthrs) * 5, 100) if agi > cthrs else 0
             credit = raw - cut
             if credit < 0:
                 credit = 0
             fed2 = fed - credit
             if fed2 < 0:
                 fed2 = 0
-            extra = agi - nhr if agi > nhr else 0
-            nbase = inv if inv < extra else extra
+            extra = agi - nhrs if agi > nhrs else 0
+            nbase = invs if invs < extra else extra
             niit = u.div_he(nbase * 38, 1000)
-            sw = w if w < 168600 else 168600
+            sw = w if w < 168600 * sc else 168600 * sc
             fica = u.div_he(sw * 62, 1000) + u.div_he(w * 145, 10000)
-            if w > mhr:
-                fica += u.div_he((w - mhr) * 9, 1000)
+            if w > mhrs:
+                fica += u.div_he((w - mhrs) * 9, 1000)
             stax = u.div_he(agi * sbps, 10000)
             return (fed2 + niit + fica + stax, fed2, credit, niit, fica, stax, agi, sst)
-        a = calc(wage)
-        b = calc(wage + 1)
+        a = calc(wage, 1)
         total = a[0]
-        diff = b[0] - total
+        mbps = calc(wage * 10000 + 10000, 10000)[0] - calc(wage * 10000, 10000)[0]
+        diff = u.div_he(mbps, 10000)
         gross = wage + ss + inv
         eff = u.div_he(total * 10000, gross) if gross > 0 else 0
-        return {"task_id": tid, "status": "valid", "total_tax": total, "next_dollar_tax": diff, "marginal_rate_bps": diff * 10000, "effective_rate_bps": eff, "federal_tax": a[1], "ctc": a[2], "niit": a[3], "fica": a[4], "state_tax": a[5], "agi": a[6], "taxable_ss": a[7]}
+        return {"task_id": tid, "status": "valid", "total_tax": total, "next_dollar_tax": diff, "marginal_rate_bps": mbps, "effective_rate_bps": eff, "federal_tax": a[1], "ctc": a[2], "niit": a[3], "fica": a[4], "state_tax": a[5], "agi": a[6], "taxable_ss": a[7]}
 
     def chk_mlp(tid, d, u):
         if not isinstance(d, dict):

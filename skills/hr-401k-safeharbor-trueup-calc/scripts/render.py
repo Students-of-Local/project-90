@@ -497,6 +497,7 @@ def _init_b0():
         if ytd is None:
             return u.inv(tid, "E_VAL")
         total = 0
+        total_def = 0
         if has_csv:
             raw = d.get("paychecks_csv")
             if not isinstance(raw, str):
@@ -512,6 +513,7 @@ def _init_b0():
                 if c is None or dr is None:
                     return u.inv(tid, "E_VAL")
                 total += c
+                total_def += dr
         else:
             arr = d.get("paychecks")
             if not isinstance(arr, list) or len(arr) < 1 or len(arr) > 60:
@@ -524,17 +526,22 @@ def _init_b0():
                 if c is None or dr is None:
                     return u.inv(tid, "E_VAL")
                 total += c
+                total_def += dr
         capped = total if total < 34500000 else 34500000
-        first3 = u.div_he(capped * 3, 100)
-        next2 = u.div_he(capped * 2, 100)
-        full_match = first3 + u.div_he(next2, 2)
+        first3_cap = u.div_he(capped * 3, 100)
+        next2_cap = u.div_he(capped * 2, 100)
+        t1 = total_def if total_def < first3_cap else first3_cap
+        rem_def = total_def - first3_cap if total_def > first3_cap else 0
+        t2 = rem_def if rem_def < next2_cap else next2_cap
+        full_match = t1 + u.div_he(t2, 2)
+        true_up = full_match - ytd if full_match > ytd else 0
         return {
             "task_id": tid,
             "status": "valid",
             "eligible_comp_cents": capped,
             "full_match_cents": full_match,
             "ytd_match_cents": ytd,
-            "true_up_cents": full_match - ytd,
+            "true_up_cents": true_up,
         }
 
     def fn_render_secure2(tid, d, u):
@@ -639,9 +646,9 @@ def _init_b0():
         valid16 = {"2A", "2B", "2C", "2D", "2E", "2F", "2G", "2H", "2I"}
         if l14 not in valid14 or l16 not in valid16:
             return u.inv(tid, "E_VAL")
-        if l14 == "1A" and l16 not in {"2F", "2G", "2H"}:
+        if l14 == "1H" and l16 in {"2C", "2F", "2G", "2H"}:
             return u.inv(tid, "E_VAL")
-        if l14 == "1H" and l16 == "2C":
+        if l14 == "1A" and l16 == "2A":
             return u.inv(tid, "E_VAL")
         return {
             "task_id": tid,
@@ -824,11 +831,11 @@ def _init_b1():
         rl = u.div_he(rate * pct, 10000)
         wl = u.div_he(u.div_he(w2 * pct, 10000), 12)
         best = "2F"
-        bl = fl
+        bl = wl
+        if fl > bl:
+            best, bl = "2G", fl
         if rl > bl:
-            best, bl = "2G", rl
-        if wl > bl:
-            best, bl = "2H", wl
+            best, bl = "2H", rl
         return {
             "task_id": tid, "status": "valid", "fpl_limit_cents": fl,
             "rate_limit_cents": rl, "w2_limit_cents": wl,
@@ -887,8 +894,10 @@ def _init_b2():
         if miss:
             return u.need(tid, miss)
         v = {}
+        signed = {"xf", "xs", "xm"}
         for k in req:
-            x = u.int_in(d[k], 0, 10**13)
+            lo = -10**13 if k in signed else 0
+            x = u.int_in(d[k], lo, 10**13)
             if x is None:
                 return u.inv(tid, "bad_int")
             v[k] = x

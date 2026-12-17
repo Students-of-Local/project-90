@@ -928,7 +928,7 @@ def _init_b2():
             if not isinstance(it, (list, tuple)) or len(it) != 2:
                 return u.inv(tid, "bad_activities")
             naics, cs = it
-            if not isinstance(naics, str) or len(naics) < 2 or not naics[:2].isdigit():
+            if not isinstance(naics, str) or len(naics) < 2 or not u.digits(naics[:2]):
                 return u.inv(tid, "bad_activities")
             amt = u.int_in(cs, 0, 100000000000)
             if amt is None:
@@ -1018,7 +1018,7 @@ def _init_b2():
         cc, rest = v[:2], v[2:]
         ok = False
         if cc == "DE":
-            if len(rest) == 9 and rest.isdigit():
+            if len(rest) == 9 and u.digits(rest):
                 p = 10
                 for ch in rest[:8]:
                     s = (int(ch) + p) % 10
@@ -1030,25 +1030,25 @@ def _init_b2():
                     c = 0
                 ok = (c == int(rest[8]))
         elif cc == "FR":
-            if len(rest) == 11 and rest.isdigit():
+            if len(rest) == 11 and u.digits(rest):
                 key = int(rest[:2])
                 siren = int(rest[2:])
                 ok = (key == (12 + 3 * (siren % 97)) % 97)
         elif cc == "NL":
-            if len(rest) == 12 and rest[:9].isdigit() and rest[9] == "B" and rest[10:].isdigit():
+            if len(rest) == 12 and u.digits(rest[:9]) and rest[9] == "B" and u.digits(rest[10:]):
                 ds = rest[:9]
                 tot = sum(int(ds[i]) * (9 - i) for i in range(8)) - int(ds[8])
                 ok = (tot % 11 == 0)
         elif cc == "ES":
-            if len(rest) == 9 and rest[:8].isdigit():
+            if len(rest) == 9 and u.digits(rest[:8]):
                 letters = "TRWAGMYFPDXBNJZSQVHLCKE"
                 ok = (rest[8] == letters[int(rest[:8]) % 23])
-            elif len(rest) == 9 and rest[0] in "XYZ" and rest[1:8].isdigit():
+            elif len(rest) == 9 and rest[0] in "XYZ" and u.digits(rest[1:8]):
                 mp = {"X": "0", "Y": "1", "Z": "2"}
                 letters = "TRWAGMYFPDXBNJZSQVHLCKE"
                 ok = (rest[8] == letters[int(mp[rest[0]] + rest[1:8]) % 23])
         elif cc == "IT":
-            if len(rest) == 11 and rest.isdigit():
+            if len(rest) == 11 and u.digits(rest):
                 tot = 0
                 for i in range(10):
                     dg = int(rest[i])
@@ -1059,13 +1059,13 @@ def _init_b2():
                         tot += x if x < 10 else x - 9
                 ok = (((10 - tot % 10) % 10) == int(rest[10]))
         elif cc == "PL":
-            if len(rest) == 10 and rest.isdigit():
+            if len(rest) == 10 and u.digits(rest):
                 w = (6, 5, 7, 2, 3, 4, 5, 6, 7)
                 tot = sum(int(rest[i]) * w[i] for i in range(9))
                 m = tot % 11
                 ok = (m != 10 and m == int(rest[9]))
         elif cc == "GB":
-            if len(rest) == 9 and rest.isdigit():
+            if len(rest) == 9 and u.digits(rest):
                 tot = sum(int(rest[i]) * (8 - i) for i in range(7))
                 c = (97 - (tot % 97)) % 97
                 ok = (int(rest[7:9]) == c)

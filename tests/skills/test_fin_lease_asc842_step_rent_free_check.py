@@ -58,5 +58,17 @@ class TestSkillCheck(unittest.TestCase):
                 pc = subprocess.run([sys.executable, str(SKILL_DIR / "scripts" / "check.py"), "--mode", mode, "--case", str(cf), "--output", str(of)], capture_output=True, text=True, check=True)
                 self.assertEqual(pc.stdout.strip(), "PASS")
 
+    def test_eu_vat_and_city_reject_non_ascii_digits(self) -> None:
+        for bad_vat in ("DE\u00b223456789", "DE12345678\u0668", "DE12345678\u00b2"):
+            raw = json.dumps({"fin-tax-eu-vat-id-format-mod": {"period": "2026-Q1", "vat_id": bad_vat}}, separators=(",", ":"))
+            out = json.loads(R.render(json.dumps({"handler": "fin-tax-eu-vat-id-format-mod", "input": json.loads(raw)})))
+            self.assertEqual(out["status"], "invalid")
+            self.assertEqual(out["error"], "bad_vat")
+            self.assertEqual(C.check_runtime(raw, json.dumps(out)), [])
+        raw_c = json.dumps({"fin-tax-city-gross-receipts-bo": {"apportion_bps": 5000, "activities": [["\u00b2411", 10000]]}}, separators=(",", ":"))
+        out_c = json.loads(R.render(json.dumps({"handler": "fin-tax-city-gross-receipts-bo", "input": json.loads(raw_c)})))
+        self.assertEqual(out_c["status"], "invalid")
+        self.assertEqual(C.check_runtime(raw_c, json.dumps(out_c)), [])
+
 if __name__ == "__main__":
     unittest.main()

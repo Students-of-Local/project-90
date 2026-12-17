@@ -497,6 +497,7 @@ def _init_b0():
         if ytd is None:
             return u.inv(tid, "E_VAL")
         total = 0
+        total_def = 0
         if csv_ok:
             raw = d.get("paychecks_csv")
             if not isinstance(raw, str):
@@ -512,6 +513,7 @@ def _init_b0():
                 if c is None or dr is None:
                     return u.inv(tid, "E_VAL")
                 total = total + c
+                total_def = total_def + dr
         else:
             arr = d.get("paychecks")
             if not isinstance(arr, list) or len(arr) < 1 or len(arr) > 60:
@@ -524,18 +526,21 @@ def _init_b0():
                 if c is None or dr is None:
                     return u.inv(tid, "E_VAL")
                 total = total + c
+                total_def = total_def + dr
         cap = 34500000
         capped = total if total <= cap else cap
-        first = u.div_he(capped * 3, 100)
-        second = u.div_he(capped * 2, 100)
-        full = first + u.div_he(second, 2)
+        first_cap = u.div_he(capped * 3, 100)
+        second_cap = u.div_he(capped * 2, 100)
+        m1 = min(total_def, first_cap)
+        m2 = u.div_he(min(max(0, total_def - first_cap), second_cap), 2)
+        full = m1 + m2
         return {
             "task_id": tid,
             "status": "valid",
             "eligible_comp_cents": capped,
             "full_match_cents": full,
             "ytd_match_cents": ytd,
-            "true_up_cents": full - ytd,
+            "true_up_cents": max(0, full - ytd),
         }
 
     def fn_check_secure2(tid, d, u):
@@ -654,9 +659,9 @@ def _init_b0():
         valid16 = {"2A", "2B", "2C", "2D", "2E", "2F", "2G", "2H", "2I"}
         if l14 not in valid14 or l16 not in valid16:
             return u.inv(tid, "E_VAL")
-        if l14 == "1A" and l16 not in ("2F", "2G", "2H"):
+        if l14 == "1H" and l16 in ("2C", "2F", "2G", "2H"):
             return u.inv(tid, "E_VAL")
-        if l14 == "1H" and l16 == "2C":
+        if l14 == "1A" and l16 == "2A":
             return u.inv(tid, "E_VAL")
         return {
             "task_id": tid,
@@ -840,18 +845,21 @@ def _init_b1():
             if pv is None:
                 return u.inv(tid, "bad_amounts")
             pct = pv
+        fpl_lim = u.div_he(fpl * pct, 10000)
+        rate_lim = u.div_he(rate * pct, 10000)
+        w2_lim = u.div_he(u.div_he(w2 * pct, 10000), 12)
         limits = [
-            ("2F", u.div_he(fpl * pct, 10000)),
-            ("2G", u.div_he(rate * pct, 10000)),
-            ("2H", u.div_he(u.div_he(w2 * pct, 10000), 12)),
+            ("2F", w2_lim),
+            ("2G", fpl_lim),
+            ("2H", rate_lim),
         ]
         best_code, best_lim = limits[0][0], limits[0][1]
         for code, lim in limits[1:]:
             if lim > best_lim:
                 best_code, best_lim = code, lim
         return {
-            "task_id": tid, "status": "valid", "fpl_limit_cents": limits[0][1],
-            "rate_limit_cents": limits[1][1], "w2_limit_cents": limits[2][1],
+            "task_id": tid, "status": "valid", "fpl_limit_cents": fpl_lim,
+            "rate_limit_cents": rate_lim, "w2_limit_cents": w2_lim,
             "best_code": best_code, "affordable": cost <= best_lim,
         }
 
@@ -913,7 +921,8 @@ def _init_b2():
             return u.need(tid, missing)
         n = {}
         for k in need_keys:
-            val = u.int_in(d[k], 0, 10000000000000)
+            lo = -10000000000000 if k in ("xf", "xs", "xm") else 0
+            val = u.int_in(d[k], lo, 10000000000000)
             if val is None:
                 return u.inv(tid, "bad_int")
             n[k] = val

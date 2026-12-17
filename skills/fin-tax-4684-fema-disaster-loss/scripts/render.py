@@ -871,36 +871,41 @@ def _init_b1():
         else:
             t1, t2, std, cthr, nhr, mhr = 32000, 44000, 29200, 400000, 250000, 250000
             brackets = ((23200, 10), (94300, 12), (201050, 22), (383900, 24), (487450, 32), (731200, 35), (10**18, 37))
-        def compute(w):
-            dw = w - defer if w > defer else 0
-            prov = dw + inv + u.div_he(ss, 2)
-            if prov <= t1:
+        def compute(w, sc=1):
+            dw = w - defer * sc if w > defer * sc else 0
+            invs = inv * sc
+            sss = ss * sc
+            t1s, t2s, stds = t1 * sc, t2 * sc, std * sc
+            cthrs, nhrs, mhrs = cthr * sc, nhr * sc, mhr * sc
+            prov = dw + invs + u.div_he(sss, 2)
+            if prov <= t1s:
                 sst = 0
             else:
-                low = prov if prov < t2 else t2
-                base = u.div_he((low - t1) * 5, 10)
-                half = u.div_he(ss * 5, 10)
+                low = prov if prov < t2s else t2s
+                base = u.div_he((low - t1s) * 5, 10)
+                half = u.div_he(sss * 5, 10)
                 if base > half:
                     base = half
-                if prov > t2:
-                    base += u.div_he((prov - t2) * 85, 100)
-                max85 = u.div_he(ss * 85, 100)
+                if prov > t2s:
+                    base += u.div_he((prov - t2s) * 85, 100)
+                max85 = u.div_he(sss * 85, 100)
                 sst = base if base < max85 else max85
-            agi = dw + inv + sst
-            taxable = agi - std if agi > std else 0
+            agi = dw + invs + sst
+            taxable = agi - stds if agi > stds else 0
             fed = 0
             prev = 0
             for top, rate in brackets:
+                tops = top * sc
                 if taxable > prev:
-                    upper = taxable if taxable < top else top
+                    upper = taxable if taxable < tops else tops
                     amt = upper - prev
                     if amt > 0:
                         fed += u.div_he(amt * rate, 100)
-                prev = top
-                if taxable <= top:
+                prev = tops
+                if taxable <= tops:
                     break
-            raw = kids * 2000
-            phase = u.div_he((agi - cthr) * 5, 100) if agi > cthr else 0
+            raw = kids * 2000 * sc
+            phase = u.div_he((agi - cthrs) * 5, 100) if agi > cthrs else 0
             ctc = raw - phase
             if ctc < 0:
                 ctc = 0
@@ -908,23 +913,23 @@ def _init_b1():
             if fed_after < 0:
                 fed_after = 0
             nb = 0
-            if agi > nhr:
-                ex = agi - nhr
-                nb = inv if inv < ex else ex
+            if agi > nhrs:
+                ex = agi - nhrs
+                nb = invs if invs < ex else ex
             niit = u.div_he(nb * 38, 1000)
-            ssw = w if w < 168600 else 168600
+            ssw = w if w < 168600 * sc else 168600 * sc
             fica = u.div_he(ssw * 62, 1000) + u.div_he(w * 145, 10000)
-            if w > mhr:
-                fica += u.div_he((w - mhr) * 9, 1000)
+            if w > mhrs:
+                fica += u.div_he((w - mhrs) * 9, 1000)
             state = u.div_he(agi * sbps, 10000)
             return (fed_after + niit + fica + state, fed_after, ctc, niit, fica, state, agi, sst)
-        base = compute(wage)
-        nxt = compute(wage + 1)
+        base = compute(wage, 1)
         total = base[0]
-        diff = nxt[0] - total
+        mbps = compute(wage * 10000 + 10000, 10000)[0] - compute(wage * 10000, 10000)[0]
+        diff = u.div_he(mbps, 10000)
         gross = wage + ss + inv
         eff = u.div_he(total * 10000, gross) if gross > 0 else 0
-        return {"task_id": tid, "status": "valid", "total_tax": total, "next_dollar_tax": diff, "marginal_rate_bps": diff * 10000, "effective_rate_bps": eff, "federal_tax": base[1], "ctc": base[2], "niit": base[3], "fica": base[4], "state_tax": base[5], "agi": base[6], "taxable_ss": base[7]}
+        return {"task_id": tid, "status": "valid", "total_tax": total, "next_dollar_tax": diff, "marginal_rate_bps": mbps, "effective_rate_bps": eff, "federal_tax": base[1], "ctc": base[2], "niit": base[3], "fica": base[4], "state_tax": base[5], "agi": base[6], "taxable_ss": base[7]}
 
     def fn_mlp(tid, d, u):
         if not isinstance(d, dict):

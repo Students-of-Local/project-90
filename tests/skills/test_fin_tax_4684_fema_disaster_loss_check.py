@@ -58,5 +58,13 @@ class TestSkillCheck(unittest.TestCase):
                 pc = subprocess.run([sys.executable, str(SKILL_DIR / "scripts" / "check.py"), "--mode", mode, "--case", str(cf), "--output", str(of)], capture_output=True, text=True, check=True)
                 self.assertEqual(pc.stdout.strip(), "PASS")
 
+    def test_marginal_rate_bps_no_dollar_quantization(self) -> None:
+        for w in (100000, 100002):
+            raw = json.dumps({"fin-tax-marginal-vs-eff-rate": {"filing_status": "single", "wage_income": w, "pre_tax_deferral": 0, "investment_income": 0, "ss_benefits": 0, "children": 0, "state_rate_bps": 500}}, separators=(",", ":"))
+            out = json.loads(R.render(json.dumps({"handler": "fin-tax-marginal-vs-eff-rate", "input": json.loads(raw)})))
+            self.assertEqual(out["status"], "valid")
+            self.assertEqual(out["marginal_rate_bps"], 3465)
+            self.assertEqual(C.check_runtime(raw, json.dumps(out)), [])
+
 if __name__ == "__main__":
     unittest.main()

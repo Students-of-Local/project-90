@@ -58,5 +58,35 @@ class TestSkillCheck(unittest.TestCase):
                 pc = subprocess.run([sys.executable, str(SKILL_DIR / "scripts" / "check.py"), "--mode", mode, "--case", str(cf), "--output", str(of)], capture_output=True, text=True, check=True)
                 self.assertEqual(pc.stdout.strip(), "PASS")
 
+    def test_r1_safeharbor_w2c_aca_harbors_and_matrix(self) -> None:
+        # Zero deferral -> 0 match, and overpayment clamps true_up to 0
+        for p, ytd, fm, tu in (([[10000000, 0]], 0, 0, 0), ([[10000000, 500000]], 500000, 400000, 0)):
+            raw = json.dumps({"hr-401k-safeharbor-trueup-calc": {"paychecks": p, "ytd_match_cents": ytd}}, separators=(",", ":"))
+            out = json.loads(R.render(json.dumps({"handler": "hr-401k-safeharbor-trueup-calc", "input": json.loads(raw)})))
+            self.assertEqual((out["full_match_cents"], out["true_up_cents"]), (fm, tu))
+            self.assertEqual(C.check_runtime(raw, json.dumps(out)), [])
+        # Downward W-2c amendment with negative 941-X adjustments
+        raw_w2c = json.dumps({"hr-tax-w2c-amendment-diff": {"ow": 1000000, "cw": 900000, "of": 200000, "cf": 180000, "osw": 1000000, "csw": 900000, "ost": 62000, "cst": 55800, "omw": 1000000, "cmw": 900000, "omt": 14500, "cmt": 13050, "xf": -20000, "xs": -6200, "xm": -1450}}, separators=(",", ":"))
+        out_w2c = json.loads(R.render(json.dumps({"handler": "hr-tax-w2c-amendment-diff", "input": json.loads(raw_w2c)})))
+        self.assertEqual(out_w2c["status"], "valid")
+        self.assertEqual(out_w2c["fit_adjustment"], -20000)
+        self.assertEqual(C.check_runtime(raw_w2c, json.dumps(out_w2c)), [])
+        # IRS 1095-C Line 16 safe harbors: 2F=W-2, 2G=FPL, 2H=Rate of Pay
+        for payload, want in (
+            ({"cost_cents": 15000, "fpl_monthly_cents": 100000, "rate_pay_monthly_cents": 250000, "w2_box1_annual_cents": 2000000}, "2H"),
+            ({"cost_cents": 15000, "fpl_monthly_cents": 100000, "rate_pay_monthly_cents": 100000, "w2_box1_annual_cents": 4000000}, "2F"),
+            ({"cost_cents": 15000, "fpl_monthly_cents": 300000, "rate_pay_monthly_cents": 100000, "w2_box1_annual_cents": 1000000}, "2G"),
+        ):
+            raw_h = json.dumps({"hr-aca-affordability-3-harbors": payload}, separators=(",", ":"))
+            out_h = json.loads(R.render(json.dumps({"handler": "hr-aca-affordability-3-harbors", "input": json.loads(raw_h)})))
+            self.assertEqual(out_h["best_code"], want)
+            self.assertEqual(C.check_runtime(raw_h, json.dumps(out_h)), [])
+        # IRS 1095-C Line 14/16 matrix: 1A+2C valid, 1H+2F invalid
+        for l14, l16, want_st in (("1A", "2C", "valid"), ("1H", "2F", "invalid"), ("1H", "2C", "invalid")):
+            raw_m = json.dumps({"hr-aca-1095c-line14-16-matrix": {"month": 1, "line14": l14, "line16": l16}}, separators=(",", ":"))
+            out_m = json.loads(R.render(json.dumps({"handler": "hr-aca-1095c-line14-16-matrix", "input": json.loads(raw_m)})))
+            self.assertEqual(out_m["status"], want_st)
+            self.assertEqual(C.check_runtime(raw_m, json.dumps(out_m)), [])
+
 if __name__ == "__main__":
     unittest.main()

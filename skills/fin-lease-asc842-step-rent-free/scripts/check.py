@@ -938,7 +938,7 @@ def _init_b2():
             if not isinstance(el, (list, tuple)) or len(el) != 2:
                 return u.inv(tid, "bad_activities")
             n, c = el
-            if not isinstance(n, str) or len(n) < 2 or not n[:2].isdigit():
+            if not isinstance(n, str) or len(n) < 2 or not u.digits(n[:2]):
                 return u.inv(tid, "bad_activities")
             a = u.int_in(c, 0, 100000000000)
             if a is None:
@@ -1029,7 +1029,7 @@ def _init_b2():
         cc = val[:2]
         nat = val[2:]
         good = False
-        if cc == "DE" and len(nat) == 9 and nat.isdigit():
+        if cc == "DE" and len(nat) == 9 and u.digits(nat):
             prod = 10
             for ch in nat[:8]:
                 x = (int(ch) + prod) % 10
@@ -1040,9 +1040,9 @@ def _init_b2():
             if chk == 10:
                 chk = 0
             good = (str(chk) == nat[8])
-        elif cc == "FR" and len(nat) == 11 and nat.isdigit():
+        elif cc == "FR" and len(nat) == 11 and u.digits(nat):
             good = (int(nat[:2]) == (12 + 3 * (int(nat[2:]) % 97)) % 97)
-        elif cc == "NL" and len(nat) == 12 and nat[:9].isdigit() and nat[9] == "B" and nat[10:].isdigit():
+        elif cc == "NL" and len(nat) == 12 and u.digits(nat[:9]) and nat[9] == "B" and u.digits(nat[10:]):
             dg = [int(c) for c in nat[:9]]
             sm = 0
             for i in range(8):
@@ -1050,12 +1050,12 @@ def _init_b2():
             good = ((sm - dg[8]) % 11 == 0)
         elif cc == "ES" and len(nat) == 9:
             alb = "TRWAGMYFPDXBNJZSQVHLCKE"
-            if nat[:8].isdigit():
+            if u.digits(nat[:8]):
                 good = (nat[8] == alb[int(nat[:8]) % 23])
-            elif nat[0] in "XYZ" and nat[1:8].isdigit():
+            elif nat[0] in "XYZ" and u.digits(nat[1:8]):
                 base = {"X": "0", "Y": "1", "Z": "2"}[nat[0]] + nat[1:8]
                 good = (nat[8] == alb[int(base) % 23])
-        elif cc == "IT" and len(nat) == 11 and nat.isdigit():
+        elif cc == "IT" and len(nat) == 11 and u.digits(nat):
             sm = 0
             for idx in range(10):
                 dg = int(nat[idx])
@@ -1065,12 +1065,12 @@ def _init_b2():
                     dd = dg * 2
                     sm += dd if dd < 10 else dd - 9
             good = ((10 - sm % 10) % 10 == int(nat[10]))
-        elif cc == "PL" and len(nat) == 10 and nat.isdigit():
+        elif cc == "PL" and len(nat) == 10 and u.digits(nat):
             wts = [6, 5, 7, 2, 3, 4, 5, 6, 7]
             sm = sum(int(nat[i]) * wts[i] for i in range(9))
             rem = sm % 11
             good = (rem != 10 and rem == int(nat[9]))
-        elif cc == "GB" and len(nat) == 9 and nat.isdigit():
+        elif cc == "GB" and len(nat) == 9 and u.digits(nat):
             sm = sum(int(nat[i]) * (8 - i) for i in range(7))
             chk = (97 - (sm % 97)) % 97
             good = (int(nat[7:9]) == chk)
