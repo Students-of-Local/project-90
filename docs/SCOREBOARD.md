@@ -123,7 +123,7 @@
 | `json-repair-validate` | `data-config` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 48/48 (100.0%) | 48/48 (100.0%) | +0.0 pp | 0 | 1.12 | 31.4 tok/s | **P90 CERTIFIED (0 failures)** |
 | `kicad-bom-mouser-csv` | `maker-media` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 0/120 (0.0%) | 120/120 (100.0%) | +100.0 pp | 0 | 1.00 | 221.5 tok/s | **P90 CERTIFIED (0 failures)** |
 | `leg-api-openapi-auth-coverage` | `security-compliance` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/180 (0.0%) | 180/180 (100.0%) | +100.0 pp | 0 | 1.00 | 34.2 tok/s | **P90 CERTIFIED (0 failures)** |
-| `leg-cbp-180day-protest-clock` | `public-admin-gov` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 0/120 (0.0%) | 120/120 (100.0%) | +100.0 pp | 0 | 1.00 | 231.2 tok/s | **P90 CERTIFIED (0 failures)** |
+| `leg-cbp-180day-protest-clock` | `public-admin-gov` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 0/120 (0.0%) | 120/120 (100.0%) | +100.0 pp | 0 | 1.00 | 232.3 tok/s | **P90 CERTIFIED (0 failures)** |
 | `leg-cftc-swap-reporting-clock` | `legal-compliance` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/180 (0.0%) | 180/180 (100.0%) | +100.0 pp | 0 | 1.00 | 32.5 tok/s | **P90 CERTIFIED (0 failures)** |
 | `leg-commercial-lease-abstract` | `legal-admin` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/180 (0.0%) | 180/180 (100.0%) | +100.0 pp | 0 | 1.00 | 21.4 tok/s | **P90 CERTIFIED (0 failures)** |
 | `leg-depo-qa-page-line-index` | `legal-compliance` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/180 (0.0%) | 180/180 (100.0%) | +100.0 pp | 0 | 1.00 | 24.6 tok/s | **P90 CERTIFIED (0 failures)** |

@@ -779,9 +779,8 @@ def _init_b1():
             at = 25000 + ((a - 10000 + 9999) // 10000) * 8500
         if at > 20000000:
             at = 20000000
-        par = u.div_he(g, i)
-        cap = par * a
-        units = (cap + 99999999) // 100000000
+        q_u, r_u = divmod(g * a, 100000000 * i)
+        units = q_u + (1 if r_u else 0)
         pt = units * 40000
         if pt < 40000:
             pt = 40000

@@ -66,5 +66,21 @@ class TestSkillCheck(unittest.TestCase):
             self.assertTrue(out_null["missing"], msg=tid)
             self.assertEqual(out_null, out_empty, msg=tid)
 
+    def test_de_franchise_tax_exact_rational_apvc(self) -> None:
+        # Exact rational APVC without premature whole-cent per-share rounding
+        cases = [
+            ({"authorized_shares": 10000000, "issued_shares": 8000000, "gross_assets_cents": 164000000, "months": 12}, 120000),
+            ({"authorized_shares": 10000000, "issued_shares": 10000000, "gross_assets_cents": 104000000, "months": 12}, 80000),
+            ({"authorized_shares": 1000000000, "issued_shares": 1000000000, "gross_assets_cents": 490000000, "months": 12}, 200000),
+            ({"authorized_shares": 1000000000, "issued_shares": 1000000000, "gross_assets_cents": 510000000, "months": 12}, 240000),
+            ({"authorized_shares": 10000000, "issued_shares": 10000000, "gross_assets_cents": 0, "months": 12}, 40000),
+        ]
+        for payload, exp_tax in cases:
+            inp = {"leg-delaware-franchise-tax-min": payload}
+            out = json.loads(R.render(json.dumps({"handler": "leg-delaware-franchise-tax-min", "input": inp}, separators=(",", ":"))))
+            self.assertEqual(out["assumed_par_method_cents"], exp_tax)
+            self.assertEqual(out["tax_cents"], exp_tax)
+            self.assertEqual(C.check_runtime(json.dumps(inp), json.dumps(out)), [])
+
 if __name__ == "__main__":
     unittest.main()
