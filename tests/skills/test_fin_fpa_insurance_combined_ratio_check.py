@@ -75,5 +75,18 @@ class TestSkillCheck(unittest.TestCase):
             out = R.render(probe_env)
             self.assertEqual(C.check_runtime(probe_obj["input"], out), [])
 
+    def test_payroll_cap_year_reset_and_solar_irr_controls(self) -> None:
+        # 24-month span crossing Jan 1 must reset OASDI and FUTA wage bases in Year 2 (double 1-year tax)
+        raw1 = json.dumps({"loaded_payroll_cap_model": {"sal": 24000000, "start": "2026-01-01", "end": "2027-12-31", "pfi": 0, "fcap": 17610000, "pfu": 0, "fucap": 700000, "mbp": 0, "med": 0}})
+        out1 = json.loads(R.render(json.dumps({"handler": "fin-fpa-loaded-payroll-cap-model", "input": json.loads(raw1)})))
+        self.assertEqual(C.check_runtime(raw1, json.dumps(out1)), [])
+        self.assertEqual(out1["oasdi_cents"], 2 * 1091820)
+        self.assertEqual(out1["futa_cents"], 2 * 42000)
+        # Solar PPA escalation at 10 cents/kWh + 200 bps must compound instead of collapsing to 0%
+        raw2 = json.dumps({"solar_irr": {"cap_kw": 1000, "yield_kwh": 1500, "ppa_cents": 10, "esc_bps": 200, "om_cents": 1000000, "capex_cents": 150000000, "itc_bps": 3000, "basis_bps": 8500, "tax_bps": 2100}})
+        out2 = json.loads(R.render(json.dumps({"handler": "fin-fpa-solar-ppa-project-irr", "input": json.loads(raw2)})))
+        self.assertEqual(C.check_runtime(raw2, json.dumps(out2)), [])
+        self.assertGreater(out2["total_revenue_cents"], out2["total_kwh"] * 10)
+
 if __name__ == "__main__":
     unittest.main()

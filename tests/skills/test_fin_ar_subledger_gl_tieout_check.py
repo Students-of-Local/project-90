@@ -84,5 +84,34 @@ class TestSkillCheck(unittest.TestCase):
             out = R.render(probe_env)
             self.assertEqual(C.check_runtime(probe_obj["input"], out), [])
 
+    def test_submeter_macrs_ads_composite_and_peppol_controls(self) -> None:
+        # Submeter: admin fee must NOT create negative common_area_cents
+        r1 = json.dumps({"fin-ar-submeter-utility-rebill": {"master_bill_cents": 100000, "admin_fee_bps": 500, "meters": [{"meter_id": "M1", "prev": 100, "curr": 150}, {"meter_id": "M2", "prev": 200, "curr": 250}]}})
+        o1 = json.loads(R.render(json.dumps({"handler": "fin-ar-submeter-utility-rebill", "input": json.loads(r1)})))
+        self.assertEqual(C.check_runtime(r1, json.dumps(o1)), [])
+        self.assertEqual(o1["common_area_cents"], 0)
+        self.assertEqual(o1["admin_fee_total_cents"], 5000)
+        self.assertEqual(o1["sum_tenant_rebills_cents"], 105000)
+        self.assertTrue(o1["tied"])
+        # MACRS ADS real property: 27.5 -> 30yr, 39 -> 40yr
+        r2 = json.dumps({"fin-fa-macrs-gds-ads-schedule": {"asset_class": "27.5", "system": "ADS", "cost_cents": 30000000, "placed_date": "2026-01-15", "q4_additions_cents": 0, "total_additions_cents": 30000000}})
+        o2 = json.loads(R.render(json.dumps({"handler": "fin-fa-macrs-gds-ads-schedule", "input": json.loads(r2)})))
+        self.assertEqual(C.check_runtime(r2, json.dumps(o2)), [])
+        self.assertEqual(o2["depreciation_cents"], 958333)
+        # Group composite rate uses gross pool cost pcost (4000000 / 22400000 = 1786 bps)
+        r3 = json.dumps({"fin-fa-group-composite-dep": {"pcost": 22400000, "psalv": 2400000, "adep": 4000000, "acc": 8000000, "rcost": 2000000, "rsalv": 200000, "proc": 500000}})
+        o3 = json.loads(R.render(json.dumps({"handler": "fin-fa-group-composite-dep", "input": json.loads(r3)})))
+        self.assertEqual(C.check_runtime(r3, json.dumps(o3)), [])
+        self.assertEqual(o3["composite_rate_bps"], 1786)
+        self.assertEqual(o3["composite_life"], 5)
+        # Peppol BR-CO-13: document allowance reduces VAT taxable base to 9000 -> VAT 1800, BT-112 = 10800
+        r4 = json.dumps({"fin-ar-ubl-peppol-bis3-audit": {"lines": [{"line_net_cents": 10000, "vat_bps": 2000}], "allowances_cents": 1000, "charges_cents": 0, "payable_cents": 10800}})
+        o4 = json.loads(R.render(json.dumps({"handler": "fin-ar-ubl-peppol-bis3-audit", "input": json.loads(r4)})))
+        self.assertEqual(C.check_runtime(r4, json.dumps(o4)), [])
+        self.assertEqual(o4["bt109_cents"], 9000)
+        self.assertEqual(o4["bt110_cents"], 1800)
+        self.assertEqual(o4["bt112_cents"], 10800)
+        self.assertTrue(o4["tied"])
+
 if __name__ == "__main__":
     unittest.main()

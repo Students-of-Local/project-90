@@ -640,6 +640,8 @@ def _r_fin_fpa_loaded_payroll_cap_model(tid, d, u):
         if m == 13:
             m = 1
             y += 1
+            cum_o = 0
+            cum_f = 0
     return {"task_id": tid, "status": "valid", "months": n,
             "gross_cents": tg, "oasdi_cents": to, "futa_cents": tf,
             "match_cents": tm, "medical_cents": tmed,
@@ -1176,9 +1178,11 @@ def _r_fin_fpa_solar_ppa_project_irr(tid, d, u):
     total_kwh = 0
     total_rev = 0
     total_tax = 0
+    price_num = price
+    price_den = 1
     for t in range(1, 26):
         prod = u.div_he(annual * (10000 - 50 * (t - 1)), 10000)
-        rev = prod * price
+        rev = u.div_he(prod * price_num, price_den)
         total_kwh += prod
         total_rev += rev
         dep = u.div_he(basis * (macrs[t - 1] if t <= 6 else 0), 10000)
@@ -1189,7 +1193,8 @@ def _r_fin_fpa_solar_ppa_project_irr(tid, d, u):
         if t == 1:
             net += itc
         cf.append(net)
-        price = u.div_he(price * (10000 + esc), 10000)
+        price_num *= 10000 + esc
+        price_den *= 10000
     def npv(r):
         tot = 0
         for t in range(26):

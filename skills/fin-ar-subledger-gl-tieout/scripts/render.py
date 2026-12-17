@@ -323,7 +323,9 @@ ALLOWED_FIELDS = {k: set(v) for k, v in {
     "slotting_cents"
   ],
   "fin-ar-ubl-peppol-bis3-audit": [
+    "allowance_vat_bps",
     "allowances_cents",
+    "charge_vat_bps",
     "charges_cents",
     "lines",
     "payable_cents"
@@ -581,18 +583,23 @@ def _r_fin_ar_submeter_utility_rebill(tid, d, u):
     if total <= 0:
         return u.inv(tid, "bad_usage")
     allocs = []
+    sbase = 0
+    sfee = 0
     sreb = 0
     for mid, delta in recs:
         base = u.div_he(mb * delta, total)
         fee = u.div_he(base * ap, 10000)
         due = base + fee
+        sbase += base
+        sfee += fee
         sreb += due
         allocs.append({"meter_id": mid, "delta_usage": delta, "base_cents": base, "admin_fee_cents": fee, "rebill_cents": due})
-    common = mb - sreb
+    common = mb - sbase
     return {"task_id": tid, "status": "valid", "meter_count": len(allocs), "total_usage": total,
             "master_bill_cents": mb, "admin_fee_bps": ap, "allocations": allocs,
+            "sum_base_cents": sbase, "admin_fee_total_cents": sfee,
             "sum_tenant_rebills_cents": sreb, "common_area_cents": common,
-            "tied": sreb + common == mb}
+            "tied": (sbase + common == mb) and (sbase + sfee == sreb)}
 
 def _r_fin_ar_subrogation_recovery_tie(tid, d, u):
     if not isinstance(d, dict):
@@ -669,6 +676,28 @@ def _r_fin_ar_ubl_peppol_bis3_audit(tid, d, u):
         cats[rate] = cats.get(rate, 0) + net
     bt109 = bt106 - al + ch
     if bt109 < 0:
+        return u.inv(tid, "bad_line")
+    if al > 0:
+        if "allowance_vat_bps" in d and d["allowance_vat_bps"] is not None:
+            al_rate = u.int_in(d["allowance_vat_bps"], 0, 10000)
+            if al_rate is None:
+                return u.inv(tid, "bad_line")
+        elif len(cats) == 1:
+            al_rate = next(iter(cats))
+        else:
+            return u.need(tid, ["allowance_vat_bps"])
+        cats[al_rate] = cats.get(al_rate, 0) - al
+    if ch > 0:
+        if "charge_vat_bps" in d and d["charge_vat_bps"] is not None:
+            ch_rate = u.int_in(d["charge_vat_bps"], 0, 10000)
+            if ch_rate is None:
+                return u.inv(tid, "bad_line")
+        elif len(cats) == 1:
+            ch_rate = next(iter(cats))
+        else:
+            return u.need(tid, ["charge_vat_bps"])
+        cats[ch_rate] = cats.get(ch_rate, 0) + ch
+    if any(v < 0 for v in cats.values()):
         return u.inv(tid, "bad_line")
     bd = []
     bt110 = 0
@@ -969,7 +998,7 @@ def _r_fin_fa_group_composite_dep(tid, d, u):
         return u.inv(tid, "bad_input")
     base = pcost - psalv
     life = u.div_he(base, adep)
-    rate_bps = u.div_he(adep * 10000, base)
+    rate_bps = u.div_he(adep * 10000, pcost)
     retire_net = rcost - rsalv
     charge = rcost - proc
     accum_after = acc - charge
@@ -1132,7 +1161,9 @@ def _r_fin_fa_macrs_gds_ads_schedule(tid, d, u):
     if cls not in ("3", "5", "7", "15", "27.5", "39") or sys not in ("GDS", "ADS") or None in (cls, sys, cost, q4, total, pdate) or q4 > total:
         return u.inv(tid, "bad_value")
     if cls == "27.5":
-        ln, ld = 55, 2
+        ln, ld = (30, 1) if sys == "ADS" else (55, 2)
+    elif cls == "39":
+        ln, ld = (40, 1) if sys == "ADS" else (39, 1)
     else:
         ln, ld = int(cls), 1
     m = pdate.month

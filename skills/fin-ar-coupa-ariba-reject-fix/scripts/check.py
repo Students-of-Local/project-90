@@ -753,7 +753,9 @@ def _v_installment(tid: str, p: dict[str, Any]) -> dict[str, Any]:
     bal = balance
     current = 0
     interest_sum = 0
-    for _ in range(12):
+    assert term is not None
+    horizon = 12 if term >= 12 else term
+    for _ in range(horizon):
         if bal == 0:
             break
         interest = _div_even(bal * rate_bp, 120000)
@@ -765,6 +767,9 @@ def _v_installment(tid: str, p: dict[str, Any]) -> dict[str, Any]:
             bal -= prin
         current += prin
         interest_sum += interest
+    if term <= 12 and bal > 0:
+        current += bal
+        bal = 0
     return {
         "task_id": tid,
         "status": "valid",

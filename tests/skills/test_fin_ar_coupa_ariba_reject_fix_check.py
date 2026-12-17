@@ -434,6 +434,15 @@ class NegativeAndCliTests(unittest.TestCase):
             out = R.render(probe_env)
             self.assertEqual(C.check_runtime(probe_obj["input"], out), [])
 
+    def test_installment_short_maturity_all_current_control(self) -> None:
+        # 6-month note maturing within 12 months must classify 100% of principal as current (0 noncurrent)
+        raw = json.dumps({"installment_current": {"balance_cents": 100000, "annual_rate_bp": 1200, "payment_cents": 5000, "term_months": 6}})
+        out = json.loads(R.render(_env("fin-ar-installment-rec-current", json.loads(raw))))
+        self.assertEqual(C.check_runtime(raw, json.dumps(out)), [])
+        self.assertEqual(out["current_principal_cents"], 100000)
+        self.assertEqual(out["noncurrent_principal_cents"], 0)
+        self.assertTrue(out["schedule_ties"])
+
 
 if __name__ == "__main__":
     unittest.main()
