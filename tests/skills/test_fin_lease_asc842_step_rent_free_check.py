@@ -81,5 +81,12 @@ class TestSkillCheck(unittest.TestCase):
         self.assertEqual((out_u["eligible_count"], out_u["vat_relief_cents"]), (1, 20000))
         self.assertEqual(C.check_runtime(raw_u, json.dumps(out_u)), [])
 
+    def test_no_verbatim_handler_duplication(self) -> None:
+        import inspect
+        for tid in R.HANDLERS:
+            rb = "\n".join(inspect.getsource(R.HANDLERS[tid]).splitlines()[1:])
+            cb = "\n".join(inspect.getsource(C.VERIFIERS[tid]).splitlines()[1:])
+            self.assertNotEqual(rb, cb, msg=f"verbatim clone on {tid}")
+
 if __name__ == "__main__":
     unittest.main()

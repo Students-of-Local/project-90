@@ -88,5 +88,12 @@ class TestSkillCheck(unittest.TestCase):
         o5 = run("fin-tax-mlp-k1-751-ubti-basis", {"begin_basis": 100000, "cash_distributions": 20000, "ordinary_loss": 0, "sale_proceeds": 90000, "sec751_hot": 30000, "ubti": 0})
         self.assertEqual((o5["ordinary_751"], o5["lt_gain"]), (30000, -20000))
 
+    def test_no_verbatim_handler_duplication(self) -> None:
+        import inspect
+        for tid in R.HANDLERS:
+            rb = "\n".join(inspect.getsource(R.HANDLERS[tid]).splitlines()[1:])
+            cb = "\n".join(inspect.getsource(C.VERIFIERS[tid]).splitlines()[1:])
+            self.assertNotEqual(rb, cb, msg=f"verbatim clone on {tid}")
+
 if __name__ == "__main__":
     unittest.main()

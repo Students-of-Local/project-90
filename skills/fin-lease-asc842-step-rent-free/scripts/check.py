@@ -1089,178 +1089,128 @@ def _init_b2():
 
 
 def _init_b3():
+    def _bad(tid, u):
+        return u.inv(tid, "bad_input")
+
     def fn_check_suta(tid, d, u):
-        inv = lambda: u.inv(tid, "bad_input")
-        if type(d) is not dict:
-            return inv()
+        if not isinstance(d, dict):
+            return _bad(tid, u)
         if "payroll_csv" in d:
-            rows = u.parse_csv(d.get("payroll_csv"), ("id", "state", "ytd_cents", "wages_cents", "rate_bps", "base_cents"), 50)
-            if rows is None:
-                return inv()
+            recs = u.parse_csv(d.get("payroll_csv"), ("id", "state", "ytd_cents", "wages_cents", "rate_bps", "base_cents"), 50)
+            if recs is None:
+                return _bad(tid, u)
         else:
-            rows = d.get("payroll")
-            if type(rows) is not list or not (1 <= len(rows) <= 50):
-                return inv()
-            for row in rows:
-                if type(row) is not list or len(row) != 6 or any(type(c) is not str for c in row):
-                    return inv()
-        taxable_total = 0
-        tax_total = 0
-        for r in rows:
-            eid = u.str_id(r[0], 32)
-            st = r[1]
-            if eid is None or type(st) is not str or len(st) != 2 or any(not ("A" <= ch <= "Z") for ch in st):
-                return inv()
-            ytd = u.csv_int(r[2], 0, 10**13)
-            wages = u.csv_int(r[3], 0, 10**13)
-            rate = u.csv_int(r[4], 0, 10000)
-            base = u.csv_int(r[5], 700000, 68500000)
-            if ytd is None or wages is None or rate is None or base is None:
-                return inv()
-            before = ytd if ytd < base else base
-            after = ytd + wages
-            if after > base:
-                after = base
-            taxable = after - before
-            if taxable < 0:
-                taxable = 0
-            taxable_total += taxable
-            tax_total += u.div_he(taxable * rate, 10000)
-        return {"task_id": tid, "status": "valid", "rows": len(rows), "taxable_cents": taxable_total, "suta_cents": tax_total}
+            recs = d.get("payroll")
+            if not isinstance(recs, list) or not (1 <= len(recs) <= 50):
+                return _bad(tid, u)
+            if any(not isinstance(row, list) or len(row) != 6 or any(type(cell) is not str for cell in row) for row in recs):
+                return _bad(tid, u)
+        parsed = []
+        for eid_raw, st, ytd_s, wag_s, rate_s, base_s in recs:
+            if u.str_id(eid_raw, 32) is None or len(st) != 2 or not all("A" <= ch <= "Z" for ch in st):
+                return _bad(tid, u)
+            nums = (u.csv_int(ytd_s, 0, 10**13), u.csv_int(wag_s, 0, 10**13), u.csv_int(rate_s, 0, 10000), u.csv_int(base_s, 700000, 68500000))
+            if any(x is None for x in nums):
+                return _bad(tid, u)
+            ytd, wag, rate, base = nums
+            taxable = max(0, min(base, ytd + wag) - min(base, ytd))
+            parsed.append((taxable, u.div_he(taxable * rate, 10000)))
+        return {"task_id": tid, "status": "valid", "rows": len(parsed), "taxable_cents": sum(x[0] for x in parsed), "suta_cents": sum(x[1] for x in parsed)}
 
     def fn_check_usf(tid, d, u):
-        if type(d) is not dict:
-            return u.inv(tid, "bad_input")
-        g = u.int_in(d.get("gross_cents"), 0, 10**12)
-        ln = u.int_in(d.get("lines"), 1, 100000)
-        v = u.int_in(d.get("is_voip"), 0, 1)
-        ib = u.int_in(d.get("interstate_bps"), 0, 10000)
-        uf = u.int_in(d.get("usf_factor_bps"), 0, 10000)
-        tr = u.int_in(d.get("state_trs_bps"), 0, 10000)
-        e9 = u.int_in(d.get("e911_cents"), 0, 1000000)
-        if None in (g, ln, v, ib, uf, tr, e9):
-            return u.inv(tid, "bad_input")
-        if v == 1 and ib != 6490:
-            return u.inv(tid, "bad_input")
-        inter = u.div_he(g * ib, 10000)
-        intra = g - inter
-        usf = u.div_he(inter * uf, 10000)
-        trs = u.div_he(intra * tr, 10000)
-        e_total = ln * e9
-        total = usf + trs + e_total
-        return {"task_id": tid, "status": "valid", "interstate_cents": inter, "intrastate_cents": intra, "usf_cents": usf, "state_trs_cents": trs, "e911_total_cents": e_total, "total_surcharges_cents": total}
+        if not isinstance(d, dict):
+            return _bad(tid, u)
+        bounds = (("gross_cents", 0, 10**12), ("lines", 1, 100000), ("is_voip", 0, 1), ("interstate_bps", 0, 10000), ("usf_factor_bps", 0, 10000), ("state_trs_bps", 0, 10000), ("e911_cents", 0, 1000000))
+        vals = {k: u.int_in(d.get(k), lo, hi) for k, lo, hi in bounds}
+        if any(v is None for v in vals.values()) or (vals["is_voip"] == 1 and vals["interstate_bps"] != 6490):
+            return _bad(tid, u)
+        inter = u.div_he(vals["gross_cents"] * vals["interstate_bps"], 10000)
+        intra = vals["gross_cents"] - inter
+        usf = u.div_he(inter * vals["usf_factor_bps"], 10000)
+        trs = u.div_he(intra * vals["state_trs_bps"], 10000)
+        e911 = vals["lines"] * vals["e911_cents"]
+        return {"task_id": tid, "status": "valid", "interstate_cents": inter, "intrastate_cents": intra, "usf_cents": usf, "state_trs_cents": trs, "e911_total_cents": e911, "total_surcharges_cents": usf + trs + e911}
 
     def fn_check_pva(tid, d, u):
-        if type(d) is not dict:
-            return u.inv(tid, "bad_input")
-        drows = u.parse_csv(d.get("declarations_csv"), ("entry_id", "goods_value_pence", "vat_pence"), 50)
-        prows = u.parse_csv(d.get("pva_csv"), ("entry_id", "vat_pence"), 50)
-        if drows is None or prows is None:
-            return u.inv(tid, "bad_input")
-        dmap = {}
-        for r in drows:
-            eid = u.str_id(r[0], 40)
-            gv = u.csv_int(r[1], 0, 10**14)
-            vv = u.csv_int(r[2], 0, 10**14)
-            if eid is None or gv is None or vv is None or eid in dmap:
-                return u.inv(tid, "bad_input")
-            dmap[eid] = (gv, vv)
-        pmap = {}
-        for r in prows:
-            eid = u.str_id(r[0], 40)
-            vv = u.csv_int(r[1], 0, 10**14)
-            if eid is None or vv is None or eid in pmap or eid not in dmap or dmap[eid][1] != vv:
-                return u.inv(tid, "bad_input")
-            pmap[eid] = vv
-        if len(pmap) != len(dmap):
-            return u.inv(tid, "bad_input")
-        box1 = 0
-        box7 = 0
-        for eid in dmap:
-            box1 += dmap[eid][1]
-            box7 += dmap[eid][0]
-        return {"task_id": tid, "status": "valid", "matched_entries": len(dmap), "box1_output_vat_pence": box1, "box4_input_vat_pence": box1, "box7_goods_value_pence": box7}
+        if not isinstance(d, dict):
+            return _bad(tid, u)
+        decl = u.parse_csv(d.get("declarations_csv"), ("entry_id", "goods_value_pence", "vat_pence"), 50)
+        pva = u.parse_csv(d.get("pva_csv"), ("entry_id", "vat_pence"), 50)
+        if decl is None or pva is None or len(decl) != len(pva):
+            return _bad(tid, u)
+        by_entry = {}
+        for eid_r, gv_s, vv_s in decl:
+            eid, gv, vv = u.str_id(eid_r, 40), u.csv_int(gv_s, 0, 10**14), u.csv_int(vv_s, 0, 10**14)
+            if eid is None or gv is None or vv is None or eid in by_entry:
+                return _bad(tid, u)
+            by_entry[eid] = (gv, vv)
+        matched = set()
+        for eid_r, vv_s in pva:
+            eid, vv = u.str_id(eid_r, 40), u.csv_int(vv_s, 0, 10**14)
+            if eid is None or vv is None or eid in matched or eid not in by_entry or by_entry[eid][1] != vv:
+                return _bad(tid, u)
+            matched.add(eid)
+        tot_vat = sum(v for _, v in by_entry.values())
+        tot_goods = sum(g for g, _ in by_entry.values())
+        return {"task_id": tid, "status": "valid", "matched_entries": len(by_entry), "box1_output_vat_pence": tot_vat, "box4_input_vat_pence": tot_vat, "box7_goods_value_pence": tot_goods}
 
     def fn_check_baddebt(tid, d, u):
-        if type(d) is not dict:
-            return u.inv(tid, "bad_input")
-        asof = u.parse_date(d.get("as_of_date"))
-        irows = u.parse_csv(d.get("invoices_csv"), ("id", "supply", "due", "gross", "vat_bps"), 50)
-        wrows = u.parse_csv(d.get("writeoffs_csv"), ("id", "writeoff"), 50)
-        if asof is None or irows is None or wrows is None:
-            return u.inv(tid, "bad_input")
-        imap = {}
-        for r in irows:
-            iid = u.str_id(r[0], 40)
-            sd = u.parse_date(r[1])
-            dd = u.parse_date(r[2])
-            g = u.csv_int(r[3], 0, 10**14)
-            vb = u.csv_int(r[4], 0, 10000)
-            if iid is None or sd is None or dd is None or g is None or vb is None or iid in imap:
-                return u.inv(tid, "bad_input")
-            imap[iid] = (sd, dd, g, vb)
-        seen = set()
-        gross_total = 0
-        vat_total = 0
-        count = 0
-        for r in wrows:
-            iid = u.str_id(r[0], 40)
-            wd = u.parse_date(r[1])
-            if iid is None or wd is None or iid not in imap or iid in seen:
-                return u.inv(tid, "bad_input")
-            seen.add(iid)
-            if wd > asof:
+        if not isinstance(d, dict):
+            return _bad(tid, u)
+        as_of = u.parse_date(d.get("as_of_date"))
+        invs = u.parse_csv(d.get("invoices_csv"), ("id", "supply", "due", "gross", "vat_bps"), 50)
+        wos = u.parse_csv(d.get("writeoffs_csv"), ("id", "writeoff"), 50)
+        if as_of is None or invs is None or wos is None:
+            return _bad(tid, u)
+        ledger = {}
+        for iid_r, sd_s, dd_s, gr_s, vb_s in invs:
+            iid, sd, dd = u.str_id(iid_r, 40), u.parse_date(sd_s), u.parse_date(dd_s)
+            gr, vb = u.csv_int(gr_s, 0, 10**14), u.csv_int(vb_s, 0, 10000)
+            if None in (iid, sd, dd, gr, vb) or iid in ledger:
+                return _bad(tid, u)
+            ledger[iid] = (max(sd, dd), gr, vb)
+        claimed = set()
+        eligible = []
+        for iid_r, wd_s in wos:
+            iid, wd = u.str_id(iid_r, 40), u.parse_date(wd_s)
+            if iid is None or wd is None or iid not in ledger or iid in claimed:
+                return _bad(tid, u)
+            claimed.add(iid)
+            if wd > as_of:
                 continue
-            sd, dd, g, vb = imap[iid]
-            later = dd if dd > sd else sd
-            mm = later.month + 6
-            yy = later.year + (mm - 1) // 12
-            mm = (mm - 1) % 12 + 1
-            if mm == 2:
-                dim = 29 if (yy % 4 == 0 and (yy % 100 != 0 or yy % 400 == 0)) else 28
-            elif mm in (4, 6, 9, 11):
-                dim = 30
-            else:
-                dim = 31
-            day = later.day if later.day <= dim else dim
-            cutoff = later.replace(year=yy, month=mm, day=day)
-            if asof > cutoff:
-                gross_total += g
-                vat_total += u.div_he(g * vb, 10000 + vb)
-                count += 1
-        return {"task_id": tid, "status": "valid", "eligible_count": count, "written_off_gross_cents": gross_total, "vat_relief_cents": vat_total}
+            anchor, gr, vb = ledger[iid]
+            yy, mm = divmod(anchor.year * 12 + (anchor.month - 1) + 6, 12)
+            mm += 1
+            leap = yy % 4 == 0 and (yy % 100 != 0 or yy % 400 == 0)
+            mdays = (31, 29 if leap else 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31)[mm - 1]
+            if as_of > anchor.replace(year=yy, month=mm, day=min(anchor.day, mdays)):
+                eligible.append((gr, u.div_he(gr * vb, 10000 + vb)))
+        return {"task_id": tid, "status": "valid", "eligible_count": len(eligible), "written_off_gross_cents": sum(x[0] for x in eligible), "vat_relief_cents": sum(x[1] for x in eligible)}
 
     def fn_check_margin(tid, d, u):
-        if type(d) is not dict:
-            return u.inv(tid, "bad_input")
-        rows = u.parse_csv(d.get("items_csv"), ("id", "purchase", "sale", "vat_bps"), 50)
-        if rows is None:
-            return u.inv(tid, "bad_input")
-        seen = set()
-        tp = 0
-        ts = 0
-        pos_count = 0
-        nonpos_count = 0
-        pos_margin = 0
-        vat_total = 0
-        for r in rows:
-            iid = u.str_id(r[0], 40)
-            pur = u.csv_int(r[1], 0, 10**14)
-            sale = u.csv_int(r[2], 0, 10**14)
-            vb = u.csv_int(r[3], 0, 10000)
-            if iid is None or pur is None or sale is None or vb is None or iid in seen:
-                return u.inv(tid, "bad_input")
-            seen.add(iid)
-            tp += pur
-            ts += sale
-            margin = sale - pur
-            if margin > 0:
-                pos_count += 1
-                pos_margin += margin
-                vat_total += u.div_he(margin * vb, 10000 + vb)
-            else:
-                nonpos_count += 1
-        return {"task_id": tid, "status": "valid", "positive_items": pos_count, "nonpositive_items": nonpos_count, "positive_margin_cents": pos_margin, "total_purchase_cents": tp, "total_sale_cents": ts, "margin_vat_cents": vat_total}
+        if not isinstance(d, dict):
+            return _bad(tid, u)
+        recs = u.parse_csv(d.get("items_csv"), ("id", "purchase", "sale", "vat_bps"), 50)
+        if recs is None:
+            return _bad(tid, u)
+        ids = set()
+        items = []
+        for iid_r, p_s, s_s, vb_s in recs:
+            iid = u.str_id(iid_r, 40)
+            pur, sale, vb = u.csv_int(p_s, 0, 10**14), u.csv_int(s_s, 0, 10**14), u.csv_int(vb_s, 0, 10000)
+            if None in (iid, pur, sale, vb) or iid in ids:
+                return _bad(tid, u)
+            ids.add(iid)
+            items.append((pur, sale, sale - pur, vb))
+        pos = [x for x in items if x[2] > 0]
+        return {
+            "task_id": tid, "status": "valid",
+            "positive_items": len(pos), "nonpositive_items": len(items) - len(pos),
+            "positive_margin_cents": sum(x[2] for x in pos),
+            "total_purchase_cents": sum(x[0] for x in items),
+            "total_sale_cents": sum(x[1] for x in items),
+            "margin_vat_cents": sum(u.div_he(x[2] * x[3], 10000 + x[3]) for x in pos),
+        }
 
     CHECK_FNS = {
         "fin-tax-suta-state-wage-bases": fn_check_suta,

@@ -983,115 +983,79 @@ def _init_b2():
     def fn_check_qbi(tid, d, u):
         if not isinstance(d, dict):
             return u.inv(tid, "bad_input")
-        req = ("taxable_income", "qbi", "w2_wages", "ubia", "is_sstb", "threshold", "phase_range")
-        miss = [k for k in req if k not in d or d.get(k) is None]
+        fields = (("taxable_income", 0, 10**15), ("qbi", 0, 10**15), ("w2_wages", 0, 10**15), ("ubia", 0, 10**15), ("is_sstb", 0, 1), ("threshold", 0, 10**15), ("phase_range", 1, 10**15))
+        miss = [k for k, _, _ in fields if k not in d or d.get(k) is None]
         if miss:
             return u.need(tid, miss)
-        ti = u.int_in(d.get("taxable_income"), 0, 10**15)
-        qbi = u.int_in(d.get("qbi"), 0, 10**15)
-        w2 = u.int_in(d.get("w2_wages"), 0, 10**15)
-        ubia = u.int_in(d.get("ubia"), 0, 10**15)
-        sstb = u.int_in(d.get("is_sstb"), 0, 1)
-        thr = u.int_in(d.get("threshold"), 0, 10**15)
-        rng = u.int_in(d.get("phase_range"), 1, 10**15)
-        if None in (ti, qbi, w2, ubia, sstb, thr, rng):
+        v = {k: u.int_in(d.get(k), lo, hi) for k, lo, hi in fields}
+        if any(x is None for x in v.values()):
             return u.inv(tid, "bad_input")
-        base = u.div_he(qbi * 20, 100)
-        wl = max(u.div_he(w2 * 50, 100), u.div_he(w2 * 25, 100) + u.div_he(ubia * 25, 1000))
+        def wcap(w, ub):
+            return max(u.div_he(w * 50, 100), u.div_he(w * 25, 100) + u.div_he(ub * 25, 1000))
+        ti, qbi, w2, ubia, sstb, thr, rng = v["taxable_income"], v["qbi"], v["w2_wages"], v["ubia"], v["is_sstb"], v["threshold"], v["phase_range"]
+        tent = u.div_he(qbi * 20, 100)
+        wl = wcap(w2, ubia)
         if ti <= thr:
-            comp = base
+            comp = tent
         elif ti >= thr + rng:
-            comp = 0 if sstb == 1 else min(base, wl)
+            comp = 0 if sstb else min(tent, wl)
         else:
-            rnum = ti - thr
-            if sstb == 1:
-                anum = thr + rng - ti
-                q2 = u.div_he(qbi * anum, rng)
-                w2s = u.div_he(w2 * anum, rng)
-                ub2 = u.div_he(ubia * anum, rng)
-                b2 = u.div_he(q2 * 20, 100)
-                wl2 = max(u.div_he(w2s * 50, 100), u.div_he(w2s * 25, 100) + u.div_he(ub2 * 25, 1000))
-                diff = b2 - wl2
-                if diff < 0:
-                    diff = 0
-                comp = b2 - u.div_he(diff * rnum, rng)
+            excess = ti - thr
+            if sstb:
+                keep = thr + rng - ti
+                t2 = u.div_he(u.div_he(qbi * keep, rng) * 20, 100)
+                w2_lim = wcap(u.div_he(w2 * keep, rng), u.div_he(ubia * keep, rng))
+                comp = max(0, t2 - u.div_he(max(0, t2 - w2_lim) * excess, rng))
             else:
-                diff = base - wl
-                if diff < 0:
-                    diff = 0
-                comp = base - u.div_he(diff * rnum, rng)
-            if comp < 0:
-                comp = 0
-        overall = u.div_he(ti * 20, 100)
-        return {"task_id": tid, "status": "valid", "qbi_component": comp, "wage_limit": wl,
-                "overall_cap": overall, "qbi_deduction": min(comp, overall)}
+                comp = max(0, tent - u.div_he(max(0, tent - wl) * excess, rng))
+        cap_all = u.div_he(ti * 20, 100)
+        return {"task_id": tid, "status": "valid", "qbi_component": comp, "wage_limit": wl, "overall_cap": cap_all, "qbi_deduction": min(comp, cap_all)}
 
     def fn_check_reit(tid, d, u):
         if not isinstance(d, dict):
             return u.inv(tid, "bad_input")
-        req = ("ordinary_div", "cap_gain_div", "roc", "sec199a_div", "basis", "ord_rate_bps", "cap_rate_bps")
-        miss = [k for k in req if k not in d or d.get(k) is None]
+        specs = (("ordinary_div", 10**15), ("cap_gain_div", 10**15), ("roc", 10**15), ("sec199a_div", 10**15), ("basis", 10**15), ("ord_rate_bps", 10000), ("cap_rate_bps", 10000))
+        miss = [k for k, _ in specs if k not in d or d.get(k) is None]
         if miss:
             return u.need(tid, miss)
-        od = u.int_in(d.get("ordinary_div"), 0, 10**15)
-        cg = u.int_in(d.get("cap_gain_div"), 0, 10**15)
-        roc = u.int_in(d.get("roc"), 0, 10**15)
-        s199 = u.int_in(d.get("sec199a_div"), 0, 10**15)
-        basis = u.int_in(d.get("basis"), 0, 10**15)
-        orb = u.int_in(d.get("ord_rate_bps"), 0, 10000)
-        crb = u.int_in(d.get("cap_rate_bps"), 0, 10000)
-        if None in (od, cg, roc, s199, basis, orb, crb):
+        v = {k: u.int_in(d.get(k), 0, hi) for k, hi in specs}
+        if any(x is None for x in v.values()):
             return u.inv(tid, "bad_input")
-        ded = u.div_he(s199 * 20, 100)
-        used = min(roc, basis)
-        ending = basis - used
-        rg = roc - used
-        to = od - ded
-        if to < 0:
-            to = 0
-        otax = u.div_he(to * orb, 10000)
-        ctax = u.div_he((cg + rg) * crb, 10000)
-        return {"task_id": tid, "status": "valid", "sec199a_deduction": ded, "ending_basis": ending,
-                "roc_capital_gain": rg, "ordinary_taxable": to, "ordinary_tax": otax,
-                "capital_gain_tax": ctax, "total_tax": otax + ctax}
+        ded199a = u.div_he(v["sec199a_div"] * 20, 100)
+        roc_gain = max(0, v["roc"] - v["basis"])
+        end_basis = max(0, v["basis"] - v["roc"])
+        ord_taxable = max(0, v["ordinary_div"] - ded199a)
+        ord_tax = u.div_he(ord_taxable * v["ord_rate_bps"], 10000)
+        cap_tax = u.div_he((v["cap_gain_div"] + roc_gain) * v["cap_rate_bps"], 10000)
+        return {"task_id": tid, "status": "valid", "sec199a_deduction": ded199a, "ending_basis": end_basis, "roc_capital_gain": roc_gain, "ordinary_taxable": ord_taxable, "ordinary_tax": ord_tax, "capital_gain_tax": cap_tax, "total_tax": ord_tax + cap_tax}
 
     def fn_check_rmd(tid, d, u):
         if not isinstance(d, dict):
             return u.inv(tid, "bad_input")
-        req = ("prior_balance", "owner_dob", "spouse_dob", "rmd_year", "amount_distributed", "corrected_timely")
-        miss = [k for k in req if k not in d or d.get(k) is None]
+        keys = ("prior_balance", "owner_dob", "spouse_dob", "rmd_year", "amount_distributed", "corrected_timely")
+        miss = [k for k in keys if k not in d or d.get(k) is None]
         if miss:
             return u.need(tid, miss)
         bal = u.int_in(d.get("prior_balance"), 0, 10**15)
         yr = u.int_in(d.get("rmd_year"), 2000, 2100)
         dist = u.int_in(d.get("amount_distributed"), 0, 10**15)
         timely = u.int_in(d.get("corrected_timely"), 0, 1)
-        odob = u.parse_date(d.get("owner_dob"))
-        sdob = d.get("spouse_dob")
-        if odob is None or yr is None or bal is None or dist is None or timely is None:
+        owner_dt = u.parse_date(d.get("owner_dob"))
+        sp_raw = d.get("spouse_dob")
+        sp_dt = None if sp_raw in (None, "") else u.parse_date(sp_raw)
+        if None in (bal, yr, dist, timely, owner_dt) or (sp_raw not in (None, "") and sp_dt is None):
             return u.inv(tid, "bad_input")
-        if sdob == "":
-            sdob = None
-        elif sdob is not None:
-            sdob = u.parse_date(sdob)
-            if sdob is None:
-                return u.inv(tid, "bad_input")
-        ut = {72:274,73:265,74:255,75:246,76:237,77:229,78:220,79:211,80:202,81:194,82:185,83:177,84:168,85:160,86:152,87:144,88:137,89:129,90:122,91:115,92:108,93:101,94:95,95:89,96:84,97:78,98:73,99:68,100:64,101:60,102:56,103:52,104:49,105:46,106:43,107:41,108:39,109:37,110:35,111:34,112:33,113:31,114:30,115:29,116:28,117:27,118:25,119:23,120:20}
-        oage = yr - odob.year
-        sage = yr - sdob.year if sdob is not None else -1
-        if oage not in ut or sage > 120 or (sdob is not None and sage < 0):
+        # IRS Pub 590-B Uniform Lifetime Table III factors x10 for ages 72..120
+        factors = (274,265,255,246,237,229,220,211,202,194,185,177,168,160,152,144,137,129,122,115,108,101,95,89,84,78,73,68,64,60,56,52,49,46,43,41,39,37,35,34,33,31,30,29,28,27,25,23,20)
+        o_age = yr - owner_dt.year
+        s_age = -1 if sp_dt is None else yr - sp_dt.year
+        if not (72 <= o_age <= 120) or s_age > 120 or (sp_dt is not None and s_age < 0):
             return u.inv(tid, "bad_input")
-        ft = ut[oage]
-        if sdob is not None and oage - sage > 10:
-            ft = ft + (oage - sage - 10) * 5
-        rmd = u.div_he(bal * 10, ft)
-        short = rmd - dist
-        if short < 0:
-            short = 0
-        rate = 1000 if timely == 1 else 2500
-        pen = u.div_he(short * rate, 10000)
-        return {"task_id": tid, "status": "valid", "owner_age": oage, "spouse_age": sage,
-                "factor_tenths": ft, "rmd_required": rmd, "shortfall": short, "penalty": pen}
+        fac = factors[o_age - 72] + (max(0, o_age - s_age - 10) * 5 if sp_dt is not None else 0)
+        req_rmd = u.div_he(bal * 10, fac)
+        shortfall = max(0, req_rmd - dist)
+        penalty = u.div_he(shortfall * (1000 if timely else 2500), 10000)
+        return {"task_id": tid, "status": "valid", "owner_age": o_age, "spouse_age": s_age, "factor_tenths": fac, "rmd_required": req_rmd, "shortfall": shortfall, "penalty": penalty}
 
     CHECK_FNS = {
         "fin-tax-nol-80pct-carryforward": fn_check_nol,
