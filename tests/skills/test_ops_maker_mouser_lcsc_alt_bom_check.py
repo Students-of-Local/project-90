@@ -72,5 +72,25 @@ class TestSkillCheck(unittest.TestCase):
             self.assertTrue(out_null["missing"], msg=tid)
             self.assertEqual(out_null, out_empty, msg=tid)
 
+    def test_ebp_quilt_and_svg_security_regressions(self) -> None:
+        def run_c(tid: str, payload: dict) -> dict:
+            inp = {tid: payload}
+            raw = json.dumps(inp, separators=(",", ":"))
+            out = R.render(json.dumps({"handler": tid, "input": inp}, separators=(",", ":")))
+            self.assertEqual(C.check_runtime(raw, out), [])
+            return json.loads(out)
+
+        qst = run_c("ops-maker-quilt-block-fabric-math", {"piece_type": "qst", "finished_eighths": 32, "grid_cols": 4, "grid_rows": 4, "wof_eighths": 336})
+        self.assertEqual((qst["units_needed"], qst["pieces_per_strip"], qst["strip_count"]), (64, 32, 2))
+        spk_base = {"vas_ml": 20000, "qts_milli": 400, "box_w_mm": 300, "box_h_mm": 400, "box_d_mm": 300, "panel_mm": 18, "port_d_mm": 75, "fb_chz": 4000}
+        self.assertFalse(run_c("ops-maker-speaker-box-vb-port", {**spk_base, "fs_chz": 4000, "qes_milli": 350})["sealed_preferred"])
+        self.assertTrue(run_c("ops-maker-speaker-box-vb-port", {**spk_base, "fs_chz": 3000, "qes_milli": 700})["sealed_preferred"])
+        for bad_svg in (
+            '<svg xmlns="http://www.w3.org/2000/svg" xmlns:x="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><x:script>alert(1)</x:script></svg>',
+            '<svg viewBox="0 0 16 16"><a href="javascript:alert(1)"><rect width="16" height="16"/></a></svg>',
+            '<!-- <svg viewBox="0 0 16 16"> --><svg></svg>',
+        ):
+            self.assertEqual(run_c("svg-icon-viewbox-lint", {"svg": bad_svg})["status"], "invalid")
+
 if __name__ == "__main__":
     unittest.main()

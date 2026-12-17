@@ -72,5 +72,18 @@ class TestSkillCheck(unittest.TestCase):
             self.assertTrue(out_null["missing"], msg=tid)
             self.assertEqual(out_null, out_empty, msg=tid)
 
+    def test_product_qa_waterproof_ip_and_unpaired_len(self) -> None:
+        def run_qa(payload: dict) -> dict:
+            inp = {"cx-product-qa-spec-factcheck": payload}
+            raw = json.dumps(inp, separators=(",", ":"))
+            out = R.render(json.dumps({"handler": "cx-product-qa-spec-factcheck", "input": inp}, separators=(",", ":")))
+            self.assertEqual(C.check_runtime(raw, out), [])
+            return json.loads(out)
+
+        base = {"sku": "SPK-1", "spec_weight_g": 200, "answer_weight_g": 200, "spec_mah": 1000, "answer_mah": 1000}
+        self.assertFalse(run_qa({**base, "spec_ip": "IPX0", "answer_ip": "IPX0"})["waterproof"])
+        self.assertTrue(run_qa({**base, "spec_ip": "IPX7", "answer_ip": "IPX7"})["waterproof"])
+        self.assertEqual(run_qa({**base, "spec_ip": "IPX7", "answer_ip": "IPX7", "spec_len_mm": 100})["status"], "invalid")
+
 if __name__ == "__main__":
     unittest.main()

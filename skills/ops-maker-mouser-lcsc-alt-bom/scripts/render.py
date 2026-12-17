@@ -667,9 +667,10 @@ def _init_b0():
         allow = 4 if pt == "square" else (7 if pt == "hst" else 10)
         mult = 1 if pt == "square" else (2 if pt == "hst" else 4)
         cut = fin + allow
-        per_strip = wof // cut
-        if per_strip < 1:
+        sq_per_strip = wof // cut
+        if sq_per_strip < 1:
             return u.inv(tid, "wof_eighths")
+        per_strip = sq_per_strip * mult
         needed = cols * rows * mult
         strips = (needed + per_strip - 1) // per_strip
         perimeter = 2 * (cols * fin + rows * fin)
@@ -1102,7 +1103,7 @@ def _init_b2():
         lv = l1 - u.div_he(183 * dport, 250)
         port_len = max(0, lv)
         choked = lv <= 0 or lv > idp
-        return {"task_id": tid, "status": "valid", "ebp_centi": ebp, "sealed_preferred": ebp >= 10000, "vb_sealed_ml": vb_s, "vb_vented_ml": vb_v, "internal_w_mm": iw, "internal_h_mm": ih, "internal_d_mm": idp, "internal_volume_ml": vol, "port_len_mm": port_len, "port_choked": choked, "port_ok": not choked}
+        return {"task_id": tid, "status": "valid", "ebp_centi": ebp, "sealed_preferred": ebp <= 5000, "vb_sealed_ml": vb_s, "vb_vented_ml": vb_v, "internal_w_mm": iw, "internal_h_mm": ih, "internal_d_mm": idp, "internal_volume_ml": vol, "port_len_mm": port_len, "port_choked": choked, "port_ok": not choked}
 
     def fn_render_spool(tid, d, u):
         if not isinstance(d, dict):
@@ -1200,10 +1201,17 @@ def _init_b3():
             return u.inv(tid, "E_SVG_TYPE")
         if not s.strip() or len(s) > 20000:
             return u.inv(tid, "E_SVG_BAD")
-        if re.search(r"<\s*script\b", s, re.I):
+        if "<!--" in s or re.search(r"<!\s*(?:DOCTYPE|ENTITY)\b", s, re.I):
+            return u.inv(tid, "E_SVG_BAD")
+        if re.search(r"<\s*(?:[A-Za-z_][\w.-]*:)?(?:script|foreignObject)\b", s, re.I):
             return u.inv(tid, "E_SVG_SCRIPT")
         if re.search(r"\bon[a-z]+\s*=", s, re.I):
             return u.inv(tid, "E_SVG_EVENT")
+        for um in re.finditer(r"\b(?:[A-Za-z_][\w.-]*:)?(?:href|src)\s*=\s*(?:\"([^\"]*)\"|'([^']*)'|([^\s>]+))", s, re.I):
+            uv = um.group(1) if um.group(1) is not None else (um.group(2) if um.group(2) is not None else um.group(3))
+            norm_u = re.sub(r"[\x00-\x20]+", "", uv).lower()
+            if "&#" in norm_u or norm_u.startswith(("javascript:", "vbscript:", "data:")):
+                return u.inv(tid, "E_SVG_SCRIPT")
         m = re.search(r"<svg\b([^>]*)>", s, re.I | re.S)
         if not m:
             return u.inv(tid, "E_SVG_NO_ROOT")

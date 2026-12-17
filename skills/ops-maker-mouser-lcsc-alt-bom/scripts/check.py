@@ -664,9 +664,10 @@ def _init_b0():
         else:
             allow, mult = 10, 4
         cut = fin + allow
-        per_strip = wof // cut
-        if per_strip < 1:
+        sq_strip = wof // cut
+        if sq_strip < 1:
             return u.inv(tid, "wof_eighths")
+        per_strip = sq_strip * mult
         units = cols * rows * mult
         strips = (units + per_strip - 1) // per_strip
         perimeter = 2 * (cols * fin + rows * fin)
@@ -1100,7 +1101,7 @@ def _init_b2():
         raw = u.div_he(n1, d1) - u.div_he(183 * pd, 250)
         plen = raw if raw > 0 else 0
         bad = raw <= 0 or raw > dep
-        return {"task_id": tid, "status": "valid", "ebp_centi": ebp, "sealed_preferred": ebp >= 10000, "vb_sealed_ml": vbs, "vb_vented_ml": vbv, "internal_w_mm": w, "internal_h_mm": h, "internal_d_mm": dep, "internal_volume_ml": iv, "port_len_mm": plen, "port_choked": bad, "port_ok": not bad}
+        return {"task_id": tid, "status": "valid", "ebp_centi": ebp, "sealed_preferred": ebp <= 5000, "vb_sealed_ml": vbs, "vb_vented_ml": vbv, "internal_w_mm": w, "internal_h_mm": h, "internal_d_mm": dep, "internal_volume_ml": iv, "port_len_mm": plen, "port_choked": bad, "port_ok": not bad}
 
     def fn_check_spool(tid, d, u):
         if not isinstance(d, dict):
@@ -1198,10 +1199,17 @@ def _init_b3():
             return u.inv(tid, "E_SVG_TYPE")
         if len(text.strip()) == 0 or len(text) > 20000:
             return u.inv(tid, "E_SVG_BAD")
-        if re.search(r"<\s*script\b", text, re.I):
+        if "<!--" in text or re.search(r"<!\s*(?:DOCTYPE|ENTITY)\b", text, re.I):
+            return u.inv(tid, "E_SVG_BAD")
+        if re.search(r"<\s*(?:[A-Za-z_][\w.-]*:)?(?:script|foreignObject)\b", text, re.I):
             return u.inv(tid, "E_SVG_SCRIPT")
         if re.search(r"\bon[a-z]+\s*=", text, re.I):
             return u.inv(tid, "E_SVG_EVENT")
+        for um in re.finditer(r"\b(?:[A-Za-z_][\w.-]*:)?(?:href|src)\s*=\s*(?:\"([^\"]*)\"|'([^']*)'|([^\s>]+))", text, re.I):
+            raw_u = um.group(1) if um.group(1) is not None else (um.group(2) if um.group(2) is not None else um.group(3))
+            cleaned_u = re.sub(r"[\x00-\x20]+", "", raw_u).lower()
+            if "&#" in cleaned_u or cleaned_u.startswith(("javascript:", "vbscript:", "data:")):
+                return u.inv(tid, "E_SVG_SCRIPT")
         root = re.search(r"<svg\b([^>]*)>", text, re.I | re.S)
         if not root:
             return u.inv(tid, "E_SVG_NO_ROOT")

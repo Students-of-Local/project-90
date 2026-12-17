@@ -662,11 +662,11 @@ def _init_b1():
                 if v is None:
                     return u.inv(tid, "BAD_NUMBER")
                 lens.append(v)
-        if len(lens) == 2 and lens[0] != lens[1]:
+        if len(lens) == 1 or (len(lens) == 2 and lens[0] != lens[1]):
             return u.inv(tid, "SPEC_MISMATCH")
         if w1 != w2 or m1 != m2 or ip1 != ip2:
             return u.inv(tid, "SPEC_MISMATCH")
-        return {"task_id": tid, "status": "valid", "weight_g": w1, "mah": m1, "waterproof": True}
+        return {"task_id": tid, "status": "valid", "weight_g": w1, "mah": m1, "waterproof": ip1 in {"IPX7", "IPX8"}}
 
     def fn_render_recall(tid, d, u):
         if not isinstance(d, dict):

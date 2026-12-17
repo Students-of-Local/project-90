@@ -680,11 +680,11 @@ def _init_b1():
                 if lv is None:
                     return u.inv(tid, "BAD_NUMBER")
                 lvals.append(lv)
-        if len(lvals) == 2 and lvals[0] != lvals[1]:
+        if len(lvals) == 1 or (len(lvals) == 2 and lvals[0] != lvals[1]):
             return u.inv(tid, "SPEC_MISMATCH")
         if sw != aw or sm != am or sip != aip:
             return u.inv(tid, "SPEC_MISMATCH")
-        return {"task_id": tid, "status": "valid", "weight_g": sw, "mah": sm, "waterproof": True}
+        return {"task_id": tid, "status": "valid", "weight_g": sw, "mah": sm, "waterproof": sip in {"IPX7", "IPX8"}}
 
     def fn_check_recall(tid, d, u):
         if not isinstance(d, dict):
