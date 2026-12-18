@@ -37,11 +37,47 @@ class TestSkillCheck(unittest.TestCase):
 
     def test_hardening_bad_shapes_and_types(self) -> None:
         for rk, tid in R.KEY_TO_TASK.items():
-            for bad_payload in (None, [], "str", {"__unexpected__": 1}):
+            for bad_payload, exp_status in ((None, "needs_more_data"), ([], "invalid"), ("str", "invalid"), ({"__unexpected__": 1}, "invalid")):
                 raw = json.dumps({rk: bad_payload}, separators=(",", ":"))
                 env = json.dumps({"handler": tid, "input": {rk: bad_payload}}, separators=(",", ":"))
                 out = R.render(env)
+                parsed = json.loads(out)
+                self.assertEqual(parsed["status"], exp_status, msg=f"{tid}:{bad_payload!r}")
                 self.assertEqual(C.check_runtime(raw, out), [])
+
+    def test_golden_acord130_officer_included_and_excluded(self) -> None:
+        inc = {"state": "CA", "class_code": "8810", "employee_count": 20, "annual_remuneration": 900000, "officer_count": 1, "officer_payroll": 70000, "officer_excluded": False}
+        raw_inc = json.dumps({"gov-ins-acord130-wc-state-class": inc}, separators=(",", ":"))
+        o_inc = json.loads(R.render(json.dumps({"handler": "gov-ins-acord130-wc-state-class", "input": json.loads(raw_inc)})))
+        self.assertEqual(o_inc["status"], "valid")
+        self.assertEqual(o_inc["covered_employees"], 20)
+        self.assertEqual(o_inc["officer_avg"], 70000)
+        self.assertEqual(C.check_runtime(raw_inc, json.dumps(o_inc)), [])
+        exc = {"state": "CA", "class_code": "8810", "employee_count": 20, "annual_remuneration": 900000, "officer_count": 0, "officer_payroll": 0, "officer_excluded": True}
+        raw_exc = json.dumps({"gov-ins-acord130-wc-state-class": exc}, separators=(",", ":"))
+        o_exc = json.loads(R.render(json.dumps({"handler": "gov-ins-acord130-wc-state-class", "input": json.loads(raw_exc)})))
+        self.assertEqual(o_exc["status"], "valid")
+        self.assertEqual(o_exc["covered_employees"], 20)
+        self.assertEqual(o_exc["officer_avg"], 0)
+        self.assertEqual(C.check_runtime(raw_exc, json.dumps(o_exc)), [])
+
+    def test_golden_agreed_value_waiver_limit_cap(self) -> None:
+        # Active waiver with loss > limit must cap payable_cents at policy limit (50000).
+        act = {"policy": "P1", "av_exp": "2025-12-31", "loss_dt": "2025-06-01", "loss": 100000, "value": 100000, "limit": 50000, "coins_pct": 80}
+        raw_a = json.dumps({"gov-ins-agreed-value-waiver-chk": act}, separators=(",", ":"))
+        o_a = json.loads(R.render(json.dumps({"handler": "gov-ins-agreed-value-waiver-chk", "input": json.loads(raw_a)})))
+        self.assertTrue(o_a["waiver_applied"])
+        self.assertEqual(o_a["penalty_cents"], 0)
+        self.assertEqual(o_a["payable_cents"], 50000)
+        self.assertEqual(C.check_runtime(raw_a, json.dumps(o_a)), [])
+        # Expired waiver with loss > limit: penalty=37500, loss-penalty=62500, capped at limit=50000.
+        exp = {"policy": "P1", "av_exp": "2025-12-31", "loss_dt": "2026-06-01", "loss": 100000, "value": 100000, "limit": 50000, "coins_pct": 80}
+        raw_e = json.dumps({"gov-ins-agreed-value-waiver-chk": exp}, separators=(",", ":"))
+        o_e = json.loads(R.render(json.dumps({"handler": "gov-ins-agreed-value-waiver-chk", "input": json.loads(raw_e)})))
+        self.assertFalse(o_e["waiver_applied"])
+        self.assertEqual(o_e["penalty_cents"], 37500)
+        self.assertEqual(o_e["payable_cents"], 50000)
+        self.assertEqual(C.check_runtime(raw_e, json.dumps(o_e)), [])
 
     def test_cli_entrypoints(self) -> None:
         rows = [json.loads(ln) for ln in (SKILL_DIR / "evals" / "dev.jsonl").read_text(encoding="utf-8").splitlines() if ln.strip()]

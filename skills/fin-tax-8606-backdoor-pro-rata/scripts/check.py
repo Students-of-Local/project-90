@@ -881,12 +881,12 @@ def _c_fin_tax_crypto_defi_lp_swap(tid, d, u):
             "gas_rolled_cents": gas_c, "basis_after_cents": fmv_c + gas_c,
         }
     adj_basis = bas_c + gas_c
-    carry_basis = (fmv_c + gas_c) if ev != "lp_remove" else 0
+    carry_basis = fmv_c if ev != "lp_remove" else 0
     return {
         "task_id": tid, "status": "valid", "event_type": ev,
         "taxable_disposition": True, "proceeds_cents": fmv_c, "basis_cents": adj_basis,
         "gain_cents": fmv_c - adj_basis, "ordinary_income_cents": 0,
-        "gas_rolled_cents": gas_c, "basis_after_cents": carry_basis,
+        "gas_rolled_cents": 0, "basis_after_cents": carry_basis,
     }
 
 def _c_fin_tax_crypto_nft_collectible(tid, d, u):
@@ -1077,8 +1077,10 @@ def _c_fin_tax_espp_qual_disqual_3922(tid, d, u):
         return _dt.date(y, dt_v.month, min(dt_v.day, _cal.monthrange(y, dt_v.month)[1]))
 
     is_qual = (dt_sale > add_yrs(dt_off, 2)) and (dt_sale > add_yrs(dt_pur, 1))
-    base_fmv = nums["off_fmv"] if is_qual else nums["pur_fmv"]
-    ord_unit = max(0, min(base_fmv - nums["price"], nums["sale_px"] - nums["price"]))
+    if is_qual:
+        ord_unit = max(0, min(nums["off_fmv"] - nums["price"], nums["sale_px"] - nums["price"]))
+    else:
+        ord_unit = max(0, nums["pur_fmv"] - nums["price"])
     ord_cents = ord_unit * nums["shares"]
     adj_basis = nums["price"] * nums["shares"] + ord_cents
     sale_proc = nums["sale_px"] * nums["shares"]
@@ -1122,7 +1124,7 @@ def _c_fin_tax_excess_ss_sched3_line11(tid, d, u):
         sum_w = sum_w + a
         sum_h = sum_h + b
     base = cap_map[year]
-    maxh = (base * 62) // 10
+    maxh = u.div_he(base * 62, 1000)
     ok = sum_w > base and sum_h > maxh
     cred = sum_h - maxh if ok else 0
     return {

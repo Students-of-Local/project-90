@@ -892,8 +892,8 @@ def _r_fin_tax_crypto_defi_lp_swap(tid, d, u):
     cb = basis + gas
     return {"task_id": tid, "status": "valid", "event_type": et, "taxable_disposition": True,
             "proceeds_cents": fmv, "basis_cents": cb, "gain_cents": fmv - cb,
-            "ordinary_income_cents": 0, "gas_rolled_cents": gas,
-            "basis_after_cents": fmv + gas if et in ("swap", "lp_add") else 0}
+            "ordinary_income_cents": 0, "gas_rolled_cents": 0,
+            "basis_after_cents": fmv if et in ("swap", "lp_add") else 0}
 
 def _r_fin_tax_crypto_nft_collectible(tid, d, u):
     if not isinstance(d, dict):
@@ -1088,10 +1088,12 @@ def _r_fin_tax_espp_qual_disqual_3922(tid, d, u):
         except ValueError:
             return dt.replace(year=dt.year + n, day=28)
     qual = sd > plus_years(od, 2) and sd > plus_years(pd, 1)
-    ref = of if qual else pf
-    a = ref - price
-    b = sp - price
-    ord_ps = a if a < b else b
+    if qual:
+        a = of - price
+        b = sp - price
+        ord_ps = a if a < b else b
+    else:
+        ord_ps = pf - price
     if ord_ps < 0:
         ord_ps = 0
     ord_total = ord_ps * sh
@@ -1130,9 +1132,8 @@ def _r_fin_tax_excess_ss_sched3_line11(tid, d, u):
             return u.inv(tid, "bad_entry")
         tw += w
         th += h
-    cap_dollars = caps[ty] // 100
     wage_base_cents = caps[ty]
-    max_oasdi_cents = (wage_base_cents * 62) // 10
+    max_oasdi_cents = (wage_base_cents * 62) // 1000
     eligible = tw > wage_base_cents and th > max_oasdi_cents
     excess = th - max_oasdi_cents if eligible else 0
     return {

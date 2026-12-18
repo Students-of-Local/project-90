@@ -781,7 +781,7 @@ def _init_b1():
             if oc > 0 and (op < oc * 15000 or op > oc * 500000):
                 return u.inv(tid, "officer_cap")
             avg = u.div_he(op, oc) if oc else 0
-        return {"task_id": tid, "status": "valid", "covered_employees": ec - (0 if oe else oc), "officer_avg": avg}
+        return {"task_id": tid, "status": "valid", "covered_employees": ec - (oc if oe else 0), "officer_avg": avg}
 
     def check_140(tid, d, u):
         if not isinstance(d, dict):
@@ -1092,7 +1092,7 @@ def _init_b2():
                 need = u.div_he(value * cp, 100)
                 pen = 0 if limit >= need else u.div_he(loss * (need - limit), need)
             return {"task_id": tid, "status": "valid", "waiver_applied": waiver,
-                    "penalty_cents": pen, "payable_cents": loss - pen}
+                    "penalty_cents": pen, "payable_cents": min(limit, loss - pen)}
         except Exception:
             return u.inv(tid, "invalid_input")
 

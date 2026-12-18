@@ -769,7 +769,7 @@ def _init_b1():
             if oc > 0 and (op < oc * 15000 or op > oc * 500000):
                 return u.inv(tid, "officer_cap")
             avg = u.div_he(op, oc) if oc else 0
-        return {"task_id": tid, "status": "valid", "covered_employees": ec - (0 if oe else oc), "officer_avg": avg}
+        return {"task_id": tid, "status": "valid", "covered_employees": ec - (oc if oe else 0), "officer_avg": avg}
 
     def render_140(tid, d, u):
         if not isinstance(d, dict):
@@ -1092,7 +1092,7 @@ def _init_b2():
                 else:
                     penalty = u.div_he(loss * (required - limit), required)
             return {"task_id": tid, "status": "valid", "waiver_applied": waived,
-                    "penalty_cents": penalty, "payable_cents": loss - penalty}
+                    "penalty_cents": penalty, "payable_cents": min(limit, loss - penalty)}
         except Exception:
             return u.inv(tid, "invalid_input")
 
