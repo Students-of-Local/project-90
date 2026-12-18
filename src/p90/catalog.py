@@ -282,7 +282,16 @@ def evidence_reasons(skill_id: str, evidence: dict[str, Any], *, mode: str, held
             passed_from_trials += 1
         output = trial.get("final_output")
         if not isinstance(output, str) or not output.strip():
-            reasons.append(f"{where} has an empty final_output")
+            tokens_out = trial.get("tokens_out")
+            budget_exhausted_baseline = (
+                mode in {"bare", "bare_schema"}
+                and grade_passed is False
+                and isinstance(tokens_out, int)
+                and not isinstance(tokens_out, bool)
+                and tokens_out > 0
+            )
+            if not budget_exhausted_baseline:
+                reasons.append(f"{where} has an empty final_output")
 
     if len(trials) != len(heldout_ids) * seeds:
         reasons.append(f"{skill_id}: {mode} evidence has {len(trials)} trials, not {len(heldout_ids)} held-out cases x {seeds} seeds")

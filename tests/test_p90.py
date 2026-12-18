@@ -1059,6 +1059,41 @@ class TestP90Core(unittest.TestCase):
             self.assertEqual(captured["headers"].get("Authorization"), "Bearer test-or-key")
             self.assertGreaterEqual(captured["retries"], 1)
 
+    def test_evidence_allows_failed_baseline_reasoning_budget_exhaustion_only(self) -> None:
+        from p90.catalog import evidence_reasons
+
+        base_ev = {
+            "skill_id": "demo",
+            "mode": "bare_schema",
+            "split": "heldout",
+            "seeds": 1,
+            "summary": {"passed": 0, "total": 1, "failures": 1, "pass_rate": 0.0},
+            "trials": [{
+                "case_id": "c1",
+                "seed": 1,
+                "mode": "bare_schema",
+                "grade_passed": False,
+                "tokens_out": 3072,
+                "final_output": "",
+            }],
+        }
+        # Failed bare_schema with tokens_out > 0 (exhausted reasoning budget) has NO empty-output reason
+        r_ok = evidence_reasons("demo", base_ev, mode="bare_schema", heldout_ids=["c1"], spec=None)
+        self.assertFalse(any("empty final_output" in r for r in r_ok), msg=r_ok)
+
+        # Zero tokens_out (broken server) is still rejected
+        broken = json.loads(json.dumps(base_ev))
+        broken["trials"][0]["tokens_out"] = 0
+        r_zero = evidence_reasons("demo", broken, mode="bare_schema", heldout_ids=["c1"], spec=None)
+        self.assertTrue(any("empty final_output" in r for r in r_zero), msg=r_zero)
+
+        # Distilled empty final_output is ALWAYS rejected even with tokens_out > 0
+        dist_bad = json.loads(json.dumps(base_ev))
+        dist_bad["mode"] = "distilled"
+        dist_bad["trials"][0]["mode"] = "distilled"
+        r_dist = evidence_reasons("demo", dist_bad, mode="distilled", heldout_ids=["c1"], spec=None)
+        self.assertTrue(any("empty final_output" in r for r in r_dist), msg=r_dist)
+
 
 if __name__ == "__main__":
     unittest.main()
