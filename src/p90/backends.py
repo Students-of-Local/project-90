@@ -2,14 +2,40 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from dataclasses import dataclass
 from typing import Any
 
 THINK_BLOCK_RE = re.compile(r"<think>(.*?)</think>", re.S)
+_RETRYABLE_HTTP_CODES = {408, 429, 500, 502, 503, 504}
+
+
+def _is_openrouter_url(url: str) -> bool:
+    host = (urllib.parse.urlparse(url).hostname or "").lower()
+    return host == "openrouter.ai" or host.endswith(".openrouter.ai")
+
+
+def _auth_headers_for_url(url: str) -> dict[str, str]:
+    if _is_openrouter_url(url):
+        key = os.environ.get("P90_OPENROUTER_KEY") or os.environ.get("OPENROUTER_API_KEY") or ""
+        if key.strip():
+            return {
+                "Authorization": f"Bearer {key.strip()}",
+                "HTTP-Referer": "https://github.com/Students-of-Local/project-90",
+                "X-Title": "Project 90",
+            }
+        return {}
+    host = (urllib.parse.urlparse(url).hostname or "").lower()
+    if host not in {"", "127.0.0.1", "localhost", "::1"}:
+        key = os.environ.get("P90_OPENAI_API_KEY") or os.environ.get("OPENAI_API_KEY") or ""
+        if key.strip():
+            return {"Authorization": f"Bearer {key.strip()}"}
+    return {}
 
 
 @dataclass(frozen=True)
@@ -33,18 +59,35 @@ class ChatResponse:
     tok_per_sec: float
 
 
-def _http_json(url: str, payload: dict[str, Any] | None = None, timeout: int = 180) -> dict[str, Any]:
+def _http_json(
+    url: str,
+    payload: dict[str, Any] | None = None,
+    timeout: int = 180,
+    extra_headers: dict[str, str] | None = None,
+    retries: int = 0,
+) -> dict[str, Any]:
     data = json.dumps(payload).encode("utf-8") if payload is not None else None
     headers = {"Content-Type": "application/json"} if payload is not None else {}
-    req = urllib.request.Request(url, data=data, headers=headers, method="POST" if data else "GET")
-    try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            return json.loads(resp.read().decode("utf-8"))
-    except urllib.error.HTTPError as exc:
-        body = exc.read().decode("utf-8", errors="replace")[:500]
-        raise RuntimeError(f"HTTP {exc.code} from {url}: {body}") from exc
-    except urllib.error.URLError as exc:
-        raise RuntimeError(f"Could not reach {url}: {exc.reason}") from exc
+    if extra_headers:
+        headers.update(extra_headers)
+    for attempt in range(retries + 1):
+        req = urllib.request.Request(url, data=data, headers=headers, method="POST" if data else "GET")
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                return json.loads(resp.read().decode("utf-8"))
+        except urllib.error.HTTPError as exc:
+            body = exc.read().decode("utf-8", errors="replace")[:500]
+            if exc.code in _RETRYABLE_HTTP_CODES and attempt < retries:
+                time.sleep(min(15.0, 1.5 * (2 ** attempt)))
+                continue
+            raise RuntimeError(f"HTTP {exc.code} from {url}: {body}") from exc
+        except (urllib.error.URLError, TimeoutError, OSError) as exc:
+            if attempt < retries:
+                time.sleep(min(15.0, 1.5 * (2 ** attempt)))
+                continue
+            reason = getattr(exc, "reason", exc)
+            raise RuntimeError(f"Could not reach {url}: {reason}") from exc
+    raise RuntimeError(f"Request to {url} exhausted retries")
 
 
 def _parse_params_b(raw: str | int | float | None) -> float | None:
@@ -129,40 +172,49 @@ class LocalBackend:
         quant: str | None = None
         disk_gb: float | None = None
         server_build_info: str | None = None
-        try:
-            models_resp = _http_json(f"{self.base_url}/v1/models", timeout=15)
-            data = models_resp.get("data") or []
-            matched: dict[str, Any] | None = None
-            for item in data:
-                if item.get("id") == model or model in (item.get("aliases") or []):
-                    matched = item
-                    break
-            if matched is None and len(data) == 1:
-                matched = data[0]
-            if matched is not None:
-                meta = matched.get("meta") or {}
-                if meta.get("n_params") is not None:
-                    params_b = _parse_params_b(meta.get("n_params"))
-                size_bytes = meta.get("size")
-                if isinstance(size_bytes, (int, float)) and size_bytes > 0:
-                    disk_gb = round(float(size_bytes) / 1e9, 2)
-                if meta.get("ftype"):
-                    quant = str(meta["ftype"]).strip() or None
-        except RuntimeError:
-            pass
+        is_or = _is_openrouter_url(self.base_url)
+        auth = _auth_headers_for_url(self.base_url)
+        if auth or is_or:
+            try:
+                models_resp = _http_json(f"{self.base_url}/v1/models", timeout=15, extra_headers=auth, retries=2 if is_or else 0)
+            except RuntimeError:
+                models_resp = {}
+        else:
+            try:
+                models_resp = _http_json(f"{self.base_url}/v1/models", timeout=15)
+            except RuntimeError:
+                models_resp = {}
+        data = models_resp.get("data") or []
+        matched: dict[str, Any] | None = None
+        for item in data:
+            if item.get("id") == model or model in (item.get("aliases") or []):
+                matched = item
+                break
+        if matched is None and len(data) == 1:
+            matched = data[0]
+        if matched is not None:
+            meta = matched.get("meta") or {}
+            if meta.get("n_params") is not None:
+                params_b = _parse_params_b(meta.get("n_params"))
+            size_bytes = meta.get("size")
+            if isinstance(size_bytes, (int, float)) and size_bytes > 0:
+                disk_gb = round(float(size_bytes) / 1e9, 2)
+            if meta.get("ftype"):
+                quant = str(meta["ftype"]).strip() or None
 
-        try:
-            props = _http_json(f"{self.base_url}/props", timeout=10)
-            if props.get("build_info"):
-                server_build_info = str(props["build_info"]).strip() or None
-            if quant is None and props.get("model_ftype"):
-                quant = str(props["model_ftype"]).strip() or None
-            if params_b is None:
-                params_b = _parse_params_b(props.get("model_alias"))
-            if params_b is None:
-                params_b = _parse_params_b(props.get("model_path"))
-        except RuntimeError:
-            pass
+        if not is_or:
+            try:
+                props = _http_json(f"{self.base_url}/props", timeout=10, extra_headers=auth) if auth else _http_json(f"{self.base_url}/props", timeout=10)
+                if props.get("build_info"):
+                    server_build_info = str(props["build_info"]).strip() or None
+                if quant is None and props.get("model_ftype"):
+                    quant = str(props["model_ftype"]).strip() or None
+                if params_b is None:
+                    params_b = _parse_params_b(props.get("model_alias"))
+                if params_b is None:
+                    params_b = _parse_params_b(props.get("model_path"))
+            except RuntimeError:
+                pass
 
         if params_b is None:
             params_b = _parse_params_b(model)
@@ -225,6 +277,8 @@ class LocalBackend:
                 tok_per_sec=tps,
             )
 
+        is_or = _is_openrouter_url(self.base_url)
+        auth = _auth_headers_for_url(self.base_url)
         payload = {
             "model": model,
             "messages": messages,
@@ -233,26 +287,41 @@ class LocalBackend:
             "max_tokens": max_tokens,
         }
         if think is not None:
-            payload["chat_template_kwargs"] = {"enable_thinking": bool(think)}
-            if think is False:
-                payload["reasoning_effort"] = "none"
+            if is_or:
+                if think is False:
+                    payload["reasoning"] = {"effort": "minimal"}
+            else:
+                payload["chat_template_kwargs"] = {"enable_thinking": bool(think)}
+                if think is False:
+                    payload["reasoning_effort"] = "none"
         if response_schema is not None:
+            js_spec: dict[str, Any] = {
+                "name": schema_name,
+                "schema": response_schema,
+            }
+            if not is_or:
+                js_spec["strict"] = True
             payload["response_format"] = {
                 "type": "json_schema",
-                "json_schema": {
-                    "name": schema_name,
-                    "strict": True,
-                    "schema": response_schema,
-                },
+                "json_schema": js_spec,
             }
-        raw = _http_json(f"{self.base_url}/v1/chat/completions", payload, timeout=self.timeout)
+        if auth or is_or:
+            raw = _http_json(
+                f"{self.base_url}/v1/chat/completions",
+                payload,
+                timeout=self.timeout,
+                extra_headers=auth,
+                retries=4 if is_or else 0,
+            )
+        else:
+            raw = _http_json(f"{self.base_url}/v1/chat/completions", payload, timeout=self.timeout)
         wall_ms = (time.perf_counter() - t0) * 1000.0
         choices = raw.get("choices") or []
         if not choices:
             raise RuntimeError(f"Empty choices returned from {self.base_url}/v1/chat/completions")
         msg = choices[0].get("message") or {}
         content_raw = str(msg.get("content") or "")
-        reasoning = str(msg.get("reasoning_content") or "")
+        reasoning = str(msg.get("reasoning_content") or msg.get("reasoning") or "")
         content, inline_thought = strip_think_tags(content_raw)
         thinking = "\n".join(x for x in (reasoning.strip(), inline_thought) if x)
         usage = raw.get("usage") or {}

@@ -1016,6 +1016,49 @@ class TestP90Core(unittest.TestCase):
             self.assertEqual(len(seen_temps), 6)
             self.assertEqual(retry_lengths, [4, 4])
 
+    def test_openrouter_backend_auth_and_minimal_reasoning_payload(self) -> None:
+        import os
+        from p90.backends import LocalBackend, _auth_headers_for_url, _is_openrouter_url
+
+        self.assertTrue(_is_openrouter_url("https://openrouter.ai/api"))
+        self.assertTrue(_is_openrouter_url("https://sub.openrouter.ai/api"))
+        self.assertFalse(_is_openrouter_url("https://evil-openrouter.ai/api"))
+        self.assertFalse(_is_openrouter_url("http://127.0.0.1:8090"))
+
+        with mock.patch.dict(os.environ, {"P90_OPENROUTER_KEY": "test-or-key"}, clear=False):
+            hdrs = _auth_headers_for_url("https://openrouter.ai/api")
+            self.assertEqual(hdrs.get("Authorization"), "Bearer test-or-key")
+            self.assertEqual(_auth_headers_for_url("http://127.0.0.1:8090"), {})
+
+            captured: dict[str, Any] = {}
+
+            def fake_http(url, payload=None, timeout=180, extra_headers=None, retries=0):
+                captured["url"] = url
+                captured["payload"] = payload
+                captured["headers"] = extra_headers
+                captured["retries"] = retries
+                return {
+                    "choices": [{"message": {"content": "{\"ok\":true}", "reasoning": "short"}}],
+                    "usage": {"prompt_tokens": 10, "completion_tokens": 20},
+                }
+
+            backend = LocalBackend(backend="openai", base_url="https://openrouter.ai/api")
+            with mock.patch("p90.backends._http_json", side_effect=fake_http):
+                resp = backend.chat(
+                    model="liquid/lfm-3-1.7b",
+                    messages=[{"role": "user", "content": "hi"}],
+                    think=False,
+                    response_schema={"type": "object", "properties": {"ok": {"type": "boolean"}}},
+                )
+            self.assertEqual(resp.content, '{"ok":true}')
+            self.assertEqual(resp.thinking, "short")
+            self.assertEqual(captured["payload"].get("reasoning"), {"effort": "minimal"})
+            self.assertNotIn("reasoning_effort", captured["payload"])
+            self.assertNotIn("chat_template_kwargs", captured["payload"])
+            self.assertNotIn("strict", captured["payload"]["response_format"]["json_schema"])
+            self.assertEqual(captured["headers"].get("Authorization"), "Bearer test-or-key")
+            self.assertGreaterEqual(captured["retries"], 1)
+
 
 if __name__ == "__main__":
     unittest.main()
