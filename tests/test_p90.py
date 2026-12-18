@@ -762,6 +762,105 @@ class TestP90Core(unittest.TestCase):
             self.assertIn("## Held-Out A/B Results (Bare vs. Distilled)", md)
             self.assertIn("## Constrained-Decoding Ablation (Bare vs. Bare+Schema vs. Distilled)", md)
             self.assertIn("| `demo-skill` | 0/30 (0.0%) | 15/30 (50.0%) | 30/30 (100.0%) | +50.0 pp | +50.0 pp |", md)
+            self.assertIn("+50.0 pp (vs bare+schema)", md)
+
+    def test_fair_delta_parity_between_catalog_and_scoreboard(self) -> None:
+        from types import SimpleNamespace
+        from p90.catalog import (
+            TIER_ROUTED,
+            TIER_UNSTRUCTURED,
+            bare_has_schema_parity,
+            build_catalog,
+            classify_skill_tier,
+            compute_fair_delta,
+        )
+
+        # Direct unit checks for classify_skill_tier, bare_has_schema_parity, compute_fair_delta
+        spec_routed = SimpleNamespace(manifest={"output_schema": {"properties": {"handler": {}, "input": {}}}})
+        spec_text = SimpleNamespace(manifest={"output_schema": {"properties": {"type": {}, "subject": {}}}})
+        self.assertEqual(classify_skill_tier(spec_routed, [{"input": "raw text"}]), TIER_ROUTED)
+        self.assertEqual(classify_skill_tier(spec_text, [{"input": '{"k": 1}'}]), TIER_ROUTED)
+        self.assertEqual(classify_skill_tier(spec_text, [{"input": "diff --git a/x b/x"}]), TIER_UNSTRUCTURED)
+
+        self.assertFalse(bare_has_schema_parity(TIER_ROUTED, has_bare_schema=False, has_renderer=True))
+        self.assertTrue(bare_has_schema_parity(TIER_ROUTED, has_bare_schema=True, has_renderer=True))
+        self.assertFalse(bare_has_schema_parity(TIER_UNSTRUCTURED, has_bare_schema=False, has_renderer=True))
+        self.assertTrue(bare_has_schema_parity(TIER_UNSTRUCTURED, has_bare_schema=True, has_renderer=True))
+        self.assertTrue(bare_has_schema_parity(TIER_UNSTRUCTURED, has_bare_schema=False, has_renderer=False))
+
+        # Routed with bare_schema compares against bare_schema (100 - 80 = +20.0), NOT bare (0%)
+        self.assertEqual(
+            compute_fair_delta(TIER_ROUTED, has_renderer=True, bare_pass_rate=0.0, bare_schema_pass_rate=80.0, distilled_pass_rate=100.0),
+            (True, 20.0, "+20.0 pp (vs bare+schema)"),
+        )
+        # Routed without bare_schema omits raw delta
+        self.assertEqual(
+            compute_fair_delta(TIER_ROUTED, has_renderer=True, bare_pass_rate=0.0, bare_schema_pass_rate=None, distilled_pass_rate=100.0),
+            (False, None, "n/a (bare lacked tool/schema)"),
+        )
+        # Unstructured with renderer and no bare_schema omits raw delta; with bare_schema uses bare_schema
+        self.assertEqual(
+            compute_fair_delta(TIER_UNSTRUCTURED, has_renderer=True, bare_pass_rate=0.0, bare_schema_pass_rate=None, distilled_pass_rate=100.0),
+            (False, None, "n/a (bare lacked tool/schema)"),
+        )
+        self.assertEqual(
+            compute_fair_delta(TIER_UNSTRUCTURED, has_renderer=True, bare_pass_rate=0.0, bare_schema_pass_rate=50.0, distilled_pass_rate=100.0),
+            (True, 50.0, "+50.0 pp (vs bare+schema)"),
+        )
+        # Direct non-renderer extraction skill compares distilled vs bare
+        self.assertEqual(
+            compute_fair_delta(TIER_UNSTRUCTURED, has_renderer=False, bare_pass_rate=40.0, bare_schema_pass_rate=None, distilled_pass_rate=100.0),
+            (True, 60.0, "+60.0 pp"),
+        )
+
+        # End-to-end parity between build_catalog() and render_scoreboard() on TIER_ROUTED with & without bare_schema
+        import shutil
+        with tempfile.TemporaryDirectory() as tmp:
+            troot = Path(tmp) / "routed_parity"
+            (troot / "registry").mkdir(parents=True)
+            (troot / "registry" / "tasks.json").write_text(
+                json.dumps({"tasks": [{"id": "conventional-commit", "domain": "dev-git", "title": "Commit"}]}),
+                encoding="utf-8",
+            )
+            shutil.copytree(ROOT / "skills" / "conventional-commit", troot / "skills" / "conventional-commit")
+            shutil.copytree(ROOT / "results" / "conventional-commit", troot / "results" / "conventional-commit")
+            mf_p = troot / "skills" / "conventional-commit" / "manifest.json"
+            mf = json.loads(mf_p.read_text(encoding="utf-8"))
+            mf["output_schema"] = {"type": "object", "properties": {"handler": {"type": "string"}, "input": {"type": "object"}}}
+            mf_p.write_text(json.dumps(mf, indent=2), encoding="utf-8")
+
+            dist_d = json.loads((troot / "results" / "conventional-commit" / "heldout_distilled.json").read_text(encoding="utf-8"))
+            bs_trials = []
+            for idx, tr in enumerate(dist_d["trials"]):
+                passed = idx < 24
+                bs_trials.append({**tr, "mode": "bare_schema", "passed": passed, "grade_passed": passed, "runtime_passed": passed})
+            bs_d = {
+                **dist_d,
+                "mode": "bare_schema",
+                "trials": bs_trials,
+                "summary": {**dist_d["summary"], "passed": 24, "failures": 6, "pass_rate": 80.0, "zero_failures": False},
+            }
+            bs_p = troot / "results" / "conventional-commit" / "heldout_bare_schema.json"
+            bs_p.write_text(json.dumps(bs_d, indent=2), encoding="utf-8")
+
+            cat_bs = build_catalog(troot)
+            srec_bs = next(s for s in cat_bs["monorepo_skills"] if s["id"] == "conventional-commit")
+            self.assertEqual(srec_bs["tier"], TIER_ROUTED)
+            self.assertTrue(srec_bs["bare_has_schema_parity"])
+            self.assertEqual(srec_bs["evidence"]["delta_pp"], 20.0)
+            md_bs = render_scoreboard(troot)
+            self.assertIn("+20.0 pp (vs bare+schema)", md_bs)
+            self.assertNotIn("+100.0 pp", md_bs)
+
+            bs_p.unlink()
+            cat_nobs = build_catalog(troot)
+            srec_nobs = next(s for s in cat_nobs["monorepo_skills"] if s["id"] == "conventional-commit")
+            self.assertEqual(srec_nobs["tier"], TIER_ROUTED)
+            self.assertFalse(srec_nobs["bare_has_schema_parity"])
+            self.assertIsNone(srec_nobs["evidence"]["delta_pp"])
+            md_nobs = render_scoreboard(troot)
+            self.assertIn("n/a (bare lacked tool/schema)", md_nobs)
+            self.assertNotIn("+100.0 pp", md_nobs)
 
     def test_export_training_jsonl_strictly_dev_only_and_verified(self) -> None:
         from p90.runner import run_checker

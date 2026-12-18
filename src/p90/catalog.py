@@ -73,9 +73,40 @@ def classify_skill_tier(spec: Any, heldout_rows: list[dict[str, Any]]) -> str:
     return TIER_UNSTRUCTURED
 
 
-def bare_has_schema_parity(tier: str, *, has_bare_schema: bool) -> bool:
+def bare_has_schema_parity(tier: str, *, has_bare_schema: bool, has_renderer: bool = False) -> bool:
     """Return True when bare vs distilled comparison has fair schema/contract access."""
-    return has_bare_schema or tier == TIER_UNSTRUCTURED
+    return has_bare_schema or (tier == TIER_UNSTRUCTURED and not has_renderer)
+
+
+def compute_fair_delta(
+    tier: str,
+    *,
+    has_renderer: bool,
+    bare_pass_rate: float | None,
+    bare_schema_pass_rate: float | None,
+    distilled_pass_rate: float | None,
+) -> tuple[bool, float | None, str]:
+    """Single source of truth for fair-baseline parity and delta across catalog & scoreboard.
+
+    Returns ``(bare_has_schema_parity, delta_pp, delta_label)``.
+    - Whenever ``bare_schema_pass_rate`` exists (either tier), compare distilled vs bare+schema.
+    - When ``bare_schema`` is absent and either ``tier == TIER_ROUTED`` or ``has_renderer`` is True,
+      bare lacked access to the output schema/renderer so omit raw ``Bare -> Distilled`` delta.
+    - Otherwise (direct non-renderer extraction skill), compare distilled vs bare directly.
+    """
+    has_bs = bare_schema_pass_rate is not None
+    parity = bare_has_schema_parity(tier, has_bare_schema=has_bs, has_renderer=has_renderer)
+    if distilled_pass_rate is None:
+        return parity, None, "-"
+    if bare_schema_pass_rate is not None:
+        delta = round(distilled_pass_rate - bare_schema_pass_rate, 2)
+        return True, delta, f"{delta:+.1f} pp (vs bare+schema)"
+    if not parity:
+        return False, None, "n/a (bare lacked tool/schema)"
+    if bare_pass_rate is not None:
+        delta = round(distilled_pass_rate - bare_pass_rate, 2)
+        return True, delta, f"{delta:+.1f} pp"
+    return True, None, "-"
 
 
 @dataclass(frozen=True)
@@ -1102,8 +1133,14 @@ def build_catalog(root: Path | None = None) -> dict[str, Any]:
         dev_rows = load_jsonl(spec.dev_path)
         heldout_rows = load_jsonl(spec.heldout_path)
         tier = classify_skill_tier(spec, heldout_rows)
-        has_bs = cert.bare_schema_total is not None
-        bare_parity = bare_has_schema_parity(tier, has_bare_schema=has_bs)
+        has_renderer = bool(m.get("renderer"))
+        bare_parity, fair_delta_pp, _delta_label = compute_fair_delta(
+            tier,
+            has_renderer=has_renderer,
+            bare_pass_rate=cert.bare_pass_rate,
+            bare_schema_pass_rate=cert.bare_schema_pass_rate,
+            distilled_pass_rate=cert.distilled_pass_rate,
+        )
         ev = None
         if cert.distilled_total is not None:
             seeds_count = (
@@ -1122,11 +1159,14 @@ def build_catalog(root: Path | None = None) -> dict[str, Any]:
                 "bare_passed": cert.bare_passed,
                 "bare_total": cert.bare_total,
                 "bare_pass_rate": cert.bare_pass_rate,
+                "bare_schema_passed": cert.bare_schema_passed,
+                "bare_schema_total": cert.bare_schema_total,
+                "bare_schema_pass_rate": cert.bare_schema_pass_rate,
                 "distilled_passed": cert.distilled_passed,
                 "distilled_total": cert.distilled_total,
                 "distilled_failures": cert.distilled_failures,
                 "distilled_pass_rate": cert.distilled_pass_rate,
-                "delta_pp": cert.delta_pp if bare_parity else None,
+                "delta_pp": fair_delta_pp,
                 "avg_attempts": cert.avg_attempts,
                 "avg_latency_ms": cert.avg_latency_ms,
                 "median_tok_per_sec": cert.median_tok_per_sec,

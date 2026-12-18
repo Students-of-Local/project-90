@@ -9,6 +9,7 @@ from p90.catalog import (
     TIER_ROUTED,
     TIER_UNSTRUCTURED,
     build_catalog,
+    compute_fair_delta,
     format_headline,
     load_all_registry_tasks,
     sync_readme_counts,
@@ -71,7 +72,14 @@ def render_scoreboard(root: Path | None = None) -> str:
             continue
         meta = skill_meta.get(skill_id, {})
         tier = meta.get("tier", TIER_UNSTRUCTURED)
-        bare_parity = bool(meta.get("bare_has_schema_parity", bare_schema is not None or tier == TIER_UNSTRUCTURED))
+        has_renderer = bool(meta.get("has_renderer", False))
+        _bare_parity, _delta_pp, delta_str = compute_fair_delta(
+            tier,
+            has_renderer=has_renderer,
+            bare_pass_rate=bare["summary"]["pass_rate"] if bare else None,
+            bare_schema_pass_rate=bare_schema["summary"]["pass_rate"] if bare_schema else None,
+            distilled_pass_rate=dist["summary"]["pass_rate"] if dist else None,
+        )
         unique_cases = meta.get("heldout_cases")
         if unique_cases is None:
             unique_cases = len({t.get("case_id") for t in ref.get("trials", [])}) or None
@@ -109,27 +117,15 @@ def render_scoreboard(root: Path | None = None) -> str:
             tps_str = "-"
             fail_str = "-"
 
+        row_line = (
+            f"| `{skill_id}` | `{domain}` | `{short_model}` | {footprint} | "
+            f"{cases_str} | {seeds_str} | {_fmt_score(bare)} | {_fmt_score(dist)} | "
+            f"{delta_str} | {fail_str} | {attempts_str} | {tps_str} | **{gate}** |"
+        )
         if tier == TIER_ROUTED:
-            if bare_schema and dist:
-                delta = dist["summary"]["pass_rate"] - bare_schema["summary"]["pass_rate"]
-                delta_str = f"{delta:+.1f} pp (vs bare+schema)"
-            else:
-                delta_str = "n/a (bare lacked tool/schema)"
-            routed_rows.append(
-                f"| `{skill_id}` | `{domain}` | `{short_model}` | {footprint} | "
-                f"{cases_str} | {seeds_str} | {_fmt_score(bare)} | {_fmt_score(dist)} | "
-                f"{delta_str} | {fail_str} | {attempts_str} | {tps_str} | **{gate}** |"
-            )
+            routed_rows.append(row_line)
         else:
-            delta_str = "-"
-            if bare and dist and bare_parity:
-                delta = dist["summary"]["pass_rate"] - bare["summary"]["pass_rate"]
-                delta_str = f"{delta:+.1f} pp"
-            unstructured_rows.append(
-                f"| `{skill_id}` | `{domain}` | `{short_model}` | {footprint} | "
-                f"{cases_str} | {seeds_str} | {_fmt_score(bare)} | {_fmt_score(dist)} | "
-                f"{delta_str} | {fail_str} | {attempts_str} | {tps_str} | **{gate}** |"
-            )
+            unstructured_rows.append(row_line)
 
     if catalog is not None:
         stats = catalog["stats"]
