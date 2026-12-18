@@ -254,18 +254,18 @@ class TestP90Core(unittest.TestCase):
             self.assertEqual(s1["tasks_fulfilled"], 1)
             self.assertEqual(s1["certified_skills"], 1)
             self.assertEqual(s1["domains_count"], 4)
-            expected_headline_1 = "P90 Certified: 1 task (1 skill) · 3 awaiting tests"
+            expected_headline_1 = "P90 Certified: 1 canonical workflow packaged & verified (1 skill) · 3 awaiting tests"
             self.assertEqual(format_headline(s1), expected_headline_1)
             parts1 = format_headline_parts(s1, cat1.get("reference_student"))
-            self.assertEqual(parts1["primary"], "P90 Certified: 1 task")
-            self.assertEqual(parts1["secondary"], "1 skill · LFM3-1.7B · 0 failures on sealed held-out")
-            self.assertEqual(parts1["trials"], "30 blind trials · 0 failures")
+            self.assertEqual(parts1["primary"], "P90 Certified: 1 canonical workflow packaged & verified")
+            self.assertEqual(parts1["secondary"], "1 skill · LFM3-1.7B + deterministic scripts · 0 failures on held-out gates")
+            self.assertEqual(parts1["trials"], "10 unique held-out cases (30 gate runs) · 0 failures")
             self.assertEqual(parts1["registry"], "Task registry: 5 candidates, 3 awaiting tests")
 
             idx1 = (troot / "site" / "index.html").read_text(encoding="utf-8")
             self.assertIn('id="b-skills">1</dd>', idx1)
             self.assertIn('id="b-trials">30</dd>', idx1)
-            self.assertIn('id="b-failures">0 failures</dd>', idx1)
+            self.assertIn('id="b-failures">0 failures on held-out gates</dd>', idx1)
             self.assertIn(f'id="b-build">{cat1["build_id"]}</span>', idx1)
             self.assertIn(f'./favicon.svg?v={cat1["build_id"]}', idx1)
 
@@ -306,7 +306,7 @@ class TestP90Core(unittest.TestCase):
             self.assertEqual(s2["domains_count"], 5)
             self.assertNotEqual(cat1["build_id"], cat2["build_id"])
 
-            expected_headline_2 = "P90 Certified: 1 task (1 skill) · 5 awaiting tests"
+            expected_headline_2 = "P90 Certified: 1 canonical workflow packaged & verified (1 skill) · 5 awaiting tests"
             parts2 = format_headline_parts(s2, cat2.get("reference_student"))
             self.assertEqual(parts2["registry"], "Task registry: 7 candidates, 5 awaiting tests")
             idx2 = (troot / "site" / "index.html").read_text(encoding="utf-8")
@@ -344,10 +344,17 @@ class TestP90Core(unittest.TestCase):
         self.assertIn(headline, sb_md)
         self.assertIn(f"{s['total_tasks']:,} across {s['domains_count']} domains", sb_md)
         self.assertNotIn("across 8 domains", sb_md)
+        self.assertIn("## Benchmark Tier Split", sb_md)
+        self.assertIn("### Tier 1: Unstructured / Messy-Input Extraction Skills", sb_md)
+        self.assertIn("### Tier 2: Deterministic Routed Tool Suites", sb_md)
+        self.assertIn("n/a (bare lacked tool/schema)", sb_md)
+        self.assertNotIn("ops-vl-blood-pressure-log-ocr", sb_md)
+        self.assertIn("ops-post-ocr-structured-audit", sb_md)
 
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
         self.assertIn(format_readme_badge_line(s), readme)
         self.assertIn(format_readme_summary_line(s), readme)
+        self.assertIn("90% of repetitive work belongs on a 1.1 GB local stack", readme)
 
     def test_openai_inspect_model_reads_v1_models_meta_and_props(self) -> None:
         def fake_http(url: str, payload=None, timeout: int = 180):

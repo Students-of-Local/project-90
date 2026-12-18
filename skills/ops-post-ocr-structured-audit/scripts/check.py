@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Deterministic renderer for ops-vl-blood-pressure-log-ocr."""
+"""Clean-room independent verifier for ops-post-ocr-structured-audit (text-only post-OCR structured audit)."""
 from __future__ import annotations
 from datetime import date
 import json
@@ -124,7 +124,6 @@ def _parse_strict_csv(raw: Any, hdr: tuple[str, ...], max_rows: int = 50) -> lis
     return rows[1:] if all(len(r) == w for r in rows[1:]) else None
 import argparse
 from pathlib import Path
-import sys
 
 KEY_TO_TASK = {
   "ops-vl-blood-pressure-log-ocr": "ops-vl-blood-pressure-log-ocr",
@@ -465,7 +464,7 @@ def _check_envelope(tid: str, payload: Any) -> dict[str, Any] | None:
 
 
 def _init_b0():
-    def fn_render_bp(tid, d, u):
+    def fn_check_bp(tid, d, u):
         if not isinstance(d, dict):
             return u.inv(tid, "E_BAD")
         if "patient_id" not in d or d.get("patient_id") is None:
@@ -476,16 +475,15 @@ def _init_b0():
         pid = u.str_id(pv, 40)
         if pid is None:
             return u.inv(tid, "E_BAD")
-        hj = ("readings" in d) and (d.get("readings") is not None)
-        hc = ("readings_csv" in d) and (d.get("readings_csv") is not None)
-        if not hj and not hc:
+        jv = d.get("readings") if "readings" in d else None
+        cv = d.get("readings_csv") if "readings_csv" in d else None
+        if jv is None and cv is None:
             return u.need(tid, ["readings", "readings_csv"])
         rows = []
-        if hc:
-            raw = d.get("readings_csv")
-            if not isinstance(raw, str):
+        if cv is not None:
+            if not isinstance(cv, str):
                 return u.inv(tid, "E_BAD")
-            tb = u.parse_csv(raw, ("date", "sbp", "dbp", "bpm"), 50)
+            tb = u.parse_csv(cv, ("date", "sbp", "dbp", "bpm"), 50)
             if tb is None or not isinstance(tb, list) or len(tb) == 0 or len(tb) > 50:
                 return u.inv(tid, "E_BAD")
             for r in tb:
@@ -500,10 +498,9 @@ def _init_b0():
                     return u.inv(tid, "E_BAD")
                 rows.append((r[0], a, b, c))
         else:
-            src = d.get("readings")
-            if not isinstance(src, list) or len(src) == 0 or len(src) > 50:
+            if not isinstance(jv, list) or len(jv) == 0 or len(jv) > 50:
                 return u.inv(tid, "E_BAD")
-            for it in src:
+            for it in jv:
                 if not isinstance(it, dict):
                     return u.inv(tid, "E_BAD")
                 if "date" not in it or "sbp" not in it or "dbp" not in it or "bpm" not in it:
@@ -528,14 +525,14 @@ def _init_b0():
         ss = [r[1] for r in rows]
         ds = [r[2] for r in rows]
         bs = [r[3] for r in rows]
-        parts = ["date,sbp,dbp,bpm"]
+        out = ["date,sbp,dbp,bpm"]
         for r in rows:
-            parts.append(r[0] + "," + str(r[1]) + "," + str(r[2]) + "," + str(r[3]))
+            out.append(r[0] + "," + str(r[1]) + "," + str(r[2]) + "," + str(r[3]))
         return {"task_id": tid, "status": "valid", "patient_id": pid, "count": len(rows),
                 "sbp_min": min(ss), "sbp_max": max(ss), "dbp_min": min(ds), "dbp_max": max(ds),
-                "bpm_min": min(bs), "bpm_max": max(bs), "iso_csv": "\n".join(parts)}
+                "bpm_min": min(bs), "bpm_max": max(bs), "iso_csv": "\n".join(out)}
 
-    def fn_render_net(tid, d, u):
+    def fn_check_net(tid, d, u):
         if not isinstance(d, dict):
             return u.inv(tid, "E_BAD")
         if "session_id" not in d or d.get("session_id") is None:
@@ -546,16 +543,15 @@ def _init_b0():
         sid = u.str_id(sv, 40)
         if sid is None:
             return u.inv(tid, "E_BAD")
-        hj = ("entries" in d) and (d.get("entries") is not None)
-        hc = ("entries_csv" in d) and (d.get("entries_csv") is not None)
-        if not hj and not hc:
+        jv = d.get("entries") if "entries" in d else None
+        cv = d.get("entries_csv") if "entries_csv" in d else None
+        if jv is None and cv is None:
             return u.need(tid, ["entries", "entries_csv"])
         rows = []
-        if hc:
-            raw = d.get("entries_csv")
-            if not isinstance(raw, str):
+        if cv is not None:
+            if not isinstance(cv, str):
                 return u.inv(tid, "E_BAD")
-            tb = u.parse_csv(raw, ("path", "status", "kb", "ms"), 50)
+            tb = u.parse_csv(cv, ("path", "status", "kb", "ms"), 50)
             if tb is None or not isinstance(tb, list) or len(tb) == 0 or len(tb) > 50:
                 return u.inv(tid, "E_BAD")
             for r in tb:
@@ -569,10 +565,9 @@ def _init_b0():
                     return u.inv(tid, "E_BAD")
                 rows.append((p, st, kb, ms))
         else:
-            src = d.get("entries")
-            if not isinstance(src, list) or len(src) == 0 or len(src) > 50:
+            if not isinstance(jv, list) or len(jv) == 0 or len(jv) > 50:
                 return u.inv(tid, "E_BAD")
-            for it in src:
+            for it in jv:
                 if not isinstance(it, dict):
                     return u.inv(tid, "E_BAD")
                 if "path" not in it or "status" not in it or "kb" not in it or "ms" not in it:
@@ -598,16 +593,13 @@ def _init_b0():
         return {"task_id": tid, "status": "valid", "session_id": sid, "count": len(rows),
                 "total_kb": tkb, "total_bytes": tkb * 1024, "slowest_path": sp, "slowest_ms": sm}
 
-    def fn_render_chart(tid, d, u):
+    def fn_check_chart(tid, d, u):
         if not isinstance(d, dict):
             return u.inv(tid, "E_BAD")
         miss = []
-        if "chart_id" not in d or d.get("chart_id") is None:
-            miss.append("chart_id")
-        if "slices" not in d or d.get("slices") is None:
-            miss.append("slices")
-        if "legend" not in d or d.get("legend") is None:
-            miss.append("legend")
+        for k in ("chart_id", "slices", "legend"):
+            if k not in d or d.get(k) is None:
+                miss.append(k)
         if miss:
             return u.need(tid, sorted(miss))
         cv = d.get("chart_id")
@@ -654,16 +646,13 @@ def _init_b0():
         return {"task_id": tid, "status": "valid", "chart_id": cid,
                 "slice_count": len(slices), "pct_sum_tenths": ps, "count_total": ct}
 
-    def fn_render_rubric(tid, d, u):
+    def fn_check_rubric(tid, d, u):
         if not isinstance(d, dict):
             return u.inv(tid, "E_BAD")
         miss = []
-        if "student_id" not in d or d.get("student_id") is None:
-            miss.append("student_id")
-        if "rubric" not in d or d.get("rubric") is None:
-            miss.append("rubric")
-        if "total_score" not in d or d.get("total_score") is None:
-            miss.append("total_score")
+        for k in ("student_id", "rubric", "total_score"):
+            if k not in d or d.get(k) is None:
+                miss.append(k)
         if miss:
             return u.need(tid, sorted(miss))
         sv = d.get("student_id")
@@ -695,250 +684,291 @@ def _init_b0():
         return {"task_id": tid, "status": "valid", "student_id": sid, "criteria_count": len(rub),
                 "points_sum": ps, "max_total": mt, "total_score": tot}
 
-    def fn_render_coffee(tid, d, u):
-        if not isinstance(d, dict):
+    def fn_check_coffee(tid, d, u):
+        if type(d) is not dict:
             return u.inv(tid, "E_BAD")
-        keys = ("roaster", "origin", "process", "roast_date", "net_value", "net_unit", "price_cents")
-        miss = []
-        for k in keys:
-            if k not in d or d.get(k) is None:
-                miss.append(k)
-        if miss:
-            return u.need(tid, sorted(miss))
-        vals = []
-        for k in ("roaster", "origin", "process"):
-            x = d.get(k)
-            if not isinstance(x, str):
-                return u.inv(tid, "E_BAD")
-            xv = u.str_id(x, 40)
-            if xv is None:
-                return u.inv(tid, "E_BAD")
-            vals.append(xv)
-        dv = d.get("roast_date")
-        if not isinstance(dv, str) or u.parse_date(dv) is None:
+        req_fields = ("roaster", "origin", "process", "roast_date", "net_value", "net_unit", "price_cents")
+        lacking = sorted(k for k in req_fields if k not in d or d[k] is None)
+        if lacking:
+            return u.need(tid, lacking)
+        roaster = u.str_id(d["roaster"], 40) if type(d["roaster"]) is str else None
+        origin = u.str_id(d["origin"], 40) if type(d["origin"]) is str else None
+        proc = u.str_id(d["process"], 40) if type(d["process"]) is str else None
+        rdate_raw = d["roast_date"]
+        rdate_ok = type(rdate_raw) is str and u.parse_date(rdate_raw) is not None
+        net_val = u.int_in(d["net_value"], 1, 100000)
+        unit = d["net_unit"]
+        price = u.int_in(d["price_cents"], 1, 10000000)
+        if (
+            roaster is None
+            or origin is None
+            or proc is None
+            or not rdate_ok
+            or net_val is None
+            or price is None
+            or type(unit) is not str
+            or unit not in frozenset(("g", "oz"))
+        ):
             return u.inv(tid, "E_BAD")
-        nv = u.int_in(d.get("net_value"), 1, 100000)
-        uv = d.get("net_unit")
-        pc = u.int_in(d.get("price_cents"), 1, 10000000)
-        if nv is None or pc is None or not isinstance(uv, str) or uv not in ("g", "oz"):
-            return u.inv(tid, "E_BAD")
-        if uv == "g":
-            gn = nv
-            gd = 1
-        else:
-            gn = nv * 28349523125
-            gd = 1000000000
-        gr = u.div_he(gn, gd)
-        ppk = u.div_he(pc * 1000 * gd, gn)
-        return {"task_id": tid, "status": "valid", "roaster": vals[0], "origin": vals[1],
-                "process": vals[2], "roast_date": dv, "grams_rounded": gr, "price_per_kg_cents": ppk}
+        num_g, den_g = (net_val, 1) if unit == "g" else (net_val * 28349523125, 1000000000)
+        return {
+            "task_id": tid,
+            "status": "valid",
+            "roaster": roaster,
+            "origin": origin,
+            "process": proc,
+            "roast_date": rdate_raw,
+            "grams_rounded": u.div_he(num_g, den_g),
+            "price_per_kg_cents": u.div_he(price * 1000 * den_g, num_g),
+        }
 
-    RENDER_FNS = {
-        "ops-vl-blood-pressure-log-ocr": fn_render_bp,
-        "ops-vl-browser-devtools-net-ocr": fn_render_net,
-        "ops-vl-chart-bar-pie-sum-ocr": fn_render_chart,
-        "ops-vl-classroom-rubric-ocr-sum": fn_render_rubric,
-        "ops-vl-coffee-bag-roast-ocr": fn_render_coffee,
+    CHECK_FNS = {
+        "ops-vl-blood-pressure-log-ocr": fn_check_bp,
+        "ops-vl-browser-devtools-net-ocr": fn_check_net,
+        "ops-vl-chart-bar-pie-sum-ocr": fn_check_chart,
+        "ops-vl-classroom-rubric-ocr-sum": fn_check_rubric,
+        "ops-vl-coffee-bag-roast-ocr": fn_check_coffee,
     }
-    return RENDER_FNS
+    return CHECK_FNS
 
 
 def _init_b1():
-    def fn_render_cal(tid, d, u):
-        req = ("gauge_serial", "cal_date", "next_due_date", "as_found", "as_left", "uncertainty")
-        if not isinstance(d, dict) or any(k not in req for k in d):
+    def fn_check_cal(tid, d, u):
+        schema = frozenset(("gauge_serial", "cal_date", "next_due_date", "as_found", "as_left", "uncertainty"))
+        if type(d) is not dict or not set(d.keys()).issubset(schema):
             return u.inv(tid, "bad_input")
-        miss = sorted(k for k in req if k not in d or d[k] is None)
-        if miss:
-            return u.need(tid, miss)
-        gs = d["gauge_serial"]
-        if not isinstance(gs, str):
+        lacking = sorted(k for k in schema if k not in d or d[k] is None)
+        if lacking:
+            return u.need(tid, lacking)
+        serial = d["gauge_serial"].strip() if type(d["gauge_serial"]) is str else ""
+        unc_s = d["uncertainty"].strip() if type(d["uncertainty"]) is str else ""
+        if (
+            not (1 <= len(serial) <= 40)
+            or not (1 <= len(unc_s) <= 40)
+            or not all(32 <= ord(ch) <= 126 for ch in serial)
+            or not all(32 <= ord(ch) <= 126 for ch in unc_s)
+        ):
             return u.inv(tid, "bad_input")
-        gs = gs.strip()
-        if not gs or len(gs) > 40 or any(ord(c) < 32 or ord(c) > 126 for c in gs):
+        cal_dt = u.parse_date(d["cal_date"]) if type(d["cal_date"]) is str else None
+        due_dt = u.parse_date(d["next_due_date"]) if type(d["next_due_date"]) is str else None
+        as_f, as_l = d["as_found"], d["as_left"]
+        if (
+            cal_dt is None
+            or due_dt is None
+            or due_dt <= cal_dt
+            or type(as_f) is not str
+            or type(as_l) is not str
+            or as_f not in frozenset(("PASS", "FAIL"))
+            or as_l not in frozenset(("PASS", "FAIL"))
+        ):
             return u.inv(tid, "bad_input")
-        cv, nv = d["cal_date"], d["next_due_date"]
-        if not isinstance(cv, str) or not isinstance(nv, str):
-            return u.inv(tid, "bad_input")
-        cd, nd = u.parse_date(cv), u.parse_date(nv)
-        if cd is None or nd is None or nd <= cd:
-            return u.inv(tid, "bad_input")
-        af, al = d["as_found"], d["as_left"]
-        if not isinstance(af, str) or not isinstance(al, str) or af not in ("PASS", "FAIL") or al not in ("PASS", "FAIL"):
-            return u.inv(tid, "bad_input")
-        unc = d["uncertainty"]
-        if not isinstance(unc, str):
-            return u.inv(tid, "bad_input")
-        unc = unc.strip()
-        if not unc or len(unc) > 40 or any(ord(c) < 32 or ord(c) > 126 for c in unc):
-            return u.inv(tid, "bad_input")
-        return {"task_id": tid, "status": "valid", "gauge_serial": gs, "cal_date": cd.isoformat(), "next_due_date": nd.isoformat(), "as_found": af, "as_left": al, "uncertainty": unc}
+        return {
+            "task_id": tid,
+            "status": "valid",
+            "gauge_serial": serial,
+            "cal_date": cal_dt.isoformat(),
+            "next_due_date": due_dt.isoformat(),
+            "as_found": as_f,
+            "as_left": as_l,
+            "uncertainty": unc_s,
+        }
 
-    def fn_render_lease(tid, d, u):
-        req = ("start_date", "end_date", "monthly_rent_cents", "deposit_cents", "pet_fee_cents", "parking_fee_cents")
-        if not isinstance(d, dict) or any(k not in req for k in d):
+    def fn_check_lease(tid, d, u):
+        schema = frozenset(("start_date", "end_date", "monthly_rent_cents", "deposit_cents", "pet_fee_cents", "parking_fee_cents"))
+        if type(d) is not dict or not set(d.keys()).issubset(schema):
             return u.inv(tid, "bad_input")
-        miss = sorted(k for k in req if k not in d or d[k] is None)
-        if miss:
-            return u.need(tid, miss)
-        sv, ev = d["start_date"], d["end_date"]
-        if not isinstance(sv, str) or not isinstance(ev, str):
+        lacking = sorted(k for k in schema if k not in d or d[k] is None)
+        if lacking:
+            return u.need(tid, lacking)
+        st_dt = u.parse_date(d["start_date"]) if type(d["start_date"]) is str else None
+        en_dt = u.parse_date(d["end_date"]) if type(d["end_date"]) is str else None
+        if st_dt is None or en_dt is None or en_dt <= st_dt:
             return u.inv(tid, "bad_input")
-        sd, ed = u.parse_date(sv), u.parse_date(ev)
-        if sd is None or ed is None or ed <= sd:
+        rent = u.int_in(d["monthly_rent_cents"], 1, 10 ** 9)
+        deposit = u.int_in(d["deposit_cents"], 0, 10 ** 9)
+        pet_fee = u.int_in(d["pet_fee_cents"], 0, 10 ** 9)
+        park_fee = u.int_in(d["parking_fee_cents"], 0, 10 ** 9)
+        if any(v is None for v in (rent, deposit, pet_fee, park_fee)):
             return u.inv(tid, "bad_input")
-        monthly = u.int_in(d["monthly_rent_cents"], 0, 10 ** 9)
-        dep = u.int_in(d["deposit_cents"], 0, 10 ** 9)
-        pet = u.int_in(d["pet_fee_cents"], 0, 10 ** 9)
-        park = u.int_in(d["parking_fee_cents"], 0, 10 ** 9)
-        if monthly is None or dep is None or pet is None or park is None or monthly <= 0:
+        base_m = (en_dt.year - st_dt.year) * 12 + (en_dt.month - st_dt.month)
+        if base_m <= 0 or deposit > 2 * rent:
             return u.inv(tid, "bad_input")
-        diff = (ed.year - sd.year) * 12 + (ed.month - sd.month)
-        if diff <= 0:
-            return u.inv(tid, "bad_input")
-        months = diff + (1 if ed.day > sd.day else 0)
-        if dep > monthly * 2:
-            return u.inv(tid, "bad_input")
-        total = monthly * months
-        return {"task_id": tid, "status": "valid", "start_date": sd.isoformat(), "end_date": ed.isoformat(), "monthly_rent_cents": monthly, "deposit_cents": dep, "pet_fee_cents": pet, "parking_fee_cents": park, "lease_months": months, "total_rent_cents": total, "deposit_ok": True}
+        term_m = base_m + int(en_dt.day > st_dt.day)
+        return {
+            "task_id": tid,
+            "status": "valid",
+            "start_date": st_dt.isoformat(),
+            "end_date": en_dt.isoformat(),
+            "monthly_rent_cents": rent,
+            "deposit_cents": deposit,
+            "pet_fee_cents": pet_fee,
+            "parking_fee_cents": park_fee,
+            "lease_months": term_m,
+            "total_rent_cents": rent * term_m,
+            "deposit_ok": True,
+        }
 
-    def fn_render_isbn(tid, d, u):
-        req = ("title", "author", "publisher", "edition_year", "isbn")
-        if not isinstance(d, dict) or any(k not in req for k in d):
+    def fn_check_isbn(tid, d, u):
+        schema = frozenset(("title", "author", "publisher", "edition_year", "isbn"))
+        if type(d) is not dict or not set(d.keys()).issubset(schema):
             return u.inv(tid, "bad_input")
-        miss = sorted(k for k in req if k not in d or d[k] is None)
-        if miss:
-            return u.need(tid, miss)
-        def txt(v, cap):
-            if not isinstance(v, str):
-                return None
-            s = v.strip()
-            if not s or len(s) > cap or any(ord(c) < 32 or ord(c) > 126 for c in s):
-                return None
-            return s
-        title = txt(d["title"], 120)
-        author = txt(d["author"], 80)
-        pub = txt(d["publisher"], 80)
-        year = u.int_in(d["edition_year"], 1450, 2099)
-        if title is None or author is None or pub is None or year is None:
+        lacking = sorted(k for k in schema if k not in d or d[k] is None)
+        if lacking:
+            return u.need(tid, lacking)
+        clean_fields = {}
+        for k, max_len in (("title", 120), ("author", 80), ("publisher", 80)):
+            val = d[k]
+            if type(val) is not str:
+                return u.inv(tid, "bad_input")
+            stripped = val.strip()
+            if not (1 <= len(stripped) <= max_len) or not all(32 <= ord(c) <= 126 for c in stripped):
+                return u.inv(tid, "bad_input")
+            clean_fields[k] = stripped
+        ed_year = u.int_in(d["edition_year"], 1450, 2099)
+        raw_isbn = d["isbn"]
+        if ed_year is None or type(raw_isbn) is not str:
             return u.inv(tid, "bad_input")
-        raw = d["isbn"]
-        if not isinstance(raw, str):
-            return u.inv(tid, "bad_input")
-        clean = []
-        for ch in raw:
-            if ch in "- ":
+        buf = []
+        for ch in raw_isbn:
+            if ch == "-" or ch == " ":
                 continue
-            if "0" <= ch <= "9":
-                clean.append(ch)
-            elif ch in "Xx":
-                clean.append("X")
+            if ch.isascii() and ch.isdigit():
+                buf.append(ch)
+            elif ch == "X" or ch == "x":
+                buf.append("X")
             else:
                 return u.inv(tid, "bad_input")
-        s = "".join(clean)
-        if len(s) == 10:
-            if any(not ("0" <= c <= "9") for c in s[:9]) or not (("0" <= s[9] <= "9") or s[9] == "X"):
+        norm = "".join(buf)
+        if len(norm) == 10:
+            if not norm[:9].isdigit() or (norm[9] != "X" and not norm[9].isdigit()):
                 return u.inv(tid, "bad_input")
-            tot = 0
-            for i, c in enumerate(s):
-                tot += (10 - i) * (10 if c == "X" else ord(c) - 48)
-            if tot % 11 != 0:
+            chk_sum = sum((10 - idx) * (10 if ch == "X" else int(ch)) for idx, ch in enumerate(norm))
+            if chk_sum % 11 != 0:
                 return u.inv(tid, "bad_input")
-            kind = "isbn10"
-        elif len(s) == 13:
-            if any(not ("0" <= c <= "9") for c in s):
+            fmt = "isbn10"
+        elif len(norm) == 13:
+            if not norm.isdigit():
                 return u.inv(tid, "bad_input")
-            tot = 0
-            for i, c in enumerate(s):
-                tot += (1 if i % 2 == 0 else 3) * (ord(c) - 48)
-            if tot % 10 != 0:
+            chk_sum = sum((3 if (idx & 1) else 1) * int(ch) for idx, ch in enumerate(norm))
+            if chk_sum % 10 != 0:
                 return u.inv(tid, "bad_input")
-            kind = "isbn13"
+            fmt = "isbn13"
         else:
             return u.inv(tid, "bad_input")
-        return {"task_id": tid, "status": "valid", "title": title, "author": author, "publisher": pub, "edition_year": year, "isbn": s, "isbn_kind": kind}
+        return {
+            "task_id": tid,
+            "status": "valid",
+            "title": clean_fields["title"],
+            "author": clean_fields["author"],
+            "publisher": clean_fields["publisher"],
+            "edition_year": ed_year,
+            "isbn": norm,
+            "isbn_kind": fmt,
+        }
 
-    def fn_render_eob(tid, d, u):
-        req = ("claim_id", "billed_cents", "discount_cents", "insurer_paid_cents", "patient_resp_cents")
-        if not isinstance(d, dict) or any(k not in req for k in d):
+    def fn_check_eob(tid, d, u):
+        schema = frozenset(("claim_id", "billed_cents", "discount_cents", "insurer_paid_cents", "patient_resp_cents"))
+        if type(d) is not dict or not set(d.keys()).issubset(schema):
             return u.inv(tid, "bad_input")
-        miss = sorted(k for k in req if k not in d or d[k] is None)
-        if miss:
-            return u.need(tid, miss)
-        cid = d["claim_id"]
-        if not isinstance(cid, str):
-            return u.inv(tid, "bad_input")
-        cid = cid.strip()
-        if not cid or len(cid) > 40 or any(ord(c) < 32 or ord(c) > 126 for c in cid):
+        lacking = sorted(k for k in schema if k not in d or d[k] is None)
+        if lacking:
+            return u.need(tid, lacking)
+        claim = d["claim_id"].strip() if type(d["claim_id"]) is str else ""
+        if not (1 <= len(claim) <= 40) or not all(32 <= ord(c) <= 126 for c in claim):
             return u.inv(tid, "bad_input")
         billed = u.int_in(d["billed_cents"], 0, 10 ** 9)
-        disc = u.int_in(d["discount_cents"], 0, 10 ** 9)
-        paid = u.int_in(d["insurer_paid_cents"], 0, 10 ** 9)
-        resp = u.int_in(d["patient_resp_cents"], 0, 10 ** 9)
-        if billed is None or disc is None or paid is None or resp is None:
+        discount = u.int_in(d["discount_cents"], 0, 10 ** 9)
+        ins_paid = u.int_in(d["insurer_paid_cents"], 0, 10 ** 9)
+        pat_resp = u.int_in(d["patient_resp_cents"], 0, 10 ** 9)
+        if any(v is None for v in (billed, discount, ins_paid, pat_resp)):
             return u.inv(tid, "bad_input")
-        if billed - disc - paid != resp:
+        if discount + ins_paid + pat_resp != billed:
             return u.inv(tid, "bad_input")
-        return {"task_id": tid, "status": "valid", "claim_id": cid, "billed_cents": billed, "discount_cents": disc, "insurer_paid_cents": paid, "patient_resp_cents": resp}
+        return {
+            "task_id": tid,
+            "status": "valid",
+            "claim_id": claim,
+            "billed_cents": billed,
+            "discount_cents": discount,
+            "insurer_paid_cents": ins_paid,
+            "patient_resp_cents": pat_resp,
+        }
 
-    def fn_render_contrast(tid, d, u):
-        req = ("fg_hex", "bg_hex")
-        if not isinstance(d, dict) or any(k not in req for k in d):
+    def fn_check_contrast(tid, d, u):
+        schema = frozenset(("fg_hex", "bg_hex"))
+        if type(d) is not dict or not set(d.keys()).issubset(schema):
             return u.inv(tid, "bad_input")
-        miss = sorted(k for k in req if k not in d or d[k] is None)
-        if miss:
-            return u.need(tid, miss)
-        S = 10 ** 9
-        def hx(v):
-            if not isinstance(v, str):
+        lacking = sorted(k for k in schema if k not in d or d[k] is None)
+        if lacking:
+            return u.need(tid, lacking)
+        scale = 10 ** 9
+        hex_digits = frozenset("0123456789abcdefABCDEF")
+
+        def parse_color(val):
+            if type(val) is not str:
                 return None
-            s = v.strip()
-            h = s[1:] if s.startswith("#") else s
-            if len(h) != 6 or any(c not in "0123456789abcdefABCDEF" for c in h):
+            raw_c = val.strip()
+            body = raw_c[1:] if raw_c.startswith("#") else raw_c
+            if len(body) != 6 or not all(ch in hex_digits for ch in body):
                 return None
-            return "#" + h.upper()
-        fh, bh = hx(d["fg_hex"]), hx(d["bg_hex"])
-        if fh is None or bh is None:
+            return "#" + body.upper()
+
+        fg_col = parse_color(d["fg_hex"])
+        bg_col = parse_color(d["bg_hex"])
+        if fg_col is None or bg_col is None:
             return u.inv(tid, "bad_input")
-        def r5(n):
-            lo, hi = 0, S + 1
-            while lo + 1 < hi:
-                mid = (lo + hi) // 2
-                if mid ** 5 <= n:
-                    lo = mid
+
+        def fifth_root_floor(val):
+            left, right = 0, scale + 1
+            while left + 1 < right:
+                m = (left + right) >> 1
+                if m * m * m * m * m <= val:
+                    left = m
                 else:
-                    hi = mid
-            return lo
-        def lin(v):
-            if v <= 10:
-                return (v * 100 * S) // (255 * 1292)
-            num = 1000 * v + 14025
-            den = 269025
-            return r5((S ** 5) * (num ** 12) // (den ** 12))
-        def lum(h):
-            r, g, b = int(h[1:3], 16), int(h[3:5], 16), int(h[5:7], 16)
-            return 2126 * lin(r) + 7152 * lin(g) + 722 * lin(b)
-        lf, lb = lum(fh), lum(bh)
-        hi, lo = (lf, lb) if lf >= lb else (lb, lf)
-        off = 500 * S
-        passes = 2 * (hi + off) >= 9 * (lo + off)
-        ratio = u.div_he(100 * (hi + off), lo + off)
-        return {"task_id": tid, "status": "valid", "fg_hex": fh, "bg_hex": bh, "contrast_ratio_x100": ratio, "passes_aa_text": passes, "defect": not passes}
+                    right = m
+            return left
 
-    RENDER_FNS = {
-        "ops-vl-lab-calibration-cert-ocr": fn_render_cal,
-        "ops-vl-lease-abstract-ocr-terms": fn_render_lease,
-        "ops-vl-library-spine-isbn-ocr": fn_render_isbn,
-        "ops-vl-medical-eob-ocr-tieout": fn_render_eob,
-        "ops-vl-mobile-screen-contrast-qa": fn_render_contrast,
+        def channel_lin(byte_v):
+            if byte_v <= 10:
+                return (byte_v * 100 * scale) // (255 * 1292)
+            num_v = 1000 * byte_v + 14025
+            den_v = 269025
+            return fifth_root_floor((scale ** 5) * (num_v ** 12) // (den_v ** 12))
+
+        def rel_lum(col):
+            rgb = int(col[1:], 16)
+            rv, gv, bv = (rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255
+            return 2126 * channel_lin(rv) + 7152 * channel_lin(gv) + 722 * channel_lin(bv)
+
+        lum_fg, lum_bg = rel_lum(fg_col), rel_lum(bg_col)
+        bright, dark = (lum_fg, lum_bg) if lum_fg >= lum_bg else (lum_bg, lum_fg)
+        pad = 500 * scale
+        aa_ok = 2 * (bright + pad) >= 9 * (dark + pad)
+        ratio_x100 = u.div_he(100 * (bright + pad), dark + pad)
+        return {
+            "task_id": tid,
+            "status": "valid",
+            "fg_hex": fg_col,
+            "bg_hex": bg_col,
+            "contrast_ratio_x100": ratio_x100,
+            "passes_aa_text": aa_ok,
+            "defect": not aa_ok,
+        }
+
+    CHECK_FNS = {
+        "ops-vl-lab-calibration-cert-ocr": fn_check_cal,
+        "ops-vl-lease-abstract-ocr-terms": fn_check_lease,
+        "ops-vl-library-spine-isbn-ocr": fn_check_isbn,
+        "ops-vl-medical-eob-ocr-tieout": fn_check_eob,
+        "ops-vl-mobile-screen-contrast-qa": fn_check_contrast,
     }
-    return RENDER_FNS
+    return CHECK_FNS
 
 
 def _init_b2():
     import math
 
-    def fn_render_escrow(tid, d, u):
+    def fn_check_escrow(tid, d, u):
         if not isinstance(d, dict):
             return u.inv(tid, "bad_field")
         allowed = {"opening_cents", "deposits_cents", "disbursements_cents", "ending_cents"}
@@ -958,11 +988,11 @@ def _init_b2():
             if x is None:
                 return u.inv(tid, "bad_field")
             vals[k] = x
-        computed = vals["opening_cents"] + vals["deposits_cents"] - vals["disbursements_cents"]
-        delta = vals["ending_cents"] - computed
-        return {"task_id": tid, "status": "valid", "computed_ending_cents": computed, "delta_cents": delta, "reconciled": delta == 0}
+        end = vals["opening_cents"] + vals["deposits_cents"] - vals["disbursements_cents"]
+        diff = vals["ending_cents"] - end
+        return {"task_id": tid, "status": "valid", "computed_ending_cents": end, "delta_cents": diff, "reconciled": diff == 0}
 
-    def fn_render_meter(tid, d, u):
+    def fn_check_meter(tid, d, u):
         if not isinstance(d, dict):
             return u.inv(tid, "bad_field")
         allowed = {"readout", "unit", "min", "max"}
@@ -1007,16 +1037,14 @@ def _init_b2():
         unit = d["unit"]
         if type(unit) is not str or unit not in {"V", "mV", "A", "mA", "Ohm", "kOhm"}:
             return u.inv(tid, "bad_field")
-        val = pd(d["readout"])
-        lo = pd(d["min"])
-        hi = pd(d["max"])
-        if val is None or lo is None or hi is None:
+        rv = pd(d["readout"])
+        low = pd(d["min"])
+        high = pd(d["max"])
+        if rv is None or low is None or high is None or low > high:
             return u.inv(tid, "bad_field")
-        if lo > hi:
-            return u.inv(tid, "bad_field")
-        return {"task_id": tid, "status": "valid", "value_micro": val, "unit": unit, "passed": lo <= val <= hi}
+        return {"task_id": tid, "status": "valid", "value_micro": rv, "unit": unit, "passed": low <= rv <= high}
 
-    def fn_render_archive(tid, d, u):
+    def fn_check_archive(tid, d, u):
         if not isinstance(d, dict):
             return u.inv(tid, "bad_field")
         allowed = {"creator", "title", "call_number", "date", "subject"}
@@ -1027,7 +1055,7 @@ def _init_b2():
         miss = [k for k in req if k not in d or d[k] is None or d[k] == ""]
         if miss:
             return u.need(tid, miss)
-        out = {}
+        vals = {}
         for k in req:
             v = d[k]
             if type(v) is not str:
@@ -1035,26 +1063,24 @@ def _init_b2():
             s = u.str_id(v, 120)
             if s is None:
                 return u.inv(tid, "bad_field")
-            out[k] = s
-        if not out["call_number"].strip():
+            vals[k] = s
+        if not vals["call_number"].strip():
             return u.inv(tid, "bad_field")
-        dt = out["date"]
+        dt = vals["date"]
         norm = None
         if len(dt) == 4 and all("0" <= c <= "9" for c in dt):
-            y = u.int_in(int(dt), 1000, 2100)
-            if y is not None:
+            if u.int_in(int(dt), 1000, 2100) is not None:
                 norm = dt
         elif dt.startswith("circa "):
-            ystr = dt[6:].strip()
-            if len(ystr) == 4 and all("0" <= c <= "9" for c in ystr):
-                y = u.int_in(int(ystr), 1000, 2100)
-                if y is not None:
-                    norm = "circa " + ystr
+            ys = dt[6:].strip()
+            if len(ys) == 4 and all("0" <= c <= "9" for c in ys):
+                if u.int_in(int(ys), 1000, 2100) is not None:
+                    norm = "circa " + ys
         if norm is None:
             return u.inv(tid, "bad_field")
-        return {"task_id": tid, "status": "valid", "dc:creator": out["creator"], "dc:title": out["title"], "dc:identifier": out["call_number"], "dc:date": norm, "dc:subject": out["subject"]}
+        return {"task_id": tid, "status": "valid", "dc:creator": vals["creator"], "dc:title": vals["title"], "dc:identifier": vals["call_number"], "dc:date": norm, "dc:subject": vals["subject"]}
 
-    def fn_render_recipe(tid, d, u):
+    def fn_check_recipe(tid, d, u):
         if not isinstance(d, dict):
             return u.inv(tid, "bad_field")
         allowed = {"ingredients", "temp", "yield"}
@@ -1071,9 +1097,7 @@ def _init_b2():
             return u.inv(tid, "bad_field")
         outi = []
         for it in ing:
-            if not isinstance(it, dict):
-                return u.inv(tid, "bad_field")
-            if set(it.keys()) != {"qty", "unit"}:
+            if not isinstance(it, dict) or set(it.keys()) != {"qty", "unit"}:
                 return u.inv(tid, "bad_field")
             q = it["qty"]
             un = it["unit"]
@@ -1089,10 +1113,10 @@ def _init_b2():
                 if len(p) != 2 or "/" not in p[1]:
                     return u.inv(tid, "bad_field")
                 w, fr = p
-                if not (w.isascii() and w.isdigit()):
-                    return u.inv(tid, "bad_field")
                 ab = fr.split("/")
-                if len(ab) != 2 or not (ab[0].isascii() and ab[0].isdigit() and ab[1].isascii() and ab[1].isdigit()):
+                if not (w.isascii() and w.isdigit()) or len(ab) != 2:
+                    return u.inv(tid, "bad_field")
+                if not (ab[0].isascii() and ab[0].isdigit() and ab[1].isascii() and ab[1].isdigit()):
                     return u.inv(tid, "bad_field")
                 a = int(ab[0])
                 b = int(ab[1])
@@ -1152,7 +1176,7 @@ def _init_b2():
             return u.inv(tid, "bad_field")
         return {"task_id": tid, "status": "valid", "ingredients": outi, "temp_value": val, "temp_unit": t[-1], "yield_count": yv}
 
-    def fn_render_scope(tid, d, u):
+    def fn_check_scope(tid, d, u):
         if not isinstance(d, dict):
             return u.inv(tid, "bad_field")
         allowed = {"timebase", "v_per_div", "vpp", "vrms", "period", "frequency", "duty"}
@@ -1201,8 +1225,7 @@ def _init_b2():
             i = len(s)
             while i > 0 and (("A" <= s[i - 1] <= "Z") or ("a" <= s[i - 1] <= "z")):
                 i -= 1
-            unit = s[i:]
-            sc = scales.get(unit)
+            sc = scales.get(s[i:])
             if sc is None:
                 return None
             n = pd(s[:i])
@@ -1227,18 +1250,18 @@ def _init_b2():
         dok = 0 <= duty <= 100 * 10 ** 6
         return {"task_id": tid, "status": "valid", "reciprocal_ok": rok, "duty_ok": dok, "consistent": rok and dok}
 
-    RENDER_FNS = {
-        "ops-vl-mortgage-escrow-ocr-audit": fn_render_escrow,
-        "ops-vl-multimeter-display-ocr": fn_render_meter,
-        "ops-vl-museum-archive-index-ocr": fn_render_archive,
-        "ops-vl-nutrition-recipe-card-ocr": fn_render_recipe,
-        "ops-vl-oscilloscope-measure-ocr": fn_render_scope,
+    CHECK_FNS = {
+        "ops-vl-mortgage-escrow-ocr-audit": fn_check_escrow,
+        "ops-vl-multimeter-display-ocr": fn_check_meter,
+        "ops-vl-museum-archive-index-ocr": fn_check_archive,
+        "ops-vl-nutrition-recipe-card-ocr": fn_check_recipe,
+        "ops-vl-oscilloscope-measure-ocr": fn_check_scope,
     }
-    return RENDER_FNS
+    return CHECK_FNS
 
 
 def _init_b3():
-    def fn_render_timesheet(tid, d, u):
+    def fn_check_timesheet(tid, d, u):
         req = ("rows", "weekly_min")
         if not isinstance(d, dict):
             return u.inv(tid, "invalid_input")
@@ -1249,34 +1272,36 @@ def _init_b3():
             return u.inv(tid, "invalid_input")
         rows = d["rows"]
         wm = u.int_in(d["weekly_min"], 0, 100000)
-        if not isinstance(rows, list) or not rows or len(rows) > 31 or wm is None:
+        if not isinstance(rows, list) or len(rows) == 0 or len(rows) > 31 or wm is None:
             return u.inv(tid, "invalid_input")
-
-        def hm(s):
-            if not isinstance(s, str) or len(s) != 5 or s[2] != ":":
-                return None
-            if not all(c in "0123456789" for c in s[:2] + s[3:]):
-                return None
-            h, m = int(s[:2]), int(s[3:])
-            return None if h > 23 or m > 59 else h * 60 + m
-
-        out, tot = [], 0
+        verified, total = [], 0
         for r in rows:
             if not isinstance(r, dict) or len(r) != 3 or not all(k in r for k in ("in", "out", "min")):
                 return u.inv(tid, "invalid_input")
-            a, b, m = hm(r["in"]), hm(r["out"]), u.int_in(r["min"], 0, 1440)
-            if a is None or b is None or m is None:
+            vals = []
+            for key in ("in", "out"):
+                s = r[key]
+                if not isinstance(s, str) or len(s) != 5 or s[2] != ":":
+                    return u.inv(tid, "invalid_input")
+                if any(ch not in "0123456789" for ch in (s[0], s[1], s[3], s[4])):
+                    return u.inv(tid, "invalid_input")
+                hh, mm = int(s[0:2]), int(s[3:5])
+                if hh > 23 or mm > 59:
+                    return u.inv(tid, "invalid_input")
+                vals.append(hh * 60 + mm)
+            m = u.int_in(r["min"], 0, 1440)
+            if m is None:
                 return u.inv(tid, "invalid_input")
-            el = (b - a) % 1440
-            if el == 0 or el != m:
+            elapsed = (vals[1] - vals[0]) % 1440
+            if elapsed == 0 or elapsed != m:
                 return u.inv(tid, "invalid_input")
-            tot += el
-            out.append({"in": r["in"], "out": r["out"], "min": m})
-        if tot != wm:
+            total += elapsed
+            verified.append({"in": r["in"], "out": r["out"], "min": m})
+        if total != wm:
             return u.inv(tid, "invalid_input")
-        return {"task_id": tid, "status": "valid", "rows": out, "total_min": tot, "total_hours": "%02d:%02d" % (tot // 60, tot % 60)}
+        return {"task_id": tid, "status": "valid", "rows": verified, "total_min": total, "total_hours": "%02d:%02d" % (total // 60, total % 60)}
 
-    def fn_render_cn22(tid, d, u):
+    def fn_check_cn22(tid, d, u):
         req = ("items", "gross_g", "declared_c")
         if not isinstance(d, dict):
             return u.inv(tid, "invalid_input")
@@ -1288,26 +1313,29 @@ def _init_b3():
         items = d["items"]
         gg = u.int_in(d["gross_g"], 0, 10000000)
         dc = u.int_in(d["declared_c"], 0, 100000000)
-        if not isinstance(items, list) or not items or len(items) > 50 or gg is None or dc is None:
+        if not isinstance(items, list) or len(items) == 0 or len(items) > 50 or gg is None or dc is None:
             return u.inv(tid, "invalid_input")
-        net, val = 0, 0
+        net_total, value_total = 0, 0
         for it in items:
             if not isinstance(it, dict) or len(it) != 3 or not all(k in it for k in ("hs", "net_g", "value_c")):
                 return u.inv(tid, "invalid_input")
             hs = it["hs"]
-            if not isinstance(hs, str) or len(hs) != 6 or not all(c in "0123456789" for c in hs):
+            if not isinstance(hs, str) or len(hs) != 6:
                 return u.inv(tid, "invalid_input")
+            for ch in hs:
+                if ch < "0" or ch > "9":
+                    return u.inv(tid, "invalid_input")
             ng = u.int_in(it["net_g"], 0, 10000000)
             vc = u.int_in(it["value_c"], 0, 100000000)
             if ng is None or vc is None:
                 return u.inv(tid, "invalid_input")
-            net += ng
-            val += vc
-        if net > gg or val != dc:
+            net_total += ng
+            value_total += vc
+        if net_total > gg or value_total != dc:
             return u.inv(tid, "invalid_input")
-        return {"task_id": tid, "status": "valid", "item_count": len(items), "net_total_g": net, "value_total_c": val, "gross_g": gg, "declared_c": dc}
+        return {"task_id": tid, "status": "valid", "item_count": len(items), "net_total_g": net_total, "value_total_c": value_total, "gross_g": gg, "declared_c": dc}
 
-    def fn_render_solar(tid, d, u):
+    def fn_check_solar(tid, d, u):
         req = ("ac_w", "daily_wh", "lifetime_wh", "dc_dv", "hz_dhz")
         if not isinstance(d, dict):
             return u.inv(tid, "invalid_input")
@@ -1316,24 +1344,25 @@ def _init_b3():
             return u.need(tid, miss)
         if any(k not in {"ac_w", "daily_wh", "lifetime_wh", "dc_dv", "hz_dhz"} for k in d):
             return u.inv(tid, "invalid_input")
-        ac = u.int_in(d["ac_w"], 0, 1000000)
-        daily = u.int_in(d["daily_wh"], 0, 100000000)
-        life = u.int_in(d["lifetime_wh"], 0, 100000000000)
-        dcv = u.int_in(d["dc_dv"], 0, 100000)
-        hz = u.int_in(d["hz_dhz"], 0, 10000)
-        if ac is None or daily is None or life is None or dcv is None or hz is None:
-            return u.inv(tid, "invalid_input")
+        vals = {}
+        bounds = {"ac_w": (0, 1000000), "daily_wh": (0, 100000000), "lifetime_wh": (0, 100000000000), "dc_dv": (0, 100000), "hz_dhz": (0, 10000)}
+        for k in req:
+            v = u.int_in(d[k], bounds[k][0], bounds[k][1])
+            if v is None:
+                return u.inv(tid, "invalid_input")
+            vals[k] = v
+        hz = vals["hz_dhz"]
         if 495 <= hz <= 505:
             cls = "50hz"
         elif 595 <= hz <= 605:
             cls = "60hz"
         else:
             return u.inv(tid, "invalid_input")
-        if life < daily:
+        if vals["lifetime_wh"] < vals["daily_wh"]:
             return u.inv(tid, "invalid_input")
-        return {"task_id": tid, "status": "valid", "ac_w": ac, "daily_wh": daily, "lifetime_wh": life, "dc_dv": dcv, "hz_dhz": hz, "hz_class": cls}
+        return {"task_id": tid, "status": "valid", "ac_w": vals["ac_w"], "daily_wh": vals["daily_wh"], "lifetime_wh": vals["lifetime_wh"], "dc_dv": vals["dc_dv"], "hz_dhz": hz, "hz_class": cls}
 
-    def fn_render_receipt(tid, d, u):
+    def fn_check_receipt(tid, d, u):
         req = ("store", "date", "serial", "subtotal_c", "tax_bp", "tax_c", "total_c", "return_days")
         if not isinstance(d, dict):
             return u.inv(tid, "invalid_input")
@@ -1350,15 +1379,17 @@ def _init_b3():
         tax = u.int_in(d["tax_c"], 0, 100000000)
         tot = u.int_in(d["total_c"], 0, 200000000)
         rd = u.int_in(d["return_days"], 0, 365)
-        if None in (store, serial, dt, sub, bp, tax, tot, rd):
+        if store is None or serial is None or dt is None or sub is None or bp is None or tax is None or tot is None or rd is None:
             return u.inv(tid, "invalid_input")
-        import datetime as _dt
-        if tax != u.div_he(sub * bp, 10000) or tot != sub + tax:
+        if u.div_he(sub * bp, 10000) != tax:
             return u.inv(tid, "invalid_input")
-        end = dt + _dt.timedelta(days=rd)
+        if sub + tax != tot:
+            return u.inv(tid, "invalid_input")
+        import datetime as _dt2
+        end = dt + _dt2.timedelta(days=rd)
         return {"task_id": tid, "status": "valid", "store": store, "date": d["date"], "serial": serial, "subtotal_c": sub, "tax_bp": bp, "tax_c": tax, "total_c": tot, "return_days": rd, "return_date": end.isoformat()}
 
-    def fn_render_syllabus(tid, d, u):
+    def fn_check_syllabus(tid, d, u):
         req = ("categories", "events")
         if not isinstance(d, dict):
             return u.inv(tid, "invalid_input")
@@ -1368,82 +1399,124 @@ def _init_b3():
         if any(k not in {"categories", "events"} for k in d):
             return u.inv(tid, "invalid_input")
         cats, evs = d["categories"], d["events"]
-        if not isinstance(cats, list) or not cats or len(cats) > 30:
+        if not isinstance(cats, list) or len(cats) == 0 or len(cats) > 30:
             return u.inv(tid, "invalid_input")
-        if not isinstance(evs, list) or not evs or len(evs) > 50:
+        if not isinstance(evs, list) or len(evs) == 0 or len(evs) > 50:
             return u.inv(tid, "invalid_input")
-        weight = 0
+        wsum = 0
         for c in cats:
-            if not isinstance(c, dict) or len(c) != 2 or "name" not in c or "weight" not in c:
+            if not isinstance(c, dict) or len(c) != 2 or not all(k in c for k in ("name", "weight")):
                 return u.inv(tid, "invalid_input")
-            name = u.str_id(c["name"], 80)
+            nm = u.str_id(c["name"], 80)
             w = u.int_in(c["weight"], 0, 100)
-            if name is None or w is None:
+            if nm is None or w is None:
                 return u.inv(tid, "invalid_input")
-            weight += w
-        if weight != 100:
+            wsum += w
+        if wsum != 100:
             return u.inv(tid, "invalid_input")
-        lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//blitz-factory//syllabus//EN"]
-        for i, e in enumerate(evs):
-            if not isinstance(e, dict) or len(e) != 2 or "title" not in e or "date" not in e:
+        out = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//blitz-factory//syllabus//EN"]
+        for idx, ev in enumerate(evs):
+            if not isinstance(ev, dict) or len(ev) != 2 or "title" not in ev or "date" not in ev:
                 return u.inv(tid, "invalid_input")
-            title = u.str_id(e["title"], 80)
-            ed = u.parse_date(e["date"])
-            if title is None or ed is None or "\r" in title or "\n" in title:
+            ttl = u.str_id(ev["title"], 80)
+            day = u.parse_date(ev["date"])
+            if ttl is None or day is None or "\r" in ttl or "\n" in ttl:
                 return u.inv(tid, "invalid_input")
-            title = title.replace("\\", "\\\\").replace(";", "\\;").replace(",", "\\,")
-            compact = "%04d%02d%02d" % (ed.year, ed.month, ed.day)
-            lines.extend(["BEGIN:VEVENT", "UID:%d-%s@syllabus" % (i + 1, compact), "DTSTART;VALUE=DATE:" + compact, "SUMMARY:" + title, "END:VEVENT"])
-        lines.append("END:VCALENDAR")
-        ics = "\r\n".join(lines) + "\r\n"
-        return {"task_id": tid, "status": "valid", "weight_total": weight, "event_count": len(evs), "ics": ics}
+            safe = ttl.replace("\\", "\\\\").replace(";", "\\;").replace(",", "\\,")
+            d8 = "%04d%02d%02d" % (day.year, day.month, day.day)
+            out.append("BEGIN:VEVENT")
+            out.append("UID:%d-%s@syllabus" % (idx + 1, d8))
+            out.append("DTSTART;VALUE=DATE:" + d8)
+            out.append("SUMMARY:" + safe)
+            out.append("END:VEVENT")
+        out.append("END:VCALENDAR")
+        return {"task_id": tid, "status": "valid", "weight_total": wsum, "event_count": len(evs), "ics": "\r\n".join(out) + "\r\n"}
 
-    RENDER_FNS = {
-        "ops-vl-scanned-timesheet-ocr-sum": fn_render_timesheet,
-        "ops-vl-shipping-customs-cn22-ocr": fn_render_cn22,
-        "ops-vl-solar-inverter-screen-ocr": fn_render_solar,
-        "ops-vl-store-receipt-warranty-ocr": fn_render_receipt,
-        "ops-vl-syllabus-photo-deadlines": fn_render_syllabus,
+    CHECK_FNS = {
+        "ops-vl-scanned-timesheet-ocr-sum": fn_check_timesheet,
+        "ops-vl-shipping-customs-cn22-ocr": fn_check_cn22,
+        "ops-vl-solar-inverter-screen-ocr": fn_check_solar,
+        "ops-vl-store-receipt-warranty-ocr": fn_check_receipt,
+        "ops-vl-syllabus-photo-deadlines": fn_check_syllabus,
     }
-    return RENDER_FNS
+    return CHECK_FNS
 
 
-HANDLERS = {
+VERIFIERS = {
     **_init_b0(),
     **_init_b1(),
     **_init_b2(),
     **_init_b3(),
 }
 
-def render(text: str) -> str:
-    env = _loads(text.strip())
-    if type(env) is not dict or set(env.keys()) != {"handler", "input"}:
-        raise ValueError("envelope must contain only handler and input")
-    handler = env["handler"]
-    inp = env["input"]
-    if type(handler) is not str or handler not in HANDLERS:
-        raise ValueError("unknown handler")
-    if type(inp) is not dict or len(inp) != 1:
-        raise ValueError("input must be a single-key object")
-    rk = next(iter(inp))
-    if KEY_TO_TASK.get(rk) != handler:
-        raise ValueError("handler does not match input route key")
-    payload = inp[rk]
-    pre = _check_envelope(handler, payload)
-    res = pre if pre is not None else HANDLERS[handler](handler, payload, _H)
-    return json.dumps(res, separators=(",", ":"), sort_keys=True)
+def compute_expected(raw_input: str) -> tuple[str | None, dict[str, Any] | None]:
+    try:
+        doc = _loads(raw_input.strip())
+    except Exception:
+        return None, None
+    if type(doc) is not dict or len(doc) != 1:
+        return None, None
+    rk = next(iter(doc))
+    tid = KEY_TO_TASK.get(rk)
+    if tid is None:
+        return None, None
+    payload = doc[rk]
+    pre = _check_envelope(tid, payload)
+    return (tid, pre) if pre is not None else (tid, VERIFIERS[tid](tid, payload, _H))
+
+def check_runtime(raw_input: str, output_text: str) -> list[str]:
+    if not isinstance(output_text, str) or not output_text.strip():
+        return ["FIX: output must be a single valid JSON object."]
+    try:
+        out = _loads(output_text.strip())
+    except Exception:
+        return ["FIX: output must be a single valid JSON object."]
+    if type(out) is not dict:
+        return ["FIX: output must be a single valid JSON object."]
+    tid = out.get("task_id")
+    if type(tid) is not str or tid not in VERIFIERS:
+        if "handler" in out and "input" in out:
+            return ["FIX: renderer rejected envelope. Set handler to the exact top-level key in the user JSON and copy the user input object unchanged into input."]
+        return ["FIX: task_id is missing or unsupported."]
+    det_tid, exp = compute_expected(raw_input)
+    if det_tid is None or exp is None:
+        return ["FIX: input payload is not a valid single-route object."]
+    if tid != det_tid:
+        return ["FIX: handler does not match input route key."]
+    if not _eq(out, exp):
+        return ["FIX: rendered output disagrees with deterministic verification."]
+    return []
+
+def check_grade(case_obj: dict[str, Any], output_text: str) -> list[str]:
+    errs = check_runtime(case_obj["input"], output_text)
+    if errs:
+        return errs
+    out = _loads(output_text.strip())
+    exp = case_obj.get("expected")
+    if type(exp) is not dict or not _eq(out, exp):
+        return [f"FAIL: output mismatch vs expected for {case_obj.get('id')}"]
+    return []
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--input", dest="input_path", default=None)
+    ap.add_argument("phase", nargs="?", choices=("runtime", "grade"))
+    ap.add_argument("--mode", choices=("runtime", "grade"))
+    ap.add_argument("--case", required=True)
+    ap.add_argument("--output", required=True)
     args = ap.parse_args(argv)
-    raw = Path(args.input_path).read_text(encoding="utf-8") if args.input_path else sys.stdin.read()
-    try:
-        sys.stdout.write(render(raw) + "\n")
-        return 0
-    except Exception as exc:
-        sys.stderr.write(f"ERROR: {exc}\n")
+    phase = args.mode or args.phase
+    if not phase:
+        print("FIX: specify runtime or grade phase.")
         return 1
+    case_obj = json.loads(Path(args.case).read_text(encoding="utf-8"))
+    out_text = Path(args.output).read_text(encoding="utf-8")
+    errs = check_runtime(case_obj["input"], out_text) if phase == "runtime" else check_grade(case_obj, out_text)
+    if errs:
+        for e in errs:
+            print(e)
+        return 1
+    print("PASS")
+    return 0
 
 if __name__ == "__main__":
     raise SystemExit(main())

@@ -559,15 +559,19 @@ def validate_repo(root: Path | None = None) -> list[str]:
     reg_id_set = set(reg_ids)
 
     for skill_id in discover_skills(base):
-        if skill_id not in reg_id_set:
-            errors.append(f"skills/{skill_id} is not registered in registry/tasks.json")
         errors.extend(validate_skill(skill_id, base))
+        fulfills_list: list[Any] = []
         try:
             spec = load_skill(skill_id, base, require_files=False)
-            for tid in spec.manifest.get("fulfills", []):
+            raw_fulfills = spec.manifest.get("fulfills", [])
+            if isinstance(raw_fulfills, list):
+                fulfills_list = raw_fulfills
+            for tid in fulfills_list:
                 if tid not in reg_id_set:
                     errors.append(f"skills/{skill_id}: fulfills unknown task id '{tid}' not in registry/tasks.json")
         except Exception:
             pass
+        if skill_id not in reg_id_set and not fulfills_list:
+            errors.append(f"skills/{skill_id} is not registered in registry/tasks.json")
 
     return errors

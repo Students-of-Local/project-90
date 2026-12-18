@@ -59,8 +59,10 @@ class TestLiveStatusAndLogo(unittest.TestCase):
                 "tasks_planned",
                 "tasks_fulfilled",
                 "certified_skills",
+                "total_unique_heldout_cases",
                 "total_blind_trials",
                 "total_blind_failures",
+                "tiers",
             ):
                 self.assertIn(stat_key, status["stats"])
 
@@ -162,12 +164,12 @@ class TestLiveStatusAndLogo(unittest.TestCase):
             exp_skills = st1["stats"]["certified_skills"] - 1
             exp_total = st1["stats"]["total_tasks"]
             exp_planned = st1["stats"]["tasks_planned"] + 1
-            exp_task_word = "task" if exp_fulfilled == 1 else "tasks"
+            exp_wf_word = "workflow" if exp_fulfilled == 1 else "workflows"
             exp_skill_word = "skill" if exp_skills == 1 else "skills"
-            self.assertEqual(p2["primary"], f"P90 Certified: {exp_fulfilled:,} {exp_task_word}")
+            self.assertEqual(p2["primary"], f"P90 Certified: {exp_fulfilled:,} canonical {exp_wf_word} packaged & verified")
             self.assertEqual(
                 p2["secondary"],
-                f"{exp_skills:,} {exp_skill_word} · LFM3-1.7B · 0 failures on sealed held-out",
+                f"{exp_skills:,} {exp_skill_word} · LFM3-1.7B + deterministic scripts · 0 failures on held-out gates",
             )
             self.assertEqual(
                 p2["registry"],
@@ -184,7 +186,7 @@ class TestLiveStatusAndLogo(unittest.TestCase):
             idx2 = (out2 / "index.html").read_text(encoding="utf-8")
             self.assertIn(f'id="b-skills">{exp_skills:,}</dd>', idx2)
             self.assertIn(f'id="b-trials">{st2["stats"]["total_blind_trials"]:,}</dd>', idx2)
-            self.assertIn(f'id="b-failures">{st2["stats"]["total_blind_failures"]:,} failures</dd>', idx2)
+            self.assertIn(f'id="b-failures">{st2["stats"]["total_blind_failures"]:,} failures on held-out gates</dd>', idx2)
             self.assertIn('<time id="b-asof" datetime="2099-01-01T00:00:00Z">Jan 1, 2099, 00:00 UTC</time>', idx2)
             self.assertIn(f'./favicon.svg?v={st2["build_id"]}', idx2)
 

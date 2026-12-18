@@ -20,6 +20,8 @@ We identify the 90% of high-frequency repetitive tasks, use smarter teacher mode
 8. **A check must be able to fail.** Every `scripts/check.py` must have unit tests proving both valid outputs pass and realistic failure modes fail.
 9. **Claim only what you ran.** Never edit `docs/SCOREBOARD.md` or `site/catalog.json` by hand; regenerate them via `p90 scoreboard --write` and `p90 build-site`.
 10. **Keep `runs/` private.** Raw teacher sessions and local machine paths stay gitignored in `runs/`.
+11. **Modality honesty (`*-ocr` / `*-vl-*`).** Never ship text-only JSON/CSV wrappers under `*-ocr` or `Multimodal Vl` skill names when inputs are pre-parsed text strings on text-only `LFM3-1.7B`. Name and scope text-only suites honestly as post-OCR structured audits, or evaluate true `*-ocr`/`*-vl-*` skills on real image inputs with a real VL model.
+12. **No new pure 1-key JSON-echo wrappers.** New waves must use realistic messy/unstructured text inputs without a top-level `task_id` giveaway so the `<= 3B` model performs genuine routing and extraction before handing off to `render.py`, and bare baselines must receive fair access to the output schema/contract (`--mode ablation` / `bare_schema`).
 
 ## Commands
 
