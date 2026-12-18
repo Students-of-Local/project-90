@@ -1,39 +1,45 @@
 <p align="center">
-  <img src="brand/banner.svg" width="100%" alt="Project 90: Precision 90% Dial — Zero-Failure Skills for <=3B Toaster Models">
+  <img src="brand/banner.svg" width="100%" alt="Project 90: Precision 90% Dial - Neuro-Symbolic Local Stack (<=3B Routing & Extraction + Audited Deterministic Code)">
 </p>
 
 <p align="center">
   <a href="https://dbaney.com/p90/"><img src="https://img.shields.io/badge/Live%20Directory-dbaney.com%2Fp90-E07A2F?style=flat-square" alt="Live Directory dbaney.com/p90"></a>
-  <a href="CERTIFICATION.md"><img src="https://img.shields.io/badge/Bar-0%20Failures%20%E2%89%A43B-2DD4BF?style=flat-square" alt="0 Failures <=3B"></a>
+  <a href="CERTIFICATION.md"><img src="https://img.shields.io/badge/Gate-Zero--Failure%20Release%20Bar%20%E2%89%A43B-2DD4BF?style=flat-square" alt="Zero-Failure Release Bar <=3B"></a>
   <a href="SECURITY.md"><img src="https://img.shields.io/badge/Security-AST%20%2B%20ClamAV%20First-A9431F?style=flat-square" alt="Security First"></a>
   <!-- p90:scope-badge:start -->
-  <a href="registry/tasks.json"><img src="https://img.shields.io/badge/P90%20Scope-P90%20Certified%3A%202%2C887%20tasks%20%28204%20skills%29%20%C2%B7%208%2C133%20awaiting%20tests-243142?style=flat-square" alt="P90 Certified: 2,887 tasks (204 skills) · 8,133 awaiting tests"></a>
+  <a href="registry/tasks.json"><img src="https://img.shields.io/badge/P90%20Scope-P90%20Certified%3A%202%2C887%20canonical%20workflows%20packaged%20%26%20verified%20%28204%20skills%29%20%C2%B7%208%2C133%20awaiting%20tests-243142?style=flat-square" alt="P90 Certified: 2,887 canonical workflows packaged &amp; verified (204 skills) · 8,133 awaiting tests"></a>
   <!-- p90:scope-badge:end -->
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-F4C76E?style=flat-square" alt="MIT License"></a>
 </p>
 
 > "My hypothesis is that 90% of repetitive tasks can be done by small models like LFM3 1.7B. And I am currently testing that hypothesis. More about this soon."
 
-**Project 90 (P90)** is an open **monorepo** and searchable skill directory ([**dbaney.com/p90**](https://dbaney.com/p90/)) mapping the **90% of repetitive tasks** people currently send to frontier cloud models, distilling each task into a self-contained skill via [`skill-distill`](https://github.com/sybil-solutions/skill-distill), and holding every skill in the monorepo to a strict **two-stage gate**:
+**90% of repetitive work belongs on a 1.1 GB local stack: `<= 3B` model for routing & extraction, audited deterministic code for exact execution, zero-failure CI gates before merge.**
 
-1. **Stage 1 — Deep Security & Virus Scan (FIRST, Zero Execution):** Hardened static/AST/Unicode/entropy scanner (`p90 scan --strict`) + ClamAV virus scan + human maintainer review **before any skill code runs**.
-2. **Stage 2 — Independent P vs NP Verification (`0 Failures <= 3B`):** Maintainers and trusted verifiers independently run blind held-out A/B evals (`>= 30` trials across `>= 3` seeds) on a `<= 3B` toaster model (reference: `LFM3-1.7B` Q4_K_M, **1.1 GB**). Even 1 failure blocks certification.
+**Project 90 (P90)** is an open **monorepo** and searchable skill directory ([**dbaney.com/p90**](https://dbaney.com/p90/)) mapping the **90% of repetitive workflows** people currently send to frontier cloud models, pairing a `<= 3B` local model (reference: `LFM3-1.7B` Q4_K_M, **1.1 GB**) with audited deterministic execution and verification scripts (`scripts/render.py` + `scripts/check.py`) via [`skill-distill`](https://github.com/sybil-solutions/skill-distill), and holding every skill in the monorepo to a strict **two-stage release gate**:
 
-One skill in the monorepo can fulfill **multiple canonical tasks** ("two birds with one stone") and continues to improve over time via PRs.
+1. **Stage 1 - Deep Security & Virus Scan (FIRST, Zero Execution):** Hardened static/AST/Unicode/entropy scanner (`p90 scan --strict`) + ClamAV virus scan + human maintainer review **before any skill code runs**.
+2. **Stage 2 - Zero-Failure Release Bar (`0 Failures on Held-Out Gates <= 3B`):** Maintainers and trusted verifiers independently run blind held-out gates (`>= 10` unseen cases x `>= 3` seeds at `temp=0` = `>= 30` multi-seed gate runs) on a `<= 3B` model paired with its audited deterministic scripts. Even 1 failure blocks merge.
+
+The `1.7B` weights do **routing and structured extraction**; audited deterministic code performs exact arithmetic, date math, and schema enforcement. One skill in the monorepo can package **multiple canonical workflows** and continues to improve over time via PRs.
 
 ---
 
-## Live Proof on `LFM3-1.7B` (1.1 GB Q4_K_M)
+## Live Proof on `LFM3-1.7B` (1.1 GB Local Neuro-Symbolic Stack)
 
-Full auto-generated scoreboard: [`docs/SCOREBOARD.md`](docs/SCOREBOARD.md) · Searchable directory: [**dbaney.com/p90**](https://dbaney.com/p90/) · Canonical scope JSON: [`registry/tasks.json`](registry/tasks.json)
+Full auto-generated two-tier scoreboard (splitting **Unstructured / Messy-Input Extraction Skills** vs. **Deterministic Routed Tool Suites**): [`docs/SCOREBOARD.md`](docs/SCOREBOARD.md) · Searchable directory: [**dbaney.com/p90**](https://dbaney.com/p90/) · Canonical scope JSON: [`registry/tasks.json`](registry/tasks.json)
 
-| Skill (Monorepo) | Fulfills Tasks | Student Model | Size | Bare (Held-out) | Distilled (Held-out) | Delta | Failures | Latency | Gate |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| [`conventional-commit`](skills/conventional-commit) | `conventional-commit` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 0/30 (0.0%) | **30/30 (100.0%)** | **+100.0 pp** | **0** | 972 ms | **P90 CERTIFIED** |
-| [`invoice-extract`](skills/invoice-extract) | `invoice-extract`, `receipt-extract` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 12/30 (40.0%) | **30/30 (100.0%)** | **+60.0 pp** | **0** | 3,872 ms | **P90 CERTIFIED** |
+### Tier 1 Sample: Unstructured / Messy-Input Extraction Skills
+
+| Skill (Monorepo) | Canonical Workflows | Student Model | Size | Unique Held-Out Cases | Gate Runs (3 seeds @ temp=0) | Bare (Held-out) | Distilled (Held-out) | Held-Out Gate Failures | Latency | Release Bar |
+| --- | --- | --- | --- | ---: | ---: | --- | --- | ---: | --- | --- |
+| [`conventional-commit`](skills/conventional-commit) | `conventional-commit` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 10 | 30 | 0/30 (0.0%) | **30/30 (100.0%)** | **0** | 972 ms | **P90 CERTIFIED** |
+| [`invoice-extract`](skills/invoice-extract) | `invoice-extract`, `receipt-extract` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 10 | 30 | 12/30 (40.0%) | **30/30 (100.0%)** | **0** | 3,872 ms | **P90 CERTIFIED** |
+
+> For Tier 2 **Deterministic Routed Tool Suites** (where bare runs had no access to the routing schema or renderer), `docs/SCOREBOARD.md` reports unique held-out cases and multi-seed gate runs separately and omits raw `Bare -> Distilled` percentage-point deltas rather than advertising `+100 pp`.
 
 <!-- p90:status-summary:start -->
-**24,924/24,924 blind held-out trials passed (0 failures)** — P90 Certified: 2,887 tasks (204 skills) · 8,133 awaiting tests across 73 domains on a 1.1 GB model.
+**8,308 unique held-out cases** (24,924/24,924 multi-seed gate runs, 3 seeds at temp=0, 0 failures) | P90 Certified: 2,887 canonical workflows packaged & verified (204 skills) · 8,133 awaiting tests (68 unstructured extraction · 136 deterministic routed tool suites) across 73 domains on a 1.1 GB local neuro-symbolic stack (<=3B routing & extraction + audited deterministic code).
 <!-- p90:status-summary:end -->
 
 ### Live Site Updates (`dbaney.com/p90`)
@@ -96,9 +102,9 @@ PYTHONPATH=src python3 -m p90 build-site
 
 ---
 
-## Why Small Models Fail Bare — And How P90 Hits 0 Failures
+## Why Small Models Fail Bare - And How P90 Meets the Zero-Failure Release Bar
 
-1. **Scripts beat prose (P vs NP).** Bare `LFM3-1.7B` went **0/30** freehand-formatting Conventional Commits. Having it emit a bounded 5-key JSON card rendered by a 50-line deterministic `render.py` + verified by `check.py` lifted it to **30/30 (0 failures)** in **972 ms**.
+1. **Neuro-symbolic split (P vs NP).** Raw `1.7B` weights should not do freehand arithmetic, regulated compliance math, or brittle formatting in prose. In P90, `LFM3-1.7B` handles **routing and structured extraction** into a bounded JSON card, while audited deterministic scripts (`render.py` + `check.py`) execute exact calculations and format checks. On `conventional-commit`, that split lifted `LFM3-1.7B` from **0/30** freehand to **30/30 (0 failures on held-out gates)** in **972 ms**.
 2. **Strict two-layer verification (zero leakage).** Layer 1 (`runtime`) sees only `input` + candidate output during the student's retry loop and in production. Layer 2 (`grade`) checks hidden `expected` ground truth once after the student stops.
 3. **Toaster prompt hygiene.** Stripping YAML frontmatter stopped `LFM3-1.7B` from echoing `name: conventional-commit` as a commit type; removing triple-backtick fences inside `SKILL.md` eliminated fence imitation.
 4. **Controlled thinking budgets.** Unbounded `think: true` burned 2048+ reasoning tokens (~25–30s), while `think: false` + distilled skill + deterministic checker hit **100%** in **0.8–3.7s**.

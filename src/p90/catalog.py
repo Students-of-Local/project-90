@@ -40,12 +40,73 @@ REPO_URL = "https://github.com/Students-of-Local/project-90"
 SITE_URL = "https://dbaney.com/p90/"
 
 CERTIFICATION_DISCLAIMER = (
-    "P90 Certified means this skill passed the strenuous Project 90 zero-failure reliability bar "
-    "(0 failures on blind held-out evals across >=3 seeds on a <=3B toaster-class model). "
+    "P90 Certified means this skill passed the Project 90 zero-failure release bar "
+    "(0 failures on blind held-out gates across >=3 seeds on a <=3B local model paired with audited deterministic code). "
     "Skills merged into the Students-of-Local/project-90 monorepo ALSO pass Stage 1 deep static/AST "
     "security scanning, ClamAV virus scanning, and maintainer review before Stage 2 P vs NP verification. "
     "External third-party skills bearing a P90 Certified badge outside this monorepo are NOT safety-vetted by us."
 )
+
+TIER_UNSTRUCTURED = "unstructured_extraction"
+TIER_ROUTED = "routed_tool_suite"
+
+
+def classify_skill_tier(spec: Any, heldout_rows: list[dict[str, Any]]) -> str:
+    """Classify a skill as messy/unstructured extraction vs deterministic routed tool suite."""
+    schema = spec.manifest.get("output_schema")
+    props = schema.get("properties") if isinstance(schema, dict) else None
+    if isinstance(props, dict) and {"handler", "input"}.issubset(props.keys()):
+        return TIER_ROUTED
+    if heldout_rows:
+        json_obj_inputs = 0
+        for row in heldout_rows:
+            raw = str(row.get("input", "")).strip()
+            if raw.startswith("{") and raw.endswith("}"):
+                try:
+                    parsed = json.loads(raw)
+                    if isinstance(parsed, dict):
+                        json_obj_inputs += 1
+                except Exception:
+                    pass
+        if json_obj_inputs == len(heldout_rows):
+            return TIER_ROUTED
+    return TIER_UNSTRUCTURED
+
+
+def bare_has_schema_parity(tier: str, *, has_bare_schema: bool, has_renderer: bool = False) -> bool:
+    """Return True when bare vs distilled comparison has fair schema/contract access."""
+    return has_bare_schema or (tier == TIER_UNSTRUCTURED and not has_renderer)
+
+
+def compute_fair_delta(
+    tier: str,
+    *,
+    has_renderer: bool,
+    bare_pass_rate: float | None,
+    bare_schema_pass_rate: float | None,
+    distilled_pass_rate: float | None,
+) -> tuple[bool, float | None, str]:
+    """Single source of truth for fair-baseline parity and delta across catalog & scoreboard.
+
+    Returns ``(bare_has_schema_parity, delta_pp, delta_label)``.
+    - Whenever ``bare_schema_pass_rate`` exists (either tier), compare distilled vs bare+schema.
+    - When ``bare_schema`` is absent and either ``tier == TIER_ROUTED`` or ``has_renderer`` is True,
+      bare lacked access to the output schema/renderer so omit raw ``Bare -> Distilled`` delta.
+    - Otherwise (direct non-renderer extraction skill), compare distilled vs bare directly.
+    """
+    has_bs = bare_schema_pass_rate is not None
+    parity = bare_has_schema_parity(tier, has_bare_schema=has_bs, has_renderer=has_renderer)
+    if distilled_pass_rate is None:
+        return parity, None, "-"
+    if bare_schema_pass_rate is not None:
+        delta = round(distilled_pass_rate - bare_schema_pass_rate, 2)
+        return True, delta, f"{delta:+.1f} pp (vs bare+schema)"
+    if not parity:
+        return False, None, "n/a (bare lacked tool/schema)"
+    if bare_pass_rate is not None:
+        delta = round(distilled_pass_rate - bare_pass_rate, 2)
+        return True, delta, f"{delta:+.1f} pp"
+    return True, None, "-"
 
 
 @dataclass(frozen=True)
@@ -662,9 +723,9 @@ def format_headline(stats: dict[str, Any]) -> str:
     total = int(stats.get("total_tasks", fulfilled))
     tested = int(stats.get("tasks_tested", fulfilled))
     planned = int(stats.get("tasks_planned", max(0, total - tested)))
-    task_word = "task" if fulfilled == 1 else "tasks"
+    wf_word = "workflow" if fulfilled == 1 else "workflows"
     skill_word = "skill" if certified == 1 else "skills"
-    base = f"P90 Certified: {fulfilled:,} {task_word} ({certified:,} {skill_word})"
+    base = f"P90 Certified: {fulfilled:,} canonical {wf_word} packaged & verified ({certified:,} {skill_word})"
     if planned > 0:
         return f"{base} · {planned:,} awaiting tests"
     return base
@@ -681,18 +742,23 @@ def format_headline_parts(
     tested = int(stats.get("tasks_tested", fulfilled))
     planned = int(stats.get("tasks_planned", max(0, total - tested)))
     trials = int(stats.get("total_blind_trials", 0))
+    unique_cases = int(stats.get("total_unique_heldout_cases", 0))
     failures = int(stats.get("total_blind_failures", 0))
 
-    task_word = "task" if fulfilled == 1 else "tasks"
+    wf_word = "workflow" if fulfilled == 1 else "workflows"
     skill_word = "skill" if certified == 1 else "skills"
-    trial_word = "trial" if trials == 1 else "trials"
+    run_word = "gate run" if trials == 1 else "gate runs"
     fail_word = "failure" if failures == 1 else "failures"
     candidate_word = "candidate" if total == 1 else "candidates"
     student = short_student_name(reference_student)
 
-    primary = f"P90 Certified: {fulfilled:,} {task_word}"
-    secondary = f"{certified:,} {skill_word} · {student} · {failures:,} {fail_word} on sealed held-out"
-    trials_text = f"{trials:,} blind {trial_word} · {failures:,} {fail_word}"
+    primary = f"P90 Certified: {fulfilled:,} canonical {wf_word} packaged & verified"
+    secondary = f"{certified:,} {skill_word} · {student} + deterministic scripts · {failures:,} {fail_word} on held-out gates"
+    if unique_cases > 0:
+        case_word = "case" if unique_cases == 1 else "cases"
+        trials_text = f"{unique_cases:,} unique held-out {case_word} ({trials:,} {run_word}) · {failures:,} {fail_word}"
+    else:
+        trials_text = f"{trials:,} {run_word} · {failures:,} {fail_word}"
     if planned > 0:
         registry = f"Task registry: {total:,} {candidate_word}, {planned:,} awaiting tests"
     else:
@@ -809,11 +875,13 @@ def _stamp_index_html(
     """
     skills = int(stats.get("certified_skills", 0))
     trials = int(stats.get("total_blind_trials", 0))
+    unique_cases = int(stats.get("total_unique_heldout_cases", 0))
     failures = int(stats.get("total_blind_failures", 0))
+    tiers = stats.get("tiers") if isinstance(stats.get("tiers"), dict) else None
     texts = {
         "b-skills": f"{skills:,}",
         "b-trials": f"{trials:,}",
-        "b-failures": f"{failures:,} {'failure' if failures == 1 else 'failures'}",
+        "b-failures": f"{failures:,} {'failure' if failures == 1 else 'failures'} (held-out)",
         "b-build": build_id,
         "b-asof": format_as_of(as_of_utc),
     }
@@ -822,18 +890,39 @@ def _stamp_index_html(
         stamped, count = _stamp_element_text(stamped, elem_id, text)
         if count != 1:
             raise ValueError(f"site/index.html is missing #{elem_id}")
+    if unique_cases > 0:
+        stamped, _ = _stamp_element_text(
+            stamped,
+            "b-cases",
+            f"{unique_cases:,} unique held-out cases · 3 seeds at temp=0",
+        )
+    if tiers:
+        u = tiers.get(TIER_UNSTRUCTURED) or {}
+        r = tiers.get(TIER_ROUTED) or {}
+        u_sk, u_wf = int(u.get("skills", 0)), int(u.get("workflows", 0))
+        r_sk, r_wf = int(r.get("skills", 0)), int(r.get("workflows", 0))
+        stamped, _ = _stamp_element_text(
+            stamped,
+            "b-tiers",
+            f"Tier split: {u_sk:,} unstructured extraction skills ({u_wf:,} workflows) · "
+            f"{r_sk:,} deterministic routed tool suites ({r_wf:,} workflows)",
+        )
     stamped, count = _stamp_attr(stamped, "b-asof", "datetime", as_of_utc or "")
     if count != 1:
         raise ValueError("site/index.html is missing the datetime attribute on #b-asof")
 
     # The page script reads these when the hub feed has no repo stats (mirror copies, an empty hub).
-    baked = {
+    baked: dict[str, Any] = {
         "build_id": build_id,
         "data_as_of_utc": as_of_utc,
         "certified_skills": skills,
         "total_blind_trials": trials,
         "total_blind_failures": failures,
     }
+    if unique_cases > 0:
+        baked["total_unique_heldout_cases"] = unique_cases
+    if tiers:
+        baked["tiers"] = tiers
     payload = json.dumps(baked, sort_keys=True, separators=(",", ":")).replace("<", "\\u003c")
     build_re = re.compile(r'(<script type="application/json" id="p90-build">)(.*?)(</script>)', re.DOTALL)
     stamped, count = build_re.subn(lambda m: f"{m.group(1)}{payload}{m.group(3)}", stamped, count=1)
@@ -874,13 +963,25 @@ def format_readme_summary_line(stats: dict[str, Any]) -> str:
     """Format the README proof summary line from computed catalog stats."""
     trials = int(stats["total_blind_trials"])
     failures = int(stats["total_blind_failures"])
+    unique_cases = int(stats.get("total_unique_heldout_cases", 0))
     passed = trials - failures
     headline = format_headline(stats)
     domains = int(stats["domains_count"])
     domain_word = "domain" if domains == 1 else "domains"
+    fail_word = "failure" if failures == 1 else "failures"
+    tiers = stats.get("tiers") if isinstance(stats.get("tiers"), dict) else None
+    tier_note = ""
+    if tiers:
+        u = tiers.get(TIER_UNSTRUCTURED) or {}
+        r = tiers.get(TIER_ROUTED) or {}
+        tier_note = (
+            f" ({int(u.get('skills', 0)):,} unstructured extraction · "
+            f"{int(r.get('skills', 0)):,} deterministic routed tool suites)"
+        )
+    case_prefix = f"**{unique_cases:,} unique held-out cases** ({passed:,}/{trials:,} multi-seed gate runs, 3 seeds at temp=0, {failures:,} {fail_word})" if unique_cases > 0 else f"**{passed:,}/{trials:,} held-out gate runs passed ({failures:,} {fail_word})**"
     return (
-        f"**{passed:,}/{trials:,} blind held-out trials passed ({failures} failures)** — "
-        f"{headline} across {domains:,} {domain_word} on a 1.1 GB model."
+        f"{case_prefix} | {headline}{tier_note} across {domains:,} {domain_word} "
+        f"on a 1.1 GB local neuro-symbolic stack (<=3B routing & extraction + audited deterministic code)."
     )
 
 
@@ -1018,27 +1119,54 @@ def build_catalog(root: Path | None = None) -> dict[str, Any]:
     certified_skills_count = 0
     total_blind_trials = 0
     total_blind_failures = 0
+    total_unique_heldout_cases = 0
+    tiers_summary: dict[str, dict[str, int]] = {
+        TIER_UNSTRUCTURED: {"skills": 0, "workflows": 0, "unique_heldout_cases": 0, "gate_runs": 0, "failures": 0},
+        TIER_ROUTED: {"skills": 0, "workflows": 0, "unique_heldout_cases": 0, "gate_runs": 0, "failures": 0},
+    }
 
     for sid in built_ids:
         spec = load_skill(sid, base)
         m = spec.manifest
         cert = evaluate_certification(sid, base, official=True)
         fulfills = cert.fulfills
+        dev_rows = load_jsonl(spec.dev_path)
+        heldout_rows = load_jsonl(spec.heldout_path)
+        tier = classify_skill_tier(spec, heldout_rows)
+        has_renderer = bool(m.get("renderer"))
+        bare_parity, fair_delta_pp, _delta_label = compute_fair_delta(
+            tier,
+            has_renderer=has_renderer,
+            bare_pass_rate=cert.bare_pass_rate,
+            bare_schema_pass_rate=cert.bare_schema_pass_rate,
+            distilled_pass_rate=cert.distilled_pass_rate,
+        )
         ev = None
         if cert.distilled_total is not None:
+            seeds_count = (
+                cert.distilled_total // len(heldout_rows)
+                if heldout_rows and cert.distilled_total % len(heldout_rows) == 0
+                else None
+            )
             ev = {
                 "model": cert.model,
                 "short_model": (cert.model or "").split("/")[-1],
                 "parameter_count_b": cert.parameter_count_b,
                 "disk_size_gb": cert.disk_size_gb,
+                "unique_heldout_cases": len(heldout_rows),
+                "seeds": seeds_count,
+                "bare_has_schema_parity": bare_parity,
                 "bare_passed": cert.bare_passed,
                 "bare_total": cert.bare_total,
                 "bare_pass_rate": cert.bare_pass_rate,
+                "bare_schema_passed": cert.bare_schema_passed,
+                "bare_schema_total": cert.bare_schema_total,
+                "bare_schema_pass_rate": cert.bare_schema_pass_rate,
                 "distilled_passed": cert.distilled_passed,
                 "distilled_total": cert.distilled_total,
                 "distilled_failures": cert.distilled_failures,
                 "distilled_pass_rate": cert.distilled_pass_rate,
-                "delta_pp": cert.delta_pp,
+                "delta_pp": fair_delta_pp,
                 "avg_attempts": cert.avg_attempts,
                 "avg_latency_ms": cert.avg_latency_ms,
                 "median_tok_per_sec": cert.median_tok_per_sec,
@@ -1052,6 +1180,8 @@ def build_catalog(root: Path | None = None) -> dict[str, Any]:
             "id": sid,
             "title": m.get("title", sid),
             "domain": m.get("domain", ""),
+            "tier": tier,
+            "bare_has_schema_parity": bare_parity,
             "version": m.get("version", "0.1.0"),
             "scope": m.get("scope", ""),
             "tags": sorted(set(m.get("tags", []))),
@@ -1061,8 +1191,8 @@ def build_catalog(root: Path | None = None) -> dict[str, Any]:
             "skill_path": f"skills/{sid}/SKILL.md",
             "skill_url": f"{REPO_URL}/tree/main/skills/{sid}",
             "skill_lines": len(spec.skill_md_path.read_text(encoding="utf-8").splitlines()),
-            "dev_cases": len(load_jsonl(spec.dev_path)),
-            "heldout_cases": len(load_jsonl(spec.heldout_path)),
+            "dev_cases": len(dev_rows),
+            "heldout_cases": len(heldout_rows),
             "has_renderer": bool(m.get("renderer")),
             "badge_markdown": cert.badge_markdown,
             "safety_note": cert.safety_note,
@@ -1071,9 +1201,16 @@ def build_catalog(root: Path | None = None) -> dict[str, Any]:
         skill_records[sid] = rec
         if cert.certified:
             certified_skills_count += 1
+            total_unique_heldout_cases += len(heldout_rows)
+            t_bucket = tiers_summary[tier]
+            t_bucket["skills"] += 1
+            t_bucket["workflows"] += len(fulfills)
+            t_bucket["unique_heldout_cases"] += len(heldout_rows)
             if cert.distilled_total:
                 total_blind_trials += cert.distilled_total
                 total_blind_failures += cert.distilled_failures or 0
+                t_bucket["gate_runs"] += cert.distilled_total
+                t_bucket["failures"] += cert.distilled_failures or 0
             for tid in fulfills:
                 task_to_skill[tid] = sid
 
@@ -1170,9 +1307,11 @@ def build_catalog(root: Path | None = None) -> dict[str, Any]:
             "tasks_fulfilled": fulfilled_tasks_count,
             "certified_skills": certified_skills_count,
             "coverage_pct": round((fulfilled_tasks_count / total_tasks) * 100.0, 2) if total_tasks else 0.0,
+            "total_unique_heldout_cases": total_unique_heldout_cases,
             "total_blind_trials": total_blind_trials,
             "total_blind_failures": total_blind_failures,
             "domains_count": len(domains_summary),
+            "tiers": tiers_summary,
         },
         "domains": domains_summary,
         "monorepo_skills": list(skill_records.values()),
@@ -1262,7 +1401,7 @@ def search_catalog(
                 score += 4.0
             if len(tok) >= 4:
                 if any(
-                    t.startswith(stem) or stem.startswith(t)
+                    t.startswith(stem) or (len(t) >= 5 and stem.startswith(t))
                     for t in (id_tokens | tag_tokens | title_tokens | scope_tokens)
                     if len(t) >= 4
                 ):

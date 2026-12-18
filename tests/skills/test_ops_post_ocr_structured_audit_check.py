@@ -1,10 +1,10 @@
-"""Unit tests for skills/ops-vl-blood-pressure-log-ocr."""
+"""Unit tests for skills/ops-post-ocr-structured-audit."""
 from __future__ import annotations
 import importlib.util, json, subprocess, sys, tempfile, unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-SKILL_DIR = ROOT / "skills" / "ops-vl-blood-pressure-log-ocr"
+SKILL_DIR = ROOT / "skills" / "ops-post-ocr-structured-audit"
 
 def _load(name: str, path: Path):
     spec = importlib.util.spec_from_file_location(name, path)
@@ -13,8 +13,8 @@ def _load(name: str, path: Path):
     spec.loader.exec_module(mod)
     return mod
 
-R = _load("r_ops_vl_blood_pressure_log_ocr", SKILL_DIR / "scripts" / "render.py")
-C = _load("c_ops_vl_blood_pressure_log_ocr", SKILL_DIR / "scripts" / "check.py")
+R = _load("r_ops_post_ocr_structured_audit", SKILL_DIR / "scripts" / "render.py")
+C = _load("c_ops_post_ocr_structured_audit", SKILL_DIR / "scripts" / "check.py")
 
 class TestSkillCheck(unittest.TestCase):
     def test_all_dev_cases_render_and_grade(self) -> None:

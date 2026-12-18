@@ -137,7 +137,7 @@ async function main() {
     assert.equal(await tickCount(page, "t-ce"), 0);
     assert.equal(await text(page, "#ro-big"), "");
     assert.match(await text(page, "#results"), /Pending/);
-    assert.match(await text(page, "#results"), new RegExp(`Blind trials${BAKED.total_blind_trials.toLocaleString("en-US")}`),
+    assert.match(await text(page, "#results"), new RegExp(`Held-out gate runs${BAKED.total_blind_trials.toLocaleString("en-US")}`),
       "with no repo stats in the feed, the page keeps the numbers build-site baked in");
     assert.equal(await page.$eval("#census", (e) => e.hidden), true);
     assert.equal(await text(page, "#lanes"), "No credit report yet.");
@@ -233,7 +233,7 @@ async function main() {
     assert.equal(await p2.$eval("#justin", (e) => e.hidden), false);
     assert.match(await text(p2, "#justin"), /crm-lead-qualify certified, 36 of 36 blind, 0 failures\./);
     assert.match(await text(p2, "#results"), /Certified sharePendingFrom the live sample/);
-    assert.match(await text(p2, "#results"), /Blind trials276/);
+    assert.match(await text(p2, "#results"), /Held-out gate runs276/);
     assert.match(await text(p2, "#results"), /Agents working11 house, 0 outside/);
     // Recent drops GitHub plumbing (check_run, queued, in_progress, success) and shows blind results instead.
     const recent = await p2.$$eval("#events li .txt", (els) => els.map((e) => e.textContent));
@@ -309,7 +309,7 @@ async function main() {
     await p4.goto("http://p90-mirror.test/p90/");
     await p4.waitForFunction(() => !document.getElementById("justin").hidden);
     assert.equal(await p4.$eval("#justin a", (a) => a.href), "https://dbaney.com/p90/");
-    assert.match(await text(p4, "#results"), new RegExp(`Blind trials${BAKED.total_blind_trials.toLocaleString("en-US")}`));
+    assert.match(await text(p4, "#results"), new RegExp(`Held-out gate runs${BAKED.total_blind_trials.toLocaleString("en-US")}`));
     assert.match(await text(p4, "#foot"), new RegExp(`Skills certified in the registry: ${BAKED.certified_skills}\\.`));
     assert.equal(await text(p4, "#ro-line"), "No live feed on this copy");
     assert.match(await text(p4, "#units"), /The desk is on the live page\./);
@@ -331,7 +331,7 @@ async function main() {
       height: document.getElementById("results").getBoundingClientRect().height,
       tiles: [...document.querySelectorAll("#results .stat")].map((e) => `${e.innerText.replace(/\s+/g, " ")} (${e.getBoundingClientRect().height}px)`).join(" | "),
     }));
-    assert.match(still.results, new RegExp(`Blind trials ${BAKED.total_blind_trials.toLocaleString("en-US")} ${BAKED.total_blind_failures} failure`));
+    assert.match(still.results, new RegExp(`Held-out gate runs ${BAKED.total_blind_trials.toLocaleString("en-US")} ${BAKED.total_blind_failures} failure`));
     assert.match(still.results, new RegExp(`Skills certified ${BAKED.certified_skills.toLocaleString("en-US")} in the registry`));
     assert.equal(still.build, BAKED.build_id);
     assert.notEqual(still.asof, "no results yet");
@@ -352,7 +352,7 @@ async function main() {
       height: document.getElementById("results").getBoundingClientRect().height,
       tiles: [...document.querySelectorAll("#results .stat")].map((e) => `${e.innerText.replace(/\s+/g, " ")} (${e.getBoundingClientRect().height}px)`).join(" | "),
     }));
-    assert.match(filled.results, new RegExp(`Blind trials ${f9.repo_status.stats.total_blind_trials.toLocaleString("en-US")} 1 failure Agents`));
+    assert.match(filled.results, new RegExp(`Held-out gate runs ${f9.repo_status.stats.total_blind_trials.toLocaleString("en-US")} 1 failure \\(held-out\\) Agents`));
     assert.ok(Math.abs(filled.height - still.height) <= 1, `#results is ${still.height}px with JavaScript off and ${filled.height}px with it on. Off: ${still.tiles}. On: ${filled.tiles}`);
     await js390.close();
 

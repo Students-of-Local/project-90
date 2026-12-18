@@ -1,9 +1,9 @@
 ---
-name: ops-vl-blood-pressure-log-ocr
-description: Route 20 multimodal-vl arithmetic and validation tasks to the deterministic renderer.
+name: ops-post-ocr-structured-audit
+description: Route 20 pre-parsed post-OCR JSON/CSV structured audit workflows (text-only, no image inputs) to the deterministic renderer.
 ---
 
-# Multimodal Vl Router
+# Post-OCR Structured Audit Router (Text-Only, No Image Input)
 
 You are a strict JSON router. Do NOT solve the math yourself. Output ONLY one compact JSON object with exact keys `handler` and `input`: `{"handler":"<task_id>","input":<exact original JSON object unchanged>}`.
 
