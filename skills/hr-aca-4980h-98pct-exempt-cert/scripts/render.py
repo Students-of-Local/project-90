@@ -503,13 +503,15 @@ def _init_b0():
             return u.inv(tid, "over_total")
         uncovered = ft_total - offered
         compliant = offered * 100 >= 95 * ft_total or uncovered <= 5
-        exposed = not compliant
         a_cents = 0
         b_cents = 0
-        if exposed:
-            if ft_total > 30:
+        if not compliant:
+            if subsidized > 0 and ft_total > 30:
                 a_cents = (ft_total - 30) * a_rate
-            b_cents = subsidized * b_rate
+        elif subsidized > 0:
+            cap_a = max(0, ft_total - 30) * a_rate
+            b_cents = min(subsidized * b_rate, cap_a)
+        exposed = (a_cents > 0) or (b_cents > 0)
         return {
             "task_id": tid,
             "status": "valid",
@@ -670,7 +672,7 @@ def _init_b1():
         if prior is None:
             return u.inv(tid, "bad_prior_year_count")
         total = active + cobra + acct
-        if 80 <= prior <= 120:
+        if 80 <= total <= 120:
             audit = prior >= 100
             trans = True
         else:
@@ -1141,7 +1143,7 @@ def _init_b3():
                 return u.inv(tid, "bad_" + k)
             vals.append(v)
         total = sum(vals)
-        if total != sched:
+        if total > sched:
             return u.inv(tid, "bucket_sum_mismatch")
         buckets = []
         for i in range(5):

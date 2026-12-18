@@ -66,5 +66,34 @@ class TestSkillCheck(unittest.TestCase):
             self.assertTrue(out_null["missing"], msg=tid)
             self.assertEqual(out_null, out_empty, msg=tid)
 
+    def test_golden_modifier_52_53_73_74_claim_matrix(self) -> None:
+        tid = "med-cpt-modifier-52-53-reduced-check"
+        # Mod 73/74 valid on opps, 837i, asc; invalid on prof
+        for mod in ("73", "74"):
+            for ct in ("opps", "837i", "asc"):
+                pay = {"mod": mod, "ct": ct, "cpt": "45378"}
+                out = R.render(json.dumps({"handler": tid, "input": {tid: pay}}))
+                self.assertEqual(C.check_runtime(json.dumps({tid: pay}), out), [])
+                self.assertEqual(json.loads(out)["status"], "valid", msg=(mod, ct))
+            pay_p = {"mod": mod, "ct": "prof", "cpt": "45378"}
+            out_p = R.render(json.dumps({"handler": tid, "input": {tid: pay_p}}))
+            self.assertEqual(C.check_runtime(json.dumps({tid: pay_p}), out_p), [])
+            self.assertEqual(json.loads(out_p)["status"], "invalid")
+        # Mod 53 valid on prof only
+        for ct, exp_st in (("prof", "valid"), ("opps", "invalid"), ("asc", "invalid"), ("837i", "invalid")):
+            pay = {"mod": "53", "ct": ct, "cpt": "45378"}
+            out = R.render(json.dumps({"handler": tid, "input": {tid: pay}}))
+            self.assertEqual(C.check_runtime(json.dumps({tid: pay}), out), [])
+            self.assertEqual(json.loads(out)["status"], exp_st, msg=("53", ct))
+        # Mod 52 valid on all 4 claim types for non-E/M, blocked on 992xx
+        pay_52 = {"mod": "52", "ct": "837i", "cpt": "45378"}
+        out_52 = R.render(json.dumps({"handler": tid, "input": {tid: pay_52}}))
+        self.assertEqual(C.check_runtime(json.dumps({tid: pay_52}), out_52), [])
+        self.assertEqual(json.loads(out_52)["status"], "valid")
+        pay_em = {"mod": "52", "ct": "prof", "cpt": "99213"}
+        out_em = R.render(json.dumps({"handler": tid, "input": {tid: pay_em}}))
+        self.assertEqual(C.check_runtime(json.dumps({tid: pay_em}), out_em), [])
+        self.assertEqual(json.loads(out_em)["status"], "invalid")
+
 if __name__ == "__main__":
     unittest.main()

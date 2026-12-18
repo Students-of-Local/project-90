@@ -634,16 +634,16 @@ def _init_b0():
     def fn_check_digit(tid, d, u):
         if type(d) is not dict:
             return u.inv(tid, "bad_shape")
-        mp = {"FA": ("right_thumb", "finger", "right"), "F1": ("right_index", "finger", "right"),
-              "F2": ("right_middle", "finger", "right"), "F3": ("right_ring", "finger", "right"),
-              "F4": ("right_little", "finger", "right"), "F5": ("left_thumb", "finger", "left"),
-              "F6": ("left_index", "finger", "left"), "F7": ("left_middle", "finger", "left"),
-              "F8": ("left_ring", "finger", "left"), "F9": ("left_little", "finger", "left"),
-              "TA": ("right_great_toe", "toe", "right"), "T1": ("right_second_toe", "toe", "right"),
-              "T2": ("right_third_toe", "toe", "right"), "T3": ("right_fourth_toe", "toe", "right"),
-              "T4": ("right_fifth_toe", "toe", "right"), "T5": ("left_great_toe", "toe", "left"),
-              "T6": ("left_second_toe", "toe", "left"), "T7": ("left_third_toe", "toe", "left"),
-              "T8": ("left_fourth_toe", "toe", "left"), "T9": ("left_fifth_toe", "toe", "left")}
+        mp = {"FA": ("left_thumb", "finger", "left"), "F1": ("left_index", "finger", "left"),
+              "F2": ("left_middle", "finger", "left"), "F3": ("left_ring", "finger", "left"),
+              "F4": ("left_little", "finger", "left"), "F5": ("right_thumb", "finger", "right"),
+              "F6": ("right_index", "finger", "right"), "F7": ("right_middle", "finger", "right"),
+              "F8": ("right_ring", "finger", "right"), "F9": ("right_little", "finger", "right"),
+              "TA": ("left_great_toe", "toe", "left"), "T1": ("left_second_toe", "toe", "left"),
+              "T2": ("left_third_toe", "toe", "left"), "T3": ("left_fourth_toe", "toe", "left"),
+              "T4": ("left_fifth_toe", "toe", "left"), "T5": ("right_great_toe", "toe", "right"),
+              "T6": ("right_second_toe", "toe", "right"), "T7": ("right_third_toe", "toe", "right"),
+              "T8": ("right_fourth_toe", "toe", "right"), "T9": ("right_fifth_toe", "toe", "right")}
         mod = d.get("modifier")
         if not isinstance(mod, str):
             return u.inv(tid, "bad_mod")
@@ -915,7 +915,7 @@ def _init_b2():
         ptm, otm, slpm, nrsm, ntam = mults
         acc_pt = acc_ot = acc_slp = acc_nrs = acc_nta = 0
         for dy in range(1, n_days + 1):
-            p_adj = 100 if dy <= 20 else max(0, 100 - 2 * (dy - 20))
+            p_adj = 100 if dy <= 20 else max(0, 100 - 2 * ((dy - 14) // 7))
             n_adj = 300 if dy <= 3 else 100
             acc_pt += u.div_he(ptb * p_adj * ptm, 10000)
             acc_ot += u.div_he(otb * p_adj * otm, 10000)
@@ -1183,7 +1183,7 @@ def _init_b3():
         allowed = u.int_in(d["allowed_cents"], 0, 10**12)
         if allowed is None:
             return u.inv(tid, "bad_input")
-        if ind in (0, 1):
+        if ind != 2:
             return {"task_id": tid, "status": "valid", "assistant_payable": False, "assistant_fee_cents": 0, "indicator": ind}
         fee = u.div_he(allowed * 136, 1000) if modifier == "AS" else u.div_he(allowed * 16, 100)
         return {"task_id": tid, "status": "valid", "assistant_payable": True, "assistant_fee_cents": fee, "indicator": ind}

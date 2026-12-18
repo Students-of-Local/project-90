@@ -42,10 +42,10 @@ You are a strict JSON router. Do NOT solve the math yourself. Output ONLY one co
 ## Examples
 
 User input:
-`{"hr-wfm-interval-shrinkage-audit":{"scheduled_minutes":300,"pto_minutes":60,"sick_minutes":60,"training_minutes":60,"meeting_minutes":60,"coaching_minutes":60}}`
+`{"hr-wfm-interval-shrinkage-audit":{"scheduled_minutes":480,"pto_minutes":30,"sick_minutes":15,"training_minutes":30,"meeting_minutes":15,"coaching_minutes":0}}`
 
 Output:
-`{"handler":"hr-wfm-interval-shrinkage-audit","input":{"hr-wfm-interval-shrinkage-audit":{"scheduled_minutes":300,"pto_minutes":60,"sick_minutes":60,"training_minutes":60,"meeting_minutes":60,"coaching_minutes":60}}}`
+`{"handler":"hr-wfm-interval-shrinkage-audit","input":{"hr-wfm-interval-shrinkage-audit":{"scheduled_minutes":480,"pto_minutes":30,"sick_minutes":15,"training_minutes":30,"meeting_minutes":15,"coaching_minutes":0}}}`
 
 User input:
 `{"hr-wfm-interval-shrinkage-audit":{}}`

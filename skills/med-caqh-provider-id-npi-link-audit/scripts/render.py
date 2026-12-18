@@ -1228,13 +1228,16 @@ def _init_b3():
         cpt = u.str_id(d.get("cpt"), 16)
         if cpt is None:
             return u.inv(tid, "bad_cpt")
-        if mod in ("52", "53"):
-            if ct not in ("prof", "asc", "opps"):
+        if mod == "52":
+            if ct not in ("prof", "asc", "opps", "837i"):
                 return u.inv(tid, "bad_matrix")
-            if mod == "52" and cpt.startswith("992"):
+            if cpt.startswith("992"):
                 return u.inv(tid, "em_no52")
+        elif mod == "53":
+            if ct != "prof":
+                return u.inv(tid, "bad_matrix")
         else:
-            if ct not in ("837i", "asc"):
+            if ct not in ("837i", "opps", "asc"):
                 return u.inv(tid, "bad_matrix")
         return {
             "task_id": tid,

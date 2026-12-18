@@ -504,14 +504,15 @@ def _init_b0():
             return u.inv(tid, "over_total")
         gap = ft_total - offered
         ok = offered * 100 >= 95 * ft_total or gap <= 5
-        bad = not ok
-        a_cents = (ft_total - 30) * a_rate if bad and ft_total > 30 else 0
-        b_cents = subsidized * b_rate if bad else 0
+        a_limit = max(0, ft_total - 30) * a_rate
+        a_cents = a_limit if (not ok and subsidized > 0) else 0
+        b_cents = min(subsidized * b_rate, a_limit) if (ok and subsidized > 0) else 0
+        has_pen = a_cents > 0 or b_cents > 0
         return {
             "task_id": tid,
             "status": "valid",
             "compliant": bool(ok),
-            "exposed": bool(bad),
+            "exposed": bool(has_pen),
             "a_cents": a_cents,
             "b_cents": b_cents,
         }
@@ -664,7 +665,7 @@ def _init_b1():
         if p is None:
             return u.inv(tid, "bad_prior_year_count")
         cnt = a + c + b
-        band = 80 <= p <= 120
+        band = 80 <= cnt <= 120
         flag = (p >= 100) if band else (cnt >= 100)
         return {"task_id": tid, "status": "valid", "participant_count": cnt,
                 "audit_required": flag, "transition_rule_applied": band}
@@ -1139,7 +1140,7 @@ def _init_b3():
                 return u.inv(tid, "bad_" + k)
             nums[k] = v
         tot = sum(nums.values())
-        if tot != sched:
+        if tot > sched:
             return u.inv(tid, "bucket_sum_mismatch")
         out_b = []
         for lbl, k in zip(short, keys):

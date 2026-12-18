@@ -1215,14 +1215,16 @@ def _init_b3():
         code = u.str_id(d.get("cpt"), 16)
         if code is None:
             return u.inv(tid, "bad_cpt")
-        if modifier == "52" or modifier == "53":
-            if claim_type not in ("prof", "asc", "opps"):
-                return u.inv(tid, "bad_matrix")
-            if modifier == "52" and code[:3] == "992":
-                return u.inv(tid, "em_no52")
-        else:
-            if claim_type not in ("837i", "asc"):
-                return u.inv(tid, "bad_matrix")
+        allowed_ct = {
+            "52": ("prof", "asc", "opps", "837i"),
+            "53": ("prof",),
+            "73": ("837i", "opps", "asc"),
+            "74": ("837i", "opps", "asc"),
+        }
+        if claim_type not in allowed_ct[modifier]:
+            return u.inv(tid, "bad_matrix")
+        if modifier == "52" and code[:3] == "992":
+            return u.inv(tid, "em_no52")
         return {
             "task_id": tid,
             "status": "valid",

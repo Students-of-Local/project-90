@@ -72,5 +72,41 @@ class TestSkillCheck(unittest.TestCase):
             self.assertTrue(out_null["missing"], msg=tid)
             self.assertEqual(out_null, out_empty, msg=tid)
 
+    def test_golden_digit_sides_asst_ind9_and_snf_7day_step(self) -> None:
+        # 1. HCPCS Level II: FA/F1-F4 & TA/T1-T4 are left; F5-F9 & T5-T9 are right
+        tid_d = "med-cpt-digit-fa-f9-ta-t9-mod-check"
+        pay_fa = {"modifier": "FA", "digit_label": "left_thumb"}
+        out_fa = R.render(json.dumps({"handler": tid_d, "input": {tid_d: pay_fa}}))
+        self.assertEqual(C.check_runtime(json.dumps({tid_d: pay_fa}), out_fa), [])
+        self.assertEqual(json.loads(out_fa)["status"], "valid")
+        self.assertEqual(json.loads(out_fa)["laterality"], "left")
+        pay_fa_bad = {"modifier": "FA", "digit_label": "right_thumb"}
+        out_fa_bad = R.render(json.dumps({"handler": tid_d, "input": {tid_d: pay_fa_bad}}))
+        self.assertEqual(C.check_runtime(json.dumps({tid_d: pay_fa_bad}), out_fa_bad), [])
+        self.assertEqual(json.loads(out_fa_bad)["status"], "invalid")
+
+        # 2. Surgical assistant indicator 9 is non-payable (concept does not apply)
+        tid_s = "med-surgical-assistant-80-82-fee"
+        pay_i9 = {"cpt": "99213", "indicator": 9, "modifier": "80", "allowed_cents": 10000}
+        out_i9 = R.render(json.dumps({"handler": tid_s, "input": {tid_s: pay_i9}}))
+        self.assertEqual(C.check_runtime(json.dumps({tid_s: pay_i9}), out_i9), [])
+        d9 = json.loads(out_i9)
+        self.assertFalse(d9["assistant_payable"])
+        self.assertEqual(d9["assistant_fee_cents"], 0)
+        pay_i2 = {"cpt": "27447", "indicator": 2, "modifier": "80", "allowed_cents": 10000}
+        out_i2 = R.render(json.dumps({"handler": tid_s, "input": {tid_s: pay_i2}}))
+        self.assertEqual(C.check_runtime(json.dumps({tid_s: pay_i2}), out_i2), [])
+        self.assertTrue(json.loads(out_i2)["assistant_payable"])
+        self.assertEqual(json.loads(out_i2)["assistant_fee_cents"], 1600)
+
+        # 3. CMS SNF PDPM PT/OT 7-day step after day 20 (day 21..27 = 98%, day 28..34 = 96%, ..., day 98..100 = 76%)
+        tid_snf = "med-snf-pdpm-variable-perdiem"
+        pay_100 = {"sd": "2026-01-01", "days": 100, "ptb": 10000, "otb": 0, "slpb": 0, "nrsb": 0, "ntab": 0,
+                   "ptm": 100, "otm": 100, "slpm": 100, "nrsm": 100, "ntam": 100}
+        out_100 = R.render(json.dumps({"handler": tid_snf, "input": {tid_snf: pay_100}}))
+        self.assertEqual(C.check_runtime(json.dumps({tid_snf: pay_100}), out_100), [])
+        expected_pt = 20 * 10000 + sum(7 * (100 - 2 * k) * 100 for k in range(1, 12)) + 3 * 7600
+        self.assertEqual(json.loads(out_100)["pt_cents"], expected_pt)
+
 if __name__ == "__main__":
     unittest.main()

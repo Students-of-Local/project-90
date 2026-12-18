@@ -625,16 +625,16 @@ def _init_b0():
     def fn_render_digit(tid, d, u):
         if type(d) is not dict:
             return u.inv(tid, "bad_shape")
-        mp = {"FA": ("right_thumb", "finger", "right"), "F1": ("right_index", "finger", "right"),
-              "F2": ("right_middle", "finger", "right"), "F3": ("right_ring", "finger", "right"),
-              "F4": ("right_little", "finger", "right"), "F5": ("left_thumb", "finger", "left"),
-              "F6": ("left_index", "finger", "left"), "F7": ("left_middle", "finger", "left"),
-              "F8": ("left_ring", "finger", "left"), "F9": ("left_little", "finger", "left"),
-              "TA": ("right_great_toe", "toe", "right"), "T1": ("right_second_toe", "toe", "right"),
-              "T2": ("right_third_toe", "toe", "right"), "T3": ("right_fourth_toe", "toe", "right"),
-              "T4": ("right_fifth_toe", "toe", "right"), "T5": ("left_great_toe", "toe", "left"),
-              "T6": ("left_second_toe", "toe", "left"), "T7": ("left_third_toe", "toe", "left"),
-              "T8": ("left_fourth_toe", "toe", "left"), "T9": ("left_fifth_toe", "toe", "left")}
+        mp = {"FA": ("left_thumb", "finger", "left"), "F1": ("left_index", "finger", "left"),
+              "F2": ("left_middle", "finger", "left"), "F3": ("left_ring", "finger", "left"),
+              "F4": ("left_little", "finger", "left"), "F5": ("right_thumb", "finger", "right"),
+              "F6": ("right_index", "finger", "right"), "F7": ("right_middle", "finger", "right"),
+              "F8": ("right_ring", "finger", "right"), "F9": ("right_little", "finger", "right"),
+              "TA": ("left_great_toe", "toe", "left"), "T1": ("left_second_toe", "toe", "left"),
+              "T2": ("left_third_toe", "toe", "left"), "T3": ("left_fourth_toe", "toe", "left"),
+              "T4": ("left_fifth_toe", "toe", "left"), "T5": ("right_great_toe", "toe", "right"),
+              "T6": ("right_second_toe", "toe", "right"), "T7": ("right_third_toe", "toe", "right"),
+              "T8": ("right_fourth_toe", "toe", "right"), "T9": ("right_fifth_toe", "toe", "right")}
         mod = d.get("modifier")
         if type(mod) is not str:
             return u.inv(tid, "bad_mod")
@@ -888,7 +888,7 @@ def _init_b2():
             if day <= 20:
                 pf = 100
             else:
-                pf = 100 - 2 * (day - 20)
+                pf = 100 - 2 * ((day - 14) // 7)
                 if pf < 0:
                     pf = 0
             nf = 300 if day <= 3 else 100
@@ -1152,7 +1152,7 @@ def _init_b3():
         allowed = u.int_in(d["allowed_cents"], 0, 10**12)
         if allowed is None:
             return u.inv(tid, "bad_input")
-        if ind in (0, 1):
+        if ind in (0, 1, 9):
             payable = False
             fee = 0
         else:
