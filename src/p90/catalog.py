@@ -881,7 +881,7 @@ def _stamp_index_html(
     texts = {
         "b-skills": f"{skills:,}",
         "b-trials": f"{trials:,}",
-        "b-failures": f"{failures:,} {'failure' if failures == 1 else 'failures'} on held-out gates",
+        "b-failures": f"{failures:,} {'failure' if failures == 1 else 'failures'} (held-out)",
         "b-build": build_id,
         "b-asof": format_as_of(as_of_utc),
     }

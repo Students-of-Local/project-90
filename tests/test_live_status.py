@@ -186,7 +186,7 @@ class TestLiveStatusAndLogo(unittest.TestCase):
             idx2 = (out2 / "index.html").read_text(encoding="utf-8")
             self.assertIn(f'id="b-skills">{exp_skills:,}</dd>', idx2)
             self.assertIn(f'id="b-trials">{st2["stats"]["total_blind_trials"]:,}</dd>', idx2)
-            self.assertIn(f'id="b-failures">{st2["stats"]["total_blind_failures"]:,} failures on held-out gates</dd>', idx2)
+            self.assertIn(f'id="b-failures">{st2["stats"]["total_blind_failures"]:,} failures (held-out)</dd>', idx2)
             self.assertIn('<time id="b-asof" datetime="2099-01-01T00:00:00Z">Jan 1, 2099, 00:00 UTC</time>', idx2)
             self.assertIn(f'./favicon.svg?v={st2["build_id"]}', idx2)
 

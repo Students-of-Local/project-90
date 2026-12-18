@@ -265,7 +265,7 @@ class TestP90Core(unittest.TestCase):
             idx1 = (troot / "site" / "index.html").read_text(encoding="utf-8")
             self.assertIn('id="b-skills">1</dd>', idx1)
             self.assertIn('id="b-trials">30</dd>', idx1)
-            self.assertIn('id="b-failures">0 failures on held-out gates</dd>', idx1)
+            self.assertIn('id="b-failures">0 failures (held-out)</dd>', idx1)
             self.assertIn(f'id="b-build">{cat1["build_id"]}</span>', idx1)
             self.assertIn(f'./favicon.svg?v={cat1["build_id"]}', idx1)
 

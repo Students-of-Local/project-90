@@ -115,7 +115,7 @@ class StampingTest(unittest.TestCase):
         self.assertEqual(once, twice)
         self.assertIn('id="b-skills">1,234</dd>', once)
         self.assertIn('id="b-trials">5,678</dd>', once)
-        self.assertIn('id="b-failures">1 failure on held-out gates</dd>', once)
+        self.assertIn('id="b-failures">1 failure (held-out)</dd>', once)
         self.assertIn('<span class="mono" id="b-build">abcdef012345</span>', once)
         self.assertIn('<time id="b-asof" datetime="2027-02-03T04:05:06Z">Feb 3, 2027, 04:05 UTC</time>', once)
         self.assertIn('href="./favicon.svg?v=abcdef012345"', once)
