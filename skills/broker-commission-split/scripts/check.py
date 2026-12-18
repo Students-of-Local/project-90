@@ -1226,11 +1226,17 @@ def _init_b3():
         dl = vals[0].strip().upper()
         dob = vals[1].isoformat()
         listed = [x.strip().upper() for x in vals[2].split(",") if x.strip()]
-        dobs = [x.strip() for x in vals[3].split(",") if x.strip()]
+        raw_dobs = [x.strip() for x in vals[3].split(",") if x.strip()]
+        if len(listed) != len(raw_dobs):
+            return u.inv(tid, "bad_field")
+        norm_dobs = [u.parse_date(x) for x in raw_dobs]
+        if any(dt is None for dt in norm_dobs):
+            return u.inv(tid, "bad_field")
+        pairs = {(d_id, dt.isoformat()) for d_id, dt in zip(listed, norm_dobs)}
         excl = [x.strip().upper() for x in vals[4].split(",") if x.strip()]
         if dl in excl:
             return {"task_id": tid, "status": "valid", "covered": False, "reason": "excluded_driver"}
-        if dl in listed and dob in dobs:
+        if (dl, dob) in pairs:
             return {"task_id": tid, "status": "valid", "covered": True, "reason": "listed_driver"}
         if hh and pu:
             return {"task_id": tid, "status": "valid", "covered": True, "reason": "household_permissive"}

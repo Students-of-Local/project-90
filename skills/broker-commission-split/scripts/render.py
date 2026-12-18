@@ -1236,12 +1236,21 @@ def _init_b3():
         ndl = dl.strip().upper()
         excluded = [t.strip().upper() for t in ex.split(",") if t.strip()]
         listed = [t.strip().upper() for t in ldls.split(",") if t.strip()]
-        dobs = [t.strip() for t in ldobs.split(",") if t.strip()]
+        raw_dobs = [t.strip() for t in ldobs.split(",") if t.strip()]
+        if len(listed) != len(raw_dobs):
+            return u.inv(tid, "bad_field")
+        parsed_dobs = []
+        for tok in raw_dobs:
+            dt = u.parse_date(tok)
+            if dt is None:
+                return u.inv(tid, "bad_field")
+            parsed_dobs.append(dt.isoformat())
+        listed_pairs = set(zip(listed, parsed_dobs))
         iso = dob.isoformat()
         if ndl in excluded:
             covered = False
             reason = "excluded_driver"
-        elif ndl in listed and iso in dobs:
+        elif (ndl, iso) in listed_pairs:
             covered = True
             reason = "listed_driver"
         elif hh and pu:

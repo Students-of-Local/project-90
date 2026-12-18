@@ -1213,8 +1213,7 @@ def _c_fin_tax_inherited_ira_10yr_rule(tid, d, u):
     elif cls == "eligible_designated":
         elig = True
         rule = "stretch_life_expectancy"
-        if post:
-            floor = u.div_he(bal, yrs)
+        floor = u.div_he(bal, yrs)
     elif cls == "non_eligible_designated":
         rule = "ten_year"
         deadline = 10
@@ -1325,14 +1324,17 @@ def _c_fin_tax_iso_amt_dual_basis_8949(tid, d, u):
         spread = shares * (fmv - ep)
         if spread < 0:
             spread = 0
-        rg = shares * sale - rb
-        ag = shares * sale - ab
+        proceeds = shares * sale
+        ag = proceeds - ab
         if kind == "qualifying":
             w2 = 0
             adj = -spread
+            b8949 = rb
         else:
-            w2 = spread
+            w2 = max(0, min(fmv - ep, sale - ep)) * shares
             adj = 0
+            b8949 = rb + w2
+        rg = proceeds - b8949
         rows.append({
             "regular_basis_cents": rb,
             "amt_basis_cents": ab,
@@ -1340,7 +1342,7 @@ def _c_fin_tax_iso_amt_dual_basis_8949(tid, d, u):
             "amt_gain_cents": ag,
             "w2_income_cents": w2,
             "form_6251_adjustment_cents": adj,
-            "form_8949_basis_cents": rb,
+            "form_8949_basis_cents": b8949,
         })
         srb = srb + rb
         sab = sab + ab

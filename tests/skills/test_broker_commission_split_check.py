@@ -79,6 +79,27 @@ class TestSkillCheck(unittest.TestCase):
         self.assertEqual(o_e["payable_cents"], 50000)
         self.assertEqual(C.check_runtime(raw_e, json.dumps(o_e)), [])
 
+    def test_golden_driver_exclusion_paired_dl_dob(self) -> None:
+        # Crossed DL/DOB from two listed drivers must NOT match as listed_driver
+        crossed = {"driver_dl": "DL100", "driver_dob": "1995-06-15", "listed_dls": "DL100,DL200", "listed_dobs": "1980-01-01,1995-06-15", "excluded_dls": "DL999", "household_member": False, "permissive_use": False}
+        raw_c = json.dumps({"gov-ins-driver-exclusion-verify": crossed}, separators=(",", ":"))
+        o_c = json.loads(R.render(json.dumps({"handler": "gov-ins-driver-exclusion-verify", "input": json.loads(raw_c)})))
+        self.assertFalse(o_c["covered"])
+        self.assertEqual(o_c["reason"], "unlisted_driver")
+        self.assertEqual(C.check_runtime(raw_c, json.dumps(o_c)), [])
+        # Exact paired DL/DOB matches listed_driver; mismatched lengths return invalid
+        exact = dict(crossed, driver_dob="1980-01-01")
+        raw_e = json.dumps({"gov-ins-driver-exclusion-verify": exact}, separators=(",", ":"))
+        o_e = json.loads(R.render(json.dumps({"handler": "gov-ins-driver-exclusion-verify", "input": json.loads(raw_e)})))
+        self.assertTrue(o_e["covered"])
+        self.assertEqual(o_e["reason"], "listed_driver")
+        self.assertEqual(C.check_runtime(raw_e, json.dumps(o_e)), [])
+        bad_len = dict(crossed, listed_dobs="1980-01-01")
+        raw_b = json.dumps({"gov-ins-driver-exclusion-verify": bad_len}, separators=(",", ":"))
+        o_b = json.loads(R.render(json.dumps({"handler": "gov-ins-driver-exclusion-verify", "input": json.loads(raw_b)})))
+        self.assertEqual(o_b["status"], "invalid")
+        self.assertEqual(C.check_runtime(raw_b, json.dumps(o_b)), [])
+
     def test_cli_entrypoints(self) -> None:
         rows = [json.loads(ln) for ln in (SKILL_DIR / "evals" / "dev.jsonl").read_text(encoding="utf-8").splitlines() if ln.strip()]
         case = rows[0]

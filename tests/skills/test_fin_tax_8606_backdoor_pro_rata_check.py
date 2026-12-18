@@ -94,6 +94,35 @@ class TestSkillCheck(unittest.TestCase):
         self.assertEqual(o_ql["capital_gain_cents"], 0)
         self.assertEqual(C.check_runtime(raw_ql, json.dumps(o_ql)), [])
 
+    def test_golden_iso_disqualifying_conservation_and_edb_rmd(self) -> None:
+        # Disqualifying ISO gain above FMV: W-2 = 400000, basis8949 = 500000, regular_gain = 100000 (w2 + rg == 500000)
+        p1 = {"lots": [{"shares": 100, "exercise_price_cents": 1000, "fmv_exercise_cents": 5000, "sale_price_cents": 6000, "sale_type": "disqualifying"}]}
+        raw1 = json.dumps({"fin-tax-iso-amt-dual-basis-8949": p1}, separators=(",", ":"))
+        o1 = json.loads(R.render(json.dumps({"handler": "fin-tax-iso-amt-dual-basis-8949", "input": json.loads(raw1)})))
+        lot1 = o1["lots"][0]
+        self.assertEqual(lot1["w2_income_cents"], 400000)
+        self.assertEqual(lot1["form_8949_basis_cents"], 500000)
+        self.assertEqual(lot1["regular_gain_cents"], 100000)
+        self.assertEqual(lot1["w2_income_cents"] + lot1["regular_gain_cents"], 500000)
+        self.assertEqual(C.check_runtime(raw1, json.dumps(o1)), [])
+        # Disqualifying ISO sold below FMV (IRC 422(c)(2) cap): sale=3000 -> W-2=200000, basis8949=300000, rg=0
+        p2 = {"lots": [{"shares": 100, "exercise_price_cents": 1000, "fmv_exercise_cents": 5000, "sale_price_cents": 3000, "sale_type": "disqualifying"}]}
+        raw2 = json.dumps({"fin-tax-iso-amt-dual-basis-8949": p2}, separators=(",", ":"))
+        o2 = json.loads(R.render(json.dumps({"handler": "fin-tax-iso-amt-dual-basis-8949", "input": json.loads(raw2)})))
+        lot2 = o2["lots"][0]
+        self.assertEqual(lot2["w2_income_cents"], 200000)
+        self.assertEqual(lot2["form_8949_basis_cents"], 300000)
+        self.assertEqual(lot2["regular_gain_cents"], 0)
+        self.assertEqual(C.check_runtime(raw2, json.dumps(o2)), [])
+        # EDB life-expectancy stretch requires annual RMD regardless of death_after_rbd
+        for post in (False, True):
+            p3 = {"beneficiary_class": "eligible_designated", "death_after_rbd": post, "life_expectancy_years": 25, "balance_cents": 50000000}
+            raw3 = json.dumps({"fin-tax-inherited-ira-10yr-rule": p3}, separators=(",", ":"))
+            o3 = json.loads(R.render(json.dumps({"handler": "fin-tax-inherited-ira-10yr-rule", "input": json.loads(raw3)})))
+            self.assertEqual(o3["rule"], "stretch_life_expectancy")
+            self.assertEqual(o3["annual_rmd_floor_cents"], 2000000)
+            self.assertEqual(C.check_runtime(raw3, json.dumps(o3)), [])
+
     def test_cli_entrypoints(self) -> None:
         rows = [json.loads(ln) for ln in (SKILL_DIR / "evals" / "dev.jsonl").read_text(encoding="utf-8").splitlines() if ln.strip()]
         case = rows[0]
