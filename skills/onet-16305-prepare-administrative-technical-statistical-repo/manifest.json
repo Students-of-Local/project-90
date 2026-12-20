@@ -1,0 +1,2087 @@
+{
+  "id": "onet-16305-prepare-administrative-technical-statistical-repo",
+  "name": "onet-16305-prepare-administrative-technical-statistical-repo",
+  "title": "Science Gis Engineering Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "science-gis-engineering",
+  "version": "1.0.0",
+  "fulfills": [
+    "onet-16305-prepare-administrative-technical-statistical-repo",
+    "onet-16308-develop-assist-development-transportation-compute",
+    "onet-16309-prepare-project-budgets-schedules-specifications",
+    "onet-16318-estimate-transportation-project-costs",
+    "onet-16320-check-construction-plans-design-calculations",
+    "onet-16351-verify-compliance-developed-applications-architec",
+    "onet-16355-document-equipment-process-details-radio",
+    "onet-16357-analyze-radio-frequency-identification-device",
+    "onet-16359-test-radio-frequency-identification-device",
+    "onet-16371-collect-data-about-existing-client",
+    "onet-16372-write-review-comment-documents-proposals",
+    "onet-16374-review-health-safety-accident-worker",
+    "onet-16377-estimate-time-resource-requirements-ergonomic",
+    "onet-16389-develop-implement-research-methodologies-statisti",
+    "onet-16393-collect-data-direct-observation-witnessing",
+    "onet-16489-develop-file-intellectual-property-patent",
+    "onet-16493-conduct-acceptance-tests-vendor-qualification",
+    "onet-16498-evaluate-fabrication-methods-joining-methods",
+    "onet-16507-validate-fabrication-microelectromechanical-mems",
+    "onet-16508-conduct-harsh-environmental-testing-accelerated"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "science-gis-engineering",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 1024,
+  "think": true,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 1024,
+    "think": true
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\nonet-16305-prepare-administrative-technical-statistical-repo (Prepare administrative, technical, or statistical reports on traffic-operation matters): needs report_id period_start period_end vehicle_count crash_count report_type. err=bad_input|bad_shape. out={report_id=string,period_start=string,period_end=string,vehicle_count,crash_count,report_type=string,period_days,crash_rate_bps} dom:vehicle_count,crash_count in [0..10**9] rules: report_type in {administrative,technical,statistical} and ISO period_start<=period_end else bad_input; period_days=(period_end-period_start).days+1; crash_rate_bps=div_he(10000*crash_count,vehicle_count) if vehicle_count else 0; echo inputs with ISO dates.\nonet-16308-develop-assist-development-transportation-compute (Develop or assist in the development of transportation-related computer software or computer processes): needs project_id module_name lines_of_code test_count defect_count release_date. err=bad_input|bad_shape. out={project_id=string,module_name=string,lines_of_code,test_count,defect_count,release_date=string,defect_density_bps,test_ratio_bps} dom:lines_of_code,test_count,defect_count in [0..10**7] rules: valid ISO release_date; defect_density_bps=div_he(10000*defect_count,lines_of_code) if lines_of_code else 0; test_ratio_bps=div_he(10000*test_count,lines_of_code) if lines_of_code else 0; echo inputs with ISO release_date.\nonet-16309-prepare-project-budgets-schedules-specifications (Prepare project budgets, schedules, or specifications for labor or materials): needs project_id labor_hours labor_rate_cents material_cost_cents reserve_bps start_date duration_days. err=bad_input|bad_shape. out={project_id=string,labor_hours,labor_rate_cents,material_cost_cents,reserve_bps,start_date=string,duration_days,labor_cost_cents,subtotal_cents,reserve_cents,total_budget_cents,end_date=string} dom:duration_days in [1..3650],labor_hours,labor_rate_cents in [0..10**7],material_cost_cents in [0..10**9],reserve_bps in [0..10000] rules: labor_cost_cents=labor_hours*labor_rate_cents; subtotal_cents=labor_cost_cents+material_cost_cents; reserve_cents=div_he(subtotal_cents*reserve_bps,10000); total_budget_cents=subtotal_cents+reserve_cents; end_date=ISO(start_date+(duration_days-1) days); echo inputs.\nonet-16318-estimate-transportation-project-costs (Estimate transportation project costs): needs estimate_id length_meters cost_per_meter_cents bridge_count bridge_cost_cents reserve_bps. err=bad_input|bad_shape. out={estimate_id=string,length_meters,cost_per_meter_cents,bridge_count,bridge_cost_cents,reserve_bps,road_cost_cents,bridge_total_cents,subtotal_cents,reserve_cents,total_cost_cents} dom:length_meters in [0..10**9],cost_per_meter_cents in [0..10**7],bridge_count in [0..1000],bridge_cost_cents in [0..10**9],reserve_bps in [0..10000] calc:{estimate_id=estimate_id,length_meters=length_meters,cost_per_meter_cents=cost_per_meter_cents,bridge_count=bridge_count,bridge_cost_cents=bridge_cost_cents,reserve_bps=reserve_bps,road_cost_cents=(length_meters*cost_per_meter_cents),bridge_total_cents=(bridge_count*bridge_cost_cents),subtotal_cents=((length_meters*cost_per_meter_cents)+(bridge_count*bridge_cost_cents)),reserve_cents=div_he((((length_meters*cost_per_meter_cents)+(bridge_count*bridge_cost_cents))*reserve_bps) by 10000),total_cost_cents=(((length_meters*cost_per_meter_cents)+(bridge_count*bridge_cost_cents))+div_he((((length_meters*cost_per_meter_cents)+(bridge_count*bridge_cost_cents))*reserve_bps) by 10000))}\nonet-16320-check-construction-plans-design-calculations (Check construction plans, design calculations, or cost estimations to ensure completeness, accuracy): needs plan_id design_load_kn safety_factor_bps capacity_kn cost_estimate_cents approved_cost_cents. err=bad_input|bad_shape. out={plan_id=string,design_load_kn,safety_factor_bps,capacity_kn,cost_estimate_cents,approved_cost_cents,required_capacity_kn,capacity_ok=boolean,cost_delta_bps} dom:design_load_kn in [0..10**7],safety_factor_bps in [10000..50000],capacity_kn in [0..10**9],cost_estimate_cents in [0..10**9],approved_cost_cents in [0..10**9] calc:{plan_id=plan_id,design_load_kn=design_load_kn,safety_factor_bps=safety_factor_bps,capacity_kn=capacity_kn,cost_estimate_cents=cost_estimate_cents,approved_cost_cents=approved_cost_cents,required_capacity_kn=div_he((design_load_kn*safety_factor_bps) by 10000),capacity_ok=(capacity_kn>=div_he((design_load_kn*safety_factor_bps) by 10000)),cost_delta_bps=(div_he((10000*(approved_cost_cents-cost_estimate_cents)),cost_estimate_cents) if cost_estimate_cents else 0)}\nonet-16351-verify-compliance-developed-applications-architec (Verify compliance of developed applications with architectural standards and established practices): needs app_id standard_code checks_total checks_passed exceptions review_date. err=bad_input|bad_shape. out={pass_bps,compliant=boolean} dom:checks_total in [1..10000],checks_passed in [0..10000],exceptions in [0..1000] inv_if:(checks_passed>checks_total)|(exceptions>checks_total) calc:{pass_bps=div_he((10000*checks_passed),checks_total),compliant=((9500<=div_he((10000*checks_passed),checks_total)) and (5>=exceptions))}\nonet-16355-document-equipment-process-details-radio (Document equipment or process details of radio frequency identification device (RFID) technology): needs device_id freq_khz tag_count protocol doc_date. err=bad_input|bad_shape. out={total_epc_bits} dom:freq_khz in [1..100000],tag_count in [1..1000000] calc:{total_epc_bits=(96*tag_count)}\nonet-16357-analyze-radio-frequency-identification-device (Analyze radio frequency identification device (RFID)-related supply chain data): needs shipment_id tag_reads expected_reads analysis_date. err=bad_input|bad_shape. out={accuracy_bps} dom:tag_reads in [0..1000000],expected_reads in [1..1000000] inv_if:(tag_reads>expected_reads) calc:{accuracy_bps=div_he((10000*tag_reads),expected_reads)}\nonet-16359-test-radio-frequency-identification-device (Test radio frequency identification device (RFID) software to ensure proper functioning): needs test_id test_cases passed_cases failed_cases test_date. err=bad_input|bad_shape. out={pass_rate_bps} dom:test_cases in [1..100000],passed_cases in [0..100000],failed_cases in [0..100000] inv_if:((passed_cases+failed_cases)!=test_cases) calc:{pass_rate_bps=div_he((10000*passed_cases),test_cases)}\nonet-16371-collect-data-about-existing-client (Collect data about existing client hardware, software, networking): needs client_id hardware_count software_count network_segments collect_date. err=bad_input|bad_shape. out={total_assets} dom:hardware_count in [0..100000],software_count in [0..100000],network_segments in [0..10000] calc:{total_assets=((hardware_count+software_count)+network_segments)}\nonet-16372-write-review-comment-documents-proposals (Write, review, or comment on documents, such as proposals, test plans, or procedures): needs pages reviewers minutes_per_page comment_rate_bps. err=bad_input|bad_shape. out={total_review_minutes,total_comments} dom:pages in [1..10000],reviewers in [1..100],minutes_per_page in [1..600],comment_rate_bps in [0..10000] calc:{total_review_minutes=((pages*minutes_per_page)*reviewers),total_comments=div_he((pages*comment_rate_bps) by 10000)}\nonet-16374-review-health-safety-accident-worker (Review health, safety, accident): needs hazards near_misses days_lost actions_closed. err=bad_input|bad_shape. out={risk_index,closure_bps} dom:hazards in [0..100000],near_misses in [0..100000],days_lost in [0..100000],actions_closed in [0..100000] calc:{risk_index=(((100*hazards)+(25*near_misses))+(10*days_lost)),closure_bps=(div_he((10000*actions_closed),(hazards+near_misses)) if (hazards+near_misses) else 0)}\nonet-16377-estimate-time-resource-requirements-ergonomic (Estimate time or resource requirements for ergonomic or human factors research or development projects): needs tasks_count minutes_per_task workers overhead_bps. err=bad_input|bad_shape. out={base_minutes,total_minutes,person_hours} dom:tasks_count in [1..100000],minutes_per_task in [1..10000],workers in [1..10000],overhead_bps in [0..10000] calc:{base_minutes=((tasks_count*minutes_per_task)*workers),total_minutes=div_he((((tasks_count*minutes_per_task)*workers)*(10000+overhead_bps)) by 10000),person_hours=div_he(div_he((((tasks_count*minutes_per_task)*workers)*(10000+overhead_bps)) by 10000) by 60)}\nonet-16389-develop-implement-research-methodologies-statisti (Develop or implement research methodologies or statistical analysis plans): needs sample_size strata response_rate_bps analysis_hours_per_stratum. err=bad_input|bad_shape. out={effective_sample,total_hours,per_stratum} dom:sample_size in [1..10000000],strata in [1..1000],response_rate_bps in [0..10000],analysis_hours_per_stratum in [1..10000] calc:{effective_sample=div_he((sample_size*response_rate_bps) by 10000),total_hours=(strata*analysis_hours_per_stratum),per_stratum=div_he(div_he((sample_size*response_rate_bps) by 10000),strata)}\nonet-16393-collect-data-direct-observation-witnessing (Collect data through direct observation of work activities or witnessing the conduct of tests): needs observation_minutes sessions observers events_observed. err=bad_input|bad_shape. out={observer_minutes,events_per_hour} dom:observation_minutes in [1..10000],sessions in [1..10000],observers in [1..1000],events_observed in [0..1000000] calc:{observer_minutes=((observation_minutes*sessions)*observers),events_per_hour=div_he((60*events_observed),(observation_minutes*sessions))}\nonet-16489-develop-file-intellectual-property-patent (Develop or file intellectual property and patent disclosure or application documents related): needs doc_id claims prior_art fee_cents filing_date. err=bad_input|bad_shape. out={doc_id=string,score_bps,fee_cents,filing_date=string} dom:claims in [1..500],prior_art in [0..10000],fee_cents in [0..10**9] rules: valid ISO filing_date; score_bps=div_he(1000*claims,claims+prior_art+1); echo doc_id, fee_cents, ISO filing_date.\nonet-16493-conduct-acceptance-tests-vendor-qualification (Conduct acceptance tests, vendor-qualification protocols, surveys, audits, corrective-action reviews): needs vendor_id tests passed defects audit_date. err=bad_input|bad_shape. out={vendor_id=string,pass_bps,defects,audit_date=string} dom:tests in [1..10000],passed,defects in [0..10000] rules: passed<=tests and valid ISO audit_date else bad_input; pass_bps=div_he(10000*passed,tests); echo vendor_id, defects, ISO audit_date.\nonet-16498-evaluate-fabrication-methods-joining-methods (Evaluate materials, fabrication methods, joining methods, surface treatments): needs method_id samples strength_mpa cost_cents eval_date. err=bad_input|bad_shape. out={method_id=string,avg_strength_c,cost_cents,eval_date=string} dom:samples in [1..10000],strength_mpa in [0..100000],cost_cents in [0..10**9] rules: valid ISO eval_date; avg_strength_c=div_he(100*strength_mpa,samples); echo method_id, cost_cents, ISO eval_date.\nonet-16507-validate-fabrication-microelectromechanical-mems (Validate fabrication processes for microelectromechanical systems (MEMS)): needs process_id wafers yield_bps temp_c val_date. err=bad_input|bad_shape. out={process_id=string,good_wafers,temp_c,val_date=string} dom:wafers in [1..10000],yield_bps in [0..10000],temp_c in [-100..1000] rules: valid ISO val_date; good_wafers=div_he(wafers*yield_bps,10000); echo process_id, temp_c, ISO val_date.\nonet-16508-conduct-harsh-environmental-testing-accelerated (Conduct harsh environmental testing, accelerated aging, device characterization): needs device_id cycles temp_c humidity_bps test_date. err=bad_input|bad_shape. out={device_id=string,life_index,humidity_bps,test_date=string} dom:cycles in [1..10**7],temp_c in [-100..1000],humidity_bps in [0..10000] rules: valid ISO test_date; life_index=div_he(100*cycles,temp_c+273); echo device_id, humidity_bps, ISO test_date.",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "onet-16305-prepare-administrative-technical-statistical-repo",
+          "onet-16308-develop-assist-development-transportation-compute",
+          "onet-16309-prepare-project-budgets-schedules-specifications",
+          "onet-16318-estimate-transportation-project-costs",
+          "onet-16320-check-construction-plans-design-calculations",
+          "onet-16351-verify-compliance-developed-applications-architec",
+          "onet-16355-document-equipment-process-details-radio",
+          "onet-16357-analyze-radio-frequency-identification-device",
+          "onet-16359-test-radio-frequency-identification-device",
+          "onet-16371-collect-data-about-existing-client",
+          "onet-16372-write-review-comment-documents-proposals",
+          "onet-16374-review-health-safety-accident-worker",
+          "onet-16377-estimate-time-resource-requirements-ergonomic",
+          "onet-16389-develop-implement-research-methodologies-statisti",
+          "onet-16393-collect-data-direct-observation-witnessing",
+          "onet-16489-develop-file-intellectual-property-patent",
+          "onet-16493-conduct-acceptance-tests-vendor-qualification",
+          "onet-16498-evaluate-fabrication-methods-joining-methods",
+          "onet-16507-validate-fabrication-microelectromechanical-mems",
+          "onet-16508-conduct-harsh-environmental-testing-accelerated"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"onet-16305-prepare-administrative-technical-statistical-repo\",\"fields\":{}}",
+    "{\"workflow\":\"onet-16508-conduct-harsh-environmental-testing-accelerated\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: Estimate transportation project costs\nReference parameters:\n- estimate_id: E-77\n- length_meters: 2400\n- cost_per_meter_cents: 6100\n- bridge_count: 3\n- bridge_cost_cents: 820000\n- reserve_bps: 850"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: Verify compliance of developed applications with architectural standards and established practices\nReference parameters:\n- app_id: P1\n- standard_code: STD-P\n- checks_total: 50\n- checks_passed: 49\n- exceptions: 1\n- review_date: \"2024-07-01\""
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16305-prepare-administrative-technical-statistical-repo"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "report_id": {
+            "type": "string"
+          },
+          "period_start": {
+            "type": "string"
+          },
+          "period_end": {
+            "type": "string"
+          },
+          "vehicle_count": {
+            "type": "integer"
+          },
+          "crash_count": {
+            "type": "integer"
+          },
+          "report_type": {
+            "type": "string"
+          },
+          "period_days": {
+            "type": "integer"
+          },
+          "crash_rate_bps": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "report_id",
+          "period_start",
+          "period_end",
+          "vehicle_count",
+          "crash_count",
+          "report_type",
+          "period_days",
+          "crash_rate_bps"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16305-prepare-administrative-technical-statistical-repo"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16305-prepare-administrative-technical-statistical-repo"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16308-develop-assist-development-transportation-compute"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "project_id": {
+            "type": "string"
+          },
+          "module_name": {
+            "type": "string"
+          },
+          "lines_of_code": {
+            "type": "integer"
+          },
+          "test_count": {
+            "type": "integer"
+          },
+          "defect_count": {
+            "type": "integer"
+          },
+          "release_date": {
+            "type": "string"
+          },
+          "defect_density_bps": {
+            "type": "integer"
+          },
+          "test_ratio_bps": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "project_id",
+          "module_name",
+          "lines_of_code",
+          "test_count",
+          "defect_count",
+          "release_date",
+          "defect_density_bps",
+          "test_ratio_bps"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16308-develop-assist-development-transportation-compute"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16308-develop-assist-development-transportation-compute"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16309-prepare-project-budgets-schedules-specifications"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "project_id": {
+            "type": "string"
+          },
+          "labor_hours": {
+            "type": "integer"
+          },
+          "labor_rate_cents": {
+            "type": "integer"
+          },
+          "material_cost_cents": {
+            "type": "integer"
+          },
+          "reserve_bps": {
+            "type": "integer"
+          },
+          "start_date": {
+            "type": "string"
+          },
+          "duration_days": {
+            "type": "integer"
+          },
+          "labor_cost_cents": {
+            "type": "integer"
+          },
+          "subtotal_cents": {
+            "type": "integer"
+          },
+          "reserve_cents": {
+            "type": "integer"
+          },
+          "total_budget_cents": {
+            "type": "integer"
+          },
+          "end_date": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "project_id",
+          "labor_hours",
+          "labor_rate_cents",
+          "material_cost_cents",
+          "reserve_bps",
+          "start_date",
+          "duration_days",
+          "labor_cost_cents",
+          "subtotal_cents",
+          "reserve_cents",
+          "total_budget_cents",
+          "end_date"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16309-prepare-project-budgets-schedules-specifications"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16309-prepare-project-budgets-schedules-specifications"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16318-estimate-transportation-project-costs"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "estimate_id": {
+            "type": "string"
+          },
+          "length_meters": {
+            "type": "integer"
+          },
+          "cost_per_meter_cents": {
+            "type": "integer"
+          },
+          "bridge_count": {
+            "type": "integer"
+          },
+          "bridge_cost_cents": {
+            "type": "integer"
+          },
+          "reserve_bps": {
+            "type": "integer"
+          },
+          "road_cost_cents": {
+            "type": "integer"
+          },
+          "bridge_total_cents": {
+            "type": "integer"
+          },
+          "subtotal_cents": {
+            "type": "integer"
+          },
+          "reserve_cents": {
+            "type": "integer"
+          },
+          "total_cost_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "estimate_id",
+          "length_meters",
+          "cost_per_meter_cents",
+          "bridge_count",
+          "bridge_cost_cents",
+          "reserve_bps",
+          "road_cost_cents",
+          "bridge_total_cents",
+          "subtotal_cents",
+          "reserve_cents",
+          "total_cost_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16318-estimate-transportation-project-costs"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16318-estimate-transportation-project-costs"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16320-check-construction-plans-design-calculations"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "plan_id": {
+            "type": "string"
+          },
+          "design_load_kn": {
+            "type": "integer"
+          },
+          "safety_factor_bps": {
+            "type": "integer"
+          },
+          "capacity_kn": {
+            "type": "integer"
+          },
+          "cost_estimate_cents": {
+            "type": "integer"
+          },
+          "approved_cost_cents": {
+            "type": "integer"
+          },
+          "required_capacity_kn": {
+            "type": "integer"
+          },
+          "capacity_ok": {
+            "type": "boolean"
+          },
+          "cost_delta_bps": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "plan_id",
+          "design_load_kn",
+          "safety_factor_bps",
+          "capacity_kn",
+          "cost_estimate_cents",
+          "approved_cost_cents",
+          "required_capacity_kn",
+          "capacity_ok",
+          "cost_delta_bps"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16320-check-construction-plans-design-calculations"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16320-check-construction-plans-design-calculations"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16351-verify-compliance-developed-applications-architec"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "pass_bps": {
+            "type": "integer"
+          },
+          "compliant": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "pass_bps",
+          "compliant"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16351-verify-compliance-developed-applications-architec"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16351-verify-compliance-developed-applications-architec"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16355-document-equipment-process-details-radio"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "total_epc_bits": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "total_epc_bits"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16355-document-equipment-process-details-radio"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16355-document-equipment-process-details-radio"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16357-analyze-radio-frequency-identification-device"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "accuracy_bps": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "accuracy_bps"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16357-analyze-radio-frequency-identification-device"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16357-analyze-radio-frequency-identification-device"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16359-test-radio-frequency-identification-device"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "pass_rate_bps": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "pass_rate_bps"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16359-test-radio-frequency-identification-device"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16359-test-radio-frequency-identification-device"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16371-collect-data-about-existing-client"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "total_assets": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "total_assets"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16371-collect-data-about-existing-client"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16371-collect-data-about-existing-client"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16372-write-review-comment-documents-proposals"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "total_review_minutes": {
+            "type": "integer"
+          },
+          "total_comments": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "total_review_minutes",
+          "total_comments"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16372-write-review-comment-documents-proposals"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16372-write-review-comment-documents-proposals"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16374-review-health-safety-accident-worker"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "risk_index": {
+            "type": "integer"
+          },
+          "closure_bps": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "risk_index",
+          "closure_bps"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16374-review-health-safety-accident-worker"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16374-review-health-safety-accident-worker"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16377-estimate-time-resource-requirements-ergonomic"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "base_minutes": {
+            "type": "integer"
+          },
+          "total_minutes": {
+            "type": "integer"
+          },
+          "person_hours": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "base_minutes",
+          "total_minutes",
+          "person_hours"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16377-estimate-time-resource-requirements-ergonomic"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16377-estimate-time-resource-requirements-ergonomic"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16389-develop-implement-research-methodologies-statisti"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "effective_sample": {
+            "type": "integer"
+          },
+          "total_hours": {
+            "type": "integer"
+          },
+          "per_stratum": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "effective_sample",
+          "total_hours",
+          "per_stratum"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16389-develop-implement-research-methodologies-statisti"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16389-develop-implement-research-methodologies-statisti"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16393-collect-data-direct-observation-witnessing"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "observer_minutes": {
+            "type": "integer"
+          },
+          "events_per_hour": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "observer_minutes",
+          "events_per_hour"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16393-collect-data-direct-observation-witnessing"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16393-collect-data-direct-observation-witnessing"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16489-develop-file-intellectual-property-patent"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "doc_id": {
+            "type": "string"
+          },
+          "score_bps": {
+            "type": "integer"
+          },
+          "fee_cents": {
+            "type": "integer"
+          },
+          "filing_date": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "doc_id",
+          "score_bps",
+          "fee_cents",
+          "filing_date"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16489-develop-file-intellectual-property-patent"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16489-develop-file-intellectual-property-patent"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16493-conduct-acceptance-tests-vendor-qualification"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "vendor_id": {
+            "type": "string"
+          },
+          "pass_bps": {
+            "type": "integer"
+          },
+          "defects": {
+            "type": "integer"
+          },
+          "audit_date": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "vendor_id",
+          "pass_bps",
+          "defects",
+          "audit_date"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16493-conduct-acceptance-tests-vendor-qualification"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16493-conduct-acceptance-tests-vendor-qualification"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16498-evaluate-fabrication-methods-joining-methods"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "method_id": {
+            "type": "string"
+          },
+          "avg_strength_c": {
+            "type": "integer"
+          },
+          "cost_cents": {
+            "type": "integer"
+          },
+          "eval_date": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "method_id",
+          "avg_strength_c",
+          "cost_cents",
+          "eval_date"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16498-evaluate-fabrication-methods-joining-methods"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16498-evaluate-fabrication-methods-joining-methods"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16507-validate-fabrication-microelectromechanical-mems"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "process_id": {
+            "type": "string"
+          },
+          "good_wafers": {
+            "type": "integer"
+          },
+          "temp_c": {
+            "type": "integer"
+          },
+          "val_date": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "process_id",
+          "good_wafers",
+          "temp_c",
+          "val_date"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16507-validate-fabrication-microelectromechanical-mems"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16507-validate-fabrication-microelectromechanical-mems"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16508-conduct-harsh-environmental-testing-accelerated"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "device_id": {
+            "type": "string"
+          },
+          "life_index": {
+            "type": "integer"
+          },
+          "humidity_bps": {
+            "type": "integer"
+          },
+          "test_date": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "device_id",
+          "life_index",
+          "humidity_bps",
+          "test_date"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16508-conduct-harsh-environmental-testing-accelerated"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16508-conduct-harsh-environmental-testing-accelerated"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}
