@@ -1,0 +1,1978 @@
+{
+  "id": "customs-commercial-inv",
+  "name": "customs-commercial-inv",
+  "title": "Supply Chain Logistics Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "supply-chain-logistics",
+  "version": "1.0.0",
+  "fulfills": [
+    "customs-commercial-inv",
+    "edi-850-po-to-json",
+    "mfg-3d-binpack-orientation-plan",
+    "mfg-cat-a-b-bio-triple-pack",
+    "mfg-cbp-7501-mpf-hmf-calc",
+    "mfg-cercla-rq-mixture-calc",
+    "mfg-duty-drawback-99pct-claim",
+    "mfg-dvir-oos-defect-clearance",
+    "mfg-eccn-ear99-license-screen",
+    "mfg-fleet-tire-tread-psi-audit",
+    "mfg-fmcsa-eld-hos-11-14-audit",
+    "mfg-forklift-battery-osha-log",
+    "mfg-ftl-multistop-detention-calc",
+    "mfg-fuel-surcharge-index-audit",
+    "mfg-fulfillment-sla-cutoff-qa",
+    "mfg-gs1-128-zpl-label-lint",
+    "mfg-intercompany-in-transit-tie",
+    "mfg-isf-10plus2-deadline-audit",
+    "mfg-iso-container-vgm-floorload",
+    "mfg-ispm15-wood-packaging-audit"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "supply-chain-logistics",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 768,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 768,
+    "think": false
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\ncustoms-commercial-inv (Export shipment items to HS-code & Incoterms commercial invoice JSON): needs hs_code qty unit_cents incoterm. err=bad_input|bad_shape. out={hs6=string,ext_cents,seller_ins=boolean} dom:qty in [1..100000],unit_cents in [1..10**8] inv_if:(not (6<=len(hs_code)<=10))|any(((not ('0'<=ch<='9')) for ch in hs_code))|(incoterm not in {EXW|FOB|CIF|DDP|DAP|FCA}) calc:{hs6=hs_code[:6],ext_cents=(qty*unit_cents),seller_ins=(incoterm in ('CIF','DDP'))}\nedi-850-po-to-json (Raw X12 EDI 850/810/856 segments to schema-verified order/ASN JSON): needs st_type seg_cnt line_cnt. err=bad_input|bad_shape. out={doc_kind=string,body_segs,se_ok=boolean} dom:seg_cnt in [2..100000],line_cnt in [1..50000] calc:{doc_kind=('850':'purchase_order','810':'invoice','856':'asn')[st_type],body_segs=(seg_cnt minus 2),se_ok=(seg_cnt>=(line_cnt plus 2))}\nmfg-3d-binpack-orientation-plan (Mixed-SKU upright/fragile cartons to 3D container packing coordinate manifest): needs pack_spec. err=bad_input|bad_shape. out={placed_count,unplaced_count,util_bps,all_fit=boolean,placements=[string]} dom:pack_spec single-line printable ASCII [1..2000] 'cont=LxWxH; items=sku@lxwxhxqty/flags,...' with L,W,H in [10..2000], l,w,h in [1..2000], qty in [1..20] (total<=40), flags in N/U/F/UF. rules: expand non-fragile cartons before fragile ones preserving input order; shelf-pack along X then Y then Z without exceeding L,W,H (skip any carton that does not fit into unplaced_count); emit placements as 'sku@x,y,z/lxwxh', util_bps=div_he(placed_vol*10000,L*W*H), all_fit=(unplaced_count==0).\nmfg-cat-a-b-bio-triple-pack (Diagnostic specimen manifest to Category A UN2814 vs Category B UN3373 audit): needs cat vol_ml dry_ice_kg. err=bad_input|bad_shape. out={un_code=string,pax_air_ok=boolean,un1845_req=boolean} dom:vol_ml in [1..5000],dry_ice_kg in [0..200] inv_if:(cat not in {A|B}) calc:{un_code=('UN2814' if ('A'==cat) else 'UN3373'),pax_air_ok=(vol_ml<=(50 if ('A'==cat) else 1000)),un1845_req=(0<dry_ice_kg)}\nmfg-cbp-7501-mpf-hmf-calc (CBP Form 7501 line values to ad-valorem duty, MPF cap and HMF cent tie-out): needs val_cents duty_bps ocean. err=bad_input|bad_shape. out={duty_cents,mpf_cents,hmf_cents,total_cents} dom:val_cents in [100..10**10],duty_bps in [0..5000] calc:{duty_cents=div_he((val_cents*duty_bps) by 10000),mpf_cents=max(3167,min(61435,div_he((3464*val_cents) by 1000000))),hmf_cents=(div_he((125*val_cents) by 100000) if ocean else 0),total_cents=((div_he((val_cents*duty_bps) by 10000)+max(3167,min(61435,div_he((3464*val_cents) by 1000000))))+(div_he((125*val_cents) by 100000) if ocean else 0))}\nmfg-cercla-rq-mixture-calc (Hazardous chemical mixture % & shipment weight to CERCLA RQ trigger calc): needs ship_lb conc_bps rq_lb. err=bad_input|bad_shape. out={chem_lb,rq_triggered=boolean} dom:ship_lb in [1..500000],conc_bps in [1..10000],rq_lb in [1..50000] calc:{chem_lb=div_he((ship_lb*conc_bps) by 10000),rq_triggered=(div_he((ship_lb*conc_bps) by 10000)>=rq_lb)}\nmfg-duty-drawback-99pct-claim (Import 7501 entries + export BOLs to 99% duty-drawback claim worksheet): needs paid_cents exp_qty imp_qty. err=bad_input|bad_shape. out={alloc_cents,claim_cents} dom:paid_cents in [100..10**10],exp_qty in [1..1000000],imp_qty in [1..1000000] inv_if:(exp_qty>imp_qty) calc:{alloc_cents=div_he((paid_cents*exp_qty),imp_qty),claim_cents=div_he((99*div_he((paid_cents*exp_qty),imp_qty)) by 100)}\nmfg-dvir-oos-defect-clearance (Daily DVIR inspection logs to safety-critical OOS hold & mechanic sign-off QA): needs crit_def minor_def mech_signed. err=bad_input|bad_shape. out={total_def,oos_hold=boolean,dispatch_ok=boolean} dom:crit_def in [0..50],minor_def in [0..50] calc:{total_def=(crit_def+minor_def),oos_hold=((0<crit_def) and (not mech_signed)),dispatch_ok=(not ((0<crit_def) and (not mech_signed)))}\nmfg-eccn-ear99-license-screen (Export order SKUs + destination ISO country to ECCN & Commerce Country Chart QA): needs eccn dest_iso. err=bad_input|bad_shape. out={ear99=boolean,screen_result=string} dom:valid non-empty strings/dates/records inv_if:(not (5<=len(eccn)<=6))|(2!=len(dest_iso))|any(((not ('A'<=ch<='Z')) for ch in dest_iso)) calc:{ear99=('EAR99'==eccn),screen_result=('prohibited' if (dest_iso in ('CU','IR','KP','SY')) else ('nlr' if ('EAR99'==eccn) else 'license_review'))}\nmfg-fleet-tire-tread-psi-audit (Fleet tire inspection log to 4/32 steer, 2/32 drive & dual-mismatch OOS audit): needs axle tread_32 psi min_psi. err=bad_input|bad_shape. out={tread_ok=boolean,psi_ok=boolean,oos=boolean} dom:tread_32 in [0..32],psi in [20..150],min_psi in [50..130] inv_if:(axle not in {steer|drive|trailer}) calc:{tread_ok=(tread_32>=(4 if ('steer'==axle) else 2)),psi_ok=(psi>=min_psi),oos=(not ((tread_32>=(4 if ('steer'==axle) else 2)) and (psi>=min_psi)))}\nmfg-fmcsa-eld-hos-11-14-audit (ELD driver duty-status logs to FMCSA 11-hr drive, 14-hr window & 30m break audit): needs drive_min window_min break_min. err=bad_input|bad_shape. out={ok_11hr=boolean,ok_14hr=boolean,ok_break=boolean,compliant=boolean} dom:drive_min in [0..1440],window_min in [0..1440],break_min in [0..600] inv_if:(drive_min>window_min) calc:{ok_11hr=(660>=drive_min),ok_14hr=(840>=window_min),ok_break=((480>=drive_min) or (30<=break_min)),compliant=((660>=drive_min) and (840>=window_min) and ((480>=drive_min) or (30<=break_min)))}\nmfg-forklift-battery-osha-log (MHE shift pre-use inspection & battery-swap logs to OSHA compliance audit): needs pre_ok eyewash_ok charge_pct. err=bad_input|bad_shape. out={swap_due=boolean,osha_pass=boolean} dom:charge_pct in [0..100] calc:{swap_due=(20>=charge_pct),osha_pass=(pre_ok and eyewash_ok)}\nmfg-ftl-multistop-detention-calc (FTL dispatch GPS arrival/depart logs + ratecon to stop-off & detention bill): needs dwell_min free_min rate_hr_cents extra_stops stop_fee. err=bad_input|bad_shape. out={det_cents,stop_cents,total_cents} dom:dwell_min in [0..2880],free_min in [0..480],rate_hr_cents in [100..100000],extra_stops in [0..20],stop_fee in [0..100000] calc:{det_cents=div_he((max(0,(dwell_min-free_min))*rate_hr_cents) by 60),stop_cents=(extra_stops*stop_fee),total_cents=(div_he((max(0,(dwell_min-free_min))*rate_hr_cents) by 60)+(extra_stops*stop_fee))}\nmfg-fuel-surcharge-index-audit (DOE/carrier weekly fuel index table + invoices to FSC % overcharge audit): needs base_cents sched_bps billed_cents. err=bad_input|bad_shape. out={sched_cents,overcharge,dispute=boolean} dom:base_cents in [100..10**8],sched_bps in [0..6000],billed_cents in [0..10**8] calc:{sched_cents=div_he((base_cents*sched_bps) by 10000),overcharge=max(0,(billed_cents-div_he((base_cents*sched_bps) by 10000))),dispute=(0<(billed_cents-div_he((base_cents*sched_bps) by 10000)))}\nmfg-fulfillment-sla-cutoff-qa (Order payment timestamps vs carrier pickup scans to same-day SLA compliance): needs pay_min cut_min same_day_scan. err=bad_input|bad_shape. out={same_day_elig=boolean,sla_met=boolean} dom:pay_min in [0..1439],cut_min in [0..1439] calc:{same_day_elig=(pay_min<=cut_min),sla_met=((not (pay_min<=cut_min)) or same_day_scan)}\nmfg-gs1-128-zpl-label-lint (GS1-128 barcode strings & ZPL templates to Application Identifier lint): needs gtin14 has_lot. err=bad_input|bad_shape. out={check_ok=boolean,exp_check,zpl_ready=boolean} dom:valid non-empty strings/dates/records inv_if:(14!=len(gtin14))|any(((not ('0'<=ch<='9')) for ch in gtin14)) calc:{check_ok=(mod((10-mod(sum((([int(ch) for ch in gtin14][i]*(3 if (0==mod(i by 2)) else 1)) for i in range(13))) by 10)) by 10)==[int(ch) for ch in gtin14][13]),exp_check=mod((10-mod(sum((([int(ch) for ch in gtin14][i]*(3 if (0==mod(i by 2)) else 1)) for i in range(13))) by 10)) by 10),zpl_ready=((mod((10-mod(sum((([int(ch) for ch in gtin14][i]*(3 if (0==mod(i by 2)) else 1)) for i in range(13))) by 10)) by 10)==[int(ch) for ch in gtin14][13]) and has_lot)}\nmfg-intercompany-in-transit-tie (Month-end intercompany ship vs receive logs to GL Inventory-in-Transit tie): needs ship_cents recv_cents gl_cents. err=bad_input|bad_shape. out={in_transit,gl_var,tied=boolean} dom:ship_cents in [0..10**10],recv_cents in [0..10**10],gl_cents in [0..10**10] inv_if:(recv_cents>ship_cents) calc:{in_transit=(ship_cents-recv_cents),gl_var=(gl_cents-(ship_cents-recv_cents)),tied=(0==(gl_cents-(ship_cents-recv_cents)))}\nmfg-isf-10plus2-deadline-audit (Ocean import shipment file to CBP ISF 10+2 element and 24-hr deadline audit): needs elems_ok hrs_prior. err=bad_input|bad_shape. out={elems_complete=boolean,deadline_ok=boolean,isf_pass=boolean} dom:elems_ok in [0..10],hrs_prior in [-48..720] calc:{elems_complete=(10==elems_ok),deadline_ok=(24<=hrs_prior),isf_pass=((10==elems_ok) and (24<=hrs_prior))}\nmfg-iso-container-vgm-floorload (Ocean container cargo plan to SOLAS VGM, door-clearance & floor kg/m load): needs cargo_kg tare_kg max_gross_kg len_m. err=bad_input|bad_shape. out={vgm_kg,kg_per_m,solas_ok=boolean} dom:cargo_kg in [1..40000],tare_kg in [1000..6000],max_gross_kg in [10000..40000],len_m in [6..14] calc:{vgm_kg=(cargo_kg+tare_kg),kg_per_m=div_he(cargo_kg,len_m),solas_ok=((cargo_kg+tare_kg)<=max_gross_kg)}\nmfg-ispm15-wood-packaging-audit (Pallet/crate supplier certs + shipment log to ISPM-15 HT stamp compliance): needs wood_cnt stamped_cnt ht_cert. err=bad_input|bad_shape. out={unstamped,ispm15_ok=boolean} dom:wood_cnt in [1..1000],stamped_cnt in [0..1000] inv_if:(stamped_cnt>wood_cnt) calc:{unstamped=(wood_cnt-stamped_cnt),ispm15_ok=((stamped_cnt==wood_cnt) and ht_cert)}",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "customs-commercial-inv",
+          "edi-850-po-to-json",
+          "mfg-3d-binpack-orientation-plan",
+          "mfg-cat-a-b-bio-triple-pack",
+          "mfg-cbp-7501-mpf-hmf-calc",
+          "mfg-cercla-rq-mixture-calc",
+          "mfg-duty-drawback-99pct-claim",
+          "mfg-dvir-oos-defect-clearance",
+          "mfg-eccn-ear99-license-screen",
+          "mfg-fleet-tire-tread-psi-audit",
+          "mfg-fmcsa-eld-hos-11-14-audit",
+          "mfg-forklift-battery-osha-log",
+          "mfg-ftl-multistop-detention-calc",
+          "mfg-fuel-surcharge-index-audit",
+          "mfg-fulfillment-sla-cutoff-qa",
+          "mfg-gs1-128-zpl-label-lint",
+          "mfg-intercompany-in-transit-tie",
+          "mfg-isf-10plus2-deadline-audit",
+          "mfg-iso-container-vgm-floorload",
+          "mfg-ispm15-wood-packaging-audit"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"customs-commercial-inv\",\"fields\":{}}",
+    "{\"workflow\":\"mfg-ispm15-wood-packaging-audit\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: CBP Form 7501 line values to ad-valorem duty, MPF cap and HMF cent tie-out\nReference parameters:\n- val_cents: 1000000\n- duty_bps: 300\n- ocean: true"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: Import 7501 entries + export BOLs to 99% duty-drawback claim worksheet\nReference parameters:\n(empty submission)"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "customs-commercial-inv"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "hs6": {
+            "type": "string"
+          },
+          "ext_cents": {
+            "type": "integer"
+          },
+          "seller_ins": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "hs6",
+          "ext_cents",
+          "seller_ins"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "customs-commercial-inv"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "customs-commercial-inv"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "edi-850-po-to-json"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "doc_kind": {
+            "type": "string"
+          },
+          "body_segs": {
+            "type": "integer"
+          },
+          "se_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "doc_kind",
+          "body_segs",
+          "se_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "edi-850-po-to-json"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "edi-850-po-to-json"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-3d-binpack-orientation-plan"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "placed_count": {
+            "type": "integer"
+          },
+          "unplaced_count": {
+            "type": "integer"
+          },
+          "util_bps": {
+            "type": "integer"
+          },
+          "all_fit": {
+            "type": "boolean"
+          },
+          "placements": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "placed_count",
+          "unplaced_count",
+          "util_bps",
+          "all_fit",
+          "placements"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-3d-binpack-orientation-plan"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-3d-binpack-orientation-plan"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-cat-a-b-bio-triple-pack"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "un_code": {
+            "type": "string"
+          },
+          "pax_air_ok": {
+            "type": "boolean"
+          },
+          "un1845_req": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "un_code",
+          "pax_air_ok",
+          "un1845_req"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-cat-a-b-bio-triple-pack"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-cat-a-b-bio-triple-pack"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-cbp-7501-mpf-hmf-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "duty_cents": {
+            "type": "integer"
+          },
+          "mpf_cents": {
+            "type": "integer"
+          },
+          "hmf_cents": {
+            "type": "integer"
+          },
+          "total_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "duty_cents",
+          "mpf_cents",
+          "hmf_cents",
+          "total_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-cbp-7501-mpf-hmf-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-cbp-7501-mpf-hmf-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-cercla-rq-mixture-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "chem_lb": {
+            "type": "integer"
+          },
+          "rq_triggered": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "chem_lb",
+          "rq_triggered"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-cercla-rq-mixture-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-cercla-rq-mixture-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-duty-drawback-99pct-claim"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "alloc_cents": {
+            "type": "integer"
+          },
+          "claim_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "alloc_cents",
+          "claim_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-duty-drawback-99pct-claim"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-duty-drawback-99pct-claim"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-dvir-oos-defect-clearance"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "total_def": {
+            "type": "integer"
+          },
+          "oos_hold": {
+            "type": "boolean"
+          },
+          "dispatch_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "total_def",
+          "oos_hold",
+          "dispatch_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-dvir-oos-defect-clearance"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-dvir-oos-defect-clearance"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-eccn-ear99-license-screen"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "ear99": {
+            "type": "boolean"
+          },
+          "screen_result": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "ear99",
+          "screen_result"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-eccn-ear99-license-screen"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-eccn-ear99-license-screen"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-fleet-tire-tread-psi-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "tread_ok": {
+            "type": "boolean"
+          },
+          "psi_ok": {
+            "type": "boolean"
+          },
+          "oos": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "tread_ok",
+          "psi_ok",
+          "oos"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-fleet-tire-tread-psi-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-fleet-tire-tread-psi-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-fmcsa-eld-hos-11-14-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "ok_11hr": {
+            "type": "boolean"
+          },
+          "ok_14hr": {
+            "type": "boolean"
+          },
+          "ok_break": {
+            "type": "boolean"
+          },
+          "compliant": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "ok_11hr",
+          "ok_14hr",
+          "ok_break",
+          "compliant"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-fmcsa-eld-hos-11-14-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-fmcsa-eld-hos-11-14-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-forklift-battery-osha-log"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "swap_due": {
+            "type": "boolean"
+          },
+          "osha_pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "swap_due",
+          "osha_pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-forklift-battery-osha-log"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-forklift-battery-osha-log"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-ftl-multistop-detention-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "det_cents": {
+            "type": "integer"
+          },
+          "stop_cents": {
+            "type": "integer"
+          },
+          "total_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "det_cents",
+          "stop_cents",
+          "total_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-ftl-multistop-detention-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-ftl-multistop-detention-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-fuel-surcharge-index-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "sched_cents": {
+            "type": "integer"
+          },
+          "overcharge": {
+            "type": "integer"
+          },
+          "dispute": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "sched_cents",
+          "overcharge",
+          "dispute"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-fuel-surcharge-index-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-fuel-surcharge-index-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-fulfillment-sla-cutoff-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "same_day_elig": {
+            "type": "boolean"
+          },
+          "sla_met": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "same_day_elig",
+          "sla_met"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-fulfillment-sla-cutoff-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-fulfillment-sla-cutoff-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-gs1-128-zpl-label-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "check_ok": {
+            "type": "boolean"
+          },
+          "exp_check": {
+            "type": "integer"
+          },
+          "zpl_ready": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "check_ok",
+          "exp_check",
+          "zpl_ready"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-gs1-128-zpl-label-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-gs1-128-zpl-label-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-intercompany-in-transit-tie"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "in_transit": {
+            "type": "integer"
+          },
+          "gl_var": {
+            "type": "integer"
+          },
+          "tied": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "in_transit",
+          "gl_var",
+          "tied"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-intercompany-in-transit-tie"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-intercompany-in-transit-tie"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-isf-10plus2-deadline-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "elems_complete": {
+            "type": "boolean"
+          },
+          "deadline_ok": {
+            "type": "boolean"
+          },
+          "isf_pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "elems_complete",
+          "deadline_ok",
+          "isf_pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-isf-10plus2-deadline-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-isf-10plus2-deadline-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-iso-container-vgm-floorload"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "vgm_kg": {
+            "type": "integer"
+          },
+          "kg_per_m": {
+            "type": "integer"
+          },
+          "solas_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "vgm_kg",
+          "kg_per_m",
+          "solas_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-iso-container-vgm-floorload"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-iso-container-vgm-floorload"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-ispm15-wood-packaging-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "unstamped": {
+            "type": "integer"
+          },
+          "ispm15_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "unstamped",
+          "ispm15_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-ispm15-wood-packaging-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-ispm15-wood-packaging-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}

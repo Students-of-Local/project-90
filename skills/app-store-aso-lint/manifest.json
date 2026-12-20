@@ -1,0 +1,2053 @@
+{
+  "id": "app-store-aso-lint",
+  "name": "app-store-aso-lint",
+  "title": "Marketing Seo Growth Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "marketing-seo-growth",
+  "version": "1.0.0",
+  "fulfills": [
+    "app-store-aso-lint",
+    "cac-ltv-payback-calc",
+    "cx-ad-campaign-naming-lint",
+    "cx-agency-media-fee-invoice-tie",
+    "cx-canspam-footer-header-lint",
+    "cx-creative-winrate-cost-calc",
+    "cx-email-ab-ztest-winner",
+    "cx-email-cta-utm-200-audit",
+    "cx-email-drip-dag-validator",
+    "cx-email-html-inline-alt-lint",
+    "cx-pdf-xrobots-canonical-qa",
+    "cx-podcast-adread-ts-attrib",
+    "cx-ppc-matchtype-overlap-qa",
+    "cx-pref-center-topic-sync",
+    "cx-press-release-ap-embargo",
+    "cx-product-rating-schema-qa",
+    "cx-pseo-thin-dup-shingle-qa",
+    "cx-push-payload-bytes-deeplink",
+    "cx-referral-self-fraud-audit",
+    "cx-robots-txt-precedence-qa"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "marketing-seo-growth",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 768,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 768,
+    "think": false
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\napp-store-aso-lint (App Store / Google Play listing draft to exact character & keyword lint): needs title_len sub_len kw_len. err=bad_input|bad_shape. out={title_over,subtitle_over,keyword_over,aso_pass=boolean} dom:title_len in [1..200],sub_len in [0..200],kw_len in [0..300] calc:{title_over=max(0,(title_len minus 30)),subtitle_over=max(0,(sub_len minus 30)),keyword_over=max(0,(kw_len minus 100)),aso_pass=(0==((max(0,(title_len minus 30))+max(0,(sub_len minus 30)))+max(0,(kw_len minus 100))))}\ncac-ltv-payback-calc (Channel spend, new customers, ARPU & gross margin to CAC/LTV/payback): needs spend_usd new_cust arpu_usd gm_bps. err=bad_input|bad_shape. out={cac_usd,gm_arpu_usd,payback_months,ltv_36m_usd,healthy_ratio=boolean} dom:spend_usd in [100..100000000],new_cust in [1..1000000],arpu_usd in [1..50000],gm_bps in [500..10000] calc:{cac_usd=div_he(spend_usd,new_cust),gm_arpu_usd=div_he((arpu_usd*gm_bps) by 10000),payback_months=(div_he(div_he(spend_usd,new_cust),div_he((arpu_usd*gm_bps) by 10000)) if (0<div_he((arpu_usd*gm_bps) by 10000)) else 0),ltv_36m_usd=(36*div_he((arpu_usd*gm_bps) by 10000)),healthy_ratio=((36*div_he((arpu_usd*gm_bps) by 10000))>=(3*div_he(spend_usd,new_cust)))}\ncx-ad-campaign-naming-lint (Google/Meta/LinkedIn campaign & ad-set names to strict delimited taxonomy QA): needs campaigns bad_delim bad_case. err=bad_input|bad_shape. out={naming_issues,pass_bps,taxonomy_clean=boolean} dom:campaigns in [1..50000],bad_delim in [0..50000],bad_case in [0..50000] inv_if:(bad_delim>campaigns)|(bad_case>campaigns) calc:{naming_issues=(bad_delim+bad_case),pass_bps=div_he((10000*max(0,(campaigns-(bad_delim+bad_case)))),campaigns),taxonomy_clean=(0==(bad_delim+bad_case))}\ncx-agency-media-fee-invoice-tie (Performance agency monthly retainer + % of media spend bill vs ad logs tie): needs retainer media_usd fee_bps billed_usd. err=bad_input|bad_shape. out={expected_fee_usd,variance_usd,invoice_ties=boolean} dom:retainer in [0..500000],media_usd in [1..50000000],fee_bps in [0..3000],billed_usd in [0..60000000] calc:{expected_fee_usd=(retainer+div_he((media_usd*fee_bps) by 10000)),variance_usd=(billed_usd-(retainer+div_he((media_usd*fee_bps) by 10000))),invoice_ties=(0==(billed_usd-(retainer+div_he((media_usd*fee_bps) by 10000))))}\ncx-canspam-footer-header-lint (Outbound marketing email MIME + HTML to RFC 8058 One-Click Unsub & footer QA): needs mime_spec. err=bad_input|bad_shape. out={failed_checks=[string],fail_count,rfc8058_pass=boolean} dom:mime_spec ';'-separated k=v requiring list_unsub ('none' or comma https/http/mailto URIs), list_unsub_post, dkim_aligned (true|false), footer_addr, footer_unsub_link (true|false) ASCII [1..2000]. rules: fail 'missing_https_unsub' if no https:// in list_unsub, 'missing_oneclick_hdr' if list_unsub_post!='List-Unsubscribe=One-Click', 'dkim_unaligned' if !dkim_aligned, 'missing_footer_addr' if none/- or len<8, 'missing_footer_unsub' if !footer_unsub_link; rfc8058_pass=(fail_count==0).\ncx-creative-winrate-cost-calc (Ad creative test log (production cost, spend, CPA vs control) to creative ROI): needs tests winners prod_usd rev_usd. err=bad_input|bad_shape. out={win_bps,net_usd,roi_bps,profitable=boolean} dom:tests in [1..5000],winners in [0..5000],prod_usd in [1..5000000],rev_usd in [0..50000000] inv_if:(winners>tests) calc:{win_bps=div_he((10000*winners),tests),net_usd=(rev_usd-prod_usd),roi_bps=div_he((10000*(rev_usd-prod_usd)),prod_usd),profitable=(0<(rev_usd-prod_usd))}\ncx-email-ab-ztest-winner (Subject-line / CTA A/B holdout email metrics to statistical winner & roll-out): needs sent_a click_a sent_b click_b. err=bad_input|bad_shape. out={ctr_a_bps,ctr_b_bps,lift_bps,b_leads=boolean} dom:sent_a in [100..10000000],click_a in [0..10000000],sent_b in [100..10000000],click_b in [0..10000000] inv_if:(click_a>sent_a)|(click_b>sent_b) calc:{ctr_a_bps=div_he((10000*click_a),sent_a),ctr_b_bps=div_he((10000*click_b),sent_b),lift_bps=(div_he((10000*click_b),sent_b)-div_he((10000*click_a),sent_a)),b_leads=(div_he((10000*click_b),sent_b)>div_he((10000*click_a),sent_a))}\ncx-email-cta-utm-200-audit (Scheduled email campaign HTML links + probe table to UTM & 404 pre-send check): needs cta_table. err=bad_input|bad_shape. out={cta_count,broken_ctas=[string],missing_utm_ctas=[string],insecure_ctas=[string],send_ready=boolean} dom:cta_table ';'-separated 'cta_id|http_code(100..599)|http(s)://url' ASCII [1..2000]. rules: reject dup cta_id; broken_ctas=sorted ids with http_code!=200; missing_utm_ctas=sorted ids lacking non-empty utm_source, utm_medium, or utm_campaign; insecure_ctas=sorted ids using http://; send_ready=(all 3 lists empty).\ncx-email-drip-dag-validator (Lifecycle email automation workflow JSON to reachability & cycle-free DAG QA): needs steps reached cycles. err=bad_input|bad_shape. out={orphan_steps,reach_bps,dag_clean=boolean} dom:steps in [1..2000],reached in [0..2000],cycles in [0..2000] inv_if:(reached>steps) calc:{orphan_steps=(steps-reached),reach_bps=div_he((10000*reached),steps),dag_clean=((0==(steps-reached)) and (0==cycles))}\ncx-email-html-inline-alt-lint (Marketing HTML email template to 600px table, alt-text & zero-script lint): needs tpl_spec. err=bad_input|bad_shape. out={max_table_px,missing_alt_imgs=[string],failed_checks=[string],template_ok=boolean} dom:tpl_spec ';'-separated 'table|width=px(100..2000)' (>=1), 'img|id|alt=text', or 'tag|name' ASCII [1..2000]. rules: max_table_px=max table width; missing_alt_imgs=sorted img ids with empty/'-' alt; fail 'wide_table' if max_table_px>600, 'missing_alt' if missing_alt_imgs non-empty, 'disallowed_script' if any tag in script/iframe/form; template_ok=(failed_checks empty).\ncx-pdf-xrobots-canonical-qa (Indexed PDF spec-sheets & whitepapers HTTP dump to X-Robots-Tag & canonical QA): needs pdfs xrob_ok canon_ok. err=bad_input|bad_shape. out={missing_xrobots,missing_canon,canon_bps,pdf_seo_ok=boolean} dom:pdfs in [1..50000],xrob_ok in [0..50000],canon_ok in [0..50000] inv_if:(xrob_ok>pdfs)|(canon_ok>pdfs) calc:{missing_xrobots=(pdfs-xrob_ok),missing_canon=(pdfs-canon_ok),canon_bps=div_he((10000*canon_ok),pdfs),pdf_seo_ok=((0==(pdfs-xrob_ok)) and (0==(pdfs-canon_ok)))}\ncx-podcast-adread-ts-attrib (Sponsored podcast episode transcripts + ad-buy sheet to read-duration & link QA): needs bought_s read_s cta_hits. err=bad_input|bad_shape. out={shortfall_sec,delivery_bps,needs_makegood=boolean} dom:bought_s in [15..300],read_s in [0..600],cta_hits in [0..20] calc:{shortfall_sec=max(0,(bought_s-read_s)),delivery_bps=div_he((10000*read_s),bought_s),needs_makegood=((5<max(0,(bought_s-read_s))) or (0==cta_hits))}\ncx-ppc-matchtype-overlap-qa (Search campaign keyword export to cross-adgroup duplicate & cannibalization QA): needs keywords dup_kws neg_gaps. err=bad_input|bad_shape. out={clean_keywords,overlap_bps,no_cannibal=boolean} dom:keywords in [1..100000],dup_kws in [0..100000],neg_gaps in [0..100000] inv_if:(dup_kws>keywords)|(neg_gaps>keywords) calc:{clean_keywords=max(0,((keywords-dup_kws)-neg_gaps)),overlap_bps=div_he((10000*dup_kws),keywords),no_cannibal=((0==dup_kws) and (0==neg_gaps))}\ncx-pref-center-topic-sync (User preference-center opt-ins vs ESP list memberships to topic-consent diff): needs users drift_add drift_sub. err=bad_input|bad_shape. out={drift_total,synced_users,sync_bps,consent_synced=boolean} dom:users in [1..1000000],drift_add in [0..1000000],drift_sub in [0..1000000] inv_if:((drift_add+drift_sub)>users) calc:{drift_total=(drift_add+drift_sub),synced_users=(users-(drift_add+drift_sub)),sync_bps=div_he((10000*(users-(drift_add+drift_sub))),users),consent_synced=(0==(drift_add+drift_sub))}\ncx-press-release-ap-embargo (Draft press release text + fact sheet to AP dateline, embargo UTC & quote QA): needs words quotes emb_hrs. err=bad_input|bad_shape. out={over_words,embargo_mins,ap_ready=boolean} dom:words in [50..5000],quotes in [0..50],emb_hrs in [0..720] calc:{over_words=max(0,(words minus 800)),embargo_mins=(60*emb_hrs),ap_ready=((0==max(0,(words minus 800))) and (2<=quotes))}\ncx-product-rating-schema-qa (PDP AggregateRating JSON-LD vs verified review database counts to drift audit): needs ld_count db_count ld_x100 db_x100. err=bad_input|bad_shape. out={count_drift,score_drift_x100,count_drift_bps,rating_ties=boolean} dom:ld_count in [1..1000000],db_count in [1..1000000],ld_x100 in [100..500],db_x100 in [100..500] calc:{count_drift=abs((ld_count-db_count)),score_drift_x100=abs((ld_x100-db_x100)),count_drift_bps=div_he((10000*abs((ld_count-db_count))),db_count),rating_ties=((0==abs((ld_count-db_count))) and (5>=abs((ld_x100-db_x100))))}\ncx-pseo-thin-dup-shingle-qa (Programmatic SEO landing pages text dump to 5-gram Jaccard dup & word-count QA): needs shared_5g union_5g word_cnt. err=bad_input|bad_shape. out={jaccard_bps,is_thin=boolean,is_dup=boolean,indexable=boolean} dom:shared_5g in [0..100000],union_5g in [1..200000],word_cnt in [1..50000] inv_if:(shared_5g>union_5g) calc:{jaccard_bps=div_he((10000*shared_5g),union_5g),is_thin=(300>word_cnt),is_dup=(5000<=div_he((10000*shared_5g),union_5g)),indexable=((not (300>word_cnt)) and (not (5000<=div_he((10000*shared_5g),union_5g))))}\ncx-push-payload-bytes-deeplink (Mobile push campaign JSON payloads to APNs/FCM 4KB byte cap & deep-link lint): needs pay_bytes links valid_dl. err=bad_input|bad_shape. out={over_bytes,headroom_bytes,push_valid=boolean} dom:pay_bytes in [1..20000],links in [1..50],valid_dl in [0..50] inv_if:(valid_dl>links) calc:{over_bytes=max(0,(pay_bytes minus 4096)),headroom_bytes=max(0,(4096-pay_bytes)),push_valid=((0==max(0,(pay_bytes minus 4096))) and (valid_dl==links))}\ncx-referral-self-fraud-audit (Customer referral signups log to self-referral IP, card & email-alias block): needs signups ip_hits card_hits alias_hits. err=bad_input|bad_shape. out={flag_signals,blocked_signups,fraud_bps,clean_batch=boolean} dom:signups in [1..100000],ip_hits in [0..100000],card_hits in [0..100000],alias_hits in [0..100000] inv_if:(ip_hits>signups)|(card_hits>signups)|(alias_hits>signups) calc:{flag_signals=((ip_hits+card_hits)+alias_hits),blocked_signups=min(signups,((ip_hits+card_hits)+alias_hits)),fraud_bps=div_he((10000*min(signups,((ip_hits+card_hits)+alias_hits))),signups),clean_batch=(0==((ip_hits+card_hits)+alias_hits))}\ncx-robots-txt-precedence-qa (Site robots.txt file + critical URL test suite to crawl-allow/block matrix): needs urls crit_ok priv_blk. err=bad_input|bad_shape. out={misrouted_urls,pass_bps,robots_pass=boolean} dom:urls in [1..50000],crit_ok in [0..50000],priv_blk in [0..50000] inv_if:((crit_ok+priv_blk)>urls) calc:{misrouted_urls=((urls-crit_ok)-priv_blk),pass_bps=div_he((10000*(crit_ok+priv_blk)),urls),robots_pass=(0==((urls-crit_ok)-priv_blk))}",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "app-store-aso-lint",
+          "cac-ltv-payback-calc",
+          "cx-ad-campaign-naming-lint",
+          "cx-agency-media-fee-invoice-tie",
+          "cx-canspam-footer-header-lint",
+          "cx-creative-winrate-cost-calc",
+          "cx-email-ab-ztest-winner",
+          "cx-email-cta-utm-200-audit",
+          "cx-email-drip-dag-validator",
+          "cx-email-html-inline-alt-lint",
+          "cx-pdf-xrobots-canonical-qa",
+          "cx-podcast-adread-ts-attrib",
+          "cx-ppc-matchtype-overlap-qa",
+          "cx-pref-center-topic-sync",
+          "cx-press-release-ap-embargo",
+          "cx-product-rating-schema-qa",
+          "cx-pseo-thin-dup-shingle-qa",
+          "cx-push-payload-bytes-deeplink",
+          "cx-referral-self-fraud-audit",
+          "cx-robots-txt-precedence-qa"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"app-store-aso-lint\",\"fields\":{}}",
+    "{\"workflow\":\"cx-robots-txt-precedence-qa\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: App Store / Google Play listing draft to exact character & keyword lint\nReference parameters:\n- title_len: 30\n- sub_len: 30\n- kw_len: 100"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: Ad creative test log (production cost, spend, CPA vs control) to creative ROI\nReference parameters:\n- tests: 30\n- winners: 9\n- prod_usd: 10000\n- rev_usd: 25000"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "app-store-aso-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "title_over": {
+            "type": "integer"
+          },
+          "subtitle_over": {
+            "type": "integer"
+          },
+          "keyword_over": {
+            "type": "integer"
+          },
+          "aso_pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "title_over",
+          "subtitle_over",
+          "keyword_over",
+          "aso_pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "app-store-aso-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "app-store-aso-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cac-ltv-payback-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "cac_usd": {
+            "type": "integer"
+          },
+          "gm_arpu_usd": {
+            "type": "integer"
+          },
+          "payback_months": {
+            "type": "integer"
+          },
+          "ltv_36m_usd": {
+            "type": "integer"
+          },
+          "healthy_ratio": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "cac_usd",
+          "gm_arpu_usd",
+          "payback_months",
+          "ltv_36m_usd",
+          "healthy_ratio"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cac-ltv-payback-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cac-ltv-payback-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-ad-campaign-naming-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "naming_issues": {
+            "type": "integer"
+          },
+          "pass_bps": {
+            "type": "integer"
+          },
+          "taxonomy_clean": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "naming_issues",
+          "pass_bps",
+          "taxonomy_clean"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-ad-campaign-naming-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-ad-campaign-naming-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-agency-media-fee-invoice-tie"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "expected_fee_usd": {
+            "type": "integer"
+          },
+          "variance_usd": {
+            "type": "integer"
+          },
+          "invoice_ties": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "expected_fee_usd",
+          "variance_usd",
+          "invoice_ties"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-agency-media-fee-invoice-tie"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-agency-media-fee-invoice-tie"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-canspam-footer-header-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "failed_checks": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "fail_count": {
+            "type": "integer"
+          },
+          "rfc8058_pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "failed_checks",
+          "fail_count",
+          "rfc8058_pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-canspam-footer-header-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-canspam-footer-header-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-creative-winrate-cost-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "win_bps": {
+            "type": "integer"
+          },
+          "net_usd": {
+            "type": "integer"
+          },
+          "roi_bps": {
+            "type": "integer"
+          },
+          "profitable": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "win_bps",
+          "net_usd",
+          "roi_bps",
+          "profitable"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-creative-winrate-cost-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-creative-winrate-cost-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-email-ab-ztest-winner"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "ctr_a_bps": {
+            "type": "integer"
+          },
+          "ctr_b_bps": {
+            "type": "integer"
+          },
+          "lift_bps": {
+            "type": "integer"
+          },
+          "b_leads": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "ctr_a_bps",
+          "ctr_b_bps",
+          "lift_bps",
+          "b_leads"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-email-ab-ztest-winner"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-email-ab-ztest-winner"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-email-cta-utm-200-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "cta_count": {
+            "type": "integer"
+          },
+          "broken_ctas": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "missing_utm_ctas": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "insecure_ctas": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "send_ready": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "cta_count",
+          "broken_ctas",
+          "missing_utm_ctas",
+          "insecure_ctas",
+          "send_ready"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-email-cta-utm-200-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-email-cta-utm-200-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-email-drip-dag-validator"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "orphan_steps": {
+            "type": "integer"
+          },
+          "reach_bps": {
+            "type": "integer"
+          },
+          "dag_clean": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "orphan_steps",
+          "reach_bps",
+          "dag_clean"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-email-drip-dag-validator"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-email-drip-dag-validator"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-email-html-inline-alt-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "max_table_px": {
+            "type": "integer"
+          },
+          "missing_alt_imgs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "failed_checks": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "template_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "max_table_px",
+          "missing_alt_imgs",
+          "failed_checks",
+          "template_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-email-html-inline-alt-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-email-html-inline-alt-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-pdf-xrobots-canonical-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "missing_xrobots": {
+            "type": "integer"
+          },
+          "missing_canon": {
+            "type": "integer"
+          },
+          "canon_bps": {
+            "type": "integer"
+          },
+          "pdf_seo_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing_xrobots",
+          "missing_canon",
+          "canon_bps",
+          "pdf_seo_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-pdf-xrobots-canonical-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-pdf-xrobots-canonical-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-podcast-adread-ts-attrib"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "shortfall_sec": {
+            "type": "integer"
+          },
+          "delivery_bps": {
+            "type": "integer"
+          },
+          "needs_makegood": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "shortfall_sec",
+          "delivery_bps",
+          "needs_makegood"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-podcast-adread-ts-attrib"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-podcast-adread-ts-attrib"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-ppc-matchtype-overlap-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "clean_keywords": {
+            "type": "integer"
+          },
+          "overlap_bps": {
+            "type": "integer"
+          },
+          "no_cannibal": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "clean_keywords",
+          "overlap_bps",
+          "no_cannibal"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-ppc-matchtype-overlap-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-ppc-matchtype-overlap-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-pref-center-topic-sync"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "drift_total": {
+            "type": "integer"
+          },
+          "synced_users": {
+            "type": "integer"
+          },
+          "sync_bps": {
+            "type": "integer"
+          },
+          "consent_synced": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "drift_total",
+          "synced_users",
+          "sync_bps",
+          "consent_synced"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-pref-center-topic-sync"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-pref-center-topic-sync"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-press-release-ap-embargo"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "over_words": {
+            "type": "integer"
+          },
+          "embargo_mins": {
+            "type": "integer"
+          },
+          "ap_ready": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "over_words",
+          "embargo_mins",
+          "ap_ready"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-press-release-ap-embargo"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-press-release-ap-embargo"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-product-rating-schema-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "count_drift": {
+            "type": "integer"
+          },
+          "score_drift_x100": {
+            "type": "integer"
+          },
+          "count_drift_bps": {
+            "type": "integer"
+          },
+          "rating_ties": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "count_drift",
+          "score_drift_x100",
+          "count_drift_bps",
+          "rating_ties"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-product-rating-schema-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-product-rating-schema-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-pseo-thin-dup-shingle-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "jaccard_bps": {
+            "type": "integer"
+          },
+          "is_thin": {
+            "type": "boolean"
+          },
+          "is_dup": {
+            "type": "boolean"
+          },
+          "indexable": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "jaccard_bps",
+          "is_thin",
+          "is_dup",
+          "indexable"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-pseo-thin-dup-shingle-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-pseo-thin-dup-shingle-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-push-payload-bytes-deeplink"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "over_bytes": {
+            "type": "integer"
+          },
+          "headroom_bytes": {
+            "type": "integer"
+          },
+          "push_valid": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "over_bytes",
+          "headroom_bytes",
+          "push_valid"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-push-payload-bytes-deeplink"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-push-payload-bytes-deeplink"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-referral-self-fraud-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "flag_signals": {
+            "type": "integer"
+          },
+          "blocked_signups": {
+            "type": "integer"
+          },
+          "fraud_bps": {
+            "type": "integer"
+          },
+          "clean_batch": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "flag_signals",
+          "blocked_signups",
+          "fraud_bps",
+          "clean_batch"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-referral-self-fraud-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-referral-self-fraud-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-robots-txt-precedence-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "misrouted_urls": {
+            "type": "integer"
+          },
+          "pass_bps": {
+            "type": "integer"
+          },
+          "robots_pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "misrouted_urls",
+          "pass_bps",
+          "robots_pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-robots-txt-precedence-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "cx-robots-txt-precedence-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}
