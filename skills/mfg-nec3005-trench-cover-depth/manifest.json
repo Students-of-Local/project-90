@@ -1,0 +1,2192 @@
+{
+  "id": "mfg-nec3005-trench-cover-depth",
+  "name": "mfg-nec3005-trench-cover-depth",
+  "title": "Construction Trades Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "construction-trades",
+  "version": "1.0.0",
+  "fulfills": [
+    "mfg-nec3005-trench-cover-depth",
+    "mfg-nec310-ampacity-derate-calc",
+    "mfg-nec392-cable-tray-fill-wt",
+    "mfg-nec430-motor-branch-ocpd",
+    "mfg-nec450-transformer-ocpd-kva",
+    "mfg-nec500-class1-div12-bom-qa",
+    "mfg-nec590-temp-jobsite-power",
+    "mfg-nec625-evse-load-mgmt-calc",
+    "mfg-nec690-pv-rapid-shutdown-qa",
+    "mfg-nfpa13-sprinkler-kfactor-qa",
+    "mfg-nfpa54-combustion-air-free",
+    "mfg-nfpa72-nac-vdrop-battery-ah",
+    "mfg-nfpa780-lightning-prot-qa",
+    "mfg-nfrc-window-iecc-envelope",
+    "mfg-ocip-ccip-wrap-payroll-tie",
+    "mfg-ppi-enr-escalation-adjust",
+    "mfg-precon-crack-survey-index",
+    "mfg-proctor-nuclear-density-qa",
+    "mfg-radiant-pex-loop-manifold",
+    "mfg-rebar-bar-schedule-tonnage"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "construction-trades",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 1024,
+  "think": true,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 1024,
+    "think": true
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\nmfg-nec3005-trench-cover-depth (Underground wiring methods + surface cover types to NEC 300.5 burial depth QA): needs wiring surface gfci cover_in. err=bad_cover|bad_gfci|bad_shape|bad_surface|bad_wiring. out={min_cover_in,adequate=boolean,margin_in} dom:cover_in in [0..120],wiring in {rmc,pvc,direct},surface in {normal,driveway,highway,slab},gfci bool rules: base min_cover_in rmc=6,pvc=18,direct=24; raise to >=24 for highway, >=12 for slab; if driveway+direct -> 12 if gfci else 18; if gfci+direct+normal cap at 12; adequate=(cover_in>=m), margin_in=cover_in-m.\nmfg-nec310-ampacity-derate-calc (Circuit amps, ambient C, rooftop offset & bundle count to NEC 310.16 AWG): needs amps ambient_c rooftop conductors. err=bad_amb|bad_amps|bad_cond|bad_roof|bad_shape|no_awg. out={awg=string|null,base_ampacity,derated_ampacity,temp_pct,adj_pct,effective_c} dom:amps in [1..2000],ambient_c in [-20..80],conductors in [1..100],rooftop bool rules: effective_c=ambient_c+(33 if rooftop else 0); temp_pct by <=30:100,35:94,40:88,45:82,50:75,55:67,60:61,65:58,70:50,75:47,80:40,85:35,else 30; adj_pct by cond <=3:100,6:80,9:70,20:50,30:45,40:40,else 35; pick first AWG from (14:15,12:20,10:30,8:40,6:55,4:70,3:85,2:95,1:110,1/0:125,2/0:145,3/0:165,4/0:195,250:215,300:240,350:260,400:285,500:320,600:355,700:380,750:400,1000:545) with div_he(base*tp*ap,10000)>=amps else no_awg.\nmfg-nec392-cable-tray-fill-wt (Tray cable ODs, lb/ft & counts to NEC 392 cross-sectional fill & rung load): needs ods counts wts tray width_in single. err=bad_item|bad_len|bad_list|bad_shape|bad_single|bad_tray|bad_width. out={od_sum_mils,area_mils2,weight_x100,dia_ok=boolean,area_ok=boolean,wt_ok=boolean,ok=boolean} dom:width_in in [4..36],lists len [1..20] equal len,ods in [100..5000],counts in [1..100],wts in [0..10000],single bool rules: tray cap {8A:800,12A:1200,20A:2000,8C:800,12C:1200,20C:2000}; sum od*ct, ct*div_he(785*od*od,1000), ct*wt; dia_ok=(not single or od_sum<=width*1000); area_ok=(area<=width*(600000 if single else 500000)); wt_ok=(wt<=cap); ok=all 3.\nmfg-nec430-motor-branch-ocpd (Motor HP, voltage, phase & code letter to NEC 430 FLC, conductor & breaker): needs hp voltage phase code_letter. err=bad_code|bad_hp|bad_phase|bad_shape|bad_volt|no_awg|no_flc|no_ocpd. out={flc_x10,wire_x10,overload_x10,ocpd_a,awg=string|null,overload_pct} dom:voltage in [100..700],phase in {1,3},hp in {1,1.5,2,3,5,7.5,10,15,20,25,30,40,50,60,75,100,125,150,200},code_letter A..V (no I/O/Q) rules: lookup NEC 430 flc_x10 for (phase,voltage,hp) else no_flc; wire_x10=div_he(flc*125,100), opct=115 for hp '1' else 125, overload_x10=div_he(flc*opct,100); ocpd_a=first std rating >=div_he(flc*250,100) divided by 10 (no_ocpd); awg=first conductor >=wire_x10 (no_awg).\nmfg-nec450-transformer-ocpd-kva (Three-phase/single-phase transformer kVA & V to NEC 450.3 primary/sec OCPD): needs kva primary_v secondary_v phase. err=bad_kva|bad_phase|bad_pv|bad_shape|bad_sv|no_ocpd. out={primary_fla_x10,secondary_fla_x10,primary_ocpd_a,secondary_ocpd_a,primary_pct,secondary_pct,primary_250_x10} dom:kva in [1..100000],primary_v,secondary_v in [120..69000],phase in {1,3} rules: if phase 1 fla=div_he(kva*10000,v) else div_he(kva*10000000,v*1732); ppct=300 if pfla<20 else (167 if pfla<90 else 125); spct=125 if sfla>=90 else 167; pick first std OCPD >=div_he(fla*pct,100) //10 (no_ocpd); primary_250_x10=div_he(pfla*250,100).\nmfg-nec500-class1-div12-bom-qa (Hazardous location (Class I/II Div 1/2) wiring BOM to EYS seal & IS barrier QA): needs hazard_class seal_distance_in nema_rating conduits_sealed conduits_required bonding_ok. err=bad_bonding_ok|bad_conduits_required|bad_conduits_sealed|bad_hazard_class|bad_nema_rating|bad_payload|bad_seal_distance_in|bad_shape|constraint_failed. out={verified=boolean} dom:seal_distance_in in [0..120],conduits_sealed in [0..200],conduits_required in [1..200],bonding_ok in [0..1] inv_if:(hazard_class not in {class1_div1|class1_div2|class2_div1|class2_div2})|(nema_rating not in {nema_7|nema_9})|(18<seal_distance_in)|(conduits_sealed<conduits_required)|(1!=bonding_ok)|(hc.startswith('class1') and ('nema_7'!=nema_rating))|(hc.startswith('class2') and ('nema_9'!=nema_rating)) calc:{verified=True}\nmfg-nec590-temp-jobsite-power (Jobsite temporary power spider-boxes, cord runs & tools to NEC 590 GFCI audit): needs receptacles gfci_receptacles cord_ampacity_a load_a vdrop_pct_x100 support_ok. err=bad_cord_ampacity_a|bad_gfci_receptacles|bad_load_a|bad_payload|bad_receptacles|bad_shape|bad_support_ok|bad_vdrop_pct_x100|constraint_failed. out={verified=boolean} dom:receptacles in [1..500],gfci_receptacles in [0..500],cord_ampacity_a in [1..400],load_a in [0..400],vdrop_pct_x100 in [0..5000],support_ok in [0..1] inv_if:(gfci_receptacles!=receptacles)|(load_a>cord_ampacity_a)|(500<vdrop_pct_x100)|(1!=support_ok) calc:{verified=True}\nmfg-nec625-evse-load-mgmt-calc (EV charger bank counts + site service headroom to NEC 625.42 EMS amp limits): needs num_chargers charger_amps breaker_amps service_amps existing_load_amps alms_cap_amps. err=bad_alms_cap_amps|bad_breaker_amps|bad_charger_amps|bad_existing_load_amps|bad_num_chargers|bad_payload|bad_service_amps|bad_shape|constraint_failed. out={verified=boolean} dom:num_chargers in [1..100],charger_amps in [1..400],breaker_amps in [1..400],service_amps in [1..4000],existing_load_amps in [0..4000],alms_cap_amps in [0..4000] inv_if:((4*breaker_amps)<(5*charger_amps))|(alms_cap_amps>(num_chargers*charger_amps))|((existing_load_amps+alms_cap_amps)>service_amps) calc:{verified=True}\nmfg-nec690-pv-rapid-shutdown-qa (Rooftop solar PV string specs + inverter ratings to NEC 690.7/690.8/690.12 QA): needs panels voc_x10 vmax_x10 isc_x10 cond_a ocpd_a bus_a main_a pv_a rsd_s. err=bad_bus_a|bad_cond_a|bad_isc_x10|bad_main_a|bad_ocpd_a|bad_panels|bad_payload|bad_pv_a|bad_rsd_s|bad_shape|bad_vmax_x10|bad_voc_x10|constraint_failed. out={verified=boolean} dom:panels in [1..100],voc_x10 in [1..100000],vmax_x10 in [1..100000],isc_x10 in [1..100000],cond_a in [1..4000],ocpd_a in [1..4000],bus_a in [1..4000],main_a in [1..4000],pv_a in [1..4000],rsd_s in [0..1000] inv_if:((panels*voc_x10)>vmax_x10)|((1000*cond_a)<(156*isc_x10))|((1000*ocpd_a)<(156*isc_x10))|((100*(main_a+pv_a))>(120*bus_a))|(30<rsd_s) calc:{verified=True}\nmfg-nfpa13-sprinkler-kfactor-qa (Fire sprinkler branch layout + K-factor & hazard density to residual PSI check): needs heads k_x10 p_x100 req_q_x10 hazen_loss_x100 elev_loss_x100 supply_x100 resid_x100. err=bad_elev_loss_x100|bad_hazen_loss_x100|bad_heads|bad_k_x10|bad_p_x100|bad_payload|bad_req_q_x10|bad_resid_x100|bad_shape|bad_supply_x100|constraint_failed. out={verified=boolean} dom:heads in [1..100],k_x10 in [10..1000],p_x100 in [1..100000],req_q_x10 in [1..1000000],hazen_loss_x100 in [0..100000],elev_loss_x100 in [0..100000],supply_x100 in [1..100000],resid_x100 in [0..100000] inv_if:(((k_x10*k_x10)*p_x100)<((100*req_q_x10)*req_q_x10))|(supply_x100<((hazen_loss_x100+elev_loss_x100)+resid_x100)) calc:{verified=True}\nmfg-nfpa54-combustion-air-free (Furnace/boiler BTU inputs + room volume to NFPA 54 combustion-air louver area): needs btu_per_hr room_volume_cuft. err=bad_field|bad_input|bad_shape. out={required_volume_cuft,volume_ok=boolean,indoor_louver_sqin_1000,outdoor_louver_sqin_2000,outdoor_louver_sqin_4000} dom:btu_per_hr in [1..10000000],room_volume_cuft in [1..100000000] calc:{required_volume_cuft=div_he((50*btu_per_hr) by 1000),volume_ok=((1000*room_volume_cuft)>=(50*btu_per_hr)),indoor_louver_sqin_1000=div_he(btu_per_hr by 1000),outdoor_louver_sqin_2000=div_he(btu_per_hr by 2000),outdoor_louver_sqin_4000=div_he(btu_per_hr by 4000)}\nmfg-nfpa72-nac-vdrop-battery-ah (Fire alarm horn/strobe circuit + FACP specs to NFPA 72 battery Ah & V-drop): needs supervisory_ma alarm_ma alarm_minutes supply_voltage_mv wire_resistance_ohm. err=bad_field|bad_input|bad_shape. out={battery_mah,battery_ah,eol_voltage_mv,voltage_ok=boolean} dom:supervisory_ma in [0..100000],alarm_ma in [0..100000],alarm_minutes in [1..60],supply_voltage_mv in [16000..60000],wire_resistance_ohm in [0..100000] inv_if:((5!=alarm_minutes) and (15!=alarm_minutes)) calc:{battery_mah=div_he((6*((60*(24*supervisory_ma))+(alarm_ma*alarm_minutes))) by 300),battery_ah=div_he((6*((60*(24*supervisory_ma))+(alarm_ma*alarm_minutes))) by 300000),eol_voltage_mv=(supply_voltage_mv-(alarm_ma*wire_resistance_ohm)),voltage_ok=(16000<=(supply_voltage_mv-(alarm_ma*wire_resistance_ohm)))}\nmfg-nfpa780-lightning-prot-qa (Roof parapet geometry & down-conductor spacing to NFPA 780 rolling-sphere QA): needs perimeter_ft perimeter_terminals ridge_ft ridge_terminals down_conductors ground_bonded. err=bad_field|bad_input|bad_shape. out={perimeter_spacing_ft,ridge_spacing_ft,down_spacing_ft,perimeter_ok=boolean,ridge_ok=boolean,down_count_ok=boolean,down_spacing_ok=boolean,ground_bonded_ok=boolean,overall_ok=boolean} dom:perimeter_ft in [1..1000000],perimeter_terminals in [1..100000],ridge_ft in [0..1000000],ridge_terminals in [1..100000],down_conductors in [1..100000] calc:{perimeter_spacing_ft=div_he(perimeter_ft,perimeter_terminals),ridge_spacing_ft=div_he(ridge_ft,ridge_terminals),down_spacing_ft=div_he(perimeter_ft,down_conductors),perimeter_ok=(perimeter_ft<=(20*perimeter_terminals)),ridge_ok=(ridge_ft<=(25*ridge_terminals)),down_count_ok=(2<=down_conductors),down_spacing_ok=(perimeter_ft<=(100*down_conductors)),ground_bonded_ok=bool(ground_bonded),overall_ok=((perimeter_ft<=(20*perimeter_terminals)) and (ridge_ft<=(25*ridge_terminals)) and (2<=down_conductors) and (perimeter_ft<=(100*down_conductors)) and bool(ground_bonded))}\nmfg-nfrc-window-iecc-envelope (Window/door schedule NFRC U-factor & SHGC CSV to IECC climate-zone audit): needs climate_zone opt=fenestration fenestration_csv alt=fenestration/fenestration_csv. err=bad_csv|bad_fenestration|bad_field|bad_input|bad_shape. out={climate_zone,row_count,total_area_sqft,weighted_u_milli,weighted_shgc_milli,u_limit_milli,shgc_limit_milli,u_ok=boolean,shgc_ok=boolean,overall_ok=boolean} dom:climate_zone in [1..8],fenestration 1..50 rows,area_sqft in [1..10**6],u_milli in [1..2000],shgc_milli in [0..1000] rules: parse JSON tuples or CSV (area_sqft,u_milli,shgc_milli); weighted_u=div_he(sum(a*u),sum(a)), weighted_shgc=div_he(sum(a*s),sum(a)); u_limit 1..3:1200, 4:350, 5..8:320; shgc_limit 1..3:250, 4..8:400; u_ok=(wu<=ul), shgc_ok=(ws<=sl), overall_ok=(u_ok and shgc_ok).\nmfg-ocip-ccip-wrap-payroll-tie (Wrap-up OCIP/CCIP monthly sub payroll CSV to GL/WC insurance credit tie-out): needs credit_rate_bps opt=payroll payroll_csv alt=payroll/payroll_csv. err=bad_csv|bad_field|bad_input|bad_payroll|bad_shape. out={class_count,mismatched_classes,field_hours,field_payroll_cents,certified_hours,certified_payroll_cents,reconciled=boolean,credit_cents} dom:credit_rate_bps in [0..10000],payroll 1..50 rows,hours in [0..10**6],payroll_cents in [0..10**11] rules: group by class_code<=20 summing field/certified hours and payroll; count mismatched_classes where fh!=ch or fp!=cp; reconciled=(mismatched==0); credit_cents=div_he(total_certified_payroll*credit_rate_bps,10000).\nmfg-ppi-enr-escalation-adjust (Base-bid material contracts + BLS PPI/ENR index series to escalation claim): needs base_bid_cents unbought_cents index_base index_current deadband_bps. err=bad_input|bad_shape. out={delta_bps,excess_bps,claim_cents,triggered=boolean} dom:base_bid_cents,unbought_cents in [0..10**14],index_base in [1..10**9],index_current in [0..10**9],deadband_bps in [0..10000] rules: unbought_cents<=base_bid_cents; delta_bps=div_he((index_current-index_base)*10000,index_base); excess_bps=max(0,delta_bps-deadband_bps); claim_cents=div_he(unbought_cents*excess_bps,10000) if excess_bps>0 else 0; triggered=(excess_bps>0).\nmfg-precon-crack-survey-index (Pre-construction adjacent-building photo & crack-gauge log to completeness QA): needs demo_date photos. err=bad_input|bad_shape. out={photo_count,issue_count,complete=boolean} dom:photos len [1..100],lat_e6 in [-90e6..90e6],lon_e6 in [-180e6..180e6],gauge_mm_x10 in [1..100000] rules: each photo {parcel_id<=80,lat_e6,lon_e6,gauge_mm_x10,captured_date ISO,witness_signed bool}; issue_count counts photos with captured_date>demo_date or (lat==0 and lon==0) or not witness_signed; complete=(issue_count==0).\nmfg-proctor-nuclear-density-qa (Field nuclear-gauge density & moisture CSV vs lab Proctor to compaction QA): needs mdd_kg_m3 opt_moisture_bp min_compaction_bp opt=samples samples_csv alt=samples/samples_csv. err=bad_input|bad_shape. out={row_count,pass=boolean,fail_count,min_compaction_bp=integer|null,max_abs_moisture_delta_bp} dom:mdd_kg_m3,dry_density in [500..5000],opt_moisture_bp,moisture_bp in [0..100000],min_compaction_bp in [1..20000],samples 1..50 rows rules: reject both JSON and CSV; per sample comp=div_he(dry*10000,mdd), ad=|moist-opt|; fail if comp<min_compaction_bp or ad>200; output row_count, pass=(fail==0), fail_count, min_compaction_bp, max_abs_moisture_delta_bp.\nmfg-radiant-pex-loop-manifold (Room heating loads + PEX spacing to balanced <=300-ft loops & manifold ports): needs room_area_sqft heat_load_btu spacing_in delta_t_f max_loop_ft. err=bad_input|bad_shape. out={loops,total_pipe_ft,loop_length_ft,gpm_milli_per_loop,total_ports} dom:room_area_sqft in [1..10**9],heat_load_btu in [0..10**12],spacing_in in [1..48],delta_t_f in [1..100],max_loop_ft in [1..300] calc:{loops=(((((((12*room_area_sqft)+spacing_in) minus 1)//spacing_in)+max_loop_ft) minus 1)//max_loop_ft),total_pipe_ft=((((12*room_area_sqft)+spacing_in) minus 1)//spacing_in),loop_length_ft=(((((((12*room_area_sqft)+spacing_in) minus 1)//spacing_in)+(((((((12*room_area_sqft)+spacing_in) minus 1)//spacing_in)+max_loop_ft) minus 1)//max_loop_ft)) minus 1)//(((((((12*room_area_sqft)+spacing_in) minus 1)//spacing_in)+max_loop_ft) minus 1)//max_loop_ft)),gpm_milli_per_loop=div_he(div_he((2*heat_load_btu),delta_t_f),(((((((12*room_area_sqft)+spacing_in) minus 1)//spacing_in)+max_loop_ft) minus 1)//max_loop_ft)),total_ports=(2*(((((((12*room_area_sqft)+spacing_in) minus 1)//spacing_in)+max_loop_ft) minus 1)//max_loop_ft))}\nmfg-rebar-bar-schedule-tonnage (Rebar placement list (#3-#11 bars, hooks, lap splices) to CRSI tonnage takeoff): needs bars. err=bad_input|bad_shape. out={placements,bar_count,total_length_ft_milli,weight_milli_lb,milli_tons} dom:bars len [1..50],size in [3..11],length_in in [1..10**7],count in [1..10**6],hooks90/hooks180/splices in [0..1000] rules: weights {3:376,4:668,5:1043,6:1502,7:2044,8:2670,9:3400,10:4303,11:5313}; db=size*125; len_mil=length_in*1000+(12*hooks90+4*hooks180+40*splices)*db; total_length_ft_milli=div_he(sum(len_mil*ct),12); weight_milli_lb=sum(div_he(len_mil*wt[size]*ct,12000)); milli_tons=div_he(weight_milli_lb,2000).",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "mfg-nec3005-trench-cover-depth",
+          "mfg-nec310-ampacity-derate-calc",
+          "mfg-nec392-cable-tray-fill-wt",
+          "mfg-nec430-motor-branch-ocpd",
+          "mfg-nec450-transformer-ocpd-kva",
+          "mfg-nec500-class1-div12-bom-qa",
+          "mfg-nec590-temp-jobsite-power",
+          "mfg-nec625-evse-load-mgmt-calc",
+          "mfg-nec690-pv-rapid-shutdown-qa",
+          "mfg-nfpa13-sprinkler-kfactor-qa",
+          "mfg-nfpa54-combustion-air-free",
+          "mfg-nfpa72-nac-vdrop-battery-ah",
+          "mfg-nfpa780-lightning-prot-qa",
+          "mfg-nfrc-window-iecc-envelope",
+          "mfg-ocip-ccip-wrap-payroll-tie",
+          "mfg-ppi-enr-escalation-adjust",
+          "mfg-precon-crack-survey-index",
+          "mfg-proctor-nuclear-density-qa",
+          "mfg-radiant-pex-loop-manifold",
+          "mfg-rebar-bar-schedule-tonnage"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"mfg-nec3005-trench-cover-depth\",\"fields\":{}}",
+    "{\"workflow\":\"mfg-rebar-bar-schedule-tonnage\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: Underground wiring methods + surface cover types to NEC 300.5 burial depth QA\nReference parameters:\n(empty submission)"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: Rooftop solar PV string specs + inverter ratings to NEC 690.7/690.8/690.12 QA\nReference parameters:\n(empty submission)"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-nec3005-trench-cover-depth"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "min_cover_in": {
+            "type": "integer"
+          },
+          "adequate": {
+            "type": "boolean"
+          },
+          "margin_in": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "min_cover_in",
+          "adequate",
+          "margin_in"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-nec3005-trench-cover-depth"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_cover",
+              "bad_gfci",
+              "bad_shape",
+              "bad_surface",
+              "bad_wiring"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-nec3005-trench-cover-depth"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-nec310-ampacity-derate-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "awg": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "base_ampacity": {
+            "type": "integer"
+          },
+          "derated_ampacity": {
+            "type": "integer"
+          },
+          "temp_pct": {
+            "type": "integer"
+          },
+          "adj_pct": {
+            "type": "integer"
+          },
+          "effective_c": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "awg",
+          "base_ampacity",
+          "derated_ampacity",
+          "temp_pct",
+          "adj_pct",
+          "effective_c"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-nec310-ampacity-derate-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_amb",
+              "bad_amps",
+              "bad_cond",
+              "bad_roof",
+              "bad_shape",
+              "no_awg"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-nec310-ampacity-derate-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-nec392-cable-tray-fill-wt"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "od_sum_mils": {
+            "type": "integer"
+          },
+          "area_mils2": {
+            "type": "integer"
+          },
+          "weight_x100": {
+            "type": "integer"
+          },
+          "dia_ok": {
+            "type": "boolean"
+          },
+          "area_ok": {
+            "type": "boolean"
+          },
+          "wt_ok": {
+            "type": "boolean"
+          },
+          "ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "od_sum_mils",
+          "area_mils2",
+          "weight_x100",
+          "dia_ok",
+          "area_ok",
+          "wt_ok",
+          "ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-nec392-cable-tray-fill-wt"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_item",
+              "bad_len",
+              "bad_list",
+              "bad_shape",
+              "bad_single",
+              "bad_tray",
+              "bad_width"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-nec392-cable-tray-fill-wt"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-nec430-motor-branch-ocpd"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "flc_x10": {
+            "type": "integer"
+          },
+          "wire_x10": {
+            "type": "integer"
+          },
+          "overload_x10": {
+            "type": "integer"
+          },
+          "ocpd_a": {
+            "type": "integer"
+          },
+          "awg": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "overload_pct": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "flc_x10",
+          "wire_x10",
+          "overload_x10",
+          "ocpd_a",
+          "awg",
+          "overload_pct"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-nec430-motor-branch-ocpd"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_code",
+              "bad_hp",
+              "bad_phase",
+              "bad_shape",
+              "bad_volt",
+              "no_awg",
+              "no_flc",
+              "no_ocpd"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-nec430-motor-branch-ocpd"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-nec450-transformer-ocpd-kva"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "primary_fla_x10": {
+            "type": "integer"
+          },
+          "secondary_fla_x10": {
+            "type": "integer"
+          },
+          "primary_ocpd_a": {
+            "type": "integer"
+          },
+          "secondary_ocpd_a": {
+            "type": "integer"
+          },
+          "primary_pct": {
+            "type": "integer"
+          },
+          "secondary_pct": {
+            "type": "integer"
+          },
+          "primary_250_x10": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "primary_fla_x10",
+          "secondary_fla_x10",
+          "primary_ocpd_a",
+          "secondary_ocpd_a",
+          "primary_pct",
+          "secondary_pct",
+          "primary_250_x10"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-nec450-transformer-ocpd-kva"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_kva",
+              "bad_phase",
+              "bad_pv",
+              "bad_shape",
+              "bad_sv",
+              "no_ocpd"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-nec450-transformer-ocpd-kva"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-nec500-class1-div12-bom-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "verified": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "verified"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-nec500-class1-div12-bom-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_bonding_ok",
+              "bad_conduits_required",
+              "bad_conduits_sealed",
+              "bad_hazard_class",
+              "bad_nema_rating",
+              "bad_payload",
+              "bad_seal_distance_in",
+              "bad_shape",
+              "constraint_failed"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-nec500-class1-div12-bom-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-nec590-temp-jobsite-power"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "verified": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "verified"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-nec590-temp-jobsite-power"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_cord_ampacity_a",
+              "bad_gfci_receptacles",
+              "bad_load_a",
+              "bad_payload",
+              "bad_receptacles",
+              "bad_shape",
+              "bad_support_ok",
+              "bad_vdrop_pct_x100",
+              "constraint_failed"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-nec590-temp-jobsite-power"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-nec625-evse-load-mgmt-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "verified": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "verified"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-nec625-evse-load-mgmt-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_alms_cap_amps",
+              "bad_breaker_amps",
+              "bad_charger_amps",
+              "bad_existing_load_amps",
+              "bad_num_chargers",
+              "bad_payload",
+              "bad_service_amps",
+              "bad_shape",
+              "constraint_failed"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-nec625-evse-load-mgmt-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-nec690-pv-rapid-shutdown-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "verified": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "verified"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-nec690-pv-rapid-shutdown-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_bus_a",
+              "bad_cond_a",
+              "bad_isc_x10",
+              "bad_main_a",
+              "bad_ocpd_a",
+              "bad_panels",
+              "bad_payload",
+              "bad_pv_a",
+              "bad_rsd_s",
+              "bad_shape",
+              "bad_vmax_x10",
+              "bad_voc_x10",
+              "constraint_failed"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-nec690-pv-rapid-shutdown-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-nfpa13-sprinkler-kfactor-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "verified": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "verified"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-nfpa13-sprinkler-kfactor-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_elev_loss_x100",
+              "bad_hazen_loss_x100",
+              "bad_heads",
+              "bad_k_x10",
+              "bad_p_x100",
+              "bad_payload",
+              "bad_req_q_x10",
+              "bad_resid_x100",
+              "bad_shape",
+              "bad_supply_x100",
+              "constraint_failed"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-nfpa13-sprinkler-kfactor-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-nfpa54-combustion-air-free"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "required_volume_cuft": {
+            "type": "integer"
+          },
+          "volume_ok": {
+            "type": "boolean"
+          },
+          "indoor_louver_sqin_1000": {
+            "type": "integer"
+          },
+          "outdoor_louver_sqin_2000": {
+            "type": "integer"
+          },
+          "outdoor_louver_sqin_4000": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "required_volume_cuft",
+          "volume_ok",
+          "indoor_louver_sqin_1000",
+          "outdoor_louver_sqin_2000",
+          "outdoor_louver_sqin_4000"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-nfpa54-combustion-air-free"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_field",
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-nfpa54-combustion-air-free"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-nfpa72-nac-vdrop-battery-ah"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "battery_mah": {
+            "type": "integer"
+          },
+          "battery_ah": {
+            "type": "integer"
+          },
+          "eol_voltage_mv": {
+            "type": "integer"
+          },
+          "voltage_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "battery_mah",
+          "battery_ah",
+          "eol_voltage_mv",
+          "voltage_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-nfpa72-nac-vdrop-battery-ah"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_field",
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-nfpa72-nac-vdrop-battery-ah"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-nfpa780-lightning-prot-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "perimeter_spacing_ft": {
+            "type": "integer"
+          },
+          "ridge_spacing_ft": {
+            "type": "integer"
+          },
+          "down_spacing_ft": {
+            "type": "integer"
+          },
+          "perimeter_ok": {
+            "type": "boolean"
+          },
+          "ridge_ok": {
+            "type": "boolean"
+          },
+          "down_count_ok": {
+            "type": "boolean"
+          },
+          "down_spacing_ok": {
+            "type": "boolean"
+          },
+          "ground_bonded_ok": {
+            "type": "boolean"
+          },
+          "overall_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "perimeter_spacing_ft",
+          "ridge_spacing_ft",
+          "down_spacing_ft",
+          "perimeter_ok",
+          "ridge_ok",
+          "down_count_ok",
+          "down_spacing_ok",
+          "ground_bonded_ok",
+          "overall_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-nfpa780-lightning-prot-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_field",
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-nfpa780-lightning-prot-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-nfrc-window-iecc-envelope"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "climate_zone": {
+            "type": "integer"
+          },
+          "row_count": {
+            "type": "integer"
+          },
+          "total_area_sqft": {
+            "type": "integer"
+          },
+          "weighted_u_milli": {
+            "type": "integer"
+          },
+          "weighted_shgc_milli": {
+            "type": "integer"
+          },
+          "u_limit_milli": {
+            "type": "integer"
+          },
+          "shgc_limit_milli": {
+            "type": "integer"
+          },
+          "u_ok": {
+            "type": "boolean"
+          },
+          "shgc_ok": {
+            "type": "boolean"
+          },
+          "overall_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "climate_zone",
+          "row_count",
+          "total_area_sqft",
+          "weighted_u_milli",
+          "weighted_shgc_milli",
+          "u_limit_milli",
+          "shgc_limit_milli",
+          "u_ok",
+          "shgc_ok",
+          "overall_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-nfrc-window-iecc-envelope"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_csv",
+              "bad_fenestration",
+              "bad_field",
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-nfrc-window-iecc-envelope"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-ocip-ccip-wrap-payroll-tie"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "class_count": {
+            "type": "integer"
+          },
+          "mismatched_classes": {
+            "type": "integer"
+          },
+          "field_hours": {
+            "type": "integer"
+          },
+          "field_payroll_cents": {
+            "type": "integer"
+          },
+          "certified_hours": {
+            "type": "integer"
+          },
+          "certified_payroll_cents": {
+            "type": "integer"
+          },
+          "reconciled": {
+            "type": "boolean"
+          },
+          "credit_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "class_count",
+          "mismatched_classes",
+          "field_hours",
+          "field_payroll_cents",
+          "certified_hours",
+          "certified_payroll_cents",
+          "reconciled",
+          "credit_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-ocip-ccip-wrap-payroll-tie"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_csv",
+              "bad_field",
+              "bad_input",
+              "bad_payroll",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-ocip-ccip-wrap-payroll-tie"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-ppi-enr-escalation-adjust"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "delta_bps": {
+            "type": "integer"
+          },
+          "excess_bps": {
+            "type": "integer"
+          },
+          "claim_cents": {
+            "type": "integer"
+          },
+          "triggered": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "delta_bps",
+          "excess_bps",
+          "claim_cents",
+          "triggered"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-ppi-enr-escalation-adjust"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-ppi-enr-escalation-adjust"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-precon-crack-survey-index"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "photo_count": {
+            "type": "integer"
+          },
+          "issue_count": {
+            "type": "integer"
+          },
+          "complete": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "photo_count",
+          "issue_count",
+          "complete"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-precon-crack-survey-index"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-precon-crack-survey-index"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-proctor-nuclear-density-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "row_count": {
+            "type": "integer"
+          },
+          "pass": {
+            "type": "boolean"
+          },
+          "fail_count": {
+            "type": "integer"
+          },
+          "min_compaction_bp": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "max_abs_moisture_delta_bp": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "row_count",
+          "pass",
+          "fail_count",
+          "min_compaction_bp",
+          "max_abs_moisture_delta_bp"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-proctor-nuclear-density-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-proctor-nuclear-density-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-radiant-pex-loop-manifold"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "loops": {
+            "type": "integer"
+          },
+          "total_pipe_ft": {
+            "type": "integer"
+          },
+          "loop_length_ft": {
+            "type": "integer"
+          },
+          "gpm_milli_per_loop": {
+            "type": "integer"
+          },
+          "total_ports": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "loops",
+          "total_pipe_ft",
+          "loop_length_ft",
+          "gpm_milli_per_loop",
+          "total_ports"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-radiant-pex-loop-manifold"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-radiant-pex-loop-manifold"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-rebar-bar-schedule-tonnage"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "placements": {
+            "type": "integer"
+          },
+          "bar_count": {
+            "type": "integer"
+          },
+          "total_length_ft_milli": {
+            "type": "integer"
+          },
+          "weight_milli_lb": {
+            "type": "integer"
+          },
+          "milli_tons": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "placements",
+          "bar_count",
+          "total_length_ft_milli",
+          "weight_milli_lb",
+          "milli_tons"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-rebar-bar-schedule-tonnage"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-rebar-bar-schedule-tonnage"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}
