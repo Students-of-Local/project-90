@@ -1,0 +1,2320 @@
+{
+  "id": "mfg-horizontal-circular-curve",
+  "name": "mfg-horizontal-circular-curve",
+  "title": "Architecture Engineering Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "architecture-engineering",
+  "version": "1.0.0",
+  "fulfills": [
+    "mfg-horizontal-circular-curve",
+    "mfg-ibc-ch29-plumbing-fixtures",
+    "mfg-ibc-ch5-allowable-height-area",
+    "mfg-ibc-egress-width-exit-sep",
+    "mfg-ibc-fire-barrier-opening-qa",
+    "mfg-ibc-travel-deadend-path-qa",
+    "mfg-iecc-ua-envelope-tradeoff",
+    "mfg-ieee1547-volt-var-q-curve",
+    "mfg-ieee519-harmonic-tdd-kfactor",
+    "mfg-ieee80-substation-step-touch",
+    "mfg-ro-membrane-recovery-osmotic",
+    "mfg-rusle-soil-loss-silt-fence",
+    "mfg-sabine-rt60-acoustic-calc",
+    "mfg-sanitary-sewer-harmon-peak",
+    "mfg-scrubber-packed-htl-flood",
+    "mfg-tms402-masonry-wall-pm-qa",
+    "mfg-transformer-dga-duval-rogers",
+    "mfg-uav-breguet-stall-wing-load",
+    "mfg-ups-battery-peukert-runtime",
+    "mfg-uscs-aashto-soil-classify"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "architecture-engineering",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 1024,
+  "think": true,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 1024,
+    "think": true
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\nmfg-horizontal-circular-curve: needs delta_deg radius_ft speed_mph e_pct station_pi_ft. err=bad_int|bad_shape. out={T_ft,L_ft,LC_ft,E_ft,M_ft,pc_station_ft,pt_station_ft,chord_deflection_cdeg,runoff_length_ft,design_speed_mph} dom:delta_deg in [1..179],radius_ft in [10..10^5],speed_mph in [5..100],e_pct in [0..12],station_pi_ft in [0..10^6] rules:dr=delta_deg*pi/180;hr=dr/2;half-even:T_ft=round(radius_ft*tan(hr));L_ft=round(radius_ft*dr);LC_ft=round(2*radius_ft*sin(hr));E_ft=round(radius_ft*(1/cos(hr)-1));M_ft=round(radius_ft*(1-cos(hr)));pc_station_ft=station_pi_ft-T_ft;pt_station_ft=pc_station_ft+L_ft;chord_deflection_cdeg=50*delta_deg;runoff_length_ft=48*e_pct;design_speed_mph=speed_mph.\nmfg-ibc-ch29-plumbing-fixtures: needs occupancy male_occ female_occ. err=bad_int|bad_occ|bad_shape. out={male_wc,female_wc,total_wc,max_urinals,lavatories,showers,drinking_fountains,total_occupants} dom:male_occ,female_occ in [0..10^5],occupancy in {A,B,E,F,I,M,R,S,U} rules:ratios (wcr,lavr,shr,fpr): A(125,200,0,500), B(25,40,0,100), E(50,75,0,100), F(50,75,100,100), I(50,75,100,100), M(75,100,0,250), R(20,20,20,100), S(100,100,100,500), U(50,75,0,200). ceil_div(n,r)=0 if n==0 or r==0 else (n+r-1)//r. male_wc=ceil_div(male_occ,wcr);female_wc=ceil_div(female_occ,wcr);total_wc=male_wc+female_wc;max_urinals=(male_wc*2)//3;total_occupants=male_occ+female_occ;lavatories=ceil_div(total_occupants,lavr);showers=ceil_div(total_occupants,shr);drinking_fountains=ceil_div(total_occupants,fpr).\nmfg-ibc-ch5-allowable-height-area: needs construction occupancy frontage_pct street_width_ft sprinklered stories proposed_area_sqft. err=bad_enum|bad_int|bad_shape. out={allowable_stories,allowable_height_ft,base_area_sqft,frontage_increase_pct,sprinkler_factor,allowable_area_sqft,stories_ratio_ppm,area_ratio_ppm,compliant} dom:frontage_pct in [0..100],street_width_ft in [10..200],sprinklered in [0..1],stories in [1..100],proposed_area_sqft in [1..10^7] rules:CT(bs,bh,ba): IA(40,640,10^5),IB(12,180,60000),IIA(12,180,50000),IIB(6,90,30000),IIIA(6,90,30000),IIIB(4,75,20000),IVA(5,80,30000),IVB(4,70,20000),VA(3,60,20000),VB(2,50,12000);OC(sm,hm,am): A(60,70,40),B(100,100,100),E(80,85,80),F(100,100,60),I(60,75,60),M(80,80,80),R(100,95,60),S(90,90,60),U(100,100,80). allowable_stories=max(1,(bs*sm)//100);allowable_height_ft=max(10,(bh*hm)//100);base_area_sqft=(ba*am)//100;frontage_increase_pct=clamp(div_he(max(0,frontage_pct-25)*street_width_ft,30),0,50);sprinkler_factor=3 if sprinklered==1 else 1;allowable_area_sqft=div_he(base_area_sqft*(100+frontage_increase_pct)*sprinkler_factor,100);stories_ratio_ppm=min(10^6,div_he(stories*10^6,allowable_stories));area_ratio_ppm=min(10^6,div_he(proposed_area_sqft*10^6,allowable_area_sqft));compliant=1 if (stories<=allowable_stories and proposed_area_sqft<=allowable_area_sqft) else 0.\nmfg-ibc-egress-width-exit-sep: needs occupant_load sprinklered stair_width_cin door_width_cin exits diagonal_ft exit_sep_ft. err=bad_int|bad_shape. out={stair_required_cin,door_required_cin,stair_ok,door_ok,required_exits,exits_ok,min_exit_sep_ft,sep_ok,compliant} dom:occupant_load in [1..10^5],sprinklered in [0..1],stair_width_cin,door_width_cin in [0..10^5],exits in [1..20],diagonal_ft in [1..10000],exit_sep_ft in [0..10000] rules:stair_required_cin=occupant_load*(20 if sprinklered==1 else 30);door_required_cin=occupant_load*(15 if sprinklered==1 else 20);stair_ok=int(stair_width_cin>=stair_required_cin);door_ok=int(door_width_cin>=door_required_cin);required_exits=1 if <=49 else 2 if <=500 else 3 if <=1000 else 4;exits_ok=int(exits>=required_exits);min_exit_sep_ft=div_he(diagonal_ft,3 if sprinklered==1 else 2);sep_ok=int(exit_sep_ft>=min_exit_sep_ft);compliant=int(stair_ok and door_ok and exits_ok and sep_ok).\nmfg-ibc-fire-barrier-opening-qa: needs wall_rating_hr door_rating_min damper_type damper_rating_min. err=bad_enum|bad_int|bad_rate|bad_shape. out={wall_rating_hr,door_rating_min,door_required_min,door_ok,damper_required_min,damper_ok,compliant} dom:wall_rating_hr in [1..3],door_rating_min,damper_rating_min in {20,45,90,180} (bad_rate),damper_type in {fire,smoke} (bad_enum) rules:door_required_min={1:45,2:90,3:180}[wall_rating_hr];door_ok=int(door_rating_min>=door_required_min);damper_required_min={1:20,2:90,3:180}[wall_rating_hr];damper_ok=int(damper_rating_min>=20) if wall_rating_hr==1 else int(damper_type=='fire' and damper_rating_min>=damper_required_min);compliant=int(door_ok and damper_ok).\nmfg-ibc-travel-deadend-path-qa: needs rooms edges exits sprinklered dead_end_ft common_path_ft. err=bad_input|bad_shape. out={limits={common,travel,dead_end},shortest_ft=object,max_travel_ft,unreachable=[any],checks={common=boolean,travel=boolean,dead_end=boolean},compliant=boolean} dom:len(rooms) in [1..40],len(edges)<=60,len(exits) in [1..10],dead_end_ft,common_path_ft in [0..5000],edge_w in [1..5000] rules:unique room ids<=24;edges [a,b,w] undirected a!=b;unique exits in graph nodes;sprinklered bool. Multi-source Dijkstra from all exits: shortest_ft[r]=dist or -1 for sorted rooms;unreachable=sorted rooms with -1;max_travel_ft=max(dist>=0, default 0). limits=(100,300,50) if sprinklered else (75,200,20). checks: common=(common_path_ft<=limits.common), travel=(not unreachable and max_travel_ft<=limits.travel), dead_end=(dead_end_ft<=limits.dead_end);compliant=all checks true.\nmfg-iecc-ua-envelope-tradeoff: needs climate_zone assemblies baseline_ua_milli. err=bad_input|bad_shape. out={climate_zone,ua_prop_milli,ua_ref_milli,margin_milli,by_kind_milli=object,compliant=boolean} dom:climate_zone in [1..8],baseline_ua_milli in [0..10^12],len(assemblies) in [1..30],area in [1..200000],um in [1..5000] rules:each assembly [kind,area,um] with kind in {roof,wall,slab_edge,fenestration};sum area*um per kind->by_kind_milli (include only kinds with total>0);ua_prop_milli=sum(by_kind_milli);ua_ref_milli=baseline_ua_milli;margin_milli=ua_ref_milli-ua_prop_milli;compliant=(ua_prop_milli<=ua_ref_milli).\nmfg-ieee1547-volt-var-q-curve: needs s_kva p_kw v_milli f_milli v1_milli v2_milli v3_milli v4_milli qmax_kvar f_start_milli f_end_milli p_min_kw. err=bad_input|bad_shape. out={q_kvar,p_kw,within_kva=boolean,curtailed=boolean} dom:s_kva in [1..10^5],p_kw,p_min_kw,qmax_kvar in [0..10^5],v_milli,v1..v4 in [500..1500],f_milli,f_start_milli,f_end_milli in [55000..65000] rules:require v1<v2<=v3<v4, f_start<f_end, p_kw<=s_kva, p_min_kw<=p_kw, qmax_kvar<=s_kva. q_kvar: qmax if v<=v1;div_he(qmax*(v2-v),v2-v1) if v<v2;0 if v<=v3;-div_he(qmax*(v-v3),v4-v3) if v<v4;-qmax if v>=v4. out_p_kw: p_kw if f<=f_start;p_min_kw if f>=f_end;else p_kw-div_he((p_kw-p_min_kw)*(f-f_start),f_end-f_start). within_kva=(out_p_kw^2+q_kvar^2<=s_kva^2);curtailed=(out_p_kw<p_kw).\nmfg-ieee519-harmonic-tdd-kfactor: needs i1_a isc_a il_a harmonics. err=bad_input|bad_shape. out={tdd_tenths_pct,tdd_limit_tenths,individual_violations=[integer],tdd_ok=boolean,individual_ok=boolean,k_factor_x100,k_rating,compliant=boolean} dom:i1_a,il_a in [1..10^5],isc_a in [100..10^7],isc_a>il_a,len(harmonics) in [1..49],h in [2..50],cur in [0..10^5] rules:unique h per [h,cur]. Limits tuple (tdd,h<11,h<17,h<23,h<35,h>=35) by isc/il: <20:(50,40,20,15,6,3);<50:(80,70,35,25,10,5);<100:(120,100,45,40,15,7);<1000:(150,120,55,50,20,10);else (200,150,70,60,25,14). rss_sq=sum(cur^2);tdd_tenths_pct=div_he(isqrt(rss_sq*10^6),il_a);tdd_limit_tenths=lims[0]. For each (h,cur): band lim halved twice (div_he(lim,4)) if h even;add h to sorted individual_violations if div_he(1000*cur,il_a)>lim. tdd_ok=(tdd_tenths_pct<=tdd_limit_tenths);individual_ok=(len(individual_violations)==0);k_factor_x100=div_he(100*(i1_a^2+sum(h^2*cur^2)),i1_a^2+rss_sq);k_rating=first r in (1,4,9,13,20,26,40,50) with 100*r>=k_factor_x100 (else 50);compliant=(tdd_ok and individual_ok).\nmfg-ieee80-substation-step-touch: needs rho_ohmm rho_s_ohmm cs_x1000 tf_ms grid_l_m grid_w_m nx ny n_rods rod_len_m if_a. err=bad_input|bad_shape. out={etouch50_mv,estep50_mv,rg_mohm,gpr_v,em_mv,es_mv,mesh_margin_mv,step_margin_mv,mesh_ok=boolean,step_ok=boolean,compliant=boolean} dom:rho_ohmm,rho_s_ohmm in [10..10^5],cs_x1000 in [100..1000],tf_ms in [10..5000],grid_l_m,grid_w_m in [5..500],nx,ny in [2..60],n_rods in [0..100],rod_len_m in [0..50],if_a in [100..10^5] rules:inv if n_rods>0 and rod_len_m<1. Let L=grid_l_m,W=grid_w_m,lt=nx*W+ny*L+n_rods*rod_len_m,sq=isqrt(20*L*W),rt=isqrt(tf_ms*1000);rg_mohm=div_he(rho_ohmm*1000*(sq+lt),lt*sq);gpr_v=div_he(if_a*rg_mohm,1000);etouch50_mv=div_he((2*10^6+3*cs_x1000*rho_s_ohmm)*58,rt);estep50_mv=div_he((2*10^6+12*cs_x1000*rho_s_ohmm)*58,rt);ki=644+148*max(nx,ny);km=1000+div_he(1000*max(L,W),min(nx,ny)*20);ks=1000+div_he(1000*rod_len_m,max(L,W));em_mv=div_he(rho_ohmm*if_a*km*ki,lt*1000);es_mv=div_he(rho_ohmm*if_a*ks*ki,max(1,lt//2)*1000);mesh_margin_mv=etouch50_mv-em_mv;step_margin_mv=estep50_mv-es_mv;mesh_ok=em_mv<etouch50_mv;step_ok=es_mv<estep50_mv;compliant=mesh_ok and step_ok.\nmfg-ro-membrane-recovery-osmotic: needs tds_mg_l perm_tds_mg_l temp_c area_sqft pressure_psi feed_gpd perm_gpd spec_gfd. err=bad_shape|bad_value. out={osmotic_pressure_psi,net_driving_pressure_psi,recovery_pct,flux_gfd,flux_ok=boolean,salt_rejection_pct} dom:tds_mg_l in [100..50000],perm_tds_mg_l in [0..50000],temp_c in [0..60],area_sqft in [1..10^5],pressure_psi in [50..1500],feed_gpd in [1..2e6],perm_gpd in [0..2e6],spec_gfd in [1..100] rules:bad_value if perm_gpd>feed_gpd or perm_tds_mg_l>tds_mg_l;osmotic_pressure_psi=div_he(tds_mg_l*(temp_c+273)*412,10^7);net_driving_pressure_psi=pressure_psi-osmotic_pressure_psi;recovery_pct=div_he(perm_gpd*100,feed_gpd);flux_gfd=div_he(perm_gpd,area_sqft);flux_ok=flux_gfd<=spec_gfd;salt_rejection_pct=div_he((tds_mg_l-perm_tds_mg_l)*100,tds_mg_l).\nmfg-rusle-soil-loss-silt-fence: needs r_x100 k_x100 ls_x100 c_x100 p_x100 acres fence_ft fence_limit_ft. err=bad_shape|bad_value. out={soil_loss_tons_per_acre_yr_x100,basin_volume_cuft,fence_ok=boolean} dom:r_x100,ls_x100 in [1..10^5],k_x100 in [1..10000],c_x100,p_x100 in [0..100],acres,fence_limit_ft in [1..10^6],fence_ft in [0..10^6] rules:soil_loss_tons_per_acre_yr_x100=div_he(r_x100*k_x100*ls_x100*c_x100*p_x100,10^8);basin_volume_cuft=acres*3600;fence_ok=(fence_ft<=fence_limit_ft).\nmfg-sabine-rt60-acoustic-calc: needs volume_cuft surface_sqft a500_x100 a1000_x100 a2000_x100. err=bad_shape|bad_value. out={rt60_500_s_x100,rt60_1000_s_x100,rt60_2000_s_x100,max_rt60_s_x100,within_ansi=boolean} dom:volume_cuft,surface_sqft in [1..10^7],a500_x100,a1000_x100,a2000_x100 in [1..100] rules:each rt60_f_s_x100=div_he(490*volume_cuft,surface_sqft*af_x100);max_rt60_s_x100=max(rt60_500,rt60_1000,rt60_2000);within_ansi=(max_rt60_s_x100<=60).\nmfg-sanitary-sewer-harmon-peak: needs pipe_diameter_in slope_x1000 opt=sewershed_csv sewershed_rows alt=sewershed_rows/sewershed_csv (both->bad_shape;neither->missing sewershed_rows;null csv->missing sewershed_csv). err=bad_shape|bad_value. out={avg_daily_flow_gpd,groundwater_iii_gpd,harmon_pf_x100,peak_flow_mgd_x1000,velocity_fps_x100,scour_ok=boolean,slope_ok=boolean} dom:pipe_diameter_in in [1..120],slope_x1000 in [0..1000],rows in [1..50],pop,edu in [0..10^7],gw in [0..10^8] rules:sewershed_csv header=(population,edu,groundwater_gpd,active) or sewershed_rows list of [pop,edu,gw,active_bool]. Sum pop,edu,gw over active rows only (need >=1 active row and total_pop>=1 else bad_value). harmon_pf_x100=100+div_he(1400000,4000+isqrt(total_pop*1000));avg_daily_flow_gpd=80*total_pop+200*total_edu+total_gw;groundwater_iii_gpd=total_gw;peak_flow_mgd_x1000=div_he(avg_daily_flow_gpd*harmon_pf_x100,10^5);velocity_fps_x100=div_he(avg_daily_flow_gpd*harmon_pf_x100*65088,229442535*pipe_diameter_in^2);scour_ok=(velocity_fps_x100>=200);slope_ok=(slope_x1000>=4).\nmfg-scrubber-packed-htl-flood: needs gas_acfm liquid_gpm fp henry_k_x100 hog_x10 nog_x10 diam_x10. err=bad_shape|bad_value. out={flood_pct,flood_ok=boolean,tower_height_ft_x100,diameter_ft_x100,henry_k_x100} dom:gas_acfm in [1..10^6],liquid_gpm in [0..10^5],fp,diam_x10 in [1..1000],henry_k_x100,hog_x10,nog_x10 in [1..10^5] rules:x=div_he(liquid_gpm*5000*347,gas_acfm*450);v_flood=div_he(isqrt(267900000//fp)*100,100+x) (<1->bad_value);actual=div_he(gas_acfm*45200,213*diam_x10^2);flood_pct=div_he(actual*100,v_flood);flood_ok=(flood_pct<=70);v_design=div_he(v_flood*70,100) (<1->bad_value);area=div_he(div_he(gas_acfm*100,60)*100,v_design);d2=div_he(400*area*113,355);diameter_ft_x100=isqrt(d2) if d2>0 else 0;tower_height_ft_x100=hog_x10*nog_x10.\nmfg-tms402-masonry-wall-pm-qa: needs h_in t_in d_in P_lb Mu_lb_in As_mil fy_psi f_m_psi. err=bad_input|bad_shape. out={slenderness_x100,i_cr_in4,m_magnified_lb_in,mn_lb_in,mn_ok=boolean} dom:h_in in [1..2000],t_in,d_in in [1..500],P_lb in [0..10^8],Mu_lb_in in [0..10^10],As_mil in [1..10^5],fy_psi in [1000..200000],f_m_psi in [100..20000] rules:Em=900*f_m_psi;n=max(1,div_he(29000000,Em));S=10^6;q=div_he(n*As_mil*S,12000*d_in);k=max(0,isqrt(q*q+2*q*S)-q);kd=k*d_in;delta=d_in*S-kd;i_cr_in4=div_he(12*kd^3,3*S^3)+div_he(n*As_mil*delta^2,1000*S^2) (<=0->bad_input);slenderness_x100=div_he(h_in*100,t_in);Pcr=div_he(10*Em*i_cr_in4,h_in^2) (<=P_lb->bad_input);m_magnified_lb_in=div_he(Mu_lb_in*Pcr,Pcr-P_lb);mn_lb_in=div_he(As_mil*fy_psi*d_in,1000);mn_ok=(mn_lb_in>=m_magnified_lb_in).\nmfg-transformer-dga-duval-rogers: needs h2_ppm ch4_ppm c2h2_ppm c2h4_ppm c2h6_ppm. err=bad_input|bad_shape. out={pct_ch4_x100,pct_c2h4_x100,pct_c2h2_x100,duval_fault=string,tdcg_ppm,tdcg_condition} dom:all 5 ppm in [0..10^6] rules:s=ch4_ppm+c2h4_ppm+c2h2_ppm (>0 else bad_input);pct_ch4_x100=div_he(ch4_ppm*10000,s);pct_c2h4_x100=div_he(c2h4_ppm*10000,s);pct_c2h2_x100=div_he(c2h2_ppm*10000,s). duval_fault: if pct_c2h2>=1300->'D2' if >=2900 else 'D1';elif pct_c2h4>=5000->'T3';elif pct_ch4>=5000->'PD' if pct_c2h2<200 else 'T1';else 'T2'. tdcg_ppm=sum(all 5 ppm);tdcg_condition=1 if <=720 else 2 if <=1920 else 3 if <=4630 else 4.\nmfg-uav-breguet-stall-wing-load: needs mtow_g wing_cm2 clmax_milli ld_ratio thrust_n speed_mps battery_wh eta_permille sfc_g_per_kwh fuel_g. err=bad_input|bad_shape. out={stall_speed_cm_s,wing_loading_pa,climb_margin_n,electric_endurance_min,electric_range_km,fuel_endurance_min,fuel_range_km} dom:mtow_g in [1000..5e7],wing_cm2 in [100..1e7],clmax_milli in [100..3000],ld_ratio in [1..100],thrust_n in [1..1e7],speed_mps in [1..300],battery_wh,fuel_g in [0..1e7],eta_permille in [1..1000],sfc_g_per_kwh in [1..10000] rules:W=div_he(mtow_g*981,10^5)>0;stall_speed_cm_s=isqrt(div_he(2*W*10^14,1225*wing_cm2*clmax_milli));wing_loading_pa=div_he(W*10000,wing_cm2);climb_margin_n=thrust_n-div_he(W,ld_ratio);pw=div_he(W*speed_mps*1000,ld_ratio*eta_permille)>0;electric_endurance_min=div_he(battery_wh*60,pw);electric_range_km=div_he(speed_mps*electric_endurance_min*60,1000);fuel_endurance_min=div_he(div_he(fuel_g*1000,sfc_g_per_kwh)*60,pw);fuel_range_km=div_he(speed_mps*fuel_endurance_min*60,1000).\nmfg-ups-battery-peukert-runtime: needs load_kw pf_permille inv_eff_permille aging_permille temp_permille cells_series cell_wh sla_min. err=bad_input|bad_shape. out={dc_watts,dc_watts_per_cell,usable_wh,runtime_min,sla_ok=boolean} dom:load_kw,cell_wh,sla_min in [1..10^5],pf_permille,inv_eff_permille,aging_permille,temp_permille in [100..1000],cells_series in [1..1000] rules:dc_watts=div_he(load_kw*10^9,pf_permille*inv_eff_permille) (>0);dc_watts_per_cell=div_he(dc_watts,cells_series);usable_wh=div_he(cells_series*cell_wh*aging_permille*temp_permille,10^6);runtime_min=div_he(usable_wh*60,dc_watts);sla_ok=(runtime_min>=sla_min).\nmfg-uscs-aashto-soil-classify: needs soil_rows opt=lab_csv alt=soil_rows/lab_csv (both->bad_shape;neither->missing soil_rows;null lab_csv->missing lab_csv). err=bad_input|bad_shape. out={cu_x100,cc_x100,pi,aline_offset_x100,uscs=string,aashto=string,group_index} dom:1 row,p4,p10,p40,p200,ll,pl in [0..100],organic bool rules:lab_csv header=(p4,p10,p40,p200,ll,pl,organic) or soil_rows=[dict];require p4>=p10>=p40>=p200 and pl<=ll. pi=ll-pl;aline_offset_x100=pi*100-73*(ll-20). Pts ((75,p200),(425,p40),(2000,p10),(4750,p4));for target t in (10,30,60): dv=div_he(75*t,max(1,p200)) if p200>=t else div_he(4750*t,max(1,p4)) if p4<=t else first seg y1<=t<=y2->s1 if y1==y2 else s1+div_he((t-y1)*(s2-s1),y2-y1), clamp >=1->d10,d30,d60. cu_x100=div_he(d60*100,d10);cc_x100=div_he(d30^2*100,d10*d60). uscs: if p200>=50: organic->('OH' if ll>=50 else 'OL'), elif ll>=50->('CH' if pi>=20 else 'MH'), elif aline_offset_x100>0->('CL' if pi>=10 else 'CL-ML' if pi>=4 else 'ML'), else 'ML';else if 100-p4>=p4-p200->('GW' if cu_x100>=400 and 100<=cc_x100<=300 else 'GP') else ('SW' if cu_x100>=600 and 100<=cc_x100<=300 else 'SP'). aashto: if p200<=35->('A-1' if p200<=15 and p40>=25 else 'A-3' if p200<=25 and p40>=15 else 'A-2');elif ll<=40->('A-4' if pi<=10 else 'A-6');elif pi<=10->'A-5';else ('A-7-5' if pi<=ll-30 else 'A-7-6'). fg=clamp(p200,35,75);group_index=div_he((fg-35)*(200+5*max(0,ll-40)),1000)+div_he((fg-15)*max(0,pi-10),100).",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "mfg-horizontal-circular-curve",
+          "mfg-ibc-ch29-plumbing-fixtures",
+          "mfg-ibc-ch5-allowable-height-area",
+          "mfg-ibc-egress-width-exit-sep",
+          "mfg-ibc-fire-barrier-opening-qa",
+          "mfg-ibc-travel-deadend-path-qa",
+          "mfg-iecc-ua-envelope-tradeoff",
+          "mfg-ieee1547-volt-var-q-curve",
+          "mfg-ieee519-harmonic-tdd-kfactor",
+          "mfg-ieee80-substation-step-touch",
+          "mfg-ro-membrane-recovery-osmotic",
+          "mfg-rusle-soil-loss-silt-fence",
+          "mfg-sabine-rt60-acoustic-calc",
+          "mfg-sanitary-sewer-harmon-peak",
+          "mfg-scrubber-packed-htl-flood",
+          "mfg-tms402-masonry-wall-pm-qa",
+          "mfg-transformer-dga-duval-rogers",
+          "mfg-uav-breguet-stall-wing-load",
+          "mfg-ups-battery-peukert-runtime",
+          "mfg-uscs-aashto-soil-classify"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"mfg-horizontal-circular-curve\",\"fields\":{}}",
+    "{\"workflow\":\"mfg-uscs-aashto-soil-classify\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: BIM wall fire-ratings + hosted door/damper tags to IBC Table 716 opening QA\nReference parameters:\n(empty submission)"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: Building assembly areas & R/U-values to IECC / ASHRAE 90.1 UA_prop <= UA_ref\nReference parameters:\n- climate_zone: 5\n- assemblies: [[\"roof\",1000,100],[\"wall\",1200,100]]\n- baseline_ua_milli: 300000"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-horizontal-circular-curve"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "T_ft": {
+            "type": "integer"
+          },
+          "L_ft": {
+            "type": "integer"
+          },
+          "LC_ft": {
+            "type": "integer"
+          },
+          "E_ft": {
+            "type": "integer"
+          },
+          "M_ft": {
+            "type": "integer"
+          },
+          "pc_station_ft": {
+            "type": "integer"
+          },
+          "pt_station_ft": {
+            "type": "integer"
+          },
+          "chord_deflection_cdeg": {
+            "type": "integer"
+          },
+          "runoff_length_ft": {
+            "type": "integer"
+          },
+          "design_speed_mph": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "T_ft",
+          "L_ft",
+          "LC_ft",
+          "E_ft",
+          "M_ft",
+          "pc_station_ft",
+          "pt_station_ft",
+          "chord_deflection_cdeg",
+          "runoff_length_ft",
+          "design_speed_mph"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-horizontal-circular-curve"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_int",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-horizontal-circular-curve"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-ibc-ch29-plumbing-fixtures"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "male_wc": {
+            "type": "integer"
+          },
+          "female_wc": {
+            "type": "integer"
+          },
+          "total_wc": {
+            "type": "integer"
+          },
+          "max_urinals": {
+            "type": "integer"
+          },
+          "lavatories": {
+            "type": "integer"
+          },
+          "showers": {
+            "type": "integer"
+          },
+          "drinking_fountains": {
+            "type": "integer"
+          },
+          "total_occupants": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "male_wc",
+          "female_wc",
+          "total_wc",
+          "max_urinals",
+          "lavatories",
+          "showers",
+          "drinking_fountains",
+          "total_occupants"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-ibc-ch29-plumbing-fixtures"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_int",
+              "bad_occ",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-ibc-ch29-plumbing-fixtures"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-ibc-ch5-allowable-height-area"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "allowable_stories": {
+            "type": "integer"
+          },
+          "allowable_height_ft": {
+            "type": "integer"
+          },
+          "base_area_sqft": {
+            "type": "integer"
+          },
+          "frontage_increase_pct": {
+            "type": "integer"
+          },
+          "sprinkler_factor": {
+            "type": "integer"
+          },
+          "allowable_area_sqft": {
+            "type": "integer"
+          },
+          "stories_ratio_ppm": {
+            "type": "integer"
+          },
+          "area_ratio_ppm": {
+            "type": "integer"
+          },
+          "compliant": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "allowable_stories",
+          "allowable_height_ft",
+          "base_area_sqft",
+          "frontage_increase_pct",
+          "sprinkler_factor",
+          "allowable_area_sqft",
+          "stories_ratio_ppm",
+          "area_ratio_ppm",
+          "compliant"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-ibc-ch5-allowable-height-area"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_enum",
+              "bad_int",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-ibc-ch5-allowable-height-area"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-ibc-egress-width-exit-sep"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "stair_required_cin": {
+            "type": "integer"
+          },
+          "door_required_cin": {
+            "type": "integer"
+          },
+          "stair_ok": {
+            "type": "integer"
+          },
+          "door_ok": {
+            "type": "integer"
+          },
+          "required_exits": {
+            "type": "integer"
+          },
+          "exits_ok": {
+            "type": "integer"
+          },
+          "min_exit_sep_ft": {
+            "type": "integer"
+          },
+          "sep_ok": {
+            "type": "integer"
+          },
+          "compliant": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "stair_required_cin",
+          "door_required_cin",
+          "stair_ok",
+          "door_ok",
+          "required_exits",
+          "exits_ok",
+          "min_exit_sep_ft",
+          "sep_ok",
+          "compliant"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-ibc-egress-width-exit-sep"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_int",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-ibc-egress-width-exit-sep"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-ibc-fire-barrier-opening-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "wall_rating_hr": {
+            "type": "integer"
+          },
+          "door_rating_min": {
+            "type": "integer"
+          },
+          "door_required_min": {
+            "type": "integer"
+          },
+          "door_ok": {
+            "type": "integer"
+          },
+          "damper_required_min": {
+            "type": "integer"
+          },
+          "damper_ok": {
+            "type": "integer"
+          },
+          "compliant": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "wall_rating_hr",
+          "door_rating_min",
+          "door_required_min",
+          "door_ok",
+          "damper_required_min",
+          "damper_ok",
+          "compliant"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-ibc-fire-barrier-opening-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_enum",
+              "bad_int",
+              "bad_rate",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-ibc-fire-barrier-opening-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-ibc-travel-deadend-path-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "limits": {
+            "type": "object",
+            "properties": {
+              "common": {
+                "type": "integer"
+              },
+              "travel": {
+                "type": "integer"
+              },
+              "dead_end": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "common",
+              "travel",
+              "dead_end"
+            ],
+            "additionalProperties": false
+          },
+          "shortest_ft": {
+            "type": "object"
+          },
+          "max_travel_ft": {
+            "type": "integer"
+          },
+          "unreachable": {
+            "type": "array"
+          },
+          "checks": {
+            "type": "object",
+            "properties": {
+              "common": {
+                "type": "boolean"
+              },
+              "travel": {
+                "type": "boolean"
+              },
+              "dead_end": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "common",
+              "travel",
+              "dead_end"
+            ],
+            "additionalProperties": false
+          },
+          "compliant": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "limits",
+          "shortest_ft",
+          "max_travel_ft",
+          "unreachable",
+          "checks",
+          "compliant"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-ibc-travel-deadend-path-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-ibc-travel-deadend-path-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-iecc-ua-envelope-tradeoff"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "climate_zone": {
+            "type": "integer"
+          },
+          "ua_prop_milli": {
+            "type": "integer"
+          },
+          "ua_ref_milli": {
+            "type": "integer"
+          },
+          "margin_milli": {
+            "type": "integer"
+          },
+          "by_kind_milli": {
+            "type": "object"
+          },
+          "compliant": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "climate_zone",
+          "ua_prop_milli",
+          "ua_ref_milli",
+          "margin_milli",
+          "by_kind_milli",
+          "compliant"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-iecc-ua-envelope-tradeoff"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-iecc-ua-envelope-tradeoff"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-ieee1547-volt-var-q-curve"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "q_kvar": {
+            "type": "integer"
+          },
+          "p_kw": {
+            "type": "integer"
+          },
+          "within_kva": {
+            "type": "boolean"
+          },
+          "curtailed": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "q_kvar",
+          "p_kw",
+          "within_kva",
+          "curtailed"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-ieee1547-volt-var-q-curve"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-ieee1547-volt-var-q-curve"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-ieee519-harmonic-tdd-kfactor"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "tdd_tenths_pct": {
+            "type": "integer"
+          },
+          "tdd_limit_tenths": {
+            "type": "integer"
+          },
+          "individual_violations": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          },
+          "tdd_ok": {
+            "type": "boolean"
+          },
+          "individual_ok": {
+            "type": "boolean"
+          },
+          "k_factor_x100": {
+            "type": "integer"
+          },
+          "k_rating": {
+            "type": "integer"
+          },
+          "compliant": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "tdd_tenths_pct",
+          "tdd_limit_tenths",
+          "individual_violations",
+          "tdd_ok",
+          "individual_ok",
+          "k_factor_x100",
+          "k_rating",
+          "compliant"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-ieee519-harmonic-tdd-kfactor"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-ieee519-harmonic-tdd-kfactor"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-ieee80-substation-step-touch"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "etouch50_mv": {
+            "type": "integer"
+          },
+          "estep50_mv": {
+            "type": "integer"
+          },
+          "rg_mohm": {
+            "type": "integer"
+          },
+          "gpr_v": {
+            "type": "integer"
+          },
+          "em_mv": {
+            "type": "integer"
+          },
+          "es_mv": {
+            "type": "integer"
+          },
+          "mesh_margin_mv": {
+            "type": "integer"
+          },
+          "step_margin_mv": {
+            "type": "integer"
+          },
+          "mesh_ok": {
+            "type": "boolean"
+          },
+          "step_ok": {
+            "type": "boolean"
+          },
+          "compliant": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "etouch50_mv",
+          "estep50_mv",
+          "rg_mohm",
+          "gpr_v",
+          "em_mv",
+          "es_mv",
+          "mesh_margin_mv",
+          "step_margin_mv",
+          "mesh_ok",
+          "step_ok",
+          "compliant"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-ieee80-substation-step-touch"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-ieee80-substation-step-touch"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-ro-membrane-recovery-osmotic"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "osmotic_pressure_psi": {
+            "type": "integer"
+          },
+          "net_driving_pressure_psi": {
+            "type": "integer"
+          },
+          "recovery_pct": {
+            "type": "integer"
+          },
+          "flux_gfd": {
+            "type": "integer"
+          },
+          "flux_ok": {
+            "type": "boolean"
+          },
+          "salt_rejection_pct": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "osmotic_pressure_psi",
+          "net_driving_pressure_psi",
+          "recovery_pct",
+          "flux_gfd",
+          "flux_ok",
+          "salt_rejection_pct"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-ro-membrane-recovery-osmotic"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "bad_value"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-ro-membrane-recovery-osmotic"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-rusle-soil-loss-silt-fence"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "soil_loss_tons_per_acre_yr_x100": {
+            "type": "integer"
+          },
+          "basin_volume_cuft": {
+            "type": "integer"
+          },
+          "fence_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "soil_loss_tons_per_acre_yr_x100",
+          "basin_volume_cuft",
+          "fence_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-rusle-soil-loss-silt-fence"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "bad_value"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-rusle-soil-loss-silt-fence"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-sabine-rt60-acoustic-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "rt60_500_s_x100": {
+            "type": "integer"
+          },
+          "rt60_1000_s_x100": {
+            "type": "integer"
+          },
+          "rt60_2000_s_x100": {
+            "type": "integer"
+          },
+          "max_rt60_s_x100": {
+            "type": "integer"
+          },
+          "within_ansi": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "rt60_500_s_x100",
+          "rt60_1000_s_x100",
+          "rt60_2000_s_x100",
+          "max_rt60_s_x100",
+          "within_ansi"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-sabine-rt60-acoustic-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "bad_value"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-sabine-rt60-acoustic-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-sanitary-sewer-harmon-peak"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "avg_daily_flow_gpd": {
+            "type": "integer"
+          },
+          "groundwater_iii_gpd": {
+            "type": "integer"
+          },
+          "harmon_pf_x100": {
+            "type": "integer"
+          },
+          "peak_flow_mgd_x1000": {
+            "type": "integer"
+          },
+          "velocity_fps_x100": {
+            "type": "integer"
+          },
+          "scour_ok": {
+            "type": "boolean"
+          },
+          "slope_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "avg_daily_flow_gpd",
+          "groundwater_iii_gpd",
+          "harmon_pf_x100",
+          "peak_flow_mgd_x1000",
+          "velocity_fps_x100",
+          "scour_ok",
+          "slope_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-sanitary-sewer-harmon-peak"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "bad_value"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-sanitary-sewer-harmon-peak"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-scrubber-packed-htl-flood"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "flood_pct": {
+            "type": "integer"
+          },
+          "flood_ok": {
+            "type": "boolean"
+          },
+          "tower_height_ft_x100": {
+            "type": "integer"
+          },
+          "diameter_ft_x100": {
+            "type": "integer"
+          },
+          "henry_k_x100": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "flood_pct",
+          "flood_ok",
+          "tower_height_ft_x100",
+          "diameter_ft_x100",
+          "henry_k_x100"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-scrubber-packed-htl-flood"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "bad_value"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-scrubber-packed-htl-flood"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-tms402-masonry-wall-pm-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "slenderness_x100": {
+            "type": "integer"
+          },
+          "i_cr_in4": {
+            "type": "integer"
+          },
+          "m_magnified_lb_in": {
+            "type": "integer"
+          },
+          "mn_lb_in": {
+            "type": "integer"
+          },
+          "mn_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "slenderness_x100",
+          "i_cr_in4",
+          "m_magnified_lb_in",
+          "mn_lb_in",
+          "mn_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-tms402-masonry-wall-pm-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-tms402-masonry-wall-pm-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-transformer-dga-duval-rogers"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "pct_ch4_x100": {
+            "type": "integer"
+          },
+          "pct_c2h4_x100": {
+            "type": "integer"
+          },
+          "pct_c2h2_x100": {
+            "type": "integer"
+          },
+          "duval_fault": {
+            "type": "string"
+          },
+          "tdcg_ppm": {
+            "type": "integer"
+          },
+          "tdcg_condition": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "pct_ch4_x100",
+          "pct_c2h4_x100",
+          "pct_c2h2_x100",
+          "duval_fault",
+          "tdcg_ppm",
+          "tdcg_condition"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-transformer-dga-duval-rogers"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-transformer-dga-duval-rogers"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-uav-breguet-stall-wing-load"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "stall_speed_cm_s": {
+            "type": "integer"
+          },
+          "wing_loading_pa": {
+            "type": "integer"
+          },
+          "climb_margin_n": {
+            "type": "integer"
+          },
+          "electric_endurance_min": {
+            "type": "integer"
+          },
+          "electric_range_km": {
+            "type": "integer"
+          },
+          "fuel_endurance_min": {
+            "type": "integer"
+          },
+          "fuel_range_km": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "stall_speed_cm_s",
+          "wing_loading_pa",
+          "climb_margin_n",
+          "electric_endurance_min",
+          "electric_range_km",
+          "fuel_endurance_min",
+          "fuel_range_km"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-uav-breguet-stall-wing-load"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-uav-breguet-stall-wing-load"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-ups-battery-peukert-runtime"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "dc_watts": {
+            "type": "integer"
+          },
+          "dc_watts_per_cell": {
+            "type": "integer"
+          },
+          "usable_wh": {
+            "type": "integer"
+          },
+          "runtime_min": {
+            "type": "integer"
+          },
+          "sla_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "dc_watts",
+          "dc_watts_per_cell",
+          "usable_wh",
+          "runtime_min",
+          "sla_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-ups-battery-peukert-runtime"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-ups-battery-peukert-runtime"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-uscs-aashto-soil-classify"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "cu_x100": {
+            "type": "integer"
+          },
+          "cc_x100": {
+            "type": "integer"
+          },
+          "pi": {
+            "type": "integer"
+          },
+          "aline_offset_x100": {
+            "type": "integer"
+          },
+          "uscs": {
+            "type": "string"
+          },
+          "aashto": {
+            "type": "string"
+          },
+          "group_index": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "cu_x100",
+          "cc_x100",
+          "pi",
+          "aline_offset_x100",
+          "uscs",
+          "aashto",
+          "group_index"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-uscs-aashto-soil-classify"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "mfg-uscs-aashto-soil-classify"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}

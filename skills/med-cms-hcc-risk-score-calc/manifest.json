@@ -1,0 +1,2098 @@
+{
+  "id": "med-cms-hcc-risk-score-calc",
+  "name": "med-cms-hcc-risk-score-calc",
+  "title": "Healthcare Bio Lab Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "healthcare-bio-lab",
+  "version": "1.0.0",
+  "fulfills": [
+    "med-cms-hcc-risk-score-calc",
+    "med-cms-interoperability-api-uptime",
+    "med-cms-mpfs-rvu-gpci-calc",
+    "med-cms1500-box19-supplemental-parse",
+    "med-cms1500-box25-30-balance-tie",
+    "med-cpt-unlisted-xx999-pwk-check",
+    "med-crash-cart-seal-expiry-log-audit",
+    "med-critical-care-99291-time-calc",
+    "med-critical-lab-callback-30m-sla",
+    "med-dea-form222-csos-receipt-tie",
+    "med-tin-ein-ssn-837-qualifier-audit",
+    "med-tricare-champus-drg-cat-cap",
+    "med-ub04-fl31-36-occurrence-spans",
+    "med-ub04-fl39-41-value-codes-tie",
+    "med-ub04-fl66-72-poa-icd-align",
+    "med-va-community-care-edi-check",
+    "med-vaccine-cold-chain-ddl-excursion",
+    "med-vision-vcode-allowance-calc",
+    "med-workers-comp-fee-sched-calc",
+    "med-x12-270-inquiry-build"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "healthcare-bio-lab",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 1024,
+    "think": false
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\nmed-cms-hcc-risk-score-calc (Patient demographics + ICD-10-CM list to CMS-HCC v28 RAF score arithmetic): needs age sex icd10_codes. err=bad_shape|invalid_input. out={raf=string,active_hccs=[integer]} dom:age in [0..120],sex in {M,F},icd10_codes len [0..100] each len [3..10] rules: map E11.9:19,E11.21:18,I50.9:85,I50.32:86,J44.9:111 (dedup); hierarchy: 18 drops 19, 85 drops 86; sum coeffs {18:302,19:204,85:323,86:180,111:210} + demo (age>=65: M 300/F 350 else M 200/F 250) + 150 if (18|19)&(85|86) + 100 if 111&(85|86); raf=str(m//1000)+'.'+zfill3(m%1000), active_hccs sorted.\nmed-cms-interoperability-api-uptime (CMS-9115 Patient Access / Provider Directory FHIR API SLA uptime rollup): needs errors_5xx latencies_ms. err=bad_shape|invalid_input. out={availability_pct=string,error_rate_pct=string,p95_latency_ms,sla_pass=boolean} dom:errors_5xx in [0..10**6],latencies_ms len [1..5000] each in [0..60000] rules: errors_5xx<=n; p95=sorted[ceil(95*n/100)-1]; av=div_he((n-err)*100000,n), er=div_he(err*100000,n) formatted as 'X.YYY'; sla_pass=(av>=99500 and er<=500 and p95<=500).\nmed-cms-mpfs-rvu-gpci-calc (CPT Work/PE/MP RVUs + MAC locality GPCI + CF to Medicare allowed cents): needs w pe_fac pe_nonfac mp gw gpe gmp cf site. err=bad_shape|invalid_input. out={allowed_cents} dom:w/pe_fac/pe_nonfac/mp/cf decimals [0..100] (<=4 dp),gw/gpe/gmp decimals [0..5] (<=4 dp),site in {facility,nonfacility} rules: scale decimals by 10000; pick pe_fac if facility else pe_nonfac; allowed_cents=div_he((w*gw+pe*gpe+mp*gmp)*cf,10**10).\nmed-cms1500-box19-supplemental-parse (CMS-1500 Box 19 supplemental PWK/CLIA/NDC/narrative token parser): needs box19_text. err=bad_shape|invalid_input. out={pwk_control_numbers=[string],clia_ids=[string],remarks=[string],verbatim=string} dom:box19_text len [1..500] rules: extract PWK control numbers via \\bPWK\\s*[:#]?\\s*([A-Za-z0-9-]{4,20})\\b (ci), CLIA IDs via [0-9]{2}[A-Z][0-9]{7} (not adj alnum); split on [;|\\r\\n]+ stripping empties and pure PWK/CLIA segments for remarks; echo verbatim.\nmed-cms1500-box25-30-balance-tie (CMS-1500 Box 25-30 TIN/EIN, assignment, paid & balance-due cent proof): needs ssn_checked ein_checked tax_id accept_assignment total_cents paid_cents balance_cents. err=bad_shape|invalid_input. out={balanced=boolean,computed_balance_cents,accept_assignment=boolean} dom:total_cents in [0..100000000000],paid_cents in [0..100000000000],balance_cents in [0..100000000000] inv_if:(ssn_checked==ein_checked)|(ssn_checked and tax_id not XXX-XX-XXXX digits)|(ein_checked and tax_id not XX-XXXXXXX digits) calc:{balanced=((total_cents-paid_cents)==balance_cents),computed_balance_cents=(total_cents-paid_cents),accept_assignment=accept_assignment}\nmed-cpt-unlisted-xx999-pwk-check (Unlisted CPT/HCPCS (xx999 / NOC) claims to narrative & PWK attachment check): needs code desc pwk. err=bad_code|bad_desc|bad_payload|bad_pwk|bad_shape|missing_desc|missing_pwk. out={unlisted=boolean,compliant=boolean} dom:code<=16,desc<=200,pwk in {Y,N} rules: unlisted if code ends with '999' or '99'; when unlisted require non-blank desc (missing_desc) and pwk 'Y' (missing_pwk); compliant=true.\nmed-crash-cart-seal-expiry-log-audit (Hospital crash-cart tamper-seal serials & earliest-expiring item log): needs test_date daily_test seal_serial prev_serial opened expiry. err=bad_daily_test|bad_expiry|bad_opened|bad_payload|bad_prev|bad_seal|bad_shape|bad_test_date|missing_daily_test|seal_changed_without_open|seal_not_monotonic. out={days_to_expiry,expiry_alert=boolean} dom:seal_serial,prev_serial in [0..10**9],daily_test/opened bool,ISO dates rules: require daily_test true (missing_daily_test); if opened require seal>prev (seal_not_monotonic) else seal==prev (seal_changed_without_open); days_to_expiry=(expiry-test_date).days, expiry_alert=(days<=30).\nmed-critical-care-99291-time-calc (Critical care discrete timestamp segments minus bundled procedures to units): needs cc proc. err=bad_intervals|bad_payload|bad_shape. out={total_minutes,cpt_99291,cpt_99292} dom:arr[0] in [0..1440],arr[1] in [0..1440] rules:{total_minutes=total,cpt_99291=(1 if (30<=total) else 0),cpt_99292=(0 if (75>total) else floor((total minus 45) by 30))}\nmed-critical-lab-callback-30m-sla (Critical-value lab callback audit log (verified TS -> read-back TS <= 30m)): needs verified callback. err=bad_callback|bad_payload|bad_shape|bad_verified|callback_before_verified. out={elapsed_minutes,sla_breach=boolean} dom:verified,callback ISO YYYY-MM-DDTHH:MM:SS timestamps rules: callback>=verified (callback_before_verified); elapsed_minutes=div_he(secs,60); sla_breach=(secs>1800).\nmed-dea-form222-csos-receipt-tie (DEA Form 222 / CSOS electronic CII order lines vs wholesaler invoice check): needs ndc11 ordered received receipt_date dea. err=bad_dea|bad_ndc11|bad_ordered|bad_payload|bad_receipt_date|bad_received|bad_shape|over_shipment|unrecorded_partial. out={qty,tied=boolean} dom:ordered in [1..1000000000],received in [0..1000000000] inv_if:(11!=len(ndc11))|(9!=len(dea))|(dea[0] not in 'ABCDEFGHIJKLMNOPQRSTUVWXYZ')|(dea[1] not in 'ABCDEFGHIJKLMNOPQRSTUVWXYZ')|(received>ordered)|(received<ordered) calc:{qty=received,tied=True}\nmed-tin-ein-ssn-837-qualifier-audit (Provider Tax ID (EIN XX-XXXXXXX vs SSN) vs X12 837 REF*EI/SY qualifier check): needs tin ref_qualifier. err=bad_payload|bad_qualifier|bad_shape|bad_tin_format|bad_type|invalid_ein_prefix|invalid_ssn|placeholder_tin. out={is_ein=boolean,is_ssn=boolean,tin_digits} dom:tin 9 digits (optional '-'),ref_qualifier in {EI,SY} (ci) rules: reject 123456789/987654321 or all-same digit (placeholder_tin); for EI valid 2-digit prefix in 01..06,10..16,20..26,30..39,40..48,50..59,60..67,70..77,80..88,90..99 (invalid_ein_prefix); for SY reject area 000/666/>=900, group 00, serial 0000 (invalid_ssn); return flags and int tin_digits.\nmed-tricare-champus-drg-cat-cap (TRICARE Prime/Select sponsor-rank copay & catastrophic cap accumulator): needs plan sponsor_status claims. err=bad_amount|bad_category|bad_claim|bad_claims|bad_enum|bad_payload|bad_shape|bad_type. out={total_patient_cents,cap_cents,cap_reached=boolean,claims_processed,remaining_cents} dom:plan in {prime,select},sponsor_status in {active_duty,retiree},claims len [1..50],billed_cents in [0..10**9] rules: cap=100000 (active_duty) else 300000; sched copay: active_duty 0; prime primary/urgent_care 2000, specialty/emergency 3000; select primary/urgent_care 2500, specialty 3500, emergency 4000; each claim adds min(sched,billed,remaining_cap); cap_reached=(total>=cap).\nmed-ub04-fl31-36-occurrence-spans (UB-04 FL 31-36 occurrence codes & occurrence span date-range check): needs statement_from statement_through occurrences. err=bad_code|bad_date|bad_item|bad_occurrences|bad_payload|bad_shape|bad_span|bad_type|span_order|span_out_of_statement|statement_order. out={occurrence_count,span_count,qualifying_stay_days,snf_days,non_covered_days} dom:ISO statement_from<=statement_through,occurrences len [0..50],2-digit code!='00' rules: span codes {70,71,72,74,75,76,77,78,79} need from<=through inside statement (days=diff+1; qualifying +days for 70/71/72, snf for 70/76/77, non_covered for 74/76/78); non-span codes need single from inside statement and no through.\nmed-ub04-fl39-41-value-codes-tie (UB-04 FL 39-41 value codes, covered/non-covered days & dollar math): needs length_of_stay covered_days non_covered_days value_codes. err=bad_code|bad_days|bad_int|bad_item|bad_payload|bad_shape|bad_type|bad_value|bad_value_codes|covered_days_mismatch|day_sum_mismatch|duplicate_code|noncovered_days_mismatch. out={length_of_stay,covered_days,non_covered_days,money_cents,lab_units,day_sum_ok=boolean} dom:length_of_stay in [1..366],covered_days/non_covered_days in [0..366] summing to los,value_codes len<=50 unique code in {80,81,82,83,A1,B1,C1,48,49},value in [0..10**9] rules: 80..83 <=366 with 80==covered_days and 81==non_covered_days; sum A1/B1/C1 into money_cents, 48/49 into lab_units; day_sum_ok=true.\nmed-ub04-fl66-72-poa-icd-align (UB-04 FL 66-72 ICD-10-CM POA indicators (Y/N/U/W/1) & PCS dates check): needs statement_from statement_through diagnoses procedures. err=bad_date|bad_diag|bad_diag_code|bad_diagnoses|bad_item|bad_payload|bad_pcs|bad_poa|bad_procedures|bad_shape|bad_type|poa_exempt_mismatch|poa_nonexempt_1|proc_date_out_of_statement|statement_order. out={diag_count,proc_count,exempt_count,poa_exempt_ok=boolean,pcs_dates_ok=boolean} dom:ISO statement_from<=statement_through,diagnoses/procedures len [1..50] rules: diag norm (no '.') 3..7 alnum starting A-Z, poa in {Y,N,U,W,1}; exempt list requires poa '1' (poa_exempt_mismatch), non-exempt forbids '1' (poa_nonexempt_1); PCS 7 alnum starting digit with date in [from..through]; return counts and ok flags.\nmed-va-community-care-edi-check (VA Community Care Network (CCN) 837 claim referral-number & SEOC audit): needs referral_number ref_qualifier seoc_start seoc_end dos cpt auth_cpts. err=bad_auth_cpts|bad_cpt|bad_date|bad_payload|bad_ref_qualifier|bad_seoc_range|bad_shape|bad_string|cpt_out_of_scope|dos_outside_seoc. out={seoc_contained=boolean,cpt_in_scope=boolean} dom:valid non-empty strings/dates/records inv_if:('9F'!=ref_qualifier)|(date(seoc_start)>date(seoc_end))|(date(dos)<date(seoc_start))|(date(dos)>date(seoc_end))|(not auth_cpts)|(50<len(auth_cpts))|(cpt not in set(auth_cpts)) calc:{seoc_contained=True,cpt_in_scope=True}\nmed-vaccine-cold-chain-ddl-excursion (CDC VFC continuous digital data-logger (DDL) CSV to temp excursion audit): needs unit_type opt=readings readings_csv alt=readings/readings_csv (both->bad_shape; neither->missing readings; null readings_csv->missing readings_csv). err=bad_alarm|bad_csv|bad_minute|bad_order|bad_readings|bad_shape|bad_temp|bad_unit_type. out={excursion_minutes,excursion=boolean} dom:unit_type in {refrigerator,freezer},readings 2..50 rows,minute in [0..1440] strictly increasing,temp_c decimal <=2dp in [-1000..1000] rules: safe band [2.00..8.00] (fridge) or [-50.00..-15.00] (freezer); CSV checks alarm==out_of_band; excursion_minutes sums (m[i+1]-m[i]) when reading i out of band plus (m[-1]-m[-2]) if last out of band.\nmed-vision-vcode-allowance-calc (Optometry V-code frame/lens/contact claim vs plan allowance & copay math): needs vcode billed_cents allowance_cents copay_cents patient_oop_cents. err=bad_cents|bad_payload|bad_shape|bad_vcode|oop_mismatch. out={overage_due_cents,expected_oop_cents,oop_matches=boolean} dom:billed_cents in [0..100000000],allowance_cents in [0..100000000],copay_cents in [0..100000000],patient_oop_cents in [0..100000000] inv_if:(5!=len(vcode))|('V'!=vcode[0])|(not all((('0'<=c<='9') for c in vcode[1:])))|(2020>int(vcode[1:]))|(2799<int(vcode[1:]))|(patient_oop_cents!=(div_he((80*max(0,(billed_cents-allowance_cents))) by 100)+copay_cents)) calc:{overage_due_cents=div_he((80*max(0,(billed_cents-allowance_cents))) by 100),expected_oop_cents=(div_he((80*max(0,(billed_cents-allowance_cents))) by 100)+copay_cents),oop_matches=True}\nmed-workers-comp-fee-sched-calc (State workers-comp percent-of-Medicare & billed-cap fee calculator): needs cpt family medicare_cents billed_cents. err=bad_cents|bad_cpt|bad_family|bad_payload|bad_shape. out={fee_schedule_cents,allowed_cents,capped=boolean} dom:cpt 5 digits,family in {em:160,surgery:125,radiology:110,path:100,med:120},medicare/billed_cents in [0..10**9] rules: fee_schedule_cents=div_he(medicare*mult,100); allowed_cents=min(billed,fee_schedule); capped=(allowed<fee_schedule).\nmed-x12-270-inquiry-build (Patient demographics + DOS + STC list to valid X12 270 inquiry payload): needs payer payer_id last member npi dob dos codes. err=bad_codes|bad_date|bad_npi|bad_payload|bad_shape|bad_string|npi_luhn. out={se01_count,npi_valid=boolean,payload=string} dom:payer/payer_id/last/member disallow *~:^ (bad_string),npi 10 digits valid Luhn with 80840 prefix (npi_luhn),ISO dob/dos,codes len [1..8] each 1..3 A-Z0-9 rules: build X12 270 payload with BHT/HL/NM1/DMG/DTP/EQ/SE segments using YYYYMMDD dates; se01_count=len(codes), npi_valid=true.",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "med-cms-hcc-risk-score-calc",
+          "med-cms-interoperability-api-uptime",
+          "med-cms-mpfs-rvu-gpci-calc",
+          "med-cms1500-box19-supplemental-parse",
+          "med-cms1500-box25-30-balance-tie",
+          "med-cpt-unlisted-xx999-pwk-check",
+          "med-crash-cart-seal-expiry-log-audit",
+          "med-critical-care-99291-time-calc",
+          "med-critical-lab-callback-30m-sla",
+          "med-dea-form222-csos-receipt-tie",
+          "med-tin-ein-ssn-837-qualifier-audit",
+          "med-tricare-champus-drg-cat-cap",
+          "med-ub04-fl31-36-occurrence-spans",
+          "med-ub04-fl39-41-value-codes-tie",
+          "med-ub04-fl66-72-poa-icd-align",
+          "med-va-community-care-edi-check",
+          "med-vaccine-cold-chain-ddl-excursion",
+          "med-vision-vcode-allowance-calc",
+          "med-workers-comp-fee-sched-calc",
+          "med-x12-270-inquiry-build"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"med-cms-hcc-risk-score-calc\",\"fields\":{}}",
+    "{\"workflow\":\"med-x12-270-inquiry-build\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: Patient demographics + ICD-10-CM list to CMS-HCC v28 RAF score arithmetic\nReference parameters:\n- age: 80\n- sex: F\n- icd10_codes: [\"E11.9\"]"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: Critical care discrete timestamp segments minus bundled procedures to units\nReference parameters:\n- cc: [[100,170],[160,200]]\n- proc: [[120,130]]"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-cms-hcc-risk-score-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "raf": {
+            "type": "string"
+          },
+          "active_hccs": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "raf",
+          "active_hccs"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-cms-hcc-risk-score-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "invalid_input"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-cms-hcc-risk-score-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-cms-interoperability-api-uptime"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "availability_pct": {
+            "type": "string"
+          },
+          "error_rate_pct": {
+            "type": "string"
+          },
+          "p95_latency_ms": {
+            "type": "integer"
+          },
+          "sla_pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "availability_pct",
+          "error_rate_pct",
+          "p95_latency_ms",
+          "sla_pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-cms-interoperability-api-uptime"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "invalid_input"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-cms-interoperability-api-uptime"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-cms-mpfs-rvu-gpci-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "allowed_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "allowed_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-cms-mpfs-rvu-gpci-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "invalid_input"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-cms-mpfs-rvu-gpci-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-cms1500-box19-supplemental-parse"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "pwk_control_numbers": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "clia_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "remarks": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "verbatim": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "pwk_control_numbers",
+          "clia_ids",
+          "remarks",
+          "verbatim"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-cms1500-box19-supplemental-parse"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "invalid_input"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-cms1500-box19-supplemental-parse"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-cms1500-box25-30-balance-tie"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "balanced": {
+            "type": "boolean"
+          },
+          "computed_balance_cents": {
+            "type": "integer"
+          },
+          "accept_assignment": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "balanced",
+          "computed_balance_cents",
+          "accept_assignment"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-cms1500-box25-30-balance-tie"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_shape",
+              "invalid_input"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-cms1500-box25-30-balance-tie"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-cpt-unlisted-xx999-pwk-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "unlisted": {
+            "type": "boolean"
+          },
+          "compliant": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "unlisted",
+          "compliant"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-cpt-unlisted-xx999-pwk-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_code",
+              "bad_desc",
+              "bad_payload",
+              "bad_pwk",
+              "bad_shape",
+              "missing_desc",
+              "missing_pwk"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-cpt-unlisted-xx999-pwk-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-crash-cart-seal-expiry-log-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "days_to_expiry": {
+            "type": "integer"
+          },
+          "expiry_alert": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "days_to_expiry",
+          "expiry_alert"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-crash-cart-seal-expiry-log-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_daily_test",
+              "bad_expiry",
+              "bad_opened",
+              "bad_payload",
+              "bad_prev",
+              "bad_seal",
+              "bad_shape",
+              "bad_test_date",
+              "missing_daily_test",
+              "seal_changed_without_open",
+              "seal_not_monotonic"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-crash-cart-seal-expiry-log-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-critical-care-99291-time-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "total_minutes": {
+            "type": "integer"
+          },
+          "cpt_99291": {
+            "type": "integer"
+          },
+          "cpt_99292": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "total_minutes",
+          "cpt_99291",
+          "cpt_99292"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-critical-care-99291-time-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_intervals",
+              "bad_payload",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-critical-care-99291-time-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-critical-lab-callback-30m-sla"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "elapsed_minutes": {
+            "type": "integer"
+          },
+          "sla_breach": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "elapsed_minutes",
+          "sla_breach"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-critical-lab-callback-30m-sla"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_callback",
+              "bad_payload",
+              "bad_shape",
+              "bad_verified",
+              "callback_before_verified"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-critical-lab-callback-30m-sla"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-dea-form222-csos-receipt-tie"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "qty": {
+            "type": "integer"
+          },
+          "tied": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "qty",
+          "tied"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-dea-form222-csos-receipt-tie"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_dea",
+              "bad_ndc11",
+              "bad_ordered",
+              "bad_payload",
+              "bad_receipt_date",
+              "bad_received",
+              "bad_shape",
+              "over_shipment",
+              "unrecorded_partial"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-dea-form222-csos-receipt-tie"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-tin-ein-ssn-837-qualifier-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "is_ein": {
+            "type": "boolean"
+          },
+          "is_ssn": {
+            "type": "boolean"
+          },
+          "tin_digits": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "is_ein",
+          "is_ssn",
+          "tin_digits"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-tin-ein-ssn-837-qualifier-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_payload",
+              "bad_qualifier",
+              "bad_shape",
+              "bad_tin_format",
+              "bad_type",
+              "invalid_ein_prefix",
+              "invalid_ssn",
+              "placeholder_tin"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-tin-ein-ssn-837-qualifier-audit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-tricare-champus-drg-cat-cap"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "total_patient_cents": {
+            "type": "integer"
+          },
+          "cap_cents": {
+            "type": "integer"
+          },
+          "cap_reached": {
+            "type": "boolean"
+          },
+          "claims_processed": {
+            "type": "integer"
+          },
+          "remaining_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "total_patient_cents",
+          "cap_cents",
+          "cap_reached",
+          "claims_processed",
+          "remaining_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-tricare-champus-drg-cat-cap"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_amount",
+              "bad_category",
+              "bad_claim",
+              "bad_claims",
+              "bad_enum",
+              "bad_payload",
+              "bad_shape",
+              "bad_type"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-tricare-champus-drg-cat-cap"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-ub04-fl31-36-occurrence-spans"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "occurrence_count": {
+            "type": "integer"
+          },
+          "span_count": {
+            "type": "integer"
+          },
+          "qualifying_stay_days": {
+            "type": "integer"
+          },
+          "snf_days": {
+            "type": "integer"
+          },
+          "non_covered_days": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "occurrence_count",
+          "span_count",
+          "qualifying_stay_days",
+          "snf_days",
+          "non_covered_days"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-ub04-fl31-36-occurrence-spans"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_code",
+              "bad_date",
+              "bad_item",
+              "bad_occurrences",
+              "bad_payload",
+              "bad_shape",
+              "bad_span",
+              "bad_type",
+              "span_order",
+              "span_out_of_statement",
+              "statement_order"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-ub04-fl31-36-occurrence-spans"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-ub04-fl39-41-value-codes-tie"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "length_of_stay": {
+            "type": "integer"
+          },
+          "covered_days": {
+            "type": "integer"
+          },
+          "non_covered_days": {
+            "type": "integer"
+          },
+          "money_cents": {
+            "type": "integer"
+          },
+          "lab_units": {
+            "type": "integer"
+          },
+          "day_sum_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "length_of_stay",
+          "covered_days",
+          "non_covered_days",
+          "money_cents",
+          "lab_units",
+          "day_sum_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-ub04-fl39-41-value-codes-tie"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_code",
+              "bad_days",
+              "bad_int",
+              "bad_item",
+              "bad_payload",
+              "bad_shape",
+              "bad_type",
+              "bad_value",
+              "bad_value_codes",
+              "covered_days_mismatch",
+              "day_sum_mismatch",
+              "duplicate_code",
+              "noncovered_days_mismatch"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-ub04-fl39-41-value-codes-tie"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-ub04-fl66-72-poa-icd-align"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "diag_count": {
+            "type": "integer"
+          },
+          "proc_count": {
+            "type": "integer"
+          },
+          "exempt_count": {
+            "type": "integer"
+          },
+          "poa_exempt_ok": {
+            "type": "boolean"
+          },
+          "pcs_dates_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "diag_count",
+          "proc_count",
+          "exempt_count",
+          "poa_exempt_ok",
+          "pcs_dates_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-ub04-fl66-72-poa-icd-align"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_date",
+              "bad_diag",
+              "bad_diag_code",
+              "bad_diagnoses",
+              "bad_item",
+              "bad_payload",
+              "bad_pcs",
+              "bad_poa",
+              "bad_procedures",
+              "bad_shape",
+              "bad_type",
+              "poa_exempt_mismatch",
+              "poa_nonexempt_1",
+              "proc_date_out_of_statement",
+              "statement_order"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-ub04-fl66-72-poa-icd-align"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-va-community-care-edi-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "seoc_contained": {
+            "type": "boolean"
+          },
+          "cpt_in_scope": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "seoc_contained",
+          "cpt_in_scope"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-va-community-care-edi-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_auth_cpts",
+              "bad_cpt",
+              "bad_date",
+              "bad_payload",
+              "bad_ref_qualifier",
+              "bad_seoc_range",
+              "bad_shape",
+              "bad_string",
+              "cpt_out_of_scope",
+              "dos_outside_seoc"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-va-community-care-edi-check"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-vaccine-cold-chain-ddl-excursion"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "excursion_minutes": {
+            "type": "integer"
+          },
+          "excursion": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "excursion_minutes",
+          "excursion"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-vaccine-cold-chain-ddl-excursion"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_alarm",
+              "bad_csv",
+              "bad_minute",
+              "bad_order",
+              "bad_readings",
+              "bad_shape",
+              "bad_temp",
+              "bad_unit_type"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-vaccine-cold-chain-ddl-excursion"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-vision-vcode-allowance-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "overage_due_cents": {
+            "type": "integer"
+          },
+          "expected_oop_cents": {
+            "type": "integer"
+          },
+          "oop_matches": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "overage_due_cents",
+          "expected_oop_cents",
+          "oop_matches"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-vision-vcode-allowance-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_cents",
+              "bad_payload",
+              "bad_shape",
+              "bad_vcode",
+              "oop_mismatch"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-vision-vcode-allowance-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-workers-comp-fee-sched-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "fee_schedule_cents": {
+            "type": "integer"
+          },
+          "allowed_cents": {
+            "type": "integer"
+          },
+          "capped": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "fee_schedule_cents",
+          "allowed_cents",
+          "capped"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-workers-comp-fee-sched-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_cents",
+              "bad_cpt",
+              "bad_family",
+              "bad_payload",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-workers-comp-fee-sched-calc"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-x12-270-inquiry-build"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "se01_count": {
+            "type": "integer"
+          },
+          "npi_valid": {
+            "type": "boolean"
+          },
+          "payload": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "se01_count",
+          "npi_valid",
+          "payload"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-x12-270-inquiry-build"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_codes",
+              "bad_date",
+              "bad_npi",
+              "bad_payload",
+              "bad_shape",
+              "bad_string",
+              "npi_luhn"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "med-x12-270-inquiry-build"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}

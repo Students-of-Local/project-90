@@ -1,0 +1,2027 @@
+{
+  "id": "sw-game-lightmap-uv2-overlap-qa",
+  "name": "sw-game-lightmap-uv2-overlap-qa",
+  "title": "Gamedev Asset Pipeline Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "gamedev-asset-pipeline",
+  "version": "1.0.0",
+  "fulfills": [
+    "onet-7856-perform-administrative-duties-hiring-employees",
+    "onet-9387-maintain-patients-records",
+    "onet-9413-transcribe-dictation-variety-medical-reports",
+    "onet-9414-review-edit-transcribed-reports-dictated",
+    "onet-9417-translate-medical-jargon-abbreviations-expanded",
+    "onet-9419-identify-mistakes-reports-check-doctors",
+    "onet-9420-perform-data-entry-data-retrieval",
+    "onet-9421-produce-medical-reports-correspondence-records",
+    "onet-9424-perform-variety-clerical-office-tasks",
+    "onet-9426-receive-patients-schedule-appointments-maintain",
+    "pcr-mastermix-recipe",
+    "sample-chain-custody",
+    "sw-game-lightmap-uv2-overlap-qa",
+    "sw-game-localization-font-glyphs",
+    "sw-game-lockstep-determinism-lint",
+    "sw-game-lod-triangle-ratio-qa",
+    "sw-game-sprite-pivot-consistency",
+    "sw-game-steam-deck-verified-qa",
+    "sw-game-steam-store-depot-vdf",
+    "sw-game-subtitle-cps-timing-qa"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "gamedev-asset-pipeline",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 1024,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 1024,
+    "think": false
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\nonet-7856-perform-administrative-duties-hiring-employees (Perform administrative duties, such as hiring employees, ordering supplies, or keeping records): needs open_roles hired_n po_pending. err=bad_input|bad_shape. out={roles_left,fill_bps,queue_clear=boolean} dom:open_roles in [1..500],hired_n in [0..500],po_pending in [0..500] inv_if:(hired_n>open_roles) calc:{roles_left=(open_roles-hired_n),fill_bps=div_he((10000*hired_n),open_roles),queue_clear=((hired_n==open_roles) and (0==po_pending))}\nonet-9387-maintain-patients-records (Maintain patients' records): needs charts_tot updated_n missing_sig. err=bad_input|bad_shape. out={updated_bps,charts_compliant=boolean} dom:charts_tot in [1..100000],updated_n in [0..100000],missing_sig in [0..100000] inv_if:(updated_n>charts_tot)|(missing_sig>charts_tot) calc:{updated_bps=div_he((10000*updated_n),charts_tot),charts_compliant=((updated_n==charts_tot) and (0==missing_sig))}\nonet-9413-transcribe-dictation-variety-medical-reports (Transcribe dictation for a variety of medical reports): needs audio_min lines_out sla_min. err=bad_input|bad_shape. out={lines_per_min,within_sla=boolean} dom:audio_min in [1..10000],lines_out in [1..1000000],sla_min in [1..10000] calc:{lines_per_min=div_he(lines_out,audio_min),within_sla=(audio_min<=sla_min)}\nonet-9414-review-edit-transcribed-reports-dictated (Review and edit transcribed reports or dictated material for spelling, grammar, clarity, consistency): needs reports_n edits_n crit_err. err=bad_input|bad_shape. out={edits_per_rep_x10,qa_pass=boolean} dom:reports_n in [1..10000],edits_n in [0..100000],crit_err in [0..10000] calc:{edits_per_rep_x10=div_he((10*edits_n),reports_n),qa_pass=(0==crit_err)}\nonet-9417-translate-medical-jargon-abbreviations-expanded (Translate medical jargon and abbreviations into their expanded forms): needs abbr_tot expanded_n ambig_n. err=bad_input|bad_shape. out={expanded_bps,clean_expand=boolean} dom:abbr_tot in [1..50000],expanded_n in [0..50000],ambig_n in [0..50000] inv_if:(expanded_n>abbr_tot)|(ambig_n>abbr_tot) calc:{expanded_bps=div_he((10000*expanded_n),abbr_tot),clean_expand=((expanded_n==abbr_tot) and (0==ambig_n))}\nonet-9419-identify-mistakes-reports-check-doctors (Identify mistakes in reports and check with doctors to obtain the correct information): needs flags_n resolved_n pend_md. err=bad_input|bad_shape. out={open_flags,resolved_bps,all_verified=boolean} dom:flags_n in [1..10000],resolved_n in [0..10000],pend_md in [0..10000] inv_if:(resolved_n>flags_n)|(pend_md>(flags_n-resolved_n)) calc:{open_flags=(flags_n-resolved_n),resolved_bps=div_he((10000*resolved_n),flags_n),all_verified=(resolved_n==flags_n)}\nonet-9420-perform-data-entry-data-retrieval (Perform data entry and data retrieval services): needs recs_in err_recs avg_sec. err=bad_input|bad_shape. out={clean_recs,acc_bps,total_min} dom:recs_in in [1..1000000],err_recs in [0..1000000],avg_sec in [1..3600] inv_if:(err_recs>recs_in) calc:{clean_recs=(recs_in-err_recs),acc_bps=div_he((10000*(recs_in-err_recs)),recs_in),total_min=div_he((recs_in*avg_sec) by 60)}\nonet-9421-produce-medical-reports-correspondence-records (Produce medical reports, correspondence, records, patient-care information, statistics, medical research): needs reports_done letters_done target_docs. err=bad_input|bad_shape. out={total_docs,attain_bps,met_target=boolean} dom:reports_done in [0..10000],letters_done in [0..10000],target_docs in [1..20000] calc:{total_docs=(reports_done+letters_done),attain_bps=div_he((10000*(reports_done+letters_done)),target_docs),met_target=((reports_done+letters_done)>=target_docs)}\nonet-9424-perform-variety-clerical-office-tasks (Perform a variety of clerical and office tasks): needs tasks_n done_n overdue_n. err=bad_input|bad_shape. out={open_tasks,done_bps,on_schedule=boolean} dom:tasks_n in [1..10000],done_n in [0..10000],overdue_n in [0..10000] inv_if:(done_n>tasks_n)|(overdue_n>(tasks_n-done_n)) calc:{open_tasks=(tasks_n-done_n),done_bps=div_he((10000*done_n),tasks_n),on_schedule=(0==overdue_n)}\nonet-9426-receive-patients-schedule-appointments-maintain (Receive patients, schedule appointments, and maintain patient records): needs slots_tot booked_n noshow_n. err=bad_input|bad_shape. out={seen_patients,util_bps} dom:slots_tot in [1..1000],booked_n in [0..1000],noshow_n in [0..1000] inv_if:(booked_n>slots_tot)|(noshow_n>booked_n) calc:{seen_patients=(booked_n-noshow_n),util_bps=div_he((10000*(booked_n-noshow_n)),slots_tot)}\npcr-mastermix-recipe (PCR reagent 1x volumes, reaction count & overage to scaled master-mix recipe): needs rxns overage_pct reagents. err=bad_input|bad_shape. out={reagents_n,eff_rxns_x100,total_mix_ul_x10,recipe=[string]} dom:rxns in [1..384], overage_pct in [0..50], reagents=single-line printable ASCII with 1..20 ';'-separated unique-name rows 'name|vol_1x_ul_x10' (1..5000). rules:eff_rxns_x100=rxns*(100+overage_pct); per reagent amt=div_he(vol_1x_ul_x10*eff_rxns_x100,100) and emit '{name}:{amt}'; total_mix_ul_x10=sum(amt).\nsample-chain-custody (Lab sample transfer log to signature, temperature & handover-continuity audit): needs transfers max_temp_c. err=bad_input|bad_shape. out={transfers_n,unsigned_n,temp_excursions,handover_gaps,custody_valid=boolean} dom:transfers=single-line printable ASCII with 1..30 non-decreasing ';'-separated rows 'YYYY-MM-DDTHH:MM|from|to|signed(bool)|temp_c(-80..60)'; max_temp_c in [-80..60]. rules:handover_gaps counts row i>=1 with from!=prev.to; unsigned_n counts not signed; temp_excursions counts temp_c>max_temp_c; custody_valid=(unsigned_n==0 and temp_excursions==0 and handover_gaps==0).\nsw-game-lightmap-uv2-overlap-qa (Lightmap UV2 chart bounding boxes to OOB & overlap audit): needs charts. err=bad_input|bad_shape. out={charts_n,oob_cnt,overlap_pairs,uv2_clean=boolean} dom:charts=single-line printable ASCII with 1..30 ';'-separated unique-id rows 'id|u0|v0|u1|v1' (ints in -500..1500, u0<u1, v0<v1). rules:oob_cnt counts boxes with u0<0 or v0<0 or u1>1000 or v1>1000; overlap_pairs counts pairs (i<j) with a.u0<b.u1 and b.u0<a.u1 and a.v0<b.v1 and b.v0<a.v1; uv2_clean=(oob_cnt==0 and overlap_pairs==0).\nsw-game-localization-font-glyphs (UI text strings & font glyph set to missing-glyph coverage audit): needs text font_glyphs. err=bad_input|bad_shape. out={uniq_chars,covered_chars,missing_glyphs=string,cov_bps,glyph_ok=boolean} dom:text and font_glyphs=single-line printable ASCII each containing >=1 non-space char. rules:need=unique non-space chars in text; have=unique non-space chars in font_glyphs; missing_glyphs=''.join(sorted(need-have)); covered_chars=len(need)-len(missing_glyphs); cov_bps=div_he(covered_chars*10000,len(need)); glyph_ok=(len(missing_glyphs)==0).\nsw-game-lockstep-determinism-lint (Deterministic sim/rollback netcode AST to non-deterministic API scan): needs sim_src. err=bad_input|bad_shape. out={stmt_count,nondet_hits,categories=[string],flagged_apis=[string],rollback_safe=boolean} dom:sim_src single-line printable ASCII [1..2000] ';'-separated statements with balanced ()/[]/{}/single-quotes and >=1 non-empty statement. rules: ignore single-quoted strings; count non-empty ';'-separated statements in stmt_count; count calls followed by '(' matching rng (Math.random/Random.Range/rand/srand/random), clock (Date.now/Time.time/clock/Instant.now), or float_math (Math.sin/Math.cos/Math.tan/Math.pow/sin/cos/tan/pow/exp/log); return sorted unique categories and flagged_apis and rollback_safe=(nondet_hits==0).\nsw-game-lod-triangle-ratio-qa (LOD chain triangle counts & material slots to step-reduction audit): needs lods. err=bad_input|bad_shape. out={lods_n,max_step_bps,slot_diffs,lod_ok=boolean} dom:lods=single-line printable ASCII with 2..6 ';'-separated rows 'lod_idx|tris|mat_slots' (lod_idx=0..n-1 in order, tris in 1..10000000, mat_slots in 1..64). rules:slot_diffs counts levels i>=1 with mat_slots!=lod0.mat_slots; max_step_bps=max over i>=1 of div_he(tris[i]*10000,tris[i-1]); lod_ok=(slot_diffs==0 and max_step_bps<=5500).\nsw-game-sprite-pivot-consistency (Animation sprite frame pivots to jitter-span audit): needs frames max_jitter_px. err=bad_input|bad_shape. out={frames_n,dx_span,dy_span,pivot_ok=boolean} dom:frames=single-line printable ASCII with 1..30 ';'-separated unique-name rows 'name|px|py' (px,py in -512..512); max_jitter_px in [0..100]. rules:dx_span=max(px)-min(px), dy_span=max(py)-min(py), pivot_ok=(dx_span<=max_jitter_px and dy_span<=max_jitter_px).\nsw-game-steam-deck-verified-qa (Steam Deck build config to Verified checklist audit): needs build_spec. err=bad_input|bad_shape. out={failed_checks=[string],deck_verified=boolean} dom:build_spec=single-line printable ASCII ';'-separated unique k=v pairs with exact keys {font_pt (4..72), fps_min (1..240), res (WxH >=320x200), controller (full|partial|none), cloud (bool)}. rules:failed_checks=sorted subset of {'small_font' if font_pt<9, 'low_fps' if fps_min<30, 'bad_res' if res not in {'1280x800','1280x720'}, 'controller_incomplete' if controller!='full', 'no_cloud_save' if not cloud}; deck_verified=(len(failed_checks)==0).\nsw-game-steam-store-depot-vdf (SteamPipe depot VDF file mappings & excludes to path-safety audit): needs vdf_spec. err=bad_input|bad_shape. out={depots_n,mappings_n,excl_rules,os_list=[string],vdf_ok=boolean} dom:vdf_spec=single-line printable ASCII with 1..20 ';'-separated rows 'depot_id|os|local_path|depot_path|excl_csv' (numeric depot_id, os in {windows,linux,macos,all}, relative paths without '..' or leading '/', excl_csv='-' or comma-sep patterns). rules:depots_n=unique depot_ids, mappings_n=len(rows), excl_rules=total comma-sep exclude patterns, os_list=sorted unique OSes, vdf_ok=(depots_n>=1 and mappings_n>=depots_n).\nsw-game-subtitle-cps-timing-qa (Timed subtitle cues to chars/sec & overlap audit): needs cues max_cps. err=bad_input|bad_shape. out={cues_n,max_cps_x10,over_cps_n,overlaps_n,subs_ok=boolean} dom:cues=single-line printable ASCII with 1..30 ';'-separated unique-id rows 'id|start_ms|end_ms|text' (0<=start_ms<end_ms<=86400000, non-decreasing start_ms); max_cps in [5..40]. rules:per cue cps_x10=div_he(len(text)*10000,end_ms-start_ms); over_cps_n counts cps_x10>max_cps*10; overlaps_n counts start_ms<max(prior end_ms); max_cps_x10=max(cps_x10); subs_ok=(over_cps_n==0 and overlaps_n==0).",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "onet-7856-perform-administrative-duties-hiring-employees",
+          "onet-9387-maintain-patients-records",
+          "onet-9413-transcribe-dictation-variety-medical-reports",
+          "onet-9414-review-edit-transcribed-reports-dictated",
+          "onet-9417-translate-medical-jargon-abbreviations-expanded",
+          "onet-9419-identify-mistakes-reports-check-doctors",
+          "onet-9420-perform-data-entry-data-retrieval",
+          "onet-9421-produce-medical-reports-correspondence-records",
+          "onet-9424-perform-variety-clerical-office-tasks",
+          "onet-9426-receive-patients-schedule-appointments-maintain",
+          "pcr-mastermix-recipe",
+          "sample-chain-custody",
+          "sw-game-lightmap-uv2-overlap-qa",
+          "sw-game-localization-font-glyphs",
+          "sw-game-lockstep-determinism-lint",
+          "sw-game-lod-triangle-ratio-qa",
+          "sw-game-sprite-pivot-consistency",
+          "sw-game-steam-deck-verified-qa",
+          "sw-game-steam-store-depot-vdf",
+          "sw-game-subtitle-cps-timing-qa"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"onet-7856-perform-administrative-duties-hiring-employees\",\"fields\":{}}",
+    "{\"workflow\":\"sw-game-subtitle-cps-timing-qa\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: 3D mesh LOD0..LOD3 stats JSON to >=50% reduction & material-slot parity\nReference parameters:\n- lods: \"0|20000|2; 1|9000|2\""
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: Cutscene subtitle cues & durations JSON to 20-CPS reading-speed QA\nReference parameters:\n(empty submission)"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-7856-perform-administrative-duties-hiring-employees"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "roles_left": {
+            "type": "integer"
+          },
+          "fill_bps": {
+            "type": "integer"
+          },
+          "queue_clear": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "roles_left",
+          "fill_bps",
+          "queue_clear"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-7856-perform-administrative-duties-hiring-employees"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-7856-perform-administrative-duties-hiring-employees"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9387-maintain-patients-records"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "updated_bps": {
+            "type": "integer"
+          },
+          "charts_compliant": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "updated_bps",
+          "charts_compliant"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9387-maintain-patients-records"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9387-maintain-patients-records"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9413-transcribe-dictation-variety-medical-reports"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "lines_per_min": {
+            "type": "integer"
+          },
+          "within_sla": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "lines_per_min",
+          "within_sla"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9413-transcribe-dictation-variety-medical-reports"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9413-transcribe-dictation-variety-medical-reports"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9414-review-edit-transcribed-reports-dictated"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "edits_per_rep_x10": {
+            "type": "integer"
+          },
+          "qa_pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "edits_per_rep_x10",
+          "qa_pass"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9414-review-edit-transcribed-reports-dictated"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9414-review-edit-transcribed-reports-dictated"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9417-translate-medical-jargon-abbreviations-expanded"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "expanded_bps": {
+            "type": "integer"
+          },
+          "clean_expand": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "expanded_bps",
+          "clean_expand"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9417-translate-medical-jargon-abbreviations-expanded"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9417-translate-medical-jargon-abbreviations-expanded"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9419-identify-mistakes-reports-check-doctors"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "open_flags": {
+            "type": "integer"
+          },
+          "resolved_bps": {
+            "type": "integer"
+          },
+          "all_verified": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "open_flags",
+          "resolved_bps",
+          "all_verified"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9419-identify-mistakes-reports-check-doctors"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9419-identify-mistakes-reports-check-doctors"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9420-perform-data-entry-data-retrieval"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "clean_recs": {
+            "type": "integer"
+          },
+          "acc_bps": {
+            "type": "integer"
+          },
+          "total_min": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "clean_recs",
+          "acc_bps",
+          "total_min"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9420-perform-data-entry-data-retrieval"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9420-perform-data-entry-data-retrieval"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9421-produce-medical-reports-correspondence-records"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "total_docs": {
+            "type": "integer"
+          },
+          "attain_bps": {
+            "type": "integer"
+          },
+          "met_target": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "total_docs",
+          "attain_bps",
+          "met_target"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9421-produce-medical-reports-correspondence-records"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9421-produce-medical-reports-correspondence-records"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9424-perform-variety-clerical-office-tasks"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "open_tasks": {
+            "type": "integer"
+          },
+          "done_bps": {
+            "type": "integer"
+          },
+          "on_schedule": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "open_tasks",
+          "done_bps",
+          "on_schedule"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9424-perform-variety-clerical-office-tasks"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9424-perform-variety-clerical-office-tasks"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9426-receive-patients-schedule-appointments-maintain"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "seen_patients": {
+            "type": "integer"
+          },
+          "util_bps": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "seen_patients",
+          "util_bps"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9426-receive-patients-schedule-appointments-maintain"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-9426-receive-patients-schedule-appointments-maintain"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "pcr-mastermix-recipe"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "eff_rxns_x100": {
+            "type": "integer"
+          },
+          "reagents_n": {
+            "type": "integer"
+          },
+          "recipe": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "total_mix_ul_x10": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "eff_rxns_x100",
+          "reagents_n",
+          "recipe",
+          "total_mix_ul_x10"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "pcr-mastermix-recipe"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "pcr-mastermix-recipe"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sample-chain-custody"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "custody_valid": {
+            "type": "boolean"
+          },
+          "handover_gaps": {
+            "type": "integer"
+          },
+          "temp_excursions": {
+            "type": "integer"
+          },
+          "transfers_n": {
+            "type": "integer"
+          },
+          "unsigned_n": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "custody_valid",
+          "handover_gaps",
+          "temp_excursions",
+          "transfers_n",
+          "unsigned_n"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sample-chain-custody"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sample-chain-custody"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-game-lightmap-uv2-overlap-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "charts_n": {
+            "type": "integer"
+          },
+          "oob_cnt": {
+            "type": "integer"
+          },
+          "overlap_pairs": {
+            "type": "integer"
+          },
+          "uv2_clean": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "charts_n",
+          "oob_cnt",
+          "overlap_pairs",
+          "uv2_clean"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-game-lightmap-uv2-overlap-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-game-lightmap-uv2-overlap-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-game-localization-font-glyphs"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "cov_bps": {
+            "type": "integer"
+          },
+          "covered_chars": {
+            "type": "integer"
+          },
+          "glyph_ok": {
+            "type": "boolean"
+          },
+          "missing_glyphs": {
+            "type": "string"
+          },
+          "uniq_chars": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "cov_bps",
+          "covered_chars",
+          "glyph_ok",
+          "missing_glyphs",
+          "uniq_chars"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-game-localization-font-glyphs"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-game-localization-font-glyphs"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-game-lockstep-determinism-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "stmt_count": {
+            "type": "integer"
+          },
+          "nondet_hits": {
+            "type": "integer"
+          },
+          "categories": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "flagged_apis": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "rollback_safe": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "stmt_count",
+          "nondet_hits",
+          "categories",
+          "flagged_apis",
+          "rollback_safe"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-game-lockstep-determinism-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-game-lockstep-determinism-lint"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-game-lod-triangle-ratio-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "lod_ok": {
+            "type": "boolean"
+          },
+          "lods_n": {
+            "type": "integer"
+          },
+          "max_step_bps": {
+            "type": "integer"
+          },
+          "slot_diffs": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "lod_ok",
+          "lods_n",
+          "max_step_bps",
+          "slot_diffs"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-game-lod-triangle-ratio-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-game-lod-triangle-ratio-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-game-sprite-pivot-consistency"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "dx_span": {
+            "type": "integer"
+          },
+          "dy_span": {
+            "type": "integer"
+          },
+          "frames_n": {
+            "type": "integer"
+          },
+          "pivot_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "dx_span",
+          "dy_span",
+          "frames_n",
+          "pivot_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-game-sprite-pivot-consistency"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-game-sprite-pivot-consistency"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-game-steam-deck-verified-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "deck_verified": {
+            "type": "boolean"
+          },
+          "failed_checks": {
+            "type": "array"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "deck_verified",
+          "failed_checks"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-game-steam-deck-verified-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-game-steam-deck-verified-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-game-steam-store-depot-vdf"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "depots_n": {
+            "type": "integer"
+          },
+          "excl_rules": {
+            "type": "integer"
+          },
+          "mappings_n": {
+            "type": "integer"
+          },
+          "os_list": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "vdf_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "depots_n",
+          "excl_rules",
+          "mappings_n",
+          "os_list",
+          "vdf_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-game-steam-store-depot-vdf"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-game-steam-store-depot-vdf"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-game-subtitle-cps-timing-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "cues_n": {
+            "type": "integer"
+          },
+          "max_cps_x10": {
+            "type": "integer"
+          },
+          "over_cps_n": {
+            "type": "integer"
+          },
+          "overlaps_n": {
+            "type": "integer"
+          },
+          "subs_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "cues_n",
+          "max_cps_x10",
+          "over_cps_n",
+          "overlaps_n",
+          "subs_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-game-subtitle-cps-timing-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "sw-game-subtitle-cps-timing-qa"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}
