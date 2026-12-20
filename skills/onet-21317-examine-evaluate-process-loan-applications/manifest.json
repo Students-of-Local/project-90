@@ -1,0 +1,1983 @@
+{
+  "id": "onet-21317-examine-evaluate-process-loan-applications",
+  "name": "onet-21317-examine-evaluate-process-loan-applications",
+  "title": "Finance Accounting Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "finance-accounting",
+  "version": "1.0.0",
+  "fulfills": [
+    "onet-21317-examine-evaluate-process-loan-applications",
+    "onet-21318-approve-reject-coordinate-approval-rejection",
+    "onet-21320-prepare-financial-regulatory-reports-required",
+    "onet-21321-develop-analyze-assess-current-future",
+    "onet-21323-evaluate-financial-reporting-accounting-collectio",
+    "onet-21326-review-collection-reports-status-collections",
+    "onet-21327-establish-custody-control-assets-records",
+    "onet-21329-review-reports-securities-transactions-price",
+    "onet-21345-analyze-aspects-corporate-logistics-most",
+    "onet-21349-analyze-financial-impact-proposed-logistics",
+    "onet-21357-analyze-expenditures-financial-develop-plans",
+    "onet-21380-maintain-financial-operational-production-employm",
+    "onet-21392-types-quantities-crops-plants-livestock",
+    "onet-21416-write-budgets-plan-recreational-programs",
+    "onet-21469-monitor-costs-incurred-project-staff",
+    "onet-21478-report-project-status-budget-resources",
+    "onet-21637-calculate-amount-debt-funds-available",
+    "onet-21642-establish-payment-priorities-according-credit",
+    "onet-21645-match-individuals-needs-eligibility-available",
+    "onet-2563-monitor-bank-vaults-cash-balances"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "finance-accounting",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 768,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 768,
+    "think": false
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\nonet-21317-examine-evaluate-process-loan-applications (Examine, evaluate, or process loan applications): needs loan_amt collat fico dti_bps. err=bad_input|bad_shape. out={ltv_bps,equity_buf,eligible=boolean} dom:loan_amt in [1..10**12],collat in [1..10**12],fico in [300..850],dti_bps in [0..10000] calc:{ltv_bps=div_he((10000*loan_amt),collat),equity_buf=max(0,(collat-loan_amt)),eligible=((8000>=div_he((10000*loan_amt),collat)) and (660<=fico) and (4300>=dti_bps))}\nonet-21318-approve-reject-coordinate-approval-rejection (Approve, reject, or coordinate the approval or rejection of lines of credit or commercial, real estate): needs req_lim ebitda cur_debt max_lev_x10. err=bad_input|bad_shape. out={tot_debt,lev_x10,approve=boolean} dom:req_lim in [1..10**12],ebitda in [1..10**12],cur_debt in [0..10**12],max_lev_x10 in [5..200] calc:{tot_debt=(cur_debt+req_lim),lev_x10=div_he((10*(cur_debt+req_lim)),ebitda),approve=(div_he((10*(cur_debt+req_lim)),ebitda)<=max_lev_x10)}\nonet-21320-prepare-financial-regulatory-reports-required (Prepare financial or regulatory reports required by laws, regulations, or boards of directors): needs tier1_c rwa_c min_bps. err=bad_input|bad_shape. out={cet1_bps,buf_bps,compliant=boolean} dom:tier1_c in [1..10**13],rwa_c in [1..10**13],min_bps in [100..3000] calc:{cet1_bps=div_he((10000*tier1_c),rwa_c),buf_bps=(div_he((10000*tier1_c),rwa_c)-min_bps),compliant=(div_he((10000*tier1_c),rwa_c)>=min_bps)}\nonet-21321-develop-analyze-assess-current-future (Develop or analyze information to assess the current or future financial status of firms): needs rev ebitda tot_debt cash. err=bad_input|bad_shape. out={net_debt,mgn_bps,nd_ebitda_x10} dom:rev in [1..10**13],ebitda in [1..10**12],tot_debt in [0..10**13],cash in [0..10**13] calc:{net_debt=(tot_debt-cash),mgn_bps=div_he((10000*ebitda),rev),nd_ebitda_x10=div_he((10*(tot_debt-cash)),ebitda)}\nonet-21323-evaluate-financial-reporting-accounting-collectio (Evaluate financial reporting systems, accounting or collection procedures): needs controls passed defic max_def. err=bad_input|bad_shape. out={failed,pass_bps,effective=boolean} dom:controls in [1..10**5],passed in [0..10**5],defic in [0..10**5],max_def in [0..10**5] inv_if:(passed>controls) calc:{failed=(controls-passed),pass_bps=div_he((10000*passed),controls),effective=((defic<=max_def) and (passed==controls))}\nonet-21326-review-collection-reports-status-collections (Review collection reports to determine the status of collections and the amounts of outstanding balances): needs billed collected past_due. err=bad_input|bad_shape. out={out_bal,coll_bps,delinq_bps} dom:billed in [1..10**12],collected in [0..10**12],past_due in [0..10**12] inv_if:(collected>billed)|(past_due>(billed-collected)) calc:{out_bal=(billed-collected),coll_bps=div_he((10000*collected),billed),delinq_bps=div_he((10000*past_due),billed)}\nonet-21327-establish-custody-control-assets-records (Establish procedures for custody or control of assets, records, loan collateral): needs assets vaulted audited. err=bad_input|bad_shape. out={unvault,unaudit,secured=boolean} dom:assets in [1..10**6],vaulted in [0..10**6],audited in [0..10**6] inv_if:(vaulted>assets)|(audited>assets) calc:{unvault=(assets-vaulted),unaudit=(assets-audited),secured=((0==(assets-vaulted)) and (0==(assets-audited)))}\nonet-21329-review-reports-securities-transactions-price (Review reports of securities transactions or price lists to analyze market conditions): needs shares buy_px sell_px comm_c. err=bad_input|bad_shape. out={gross_pnl,net_pnl,ret_bps} dom:shares in [1..10**7],buy_px in [1..10**7],sell_px in [1..10**7],comm_c in [0..10**9] calc:{gross_pnl=(shares*(sell_px-buy_px)),net_pnl=((shares*(sell_px-buy_px))-comm_c),ret_bps=div_he((10000*((shares*(sell_px-buy_px))-comm_c)),(shares*buy_px))}\nonet-21345-analyze-aspects-corporate-logistics-most (Analyze all aspects of corporate logistics): needs shipments on_time damaged frt_spend. err=bad_input|bad_shape. out={otd_bps,avg_frt,clean_ops=boolean} dom:shipments in [1..10**7],on_time in [0..10**7],damaged in [0..10**7],frt_spend in [1..10**12] inv_if:(on_time>shipments)|(damaged>shipments) calc:{otd_bps=div_he((10000*on_time),shipments),avg_frt=div_he(frt_spend,shipments),clean_ops=((9500<=div_he((10000*on_time),shipments)) and (0==damaged))}\nonet-21349-analyze-financial-impact-proposed-logistics (Analyze the financial impact of proposed logistics changes): needs cur_ann new_ann trans_c. err=bad_input|bad_shape. out={ann_sav,yr1_net,adopt=boolean} dom:cur_ann in [1..10**12],new_ann in [1..10**12],trans_c in [0..10**11] calc:{ann_sav=(cur_ann-new_ann),yr1_net=((cur_ann-new_ann)-trans_c),adopt=(0<((cur_ann-new_ann)-trans_c))}\nonet-21357-analyze-expenditures-financial-develop-plans (Analyze expenditures and other financial information to develop plans, policies): needs opex_y1 capex_y1 rev_y1 cap_bps. err=bad_input|bad_shape. out={tot_exp,exp_bps,within_pol=boolean} dom:opex_y1 in [0..10**12],capex_y1 in [0..10**12],rev_y1 in [1..10**12],cap_bps in [1..10000] calc:{tot_exp=(opex_y1+capex_y1),exp_bps=div_he((10000*(opex_y1+capex_y1)),rev_y1),within_pol=(div_he((10000*(opex_y1+capex_y1)),rev_y1)<=cap_bps)}\nonet-21380-maintain-financial-operational-production-employm (Maintain financial, operational, production, or employment records for farms or ranches): needs acres yield_ac px_unit cost_ac. err=bad_input|bad_shape. out={tot_units,gross_rev,net_farm} dom:acres in [1..10**6],yield_ac in [1..10000],px_unit in [1..10**7],cost_ac in [1..10**8] calc:{tot_units=(acres*yield_ac),gross_rev=((acres*yield_ac)*px_unit),net_farm=(((acres*yield_ac)*px_unit)-(acres*cost_ac))}\nonet-21392-types-quantities-crops-plants-livestock (Determine types or quantities of crops, plants, or livestock to be grown and raised): needs tot_ac corn_ac soy_ac corn_net soy_net. err=bad_input|bad_shape. out={unplanted,tot_net,net_per_ac} dom:tot_ac in [1..10**6],corn_ac in [0..10**6],soy_ac in [0..10**6],corn_net in [0..10**8],soy_net in [0..10**8] inv_if:((corn_ac+soy_ac)>tot_ac) calc:{unplanted=((tot_ac-corn_ac)-soy_ac),tot_net=((corn_ac*corn_net)+(soy_ac*soy_net)),net_per_ac=div_he(((corn_ac*corn_net)+(soy_ac*soy_net)),tot_ac)}\nonet-21416-write-budgets-plan-recreational-programs (Write budgets to plan recreational activities or programs): needs parts fee_part staff_c eq_c. err=bad_input|bad_shape. out={prog_rev,subsidy,self_fund=boolean} dom:parts in [1..10**5],fee_part in [0..10**7],staff_c in [0..10**10],eq_c in [0..10**10] calc:{prog_rev=(parts*fee_part),subsidy=max(0,((staff_c+eq_c)-(parts*fee_part))),self_fund=((parts*fee_part)>=(staff_c+eq_c))}\nonet-21469-monitor-costs-incurred-project-staff (Monitor costs incurred by project staff to identify budget issues): needs budget hrs_used hr_rate non_lab. err=bad_input|bad_shape. out={spent,rem_bud,over_bud=boolean} dom:budget in [1..10**11],hrs_used in [0..10**6],hr_rate in [1..10**7],non_lab in [0..10**11] calc:{spent=((hrs_used*hr_rate)+non_lab),rem_bud=(budget-((hrs_used*hr_rate)+non_lab)),over_bud=(((hrs_used*hr_rate)+non_lab)>budget)}\nonet-21478-report-project-status-budget-resources (Report project status, such as budget, resources, technical issues, or customer satisfaction, to managers): needs plan_v earn_v act_c. err=bad_input|bad_shape. out={cpi_x100,spi_x100,green=boolean} dom:plan_v in [1..10**12],earn_v in [0..10**12],act_c in [1..10**12] calc:{cpi_x100=div_he((100*earn_v),act_c),spi_x100=div_he((100*earn_v),plan_v),green=((95<=div_he((100*earn_v),act_c)) and (95<=div_he((100*earn_v),plan_v)))}\nonet-21637-calculate-amount-debt-funds-available (Calculate amount of debt and funds available to plan methods of payoff and to estimate time for debt liquidation): needs debt avail_mo reserve_c. err=bad_input|bad_shape. out={net_debt,mos_pay,instant=boolean} dom:debt in [1..10**12],avail_mo in [1..10**10],reserve_c in [0..10**12] calc:{net_debt=max(0,(debt-reserve_c)),mos_pay=div_he(max(0,(debt-reserve_c)),avail_mo),instant=(reserve_c>=debt)}\nonet-21642-establish-payment-priorities-according-credit (Establish payment priorities according to credit terms and interest rates to reduce clients' overall costs): needs bal_a apr_a bal_b apr_b. err=bad_input|bad_shape. out={tot_mo_int,pay_a_first=boolean,rate_gap_bps} dom:bal_a in [1..10**11],apr_a in [0..5000],bal_b in [1..10**11],apr_b in [0..5000] calc:{tot_mo_int=(div_he((bal_a*apr_a) by 120000)+div_he((bal_b*apr_b) by 120000)),pay_a_first=(apr_a>=apr_b),rate_gap_bps=abs((apr_a-apr_b))}\nonet-21645-match-individuals-needs-eligibility-available (Match individuals' needs and eligibility with available financial aid programs to provide informed recommendations): needs need_c grant_c loan_c efc_c. err=bad_input|bad_shape. out={tot_aid,unmet_need,fully_met=boolean} dom:need_c in [1..10**10],grant_c in [0..10**10],loan_c in [0..10**10],efc_c in [0..10**10] calc:{tot_aid=(grant_c+loan_c),unmet_need=max(0,((need_c-efc_c)-(grant_c+loan_c))),fully_met=(0==max(0,((need_c-efc_c)-(grant_c+loan_c))))}\nonet-2563-monitor-bank-vaults-cash-balances (Monitor bank vaults to ensure cash balances are correct): needs open_c dep_c wdr_c counted_c. err=bad_input|bad_shape. out={exp_cash,var_cents,balanced=boolean} dom:open_c in [0..10**12],dep_c in [0..10**12],wdr_c in [0..10**12],counted_c in [0..10**12] inv_if:(wdr_c>(open_c+dep_c)) calc:{exp_cash=((open_c+dep_c)-wdr_c),var_cents=(counted_c-((open_c+dep_c)-wdr_c)),balanced=(0==(counted_c-((open_c+dep_c)-wdr_c)))}",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "onet-21317-examine-evaluate-process-loan-applications",
+          "onet-21318-approve-reject-coordinate-approval-rejection",
+          "onet-21320-prepare-financial-regulatory-reports-required",
+          "onet-21321-develop-analyze-assess-current-future",
+          "onet-21323-evaluate-financial-reporting-accounting-collectio",
+          "onet-21326-review-collection-reports-status-collections",
+          "onet-21327-establish-custody-control-assets-records",
+          "onet-21329-review-reports-securities-transactions-price",
+          "onet-21345-analyze-aspects-corporate-logistics-most",
+          "onet-21349-analyze-financial-impact-proposed-logistics",
+          "onet-21357-analyze-expenditures-financial-develop-plans",
+          "onet-21380-maintain-financial-operational-production-employm",
+          "onet-21392-types-quantities-crops-plants-livestock",
+          "onet-21416-write-budgets-plan-recreational-programs",
+          "onet-21469-monitor-costs-incurred-project-staff",
+          "onet-21478-report-project-status-budget-resources",
+          "onet-21637-calculate-amount-debt-funds-available",
+          "onet-21642-establish-payment-priorities-according-credit",
+          "onet-21645-match-individuals-needs-eligibility-available",
+          "onet-2563-monitor-bank-vaults-cash-balances"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"onet-21317-examine-evaluate-process-loan-applications\",\"fields\":{}}",
+    "{\"workflow\":\"onet-2563-monitor-bank-vaults-cash-balances\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: Prepare financial or regulatory reports required by laws, regulations, or boards of directors\nReference parameters:\n(empty submission)"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: Review reports of securities transactions or price lists to analyze market conditions\nReference parameters:\n(empty submission)"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21317-examine-evaluate-process-loan-applications"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "ltv_bps": {
+            "type": "integer"
+          },
+          "equity_buf": {
+            "type": "integer"
+          },
+          "eligible": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "ltv_bps",
+          "equity_buf",
+          "eligible"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21317-examine-evaluate-process-loan-applications"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21317-examine-evaluate-process-loan-applications"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21318-approve-reject-coordinate-approval-rejection"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "tot_debt": {
+            "type": "integer"
+          },
+          "lev_x10": {
+            "type": "integer"
+          },
+          "approve": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "tot_debt",
+          "lev_x10",
+          "approve"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21318-approve-reject-coordinate-approval-rejection"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21318-approve-reject-coordinate-approval-rejection"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21320-prepare-financial-regulatory-reports-required"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "cet1_bps": {
+            "type": "integer"
+          },
+          "buf_bps": {
+            "type": "integer"
+          },
+          "compliant": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "cet1_bps",
+          "buf_bps",
+          "compliant"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21320-prepare-financial-regulatory-reports-required"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21320-prepare-financial-regulatory-reports-required"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21321-develop-analyze-assess-current-future"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "net_debt": {
+            "type": "integer"
+          },
+          "mgn_bps": {
+            "type": "integer"
+          },
+          "nd_ebitda_x10": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "net_debt",
+          "mgn_bps",
+          "nd_ebitda_x10"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21321-develop-analyze-assess-current-future"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21321-develop-analyze-assess-current-future"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21323-evaluate-financial-reporting-accounting-collectio"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "failed": {
+            "type": "integer"
+          },
+          "pass_bps": {
+            "type": "integer"
+          },
+          "effective": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "failed",
+          "pass_bps",
+          "effective"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21323-evaluate-financial-reporting-accounting-collectio"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21323-evaluate-financial-reporting-accounting-collectio"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21326-review-collection-reports-status-collections"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "out_bal": {
+            "type": "integer"
+          },
+          "coll_bps": {
+            "type": "integer"
+          },
+          "delinq_bps": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "out_bal",
+          "coll_bps",
+          "delinq_bps"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21326-review-collection-reports-status-collections"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21326-review-collection-reports-status-collections"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21327-establish-custody-control-assets-records"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "unvault": {
+            "type": "integer"
+          },
+          "unaudit": {
+            "type": "integer"
+          },
+          "secured": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "unvault",
+          "unaudit",
+          "secured"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21327-establish-custody-control-assets-records"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21327-establish-custody-control-assets-records"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21329-review-reports-securities-transactions-price"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "gross_pnl": {
+            "type": "integer"
+          },
+          "net_pnl": {
+            "type": "integer"
+          },
+          "ret_bps": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "gross_pnl",
+          "net_pnl",
+          "ret_bps"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21329-review-reports-securities-transactions-price"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21329-review-reports-securities-transactions-price"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21345-analyze-aspects-corporate-logistics-most"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "otd_bps": {
+            "type": "integer"
+          },
+          "avg_frt": {
+            "type": "integer"
+          },
+          "clean_ops": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "otd_bps",
+          "avg_frt",
+          "clean_ops"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21345-analyze-aspects-corporate-logistics-most"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21345-analyze-aspects-corporate-logistics-most"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21349-analyze-financial-impact-proposed-logistics"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "ann_sav": {
+            "type": "integer"
+          },
+          "yr1_net": {
+            "type": "integer"
+          },
+          "adopt": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "ann_sav",
+          "yr1_net",
+          "adopt"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21349-analyze-financial-impact-proposed-logistics"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21349-analyze-financial-impact-proposed-logistics"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21357-analyze-expenditures-financial-develop-plans"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "tot_exp": {
+            "type": "integer"
+          },
+          "exp_bps": {
+            "type": "integer"
+          },
+          "within_pol": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "tot_exp",
+          "exp_bps",
+          "within_pol"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21357-analyze-expenditures-financial-develop-plans"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21357-analyze-expenditures-financial-develop-plans"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21380-maintain-financial-operational-production-employm"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "tot_units": {
+            "type": "integer"
+          },
+          "gross_rev": {
+            "type": "integer"
+          },
+          "net_farm": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "tot_units",
+          "gross_rev",
+          "net_farm"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21380-maintain-financial-operational-production-employm"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21380-maintain-financial-operational-production-employm"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21392-types-quantities-crops-plants-livestock"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "unplanted": {
+            "type": "integer"
+          },
+          "tot_net": {
+            "type": "integer"
+          },
+          "net_per_ac": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "unplanted",
+          "tot_net",
+          "net_per_ac"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21392-types-quantities-crops-plants-livestock"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21392-types-quantities-crops-plants-livestock"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21416-write-budgets-plan-recreational-programs"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "prog_rev": {
+            "type": "integer"
+          },
+          "subsidy": {
+            "type": "integer"
+          },
+          "self_fund": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "prog_rev",
+          "subsidy",
+          "self_fund"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21416-write-budgets-plan-recreational-programs"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21416-write-budgets-plan-recreational-programs"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21469-monitor-costs-incurred-project-staff"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "spent": {
+            "type": "integer"
+          },
+          "rem_bud": {
+            "type": "integer"
+          },
+          "over_bud": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "spent",
+          "rem_bud",
+          "over_bud"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21469-monitor-costs-incurred-project-staff"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21469-monitor-costs-incurred-project-staff"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21478-report-project-status-budget-resources"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "cpi_x100": {
+            "type": "integer"
+          },
+          "spi_x100": {
+            "type": "integer"
+          },
+          "green": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "cpi_x100",
+          "spi_x100",
+          "green"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21478-report-project-status-budget-resources"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21478-report-project-status-budget-resources"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21637-calculate-amount-debt-funds-available"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "net_debt": {
+            "type": "integer"
+          },
+          "mos_pay": {
+            "type": "integer"
+          },
+          "instant": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "net_debt",
+          "mos_pay",
+          "instant"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21637-calculate-amount-debt-funds-available"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21637-calculate-amount-debt-funds-available"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21642-establish-payment-priorities-according-credit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "tot_mo_int": {
+            "type": "integer"
+          },
+          "pay_a_first": {
+            "type": "boolean"
+          },
+          "rate_gap_bps": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "tot_mo_int",
+          "pay_a_first",
+          "rate_gap_bps"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21642-establish-payment-priorities-according-credit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21642-establish-payment-priorities-according-credit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21645-match-individuals-needs-eligibility-available"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "tot_aid": {
+            "type": "integer"
+          },
+          "unmet_need": {
+            "type": "integer"
+          },
+          "fully_met": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "tot_aid",
+          "unmet_need",
+          "fully_met"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21645-match-individuals-needs-eligibility-available"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21645-match-individuals-needs-eligibility-available"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2563-monitor-bank-vaults-cash-balances"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "exp_cash": {
+            "type": "integer"
+          },
+          "var_cents": {
+            "type": "integer"
+          },
+          "balanced": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "exp_cash",
+          "var_cents",
+          "balanced"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2563-monitor-bank-vaults-cash-balances"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-2563-monitor-bank-vaults-cash-balances"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}

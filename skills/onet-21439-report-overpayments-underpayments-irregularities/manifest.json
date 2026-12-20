@@ -1,0 +1,1987 @@
+{
+  "id": "onet-21439-report-overpayments-underpayments-irregularities",
+  "name": "onet-21439-report-overpayments-underpayments-irregularities",
+  "title": "Insurance Actuarial Claims Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "insurance-actuarial-claims",
+  "version": "1.0.0",
+  "fulfills": [
+    "onet-21439-report-overpayments-underpayments-irregularities",
+    "onet-21441-prepare-reports-submitted-company-data",
+    "onet-21535-calculate-value-property-comparisons-recent",
+    "onet-21536-create-maintain-database-completed-appraisals",
+    "onet-21537-type-valuation-make-fair-market",
+    "onet-21538-document-physical-characteristics-property-measur",
+    "onet-21539-forecast-value-property",
+    "onet-21547-write-submit-appraisal-reports-property",
+    "onet-21550-prepare-written-reports-estimate-property",
+    "onet-21552-collect-analyze-relevant-data-identify",
+    "onet-21553-prepare-maintain-current-data-each",
+    "onet-21558-review-about-transfers-property-its",
+    "onet-21562-examine-income-records-operating-costs",
+    "onet-21566-check-building-codes-zoning-bylaws",
+    "onet-21567-verify-legal-descriptions-properties-comparing",
+    "onet-21572-estimate-building-replacement-costs-building",
+    "onet-21577-analyze-trends-sales-prices-construction",
+    "onet-23313-prepare-insurance-claim-forms-documents",
+    "onet-23314-calculate-amount-claim",
+    "onet-23315-post-attach-claim-file"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "insurance-actuarial-claims",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 768,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 768,
+    "think": false
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\nonet-21439-report-overpayments-underpayments-irregularities (Report overpayments, underpayments, and other irregularities): needs billed_c paid_c tol_c flag_n. err=bad_input|bad_shape. out={diff_c,overpaid=boolean,underpaid=boolean,report_req=boolean} dom:billed_c in [100..10**9],paid_c in [0..10**9],tol_c in [0..10**7],flag_n in [0..500] calc:{diff_c=(paid_c-billed_c),overpaid=((paid_c-billed_c)>tol_c),underpaid=((paid_c-billed_c)<(-tol_c)),report_req=((abs((paid_c-billed_c))>tol_c) or (0<flag_n))}\nonet-21441-prepare-reports-submitted-company-data (Prepare reports to be submitted to company's data processing department): needs rows_n clean_n batch_n min_bps. err=bad_input|bad_shape. out={clean_bps,rej_rows,sub_ok=boolean} dom:rows_n in [1..10**6],clean_n in [0..10**6],batch_n in [1..5000],min_bps in [100..10000] inv_if:(clean_n>rows_n) calc:{clean_bps=div_he((10000*clean_n),rows_n),rej_rows=(rows_n-clean_n),sub_ok=(div_he((10000*clean_n),rows_n)>=min_bps)}\nonet-21535-calculate-value-property-comparisons-recent (Calculate the value of property based on comparisons to recent sales, estimated cost to reproduce): needs comp1_c comp2_c comp3_c rep_c. err=bad_input|bad_shape. out={comp_avg_c,rep_gap_c,mkt_below=boolean} dom:comp1_c in [1000..10**10],comp2_c in [1000..10**10],comp3_c in [1000..10**10],rep_c in [1000..10**10] calc:{comp_avg_c=div_he(((comp1_c+comp2_c)+comp3_c) by 3),rep_gap_c=(rep_c-div_he(((comp1_c+comp2_c)+comp3_c) by 3)),mkt_below=(div_he(((comp1_c+comp2_c)+comp3_c) by 3)<rep_c)}\nonet-21536-create-maintain-database-completed-appraisals (Create and maintain a database of completed appraisals): needs recs_n idx_n stale_n max_stl. err=bad_input|bad_shape. out={idx_bps,fresh_n,db_ok=boolean} dom:recs_n in [1..100000],idx_n in [0..100000],stale_n in [0..100000],max_stl in [0..50000] inv_if:(idx_n>recs_n)|(stale_n>recs_n) calc:{idx_bps=div_he((10000*idx_n),recs_n),fresh_n=(recs_n-stale_n),db_ok=((idx_n==recs_n) and (stale_n<=max_stl))}\nonet-21537-type-valuation-make-fair-market (Determine the appropriate type of valuation to make): needs mkt_c cost_c inc_c spread_m. err=bad_input|bad_shape. out={blend_c,spread_bps,tight_val=boolean} dom:mkt_c in [1000..10**10],cost_c in [1000..10**10],inc_c in [1000..10**10],spread_m in [100..5000] calc:{blend_c=div_he(((mkt_c+cost_c)+inc_c) by 3),spread_bps=div_he((10000*(max(mkt_c,cost_c,inc_c)-min(mkt_c,cost_c,inc_c))),min(mkt_c,cost_c,inc_c)),tight_val=(div_he((10000*(max(mkt_c,cost_c,inc_c)-min(mkt_c,cost_c,inc_c))),min(mkt_c,cost_c,inc_c))<=spread_m)}\nonet-21538-document-physical-characteristics-property-measur (Document physical characteristics of property such as measurements, quality, and design): needs sqft_n lot_sf qual_sc min_sc. err=bad_input|bad_shape. out={cov_bps,qual_gap,std_met=boolean} dom:sqft_n in [100..10**6],lot_sf in [100..10**7],qual_sc in [1..100],min_sc in [1..100] calc:{cov_bps=div_he((10000*sqft_n),lot_sf),qual_gap=(qual_sc-min_sc),std_met=((qual_sc>=min_sc) and (6500>=div_he((10000*sqft_n),lot_sf)))}\nonet-21539-forecast-value-property (Forecast the value of property): needs cur_c grw_bps yrs_n targ_c. err=bad_input|bad_shape. out={gain_c,proj_c,hits_targ=boolean} dom:cur_c in [1000..10**10],grw_bps in [0..2000],yrs_n in [1..30],targ_c in [1000..10**10] calc:{gain_c=div_he(((cur_c*grw_bps)*yrs_n) by 10000),proj_c=(cur_c+div_he(((cur_c*grw_bps)*yrs_n) by 10000)),hits_targ=((cur_c+div_he(((cur_c*grw_bps)*yrs_n) by 10000))>=targ_c)}\nonet-21547-write-submit-appraisal-reports-property (Write and submit appraisal reports for property, such as jewelry, art, antiques, collectibles, and equipment): needs items_n app_c ins_c cert_n. err=bad_input|bad_shape. out={ins_gap_c,cert_bps,underins=boolean} dom:items_n in [1..2000],app_c in [100..10**9],ins_c in [100..10**9],cert_n in [0..2000] inv_if:(cert_n>items_n) calc:{ins_gap_c=(app_c-ins_c),cert_bps=div_he((10000*cert_n),items_n),underins=(0<(app_c-ins_c))}\nonet-21550-prepare-written-reports-estimate-property (Prepare written reports that estimate property values, outline methods by which the estimations were made): needs est_c low_c high_c mth_n. err=bad_input|bad_shape. out={band_mid_c,band_w_c,in_band=boolean} dom:est_c in [1000..10**10],low_c in [1000..10**10],high_c in [1000..10**10],mth_n in [1..10] inv_if:(low_c>high_c) calc:{band_mid_c=div_he((low_c+high_c) by 2),band_w_c=(high_c-low_c),in_band=((low_c<=est_c<=high_c) and (2<=mth_n))}\nonet-21552-collect-analyze-relevant-data-identify (Collect and analyze relevant data to identify real estate market trends): needs sales_n med_c prev_c min_sl. err=bad_input|bad_shape. out={delta_c,yoy_bps,sample_ok=boolean} dom:sales_n in [1..50000],med_c in [1000..10**10],prev_c in [1000..10**10],min_sl in [1..50000] calc:{delta_c=(med_c-prev_c),yoy_bps=div_he((10000*(med_c-prev_c)),prev_c),sample_ok=(sales_n>=min_sl)}\nonet-21553-prepare-maintain-current-data-each (Prepare and maintain current data on each parcel assessed): needs prcl_n upd_n miss_n min_bps. err=bad_input|bad_shape. out={upd_bps,stale_n,roll_ok=boolean} dom:prcl_n in [1..100000],upd_n in [0..100000],miss_n in [0..100000],min_bps in [100..10000] inv_if:((upd_n+miss_n)>prcl_n) calc:{upd_bps=div_he((10000*upd_n),prcl_n),stale_n=(prcl_n-upd_n),roll_ok=((div_he((10000*upd_n),prcl_n)>=min_bps) and (0==miss_n))}\nonet-21558-review-about-transfers-property-its (Review information about transfers of property to ensure its accuracy, checking basic information on buyers): needs xfr_n ver_n arms_n min_bps. err=bad_input|bad_shape. out={ver_bps,arms_bps,audit_ok=boolean} dom:xfr_n in [1..50000],ver_n in [0..50000],arms_n in [0..50000],min_bps in [100..10000] inv_if:(ver_n>xfr_n)|(arms_n>ver_n) calc:{ver_bps=div_he((10000*ver_n),xfr_n),arms_bps=(div_he((10000*arms_n),ver_n) if (0<ver_n) else 0),audit_ok=(div_he((10000*ver_n),xfr_n)>=min_bps)}\nonet-21562-examine-income-records-operating-costs (Examine income records and operating costs of income properties): needs rent_c opex_c val_c min_cap. err=bad_input|bad_shape. out={noi_c,cap_bps,hurdle_ok=boolean} dom:rent_c in [1000..10**10],opex_c in [0..10**10],val_c in [1000..10**11],min_cap in [100..5000] calc:{noi_c=(rent_c-opex_c),cap_bps=div_he((10000*(rent_c-opex_c)),val_c),hurdle_ok=(div_he((10000*(rent_c-opex_c)),val_c)>=min_cap)}\nonet-21566-check-building-codes-zoning-bylaws (Check building codes and zoning bylaws to determine any effects on the properties being appraised): needs ht_ft max_ft far_x10 cap_far. err=bad_input|bad_shape. out={ht_over,far_over,zoning_ok=boolean} dom:ht_ft in [5..2000],max_ft in [5..2000],far_x10 in [1..500],cap_far in [1..500] calc:{ht_over=max(0,(ht_ft-max_ft)),far_over=max(0,(far_x10-cap_far)),zoning_ok=((0==max(0,(ht_ft-max_ft))) and (0==max(0,(far_x10-cap_far))))}\nonet-21567-verify-legal-descriptions-properties-comparing (Verify legal descriptions of properties by comparing them to county records): needs lots_n mtch_n bnd_err max_err. err=bad_input|bad_shape. out={match_bps,gap_lots,legal_ok=boolean} dom:lots_n in [1..5000],mtch_n in [0..5000],bnd_err in [0..5000],max_err in [0..500] inv_if:(mtch_n>lots_n) calc:{match_bps=div_he((10000*mtch_n),lots_n),gap_lots=(lots_n-mtch_n),legal_ok=((mtch_n==lots_n) and (bnd_err<=max_err))}\nonet-21572-estimate-building-replacement-costs-building (Estimate building replacement costs, using building valuation manuals and professional cost estimators): needs sqft_n cost_sf dep_bps ins_c. err=bad_input|bad_shape. out={rcv_c,acv_c,co_ins_ok=boolean} dom:sqft_n in [100..10**6],cost_sf in [100..500000],dep_bps in [0..8000],ins_c in [1000..10**11] calc:{rcv_c=(sqft_n*cost_sf),acv_c=div_he(((sqft_n*cost_sf)*(10000-dep_bps)) by 10000),co_ins_ok=((100*ins_c)>=(80*(sqft_n*cost_sf)))}\nonet-21577-analyze-trends-sales-prices-construction (Analyze trends in sales prices, construction costs, and rents): needs sale_bp bld_bp rent_bp cap_bp. err=bad_input|bad_shape. out={avg_bps,cost_gap,hot_mkt=boolean} dom:sale_bp in [0..5000],bld_bp in [0..5000],rent_bp in [0..5000],cap_bp in [100..5000] calc:{avg_bps=div_he(((sale_bp+bld_bp)+rent_bp) by 3),cost_gap=(sale_bp-bld_bp),hot_mkt=(div_he(((sale_bp+bld_bp)+rent_bp) by 3)>cap_bp)}\nonet-23313-prepare-insurance-claim-forms-documents (Prepare insurance claim forms or related documents, and review them for completeness): needs flds_n fill_n atch_n req_at. err=bad_input|bad_shape. out={fill_bps,atch_gap,form_ok=boolean} dom:flds_n in [1..500],fill_n in [0..500],atch_n in [0..200],req_at in [0..200] inv_if:(fill_n>flds_n) calc:{fill_bps=div_he((10000*fill_n),flds_n),atch_gap=max(0,(req_at-atch_n)),form_ok=((fill_n==flds_n) and (atch_n>=req_at))}\nonet-23314-calculate-amount-claim (Calculate amount of claim): needs dmg_c dep_c ded_c lim_c. err=bad_input|bad_shape. out={acv_c,payout_c,lim_hit=boolean} dom:dmg_c in [100..10**9],dep_c in [0..10**9],ded_c in [0..10**8],lim_c in [1000..10**9] inv_if:(dep_c>dmg_c) calc:{acv_c=(dmg_c-dep_c),payout_c=min(lim_c,max(0,((dmg_c-dep_c)-ded_c))),lim_hit=(max(0,((dmg_c-dep_c)-ded_c))>lim_c)}\nonet-23315-post-attach-claim-file (Post or attach information to claim file): needs docs_n post_n dup_n sla_hr. err=bad_input|bad_shape. out={uniq_post,post_bps,file_ok=boolean} dom:docs_n in [1..5000],post_n in [0..5000],dup_n in [0..5000],sla_hr in [1..168] inv_if:(post_n>docs_n)|(dup_n>post_n) calc:{uniq_post=(post_n-dup_n),post_bps=div_he((10000*(post_n-dup_n)),docs_n),file_ok=((post_n==docs_n) and (0==dup_n))}",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "onet-21439-report-overpayments-underpayments-irregularities",
+          "onet-21441-prepare-reports-submitted-company-data",
+          "onet-21535-calculate-value-property-comparisons-recent",
+          "onet-21536-create-maintain-database-completed-appraisals",
+          "onet-21537-type-valuation-make-fair-market",
+          "onet-21538-document-physical-characteristics-property-measur",
+          "onet-21539-forecast-value-property",
+          "onet-21547-write-submit-appraisal-reports-property",
+          "onet-21550-prepare-written-reports-estimate-property",
+          "onet-21552-collect-analyze-relevant-data-identify",
+          "onet-21553-prepare-maintain-current-data-each",
+          "onet-21558-review-about-transfers-property-its",
+          "onet-21562-examine-income-records-operating-costs",
+          "onet-21566-check-building-codes-zoning-bylaws",
+          "onet-21567-verify-legal-descriptions-properties-comparing",
+          "onet-21572-estimate-building-replacement-costs-building",
+          "onet-21577-analyze-trends-sales-prices-construction",
+          "onet-23313-prepare-insurance-claim-forms-documents",
+          "onet-23314-calculate-amount-claim",
+          "onet-23315-post-attach-claim-file"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"onet-21439-report-overpayments-underpayments-irregularities\",\"fields\":{}}",
+    "{\"workflow\":\"onet-23315-post-attach-claim-file\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: Calculate the value of property based on comparisons to recent sales, estimated cost to reproduce\nReference parameters:\n- comp1_c: 35000000\n- comp2_c: 36500000\n- comp3_c: 38000000\n- rep_c: 37000000"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: Forecast the value of property\nReference parameters:\n- cur_c: 30000000\n- grw_bps: 350\n- yrs_n: 6\n- targ_c: 35000000"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21439-report-overpayments-underpayments-irregularities"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "diff_c": {
+            "type": "integer"
+          },
+          "overpaid": {
+            "type": "boolean"
+          },
+          "underpaid": {
+            "type": "boolean"
+          },
+          "report_req": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "diff_c",
+          "overpaid",
+          "underpaid",
+          "report_req"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21439-report-overpayments-underpayments-irregularities"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21439-report-overpayments-underpayments-irregularities"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21441-prepare-reports-submitted-company-data"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "clean_bps": {
+            "type": "integer"
+          },
+          "rej_rows": {
+            "type": "integer"
+          },
+          "sub_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "clean_bps",
+          "rej_rows",
+          "sub_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21441-prepare-reports-submitted-company-data"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21441-prepare-reports-submitted-company-data"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21535-calculate-value-property-comparisons-recent"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "comp_avg_c": {
+            "type": "integer"
+          },
+          "rep_gap_c": {
+            "type": "integer"
+          },
+          "mkt_below": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "comp_avg_c",
+          "rep_gap_c",
+          "mkt_below"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21535-calculate-value-property-comparisons-recent"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21535-calculate-value-property-comparisons-recent"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21536-create-maintain-database-completed-appraisals"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "idx_bps": {
+            "type": "integer"
+          },
+          "fresh_n": {
+            "type": "integer"
+          },
+          "db_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "idx_bps",
+          "fresh_n",
+          "db_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21536-create-maintain-database-completed-appraisals"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21536-create-maintain-database-completed-appraisals"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21537-type-valuation-make-fair-market"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "blend_c": {
+            "type": "integer"
+          },
+          "spread_bps": {
+            "type": "integer"
+          },
+          "tight_val": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "blend_c",
+          "spread_bps",
+          "tight_val"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21537-type-valuation-make-fair-market"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21537-type-valuation-make-fair-market"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21538-document-physical-characteristics-property-measur"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "cov_bps": {
+            "type": "integer"
+          },
+          "qual_gap": {
+            "type": "integer"
+          },
+          "std_met": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "cov_bps",
+          "qual_gap",
+          "std_met"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21538-document-physical-characteristics-property-measur"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21538-document-physical-characteristics-property-measur"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21539-forecast-value-property"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "gain_c": {
+            "type": "integer"
+          },
+          "proj_c": {
+            "type": "integer"
+          },
+          "hits_targ": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "gain_c",
+          "proj_c",
+          "hits_targ"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21539-forecast-value-property"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21539-forecast-value-property"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21547-write-submit-appraisal-reports-property"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "ins_gap_c": {
+            "type": "integer"
+          },
+          "cert_bps": {
+            "type": "integer"
+          },
+          "underins": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "ins_gap_c",
+          "cert_bps",
+          "underins"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21547-write-submit-appraisal-reports-property"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21547-write-submit-appraisal-reports-property"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21550-prepare-written-reports-estimate-property"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "band_mid_c": {
+            "type": "integer"
+          },
+          "band_w_c": {
+            "type": "integer"
+          },
+          "in_band": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "band_mid_c",
+          "band_w_c",
+          "in_band"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21550-prepare-written-reports-estimate-property"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21550-prepare-written-reports-estimate-property"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21552-collect-analyze-relevant-data-identify"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "delta_c": {
+            "type": "integer"
+          },
+          "yoy_bps": {
+            "type": "integer"
+          },
+          "sample_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "delta_c",
+          "yoy_bps",
+          "sample_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21552-collect-analyze-relevant-data-identify"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21552-collect-analyze-relevant-data-identify"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21553-prepare-maintain-current-data-each"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "upd_bps": {
+            "type": "integer"
+          },
+          "stale_n": {
+            "type": "integer"
+          },
+          "roll_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "upd_bps",
+          "stale_n",
+          "roll_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21553-prepare-maintain-current-data-each"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21553-prepare-maintain-current-data-each"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21558-review-about-transfers-property-its"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "ver_bps": {
+            "type": "integer"
+          },
+          "arms_bps": {
+            "type": "integer"
+          },
+          "audit_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "ver_bps",
+          "arms_bps",
+          "audit_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21558-review-about-transfers-property-its"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21558-review-about-transfers-property-its"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21562-examine-income-records-operating-costs"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "noi_c": {
+            "type": "integer"
+          },
+          "cap_bps": {
+            "type": "integer"
+          },
+          "hurdle_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "noi_c",
+          "cap_bps",
+          "hurdle_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21562-examine-income-records-operating-costs"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21562-examine-income-records-operating-costs"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21566-check-building-codes-zoning-bylaws"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "ht_over": {
+            "type": "integer"
+          },
+          "far_over": {
+            "type": "integer"
+          },
+          "zoning_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "ht_over",
+          "far_over",
+          "zoning_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21566-check-building-codes-zoning-bylaws"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21566-check-building-codes-zoning-bylaws"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21567-verify-legal-descriptions-properties-comparing"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "match_bps": {
+            "type": "integer"
+          },
+          "gap_lots": {
+            "type": "integer"
+          },
+          "legal_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "match_bps",
+          "gap_lots",
+          "legal_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21567-verify-legal-descriptions-properties-comparing"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21567-verify-legal-descriptions-properties-comparing"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21572-estimate-building-replacement-costs-building"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "rcv_c": {
+            "type": "integer"
+          },
+          "acv_c": {
+            "type": "integer"
+          },
+          "co_ins_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "rcv_c",
+          "acv_c",
+          "co_ins_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21572-estimate-building-replacement-costs-building"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21572-estimate-building-replacement-costs-building"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21577-analyze-trends-sales-prices-construction"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "avg_bps": {
+            "type": "integer"
+          },
+          "cost_gap": {
+            "type": "integer"
+          },
+          "hot_mkt": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "avg_bps",
+          "cost_gap",
+          "hot_mkt"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21577-analyze-trends-sales-prices-construction"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-21577-analyze-trends-sales-prices-construction"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23313-prepare-insurance-claim-forms-documents"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "fill_bps": {
+            "type": "integer"
+          },
+          "atch_gap": {
+            "type": "integer"
+          },
+          "form_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "fill_bps",
+          "atch_gap",
+          "form_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23313-prepare-insurance-claim-forms-documents"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23313-prepare-insurance-claim-forms-documents"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23314-calculate-amount-claim"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "acv_c": {
+            "type": "integer"
+          },
+          "payout_c": {
+            "type": "integer"
+          },
+          "lim_hit": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "acv_c",
+          "payout_c",
+          "lim_hit"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23314-calculate-amount-claim"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23314-calculate-amount-claim"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23315-post-attach-claim-file"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "uniq_post": {
+            "type": "integer"
+          },
+          "post_bps": {
+            "type": "integer"
+          },
+          "file_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "uniq_post",
+          "post_bps",
+          "file_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23315-post-attach-claim-file"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-23315-post-attach-claim-file"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}

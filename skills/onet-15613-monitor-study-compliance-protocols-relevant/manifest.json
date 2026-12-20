@@ -1,0 +1,1931 @@
+{
+  "id": "onet-15613-monitor-study-compliance-protocols-relevant",
+  "name": "onet-15613-monitor-study-compliance-protocols-relevant",
+  "title": "Security Compliance Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "security-compliance",
+  "version": "1.0.0",
+  "fulfills": [
+    "onet-15613-monitor-study-compliance-protocols-relevant",
+    "onet-15614-maintain-required-records-study-activity",
+    "onet-15636-verify-software-technology-place-adequately",
+    "onet-15638-maintain-documentation-compliance-complaints-rece",
+    "onet-15643-review-communications-securities-sales-advertisin",
+    "onet-15645-report-violations-compliance-regulatory-standards",
+    "onet-15647-prepare-management-reports-regarding-compliance",
+    "onet-15649-monitor-compliance-effectiveness",
+    "onet-15650-identify-compliance-issues-require-follow",
+    "onet-15654-design-implement-improvements-communication-monit",
+    "onet-15655-conduct-periodic-internal-reviews-audits",
+    "onet-15661-verify-regulatory-compliance-transaction-reportin",
+    "onet-15666-review-offering-documents-marketing-regulatory",
+    "onet-15670-monitor-regulatory-tax-law-changes",
+    "onet-15831-review-civil-design-engineering-construction",
+    "onet-15949-interpret-government-regulations-applicable-codes",
+    "onet-16075-implement-controls-provide-security-operating",
+    "onet-16109-design-databases-support-business-applications",
+    "onet-16239-identify-classify-documents-electronic-content",
+    "onet-17609-monitor-operations-compliance-applicable-health"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "security-compliance",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 1024,
+  "think": true,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 1024,
+    "think": true
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\nonet-15613-monitor-study-compliance-protocols-relevant (Monitor study activities to ensure compliance with protocols and with all relevant local, federal): needs rec_id act_date metric_val ok_flag. err=bad_input|bad_shape. out={score_val} dom:metric_val in [0..1000000] calc:{score_val=(100*metric_val)}\nonet-15614-maintain-required-records-study-activity (Maintain required records of study activity including case report forms, drug dispensation records): needs rec_id act_date metric_val ok_flag. err=bad_input|bad_shape. out={rec_idx} dom:metric_val in [0..1000000] calc:{rec_idx=div_he((100*metric_val) by 7)}\nonet-15636-verify-software-technology-place-adequately (Verify that software technology is in place to adequately provide oversight and monitoring in all required areas): needs rec_id act_date metric_val ok_flag. err=bad_input|bad_shape. out={over_score} dom:metric_val in [0..1000000] calc:{over_score=div_he((100*metric_val) by 3)}\nonet-15638-maintain-documentation-compliance-complaints-rece (Maintain documentation of compliance activities, such as complaints received or investigation outcomes): needs rec_id act_date metric_val ok_flag. err=bad_input|bad_shape. out={doc_idx} dom:metric_val in [0..1000000] calc:{doc_idx=div_he((100*metric_val) by 9)}\nonet-15643-review-communications-securities-sales-advertisin (Review communications such as securities sales advertising): needs rec_id act_date metric_val ok_flag. err=bad_input|bad_shape. out={rev_sample} dom:metric_val in [0..1000000] calc:{rev_sample=div_he((100*metric_val) by 7)}\nonet-15645-report-violations-compliance-regulatory-standards (Report violations of compliance or regulatory standards): needs standard_id severity violation_count reported_date due_date fine_cents. err=bad_input|bad_shape. out={risk_points,days_to_due,fine_cents} dom:severity in [1..4],violation_count in [0..1000],fine_cents in [0..1000000000] rules: valid ISO reported_date<=due_date else bad_input; risk_points=10*severity*violation_count+floor(fine_cents/100); days_to_due=(due_date-reported_date) in days; echo fine_cents.\nonet-15647-prepare-management-reports-regarding-compliance (Prepare management reports regarding compliance operations and progress): needs period_start period_end open_findings closed_findings budget_cents. err=bad_input|bad_shape. out={total_findings,closure_bps,cost_per_closed_cents,period_days} dom:open_findings in [0..10000],closed_findings in [0..10000],budget_cents in [0..1000000000000] rules: valid ISO period_start<=period_end else bad_input; total_findings=open_findings+closed_findings; closure_bps=div_he(10000*closed_findings,total_findings) if total_findings>0 else 0; cost_per_closed_cents=div_he(budget_cents,closed_findings) if closed_findings>0 else 0; period_days=(period_end-period_start) in days.\nonet-15649-monitor-compliance-effectiveness (Monitor compliance systems to ensure their effectiveness): needs control_id tests_run tests_passed remediation_days target_days. err=bad_input|bad_shape. out={pass_rate_bps,effectiveness_bps,on_time=boolean} dom:tests_run in [1..100000],tests_passed in [0..100000],remediation_days in [0..3650],target_days in [1..3650] inv_if:(tests_passed>tests_run) calc:{pass_rate_bps=div_he((10000*tests_passed),tests_run),effectiveness_bps=(div_he((10000*tests_passed),tests_run) if (remediation_days<=target_days) else div_he((div_he((10000*tests_passed),tests_run)*target_days),remediation_days)),on_time=(remediation_days<=target_days)}\nonet-15650-identify-compliance-issues-require-follow (Identify compliance issues that require follow-up or investigation): needs issue_id severity age_days repeat_count owner_assigned. err=bad_input|bad_shape. out={priority_score,follow_up_required=boolean,age_weeks} dom:severity in [1..5],age_days in [0..3650],repeat_count in [0..100] calc:{priority_score=(((20*severity)+(3*min(52,floor(age_days by 7))))+(5*repeat_count)),follow_up_required=((50<=(((20*severity)+(3*min(52,floor(age_days by 7))))+(5*repeat_count))) or (4<=severity) or (2<=repeat_count)),age_weeks=min(52,floor(age_days by 7))}\nonet-15654-design-implement-improvements-communication-monit (Design or implement improvements in communication, monitoring, or enforcement of compliance standards): needs initiative_id baseline_bps target_bps actual_bps cost_cents benefit_cents. err=bad_input|bad_shape. out={improvement_bps,achievement_bps,roi_bps} dom:baseline_bps in [0..10000],target_bps in [0..10000],actual_bps in [0..10000],cost_cents in [0..1000000000000],benefit_cents in [0..1000000000000] inv_if:(target_bps<baseline_bps) calc:{improvement_bps=(actual_bps-baseline_bps),achievement_bps=(div_he((10000*(actual_bps-baseline_bps)),(target_bps-baseline_bps)) if (0<(target_bps-baseline_bps)) else 0),roi_bps=(div_he((10000*benefit_cents),cost_cents) if (0<cost_cents) else 0)}\nonet-15655-conduct-periodic-internal-reviews-audits (Conduct periodic internal reviews or audits to ensure that compliance procedures are followed): needs review_id period_start period_end procedures_total procedures_tested findings_count. err=bad_input|bad_shape. out={coverage_bps,findings_bps,review_ok=boolean} dom:procedures_total in [1..10**9],procedures_tested in [0..10**9],findings_count in [0..10**9] inv_if:(date(period_end)<date(period_start))|(procedures_tested>procedures_total)|(findings_count>procedures_tested) calc:{coverage_bps=div_he((10000*procedures_tested),procedures_total),findings_bps=(0 if (0==procedures_tested) else div_he((10000*findings_count),procedures_tested)),review_ok=(0==findings_count)}\nonet-15661-verify-regulatory-compliance-transaction-reportin (Verify regulatory compliance of transaction reporting): needs report_id trade_count reported_count late_count. err=bad_input|bad_shape. out={completeness_bps,timeliness_bps,report_ok=boolean} dom:trade_count in [1..10**9],reported_count in [0..10**9],late_count in [0..10**9] inv_if:(reported_count>trade_count)|(late_count>reported_count) calc:{completeness_bps=div_he((10000*reported_count),trade_count),timeliness_bps=div_he((10000*(reported_count-late_count)),trade_count),report_ok=((reported_count==trade_count) and (0==late_count))}\nonet-15666-review-offering-documents-marketing-regulatory (Review offering documents or marketing materials to ensure regulatory compliance): needs doc_id pages_total pages_reviewed required_disclosures disclosures_present. err=bad_input|bad_shape. out={review_bps,disclosure_bps,doc_ok=boolean} dom:pages_total in [1..10**9],pages_reviewed in [0..10**9],required_disclosures in [1..10**9],disclosures_present in [0..10**9] inv_if:(pages_reviewed>pages_total)|(disclosures_present>required_disclosures) calc:{review_bps=div_he((10000*pages_reviewed),pages_total),disclosure_bps=div_he((10000*disclosures_present),required_disclosures),doc_ok=((pages_reviewed==pages_total) and (disclosures_present==required_disclosures))}\nonet-15670-monitor-regulatory-tax-law-changes (Monitor regulatory or tax law changes to ensure fund compliance or to capitalize on development opportunities): needs change_id effective_date review_date impacted_funds updated_funds. err=bad_input|bad_shape. out={lag_days,update_bps,monitor_ok=boolean} dom:impacted_funds in [1..10**9],updated_funds in [0..10**9] rules: valid ISO effective_date<=review_date and updated_funds<=impacted_funds else bad_input; lag_days=(review_date-effective_date) in days; update_bps=div_he(10000*updated_funds,impacted_funds); monitor_ok=(lag_days<=30 and updated_funds==impacted_funds).\nonet-15831-review-civil-design-engineering-construction (Review civil design, engineering): needs project_id design_checks_total design_checks_passed rfi_count change_orders budget_cents spent_cents. err=bad_input|bad_shape. out={pass_bps,budget_bps,review_ok=boolean} dom:design_checks_total in [1..10**9],design_checks_passed in [0..10**9],rfi_count in [0..10**9],change_orders in [0..10**9],budget_cents in [1..10**15],spent_cents in [0..10**15] inv_if:(design_checks_passed>design_checks_total) calc:{pass_bps=div_he((10000*design_checks_passed),design_checks_total),budget_bps=div_he((10000*spent_cents),budget_cents),review_ok=((design_checks_passed==design_checks_total) and (0==rfi_count) and (0==change_orders) and (spent_cents<=budget_cents))}\nonet-15949-interpret-government-regulations-applicable-codes (Interpret government regulations and applicable codes to ensure compliance): needs reg_code jurisdiction controls_total controls_ok. err=bad_input|bad_shape. out={compliance_bps,gap} dom:controls_total in [1..1000000],controls_ok in [0..1000000] inv_if:(controls_ok>controls_total) calc:{compliance_bps=div_he((10000*controls_ok),controls_total),gap=(controls_total-controls_ok)}\nonet-16075-implement-controls-provide-security-operating (Implement controls to provide security for operating systems, software, and data): needs asset_id control_type risk_score mitigated. err=bad_input|bad_shape. out={residual_risk,coverage_bps} dom:risk_score in [0..100],mitigated in [0..100] inv_if:(control_type not in {access|crypto|patch|backup})|(mitigated>risk_score) calc:{residual_risk=(risk_score-mitigated),coverage_bps=(10000 if (0==risk_score) else div_he((10000*mitigated),risk_score))}\nonet-16109-design-databases-support-business-applications (Design databases to support business applications, ensuring system scalability, security, performance): needs db_name tables rows_per_table index_count replica_count. err=bad_input|bad_shape. out={total_rows,effective_rows,replicated_rows} dom:tables in [1..10000],rows_per_table in [1..100000000],index_count in [0..1000],replica_count in [0..10] calc:{total_rows=(tables*rows_per_table),effective_rows=div_he(((tables*rows_per_table)*(10000+(250*index_count))) by 10000),replicated_rows=(div_he(((tables*rows_per_table)*(10000+(250*index_count))) by 10000)*(1+replica_count))}\nonet-16239-identify-classify-documents-electronic-content (Identify and classify documents or other electronic content according to characteristics such as security level): needs doc_id security_level page_count pii_count. err=bad_input|bad_shape. out={rank,retention_years} dom:page_count in [1..100000],pii_count in [0..100000] rules: security_level in {public,internal,confidential,secret} and pii_count<=page_count else bad_input; rank maps public=1,internal=2,confidential=3,secret=4; retention_years=2*rank+(1 if pii_count>0 else 0).\nonet-17609-monitor-operations-compliance-applicable-health (Monitor operations to ensure compliance with applicable health, safety, or hygiene standards): needs site_id checks_total checks_passed critical_findings. err=bad_input|bad_shape. out={pass_bps,compliant=boolean} dom:checks_total in [1..100000],checks_passed in [0..100000],critical_findings in [0..100000] inv_if:(checks_passed>checks_total) calc:{pass_bps=div_he((10000*checks_passed),checks_total),compliant=((9500<=div_he((10000*checks_passed),checks_total)) and (0==critical_findings))}",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "onet-15613-monitor-study-compliance-protocols-relevant",
+          "onet-15614-maintain-required-records-study-activity",
+          "onet-15636-verify-software-technology-place-adequately",
+          "onet-15638-maintain-documentation-compliance-complaints-rece",
+          "onet-15643-review-communications-securities-sales-advertisin",
+          "onet-15645-report-violations-compliance-regulatory-standards",
+          "onet-15647-prepare-management-reports-regarding-compliance",
+          "onet-15649-monitor-compliance-effectiveness",
+          "onet-15650-identify-compliance-issues-require-follow",
+          "onet-15654-design-implement-improvements-communication-monit",
+          "onet-15655-conduct-periodic-internal-reviews-audits",
+          "onet-15661-verify-regulatory-compliance-transaction-reportin",
+          "onet-15666-review-offering-documents-marketing-regulatory",
+          "onet-15670-monitor-regulatory-tax-law-changes",
+          "onet-15831-review-civil-design-engineering-construction",
+          "onet-15949-interpret-government-regulations-applicable-codes",
+          "onet-16075-implement-controls-provide-security-operating",
+          "onet-16109-design-databases-support-business-applications",
+          "onet-16239-identify-classify-documents-electronic-content",
+          "onet-17609-monitor-operations-compliance-applicable-health"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"onet-15613-monitor-study-compliance-protocols-relevant\",\"fields\":{}}",
+    "{\"workflow\":\"onet-17609-monitor-operations-compliance-applicable-health\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: Monitor study activities to ensure compliance with protocols and with all relevant local, federal\nReference parameters:\n(empty submission)"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: Report violations of compliance or regulatory standards\nReference parameters:\n- standard_id: STD-7\n- severity: 1\n- violation_count: 2\n- reported_date: \"2024-07-01\"\n- due_date: \"2024-07-20\"\n- fine_cents: 50000"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15613-monitor-study-compliance-protocols-relevant"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "score_val": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "score_val"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15613-monitor-study-compliance-protocols-relevant"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15613-monitor-study-compliance-protocols-relevant"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15614-maintain-required-records-study-activity"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "rec_idx": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "rec_idx"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15614-maintain-required-records-study-activity"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15614-maintain-required-records-study-activity"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15636-verify-software-technology-place-adequately"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "over_score": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "over_score"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15636-verify-software-technology-place-adequately"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15636-verify-software-technology-place-adequately"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15638-maintain-documentation-compliance-complaints-rece"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "doc_idx": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "doc_idx"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15638-maintain-documentation-compliance-complaints-rece"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15638-maintain-documentation-compliance-complaints-rece"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15643-review-communications-securities-sales-advertisin"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "rev_sample": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "rev_sample"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15643-review-communications-securities-sales-advertisin"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15643-review-communications-securities-sales-advertisin"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15645-report-violations-compliance-regulatory-standards"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "risk_points": {
+            "type": "integer"
+          },
+          "days_to_due": {
+            "type": "integer"
+          },
+          "fine_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "risk_points",
+          "days_to_due",
+          "fine_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15645-report-violations-compliance-regulatory-standards"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15645-report-violations-compliance-regulatory-standards"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15647-prepare-management-reports-regarding-compliance"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "total_findings": {
+            "type": "integer"
+          },
+          "closure_bps": {
+            "type": "integer"
+          },
+          "cost_per_closed_cents": {
+            "type": "integer"
+          },
+          "period_days": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "total_findings",
+          "closure_bps",
+          "cost_per_closed_cents",
+          "period_days"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15647-prepare-management-reports-regarding-compliance"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15647-prepare-management-reports-regarding-compliance"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15649-monitor-compliance-effectiveness"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "pass_rate_bps": {
+            "type": "integer"
+          },
+          "effectiveness_bps": {
+            "type": "integer"
+          },
+          "on_time": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "pass_rate_bps",
+          "effectiveness_bps",
+          "on_time"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15649-monitor-compliance-effectiveness"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15649-monitor-compliance-effectiveness"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15650-identify-compliance-issues-require-follow"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "priority_score": {
+            "type": "integer"
+          },
+          "follow_up_required": {
+            "type": "boolean"
+          },
+          "age_weeks": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "priority_score",
+          "follow_up_required",
+          "age_weeks"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15650-identify-compliance-issues-require-follow"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15650-identify-compliance-issues-require-follow"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15654-design-implement-improvements-communication-monit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "improvement_bps": {
+            "type": "integer"
+          },
+          "achievement_bps": {
+            "type": "integer"
+          },
+          "roi_bps": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "improvement_bps",
+          "achievement_bps",
+          "roi_bps"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15654-design-implement-improvements-communication-monit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15654-design-implement-improvements-communication-monit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15655-conduct-periodic-internal-reviews-audits"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "coverage_bps": {
+            "type": "integer"
+          },
+          "findings_bps": {
+            "type": "integer"
+          },
+          "review_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "coverage_bps",
+          "findings_bps",
+          "review_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15655-conduct-periodic-internal-reviews-audits"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15655-conduct-periodic-internal-reviews-audits"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15661-verify-regulatory-compliance-transaction-reportin"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "completeness_bps": {
+            "type": "integer"
+          },
+          "timeliness_bps": {
+            "type": "integer"
+          },
+          "report_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "completeness_bps",
+          "timeliness_bps",
+          "report_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15661-verify-regulatory-compliance-transaction-reportin"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15661-verify-regulatory-compliance-transaction-reportin"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15666-review-offering-documents-marketing-regulatory"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "review_bps": {
+            "type": "integer"
+          },
+          "disclosure_bps": {
+            "type": "integer"
+          },
+          "doc_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "review_bps",
+          "disclosure_bps",
+          "doc_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15666-review-offering-documents-marketing-regulatory"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15666-review-offering-documents-marketing-regulatory"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15670-monitor-regulatory-tax-law-changes"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "lag_days": {
+            "type": "integer"
+          },
+          "update_bps": {
+            "type": "integer"
+          },
+          "monitor_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "lag_days",
+          "update_bps",
+          "monitor_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15670-monitor-regulatory-tax-law-changes"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15670-monitor-regulatory-tax-law-changes"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15831-review-civil-design-engineering-construction"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "pass_bps": {
+            "type": "integer"
+          },
+          "budget_bps": {
+            "type": "integer"
+          },
+          "review_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "pass_bps",
+          "budget_bps",
+          "review_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15831-review-civil-design-engineering-construction"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15831-review-civil-design-engineering-construction"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15949-interpret-government-regulations-applicable-codes"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "compliance_bps": {
+            "type": "integer"
+          },
+          "gap": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "compliance_bps",
+          "gap"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15949-interpret-government-regulations-applicable-codes"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-15949-interpret-government-regulations-applicable-codes"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16075-implement-controls-provide-security-operating"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "residual_risk": {
+            "type": "integer"
+          },
+          "coverage_bps": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "residual_risk",
+          "coverage_bps"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16075-implement-controls-provide-security-operating"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16075-implement-controls-provide-security-operating"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16109-design-databases-support-business-applications"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "total_rows": {
+            "type": "integer"
+          },
+          "effective_rows": {
+            "type": "integer"
+          },
+          "replicated_rows": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "total_rows",
+          "effective_rows",
+          "replicated_rows"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16109-design-databases-support-business-applications"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16109-design-databases-support-business-applications"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16239-identify-classify-documents-electronic-content"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "rank": {
+            "type": "integer"
+          },
+          "retention_years": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "rank",
+          "retention_years"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16239-identify-classify-documents-electronic-content"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-16239-identify-classify-documents-electronic-content"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-17609-monitor-operations-compliance-applicable-health"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "pass_bps": {
+            "type": "integer"
+          },
+          "compliant": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "pass_bps",
+          "compliant"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-17609-monitor-operations-compliance-applicable-health"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-17609-monitor-operations-compliance-applicable-health"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}
