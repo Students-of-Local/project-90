@@ -1,0 +1,1983 @@
+{
+  "id": "fin-fpa-bank-nim-efficiency-tier1",
+  "name": "fin-fpa-bank-nim-efficiency-tier1",
+  "title": "Finance Accounting Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "finance-accounting",
+  "version": "1.0.0",
+  "fulfills": [
+    "fin-fpa-bank-nim-efficiency-tier1",
+    "fin-fpa-beneish-mscore-8ratio",
+    "fin-fpa-bottleneck-cm-mix-opt",
+    "fin-fpa-capex-npv-irr-pi-payback",
+    "fin-fpa-card-portfolio-unit-econ",
+    "fin-tres-fx-triangular-cross-mat",
+    "fin-tres-ir-cap-floor-black76",
+    "fin-tres-lbo-sources-uses-irr",
+    "fin-tres-sharpe-sortino-maxdd",
+    "fin-tres-sofr-compounded-arrears",
+    "fin-tres-tbill-discount-bey",
+    "fin-tres-tips-cpi-index-ratio",
+    "fin-tres-wacc-capm-unlevered",
+    "fin-tres-zero-curve-bootstrap",
+    "onet-1128-prepare-maintain-records-reports-budgets",
+    "onet-11291-verify-examine-accuracy-loan-application",
+    "onet-11299-calculate-review-correct-errors-interest",
+    "onet-11303-schedule-conduct-closings-mortgage-transactions",
+    "onet-11305-submit-loan-applications-recommendation-underwrit",
+    "onet-1145-analyze-price-proposals-financial-reports"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "finance-accounting",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 1792,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 1792,
+    "think": false
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\nfin-fpa-bank-nim-efficiency-tier1 (Bank interest income/exp, earning assets, non-int OpEx & RWA to NIM/Eff): needs int_inc int_exp earn_ast opex fee_inc. err=bad_input|bad_shape. out={nii,nim_bps,eff_bps} dom:int_inc in [0..10**12],int_exp in [0..10**12],earn_ast in [1..10**13],opex in [0..10**12],fee_inc in [0..10**12] inv_if:(0>=((int_inc-int_exp)+fee_inc)) calc:{nii=(int_inc-int_exp),nim_bps=div_he((10000*(int_inc-int_exp)),earn_ast),eff_bps=div_he((10000*opex),((int_inc-int_exp)+fee_inc))}\nfin-fpa-beneish-mscore-8ratio (2-year comparative BS/IS/SCF data to 8-variable Beneish M-Score flag): needs dsri_bps gmi_bps aqi_bps sgi_bps. err=bad_input|bad_shape. out={avg_idx,high_cnt,flag_manip=boolean} dom:dsri_bps in [1000..50000],gmi_bps in [1000..50000],aqi_bps in [1000..50000],sgi_bps in [1000..50000] calc:{avg_idx=div_he((((dsri_bps+gmi_bps)+aqi_bps)+sgi_bps) by 4),high_cnt=sum((1 for v in (dsri_bps,gmi_bps,aqi_bps,sgi_bps) if (12000<v))),flag_manip=((11500<div_he((((dsri_bps+gmi_bps)+aqi_bps)+sgi_bps) by 4)) or (3<=sum((1 for v in (dsri_bps,gmi_bps,aqi_bps,sgi_bps) if (12000<v)))))}\nfin-fpa-bottleneck-cm-mix-opt (SKU contribution margins + bottleneck machine hours & demand caps to mix): needs cm_cents hrs_unit avail_hrs max_dem. err=bad_input|bad_shape. out={cm_per_hr,opt_units,total_cm} dom:cm_cents in [1..10**9],hrs_unit in [1..10000],avail_hrs in [1..10**7],max_dem in [1..10**7] calc:{cm_per_hr=div_he(cm_cents,hrs_unit),opt_units=min((avail_hrs//hrs_unit),max_dem),total_cm=(min((avail_hrs//hrs_unit),max_dem)*cm_cents)}\nfin-fpa-capex-npv-irr-pi-payback (Capex outlays + MACRS tax shield + salvage + cash flows to NPV/IRR/PI): needs outlay pv_inflow salvage_pv. err=bad_input|bad_shape. out={npv,pi_bps,accept=boolean} dom:outlay in [1..10**12],pv_inflow in [0..10**12],salvage_pv in [0..10**11] calc:{npv=((pv_inflow+salvage_pv)-outlay),pi_bps=div_he((10000*(pv_inflow+salvage_pv)),outlay),accept=(0<=((pv_inflow+salvage_pv)-outlay))}\nfin-fpa-card-portfolio-unit-econ (Cardholder spend, interchange bps, revolve APR, rewards & loss % to ROA): needs spend ichg_bps rew_bps loss_bps. err=bad_input|bad_shape. out={ichg_cents,net_econ,profitable=boolean} dom:spend in [1..10**12],ichg_bps in [0..1000],rew_bps in [0..1000],loss_bps in [0..5000] calc:{ichg_cents=div_he((spend*ichg_bps) by 10000),net_econ=((div_he((spend*ichg_bps) by 10000)-div_he((spend*rew_bps) by 10000))-div_he((spend*loss_bps) by 10000)),profitable=(0<((div_he((spend*ichg_bps) by 10000)-div_he((spend*rew_bps) by 10000))-div_he((spend*loss_bps) by 10000)))}\nfin-tres-fx-triangular-cross-mat (Base currency FX quotes to cross-rate matrix & triangular arb spread): needs ab_bps bc_bps ac_bps. err=bad_input|bad_shape. out={imp_ac,arb_bps,has_arb=boolean} dom:ab_bps in [100..10**6],bc_bps in [100..10**6],ac_bps in [100..10**7] calc:{imp_ac=div_he((ab_bps*bc_bps) by 10000),arb_bps=(ac_bps-div_he((ab_bps*bc_bps) by 10000)),has_arb=(5<=abs((ac_bps-div_he((ab_bps*bc_bps) by 10000))))}\nfin-tres-ir-cap-floor-black76 (Floating loan notional + cap strike + Black-76 vol to caplet schedule): needs notional flt_bps cap_bps days. err=bad_input|bad_shape. out={excess_bps,payoff,in_money=boolean} dom:notional in [1..10**12],flt_bps in [0..5000],cap_bps in [0..5000],days in [1..366] calc:{excess_bps=max(0,(flt_bps-cap_bps)),payoff=div_he(((notional*max(0,(flt_bps-cap_bps)))*days) by 3600000),in_money=(0<max(0,(flt_bps-cap_bps)))}\nfin-tres-lbo-sources-uses-irr (Entry EBITDA multiple, TLA/TLB/mezz debt & fees to LBO Sources=Uses & IRR): needs ebitda mult_x10 debt_pct fee_cents. err=bad_input|bad_shape. out={ev,debt,equity} dom:ebitda in [1..10**11],mult_x10 in [10..500],debt_pct in [0..95],fee_cents in [0..10**11] calc:{ev=div_he((ebitda*mult_x10) by 10),debt=div_he((div_he((ebitda*mult_x10) by 10)*debt_pct) by 100),equity=((div_he((ebitda*mult_x10) by 10)+fee_cents)-div_he((div_he((ebitda*mult_x10) by 10)*debt_pct) by 100))}\nfin-tres-sharpe-sortino-maxdd (Monthly fund vs benchmark returns + Rf to Sharpe, Sortino & Max Drawdown): needs ret_bps rf_bps vol_bps peak trough. err=bad_input|bad_shape. out={excess_bps,sharpe_x100,max_dd_bps} dom:ret_bps in [-10000..50000],rf_bps in [0..5000],vol_bps in [1..50000],peak in [1..10**11],trough in [1..10**11] inv_if:(trough>peak) calc:{excess_bps=(ret_bps-rf_bps),sharpe_x100=div_he((100*(ret_bps-rf_bps)),vol_bps),max_dd_bps=div_he((10000*(peak-trough)),peak)}\nfin-tres-sofr-compounded-arrears (Daily NY Fed SOFR rates + lookback shift + margin bps to compounded int): needs principal sofr_bps margin_bps days. err=bad_input|bad_shape. out={all_in_bps,int_cents,due_cents} dom:principal in [1..10**12],sofr_bps in [0..5000],margin_bps in [0..5000],days in [1..366] calc:{all_in_bps=(sofr_bps+margin_bps),int_cents=div_he(((principal*(sofr_bps+margin_bps))*days) by 3600000),due_cents=(principal+div_he(((principal*(sofr_bps+margin_bps))*days) by 3600000))}\nfin-tres-tbill-discount-bey (T-bill face value, bank discount yield & maturity days (Act/360) to BEY): needs face disc_bps days. err=bad_input|bad_shape. out={disc_cents,price_cents,bey_bps} dom:face in [1000..10**11],disc_bps in [1..2000],days in [1..360] inv_if:(0>=(face-div_he(((face*disc_bps)*days) by 3600000))) calc:{disc_cents=div_he(((face*disc_bps)*days) by 3600000),price_cents=(face-div_he(((face*disc_bps)*days) by 3600000)),bey_bps=div_he((3650000*div_he(((face*disc_bps)*days) by 3600000)),((face-div_he(((face*disc_bps)*days) by 3600000))*days))}\nfin-tres-tips-cpi-index-ratio (TIPS par, real coupon & daily CPI-U index ratio to inflation principal): needs par ref_cpi base_cpi real_bps. err=bad_input|bad_shape. out={adj_prin,floored_prin,semi_cpn} dom:par in [1000..10**11],ref_cpi in [1000..10**6],base_cpi in [1000..10**6],real_bps in [0..2000] calc:{adj_prin=div_he((par*ref_cpi),base_cpi),floored_prin=max(par,div_he((par*ref_cpi),base_cpi)),semi_cpn=div_he((div_he((par*ref_cpi),base_cpi)*real_bps) by 20000)}\nfin-tres-wacc-capm-unlevered (Risk-free rate, levered beta, ERP, debt yield & tax rate to WACC table): needs rf_bps beta_x100 erp_bps kd_bps tax_bps eq_wt. err=bad_input|bad_shape. out={ke_bps,kd_after_tax,wacc_bps} dom:rf_bps in [0..2000],beta_x100 in [0..500],erp_bps in [0..2000],kd_bps in [0..3000],tax_bps in [0..6000],eq_wt in [0..10000] calc:{ke_bps=(rf_bps+div_he((beta_x100*erp_bps) by 100)),kd_after_tax=div_he((kd_bps*(10000-tax_bps)) by 10000),wacc_bps=div_he((((rf_bps+div_he((beta_x100*erp_bps) by 100))*eq_wt)+(div_he((kd_bps*(10000-tax_bps)) by 10000)*(10000-eq_wt))) by 10000)}\nfin-tres-zero-curve-bootstrap (Par Treasury/swap yield curve to bootstrapped zero-coupon & fwd rates): needs r1_bps r2_bps t1_yr t2_yr. err=bad_input|bad_shape. out={fwd_bps,slope_bps,inverted=boolean} dom:r1_bps in [0..3000],r2_bps in [0..3000],t1_yr in [1..30],t2_yr in [2..50] inv_if:(t2_yr<=t1_yr) calc:{fwd_bps=div_he(((r2_bps*t2_yr)-(r1_bps*t1_yr)),(t2_yr-t1_yr)),slope_bps=(r2_bps-r1_bps),inverted=(r2_bps<r1_bps)}\nonet-1128-prepare-maintain-records-reports-budgets (Prepare and maintain records and reports, such as budgets, personnel records, or training manuals): needs budget actual reserve. err=bad_input|bad_shape. out={var_cents,rem_reserve,over_budget=boolean} dom:budget in [1..10**11],actual in [0..10**11],reserve in [0..10**10] calc:{var_cents=(actual-budget),rem_reserve=max(0,(reserve-max(0,(actual-budget)))),over_budget=(actual>budget)}\nonet-11291-verify-examine-accuracy-loan-application (Verify and examine information and accuracy of loan application and closing documents): needs income debt_mo loan_amt appraised. err=bad_input|bad_shape. out={dti_bps,ltv_bps,clean_file=boolean} dom:income in [1..10**10],debt_mo in [0..10**10],loan_amt in [1..10**11],appraised in [1..10**11] calc:{dti_bps=div_he((10000*debt_mo),income),ltv_bps=div_he((10000*loan_amt),appraised),clean_file=((4300>=div_he((10000*debt_mo),income)) and (8000>=div_he((10000*loan_amt),appraised)))}\nonet-11299-calculate-review-correct-errors-interest (Calculate, review, and correct errors on interest, principal, payment, and closing costs): needs prin rate_bps days billed. err=bad_input|bad_shape. out={exact_int,diff_cents,has_err=boolean} dom:prin in [1..10**12],rate_bps in [0..5000],days in [1..366],billed in [0..10**11] calc:{exact_int=div_he(((prin*rate_bps)*days) by 3600000),diff_cents=(billed-div_he(((prin*rate_bps)*days) by 3600000)),has_err=(0!=(billed-div_he(((prin*rate_bps)*days) by 3600000)))}\nonet-11303-schedule-conduct-closings-mortgage-transactions (Schedule and conduct closings of mortgage transactions): needs loan_amt orig_bps title_fee escrow. err=bad_input|bad_shape. out={orig_fee,close_tot,net_proc} dom:loan_amt in [1..10**11],orig_bps in [0..1000],title_fee in [0..10**9],escrow in [0..10**9] calc:{orig_fee=div_he((loan_amt*orig_bps) by 10000),close_tot=((div_he((loan_amt*orig_bps) by 10000)+title_fee)+escrow),net_proc=(loan_amt-((div_he((loan_amt*orig_bps) by 10000)+title_fee)+escrow))}\nonet-11305-submit-loan-applications-recommendation-underwrit (Submit loan applications with recommendation for underwriting approval): needs fico ltv_bps dti_bps. err=bad_input|bad_shape. out={score_ok=boolean,ratio_ok=boolean,recommend=boolean} dom:fico in [300..850],ltv_bps in [100..12000],dti_bps in [0..10000] calc:{score_ok=(680<=fico),ratio_ok=((8000>=ltv_bps) and (4300>=dti_bps)),recommend=((680<=fico) and ((8000>=ltv_bps) and (4300>=dti_bps)))}\nonet-1145-analyze-price-proposals-financial-reports (Analyze price proposals, financial reports, and other data and information to determine reasonable prices): needs bid_cents est_cents tol_bps. err=bad_input|bad_shape. out={diff_cents,var_bps,reasonable=boolean} dom:bid_cents in [1..10**11],est_cents in [1..10**11],tol_bps in [0..5000] calc:{diff_cents=(bid_cents-est_cents),var_bps=div_he((10000*(bid_cents-est_cents)),est_cents),reasonable=(abs(div_he((10000*(bid_cents-est_cents)),est_cents))<=tol_bps)}",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "fin-fpa-bank-nim-efficiency-tier1",
+          "fin-fpa-beneish-mscore-8ratio",
+          "fin-fpa-bottleneck-cm-mix-opt",
+          "fin-fpa-capex-npv-irr-pi-payback",
+          "fin-fpa-card-portfolio-unit-econ",
+          "fin-tres-fx-triangular-cross-mat",
+          "fin-tres-ir-cap-floor-black76",
+          "fin-tres-lbo-sources-uses-irr",
+          "fin-tres-sharpe-sortino-maxdd",
+          "fin-tres-sofr-compounded-arrears",
+          "fin-tres-tbill-discount-bey",
+          "fin-tres-tips-cpi-index-ratio",
+          "fin-tres-wacc-capm-unlevered",
+          "fin-tres-zero-curve-bootstrap",
+          "onet-1128-prepare-maintain-records-reports-budgets",
+          "onet-11291-verify-examine-accuracy-loan-application",
+          "onet-11299-calculate-review-correct-errors-interest",
+          "onet-11303-schedule-conduct-closings-mortgage-transactions",
+          "onet-11305-submit-loan-applications-recommendation-underwrit",
+          "onet-1145-analyze-price-proposals-financial-reports"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"fin-fpa-bank-nim-efficiency-tier1\",\"fields\":{}}",
+    "{\"workflow\":\"onet-1145-analyze-price-proposals-financial-reports\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: Capex outlays + MACRS tax shield + salvage + cash flows to NPV/IRR/PI\nReference parameters:\n(empty submission)"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: Entry EBITDA multiple, TLA/TLB/mezz debt & fees to LBO Sources=Uses & IRR\nReference parameters:\n- ebitda: 600000\n- mult_x10: 90\n- debt_pct: 55\n- fee_cents: 120000"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-fpa-bank-nim-efficiency-tier1"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "nii": {
+            "type": "integer"
+          },
+          "nim_bps": {
+            "type": "integer"
+          },
+          "eff_bps": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "nii",
+          "nim_bps",
+          "eff_bps"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-fpa-bank-nim-efficiency-tier1"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-fpa-bank-nim-efficiency-tier1"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-fpa-beneish-mscore-8ratio"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "avg_idx": {
+            "type": "integer"
+          },
+          "high_cnt": {
+            "type": "integer"
+          },
+          "flag_manip": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "avg_idx",
+          "high_cnt",
+          "flag_manip"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-fpa-beneish-mscore-8ratio"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-fpa-beneish-mscore-8ratio"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-fpa-bottleneck-cm-mix-opt"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "cm_per_hr": {
+            "type": "integer"
+          },
+          "opt_units": {
+            "type": "integer"
+          },
+          "total_cm": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "cm_per_hr",
+          "opt_units",
+          "total_cm"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-fpa-bottleneck-cm-mix-opt"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-fpa-bottleneck-cm-mix-opt"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-fpa-capex-npv-irr-pi-payback"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "npv": {
+            "type": "integer"
+          },
+          "pi_bps": {
+            "type": "integer"
+          },
+          "accept": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "npv",
+          "pi_bps",
+          "accept"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-fpa-capex-npv-irr-pi-payback"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-fpa-capex-npv-irr-pi-payback"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-fpa-card-portfolio-unit-econ"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "ichg_cents": {
+            "type": "integer"
+          },
+          "net_econ": {
+            "type": "integer"
+          },
+          "profitable": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "ichg_cents",
+          "net_econ",
+          "profitable"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-fpa-card-portfolio-unit-econ"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-fpa-card-portfolio-unit-econ"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-tres-fx-triangular-cross-mat"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "imp_ac": {
+            "type": "integer"
+          },
+          "arb_bps": {
+            "type": "integer"
+          },
+          "has_arb": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "imp_ac",
+          "arb_bps",
+          "has_arb"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-tres-fx-triangular-cross-mat"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-tres-fx-triangular-cross-mat"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-tres-ir-cap-floor-black76"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "excess_bps": {
+            "type": "integer"
+          },
+          "payoff": {
+            "type": "integer"
+          },
+          "in_money": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "excess_bps",
+          "payoff",
+          "in_money"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-tres-ir-cap-floor-black76"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-tres-ir-cap-floor-black76"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-tres-lbo-sources-uses-irr"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "ev": {
+            "type": "integer"
+          },
+          "debt": {
+            "type": "integer"
+          },
+          "equity": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "ev",
+          "debt",
+          "equity"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-tres-lbo-sources-uses-irr"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-tres-lbo-sources-uses-irr"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-tres-sharpe-sortino-maxdd"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "excess_bps": {
+            "type": "integer"
+          },
+          "sharpe_x100": {
+            "type": "integer"
+          },
+          "max_dd_bps": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "excess_bps",
+          "sharpe_x100",
+          "max_dd_bps"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-tres-sharpe-sortino-maxdd"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-tres-sharpe-sortino-maxdd"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-tres-sofr-compounded-arrears"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "all_in_bps": {
+            "type": "integer"
+          },
+          "int_cents": {
+            "type": "integer"
+          },
+          "due_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "all_in_bps",
+          "int_cents",
+          "due_cents"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-tres-sofr-compounded-arrears"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-tres-sofr-compounded-arrears"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-tres-tbill-discount-bey"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "disc_cents": {
+            "type": "integer"
+          },
+          "price_cents": {
+            "type": "integer"
+          },
+          "bey_bps": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "disc_cents",
+          "price_cents",
+          "bey_bps"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-tres-tbill-discount-bey"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-tres-tbill-discount-bey"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-tres-tips-cpi-index-ratio"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "adj_prin": {
+            "type": "integer"
+          },
+          "floored_prin": {
+            "type": "integer"
+          },
+          "semi_cpn": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "adj_prin",
+          "floored_prin",
+          "semi_cpn"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-tres-tips-cpi-index-ratio"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-tres-tips-cpi-index-ratio"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-tres-wacc-capm-unlevered"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "ke_bps": {
+            "type": "integer"
+          },
+          "kd_after_tax": {
+            "type": "integer"
+          },
+          "wacc_bps": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "ke_bps",
+          "kd_after_tax",
+          "wacc_bps"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-tres-wacc-capm-unlevered"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-tres-wacc-capm-unlevered"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-tres-zero-curve-bootstrap"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "fwd_bps": {
+            "type": "integer"
+          },
+          "slope_bps": {
+            "type": "integer"
+          },
+          "inverted": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "fwd_bps",
+          "slope_bps",
+          "inverted"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-tres-zero-curve-bootstrap"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "fin-tres-zero-curve-bootstrap"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-1128-prepare-maintain-records-reports-budgets"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "var_cents": {
+            "type": "integer"
+          },
+          "rem_reserve": {
+            "type": "integer"
+          },
+          "over_budget": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "var_cents",
+          "rem_reserve",
+          "over_budget"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-1128-prepare-maintain-records-reports-budgets"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-1128-prepare-maintain-records-reports-budgets"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11291-verify-examine-accuracy-loan-application"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "dti_bps": {
+            "type": "integer"
+          },
+          "ltv_bps": {
+            "type": "integer"
+          },
+          "clean_file": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "dti_bps",
+          "ltv_bps",
+          "clean_file"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11291-verify-examine-accuracy-loan-application"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11291-verify-examine-accuracy-loan-application"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11299-calculate-review-correct-errors-interest"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "exact_int": {
+            "type": "integer"
+          },
+          "diff_cents": {
+            "type": "integer"
+          },
+          "has_err": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "exact_int",
+          "diff_cents",
+          "has_err"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11299-calculate-review-correct-errors-interest"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11299-calculate-review-correct-errors-interest"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11303-schedule-conduct-closings-mortgage-transactions"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "orig_fee": {
+            "type": "integer"
+          },
+          "close_tot": {
+            "type": "integer"
+          },
+          "net_proc": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "orig_fee",
+          "close_tot",
+          "net_proc"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11303-schedule-conduct-closings-mortgage-transactions"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11303-schedule-conduct-closings-mortgage-transactions"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11305-submit-loan-applications-recommendation-underwrit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "score_ok": {
+            "type": "boolean"
+          },
+          "ratio_ok": {
+            "type": "boolean"
+          },
+          "recommend": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "score_ok",
+          "ratio_ok",
+          "recommend"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11305-submit-loan-applications-recommendation-underwrit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11305-submit-loan-applications-recommendation-underwrit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-1145-analyze-price-proposals-financial-reports"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "diff_cents": {
+            "type": "integer"
+          },
+          "var_bps": {
+            "type": "integer"
+          },
+          "reasonable": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "diff_cents",
+          "var_bps",
+          "reasonable"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-1145-analyze-price-proposals-financial-reports"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-1145-analyze-price-proposals-financial-reports"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}
