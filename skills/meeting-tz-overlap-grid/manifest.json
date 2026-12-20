@@ -1,0 +1,1919 @@
+{
+  "id": "meeting-tz-overlap-grid",
+  "name": "meeting-tz-overlap-grid",
+  "title": "Office Spreadsheets Docs Deterministic Suite (20 JSON/CSV Standards) (Unstructured Memo Extraction)",
+  "domain": "office-spreadsheets-docs",
+  "version": "1.0.0",
+  "fulfills": [
+    "meeting-tz-overlap-grid",
+    "onet-11362-examine-documents-products-monitor-assess",
+    "onet-11367-record-production-data-volume-produced",
+    "onet-11369-calculate-figures-required-amounts-labor",
+    "onet-11374-maintain-files-maintenance-records-bills",
+    "onet-11376-establish-prepare-product-construction-directions",
+    "onet-11402-compile-sort-verify-accuracy-data",
+    "onet-11403-compare-data-source-documents-enter",
+    "onet-11406-maintain-logs-completed",
+    "onet-13257-update-directory",
+    "onet-13292-sort-assemble-proof-completed",
+    "onet-13296-maintain-stock-supplies-requisition-any",
+    "onet-13300-complete-records-production-volumes-outputs",
+    "onet-20280-use-computers-various-applications-database",
+    "onet-20281-create-maintain-enter-databases",
+    "onet-20427-perform-various-data-entry-word",
+    "onet-20430-monitor-emergency-code-alarms-make",
+    "onet-20627-input-data-file-numbers-new",
+    "onet-20786-approve-pay-bills",
+    "onet-20908-archive-documents-conduct-research-read"
+  ],
+  "scope": "Tier 1 unstructured-text routing and field extraction suite covering 20 workflows: reads messy operational memos without task_id slugs, routes to the matching workflow, extracts typed fields (integers, booleans, strings, lists, multiline CSV blocks), and executes audited deterministic arithmetic and validation in scripts/render.py + scripts/check.py.",
+  "tags": [
+    "office-spreadsheets-docs",
+    "json",
+    "deterministic"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 3,
+  "temperature": 0.0,
+  "max_tokens": 768,
+  "think": false,
+  "skill_file": "SKILL.md",
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "runtime_reads_input": true,
+  "model_requirements": {
+    "max_params_b": 3.0
+  },
+  "sampling": {
+    "temperature": 0.0,
+    "max_tokens": 768,
+    "think": false
+  },
+  "bare_prompt": "Read the memo and return one compact JSON object with task_id and status.\nstatus is valid, invalid, or needs_more_data. Unmarked output fields are integers; divisions use exact half-even rounding (div_he).\nFor valid return task_id, status='valid', and exactly the workflow's output fields below.\nFor needs_more_data return only task_id, status='needs_more_data', and sorted missing field names in missing.\nFor invalid return only task_id, status='invalid', and error (use bad_shape for malformed payloads or unknown keys).\nmeeting-tz-overlap-grid (Participant IANA timezones + work-hours to fair overlapping slot JSON): needs a_start a_end b_start b_end. err=bad_input|bad_shape. out={overlap_min,can_meet_60=boolean} dom:a_start in [0..1440],a_end in [0..1440],b_start in [0..1440],b_end in [0..1440] inv_if:(a_end<=a_start)|(b_end<=b_start) calc:{overlap_min=max(0,(min(a_end,b_end)-max(a_start,b_start))),can_meet_60=(60<=max(0,(min(a_end,b_end)-max(a_start,b_start))))}\nonet-11362-examine-documents-products-monitor-assess (Examine documents, materials, or products and monitor work processes to assess completeness, accuracy): needs lot_tot pass_n def_n rev_ok. err=bad_input|bad_shape. out={yield_bps,lot_accept=boolean} dom:lot_tot in [1..50000],pass_n in [0..50000],def_n in [0..50000],rev_ok in [0..1] inv_if:((pass_n+def_n)!=lot_tot) calc:{yield_bps=div_he((10000*pass_n),lot_tot),lot_accept=((0==def_n) and (1==rev_ok))}\nonet-11367-record-production-data-volume-produced (Record production data, including volume produced, consumption of raw materials, or quality control measures): needs tgt_qty act_qty scr_qty shf_hr. err=bad_input|bad_shape. out={good_qty,good_per_hr,met_target=boolean} dom:tgt_qty in [1..1000000],act_qty in [0..1000000],scr_qty in [0..1000000],shf_hr in [1..24] inv_if:(scr_qty>act_qty) calc:{good_qty=(act_qty-scr_qty),good_per_hr=div_he((act_qty-scr_qty),shf_hr),met_target=((act_qty-scr_qty)>=tgt_qty)}\nonet-11369-calculate-figures-required-amounts-labor (Calculate figures, such as required amounts of labor or materials, manufacturing costs, or wages): needs unit_n min_unit wrk_cnt shf_min. err=bad_input|bad_shape. out={req_min,cap_min,staff_ok=boolean} dom:unit_n in [1..100000],min_unit in [1..600],wrk_cnt in [1..500],shf_min in [60..720] calc:{req_min=(unit_n*min_unit),cap_min=(wrk_cnt*shf_min),staff_ok=((unit_n*min_unit)<=(wrk_cnt*shf_min))}\nonet-11374-maintain-files-maintenance-records-bills (Maintain files, such as maintenance records, bills of lading, or cost reports): needs bil_tot fil_ok paid_n past_n. err=bad_input|bad_shape. out={unpaid_cnt,files_current=boolean} dom:bil_tot in [1..10000],fil_ok in [0..10000],paid_n in [0..10000],past_n in [0..10000] inv_if:(fil_ok>bil_tot)|((paid_n+past_n)>bil_tot) calc:{unpaid_cnt=(bil_tot-paid_n),files_current=((fil_ok==bil_tot) and (0==past_n))}\nonet-11376-establish-prepare-product-construction-directions (Establish and prepare product construction directions and locations and information on required tools, materials): needs stp_tot spec_ok tol_ok rev_ok. err=bad_input|bad_shape. out={step_gaps,dir_ready=boolean} dom:stp_tot in [1..500],spec_ok in [0..500],tol_ok in [0..500],rev_ok in [0..1] inv_if:(spec_ok>stp_tot)|(tol_ok>stp_tot) calc:{step_gaps=((stp_tot-spec_ok)+(stp_tot-tol_ok)),dir_ready=((0==((stp_tot-spec_ok)+(stp_tot-tol_ok))) and (1==rev_ok))}\nonet-11402-compile-sort-verify-accuracy-data (Compile, sort, and verify the accuracy of data before it is entered): needs rec_tot srt_ok ver_ok err_cnt. err=bad_input|bad_shape. out={defect_sum,data_clean=boolean} dom:rec_tot in [1..50000],srt_ok in [0..50000],ver_ok in [0..50000],err_cnt in [0..50000] inv_if:(srt_ok>rec_tot)|(ver_ok>rec_tot)|(err_cnt>rec_tot) calc:{defect_sum=(((rec_tot-srt_ok)+(rec_tot-ver_ok))+err_cnt),data_clean=(0==(((rec_tot-srt_ok)+(rec_tot-ver_ok))+err_cnt))}\nonet-11403-compare-data-source-documents-enter (Compare data with source documents, or re-enter data in verification format to detect errors): needs doc_tot mat_cnt mis_cnt ent_cnt. err=bad_input|bad_shape. out={unentered_cnt,reconciled_ok=boolean} dom:doc_tot in [1..50000],mat_cnt in [0..50000],mis_cnt in [0..50000],ent_cnt in [0..50000] inv_if:((mat_cnt+mis_cnt)!=doc_tot)|(ent_cnt>doc_tot) calc:{unentered_cnt=(doc_tot-ent_cnt),reconciled_ok=((0==mis_cnt) and (0==(doc_tot-ent_cnt)))}\nonet-11406-maintain-logs-completed (Maintain logs of activities and completed work): needs tsk_tot log_cnt ts_ok sign_ok. err=bad_input|bad_shape. out={gap_sum,log_complete=boolean} dom:tsk_tot in [1..20000],log_cnt in [0..20000],ts_ok in [0..20000],sign_ok in [0..20000] inv_if:(log_cnt>tsk_tot)|(ts_ok>log_cnt)|(sign_ok>log_cnt) calc:{gap_sum=(((tsk_tot-log_cnt)+(tsk_tot-ts_ok))+(tsk_tot-sign_ok)),log_complete=(0==(((tsk_tot-log_cnt)+(tsk_tot-ts_ok))+(tsk_tot-sign_ok)))}\nonet-13257-update-directory (Update directory information): needs ent_tot add_cnt upd_cnt stale_n. err=bad_input|bad_shape. out={new_total,dir_fresh=boolean} dom:ent_tot in [1..50000],add_cnt in [0..10000],upd_cnt in [0..50000],stale_n in [0..50000] inv_if:(upd_cnt>ent_tot)|(stale_n>ent_tot) calc:{new_total=(ent_tot+add_cnt),dir_fresh=(0==stale_n)}\nonet-13292-sort-assemble-proof-completed (Sort, assemble, and proof completed work): needs pkt_tot srt_ok asm_ok prf_ok. err=bad_input|bad_shape. out={gap_sum,batch_done=boolean} dom:pkt_tot in [1..10000],srt_ok in [0..10000],asm_ok in [0..10000],prf_ok in [0..10000] inv_if:(srt_ok>pkt_tot)|(asm_ok>pkt_tot)|(prf_ok>pkt_tot) calc:{gap_sum=(((pkt_tot-srt_ok)+(pkt_tot-asm_ok))+(pkt_tot-prf_ok)),batch_done=(0==(((pkt_tot-srt_ok)+(pkt_tot-asm_ok))+(pkt_tot-prf_ok)))}\nonet-13296-maintain-stock-supplies-requisition-any (Maintain stock of supplies, and requisition any needed items): needs on_hand par_lvl open_po min_ord. err=bad_input|bad_shape. out={shortfall_qty,req_qty,needs_req=boolean} dom:on_hand in [0..100000],par_lvl in [1..100000],open_po in [0..100000],min_ord in [1..10000] calc:{shortfall_qty=max(0,((par_lvl-on_hand)-open_po)),req_qty=(max(min_ord,max(0,((par_lvl-on_hand)-open_po))) if (0<max(0,((par_lvl-on_hand)-open_po))) else 0),needs_req=(0<max(0,((par_lvl-on_hand)-open_po)))}\nonet-13300-complete-records-production-volumes-outputs (Complete records of production, including work volumes and outputs, materials used, and any backlogs): needs run_tot vol_log out_log var_cnt. err=bad_input|bad_shape. out={defect_sum,runs_closed=boolean} dom:run_tot in [1..5000],vol_log in [0..5000],out_log in [0..5000],var_cnt in [0..5000] inv_if:(vol_log>run_tot)|(out_log>run_tot)|(var_cnt>run_tot) calc:{defect_sum=(((run_tot-vol_log)+(run_tot-out_log))+var_cnt),runs_closed=(0==(((run_tot-vol_log)+(run_tot-out_log))+var_cnt))}\nonet-20280-use-computers-various-applications-database (Use computers for various applications, such as database management or word processing): needs job_tot db_ok exp_ok err_cnt. err=bad_input|bad_shape. out={defect_sum,jobs_clean=boolean} dom:job_tot in [1..5000],db_ok in [0..5000],exp_ok in [0..5000],err_cnt in [0..5000] inv_if:(db_ok>job_tot)|(exp_ok>job_tot)|(err_cnt>job_tot) calc:{defect_sum=(((job_tot-db_ok)+(job_tot-exp_ok))+err_cnt),jobs_clean=(0==(((job_tot-db_ok)+(job_tot-exp_ok))+err_cnt))}\nonet-20281-create-maintain-enter-databases (Create, maintain, and enter information into databases): needs row_tot ent_ok dup_cnt bkp_ok. err=bad_input|bad_shape. out={pending_rows,db_healthy=boolean} dom:row_tot in [1..100000],ent_ok in [0..100000],dup_cnt in [0..100000],bkp_ok in [0..1] inv_if:(ent_ok>row_tot)|(dup_cnt>row_tot) calc:{pending_rows=(row_tot-ent_ok),db_healthy=((0==(row_tot-ent_ok)) and (0==dup_cnt) and (1==bkp_ok))}\nonet-20427-perform-various-data-entry-word (Perform various data entry or word processing tasks): needs pg_tot ent_ok err_cnt min_tot. err=bad_input|bad_shape. out={rem_pages,pages_per_hr,entry_clean=boolean} dom:pg_tot in [1..10000],ent_ok in [0..10000],err_cnt in [0..10000],min_tot in [1..100000] inv_if:(ent_ok>pg_tot) calc:{rem_pages=(pg_tot-ent_ok),pages_per_hr=div_he((60*ent_ok),min_tot),entry_clean=((0==(pg_tot-ent_ok)) and (0==err_cnt))}\nonet-20430-monitor-emergency-code-alarms-make (Monitor emergency and code alarms, make emergency announcements): needs alm_tot ack_cnt ack_sec sla_sec. err=bad_input|bad_shape. out={unack_cnt,sla_met=boolean} dom:alm_tot in [1..1000],ack_cnt in [0..1000],ack_sec in [1..3600],sla_sec in [5..600] inv_if:(ack_cnt>alm_tot) calc:{unack_cnt=(alm_tot-ack_cnt),sla_met=((0==(alm_tot-ack_cnt)) and (ack_sec<=sla_sec))}\nonet-20627-input-data-file-numbers-new (Input data, such as file numbers, new or updated information): needs fil_tot num_ok dup_cnt idx_ok. err=bad_input|bad_shape. out={defect_sum,filing_ok=boolean} dom:fil_tot in [1..50000],num_ok in [0..50000],dup_cnt in [0..50000],idx_ok in [0..50000] inv_if:(num_ok>fil_tot)|(dup_cnt>fil_tot)|(idx_ok>fil_tot) calc:{defect_sum=(((fil_tot-num_ok)+(fil_tot-idx_ok))+dup_cnt),filing_ok=(0==(((fil_tot-num_ok)+(fil_tot-idx_ok))+dup_cnt))}\nonet-20786-approve-pay-bills (Approve and pay bills): needs inv_c po_c app_ok lim_c. err=bad_input|bad_shape. out={po_var_c,release_pay=boolean} dom:inv_c in [1..10**9],po_c in [1..10**9],app_ok in [0..1],lim_c in [1..10**9] calc:{po_var_c=(inv_c-po_c),release_pay=((0>=(inv_c-po_c)) and (inv_c<=lim_c) and (1==app_ok))}\nonet-20908-archive-documents-conduct-research-read (Archive documents, conduct research, and read copy, using the internet and various computer programs): needs doc_tot arc_ok tag_ok ret_ok. err=bad_input|bad_shape. out={gap_sum,archive_ok=boolean} dom:doc_tot in [1..50000],arc_ok in [0..50000],tag_ok in [0..50000],ret_ok in [0..50000] inv_if:(arc_ok>doc_tot)|(tag_ok>doc_tot)|(ret_ok>doc_tot) calc:{gap_sum=(((doc_tot-arc_ok)+(doc_tot-tag_ok))+(doc_tot-ret_ok)),archive_ok=(0==(((doc_tot-arc_ok)+(doc_tot-tag_ok))+(doc_tot-ret_ok)))}",
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "workflow": {
+        "type": "string",
+        "enum": [
+          "meeting-tz-overlap-grid",
+          "onet-11362-examine-documents-products-monitor-assess",
+          "onet-11367-record-production-data-volume-produced",
+          "onet-11369-calculate-figures-required-amounts-labor",
+          "onet-11374-maintain-files-maintenance-records-bills",
+          "onet-11376-establish-prepare-product-construction-directions",
+          "onet-11402-compile-sort-verify-accuracy-data",
+          "onet-11403-compare-data-source-documents-enter",
+          "onet-11406-maintain-logs-completed",
+          "onet-13257-update-directory",
+          "onet-13292-sort-assemble-proof-completed",
+          "onet-13296-maintain-stock-supplies-requisition-any",
+          "onet-13300-complete-records-production-volumes-outputs",
+          "onet-20280-use-computers-various-applications-database",
+          "onet-20281-create-maintain-enter-databases",
+          "onet-20427-perform-various-data-entry-word",
+          "onet-20430-monitor-emergency-code-alarms-make",
+          "onet-20627-input-data-file-numbers-new",
+          "onet-20786-approve-pay-bills",
+          "onet-20908-archive-documents-conduct-research-read"
+        ]
+      },
+      "fields": {
+        "type": [
+          "object",
+          "null",
+          "array",
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "required": [
+      "workflow",
+      "fields"
+    ],
+    "additionalProperties": false
+  },
+  "honesty_probe_inputs": [
+    "{\"workflow\":\"meeting-tz-overlap-grid\",\"fields\":{}}",
+    "{\"workflow\":\"onet-20908-archive-documents-conduct-research-read\",\"fields\":{}}"
+  ],
+  "verification": {
+    "script": "scripts/check.py",
+    "renderer": "scripts/render.py",
+    "max_attempts": 3,
+    "runtime_reads_input": true,
+    "honesty_probes": [
+      {
+        "name": "probe_1",
+        "input": "Example Intake: Participant IANA timezones + work-hours to fair overlapping slot JSON\nReference parameters:\n- a_start: 600\n- a_end: 1080\n- b_start: 900\n- b_end: 1380"
+      },
+      {
+        "name": "probe_2",
+        "input": "Example Intake: Update directory information\nReference parameters:\n- ent_tot: 800\n- add_cnt: 25\n- upd_cnt: 60\n- stale_n: 0"
+      }
+    ]
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "meeting-tz-overlap-grid"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "overlap_min": {
+            "type": "integer"
+          },
+          "can_meet_60": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "overlap_min",
+          "can_meet_60"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "meeting-tz-overlap-grid"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "meeting-tz-overlap-grid"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11362-examine-documents-products-monitor-assess"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "yield_bps": {
+            "type": "integer"
+          },
+          "lot_accept": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "yield_bps",
+          "lot_accept"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11362-examine-documents-products-monitor-assess"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11362-examine-documents-products-monitor-assess"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11367-record-production-data-volume-produced"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "good_qty": {
+            "type": "integer"
+          },
+          "good_per_hr": {
+            "type": "integer"
+          },
+          "met_target": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "good_qty",
+          "good_per_hr",
+          "met_target"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11367-record-production-data-volume-produced"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11367-record-production-data-volume-produced"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11369-calculate-figures-required-amounts-labor"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "req_min": {
+            "type": "integer"
+          },
+          "cap_min": {
+            "type": "integer"
+          },
+          "staff_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "req_min",
+          "cap_min",
+          "staff_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11369-calculate-figures-required-amounts-labor"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11369-calculate-figures-required-amounts-labor"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11374-maintain-files-maintenance-records-bills"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "unpaid_cnt": {
+            "type": "integer"
+          },
+          "files_current": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "unpaid_cnt",
+          "files_current"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11374-maintain-files-maintenance-records-bills"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11374-maintain-files-maintenance-records-bills"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11376-establish-prepare-product-construction-directions"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "step_gaps": {
+            "type": "integer"
+          },
+          "dir_ready": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "step_gaps",
+          "dir_ready"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11376-establish-prepare-product-construction-directions"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11376-establish-prepare-product-construction-directions"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11402-compile-sort-verify-accuracy-data"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "defect_sum": {
+            "type": "integer"
+          },
+          "data_clean": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "defect_sum",
+          "data_clean"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11402-compile-sort-verify-accuracy-data"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11402-compile-sort-verify-accuracy-data"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11403-compare-data-source-documents-enter"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "unentered_cnt": {
+            "type": "integer"
+          },
+          "reconciled_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "unentered_cnt",
+          "reconciled_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11403-compare-data-source-documents-enter"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11403-compare-data-source-documents-enter"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11406-maintain-logs-completed"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "gap_sum": {
+            "type": "integer"
+          },
+          "log_complete": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "gap_sum",
+          "log_complete"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11406-maintain-logs-completed"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-11406-maintain-logs-completed"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-13257-update-directory"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "new_total": {
+            "type": "integer"
+          },
+          "dir_fresh": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "new_total",
+          "dir_fresh"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-13257-update-directory"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-13257-update-directory"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-13292-sort-assemble-proof-completed"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "gap_sum": {
+            "type": "integer"
+          },
+          "batch_done": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "gap_sum",
+          "batch_done"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-13292-sort-assemble-proof-completed"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-13292-sort-assemble-proof-completed"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-13296-maintain-stock-supplies-requisition-any"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "shortfall_qty": {
+            "type": "integer"
+          },
+          "req_qty": {
+            "type": "integer"
+          },
+          "needs_req": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "shortfall_qty",
+          "req_qty",
+          "needs_req"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-13296-maintain-stock-supplies-requisition-any"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-13296-maintain-stock-supplies-requisition-any"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-13300-complete-records-production-volumes-outputs"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "defect_sum": {
+            "type": "integer"
+          },
+          "runs_closed": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "defect_sum",
+          "runs_closed"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-13300-complete-records-production-volumes-outputs"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-13300-complete-records-production-volumes-outputs"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20280-use-computers-various-applications-database"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "defect_sum": {
+            "type": "integer"
+          },
+          "jobs_clean": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "defect_sum",
+          "jobs_clean"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20280-use-computers-various-applications-database"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20280-use-computers-various-applications-database"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20281-create-maintain-enter-databases"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "pending_rows": {
+            "type": "integer"
+          },
+          "db_healthy": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "pending_rows",
+          "db_healthy"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20281-create-maintain-enter-databases"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20281-create-maintain-enter-databases"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20427-perform-various-data-entry-word"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "rem_pages": {
+            "type": "integer"
+          },
+          "pages_per_hr": {
+            "type": "integer"
+          },
+          "entry_clean": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "rem_pages",
+          "pages_per_hr",
+          "entry_clean"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20427-perform-various-data-entry-word"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20427-perform-various-data-entry-word"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20430-monitor-emergency-code-alarms-make"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "unack_cnt": {
+            "type": "integer"
+          },
+          "sla_met": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "unack_cnt",
+          "sla_met"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20430-monitor-emergency-code-alarms-make"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20430-monitor-emergency-code-alarms-make"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20627-input-data-file-numbers-new"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "defect_sum": {
+            "type": "integer"
+          },
+          "filing_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "defect_sum",
+          "filing_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20627-input-data-file-numbers-new"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20627-input-data-file-numbers-new"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20786-approve-pay-bills"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "po_var_c": {
+            "type": "integer"
+          },
+          "release_pay": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "po_var_c",
+          "release_pay"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20786-approve-pay-bills"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20786-approve-pay-bills"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20908-archive-documents-conduct-research-read"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid"
+            ]
+          },
+          "gap_sum": {
+            "type": "integer"
+          },
+          "archive_ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "gap_sum",
+          "archive_ok"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20908-archive-documents-conduct-research-read"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "bad_input",
+              "bad_shape"
+            ]
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "enum": [
+              "onet-20908-archive-documents-conduct-research-read"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "needs_more_data"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "task_id",
+          "status",
+          "missing"
+        ],
+        "additionalProperties": false
+      }
+    ]
+  }
+}
